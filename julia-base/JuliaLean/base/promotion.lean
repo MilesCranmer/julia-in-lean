@@ -143,20 +143,79 @@ def pHasAncestorName : PType → TypeName → Bool
         | none => false
   | _, _ => false
 
+def pTupleArity (ps : List PType) : Nat × Option Nat :=
+  match ps.getLast? with
+  | some (.vararg _ (.int n)) =>
+      let length := ps.length - 1 + n
+      (length, some length)
+  | some (.vararg .bottom _) => (ps.length - 1, some (ps.length - 1))
+  | some (.vararg _ _) => (ps.length - 1, none)
+  | _ => (ps.length, some ps.length)
+
+def pTupleStep (ps : List PType) :
+    Option ({p : PType // sizeOf p < sizeOf ps} × {qs : List PType // sizeOf qs ≤ sizeOf ps}) :=
+  match ps with
+  | [] => none
+  | [.vararg p n] => some (⟨p, by simp <;> omega⟩, ⟨[.vararg p n], Nat.le_refl _⟩)
+  | p :: rest => some (⟨p, by simp <;> omega⟩, ⟨rest, by simp <;> omega⟩)
+
+/-- Compare the arity intervals and inspect each distinct position only once. -/
+def pTupleCompareCount (ap bp : List PType) : Option Nat :=
+  let (amin, amax) := pTupleArity ap
+  let (bmin, bmax) := pTupleArity bp
+  if amin < bmin then none else
+    match amax, bmax with
+    | some a, some b => if a ≤ b then some (min a (max ap.length bp.length)) else none
+    | some a, none => some (min a (max ap.length bp.length))
+    | none, some _ => none
+    | none, none => some (max ap.length bp.length)
+
+mutual
 def pSubtype : PType → PType → Bool
   | _, .any => true
   | .bottom, _ => true
   | a, b =>
       match a, b with
       | .data an _ ap _, .data bn _ bp _ =>
-          if an = bn then pListEqual ap bp else pHasAncestorName a bn
+          if an = bn then
+            pListEqual ap bp || (an == tupleTypeName &&
+              match pTupleCompareCount ap bp with
+              | none => false
+              | some n => pTupleSubtype n ap bp)
+          else pHasAncestorName a bn
       | .union x y, b => pSubtype x b && pSubtype y b
       | a, .union x y => pSubtype a x || pSubtype a y
+      | .typeVar i upper, .typeVar j v =>
+          (i == j && pEqual upper v) || pSubtype upper (.typeVar j v)
       | .typeVar _ upper, b => pSubtype upper b
+      | .unionAll v body, .unionAll w z =>
+          (pEqual v w && pEqual body z) || pSubtype body (.unionAll w z)
       | .unionAll _ body, b => pSubtype body b
       | .typeEq x, .typeEq y => pSubtype x y
       | .typeEgal x, .typeEgal y => pSubtype x y
       | a, b => pEqual a b
+termination_by a b => (sizeOf a + sizeOf b, 0)
+decreasing_by all_goals simp_wf; apply Prod.Lex.left; omega
+
+def pTupleSubtype : Nat → List PType → List PType → Bool
+  | 0, _, _ => true
+  | n + 1, ap, bp =>
+    match pTupleStep ap, pTupleStep bp with
+    | some (⟨x, hx⟩, ⟨as, ha⟩), some (⟨y, hy⟩, ⟨bs, hb⟩) =>
+      pSubtype x y && pTupleSubtype n as bs
+    | _, _ => false
+termination_by n ap bp => (sizeOf ap + sizeOf bp, n)
+decreasing_by
+  · simp_wf
+    apply Prod.Lex.left
+    omega
+  · simp_wf
+    by_cases h : sizeOf as + sizeOf bs = sizeOf ap + sizeOf bp
+    · rw [h]
+      exact Prod.Lex.right _ (Nat.lt_succ_self _)
+    · apply Prod.Lex.left
+      omega
+end
 
 def sourcePTypeOps : PTypeOps where
   egal := pEqual
@@ -1653,31 +1712,143 @@ theorem monotone_promoteTypePair {γ α β : Type} [PartialOrder γ] [PartialOrd
 
 end PromoteTypeMonotone
 
-mutual
-  /- *dispatch*: `promote_result(T, S, R1, R2)`. -/
-  def promoteResultDispatch (userRule : PType → PType → Option PType)
-      (T S R1 R2 : PType) : Option PType :=
-    match R1, R2 with
-    | .bottom, .bottom => promoteResultNoRules typejoin T S R1 R2
-    | _, _ => promoteResultDefault (promoteTypeDispatch userRule) T S R1 R2
-  partial_fixpoint
+/--
+Julia source: base/promotion.jl:355-361 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+promote_rule(::Type, ::Type) = Bottom
+# Define some methods to avoid needing to enumerate unrelated possibilities when presented
+# with Type{<:T}, and return a value in general accordance with the result given by promote_type
+promote_rule(::Type{Bottom}, slurp...) = Bottom
+promote_rule(::Type{Bottom}, ::Type{Bottom}, slurp...) = Bottom # not strictly necessary, since the next method would match unambiguously anyways
+promote_rule(::Type{Bottom}, ::Type{T}, slurp...) where {T} = T
+promote_rule(::Type{T}, ::Type{Bottom}, slurp...) where {T} = T
+```
+-/
+def promoteRuleEffects {m : Type → Type} [Monad m]
+    (userRule : PType → PType → m (Option PType)) (T S : PType) : m PType :=
+  match T, S with
+  | .bottom, .bottom => pure (promoteRuleBottomBoth .bottom [])
+  | .bottom, s => pure (promoteRuleBottomThenType .bottom s [])
+  | t, .bottom => pure (promoteRuleTypeThenBottom .bottom t [])
+  | _, _ => do
+      match ← userRule T S with
+      | some r => pure r
+      | none => pure (promoteRuleDefault .bottom T S)
 
-  /- *dispatch*: `promote_type(T, S)`: the least fixed point of the methods, so `none` exactly
-  when the recursion through `promote_result` never returns. -/
-  def promoteTypeDispatch (userRule : PType → PType → Option PType) (T S : PType) :
-      Option PType :=
-    match T, S with
-    | .bottom, .bottom => some (promoteTypeBottomBottom .bottom)
-    | t, .bottom => some (promoteTypeRightBottom t)
-    | .bottom, s => some (promoteTypeLeftBottom s)
-    | t, s =>
-        if pEqual t s then some (promoteTypeSame t)
-        else if !pIsType t || !pIsType s then some .any
-        else
-          promoteTypePair (promoteRuleDispatch userRule)
-            (promoteResultDispatch userRule) t s
-  partial_fixpoint
+@[simp] theorem promoteRuleEffects_pure (u : PType → PType → Option PType) (T S : PType) :
+    promoteRuleEffects (m := Option) (fun t s => some (u t s)) T S =
+      some (promoteRuleDispatch u T S) := by
+  cases T <;> cases S <;>
+    simp [promoteRuleEffects, promoteRuleDispatch] <;>
+    split <;> rfl
+
+/-- Source promotion recursion, including selected methods' effects. The Option
+inside a rule result denotes missing dispatch; nontermination belongs to `m`.
+For mutable user methods use `ExceptT E (StateT World Option)`, which retains
+the final world even when a method throws.
+
+Julia source: base/promotion.jl:331-344 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+promote_type(::Type{Bottom}, ::Type{Bottom}) = Bottom
+promote_type(::Type{T}, ::Type{T}) where {T} = T
+promote_type(::Type{T}, ::Type{Bottom}) where {T} = T
+promote_type(::Type{Bottom}, ::Type{T}) where {T} = T
+
+function promote_type(::Type{T}, ::Type{S}) where {T,S}
+    @inline
+    # Try promote_rule in both orders. Typically only one is defined,
+    # and there is a fallback returning Bottom below, so the common case is
+    #   promote_type(T, S) =>
+    #   promote_result(T, S, result, Bottom) =>
+    #   typejoin(result, Bottom) => result
+    promote_result(T, S, promote_rule(T,S), promote_rule(S,T))
 end
+```
+
+Julia source: base/promotion.jl:363-363 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+promote_result(::Type,::Type,::Type{T},::Type{S}) where {T,S} = (@inline; promote_type(T,S))
+```
+
+Julia source: base/promotion.jl:366-366 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+promote_result(::Type{T},::Type{S},::Type{Bottom},::Type{Bottom}) where {T,S} = (@inline; typejoin(T, S))
+```
+-/
+def promoteTypeEffects {m : Type → Type} [Monad m]
+    [∀ α, Lean.Order.CCPO (m α)] [monotoneBind : Lean.Order.MonoBind m] [MonadLiftT Option m]
+    (userRule : PType → PType → m (Option PType)) (T S : PType) : m PType :=
+  match T, S with
+  | .bottom, .bottom => pure (promoteTypeBottomBottom .bottom)
+  | t, .bottom => pure (promoteTypeRightBottom t)
+  | .bottom, s => pure (promoteTypeLeftBottom s)
+  | t, s =>
+      if pEqual t s then pure (promoteTypeSame t)
+      else if !pIsType t || !pIsType s then pure .any
+      else do
+        let forward ← promoteRuleEffects userRule t s
+        let reverse ← promoteRuleEffects userRule s t
+        match forward, reverse with
+        | .bottom, .bottom => liftM (typejoin t s)
+        | _, _ => promoteTypeEffects userRule forward reverse
+partial_fixpoint
+
+/-- Pure promotion tables specialize the same source recursion. -/
+def promoteTypeDispatch (userRule : PType → PType → Option PType) (T S : PType) :
+    Option PType :=
+  promoteTypeEffects (fun t s => some (userRule t s)) T S
+
+/--
+Julia source: base/promotion.jl:363-366 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+promote_result(::Type,::Type,::Type{T},::Type{S}) where {T,S} = (@inline; promote_type(T,S))
+# If no promote_rule is defined, both directions give Bottom. In that
+# case use typejoin on the original types instead.
+promote_result(::Type{T},::Type{S},::Type{Bottom},::Type{Bottom}) where {T,S} = (@inline; typejoin(T, S))
+```
+-/
+def promoteResultDispatch (userRule : PType → PType → Option PType)
+    (T S R1 R2 : PType) : Option PType :=
+  match R1, R2 with
+  | .bottom, .bottom => promoteResultNoRules typejoin T S R1 R2
+  | _, _ => promoteResultDefault (promoteTypeDispatch userRule) T S R1 R2
+
+/-- The pure specialization's recurrence, without transformer reductions. -/
+theorem promoteTypeDispatch_unfold (u : PType → PType → Option PType) (T S : PType) :
+    promoteTypeDispatch u T S =
+      match T, S with
+      | .bottom, .bottom => some (promoteTypeBottomBottom .bottom)
+      | t, .bottom => some (promoteTypeRightBottom t)
+      | .bottom, s => some (promoteTypeLeftBottom s)
+      | t, s =>
+          if pEqual t s then some (promoteTypeSame t)
+          else if !pIsType t || !pIsType s then some .any
+          else promoteTypePair (promoteRuleDispatch u) (promoteResultDispatch u) t s := by
+  unfold promoteTypeDispatch
+  conv => lhs; unfold promoteTypeEffects
+  simp only [promoteRuleEffects_pure, Option.bind_some]
+  rfl
+
+/-- Stateless selected promotion methods may return, throw, or diverge.
+
+Julia source: base/promotion.jl:336-344 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+function promote_type(::Type{T}, ::Type{S}) where {T,S}
+    @inline
+    # Try promote_rule in both orders. Typically only one is defined,
+    # and there is a fallback returning Bottom below, so the common case is
+    #   promote_type(T, S) =>
+    #   promote_result(T, S, result, Bottom) =>
+    #   typejoin(result, Bottom) => result
+    promote_result(T, S, promote_rule(T,S), promote_rule(S,T))
+end
+```
+-/
+def promoteTypeValueEffects
+    (userRule : PType → PType → JlPartial (Option PType)) (T S : PType) :
+    JlPartial PType :=
+  promoteTypeEffects
+    (monotoneBind := Lean.Order.instMonoBindExceptT (m := Option) (ε := JlError)) userRule T S
 
 /- *dispatch*: `promote_type(T, S)` for the promotion rules `userRule`. -/
 def promoteType (userRule : PType → PType → Option PType) (T S : PType) : Option PType :=

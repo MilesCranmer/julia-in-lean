@@ -1,29 +1,48 @@
 id: multidim-cartesianindices-length-overflow
-title: "length(CartesianIndices((2^32, 2^32))) == 0: isempty is true and linear indexing fails for a nonempty CartesianIndices"
-priority: P3
-kind: wrong-result
+title: "CartesianIndices length overflow drops collection elements and enables out-of-bounds access"
+priority: P1
+kind: crash
 area: Multidim
-files: [base/essentials.jl, base/abstractarray.jl, base/multidimensional.jl, base/range.jl]
-functions: ["length(t::AbstractArray)", "isempty(a::AbstractArray)", "size(iter::CartesianIndices)", "getindex(::CartesianIndices, ::Int)", "axes(::CartesianIndices)", "LinearIndices(::CartesianIndices)", "issubset(::CartesianIndices, ::CartesianIndices)"]
+files: [base/essentials.jl, base/abstractarray.jl, base/array.jl, base/multidimensional.jl, base/range.jl, base/subarray.jl]
+functions: ["length(t::AbstractArray)", "isempty(a::AbstractArray)", "size(iter::CartesianIndices)", "getindex(::CartesianIndices, ::Int)", "axes(::CartesianIndices)", "LinearIndices(::CartesianIndices)", "issubset(::CartesianIndices, ::CartesianIndices)", "collect(::CartesianIndices)", "view(::AbstractArray, ::AbstractRange)", "iterate(::SubArray)"]
 summary: |
-  The generic length(A) = prod(size(A)) multiplies the component lengths in wrapping
-  Int arithmetic. CartesianIndices is lazy, so its size can be arbitrarily large:
-  length(CartesianIndices((2^32, 2^32))) == 0 and isempty is true although iterate
-  returns CartesianIndex(1, 1); linear indexing R[2] throws BoundsError (it is checked
-  against 1:length) while R[2, 1] works; length(CartesianIndices((typemax(Int), 2))) == -2.
-  Wrapped component lengths also produce negative declared axes, change shape under LinearIndices conversion, and make issubset ignore actual points.
+  CartesianIndices can wrap either a component range's size or the product of
+  its dimensions. For a full-width UnitRange, size is (0,) despite nonempty
+  iteration, and collect silently returns an empty array, dropping all 2^64
+  elements. For a full-width StepRange, the general collect method allocates a
+  zero-length array and writes the first point with @inbounds. A wrapped OneTo
+  selector also passes generic view bounds checks as an empty range, then creates
+  a fast-linear SubArray with negative length that iterates beyond its one-element
+  parent. The same overflow makes isempty, linear indexing, axes, LinearIndices,
+  and issubset disagree with CartesianIndices iteration and membership.
 likelihood: |
-  Needs index spaces with more than typemax(Int) points, for example CartesianIndices
-  of a lazy grid or of large ranges. Uncommon; the result is silent when it happens.
+  Needs index spaces with more than typemax(Int) points, for example
+  CartesianIndices of a lazy grid or a full-width range. Such spaces are
+  uncommon and cannot be fully enumerated, but querying, collecting, and passing
+  lazy index regions as selectors are valid public operations. The report is P1
+  because plain Base code performs unchecked access outside allocated or parent
+  storage.
 maybe_intended: |
-  Base does not check overflow in prod(size(A)) for any lazy array; an index space with
-  more than typemax(Int) elements cannot be enumerated anyway.
+  Base historically allows wrapping length for some lazy arrays, since an index
+  space this large cannot be enumerated. That does not permit collect to silently
+  return an empty result, trust the wrapped size for allocation, or construct a
+  view whose iteration reads beyond its parent.
 reproducer: |
   R = CartesianIndices((2^32, 2^32))
   length(R), isempty(R)                     # (0, true)
   first(iterate(R))                         # CartesianIndex(1, 1)
   R[2]                                      # BoundsError, although R[2, 1] works
   length(CartesianIndices((typemax(Int), 2)))   # -2
+  collect on the full-width UnitRange-backed region silently returns an empty
+  array. Child Julia processes with --check-bounds=yes expose the otherwise
+  unchecked general-collect write and the second fast-linear SubArray access as
+  BoundsError.
+  let axis = Base.unchecked_oneto(-1)
+      result = Base.simd_index(CartesianIndices((axis,)), CartesianIndex(), 0)
+      println("negative unchecked OneTo stop = ", axis.stop, "; simd_index = ", result)
+      result == CartesianIndex(1) &&
+          println("REPRODUCED multidimensional-native-simd-index")
+  end
 output:
   release: |
     length = 0, isempty = true, first iterate = CartesianIndex(1, 1), R[2, 1] = CartesianIndex(2, 1), R[2] = BoundsError(CartesianIndices((4294967296, 4294967296)), (2,))
@@ -35,6 +54,20 @@ output:
     REPRODUCED multidimensional-linearindices-general-constructor
     subset length = 0; issubset = true; missing point = CartesianIndex(-9223372036854775808)
     REPRODUCED multidimensional-region-subset-geometry
+    check_bounds option: 1
+    size(r): (0,)
+    iterate(r): (CartesianIndex(-9223372036854775808), CartesianIndex(-9223372036854775808))
+    collect: BoundsError
+    REPRODUCED multidimensional-collection-memory-safety
+    view selector: Base.OneTo(-9223372036854775808)
+    view length/isempty: (-9223372036854775808, false)
+    iterate(view): (CartesianIndex(1), 2)
+    iterate(view, 2): BoundsError
+    REPRODUCED multidimensional-native-cartesian-bounds-membership
+    silent collect size/iterate/result: (0,); (CartesianIndex(-9223372036854775808), CartesianIndex(-9223372036854775808)); ((0,), true)
+    REPRODUCED multidimensional-collection-geometry
+    negative unchecked OneTo stop = -1; simd_index = CartesianIndex(1)
+    REPRODUCED multidimensional-native-simd-index
   nightly: |
     length = 0, isempty = true, first iterate = CartesianIndex(1, 1), R[2, 1] = CartesianIndex(2, 1), R[2] = BoundsError(CartesianIndices((4294967296, 4294967296)), (2,))
     length(CartesianIndices((typemax(Int), 2))) = -2
@@ -45,32 +78,74 @@ output:
     REPRODUCED multidimensional-linearindices-general-constructor
     subset length = 0; issubset = true; missing point = CartesianIndex(-9223372036854775808)
     REPRODUCED multidimensional-region-subset-geometry
+    check_bounds option: 1
+    size(r): (0,)
+    iterate(r): (CartesianIndex(-9223372036854775808), CartesianIndex(-9223372036854775808))
+    collect: BoundsError
+    REPRODUCED multidimensional-collection-memory-safety
+    view selector: Base.OneTo(-9223372036854775808)
+    view length/isempty: (-9223372036854775808, false)
+    iterate(view): (CartesianIndex(1), 2)
+    iterate(view, 2): BoundsError
+    REPRODUCED multidimensional-native-cartesian-bounds-membership
+    silent collect size/iterate/result: (0,); (CartesianIndex(-9223372036854775808), CartesianIndex(-9223372036854775808)); ((0,), true)
+    REPRODUCED multidimensional-collection-geometry
+    negative unchecked OneTo stop = -1; simd_index = CartesianIndex(1)
+    REPRODUCED multidimensional-native-simd-index
 reproduced: {release: true, nightly: true}
 expected: |
-  An OverflowError from length (as Base.checked_length does for ranges), and
-  isempty(R) == false; or a length check when the CartesianIndices is constructed.
+  An OverflowError from length or checked collection and view sizing, and
+  isempty(R) == false. collect must never silently discard iterated elements or
+  write outside its destination. view must reject an out-of-bounds selector
+  before constructing a SubArray whose iteration can access beyond its parent.
+  Native SIMD indexing must reject the negative unchecked OneTo axis rather
+  than accept coordinate 1.
 promised_by: |
-  length docstring (base/abstractarray.jl:305-308): "Return the number of elements in
-  the array"; isempty docstring: "Determine whether a collection is empty (has no
-  elements)".
+  The length docstring at base/abstractarray.jl:305-308 says it returns the
+  number of array elements, while isempty means a collection has no elements.
+  The collect docstring at base/array.jl:722-723 promises an Array containing
+  all items in the collection or iterator. The view docstring at
+  base/subarray.jl:154-179 promises a lightweight array that references the
+  parent at the selected indices.
 cause: |
-  base/essentials.jl:13 `length(t::AbstractArray) = prod(size(t))` with
-  size(iter::CartesianIndices) = map(length, iter.indices)
-  (base/multidimensional.jl:488); prod of Int wraps. isempty(a::AbstractArray) =
-  (length(a) == 0) (base/abstractarray.jl:1262).
-  The component-range length overflow feeds axes and LinearIndices construction; issubset at base/multidimensional.jl:646-647 trusts isempty before comparing components.
+  Generic AbstractArray length uses prod(size(t)) at base/essentials.jl:13,
+  while CartesianIndices size maps component lengths at
+  base/multidimensional.jl:488. The OrdinalRange length arithmetic at
+  base/range.jl:777-791 wraps a full-width range's size. The specialized
+  CartesianIndices collect method at base/multidimensional.jl:631-633 reaches
+  base/array.jl:793-796, which allocates from the zero axis and returns early
+  because generic isempty trusts the wrapped length. The general collect method
+  at base/multidimensional.jl:634-640 instead stores every iterated point into
+  the zero-length allocation with @inbounds.
+  Generic view calls checkbounds at base/subarray.jl:221-226, but range bounds
+  checks at base/abstractarray.jl:756-757 accept any selector reporting empty.
+  The resulting fast-linear SubArray uses generic iteration at
+  base/abstractarray.jl:1250-1258 and accesses its parent under @inbounds at
+  base/subarray.jl:339-343; the second reported view element therefore reads
+  beyond the one-element parent when bounds checks are not forced on.
 possible_fix: |
-  Define length(iter::CartesianIndices) with Base.checked_mul (or define isempty as
-  any(isempty, iter.indices)).
+  Define checked cardinality for CartesianIndices and require collection and
+  view construction to use it before allocation or selector validation. Define
+  isempty directly from component ranges, and do not infer that a range with a
+  wrapped nonpositive length has no selected endpoints.
 duplicates:
-  issues: []
-  queries: ["issues: CartesianIndices (titles scanned)", "issues: CartesianIndices length overflow", "issues: CartesianIndices overflow", "issues: isempty CartesianIndices", "issues: length overflow prod size", "issues: length of array overflows", "prs: CartesianIndices length overflow"]
+  issues:
+    - {number: 58245, state: open, relation: related}
+  queries: ["issues: CartesianIndices (titles scanned)", "issues: CartesianIndices length overflow", "issues: CartesianIndices overflow", "issues: isempty CartesianIndices", "issues: length overflow prod size", "issues: length of array overflows", "issues: CartesianIndices collect overflow", "issues: CartesianIndices collect BoundsError", "issues: CartesianIndices size zero collect", "issues: CartesianIndices full width range", "issues: CartesianIndices memory corruption", "issues: CartesianIndices typemin typemax", "issues: view OneTo typemin", "issues: SubArray negative length", "issues: SubArray wrapped length BoundsError", "issues: view empty selector out of bounds", "issues: SubArray iterate out of bounds", "prs: CartesianIndices length overflow"]
   search_notes: |
-    No related issue or PR is known.
+    No direct issue or PR was found, including five searches for wrapped or
+    negative SubArray lengths and empty-selector out-of-bounds iteration. Open
+    issue #58245 reports the same full-width range length wrap and unchecked
+    collection failure through the ordinary AbstractRange collection path;
+    CartesianIndices uses separate specialized and general collect methods.
 lean:
   property: JuliaLean.Multidim.CartesianIsEmpty
   theorem: JuliaLean.Multidim.cartesianIsEmpty_refuted
-covers: [multidimensional-region-scalar-declared-axes, multidimensional-linearindices-general-constructor, multidimensional-region-subset-geometry]
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.essentials.Layer1.CartesianIndicesEmptyByAxisReasonable_refuted (`JuliaLean/Proofs/base/essentials.lean`)
+    - JuliaLean.Proofs.base.multidimensional.Models2Group3.NativeSimdIndexCorrectReasonable_refuted (`JuliaLean/Proofs/base/multidimensional/verified_witnesses.lean`)
+covers: [multidimensional-region-scalar-declared-axes, multidimensional-linearindices-general-constructor, multidimensional-region-subset-geometry, multidimensional-native-cartesian-bounds-membership, bitsetscov-set-predicates, multidimensional-collection-memory-safety, multidimensional-collection-geometry, multidimensional-partition-vector-first, multidimensional-native-simd-index]
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
   reproduced: true
@@ -84,3 +159,15 @@ current:
     REPRODUCED multidimensional-linearindices-general-constructor
     subset length = 0; issubset = true; missing point = CartesianIndex(-9223372036854775808)
     REPRODUCED multidimensional-region-subset-geometry
+    check_bounds option: 1
+    size(r): (0,)
+    iterate(r): (CartesianIndex(-9223372036854775808), CartesianIndex(-9223372036854775808))
+    collect: BoundsError
+    REPRODUCED multidimensional-collection-memory-safety
+    view selector: Base.OneTo(-9223372036854775808)
+    view length/isempty: (-9223372036854775808, false)
+    iterate(view): (CartesianIndex(1), 2)
+    iterate(view, 2): BoundsError
+    REPRODUCED multidimensional-native-cartesian-bounds-membership
+    silent collect size/iterate/result: (0,); (CartesianIndex(-9223372036854775808), CartesianIndex(-9223372036854775808)); ((0,), true)
+    REPRODUCED multidimensional-collection-geometry

@@ -45,4 +45,7 @@ duplicates:
     - "Web: site:github.com/JuliaLang/julia Rational UnitRange length overflow Int8"
 lean:
   property: JuliaLean.Proofs.base.rational.Models1Group20.LengthNativeRationalRangeCorrect
-  theorem: JuliaLean.ChatGPT.Batch10.Group2.Models1G20LengthNativeRationalRange_refuted
+  theorem: JuliaLean.Derived.Topic10.Group2.Models1G20LengthNativeRationalRange_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Models1Group20.LengthNativeRationalRangeCorrectReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/RationalRangesAndRounding.lean`) compiles with the same witness.

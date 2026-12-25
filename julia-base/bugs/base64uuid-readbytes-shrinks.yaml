@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.Base64Uuid.ReadbytesNoShrink
   theorem: JuliaLean.Base64Uuid.readbytesNoShrink_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Base64Uuid.ReadbytesNoShrinkReasonable_refuted (`JuliaLean/Proofs/stdlib/Base64/src/Base64.lean`)

@@ -10,12 +10,65 @@ import JuliaLean.Proofs.base.loading.retained.CoverageManifestEntries
 import JuliaLean.Proofs.base.loading.retained.CoverageExtensionsEntries
 import JuliaLean.Proofs.base.loading.retained.CoverageRequireEntries
 import JuliaLean.Proofs.base.loading.retained.CoverageCacheEntries
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Loading
 
-open JuliaLean.Registry
+open JuliaLean.Registry JuliaLean.Reasonable
 
 private def loadingFile := "base/loading.jl"
+
+def V1ManifestFormatPackagePreservedReasonable : Prop :=
+  ∀ entries : List LoadingDocument,
+    ReasonableInt (entries.length : Int) →
+    getDeps { manifestFormat := some (.arrayTables true)
+              topLevel := [(manifestFormatName, entries)], depsTable := [] } =
+      [(manifestFormatName, entries)]
+
+theorem v1ManifestFormatPackagePreservedReasonable_weaken :
+    V1ManifestFormatPackagePreserved → V1ManifestFormatPackagePreservedReasonable :=
+  fun h entries _ => h entries
+
+theorem v1ManifestFormatPackagePreservedReasonable_refuted :
+    ¬ V1ManifestFormatPackagePreservedReasonable := by
+  intro h
+  have bad := h [] (by decide)
+  revert bad
+  decide
+
+def NamedEnvContainedReasonable : Prop :=
+  ∀ (depot name : Str),
+    ReasonableInt (depot.length : Int) →
+    ReasonableInt (name.length : Int) →
+    pathContained (namedEnvRoot depot) (namedEnvProjectPath depot name) = true
+
+theorem namedEnvContainedReasonable_weaken :
+    NamedEnvContained → NamedEnvContainedReasonable :=
+  fun h depot name _ _ => h depot name
+
+theorem namedEnvContainedReasonable_refuted :
+    ¬ NamedEnvContainedReasonable := by
+  intro h
+  have bad := h "/tmp/depot".toList "../../outside".toList (by decide) (by decide)
+  revert bad
+  decide +kernel
+
+def WorkspaceHomeBoundaryReasonable : Prop :=
+  ∀ (home project : Str),
+    ReasonableInt (home.length : Int) →
+    ReasonableInt (project.length : Int) →
+    startsInHome home project = actuallyInHome home project
+
+theorem workspaceHomeBoundaryReasonable_weaken :
+    WorkspaceHomeBoundary → WorkspaceHomeBoundaryReasonable :=
+  fun h home project _ _ => h home project
+
+theorem workspaceHomeBoundaryReasonable_refuted :
+    ¬ WorkspaceHomeBoundaryReasonable := by
+  intro h
+  have bad := h "/tmp/home".toList "/tmp/home2/member".toList (by decide) (by decide)
+  revert bad
+  decide +kernel
 
 /-- Registry entries of this area. -/
 def coreEntries : List Entry := [
@@ -26,6 +79,9 @@ def coreEntries : List Entry := [
     source := "base/loading.jl:1211 (is_v1_format_manifest); Julia 1.13 had a compatibility branch for this package name"
     status := .refuted, prop := ``V1ManifestFormatPackagePreserved
     thm := some ``v1ManifestFormatPackagePreserved_refuted
+    rprop := some ``V1ManifestFormatPackagePreservedReasonable
+    rweaken := some ``v1ManifestFormatPackagePreservedReasonable_weaken
+    rstatus := .refuted, rthm := some ``v1ManifestFormatPackagePreservedReasonable_refuted
     issue := "JuliaLang/julia#64348 (merged; removed the dead branch, not the behaviour)"
     notes := "is_v1_format_manifest only tests for the key, so get_deps returns an empty v2 deps table. The old branch checked Dict{String}, but TOML parses [[manifest_format]] as Vector{Any}, so it was never taken. JuliaLang/julia#64348 deleted it without changing behaviour, because nothing writes v1 manifests anymore. The package is still lost at fde6b21ac586." },
   { id := "loading-named-env-path-escape", juliaFile := "base/initdefs.jl"
@@ -33,6 +89,9 @@ def coreEntries : List Entry := [
     statement := "Every @name environment path remains below DEPOT_PATH[1]/environments."
     source := "base/initdefs.jl:220-228 (named environments are stored below a depot's environments directory)"
     status := .refuted, prop := ``NamedEnvContained, thm := some ``namedEnvContained_refuted
+    rprop := some ``NamedEnvContainedReasonable
+    rweaken := some ``namedEnvContainedReasonable_weaken
+    rstatus := .refuted, rthm := some ``namedEnvContainedReasonable_refuted
     issue := "none found (queries: load_path_expand traversal, JULIA_LOAD_PATH named environment .., named environment escape depot, load_path_expand)"
     notes := "@../../outside resolves outside the depot. Julia 1.13.2 returns that path; nightly also creates Project.toml there." },
   { id := "loading-workspace-home-prefix", juliaFile := loadingFile
@@ -40,6 +99,9 @@ def coreEntries : List Entry := [
     statement := "The workspace search applies its home boundary exactly to projects inside the home directory."
     source := "base/loading.jl:813-843 (home-boundary comment and upward workspace search)"
     status := .refuted, prop := ``WorkspaceHomeBoundary, thm := some ``workspaceHomeBoundary_refuted
+    rprop := some ``WorkspaceHomeBoundaryReasonable
+    rweaken := some ``workspaceHomeBoundaryReasonable_weaken
+    rstatus := .refuted, rthm := some ``workspaceHomeBoundaryReasonable_refuted
     issue := "none found (queries: base_project home prefix, workspace home directory prefix, workspace sibling homedir, base_project startswith)"
     notes := "A project below sibling home2 is treated as below home and cannot find a workspace root above home2. Same on 1.13.2." },
   -- proven

@@ -1,0 +1,77 @@
+id: styledstrings-tryparse-simplecolor-extra-hash
+title: "tryparse(SimpleColor, s) throws ArgumentError instead of returning nothing when a 7-byte '#' string contains another '#'"
+priority: P2
+kind: crash
+area: ParsePrint
+files: [stdlib/StyledStrings/src/faces.jl]
+functions:
+  - "Base.tryparse(::Type{StyledStrings.SimpleColor}, ::String)"
+  - "StyledStrings.StyledMarkup.styled(::AbstractString)"
+summary: |
+  `tryparse(SimpleColor, "#12#456")`, `tryparse(SimpleColor, "#######")`,
+  `tryparse(SimpleColor, "#00000#")`, and `tryparse(SimpleColor, "#ff#0ff")` all throw
+  `ArgumentError` instead of returning `nothing`. Because `StyledStrings.styled` calls
+  `tryparse(SimpleColor, color)` on 7-character `#`-prefixed color attributes,
+  `styled("{(fg=#12#456):hi}")` also crashes with `ArgumentError` instead of reporting
+  a `MalformedStylingMacro` error or treating the color as invalid.
+likelihood: |
+  Moderate for user-supplied color strings, theme files, or styled markup validated through
+  `tryparse(SimpleColor, s)` or `styled(...)`: any 7-character string starting with `'#'`
+  that contains an additional `'#'` (such as `"#######"` or a typo like `"#12#456"`)
+  crashes callers expecting `tryparse` to return `nothing`.
+maybe_intended: ""
+reproducer: |
+  using StyledStrings: SimpleColor, styled
+  tryparse(SimpleColor, "#12#456")     # throws ArgumentError instead of returning nothing
+  tryparse(SimpleColor, "#######")     # throws ArgumentError instead of returning nothing
+  styled("{(fg=#12#456):hi}")          # throws ArgumentError
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    tryparse(SimpleColor, "#12#456") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "#4"
+    tryparse(SimpleColor, "#######") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "##"
+    tryparse(SimpleColor, "#00000#") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "0#"
+    tryparse(SimpleColor, "#ff#0ff") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "#0"
+    styled("{(fg=#12#456):hi}") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "#4"
+    tryparse(SimpleColor, "#12g456") => nothing
+    REPRODUCED styledstrings-tryparse-simplecolor-extra-hash
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    tryparse(SimpleColor, "#12#456") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "#4"
+    tryparse(SimpleColor, "#######") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "##"
+    tryparse(SimpleColor, "#00000#") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "0#"
+    tryparse(SimpleColor, "#ff#0ff") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "#0"
+    styled("{(fg=#12#456):hi}") => ArgumentError: ArgumentError: invalid base 16 digit '#' in "#4"
+    tryparse(SimpleColor, "#12g456") => nothing
+    REPRODUCED styledstrings-tryparse-simplecolor-extra-hash
+reproduced: {release: true, nightly: true}
+expected: |
+  `tryparse(SimpleColor, s)` returns `nothing` for any 7-byte `#`-prefixed string containing
+  non-hex characters (including `'#'`) in positions `2:7`.
+promised_by: |
+  `tryparse(::Type{SimpleColor}, rgb::String)` docstring (`stdlib/StyledStrings/src/faces.jl:39-47`):
+  "Attempt to parse `rgb` as a `SimpleColor`. ... Otherwise, `nothing` is returned."
+  Also `Base.tryparse` contract (`base/parse.jl:240-248`): returns `nothing` on invalid input.
+cause: |
+  In `stdlib/StyledStrings/src/faces.jl:61-65`, the validation check
+  `all(∈(('#',) ∪ ('0':'9') ∪ ('a':'f') ∪ ('A':'F')), rgb)` includes `'#'` in the allowed
+  character set for the entire string `rgb` rather than only checking `rgb[2:7]` for hex digits,
+  allowing extra `'#'` bytes to reach `parse(UInt8, rgb[...], base=16)` and throw `ArgumentError`.
+possible_fix: |
+  Check only hex digits on the suffix `SubString(rgb, 2)` (e.g., `all(isxdigit, @view rgb[2:7])`
+  after checking `ncodeunits(rgb) == 7 && first(rgb) == '#'`), or use `tryparse(UInt8, ...; base=16)`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia SimpleColor tryparse"
+    - "JuliaLang/StyledStrings.jl SimpleColor OR tryparse"
+  notes: |
+    No duplicate found in JuliaLang/julia or JuliaLang/StyledStrings.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.StylingTarPrintf.TryparseSimpleColorExtraHash.TryparseSimpleColorTotal
+  theorem: JuliaLean.Proofs.Bugs.StylingTarPrintf.TryparseSimpleColorExtraHash.TryparseSimpleColorTotal_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.TryparseSimpleColorExtraHash.TryparseSimpleColorTotal_refuted
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.TryparseSimpleColorExtraHash.TryparseSimpleColorTotalReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StylingTarPrintf.lean.

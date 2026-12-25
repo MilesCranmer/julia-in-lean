@@ -911,14 +911,23 @@ function setindex_atomic!(mem::GenericMemory, order::Symbol, val, i::Int)
 end
 ```
 -/
+def setindexAtomicChecked {m : Type → Type} [Monad m] {M P T V C R : Type}
+    (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
+    (castElement : V → Option T) (convert : V → m C) (typeassert : C → m T)
+    (memoryrefSet : GenericMemoryRef M P → T → MemoryOrder → Bool → m R) (boundsChecking : Bool)
+    (mem : M) (order : MemoryOrder) (val : V) (i : I64) : m R := do
+  let memref ← memoryrefAt mem i
+  let stored ← match castElement val with
+    | some v => pure v
+    | none => do typeassert (← convert val)
+  memoryrefSet memref stored order boundsChecking
+
 def setindexAtomic {m : Type → Type} [Monad m] {M P T V R : Type}
     (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
     (castElement : V → Option T) (convert : V → m T)
     (memoryrefSet : GenericMemoryRef M P → T → MemoryOrder → Bool → m R) (boundsChecking : Bool)
-    (mem : M) (order : MemoryOrder) (val : V) (i : I64) : m R := do
-  let memref ← memoryrefAt mem i
-  let stored ← match castElement val with | some v => pure v | none => convert val
-  memoryrefSet memref stored order boundsChecking
+    (mem : M) (order : MemoryOrder) (val : V) (i : I64) : m R :=
+  setindexAtomicChecked memoryrefAt castElement convert pure memoryrefSet boundsChecking mem order val i
 
 /--
 Julia source: base/genericmemory.jl:434-451 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -943,14 +952,24 @@ function setindexonce_atomic!(
 end
 ```
 -/
+def setindexonceAtomicChecked {m : Type → Type} [Monad m] {M P T V C R : Type}
+    (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
+    (castElement : V → Option T) (convert : V → m C) (typeassert : C → m T)
+    (memoryrefSetOnce : GenericMemoryRef M P → T → MemoryOrder → MemoryOrder → Bool → m R)
+    (boundsChecking : Bool) (mem : M) (successOrder failOrder : MemoryOrder) (val : V) (i : I64) : m R := do
+  let memref ← memoryrefAt mem i
+  let stored ← match castElement val with
+    | some v => pure v
+    | none => do typeassert (← convert val)
+  memoryrefSetOnce memref stored successOrder failOrder boundsChecking
+
 def setindexonceAtomic {m : Type → Type} [Monad m] {M P T V R : Type}
     (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
     (castElement : V → Option T) (convert : V → m T)
     (memoryrefSetOnce : GenericMemoryRef M P → T → MemoryOrder → MemoryOrder → Bool → m R)
-    (boundsChecking : Bool) (mem : M) (successOrder failOrder : MemoryOrder) (val : V) (i : I64) : m R := do
-  let memref ← memoryrefAt mem i
-  let stored ← match castElement val with | some v => pure v | none => convert val
-  memoryrefSetOnce memref stored successOrder failOrder boundsChecking
+    (boundsChecking : Bool) (mem : M) (successOrder failOrder : MemoryOrder) (val : V) (i : I64) : m R :=
+  setindexonceAtomicChecked memoryrefAt castElement convert pure memoryrefSetOnce boundsChecking
+    mem successOrder failOrder val i
 
 /--
 Julia source: base/genericmemory.jl:453-457 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -985,14 +1004,23 @@ function swapindex_atomic!(mem::GenericMemory, order::Symbol, val, i::Int)
 end
 ```
 -/
+def swapindexAtomicChecked {m : Type → Type} [Monad m] {M P T V C R : Type}
+    (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
+    (castElement : V → Option T) (convert : V → m C) (typeassert : C → m T)
+    (memoryrefSwap : GenericMemoryRef M P → T → MemoryOrder → Bool → m R) (boundsChecking : Bool)
+    (mem : M) (order : MemoryOrder) (val : V) (i : I64) : m R := do
+  let memref ← memoryrefAt mem i
+  let stored ← match castElement val with
+    | some v => pure v
+    | none => do typeassert (← convert val)
+  memoryrefSwap memref stored order boundsChecking
+
 def swapindexAtomic {m : Type → Type} [Monad m] {M P T V R : Type}
     (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
     (castElement : V → Option T) (convert : V → m T)
     (memoryrefSwap : GenericMemoryRef M P → T → MemoryOrder → Bool → m R) (boundsChecking : Bool)
-    (mem : M) (order : MemoryOrder) (val : V) (i : I64) : m R := do
-  let memref ← memoryrefAt mem i
-  let stored ← match castElement val with | some v => pure v | none => convert val
-  memoryrefSwap memref stored order boundsChecking
+    (mem : M) (order : MemoryOrder) (val : V) (i : I64) : m R :=
+  swapindexAtomicChecked memoryrefAt castElement convert pure memoryrefSwap boundsChecking mem order val i
 
 /--
 Julia source: base/genericmemory.jl:471-490 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1019,15 +1047,26 @@ function replaceindex_atomic!(
 end
 ```
 -/
+def replaceindexAtomicChecked {m : Type → Type} [Monad m] {M P T E V C R : Type}
+    (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
+    (castElement : V → Option T) (convert : V → m C) (typeassert : C → m T)
+    (memoryrefReplace : GenericMemoryRef M P → E → T → MemoryOrder → MemoryOrder → Bool → m R)
+    (boundsChecking : Bool) (mem : M) (successOrder failOrder : MemoryOrder) (expected : E)
+    (desired : V) (i : I64) : m R := do
+  let memref ← memoryrefAt mem i
+  let newval ← match castElement desired with
+    | some v => pure v
+    | none => do typeassert (← convert desired)
+  memoryrefReplace memref expected newval successOrder failOrder boundsChecking
+
 def replaceindexAtomic {m : Type → Type} [Monad m] {M P T E V R : Type}
     (memoryrefAt : M → I64 → m (GenericMemoryRef M P))
     (castElement : V → Option T) (convert : V → m T)
     (memoryrefReplace : GenericMemoryRef M P → E → T → MemoryOrder → MemoryOrder → Bool → m R)
     (boundsChecking : Bool) (mem : M) (successOrder failOrder : MemoryOrder) (expected : E)
-    (desired : V) (i : I64) : m R := do
-  let memref ← memoryrefAt mem i
-  let newval ← match castElement desired with | some v => pure v | none => convert desired
-  memoryrefReplace memref expected newval successOrder failOrder boundsChecking
+    (desired : V) (i : I64) : m R :=
+  replaceindexAtomicChecked memoryrefAt castElement convert pure memoryrefReplace boundsChecking
+    mem successOrder failOrder expected desired i
 
 end JuliaLean.base.genericmemory
 

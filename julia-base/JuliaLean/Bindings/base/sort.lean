@@ -80,8 +80,8 @@ def ordLess {A K : Type} (o : ordering.OrdResult A K) (a b : A) :
 `AbstractArray{Union{}}` are `DEFAULT_UNSTABLE`, other arrays and non-arrays `DEFAULT_STABLE`.
 The choice is Julia's dispatch on the element type `T`. `SortEltype α` records
 `T <: Union{Number, Missing}` for the Lean type `α` that models `T`; the instances below are
-the installed value types, the same payloads as the `JVal` numeric constructors of the
-jval-numeric proposal (`.float`, `.fixedInt`/`.int`/`.uint8`, `.bool`, `.complex`, `.bigInt`):
+the installed value types, the same payloads as the `JVal` numeric constructors
+(`.float`, `.fixedInt`/`.int`/`.uint8`, `.bool`, `.complex`, `.bigInt`):
 `JInt t` (`BitInteger <: Integer`), `float.FV T` (`IEEEFloat <: AbstractFloat`), `Bool <: Integer`,
 `gmp.BigInt <: Signed`, `mpfr.BigFloat <: AbstractFloat`, `rational.Rational T <: Real`,
 `complex.Complex T <: Number` (each `Number`); `Union{Missing, T}` (`Option α`) exactly when `T` is;

@@ -68,6 +68,9 @@ duplicates:
 lean:
   property: JuliaLean.Paths.SplitextDoc
   theorem: JuliaLean.Paths.splitextDoc_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.path.SplitextDotfileDocReasonable_refuted (`JuliaLean/Proofs/base/path.lean`)
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
   reproduced: true

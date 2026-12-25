@@ -47,3 +47,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.NegativeWidth
   theorem: JuliaLean.Printf.negativeWidth_refuted
+  notes: |
+    JuliaLean.Printf.NegativeWidthReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

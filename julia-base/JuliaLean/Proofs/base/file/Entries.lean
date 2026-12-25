@@ -8,11 +8,48 @@ import JuliaLean.Proofs.base.file.Coverage
 import JuliaLean.Proofs.base.stat.Coverage
 import JuliaLean.Proofs.base.filesystem.Coverage
 import JuliaLean.Proofs.base.path.Coverage
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Files
 
 open JuliaLean.Registry
 open JuliaLean.Files.Coverage
+open JuliaLean.Reasonable
+
+def RmSymlinkSafeReasonable : Prop :=
+  ∀ targetChildren : Nat, ReasonableInt (targetChildren : Int) →
+    targetChildrenAfter (rm (.trailingDirLink targetChildren) true true) = targetChildren
+
+theorem RmSymlinkSafeReasonable_weaken (h : RmSymlinkSafe) :
+    RmSymlinkSafeReasonable := fun n _ => h n
+
+theorem RmSymlinkSafeReasonable_refuted : ¬ RmSymlinkSafeReasonable := by
+  intro h
+  have bad := h 1 (by decide)
+  simp [rm, targetChildrenAfter] at bad
+
+def CpForceReplacesReasonable : Prop := CpForceReplaces
+
+theorem CpForceReplacesReasonable_weaken : CpForceReplaces → CpForceReplacesReasonable := id
+
+theorem CpForceReplacesReasonable_refuted : ¬ CpForceReplacesReasonable := cpForceReplaces_refuted
+
+def TempnameUnusedReasonable : Prop :=
+  ∀ (parent : TempParent) (candidate : TempCandidate) (suffix : PathText) (cleanup : Bool),
+    ReasonableInt (parent.text.length : Int) → ReasonableInt (candidate.random.length : Int) →
+    ReasonableInt (suffix.length : Int) → parent.isDir = true → candidate.isLink = true →
+    tempname parent [candidate] 1 suffix cleanup =
+      .error .errorException { path := [], kind := .name, present := false }
+
+theorem TempnameUnusedReasonable_weaken (h : TempnameUnused) : TempnameUnusedReasonable :=
+  fun parent candidate suffix cleanup _ _ _ => h parent candidate suffix cleanup
+
+theorem TempnameUnusedReasonable_refuted : ¬ TempnameUnusedReasonable := by
+  intro h
+  let parent : TempParent := { text := [], shape := .relative, isDir := true }
+  let candidate : TempCandidate := { random := [], isPath := false, isLink := true }
+  have bad := h parent candidate [] false (by decide) (by decide) (by decide) rfl rfl
+  simp [tempname, chooseTemp, parent, candidate] at bad
 
 /-- Registry entries of this area. -/
 def entries : List Entry := [
@@ -31,6 +68,8 @@ def entries : List Entry := [
     statement := "Recursive removal of a path naming a symbolic link does not delete entries from the link target, including when the path has a trailing slash."
     source := "base/file.jl:263-267 (rm docstring)", status := .refuted
     prop := ``RmSymlinkSafe, thm := some ``rmSymlinkSafe_refuted
+    rprop := some ``RmSymlinkSafeReasonable, rweaken := some ``RmSymlinkSafeReasonable_weaken
+    rstatus := .refuted, rthm := some ``RmSymlinkSafeReasonable_refuted
     issue := "none found (queries: rm symlink trailing slash, rm recursive symlink, rm symlink directory contents)"
     notes := "rm(\"link/\"; recursive=true) deletes the target child, then throws ENOTDIR and leaves the link and target directory. Same on 1.13.2 and master." },
   { id := "files-cp-force-dangling-symlink", juliaFile := "base/file.jl"
@@ -38,6 +77,8 @@ def entries : List Entry := [
     statement := "cp(src, dst; force=true) removes every existing destination before creating the copy at dst and never writes through a destination symlink."
     source := "base/file.jl:423-434 (cp docstring)", status := .refuted
     prop := ``CpForceReplaces, thm := some ``cpForceReplaces_refuted
+    rprop := some ``CpForceReplacesReasonable, rweaken := some ``CpForceReplacesReasonable_weaken
+    rstatus := .refuted, rthm := some ``CpForceReplacesReasonable_refuted
     issue := "none found (queries: cp dangling symlink, force symlink destination, cp force symlink)"
     notes := "For a dangling dst symlink, ispath(dst) is false: cp leaves the link and creates its missing target. Same on 1.13.2 and master." },
   { id := "files-mv-force", juliaFile := "base/file.jl"
@@ -55,6 +96,8 @@ def entries : List Entry := [
     statement := "The path returned by tempname differs from every filesystem entry that exists at call time, including a dangling symbolic link."
     source := "base/file.jl:848-852 (tempname docstring)", status := .refuted
     prop := ``TempnameUnused, thm := some ``tempnameUnused_refuted
+    rprop := some ``TempnameUnusedReasonable, rweaken := some ``TempnameUnusedReasonable_weaken
+    rstatus := .refuted, rthm := some ``TempnameUnusedReasonable_refuted
     issue := "none found (queries: tempname dangling symlink, tempname existing symlink, _tempname ispath)"
     notes := "With the filename RNG reset around an existing dangling symlink candidate, tempname returns that symlink path. Same on 1.13.2 and master." },
   { id := "files-mktemp-contract", juliaFile := "base/file.jl"

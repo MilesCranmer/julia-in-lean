@@ -53,3 +53,6 @@ duplicates:
 lean:
   property: JuliaLean.Sockets.IPv6FieldRange
   theorem: JuliaLean.Sockets.ipv6FieldRange_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Sockets.IPv6FieldRangeReasonable_refuted (`JuliaLean/Proofs/stdlib/Sockets/src/IPAddr.lean`)

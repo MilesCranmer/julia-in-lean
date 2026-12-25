@@ -1,0 +1,70 @@
+id: markdown-latex-url-percent-unescaped
+title: "Markdown.latex emits percent-encoded link URLs as LaTeX comments"
+priority: P2
+kind: wrong-result
+area: Markdown
+files: [stdlib/Markdown/src/render/latex.jl]
+functions: ["Markdown.latexinline(::IO, ::Markdown.Link)"]
+summary: |
+  `Markdown.latex` inserts link destinations directly into `\href{...}`. A normal percent-encoded
+  URL such as `https://example.com/a%20b` therefore contains an active LaTeX `%` comment, which
+  removes the rest of the line, including the closing URL brace and visible link text.
+likelihood: |
+  Percent-encoded URLs are routine Markdown input. Spaces alone are commonly represented as `%20`,
+  so ordinary links can make the generated LaTeX fail to compile or silently consume following text.
+maybe_intended: ""
+reproducer: |
+  using Markdown
+
+  source = "[space](https://example.com/a%20b)"
+  control_source = "[space](https://example.com/ab)"
+  rendered = Markdown.latex(Markdown.parse(source))
+  control = Markdown.latex(Markdown.parse(control_source))
+
+  println("source = ", repr(source))
+  println("rendered = ", repr(rendered))
+  println("control = ", repr(control))
+  if rendered == "\\href{https://example.com/a%20b}{space}\n\n" &&
+          control == "\\href{https://example.com/ab}{space}\n\n"
+      println("REPRODUCED markdown-latex-url-percent-unescaped")
+  end
+output:
+  release: |
+    source = "[space](https://example.com/a%20b)"
+    rendered = "\\href{https://example.com/a%20b}{space}\n\n"
+    control = "\\href{https://example.com/ab}{space}\n\n"
+    REPRODUCED markdown-latex-url-percent-unescaped
+  nightly: |
+    source = "[space](https://example.com/a%20b)"
+    rendered = "\\href{https://example.com/a%20b}{space}\n\n"
+    control = "\\href{https://example.com/ab}{space}\n\n"
+    REPRODUCED markdown-latex-url-percent-unescaped
+reproduced: {release: true, nightly: true}
+expected: |
+  The URL percent sign must be escaped for LaTeX, for example
+  `\href{https://example.com/a\%20b}{space}`, so the complete link remains active LaTeX input.
+promised_by: |
+  `Markdown.latex` is documented to output its Markdown object in LaTeX format
+  (stdlib/Markdown/src/render/latex.jl:185-199). The same renderer escapes `%` in ordinary text via
+  `latexesc` (lines 120-122 and 171-182), because an unescaped `%` starts a LaTeX comment.
+cause: |
+  stdlib/Markdown/src/render/latex.jl:162-168 prints `md.url` directly inside `\href{...}` instead
+  of applying URL-safe LaTeX escaping. The Image renderer has the same pattern at lines 146-157.
+possible_fix: |
+  Escape LaTeX-special characters in link and image destinations with a URL-specific helper before
+  writing the argument. At minimum, `%`, `#`, braces, and backslashes must not be emitted as active
+  LaTeX syntax.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown latex href percent URL"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown latex link URL escape"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "Markdown latex link URL escape"'
+  notes: |
+    Searches found no exact issue or pull request. PR #51811 and PR #49586 appeared only because
+    they touch Markdown-related rendering and do not report URL escaping in `Markdown.latex`.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

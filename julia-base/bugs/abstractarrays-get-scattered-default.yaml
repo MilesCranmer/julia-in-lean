@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.abstractarray.ScatteredDefaultValues
   theorem: JuliaLean.Proofs.base.abstractarray.scatteredDefaultValues_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.ScatteredDefaultValuesReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

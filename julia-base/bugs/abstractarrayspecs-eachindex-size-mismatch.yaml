@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.AbstractArraySpecs.EachindexSizeMismatch
   theorem: JuliaLean.AbstractArraySpecs.eachindexSizeMismatch_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.EachindexSizeMismatchReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

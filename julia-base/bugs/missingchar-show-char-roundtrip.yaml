@@ -1,66 +1,94 @@
 id: missingchar-show-char-roundtrip
-title: "show(Char(0x110000)) prints '\\U110000', which the parser rejects"
+title: "show emits invalid UTF-8 when ismalformed misses a trailing byte"
 priority: P3
 kind: wrong-result
 area: MissingChar
-files: [base/char.jl, JuliaSyntax/src/julia/literal_parsing.jl]
-functions: ["show(::IO, ::AbstractChar)"]
+files: [base/char.jl, base/show.jl, JuliaSyntax/src/julia/literal_parsing.jl]
+functions:
+  - "ismalformed(::Char)"
+  - "show(::IO, ::AbstractChar)"
+  - "write(::IO, ::Char)"
+covers:
+  - char-ismalformed-exact-sequence
+  - intfuncscov-char-display
 summary: |
-  Well-formed Chars with codepoints 0x110000 to 0x1fffff (for example
-  '\U10ffff' + 1) are shown as '\U110000' ... '\U1fffff', but the parser only
-  accepts \U escapes up to 0x10ffff, so Meta.parse(repr(c)) throws ParseError.
-  The same Char parses fine when written as its bytes, '\xf4\x90\x80\x80'.
-  The ismalformed docstring itself writes this unparseable literal.
+  For reinterpret(Char, 0x41800000), the stored bytes 0x41 and 0x80 decode as two
+  characters, but ismalformed returns false. show therefore writes the malformed bytes
+  raw inside a quoted literal, and Meta.parse cannot read repr(c) back.
 likelihood: |
-  Low to moderate: besides arithmetic or conversion past U+10FFFF, ordinary
-  iteration of invalid UTF-8 yields such Chars: first("\xf4\x90\x80\x80") is the
-  well-formed Char with codepoint 0x110000 and prints as '\U110000' (checked on
-  1.13.2 and nightly). escape_string has the same \U problem for such strings
-  (bugs/show-escape-above-unicode.yaml).
+  Low: the counterexample needs a malformed Char created by reinterpretation or another
+  raw-data path; ordinary String iteration does not produce this packed value.
 maybe_intended: ""
 reproducer: |
-  c = Char(0x110000)
-  s = repr(c)
-  println("c = Char(0x110000): ismalformed = ", Base.ismalformed(c), ", codepoint = ", repr(codepoint(c)))
-  println("repr(c) = ", s)
-  r = try repr(eval(Meta.parse(s))) catch e; "THROWS " * first(split(sprint(showerror, e), '\n')) end
-  println("eval(Meta.parse(repr(c))) = ", r)
-  println("Meta.parse(\"'\\\\xf4\\\\x90\\\\x80\\\\x80'\") == c: ", eval(Meta.parse("'\\xf4\\x90\\x80\\x80'")) == c)
-  startswith(r, "THROWS") && println("REPRODUCED missingchar-show-char-roundtrip")
+  Stored at repro/char-ismalformed-exact-sequence.jl and
+  repro/missingchar-show-char-roundtrip.jl. The second file also checks the
+  Char(0x110000) escape case.
 output:
   release: |
+    ismalformed=false bytes=UInt8[0x41, 0x80] decodes to 2 chars: ['A', '\x80']
+    REPRODUCED char-ismalformed-exact-sequence
     c = Char(0x110000): ismalformed = false, codepoint = 0x00110000
     repr(c) = '\U110000'
     eval(Meta.parse(repr(c))) = THROWS ParseError:
     Meta.parse("'\\xf4\\x90\\x80\\x80'") == c: true
     REPRODUCED missingchar-show-char-roundtrip
+    ismalformed(c2) = false, repr(c2) bytes = UInt8[0x27, 0x41, 0x80, 0x27], read back = THROWS
+    REPRODUCED missingchar-show-char-roundtrip
   nightly: |
+    ismalformed=false bytes=UInt8[0x41, 0x80] decodes to 2 chars: ['A', '\x80']
+    REPRODUCED char-ismalformed-exact-sequence
     c = Char(0x110000): ismalformed = false, codepoint = 0x00110000
     repr(c) = '\U110000'
     eval(Meta.parse(repr(c))) = THROWS ParseError:
     Meta.parse("'\\xf4\\x90\\x80\\x80'") == c: true
+    REPRODUCED missingchar-show-char-roundtrip
+    ismalformed(c2) = false, repr(c2) bytes = UInt8[0x27, 0x41, 0x80, 0x27], read back = THROWS
     REPRODUCED missingchar-show-char-roundtrip
 reproduced: {release: true, nightly: true}
 expected: |
-  repr(c) is a literal that parses back to c, e.g. '\xf4\x90\x80\x80'.
+  ismalformed(c) should be true because the stored bytes are not one UTF-8 sequence.
+  show should not emit the invalid 0x80 byte raw, and its representation should read back
+  as c under Julia's character-literal syntax.
 promised_by: |
-  The show docstring (base/show.jl): the representation "should be parseable
-  Julia code when possible"; overlong and malformed Chars already use \x byte
-  escapes for this reason (base/char.jl:313-323, 354-355).
+  base/char.jl:132-133 says "Return `true` if `c` represents malformed (non-codepoint /
+  mis-encoded) data according to the encoding used by `c`." The show doc at
+  base/show.jl:497-499 says the representation "should be parseable Julia code when
+  possible."
 cause: |
-  base/char.jl:360-367 writes \U plus the hex codepoint for every well-formed,
-  non-overlong, non-printable Char, including codepoints above 0x10ffff;
-  JuliaSyntax/src/julia/literal_parsing.jl:269-273 reports "invalid unicode
-  escape sequence" when n > 0x10ffff.
+  base/char.jl:111-117 fails to mark 0x41800000 malformed even though its 0x41 0x80
+  bytes decode to two characters. base/char.jl:354-370 then follows the non-malformed
+  display path and writes the stored bytes directly, producing invalid UTF-8 between
+  the quotes.
 possible_fix: |
-  In show, use show_invalid (\x byte escapes) when codepoint(c) > 0x10ffff.
+  Make ismalformed reject stored bytes that do not encode exactly one UTF-8 sequence,
+  so show will not treat this value as a printable well-formed Char.
 duplicates:
   issues:
-    - {number: 54396, state: open, relation: duplicate}
-    - {number: 1988, state: closed, relation: related}
+    - {number: 25072, relation: related}
+    - {number: 54396, state: open, relation: related}
+  prs:
+    - {number: 55152, relation: related}
+    - {number: 25559, relation: related}
+    - {number: 54393, state: closed, relation: related}
+    - {number: 61625, relation: related}
   queries:
-    - "issues: U110000"
-    - "issues: show char invalid escape"
+    - "issues: ismalformed"
+    - "issues: isoverlong"
+    - "issues: decode_overlong"
+    - 'issues: "malformed Char codepoint"'
+    - 'issues: "Char arithmetic malformed"'
+    - 'issues: "overlong char"'
+    - "PRs: ismalformed"
+    - "PRs: isoverlong"
+    - "PRs: decode_overlong"
+    - 'PRs: "malformed Char codepoint"'
+    - 'PRs: "Char arithmetic malformed"'
+    - 'PRs: "overlong char"'
 lean:
-  property: JuliaLean.MissingChar.ShowCharParses
-  theorem: JuliaLean.MissingChar.showCharParses_refuted
+  property: JuliaLean.Proofs.base.char.NonMalformedIsOneSequence
+  theorem: JuliaLean.Proofs.base.char.refute_exact_sequence
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.char.NonMalformedIsOneSequenceReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.ShowCharLiteralRoundTripReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.CharDisplayBehaviorReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)

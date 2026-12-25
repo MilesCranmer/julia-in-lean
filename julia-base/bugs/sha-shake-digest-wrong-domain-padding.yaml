@@ -1,0 +1,98 @@
+id: sha-shake-digest-wrong-domain-padding
+title: "SHA.digest!(::SHAKE_128_CTX) / SHA.digest!(::SHAKE_256_CTX) inherits SHA-3's 0x06/0x86 domain padding instead of FIPS 202 SHAKE's 0x1f/0x9f, returning a wrong cryptographic digest, and 3-arg digest!(::SHAKE, d, p) fails to mark ctx.used"
+priority: P1
+kind: wrong-result
+area: SHA
+files: [stdlib/SHA/src/shake.jl, stdlib/SHA/src/sha3.jl]
+functions:
+  - "SHA.digest!(::SHA.SHAKE_128_CTX)"
+  - "SHA.digest!(::SHA.SHAKE_256_CTX)"
+  - "SHA.digest!(::SHA.SHAKE, ::UInt, ::Ptr{UInt8})"
+summary: |
+  `SHA` exports `SHAKE_128_CTX` and `SHAKE_256_CTX` (`abstract type SHAKE <: SHA3_CTX end` in
+  `stdlib/SHA/src/shake.jl:1-14`) and documents the stateful `ctx = CTX(); update!(ctx, data);
+  digest!(ctx)` interface at the top of `SHA.jl`. However:
+  1. **Silent wrong cryptographic digest**: `shake.jl` defines no 1-argument `digest!(::SHAKE)`
+     method, so calling `digest!(ctx)` on a `SHAKE_128_CTX` or `SHAKE_256_CTX` dispatches to
+     `digest!(::SHA3_CTX)` in `stdlib/SHA/src/sha3.jl:53-77`, which pads with SHA-3's domain
+     separator `0x06`/`0x86` instead of FIPS 202 SHAKE's `0x1f`/`0x9f`. For `b"abc"`,
+     `ctx = SHAKE_128_CTX(); update!(ctx, b"abc"); digest!(ctx)` silently returns
+     `fcc203c61def7b0e9be84d2eecc0b610` instead of the FIPS 202 SHAKE128 digest
+     `5881092dd818bf5cf8a3ddb793fbcba7` (`shake128(b"abc", UInt(16))`), and `SHAKE_256_CTX`
+     similarly returns `3a985da7...` instead of `48336660...` (`shake256(b"abc", UInt(32))`).
+  2. **Broken finalization state**: in the 3-argument `digest!(context::T, d::UInt, p::Ptr{UInt8})
+     where {T<:SHAKE}` (`stdlib/SHA/src/shake.jl:71-75`), the `if d <= blocklen(T)` branch
+     returns without setting `context.used = true`. As a result, `update!(ctx, ...)` after
+     `digest!` silently succeeds instead of throwing `"Cannot update CTX after digest! has been
+     called on it"`, and a second `digest!` re-XORs the padded buffer and returns a different,
+     corrupted digest.
+likelihood: |
+  Any user following the top-level `SHA` module docstring (`ctx = SHAKE_128_CTX(); update!(ctx,
+  data); digest!(ctx)`) for streaming SHAKE128/SHAKE256 silently gets an invalid cryptographic
+  digest that matches neither SHAKE nor SHA-3, with no error or warning.
+maybe_intended: ""
+reproducer: |
+  using SHA
+  ctx = SHAKE_128_CTX()
+  update!(ctx, b"abc")
+  bytes2hex(digest!(ctx))            # => "fcc203c61def7b0e9be84d2eecc0b610" (WRONG!)
+  bytes2hex(shake128(b"abc", UInt(16))) # => "5881092dd818bf5cf8a3ddb793fbcba7" (FIPS 202)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    SHAKE_128 digest!(ctx) = fcc203c61def7b0e9be84d2eecc0b610
+    shake128(b"abc", 16)  = 5881092dd818bf5cf8a3ddb793fbcba7
+    SHAKE_256 digest!(ctx) = 3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532
+    shake256(b"abc", 32)  = 483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739
+    after digest!(ctx3, 16, p): used=false 1st==2nd? false update! after digest! succeeded? true
+    REPRODUCED sha-shake-digest-wrong-domain-padding
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    SHAKE_128 digest!(ctx) = fcc203c61def7b0e9be84d2eecc0b610
+    shake128(b"abc", 16)  = 5881092dd818bf5cf8a3ddb793fbcba7
+    SHAKE_256 digest!(ctx) = 3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532
+    shake256(b"abc", 32)  = 483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739
+    after digest!(ctx3, 16, p): used=false 1st==2nd? false update! after digest! succeeded? true
+    REPRODUCED sha-shake-digest-wrong-domain-padding
+reproduced: {release: true, nightly: true}
+expected: |
+  `digest!(ctx)` on `SHAKE_128_CTX` / `SHAKE_256_CTX` should use FIPS 202 SHAKE domain padding
+  (`0x1f`/`0x9f`), returning `5881092dd818bf5cf8a3ddb793fbcba7` (SHAKE128) and
+  `483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739` (SHAKE256) for `b"abc"`,
+  and 3-argument `digest!(ctx, d, p)` should mark `ctx.used = true` for all `d` so subsequent
+  `update!` calls throw and repeated `digest!` calls do not corrupt the state.
+promised_by: |
+  `SHA` module docstring (`stdlib/SHA/src/SHA.jl:6-27`, exporting `SHAKE_128_CTX`,
+  `SHAKE_256_CTX`, `update!`, `digest!`), `digest!` docstring (`stdlib/SHA/src/common.jl:82-107`,
+  "Updating the context after calling `digest!` on it will error"), and NIST FIPS 202 Section 6.2
+  (SHAKE domain suffix `1111` -> padding byte `0x1f`/`0x9f`).
+cause: |
+  `SHAKE` subtypes `SHA3_CTX` (`stdlib/SHA/src/shake.jl:1`) without overriding 1-argument
+  `digest!(::SHAKE)`, so `digest!(ctx)` inherits `digest!(::SHA3_CTX)` (`sha3.jl:53-77`) with
+  SHA-3's `0x06`/`0x86` domain separator. In `shake.jl:71-75`, the `d <= blocklen(T)` branch
+  returns without setting `context.used = true`.
+possible_fix: |
+  1. Define `digest!(ctx::T) where {T<:SHAKE}` (and/or `digest!(ctx::T, d::Integer)`) using the
+     `0x1f`/`0x9f` SHAKE padding and `digestlen(T)` default length.
+  2. Set `context.used = true` in the `if d <= blocklen(T)` branch of `digest!(context::T, d::UInt, p::Ptr{UInt8})`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia SHAKE_128_CTX OR SHAKE_256_CTX OR "shake.jl" OR "0x1f" SHAKE'
+    - 'JuliaCrypto/SHA.jl SHAKE OR digest'
+  notes: |
+    No duplicate issue found in JuliaLang/julia or JuliaCrypto/SHA.jl. Closed SHA.jl#85 requested
+    marking contexts used after `digest!` generally, SHA.jl#94 fixed the `usedspace == blocklen-1`
+    byte in `shake128`, and SHA.jl#118 fixed a 32-bit `UInt32` argument mismatch; none reported
+    1-arg `digest!(::SHAKE)` inheriting SHA-3's `0x06` padding or 3-arg `digest!(::SHAKE, d, p)`
+    omitting `context.used = true` when `d <= blocklen(T)`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ShaShakeDigestWrongDomainPadding.ShakeDigestFips202AndFinalizes
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ShaShakeDigestWrongDomainPadding.ShakeDigestFips202AndFinalizes_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ShaShakeDigestWrongDomainPadding.ShakeDigestFips202AndFinalizes_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ShaShakeDigestWrongDomainPadding.ShakeDigestFips202AndFinalizesReasonable_refuted
+    Also proved `witness_shake128_abc_wrong_domain_byte_and_unused`,
+    `witness_shake128_boundary_167_wrong_domain_byte`, and
+    `control_shake128_long_output_marks_used` in JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

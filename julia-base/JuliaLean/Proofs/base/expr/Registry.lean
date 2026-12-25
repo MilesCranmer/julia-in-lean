@@ -1,4 +1,5 @@
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.expr.LegacyProofs
 import JuliaLean.Proofs.base.expr.Refutations
 import JuliaLean.Proofs.base.expr.RowEntries
@@ -6,6 +7,24 @@ import JuliaLean.Proofs.base.expr.RowEntries
 namespace JuliaLean.ExprReflect
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def CopyIndependentReasonable : Prop := ∀ (value : CopyVal) (fresh : Nat),
+  ReasonableInt (fresh : Int) →
+  ReasonableInt ((copyIds value).length : Int) →
+  allIdsBelow value fresh = true →
+  idsDisjoint (copyIds value) (copyIds (copyExprs fresh value)) = true
+
+theorem CopyIndependentReasonable_weaken :
+    CopyIndependent → CopyIndependentReasonable :=
+  fun h value fresh _ _ => h value fresh
+
+theorem CopyIndependentReasonable_refuted : ¬ CopyIndependentReasonable := by
+  unfold CopyIndependentReasonable
+  intro h
+  have shared := h copyAliasWitness 2 (by decide) (by decide +kernel) (by decide +kernel)
+  revert shared
+  decide +kernel
 
 def entriesExpr : List Entry := [
   { id := "exprreflect-copy-equal", juliaFile := "base/expr.jl"
@@ -18,6 +37,8 @@ def entriesExpr : List Entry := [
     statement := "copy(::Expr) shares no mutable Expr identity with the original when all fresh identities are new."
     source := "requested tree-independence invariant; base/expr.jl:45,67-81", status := .refuted
     prop := ``CopyIndependent, thm := some ``copyIndependent_refuted
+    rprop := some ``CopyIndependentReasonable, rweaken := some ``CopyIndependentReasonable_weaken,
+    rstatus := .refuted, rthm := some ``CopyIndependentReasonable_refuted,
     issue := "none found (queries: copy Expr QuoteNode alias OR shared; QuoteNode copy)"
     notes := "An Expr stored as QuoteNode.value is returned unchanged; mutating it through the copy changes the original. The generic copy doc promises a shallow copy, so this is P2 and may be intended." },
   { id := "exprreflect-isexpr", juliaFile := "base/expr.jl"

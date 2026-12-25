@@ -1,0 +1,98 @@
+id: bignums-gmp-pow-trailing-zero-uint-wrap
+covers: [gmp-unsigned-exponent-exact, gmp-bigint-exponent-full-domain, gmp-unsigned-mutation, gmp-unsigned-allocation, gmp-unsigned-inplace, gmp-integer-exponent-alias, gmp-integer-base-bigint-exponent, gmp-checked-integer-exponent, gmp-checked-integer-base-exponent, bignums-gmp-power-unsigned, bignums-gmp-power-bigint, bignums-gmp-checked-power, gmp-checked-bigint-exponent]
+title: "BigInt powers with 2^64 trailing zero bits silently return 1"
+priority: P3
+kind: wrong-result
+area: BigNums
+files: [base/gmp.jl]
+functions: ["^(::BigInt, ::Integer)", "Base.checked_pow(::BigInt, ::Integer)", "MPZ.pow_ui"]
+summary: |
+  On 64-bit Julia, BigInt(4) ^ (big(1) << 63) and
+  BigInt(16) ^ (big(1) << 62) both return 1. Each mathematical result has
+  exactly 2^64 trailing zero bits, but GMP multiplies the exponent by the
+  base's trailing-zero count in an unsigned 64-bit type, wraps that count to
+  zero, and finishes exponentiating the stripped base 1. Base.checked_pow
+  returns the same silent wrong result.
+likelihood: |
+  The exponents are enormous and a correct result cannot fit in addressable
+  memory, so ordinary code should reject these calls before allocation. The
+  exact boundary is nevertheless reachable through Julia's public BigInt API,
+  and returning 1 without an error can silently invalidate arbitrary-precision
+  numerical or symbolic calculations.
+maybe_intended: |
+  No. The exponentiation docstring allows integer overflow generally, but BigInt
+  is Julia's arbitrary-precision integer type. For an unrepresentable allocation,
+  an overflow or allocation error is acceptable; the unrelated value 1 is not.
+  Base.checked_pow delegates to the same method despite documenting overflow
+  checks where applicable.
+reproducer: |
+  BigInt(4) ^ (big(1) << 63)              # 1
+  BigInt(16) ^ (big(1) << 62)             # 1
+  Base.checked_pow(4, big(1) << 63)        # 1
+output:
+  release: |
+    GMP 6.3.0, Culong = UInt64
+    BigInt(4) ^ (big(1) << 63) => 1 (child exit 0)
+    BigInt(16) ^ (big(1) << 62) => 1 (child exit 0)
+    Base.checked_pow(4, big(1) << 63) => 1 (child exit 0)
+    REPRODUCED bignums-gmp-pow-trailing-zero-uint-wrap
+  nightly: |
+    GMP 6.3.0, Culong = UInt64
+    BigInt(4) ^ (big(1) << 63) => 1 (child exit 0)
+    BigInt(16) ^ (big(1) << 62) => 1 (child exit 0)
+    Base.checked_pow(4, big(1) << 63) => 1 (child exit 0)
+    REPRODUCED bignums-gmp-pow-trailing-zero-uint-wrap
+reproduced: {release: true, nightly: true}
+expected: |
+  Reject each result as too large before attempting its impossible allocation.
+  In particular, do not return a finite BigInt unrelated to the mathematical
+  power. Base.checked_pow must reject the same input rather than report success.
+promised_by: |
+  base/promotion.jl:463-480 defines ^ as exponentiation. base/checked.jl:360-366
+  says checked_pow calculates x^y while checking for overflow where applicable.
+  base/gmp.jl:641-658 already throws OverflowError for exponents above
+  typemax(Culong), explicitly because the result cannot be represented.
+cause: |
+  base/gmp.jl:639-658 accepts any nonnegative exponent through typemax(Culong)
+  and passes it to GMP's mpz_pow_ui. GMP 6.3.0 mpz/n_pow_ui.c:213-218 strips
+  low zero bits and computes rtwos_bits = e * btwos in mp_bitcnt_t. On this
+  64-bit build that unsigned multiplication wraps 2^63 * 2 and 2^62 * 4 to
+  zero. Lines 229-247 then exponentiate the stripped base 1 and return 1,
+  because the wrapped trailing-zero count contributes neither bits nor limbs.
+possible_fix: |
+  Before calling GMP, bound the result bit count using checked arithmetic from
+  ndigits(abs(x), base=2) and y, and throw OverflowError when the required limb
+  count exceeds GMP's or Julia's addressable limit. GMP should also use checked
+  arithmetic for e * btwos, but Julia must not silently accept a wrong result
+  from the bundled library.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "BigInt pow trailing zero wrap"'
+    - 'gh search issues --repo JuliaLang/julia "BigInt power returns 1"'
+    - 'gh search issues --repo JuliaLang/julia "mpz_pow_ui trailing zero"'
+    - 'gh search issues --repo JuliaLang/julia "BigInt exponent UInt64"'
+    - 'gh search prs --repo JuliaLang/julia "BigInt pow trailing zero"'
+    - 'gh search prs --repo JuliaLang/julia "mpz_pow_ui trailing zero"'
+  notes: |
+    No Julia issue or PR reports this boundary. GMP's 2020 bug thread
+    https://gmplib.org/list-archives/gmp-bugs/2020-September/004867.html reports
+    the same trailing-zero count overflow with a different base and exponent.
+    GMP 6.2.1 release notes say mpz_pow_ui overflow detection was tightened, but
+    this exact-wrap-to-zero case remains in the bundled GMP 6.3.0 source.
+lean:
+  property: JuliaLean.Proofs.base.gmp.Layer1.UnsignedPowerExact
+  theorem: JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerUnsigned_refuted
+  notes: |
+    These compiled refutations share the 64-bit trailing-zero multiplication
+    overflow witness described above:
+    - JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerBigint_refuted
+    - JuliaLean.Proofs.base.gmp.MethodPromises.unsignedMutation_refuted
+    - JuliaLean.Proofs.base.gmp.MethodPromises.unsignedAllocation_refuted
+    - JuliaLean.Proofs.base.gmp.MethodPromises.unsignedInplace_refuted
+    - JuliaLean.Proofs.base.gmp.RemainingMethodPromises.integerExponentAlias_refuted
+    - JuliaLean.Proofs.base.gmp.RemainingMethodPromises.integerBaseBigintExponent_refuted
+    - JuliaLean.Proofs.base.gmp.RemainingMethodPromises.checkedIntegerExponent_refuted
+    - JuliaLean.Proofs.base.gmp.RemainingMethodPromises.checkedIntegerBaseExponent_refuted
+    - JuliaLean.Derived.Topic7.Group1.BignumsGmpCheckedPower_refuted

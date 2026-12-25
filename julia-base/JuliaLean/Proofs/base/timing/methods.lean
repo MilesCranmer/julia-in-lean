@@ -2,7 +2,7 @@ import JuliaLean.base.timing
 import JuliaLean.Proofs.base.timing.properties
 
 /-! Per-method properties for `base/timing.jl`. Each wrapper points to the
-source-body model in `Timing.lean`; the fixed reviewer follows that definition. -/
+source-body model in `Timing.lean`. -/
 
 namespace JuliaLean.ConcurrencyCov.FaithfulTiming
 

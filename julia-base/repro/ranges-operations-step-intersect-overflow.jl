@@ -11,3 +11,10 @@ if Int8(116) in r && Int8(116) in s && !(Int8(116) in t) && last(t) == 110
 else
     error("step/step intersection overflow did not reproduce: $t")
 end
+left = CartesianIndices(((typemin(Int) + 1):2:typemin(Int),))
+right = CartesianIndices((0:2:0,))
+result = intersect(left, right)
+point = CartesianIndex(typemin(Int) + 1)
+@assert isempty(left) && !(point in left) && !(point in right) && point in result
+println("empty left = ", isempty(left), "; intersection contains extra point = ", point in result)
+println("REPRODUCED multidimensional-region-intersection-geometry")

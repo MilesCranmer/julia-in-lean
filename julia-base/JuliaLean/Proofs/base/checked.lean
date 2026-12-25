@@ -3,6 +3,7 @@ import JuliaLean.base.div
 import JuliaLean.base.operators
 import JuliaLean.Proofs.base.int
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/checked.jl`
@@ -12,7 +13,7 @@ range, independently of the model's intrinsic calls and manual multiplication th
 -/
 namespace JuliaLean.Proofs.base.checked
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.checked
 
@@ -133,7 +134,7 @@ def ArithUInt128MultiplicationReport : Prop :=
     | .ok r => ArithOverflowReport .u128 (x.val * y.val) r
     | .error _ => False
 
-end Round1
+end Layer1
 
 open JuliaLean JuliaLean.C JuliaLean.base.checked JuliaLean.base.int JuliaLean.base.bool JuliaLean.Proofs.base.int
 private instance {α : Type} [DecidableEq α] : DecidableEq (Jl α)
@@ -1469,6 +1470,31 @@ theorem negativePowerUnits_refuted : ¬ NegativePowerUnits := by
   have hn : ¬ ((JInt.lit .u8 255).val = 1 ∨ (JInt.lit .u8 255).val = -1) := by decide
   exact hn hf
 
+def NegativePowerUnitsReasonable : Prop :=
+  ∀ (t s : IntTy) (x : JInt t) (p : JInt s),
+    JuliaLean.Reasonable.ReasonableJInt x → JuliaLean.Reasonable.ReasonableJInt p →
+    p.val < 0 →
+    ((∃ z, checkedPow (checkedPowerBySquaring powerBySquaringBits checkedMulBits) x p = .ok z) ∨
+     (∃ z, checkedPowerBySquaring powerBySquaringBits checkedMulBits x p = .ok z)) →
+    x.val = 1 ∨ x.val = -1
+
+theorem NegativePowerUnitsReasonable_weaken :
+    NegativePowerUnits → NegativePowerUnitsReasonable :=
+  fun h t s x p _ _ => h t s x p
+
+theorem NegativePowerUnitsReasonable_refuted : ¬ NegativePowerUnitsReasonable := by
+  intro h
+  have bad := h .u8 .i8 (JInt.lit .u8 255) (JInt.lit .i8 (-1)) (by decide) (by decide)
+  have hp : (JInt.lit .i8 (-1)).val < 0 := by decide
+  have hz : (∃ z, checkedPow (checkedPowerBySquaring powerBySquaringBits checkedMulBits)
+        (JInt.lit .u8 255) (JInt.lit .i8 (-1)) = .ok z) ∨
+      (∃ z, checkedPowerBySquaring powerBySquaringBits checkedMulBits
+        (JInt.lit .u8 255) (JInt.lit .i8 (-1)) = .ok z) := by
+    exact Or.inl ⟨JInt.lit .u8 255, by decide⟩
+  have hf := bad hp hz
+  have hn : ¬ ((JInt.lit .u8 255).val = 1 ∨ (JInt.lit .u8 255).val = -1) := by decide
+  exact hn hf
+
 /- The power-by-squaring callee is defined in `base/intfuncs.jl`. Its contract for a
    nonnegative exponent is exact power or checked overflow. -/
 def CheckedPowerExact : Prop :=
@@ -1665,10 +1691,10 @@ end JuliaLean.Proofs.base.checked
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group19
+namespace JuliaLean.Derived.Topic4.Group19
 
 open JuliaLean JuliaLean.base.checked JuliaLean.Proofs.base.checked
-open JuliaLean.Proofs.base.checked.Round1 JuliaLean.Proofs.base.int
+open JuliaLean.Proofs.base.checked.Layer1 JuliaLean.Proofs.base.int
 
 /-- A nonnegative integer is its own least symmetric upper bound. -/
 theorem checkedMagnitudeNonnegative (n : Int) (hn : 0 ≤ n) : StateMagnitude n n := by
@@ -1676,14 +1702,14 @@ theorem checkedMagnitudeNonnegative (n : Int) (hn : 0 ≤ n) : StateMagnitude n 
   intro bound
   omega
 
-theorem CheckedUnsignedAbsoluteMagnitude_proven : JuliaLean.Proofs.base.checked.Round1.UnsignedAbsoluteMagnitude := by
+theorem CheckedUnsignedAbsoluteMagnitude_proven : JuliaLean.Proofs.base.checked.Layer1.UnsignedAbsoluteMagnitude := by
   intro t ht x
   have hmin : t.min = 0 := by
     cases t <;> simp_all [IntTy.signed, IntTy.min]
   have hx : 0 ≤ x.val := by simpa only [hmin] using x.property.1
   exact checkedMagnitudeNonnegative x.val hx
 
-theorem CheckedBoolAbsoluteMagnitude_proven : JuliaLean.Proofs.base.checked.Round1.BooleanAbsoluteMagnitude := by
+theorem CheckedBoolAbsoluteMagnitude_proven : JuliaLean.Proofs.base.checked.Layer1.BooleanAbsoluteMagnitude := by
   intro x
   apply checkedMagnitudeNonnegative
   cases x <;> decide
@@ -1716,37 +1742,37 @@ theorem checkedIntrinsicComplete (t : IntTy) (n : Int) :
   · simp only [decide_eq_true_eq]
     omega
 
-theorem IntarithCheckedSignedAddReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithSignedAdditionReport := by
+theorem IntarithCheckedSignedAddReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithSignedAdditionReport := by
   intro t h x y
   rw [addWithOverflowSignedExact h x y]
   exact checkedIntrinsicComplete t (x.val + y.val)
 
-theorem IntarithCheckedUnsignedAddReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithUnsignedAdditionReport := by
+theorem IntarithCheckedUnsignedAddReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithUnsignedAdditionReport := by
   intro t h x y
   rw [addWithOverflowUnsignedExact h x y]
   exact checkedIntrinsicComplete t (x.val + y.val)
 
-theorem IntarithCheckedSignedSubReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithSignedSubtractionReport := by
+theorem IntarithCheckedSignedSubReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithSignedSubtractionReport := by
   intro t h x y
   rw [subWithOverflowSignedExact h x y]
   exact checkedIntrinsicComplete t (x.val - y.val)
 
-theorem IntarithCheckedUnsignedSubReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithUnsignedSubtractionReport := by
+theorem IntarithCheckedUnsignedSubReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithUnsignedSubtractionReport := by
   intro t h x y
   rw [subWithOverflowUnsignedExact h x y]
   exact checkedIntrinsicComplete t (x.val - y.val)
 
-theorem IntarithCheckedSignedIntrinsicMulReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithSignedIntrinsicMultiplicationReport := by
+theorem IntarithCheckedSignedIntrinsicMulReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithSignedIntrinsicMultiplicationReport := by
   intro t h _ x y
   rw [mulWithOverflowSignedExact h x y]
   exact checkedIntrinsicComplete t (x.val * y.val)
 
-theorem IntarithCheckedUnsignedIntrinsicMulReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithUnsignedIntrinsicMultiplicationReport := by
+theorem IntarithCheckedUnsignedIntrinsicMulReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithUnsignedIntrinsicMultiplicationReport := by
   intro t h _ x y
   rw [mulWithOverflowUnsignedExact h x y]
   exact checkedIntrinsicComplete t (x.val * y.val)
 
-theorem IntarithCheckedBoolAddReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithBooleanAdditionReport := by
+theorem IntarithCheckedBoolAddReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithBooleanAdditionReport := by
   intro x y
   have hv : (addWithOverflowBool x y).1.val = ArithBoolValue x + ArithBoolValue y := by
     cases x <;> cases y <;> decide
@@ -1757,7 +1783,7 @@ theorem IntarithCheckedBoolAddReport_proven : JuliaLean.Proofs.base.checked.Roun
     rw [hv]
     omega
 
-theorem IntarithCheckedBoolSubReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithBooleanSubtractionReport := by
+theorem IntarithCheckedBoolSubReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithBooleanSubtractionReport := by
   intro x y
   have hv : (subWithOverflowBool x y).1.val = ArithBoolValue x - ArithBoolValue y := by
     cases x <;> cases y <;> decide
@@ -1768,7 +1794,7 @@ theorem IntarithCheckedBoolSubReport_proven : JuliaLean.Proofs.base.checked.Roun
     rw [hv]
     omega
 
-theorem IntarithCheckedBoolMulReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithBooleanMultiplicationReport := by
+theorem IntarithCheckedBoolMulReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithBooleanMultiplicationReport := by
   intro x y
   cases x <;> cases y <;> decide
 
@@ -1785,7 +1811,7 @@ theorem checkedSourceFldU128 (x y : JInt .u128) :
   · simp [hy, IntTy.signed, Bind.bind, Except.bind, Pure.pure, Except.pure,
       JuliaLean.base.int.lit]
 
-theorem IntarithCheckedUint128MulReport_proven : JuliaLean.Proofs.base.checked.Round1.ArithUInt128MultiplicationReport := by
+theorem IntarithCheckedUint128MulReport_proven : JuliaLean.Proofs.base.checked.Layer1.ArithUInt128MultiplicationReport := by
   intro x y
   have hfld : ArithFldU128 = (JInt.fld (t := .u128)) := by
     funext a b
@@ -1796,7 +1822,7 @@ theorem IntarithCheckedUint128MulReport_proven : JuliaLean.Proofs.base.checked.R
   rw [hfld, hm]
   exact checkedIntrinsicComplete .u128 (x.val * y.val)
 
-end JuliaLean.ChatGPT.Batch4.Group19
+end JuliaLean.Derived.Topic4.Group19
 
 
 namespace JuliaLean.Proofs.base.checked
@@ -1845,6 +1871,8 @@ def entries : List JuliaLean.Registry.Entry := [
     statement := "A successful checked integer power with negative exponent has base +1 or -1.",
     source := "base/checked.jl:364-366; base/intfuncs.jl:388-392,418-421", status := .refuted,
     prop := ``NegativePowerUnits, thm := some ``negativePowerUnits_refuted,
+    rprop := some ``NegativePowerUnitsReasonable, rweaken := some ``NegativePowerUnitsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``NegativePowerUnitsReasonable_refuted,
     issue := "none found (issues: checked_pow unsigned negative; unsigned negative exponent; power_by_squaring typemax. PRs: power_by_squaring unsigned; checked_pow negative; negative exponent UInt)" },
   { id := "intarith-checked-overflow-reports-exact", juliaFile := "base/checked.jl",
     juliaFns := ["add_with_overflow", "sub_with_overflow", "mul_with_overflow"],
@@ -1893,62 +1921,62 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["checked_abs(::UnsignedInt)@127"],
     statement := "For every unsigned built-in integer width and every value, source checkedAbsUnsigned returns the nonnegative least symmetric upper bound of the input's mathematical integer value. The universal order characterization fully determines the magnitude and is independent of the identity implementation; a constant/wrong return does not satisfy it. Return type is the input JInt type, with no allocation/error branch.",
     source := "base/checked.jl:127; documentation: base/checked.jl:108–119; doc/src/base/math.md:216", status := .proven,
-    prop := ``Round1.UnsignedAbsoluteMagnitude, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.CheckedUnsignedAbsoluteMagnitude_proven },
+    prop := ``Layer1.UnsignedAbsoluteMagnitude, thm := some ``JuliaLean.Derived.Topic4.Group19.CheckedUnsignedAbsoluteMagnitude_proven },
   { id := "checked-bool-absolute-magnitude", juliaFile := "base/checked.jl",
     juliaFns := ["checked_abs(::Bool)@128"],
     statement := "For both Boolean inputs, source checkedAbsBool returns a Boolean whose numeric value is the nonnegative least symmetric upper bound of the input's numeric value; universal bounds specify the complete magnitude contract without a literal identity equation or expected-result callback. The Bool result type and absence of an error branch are represented by the actual source function's type.",
     source := "base/checked.jl:128; documentation: base/checked.jl:108–119; doc/src/base/math.md:216", status := .proven,
-    prop := ``Round1.BooleanAbsoluteMagnitude, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.CheckedBoolAbsoluteMagnitude_proven },
+    prop := ``Layer1.BooleanAbsoluteMagnitude, thm := some ``JuliaLean.Derived.Topic4.Group19.CheckedBoolAbsoluteMagnitude_proven },
   { id := "intarith-checked-signed-add-report", juliaFile := "base/checked.jl",
     juliaFns := ["add_with_overflow@136"],
     statement := "SignedInt addition, all five widths and every pair. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models.",
     source := "base/checked.jl:136; documentation: base/checked.jl:5–11,130–134; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithSignedAdditionReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedSignedAddReport_proven },
+    prop := ``Layer1.ArithSignedAdditionReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedSignedAddReport_proven },
   { id := "intarith-checked-unsigned-add-report", juliaFile := "base/checked.jl",
     juliaFns := ["add_with_overflow@137"],
     statement := "UnsignedInt addition, all five widths and every pair. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models.",
     source := "base/checked.jl:137; documentation: base/checked.jl:5–11,130–134; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithUnsignedAdditionReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedUnsignedAddReport_proven },
+    prop := ``Layer1.ArithUnsignedAdditionReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedUnsignedAddReport_proven },
   { id := "intarith-checked-signed-sub-report", juliaFile := "base/checked.jl",
     juliaFns := ["sub_with_overflow@200"],
     statement := "SignedInt subtraction, all five widths and every pair. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models.",
     source := "base/checked.jl:200; documentation: base/checked.jl:5–11,194–198; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithSignedSubtractionReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedSignedSubReport_proven },
+    prop := ``Layer1.ArithSignedSubtractionReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedSignedSubReport_proven },
   { id := "intarith-checked-unsigned-sub-report", juliaFile := "base/checked.jl",
     juliaFns := ["sub_with_overflow@201"],
     statement := "UnsignedInt subtraction, all five widths and every pair. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models.",
     source := "base/checked.jl:201; documentation: base/checked.jl:5–11,194–198; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithUnsignedSubtractionReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedUnsignedSubReport_proven },
+    prop := ``Layer1.ArithUnsignedSubtractionReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedUnsignedSubReport_proven },
   { id := "intarith-checked-signed-intrinsic-mul-report", juliaFile := "base/checked.jl",
     juliaFns := ["mul_with_overflow@239"],
     statement := "Signed intrinsic multiplication for every actually selected Int8/16/32/64 pair on the modeled 64-bit target. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models. The Lean native-Int architecture is explicitly 64-bit (base/int.lean:8 and checked.lean:144–145,300,396,493); the separate complete architecture-dispatch blocker retains 32-bit selection/native result types. The excluded128-bit type is selected by its more-specific source method, with a complete all-input contract (signed blocked, unsigned stated), not an accuracy/domain restriction.",
     source := "base/checked.jl:62–73,239,257–274; documentation: base/checked.jl:5–11,233–237; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithSignedIntrinsicMultiplicationReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedSignedIntrinsicMulReport_proven },
+    prop := ``Layer1.ArithSignedIntrinsicMultiplicationReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedSignedIntrinsicMulReport_proven },
   { id := "intarith-checked-unsigned-intrinsic-mul-report", juliaFile := "base/checked.jl",
     juliaFns := ["mul_with_overflow@240"],
     statement := "Unsigned intrinsic multiplication for every actually selected UInt8/16/32/64 pair on the modeled 64-bit target. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models. The Lean native-Int architecture is explicitly 64-bit (base/int.lean:8 and checked.lean:144–145,300,396,493); the separate complete architecture-dispatch blocker retains 32-bit selection/native result types. The excluded128-bit type is selected by its more-specific source method, with a complete all-input contract (signed blocked, unsigned stated), not an accuracy/domain restriction.",
     source := "base/checked.jl:62–73,240,275–281; documentation: base/checked.jl:5–11,233–237; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithUnsignedIntrinsicMultiplicationReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedUnsignedIntrinsicMulReport_proven },
+    prop := ``Layer1.ArithUnsignedIntrinsicMultiplicationReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedUnsignedIntrinsicMulReport_proven },
   { id := "intarith-checked-bool-add-report", juliaFile := "base/checked.jl",
     juliaFns := ["add_with_overflow@138"],
     statement := "All Boolean pairs produce the exact native Int sum and false overflow flag; cancellation and all integer order cuts independently characterize the value. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models. The Lean native-Int architecture is explicitly 64-bit (base/int.lean:8 and checked.lean:144–145,300,396,493); the separate complete architecture-dispatch blocker retains 32-bit selection/native result types.",
     source := "base/checked.jl:138; documentation: base/checked.jl:130–134; base/bool.jl:145–150", status := .proven,
-    prop := ``Round1.ArithBooleanAdditionReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedBoolAddReport_proven },
+    prop := ``Layer1.ArithBooleanAdditionReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedBoolAddReport_proven },
   { id := "intarith-checked-bool-sub-report", juliaFile := "base/checked.jl",
     juliaFns := ["sub_with_overflow@202"],
     statement := "All Boolean pairs produce the exact native Int difference and false overflow flag; cancellation and all integer order cuts independently characterize the value. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models. The Lean native-Int architecture is explicitly 64-bit (base/int.lean:8 and checked.lean:144–145,300,396,493); the separate complete architecture-dispatch blocker retains 32-bit selection/native result types.",
     source := "base/checked.jl:202; documentation: base/checked.jl:194–198; base/bool.jl:145–150", status := .proven,
-    prop := ``Round1.ArithBooleanSubtractionReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedBoolSubReport_proven },
+    prop := ``Layer1.ArithBooleanSubtractionReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedBoolSubReport_proven },
   { id := "intarith-checked-bool-mul-report", juliaFile := "base/checked.jl",
     juliaFns := ["mul_with_overflow@241"],
     statement := "All Boolean pairs produce the Boolean exact product, with false overflow flag. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models.",
     source := "base/checked.jl:241; documentation: base/checked.jl:233–237; base/bool.jl:149–150", status := .proven,
-    prop := ``Round1.ArithBooleanMultiplicationReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedBoolMulReport_proven },
+    prop := ``Layer1.ArithBooleanMultiplicationReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedBoolMulReport_proven },
   { id := "intarith-checked-uint128-mul-report", juliaFile := "base/checked.jl",
     juliaFns := ["mul_with_overflow@277"],
     statement := "All UInt128 pairs, including zero and maximal values, return a complete exact-residue/overflow report without an unexpected error. For fixed-width reporting, an integer quotient witnesses exact = returned value + k*2^width, false flag is equivalent to equality with the exact integer, and true flag is equivalent to being below typemin or above typemax. The result carrier supplies its representable range. No successful-result premise, selected sample operands, bounded multiplication factor, callee law or expected-answer callback. Subjects are the actual source-mirrored declarations in JuliaLean/base/checked.lean:280–301,473–494,563–584,645–681,396 as applicable, already bound to runtime_intrinsics_c arithmetic or actual Bool models. The floor-division binding uses actual base/div.lean:fld_same_numeric564–565,div_Unsigned_Down680 and base/int.lean:div_UInt1281763; no Boolean correction, copied constructor/promotion bridge or JInt.fld adapter. The Lean native-Int architecture is explicitly 64-bit (base/int.lean:8 and checked.lean:144–145,300,396,493); the separate complete architecture-dispatch blocker retains 32-bit selection/native result types.",
     source := "base/checked.jl:277–280; documentation: base/checked.jl:5–11,233–237; doc/src/base/math.md:212–230", status := .proven,
-    prop := ``Round1.ArithUInt128MultiplicationReport, thm := some ``JuliaLean.ChatGPT.Batch4.Group19.IntarithCheckedUint128MulReport_proven }
+    prop := ``Layer1.ArithUInt128MultiplicationReport, thm := some ``JuliaLean.Derived.Topic4.Group19.IntarithCheckedUint128MulReport_proven }
 ]
 
 end JuliaLean.Proofs.base.checked

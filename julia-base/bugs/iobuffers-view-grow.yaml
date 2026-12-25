@@ -5,7 +5,7 @@ kind: wrong-exception
 area: IOBuffers
 files: [base/iobuffer.jl]
 functions: ["ensureroom_slowpath(::GenericIOBuffer, ...)", "get_used_span(::IOBuffer)", "_similar_data(::GenericIOBuffer, ::Int)", "truncate(::GenericIOBuffer, ::Integer)"]
-covers: [iobuffers-write-at-position, iobuffers-append-at-end, iobuffers-truncate]
+covers: [iobuffers-write-at-position, iobuffers-append-at-end, iobuffers-truncate, iobuffers-write-read-roundtrip, iobuffers-pipe-fifo, iobuffer-maxsize-write-cap, iobuffer-position-bounds, iobuffers-pipe-mark-reset]
 summary: |
   IOBuffer(data; write=true) accepts any AbstractVector{UInt8}. For data that is not a
   Memory or Vector (e.g. a view), the result is a GenericIOBuffer{SubArray}. When a
@@ -13,6 +13,9 @@ summary: |
   for IOBuffer, so write throws MethodError; truncate to a larger size does the same.
   After take!, the next write allocates a Vector via similar and fails to store it in
   the SubArray-typed field (MethodError from convert).
+  The compiled pipe mark/reset counterexample reaches the same missing method
+  through a zero-byte write after maxsize falls below the retained size. The
+  write throws before mark or reset runs.
 likelihood: |
   IOBuffer(view(...); write=true) is uncommon; writes that fit in the view work.
 maybe_intended: |
@@ -22,14 +25,21 @@ maybe_intended: |
 reproducer: |
   io = IOBuffer(view(zeros(UInt8, 4), 1:4); write=true)
   write(io, "hello")   # MethodError: no method matching get_used_span(::GenericIOBuffer{SubArray...})
+  pipe = PipeBuffer(view(UInt8[0], 1:1); maxsize=1)
+  pipe.maxsize = 0
+  Base.unsafe_write(pipe, Ptr{UInt8}(0), UInt(0)) # MethodError(get_used_span)
 output:
   release: |
     write(io, "hello") = MethodError: no method matching get_used_span(::Base.Generic
     write after take! = MethodError
+    bounded seekable, pipe, roundtrip, truncate = (MethodError, MethodError, MethodError, MethodError)
+    zero-byte pipe write = MethodError(get_used_span)
     REPRODUCED iobuffers-view-grow
   nightly: |
     write(io, "hello") = MethodError: no method matching get_used_span(::Base.Generic
     write after take! = MethodError
+    bounded seekable, pipe, roundtrip, truncate = (MethodError, MethodError, MethodError, MethodError)
+    zero-byte pipe write = MethodError(get_used_span)
     REPRODUCED iobuffers-view-grow
 reproduced: {release: true, nightly: true}
 expected: |
@@ -53,19 +63,29 @@ duplicates:
 lean:
   property: JuliaLean.IOBuffers.WriteNoMethodError
   theorem: JuliaLean.IOBuffers.writeNoMethodError_refuted
+  notes: |
+    The view-growth counterexample is used in JuliaLean.Proofs.base.iobuffer.writeReadRoundtrip_native_refuted,
+    JuliaLean.Proofs.base.iobuffer.pipeFIFO_native_refuted,
+    JuliaLean.Proofs.base.iobuffer.maxsizeCapsWrites_native_refuted and
+    JuliaLean.Proofs.base.iobuffer.positionBoundsAfterOperations_native_refuted.
+    The compiled full and reasonable-input pipe witnesses are
+    JuliaLean.Proofs.base.iobuffer.PipeMarkReset_refuted and
+    JuliaLean.Proofs.base.iobuffer.PipeMarkResetReasonable_refuted.
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
   reproduced: true
   output: |
-    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
-    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
     == release
     write(io, "hello") = MethodError: no method matching get_used_span(::Base.Generic
     write after take! = MethodError
     bounded seekable, pipe, roundtrip, truncate = (MethodError, MethodError, MethodError, MethodError)
+    zero-byte pipe write = MethodError(get_used_span)
     REPRODUCED iobuffers-view-grow
     == nightly
     write(io, "hello") = MethodError: no method matching get_used_span(::Base.Generic
     write after take! = MethodError
     bounded seekable, pipe, roundtrip, truncate = (MethodError, MethodError, MethodError, MethodError)
+    zero-byte pipe write = MethodError(get_used_span)
     REPRODUCED iobuffers-view-grow
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027

@@ -59,3 +59,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.rational.Models1Group20.CheckedLengthNativeRationalRangeCorrect
   theorem: JuliaLean.Proofs.base.rational.Models1Group20.checkedLengthNativeRationalRange_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Models1Group20.CheckedLengthNativeRationalRangeCorrectReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/RationalRangesAndRounding.lean`) compiles with the same witness.

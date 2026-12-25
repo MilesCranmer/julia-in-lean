@@ -1,0 +1,87 @@
+id: tar-extract-copy-symlinks-cyclic-stackoverflow
+title: "Tar.extract(...; copy_symlinks=true) overflows the stack or OOMs in Tar.link_target on cyclic symlinks with a path suffix"
+priority: P1
+kind: crash
+area: Stdlib
+files: [stdlib/Tar/src/extract.jl]
+functions:
+  - "Tar.extract"
+  - "Tar.extract_tarball"
+  - "Tar.link_target"
+summary: |
+  When extracting a tarball with `copy_symlinks=true` (also used automatically on Windows or
+  any filesystem where symlinks cannot be created), a cyclic symlink whose target includes a
+  trailing path component (such as a single symlink `a -> a/b` or a mutual cycle `a -> b/x`,
+  `b -> a/y`) causes unbounded recursion in `Tar.link_target`, crashing with `StackOverflowError`
+  (or exhausting gigabytes of host RAM on unlimited-stack Linux environments before overflowing).
+likelihood: |
+  High for untrusted or cross-platform tarballs extracted with `copy_symlinks=true` (the
+  automatic default on Windows without Developer Mode / symlink privileges): a 512-byte
+  tarball containing a single entry `a -> a/b` deterministically crashes or OOMs the Julia
+  process despite `Tar.extract` explicitly claiming to safely skip cyclic symlinks.
+maybe_intended: ""
+reproducer: |
+  import Tar
+  mktempdir() do src
+      symlink("a/b", joinpath(src, "a"))
+      io = IOBuffer()
+      Tar.create(src, io)
+      seekstart(io)
+      mktempdir() do dst
+          Tar.extract(io, dst; copy_symlinks=true) # StackOverflowError / OOM in Tar.link_target
+      end
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Warning: detected a stack overflow; program state may be corrupted, so further execution might be unreliable.
+    Warning: detected a stack overflow; program state may be corrupted, so further execution might be unreliable.
+    Tar.extract(copy_symlinks=true) on self-cycle a -> a/b => StackOverflowError
+    Tar.extract(copy_symlinks=true) on mutual cycle a -> b/x, b -> a/y => StackOverflowError
+    Control direct cycle a -> a => extracted=String[]
+    REPRODUCED tar-extract-copy-symlinks-cyclic-stackoverflow
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Warning: detected a stack overflow; program state may be corrupted, so further execution might be unreliable.
+    Warning: detected a stack overflow; program state may be corrupted, so further execution might be unreliable.
+    Tar.extract(copy_symlinks=true) on self-cycle a -> a/b => StackOverflowError
+    Tar.extract(copy_symlinks=true) on mutual cycle a -> b/x, b -> a/y => StackOverflowError
+    Control direct cycle a -> a => extracted=String[]
+    REPRODUCED tar-extract-copy-symlinks-cyclic-stackoverflow
+reproduced: {release: true, nightly: true}
+expected: |
+  `Tar.extract(tarball, dir; copy_symlinks=true)` detects the symlink cycle in `link_target`
+  and skips the cyclic symlink cleanly, matching how direct cycles like `a -> a` are handled.
+promised_by: |
+  `Tar.extract` docstring (`stdlib/Tar/src/Tar.jl:227-231`):
+  "If `copy_symlinks` is `true` then instead of extracting symbolic links as such, they will be
+  extracted as copies of what they link to if they are internal to the tarball and if it is
+  possible to do so. ... Symlinks which are in any way cyclic will also not be copied and will
+  instead be skipped."
+cause: |
+  In `stdlib/Tar/src/extract.jl:208-245`, when resolving an intermediate path component `prefix`
+  that is itself a symlink (`what isa AbstractString`) with remaining components in `link_parts`,
+  line 232 recursively calls `link_target(paths, prefix, what)` without tracking visited paths
+  (no `seen` set). Cycle detection in `follow_symlink_chain` (`extract.jl:62-66`) runs only
+  after `link_target` finishes, so any symlink whose prefix traverses a cycle recurses forever.
+possible_fix: |
+  Thread a `seen::Set{String}` (or `Vector{String}`) of currently-resolving symlink paths through
+  `link_target(paths, path, link, seen)` and return `nothing` whenever `prefix in seen` (or
+  `path in seen`) before making the recursive call on `stdlib/Tar/src/extract.jl:232`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia Tar link_target StackOverflowError"
+    - "JuliaIO/Tar.jl link_target OR StackOverflowError OR cyclic"
+  notes: |
+    No duplicate found in JuliaLang/julia or JuliaIO/Tar.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.StylingTarPrintf.TarCyclicSymlinkRecursion.LinkTargetTerminates
+  theorem: JuliaLean.Proofs.Bugs.StylingTarPrintf.TarCyclicSymlinkRecursion.LinkTargetTerminates_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.TarCyclicSymlinkRecursion.LinkTargetTerminates_refuted
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.TarCyclicSymlinkRecursion.LinkTargetTerminatesReasonable_refuted
+    Proved by full induction on `fuel : Nat` (`witness_cyclic_diverges`), showing
+    non-termination for every finite recursion depth. Both are in
+    JuliaLean/Proofs/Bugs/StylingTarPrintf.lean.

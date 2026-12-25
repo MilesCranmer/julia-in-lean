@@ -50,5 +50,8 @@ duplicates:
     - {number: 43055, state: merged, relation: related}
   queries: ["issues: startswith IO", "issues: startswith IOBuffer", "issues: startswith EOFError", "prs: startswith EOFError"]
 lean:
-  property: JuliaLean.Proofs.base.strings.util.Round6.StartswithIoEof
-  theorem: JuliaLean.Proofs.base.strings.util.Round6.startswithIoEof_refuted
+  property: JuliaLean.Proofs.base.strings.util.Layer6.StartswithIoEof
+  theorem: JuliaLean.Proofs.base.strings.util.Layer6.startswithIoEof_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.util.Layer6.StartswithIoEofReasonable_refuted (`JuliaLean/Proofs/base/strings/util.lean`)

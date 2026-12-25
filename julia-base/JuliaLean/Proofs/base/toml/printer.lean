@@ -1,6 +1,7 @@
 import JuliaLean.Proofs.base.docs.Docs
 import JuliaLean.Proofs.base.expr
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.toml.printer
 
 
@@ -407,6 +408,22 @@ theorem inlineArrayTableValid_refuted : ¬ InlineArrayTableValid := by
   rw [aot_rejected] at this
   cases this
 
+def InlineArrayTableValidReasonable : Prop :=
+  ∀ (env : Env), FloatsValid env → ∀ (id : Nat) (a : List (CP × TV)) (out : Out),
+    JuliaLean.Reasonable.ReasonableInt (id : Int) →
+    JuliaLean.Reasonable.ReasonableInt (a.length : Int) →
+    printToml env id a = .ok out → Toml.accepted out = true
+
+theorem InlineArrayTableValidReasonable_weaken :
+    InlineArrayTableValid → InlineArrayTableValidReasonable :=
+  fun h env hf id a out _ _ => h env hf id a out
+
+theorem InlineArrayTableValidReasonable_refuted : ¬ InlineArrayTableValidReasonable := by
+  intro h
+  have := h envInline1 envInline1_floats 0 aotData _ (by decide) (by decide) aot_print
+  rw [aot_rejected] at this
+  cases this
+
 /-- A scalar value: no table, array or value needing conversion, and no string (which could
 hold an invalid character). -/
 def scalar : TV → Bool
@@ -438,6 +455,24 @@ theorem sorted_rhs :
 theorem inlineSortedBy_refuted : ¬ InlineSortedBy := by
   intro h
   have := h envSortedRev 4 abData rfl (by decide)
+  rw [sorted_lhs, sorted_rhs] at this
+  have := congrArg (fun r => match r with | .ok o => o | .error _ => []) this
+  simp at this
+
+def InlineSortedByReasonable : Prop :=
+  ∀ (env : Env) (n : Nat) (kvs : List (CP × TV)),
+    JuliaLean.Reasonable.ReasonableInt (n : Int) →
+    JuliaLean.Reasonable.ReasonableInt (kvs.length : Int) →
+    env.sorted = true → (∀ kv ∈ kvs, scalar kv.2 = true) →
+    printInlineTable env n kvs = printInlineTable { env with sorted := false } n (sortKeysBy env.byFn kvs)
+
+theorem InlineSortedByReasonable_weaken :
+    InlineSortedBy → InlineSortedByReasonable :=
+  fun h env n kvs _ _ => h env n kvs
+
+theorem InlineSortedByReasonable_refuted : ¬ InlineSortedByReasonable := by
+  intro h
+  have := h envSortedRev 4 abData (by decide) (by decide) rfl (by decide)
   rw [sorted_lhs, sorted_rhs] at this
   have := congrArg (fun r => match r with | .ok o => o | .error _ => []) this
   simp at this
@@ -670,19 +705,27 @@ def entries : List Entry := [
   proven "docssyntaxcov-toml-print-api" "base/toml/printer.jl" ["print"]
     "All four print overloads delegate to root print_table with the requested conversion."
     "base/toml/printer.jl:386-393" ``TomlPrint.PrintApi ``TomlPrint.printApi,
-  refuted "docssyntaxcov-toml-print-inline-array-table" "base/toml/printer.jl" ["print_table", "print"]
-    "Every TOML.print result parses as TOML."
-    "stdlib/TOML/src/TOML.jl print docstring"
-    "none found (queries: TOML print, TOML print inline_tables, TOML print array of tables inline)"
-    "An inline-marked element in an array of tables prints as a bare inline table after [[a]]."
-    ``TomlPrint.InlineArrayTableValid ``TomlPrint.inlineArrayTableValid_refuted,
-  refuted "docssyntaxcov-toml-print-by-inline" "base/toml/printer.jl"
-    ["print_inline_table", "print_hoisted_inline_comments", "print"]
-    "sorted=true applies the by function to inline tables."
-    "stdlib/TOML/src/TOML.jl print docstring"
-    "#46385 (closed, related); queries: TOML print sorted by, TOML inline table"
-    "Inline tables use plain key sorting and ignore by."
-    ``TomlPrint.InlineSortedBy ``TomlPrint.inlineSortedBy_refuted,
+  { (refuted "docssyntaxcov-toml-print-inline-array-table" "base/toml/printer.jl" ["print_table", "print"]
+      "Every TOML.print result parses as TOML."
+      "stdlib/TOML/src/TOML.jl print docstring"
+      "none found (queries: TOML print, TOML print inline_tables, TOML print array of tables inline)"
+      "An inline-marked element in an array of tables prints as a bare inline table after [[a]]."
+      ``TomlPrint.InlineArrayTableValid ``TomlPrint.inlineArrayTableValid_refuted) with
+    rprop := some ``TomlPrint.InlineArrayTableValidReasonable,
+    rweaken := some ``TomlPrint.InlineArrayTableValidReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``TomlPrint.InlineArrayTableValidReasonable_refuted },
+  { (refuted "docssyntaxcov-toml-print-by-inline" "base/toml/printer.jl"
+      ["print_inline_table", "print_hoisted_inline_comments", "print"]
+      "sorted=true applies the by function to inline tables."
+      "stdlib/TOML/src/TOML.jl print docstring"
+      "#46385 (closed, related); queries: TOML print sorted by, TOML inline table"
+      "Inline tables use plain key sorting and ignore by."
+      ``TomlPrint.InlineSortedBy ``TomlPrint.inlineSortedBy_refuted) with
+    rprop := some ``TomlPrint.InlineSortedByReasonable,
+    rweaken := some ``TomlPrint.InlineSortedByReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``TomlPrint.InlineSortedByReasonable_refuted },
 ]
 
 end JuliaLean.Proofs.base.toml.printer

@@ -15,6 +15,9 @@ import JuliaLean.Proofs.base.array
 import JuliaLean.Proofs.base.bitarray.common.count
 import JuliaLean.Proofs.base.bitarray.common.reshape
 import JuliaLean.Proofs.base.bitarray.common.shift
+import JuliaLean.Proofs.base.bitarray.Refutations
+import JuliaLean.Reasonable
+import JuliaLean.Reasonable.Array
 
 namespace JuliaLean.CompletionState4
 
@@ -73,22 +76,22 @@ end JuliaLean.CompletionState4
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- An invalid scalar index fails before reading or mutating storage. -/
 theorem scalar_invalid_read_write {N : Nat} {X : Type}
     (convert : X → BitMutationM Bool) (B : BitArray N) (x : X) (i : I64)
     (s : State) (hn : 0 ≤ B.len.val) (hi : ¬ (int 1 ≤ i ∧ i ≤ B.len)) :
-    (bitArrayGetIndex Round5.Round2.checkBitArrayBounds B i).run s =
+    (bitArrayGetIndex Layer5.Layer2.checkBitArrayBounds B i).run s =
       (.error .bounds, s) ∧
-    (bitArraySetIndex Round5.Round2.checkBitArrayBounds convert B x i).run s =
+    (bitArraySetIndex Layer5.Layer2.checkBitArrayBounds convert B x i).run s =
       (.error .bounds, s) := by
   constructor <;>
     simp only [bitArrayGetIndex, bitArraySetIndex, shape_run_bind,
@@ -100,21 +103,21 @@ theorem scalar_valid_conversion_error {N : Nat} {X : Type}
     (e : JuliaLean.base.range.Exc) (s : State)
     (hn : 0 ≤ B.len.val) (hi : int 1 ≤ i ∧ i ≤ B.len)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (bitArraySetIndex Round5.Round2.checkBitArrayBounds
-      Round5.Round2.convertBoolMutation B x i).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
+    (bitArraySetIndex Layer5.Layer2.checkBitArrayBounds
+      Layer5.Layer2.convertBoolMutation B x i).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
   simp only [bitArraySetIndex, shape_run_bind, scalar_bounds_run B i s hn,
     hi, and_self, ite_true, scalar_conversion_error x e s he]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
@@ -123,10 +126,10 @@ def scalarObservation {N : Nat} (B : BitArray N) (s : State) (i : I64)
     (rd : Id (Except Error Bool × MutableMemory U64)) (wr : Id (Except Error (BitArray N) × MutableMemory U64)) : Prop :=
   if int 1 ≤ i ∧ i ≤ B.len then
     rd.1 = .ok (bitAt s B (i.val.toNat - 1)) ∧
-    (Round5.Round2.ScalarIndexAgrees.match_1 (fun _ _ => Prop) converted wr.1
+    (Layer5.Layer2.ScalarIndexAgrees.match_1 (fun _ _ => Prop) converted wr.1
       (fun value _ =>
         bitValues wr.2 B = (bitValues s B).set (i.val.toNat - 1) value ∧
-        Round5.Round2.PackedInvariant wr.2 B)
+        Layer5.Layer2.PackedInvariant wr.2 B)
       (fun _ _ => wr.2 = s)
       (fun _ _ => False))
   else rd.1 = .error .bounds ∧ wr.1 = .error .bounds ∧ wr.2 = s
@@ -155,7 +158,7 @@ theorem scalarObservation_ok {N : Nat} (B : BitArray N) (s : State) (i : I64)
     (hi : int 1 ≤ i ∧ i ≤ B.len)
     (hr : rd = (.ok (bitAt s B (i.val.toNat - 1)), s)) (hw : wr = (.ok B', s'))
     (hb : bitValues s' B = (bitValues s B).set (i.val.toNat - 1) value)
-    (hp : Round5.Round2.PackedInvariant s' B) :
+    (hp : Layer5.Layer2.PackedInvariant s' B) :
     scalarObservation B s i (.ok value) rd wr := by
   simp only [scalarObservation, hi, ite_true, hr, hw]
   exact ⟨True.intro, hb, hp⟩
@@ -168,7 +171,7 @@ theorem scalarObservation_valid {N : Nat} (B : BitArray N) (s : State) (i : I64)
     (he : ∀ e, converted = .error e → ∃ e', wr = (.error e', s))
     (hv : ∀ value, converted = .ok value → ∃ B' s', wr = (.ok B', s') ∧
       bitValues s' B = (bitValues s B).set (i.val.toNat - 1) value ∧
-      Round5.Round2.PackedInvariant s' B) :
+      Layer5.Layer2.PackedInvariant s' B) :
     scalarObservation B s i converted rd wr := by
   cases hc : converted with
   | error e =>
@@ -183,7 +186,7 @@ theorem scalar_public_read_initial_at {N : Nat} (xs : List Bool) (dims : List I6
     (hi : int 1 ≤ i ∧ i ≤ int xs.length) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
     let s := initWords (encodeBits xs)
-    (bitArrayGetIndex Round5.Round2.checkBitArrayBounds B i).run s =
+    (bitArrayGetIndex Layer5.Layer2.checkBitArrayBounds B i).run s =
       (.ok (bitAt s B (i.val.toNat - 1)), s) := by
   let B : BitArray N := ⟨0, int xs.length, dims⟩
   let s := initWords (encodeBits xs)
@@ -204,8 +207,8 @@ theorem scalar_public_write_initial_at {N : Nat} (xs : List Bool) (dims : List I
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
     let B : BitArray N := ⟨0, int xs.length, dims⟩
     let s := initWords (encodeBits xs)
-    (bitArraySetIndex Round5.Round2.checkBitArrayBounds
-      Round5.Round2.convertBoolMutation B x i).run s =
+    (bitArraySetIndex Layer5.Layer2.checkBitArrayBounds
+      Layer5.Layer2.convertBoolMutation B x i).run s =
         (.ok B, initWords (encodeBits (xs.set (i.val.toNat - 1) value))) := by
   let B : BitArray N := ⟨0, int xs.length, dims⟩
   let s := initWords (encodeBits xs)
@@ -230,21 +233,21 @@ theorem scalar_set_initial_bits {N : Nat} (xs : List Bool) (dims : List I64)
 
 theorem scalar_set_initial_invariant {N : Nat} (xs : List Bool) (dims : List I64)
     (i : Nat) (value : Bool) (hn : xs.length ≤ 9223372036854775807) :
-    Round5.Round2.PackedInvariant (initWords (encodeBits (xs.set i value)))
+    Layer5.Layer2.PackedInvariant (initWords (encodeBits (xs.set i value)))
       (⟨0, int xs.length, dims⟩ : BitArray N) := by
   have hp := scalar_initial_invariant (N := N) (xs.set i value) dims
     (by simpa only [List.length_set] using hn)
   simpa only [List.length_set] using hp
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 
 theorem scalarFrozenFromObservation {N : Nat} (xs : List Bool) (dims : List I64) (i : I64)
@@ -253,27 +256,27 @@ theorem scalarFrozenFromObservation {N : Nat} (xs : List Bool) (dims : List I64)
     let B : BitArray N := ⟨0, int xs.length, dims⟩
     let s := initWords (encodeBits xs)
     scalarObservation B s i (JuliaLean.base.range.JConvert.convert (T := Bool) x)
-      ((bitArrayGetIndex Round5.Round2.checkBitArrayBounds B i).run s)
-      ((bitArraySetIndex Round5.Round2.checkBitArrayBounds
-        Round5.Round2.convertBoolMutation B x i).run s) →
-      Round5.Round2.ScalarIndexAgrees xs dims i x hr hs := by
+      ((bitArrayGetIndex Layer5.Layer2.checkBitArrayBounds B i).run s)
+      ((bitArraySetIndex Layer5.Layer2.checkBitArrayBounds
+        Layer5.Layer2.convertBoolMutation B x i).run s) →
+      Layer5.Layer2.ScalarIndexAgrees xs dims i x hr hs := by
   exact fun h => h
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
-/-- Scalar access and conversion obey the frozen contract at every rank. -/
+/-- Scalar access and conversion obey the contract at every rank. -/
 theorem BitarraysScalarIndex_proven :
-    JuliaLean.Proofs.base.bitarray.Round5.ScalarIndexAgrees := by
+    JuliaLean.Proofs.base.bitarray.Layer5.ScalarIndexAgrees := by
   intro N xs dims i X _ x hRank _ hSize _ hbound
   have hn : xs.length ≤ 9223372036854775807 := by
     change xs.length < 4611686018427387903 at hbound
@@ -283,36 +286,36 @@ theorem BitarraysScalarIndex_proven :
     omega
   let B : BitArray N := ⟨0, int xs.length, dims⟩
   let s := initWords (encodeBits xs)
-  let rd := (bitArrayGetIndex Round5.Round2.checkBitArrayBounds B i).run s
-  let wr := (bitArraySetIndex Round5.Round2.checkBitArrayBounds
-    Round5.Round2.convertBoolMutation B x i).run s
+  let rd := (bitArrayGetIndex Layer5.Layer2.checkBitArrayBounds B i).run s
+  let wr := (bitArraySetIndex Layer5.Layer2.checkBitArrayBounds
+    Layer5.Layer2.convertBoolMutation B x i).run s
   apply scalarFrozenFromObservation xs dims i x hRank hSize
   change scalarObservation B s i (JuliaLean.base.range.JConvert.convert (T := Bool) x) rd wr
   by_cases hi : int 1 ≤ i ∧ i ≤ B.len
   · apply scalarObservation_valid B s i _ rd wr hi
     · exact scalar_public_read_initial_at xs dims i hn hi
     · intro e he
-      exact ⟨Round5.Round2.mutationErrorOfRange e,
+      exact ⟨Layer5.Layer2.mutationErrorOfRange e,
         scalar_valid_conversion_error B x i e s hnonneg hi he⟩
     · intro value he
       refine ⟨B, initWords (encodeBits (xs.set (i.val.toNat - 1) value)), ?_, ?_, ?_⟩
       · exact scalar_public_write_initial_at xs dims i x value hn hi he
       · exact scalar_set_initial_bits xs dims (i.val.toNat - 1) value hn
       · exact scalar_set_initial_invariant xs dims (i.val.toNat - 1) value hn
-  · have h := scalar_invalid_read_write Round5.Round2.convertBoolMutation
+  · have h := scalar_invalid_read_write Layer5.Layer2.convertBoolMutation
       B x i s hnonneg hi
     exact scalarObservation_invalid B s i _ rd wr hi h.1 h.2
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch4.Group8
+namespace JuliaLean.Derived.Topic4.Group8
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 set_option maxHeartbeats 1000000
 
@@ -328,19 +331,19 @@ theorem group8_mutableGet_nonpositive {α : Type} (s : MutableMemory α)
     simp only [mutableGet, shape_run_bind, shape_vector_run, ha, hbad,
       decide_false, Bool.not_false, ite_true]
     rfl
-end JuliaLean.ChatGPT.Batch4.Group8
+end JuliaLean.Derived.Topic4.Group8
 end
 
 section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch4.Group8
+namespace JuliaLean.Derived.Topic4.Group8
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 /-- Advancing the chunk quotient by one never wraps a native integer. -/
 theorem iteration_chunk_address_value (i : I64) :
@@ -421,7 +424,7 @@ theorem iteration_inside {N : Nat} (s : State) (b : BitArray N) (i : I64)
   rfl
 
 /-- Full native-state iteration, including aliases, unread tail bits, and negative states. -/
-theorem BitarrayBitArrayIteratorYields_proven : JuliaLean.Proofs.base.bitarray.Archive20261102Round6.BitArrayIterationFull := by
+theorem BitarrayBitArrayIteratorYields_proven : JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.BitArrayIterationFull := by
   intro N s b i hv
   rcases hv with ⟨hvalid, hlen, _hrank, _hdims, _hshape, hcover, hassigned, _hmem⟩
   dsimp only
@@ -433,20 +436,20 @@ theorem BitarrayBitArrayIteratorYields_proven : JuliaLean.Proofs.base.bitarray.A
       simp only [hi, hb, ite_false, ite_true, and_self]
     · rw [iteration_ended s b i (by omega)]
       simp only [hi, hb, ite_false, and_self]
-end JuliaLean.ChatGPT.Batch4.Group8
+end JuliaLean.Derived.Topic4.Group8
 end
 
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -470,7 +473,7 @@ theorem mtx_square_bounds (B : BitMatrix) (n : Nat) (hinput : MatrixInput B n n)
   · have he : n = 9223372036854775807 := by omega
     rw [he] at hp
     omega
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -479,14 +482,14 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 10000
 set_option backward.isDefEq.respectTransparency false
@@ -514,7 +517,7 @@ theorem spc_slice_callback (xs : List Bool) (r : BitRange) (s : State)
   change bitValues (initWords (encodeBits xs)) (vectorBits xs) = xs at hvalues
   rw [hvalues]
   exact spc_makeBitVector_run s _ (Nat.le_trans (spc_slice_length xs r) hn)
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -523,14 +526,14 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
@@ -576,7 +579,7 @@ theorem spc_valid_read (s : State) (handle : Nat) (hv : s.validVector handle)
   rw [packedObserve_intRange _ hlen] at hi
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hi
   have hbound := List.mem_range.mp hj
-  obtain ⟨word, hw⟩ := JuliaLean.ChatGPT.Batch4.Group8.iteration_assigned_word
+  obtain ⟨word, hw⟩ := JuliaLean.Derived.Topic4.Group8.iteration_assigned_word
     (s.contents handle) j hbound assigned
   have hind : (int ((j + 1 : Nat) : Int)).val.toNat - 1 = j := by
     rw [packedInt_val _ (by omega), Int.toNat_natCast]
@@ -584,7 +587,7 @@ theorem spc_valid_read (s : State) (handle : Nat) (hv : s.validVector handle)
   have hword : spc_visible_word s handle (int ((j + 1 : Nat) : Int)) = word := by
     simp only [spc_visible_word, hind, hw, Option.getD_some]
   rw [hword]
-  exact JuliaLean.ChatGPT.Batch4.Group8.group8_mutableGet_of_contents s handle j word hv hw
+  exact JuliaLean.Derived.Topic4.Group8.group8_mutableGet_of_contents s handle j word hv hw
 
 /-- A finite Boolean observation agrees with its stream inside the logical
     extent and uses false outside it. -/
@@ -624,7 +627,7 @@ theorem spc_padded_word (s : State) (a : BitVector) (ha : ValidIterationStorage 
   · rw [if_pos hi]
   · rw [if_neg hi]
     exact hpad _ (by omega) (by omega)
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -767,7 +770,7 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch9.Group5
+namespace JuliaLean.Derived.Topic9.Group5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.array
@@ -847,7 +850,7 @@ theorem Models1G15ScalarBoundsState_proven :
 theorem sp_bit_address (i : I64) :
     (getChunksId i).2 = int ((WrappedZeroBasedScalar i % 64).toNat : Int) := by
   apply Subtype.ext
-  rw [(bh_address i).2, JuliaLean.ChatGPT.Batch2.Group4.packedInt_val]
+  rw [(bh_address i).2, JuliaLean.Derived.Topic2.Group4.packedInt_val]
   · have h0 := Int.emod_nonneg (WrappedZeroBasedScalar i) (by decide : (64 : Int) ≠ 0)
     omega
   · have h1 := Int.emod_lt_of_pos (WrappedZeroBasedScalar i) (by decide : (0 : Int) < 64)
@@ -877,7 +880,7 @@ theorem sp_internalRead_valid (s : MutableMemory U64) (a : Nat) (i : I64)
             have hb : (WrappedZeroBasedScalar i % 64).toNat < 64 := by
               have hmod := Int.emod_lt_of_pos (WrappedZeroBasedScalar i) (by decide : (0 : Int) < 64)
               omega
-            rw [JuliaLean.ChatGPT.Batch3.Group1.scalar_mask_test word _ hb, sp_bit_math]
+            rw [JuliaLean.Derived.Topic3.Group1.scalar_mask_test word _ hb, sp_bit_math]
 
 theorem Models1G15GetindexValues_proven :
     JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarGetIndexValues := by
@@ -987,7 +990,127 @@ theorem Models1G15SetindexBoolValues_proven :
               | ok u =>
                   refine ⟨rfl, ?_⟩
                   simpa only [(bh_address i).1, (bh_address i).2] using hs.2
-end JuliaLean.ChatGPT.Batch9.Group5
+
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1 in
+theorem bitArrayChunkInBounds_proven :
+    JuliaLean.Proofs.base.bitarray.BitArrayChunkInBounds := by
+  intro xs i hn hlow hhigh
+  obtain ⟨hi, he⟩ := scalar_valid_index_coordinates xs i hn ⟨hlow, hhigh⟩
+  have hread := scalar_read_initial xs (i.val.toNat - 1) hn hi
+  dsimp only [vectorBits]
+  rw [← he] at hread
+  rw [hread, scalar_bitAt_initial xs [int xs.length] _ hn hi]
+
+private theorem unsignedOneShift (i : I64) :
+    shl_Int (u64 1) i =
+      if 0 ≤ i.val ∧ i.val < 64 then shl_int (u64 1) (int i.val.toNat) else u64 0 := by
+  have hs := (JuliaLean.Proofs.base.int.shiftIntCount_proven .u64 (u64 1) i).2.1
+  by_cases hi : 0 ≤ i.val
+  · rw [if_pos hi] at hs
+    by_cases hj : i.val < 64
+    · rw [if_pos ⟨hi, hj⟩]
+      apply Subtype.ext
+      rw [hs, JuliaLean.Proofs.base.int.shl_int_val,
+        JuliaLean.Proofs.base.int.pattern_of_nonneg]
+      · rw [JuliaLean.Derived.Topic2.Group4.packedInt_val i.val.toNat (by omega), Int.toNat_natCast]
+      · rw [JuliaLean.Derived.Topic2.Group4.packedInt_val i.val.toNat (by omega)]
+        omega
+    · rw [if_neg (fun h => hj h.2)]
+      apply Subtype.ext
+      rw [hs]
+      have hk : 64 ≤ i.val.toNat := by omega
+      have hpow : (2 : Int) ^ i.val.toNat = (2 : Int) ^ (i.val.toNat - 64) * 2 ^ (64 : Nat) := by
+        rw [← Int.pow_add, show i.val.toNat - 64 + 64 = i.val.toNat by omega]
+      change (1 * (2 : Int) ^ i.val.toNat) % (2 : Int) ^ (64 : Nat) = 0
+      rw [Int.one_mul, hpow, Int.mul_emod_left]
+  · rw [if_neg hi] at hs
+    rw [if_neg (fun h => hi h.1)]
+    apply Subtype.ext
+    rw [hs]
+    have hp : (0 : Nat) < (-i.val).toNat := by omega
+    have hp' : 2 ≤ (2 : Int) ^ (-i.val).toNat := by
+      change 2 ≤ ((2 ^ (-i.val).toNat : Nat) : Int)
+      have hpow := Nat.pow_le_pow_right (by decide : 0 < (2 : Nat)) (by omega : 1 ≤ (-i.val).toNat)
+      omega
+    change (1 : Int) / (2 : Int) ^ (-i.val).toNat = 0
+    exact Int.ediv_eq_zero_of_lt (by decide) (by omega)
+
+private theorem unchangedWithZeroMask (old : U64) (x : Bool) :
+    JuliaLean.base.int.ifelse x (or_int old (u64 0)) (and_int old (not_int (u64 0))) = old := by
+  cases x
+  · change and_int old (not_int (u64 0)) = old
+    apply JuliaLean.Derived.Topic2.Group4.packedBit_ext
+    intro k hk
+    simp only [JuliaLean.Derived.Topic3.Group1.scalar_packedBit_and,
+      JuliaLean.Derived.Topic3.Group1.scalar_packedBit_not _ _ hk,
+      JuliaLean.Derived.Topic2.Group4.packedBit_zero, Bool.not_false, Bool.and_true]
+  · exact JuliaLean.Derived.Topic3.Group1.dequePackedOrZero old
+
+theorem unsafeSetIndexAtReturnsWord_proven : UnsafeSetIndexAtReturnsWord := by
+  intro a x i j s header hv hh
+  obtain ⟨m, off, n, slots, hw⟩ := validVector_vecAt hv
+  have he : header = ⟨(m, off), n⟩ := Option.some.inj (hh.symm.trans hw.1)
+  subst header
+  have hl : (s.contents a).length = n.val.toNat := by
+    rw [hw.contents]
+    exact vwWindow_length hw
+  dsimp only
+  simp only [JuliaLean.base.bitarray.Models1Group15.unsafeSetIndexAt,
+    stateExcept_bind, stateExcept_pure]
+  rw [sp_mutableGet_valid s a i hv]
+  by_cases hb : i.val < 1 ∨ n.val < i.val
+  · rw [if_pos hb]
+    by_cases hlow : i.val < 1
+    · simp only [hlow, ite_true, and_self]
+    · have hnone : (s.contents a)[(i.val - 1).toNat]? = none :=
+        List.getElem?_eq_none_iff.mpr (by rw [hl]; omega)
+      simp only [hlow, hnone, ite_false, and_self]
+  · rw [if_neg hb, if_neg (by omega : ¬ i.val < 1)]
+    cases hread : (s.contents a)[(i.val - 1).toNat]? with
+    | none => exact ⟨rfl, rfl⟩
+    | some cell =>
+      cases cell with
+      | none => exact ⟨rfl, rfl⟩
+      | some old =>
+        let p := (off.val - 1).toNat + (i.val - 1).toNat
+        have hp : (off.val - 1 + i.val - 1).toNat = p := by
+          have ho := hw.2.2.1
+          dsimp only [p]
+          omega
+        have hraw : slots[p]? = some (some old) := by
+          rw [hw.contents] at hread
+          simpa only [vwWindow, List.getElem?_take, if_pos (by omega : (i.val - 1).toNat < n.val.toNat),
+            List.getElem?_drop, p] using hread
+        have hwrite (word : U64) :
+            (mutableSet a word i).run s =
+              (.ok (), {s with memories := s.memories.set m (slots.set p (some word))}) := by
+          simpa only [hp] using vwSet_run s a m off n slots hw i (by omega) word
+        by_cases hbit : 0 ≤ j.val ∧ j.val < 64
+        · have hj : (j.val.toNat : Int) = j.val := Int.toNat_of_nonneg hbit.1
+          dsimp only
+          simp only [unsignedOneShift, hbit, ite_true, JuliaLean.base.int.ifelse, hwrite]
+          refine ⟨_, rfl, ?_⟩
+          rw [← hj]
+          exact sp_singleBitUpdate s m p slots old j.val.toNat x hw.2.1 hraw (by omega)
+        · dsimp only
+          rw [unsignedOneShift, if_neg hbit, unchangedWithZeroMask, hwrite]
+          have hm := hw.2.1
+          have hp' := (List.getElem?_eq_some_iff.mp hraw).choose
+          refine ⟨old, rfl, sp_memory_update_shape s m p slots _ hm,
+            sp_memory_update_elsewhere s m p slots _ hm, sp_memory_update_here s m p slots _ hm hp',
+            old, ?_, ?_⟩
+          · simpa only [StoredCell, hm, Option.bind_some, p] using hraw
+          · intro bit hbit'
+            rw [if_neg (by omega : (bit : Int) ≠ j.val)]
+
+theorem unsafeSetIndexReturnsWord_proven : UnsafeSetIndexReturnsWord := by
+  intro a x i s header hv hh
+  have h := unsafeSetIndexAtReturnsWord_proven a x (getChunksId i).1 (getChunksId i).2 s header hv hh
+  dsimp only at h ⊢
+  simpa only [JuliaLean.base.bitarray.Models1Group15.unsafeSetIndex, (bh_address i).1,
+    (bh_address i).2] using h
+
+end JuliaLean.Derived.Topic9.Group5
 
 
 
@@ -1006,7 +1129,7 @@ def ReusedUnsafeReadState : Prop :=
   ∀ (chunks : Nat) (index : I64) (before : MutableMemory U64),
     ((unsafeBitGetIndex chunks index).run before).2 = before
 
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4 in
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4 in
 theorem ReusedUnsafeReadState_proven : ReusedUnsafeReadState := by
   intro chunks index before
   have hr : ((mutableGet chunks (getChunksId index).1).run before).2 = before := by
@@ -1072,55 +1195,85 @@ def entriesGetindex1 : List JuliaLean.Registry.Entry := [
     prop := ``RangeAssignmentIndexErrors, thm := some ``Completion.rangeAssignmentIndexErrors },
   { id := "bitarrays-scalar-index", juliaFile := "base/bitarray.jl", juliaFns := ["getindex(::BitArray, ::Int)", "setindex!(::BitArray, x, ::Int)"],
     statement := "Scalar reads and writes match the logical bits for valid indexes and every installed Bool conversion; invalid indexes and failed conversions leave memory unchanged, and successful writes preserve zero padding.", source := "base/bitarray.jl:668-692; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .proven, prop := ``Round5.ScalarIndexAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group1.BitarraysScalarIndex_proven }
+    status := .proven, prop := ``Layer5.ScalarIndexAgrees, thm := some ``JuliaLean.Derived.Topic3.Group1.BitarraysScalarIndex_proven }
 ]
+def SetindexMaskAgreesReasonable : Prop :=
+  ∀ (l X I : List Bool),
+    JuliaLean.Reasonable.ReasonableArray [(1, (l.length : Int))] l.length →
+    JuliaLean.Reasonable.ReasonableArray [(1, (X.length : Int))] X.length →
+    JuliaLean.Reasonable.ReasonableArray [(1, (I.length : Int))] I.length →
+    l.length < 2 ^ 62 →
+    let (B, e) := JuliaLean.BitArrays.setindexMask (JuliaLean.BitArrays.BV.ofList l) X (JuliaLean.BitArrays.BV.ofList I)
+    let (l', e') := JuliaLean.BitArrays.Ref.setindexMask l X I
+    B = JuliaLean.BitArrays.BV.ofList l' ∧ e.map JuliaLean.BitArrays.excType = e'.map JuliaLean.BitArrays.excType
+
+theorem SetindexMaskAgreesReasonable_weaken :
+    JuliaLean.BitArrays.SetindexMaskAgrees → SetindexMaskAgreesReasonable :=
+  fun h l X I _ _ _ hlen => h l X I hlen
+
+theorem SetindexMaskAgreesReasonable_refuted : ¬ SetindexMaskAgreesReasonable := by
+  intro h
+  have := h [false, false, false, false] [true, true, true, true, true] [true, true, true, true]
+    (by decide) (by decide) (by decide) (by decide)
+  simp only [JuliaLean.BitArrays.setindexMaskWritesBeforeThrow] at this
+  exact absurd this.1 (by decide +kernel)
+
 def entriesGetindex2 : List JuliaLean.Registry.Entry := [
   { id := "bitarrays-setindex-mask-partial", juliaFile := "base/bitarray.jl", juliaFns := ["setindex!(::BitArray, X::AbstractArray, I::BitArray)", "_unsafe_setindex!(::BitArray, X, ::BitArray)"],
     statement := "B[I] = X with a logical BitVector mask agrees with v[I] = X on Vector{Bool}, including leaving the array unchanged when it throws DimensionMismatch for length(X) != count(I).", source := "invariant: BitVector behaves as Vector{Bool}; Array setindex! checks the shape before writing (setindex_shape_check, base/indices.jl)",
-    status := .todo, prop := ``SetindexMaskAgrees, thm := none, notes := "Statement defect: take xs = mask = replicate (2^63) false and values = []; the length premises hold, but every successful result has at most typemax(Int) logical bits and cannot equal the required unchanged xs; Julia cannot construct this input; require xs.length \u2264 typemax(Int)." }
+    status := .refuted, prop := ``JuliaLean.BitArrays.SetindexMaskAgrees,
+    thm := some ``JuliaLean.BitArrays.setindexMaskAgrees_refuted,
+    rprop := some ``SetindexMaskAgreesReasonable,
+    rweaken := some ``SetindexMaskAgreesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``SetindexMaskAgreesReasonable_refuted,
+    issue := "See bugs/bitarrays-setindex-mask-partial.yaml" }
 ]
 def entriesGetindex3 : List JuliaLean.Registry.Entry := [
   { id := "memsafety-bitarray-valid-chunk-index", juliaFile := "base/bitarray.jl", juliaFns := ["unsafe_bitgetindex", "unsafe_bitsetindex!", "findnext", "findprev", "findnextnot", "findprevnot"],
     statement := "After the public scalar/start check, get_chunks_id computes an in-bounds chunk for every valid BitArray.", source := "BitArray chunk-count invariant at base/bitarray.jl:5-6; checks at base/bitarray.jl:668-690,1469-1481,1553-1564",
-    status := .todo, prop := ``BitArrayChunkInBounds, thm := none }
+    status := .proven, prop := ``BitArrayChunkInBounds,
+    thm := some ``JuliaLean.Derived.Topic9.Group5.bitArrayChunkInBounds_proven }
 ]
 def entriesGetindex4 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-bit-array-iterator-yields", juliaFile := "base/bitarray.jl",
     juliaFns := ["iterate(::BitArray, ::Int)"],
     statement := "Iteration returns each logical bit in column-major order, advances exactly one position, stops at the logical length, and never mutates the array or its aliases. All native states are included: negative states reject with BoundsError and states at or beyond length terminate. The default call is the included state zero.",
     source := "base/bitarray.jl:352-355", status := .proven,
-    prop := ``Archive20261102Round6.BitArrayIterationFull, thm := some ``JuliaLean.ChatGPT.Batch4.Group8.BitarrayBitArrayIteratorYields_proven }
+    prop := ``ArchiveSectionBLayer6.BitArrayIterationFull, thm := some ``JuliaLean.Derived.Topic4.Group8.BitarrayBitArrayIteratorYields_proven }
 ]
 def entriesGetindex5 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-scalar-bounds-state", juliaFile := "base/bitarray.jl",
     juliaFns := ["getindex(B::BitArray, i::Int)", "setindex!(B::BitArray, x, i::Int) (Bool-valued specialization)"],
     statement := "Scalar reads preserve the entire heap; indices rejected by the native rank-dependent bounds check raise BoundsError before chunk access for both reads and Bool writes, even with missing handles. Failed Bool writes are nonmutating, successful writes return the input header, and all runs preserve the physical destination frame.",
     source := "base/bitarray.jl:668-671,688-692; base/abstractarray.jl:1306-1310,1442-1446", status := .proven,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarBoundsAndState, thm := some ``JuliaLean.ChatGPT.Batch9.Group5.Models1G15ScalarBoundsState_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarBoundsAndState, thm := some ``JuliaLean.Derived.Topic9.Group5.Models1G15ScalarBoundsState_proven,
     notes := "All heaps, all I64 indices and negative wrapped lengths are included. Rank-one unchecked axes use unsigned bounds, while higher-rank oneto axes clamp negative lengths to zero. The setter is a useful Bool-only partial result; arbitrary convert(Bool,x) remains blocked." },
   { id := "bitarray-getindex-values", juliaFile := "base/bitarray.jl",
     juliaFns := ["getindex(B::BitArray, i::Int)"],
     statement := "Every native scalar index returns the mathematically addressed stored bit after Int predecessor wrapping or the appropriate native-axis/physical bounds failure, without changing any heap state. Alias-induced backing growth or shrinkage is included; an exact logical-to-physical chunk count is not assumed.",
     source := "base/bitarray.jl:661-671; base/abstractarray.jl:1306-1310; doc/src/manual/arrays.md:1236-1238", status := .proven,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarGetIndexValues, thm := some ``JuliaLean.ChatGPT.Batch9.Group5.Models1G15GetindexValues_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarGetIndexValues, thm := some ``JuliaLean.Derived.Topic9.Group5.Models1G15GetindexValues_proven,
     notes := "The physical chunk vector must be a valid machine-bounded window. Negative rank-one lengths retain unchecked unsigned-axis semantics; higher ranks clamp their axes. Unassigned Option cells report the installed raw-store boundary's undefinedReference outcome; this is not a claim about native Julia UInt64 initialization." },
   { id := "bitarray-setindex-bool-values", juliaFile := "base/bitarray.jl",
     juliaFns := ["setindex!(B::BitArray, x, i::Int) (Bool-valued specialization)"],
     statement := "A successful Bool scalar assignment returns the same BitArray and changes exactly its addressed bit in shared physical memory, preserving all other bits, cells and headers; native bounds or underlying-storage errors leave the heap unchanged.",
     source := "base/bitarray.jl:675-692; base/abstractarray.jl:1442-1446; doc/src/manual/arrays.md:1236-1238", status := .proven,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarSetIndexBoolValues, thm := some ``JuliaLean.ChatGPT.Batch9.Group5.Models1G15SetindexBoolValues_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.ScalarSetIndexBoolValues, thm := some ``JuliaLean.Derived.Topic9.Group5.Models1G15SetindexBoolValues_proven,
     notes := "Useful Bool-only partial result. All signed Int indices, negative wrapped lengths and valid physical backing windows are included, with rank-dependent unsigned-axis behavior, alias growth/shrinkage and no exact chunk-count restriction. Physical-cell postconditions preserve visibility through every alias." },
   { id := "bitarray-unsafe-set-word-return", juliaFile := "base/bitarray.jl",
     juliaFns := ["_unsafe_bitsetindex!(Bc::Array{UInt64}, x::Bool, i1::Int, i2::Int)"],
     statement := "The internal word setter changes only the selected UInt64 bit and returns exactly the assigned stored word. All signed chunk indices and shift counts are included; invalid chunk accesses fail without mutation and out-of-range shifts leave the word unchanged.",
-    source := "base/bitarray.jl:680-686 (internal return-value and shared-memory invariant)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.UnsafeSetIndexAtReturnsWord, thm := none,
+    source := "base/bitarray.jl:680-686 (internal return-value and shared-memory invariant)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.UnsafeSetIndexAtReturnsWord,
+    thm := some ``JuliaLean.Derived.Topic9.Group5.unsafeSetIndexAtReturnsWord_proven,
     notes := "Independent mathematical bit observations check the returned word and every other physical cell. Errors for invalid unsafe accesses are explicit obligations at the existing checked-memory boundary." },
   { id := "bitarray-unsafe-set-scalar-return", juliaFile := "base/bitarray.jl",
     juliaFns := ["unsafe_bitsetindex!(Bc::Array{UInt64}, x::Bool, i::Int)"],
     statement := "The internal scalar setter preserves the helper's UInt64 return and changes exactly the bit addressed after Int predecessor wrapping, preserving every other bit, cell and header; invalid physical addresses fail without mutation.",
-    source := "base/bitarray.jl:122,675-686 (internal machine-address and return-value invariant)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.UnsafeSetIndexReturnsWord, thm := none,
+    source := "base/bitarray.jl:122,675-686 (internal machine-address and return-value invariant)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.UnsafeSetIndexReturnsWord,
+    thm := some ``JuliaLean.Derived.Topic9.Group5.unsafeSetIndexReturnsWord_proven,
     notes := "Covers the entire signed Int index domain, including typemin(Int)'s wrapped predecessor, without substituting unbounded integer arithmetic in the model. Expected addressing is independently mathematical." }
 ]
 def entriesGetindex6 : List JuliaLean.Registry.Entry := [
@@ -1163,7 +1316,7 @@ theorem SetIndexConversionErrors_proven : SetIndexConversionErrors := by
     omega
   simp only [JuliaLean.base.bitarray.Dispatch.setIndex,
     JuliaLean.CompletionState4.runBind,
-    JuliaLean.ChatGPT.Batch9.Group5.sp_nativeBounds_run, hi, ite_true, hconvert]
+    JuliaLean.Derived.Topic9.Group5.sp_nativeBounds_run, hi, ite_true, hconvert]
 
 def entriesGetindex7 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-setindex-conversion-errors", juliaFile := "base/bitarray.jl",

@@ -45,4 +45,4 @@ duplicates:
     - "Web: site:github.com/JuliaLang/julia Rational unsigned infinity round OverflowError"
 lean:
   property: JuliaLean.Proofs.base.rational.Models1Group20.RoundNativeRationalCorrect
-  theorem: JuliaLean.ChatGPT.Batch10.Group2.Models1G20RoundNativeRationalTarget_refuted
+  theorem: JuliaLean.Derived.Topic10.Group2.Models1G20RoundNativeRationalTarget_refuted

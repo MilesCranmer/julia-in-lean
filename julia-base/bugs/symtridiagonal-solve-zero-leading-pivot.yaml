@@ -1,0 +1,59 @@
+id: symtridiagonal-solve-zero-leading-pivot
+title: "SymTridiagonal solve rejects an invertible matrix with a zero first pivot"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/ldlt.jl, stdlib/LinearAlgebra/src/tridiag.jl]
+functions: ["ldlt!(::SymTridiagonal)", "\\(::SymTridiagonal, ::AbstractVecOrMat)"]
+summary: |
+  Solving SymTridiagonal([0.0, 0.0], [1.0]) against [1.0, 2.0] throws
+  ZeroPivotException(1), although the matrix is invertible and its solution is
+  [2.0, 1.0]. The dense matrix solve returns that solution.
+likelihood: |
+  Symmetric tridiagonal matrices with a zero diagonal and nonzero off-diagonal
+  entries are ordinary in indefinite systems. A zero leading pivot does not
+  imply that the matrix is singular, so rejecting the solve prevents valid
+  linear systems from being solved.
+maybe_intended: ""
+reproducer: |
+  Run `julia repro/symtridiagonal-solve-zero-leading-pivot.jl` with each pinned Julia version.
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    SymTridiagonal solve: ZeroPivotException(1)
+    dense solve: [2.0, 1.0]
+    REPRODUCED symtridiagonal-solve-zero-leading-pivot
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    SymTridiagonal solve: ZeroPivotException(1)
+    dense solve: [2.0, 1.0]
+    REPRODUCED symtridiagonal-solve-zero-leading-pivot
+reproduced: {release: true, nightly: true}
+expected: |
+  The solve returns [2.0, 1.0] for the invertible system [0 1; 1 0]x = [1,2],
+  or uses a pivoted factorization that handles the zero first pivot.
+promised_by: |
+  The `\` operator solves the matrix equation `A*x = b`. For this SymTridiagonal
+  matrix, the exact solution is [2,1]. The dense form of the same matrix solves
+  successfully on both tested Julia versions.
+cause: |
+  `tridiag.jl` defines `SymTridiagonal \ B` as `ldlt(T) \ B`. In `ldlt.jl`,
+  `ldlt!` throws `ZeroPivotException(i)` whenever `d[i]` is zero, without row
+  pivoting. The 2×2 matrix has a zero first diagonal entry but determinant -1,
+  so that first pivot can be handled by a pivoted solve.
+possible_fix: |
+  Use a pivoted solver when the unpivoted LDLᵀ recurrence encounters a zero
+  pivot and the remaining tridiagonal system may still be nonsingular.
+duplicates:
+  issues: []
+  queries:
+    - 'repo:JuliaLang/julia SymTridiagonal nonsingular zero pivot solve'
+  notes: No matching upstream issue was returned by the search.
+lean:
+  property: JuliaLean.Proofs.Bugs.SparseAndMapslices.SymTriSolveForEveryNonsingular
+  theorem: JuliaLean.Proofs.Bugs.SparseAndMapslices.symTriSolveForEveryNonsingular_refuted
+  notes: |
+    Both the full and reasonable-input refutations are compiled in
+    JuliaLean/Proofs/Bugs/SparseAndMapslices.lean:
+    `symTriSolveForEveryNonsingular_refuted` and
+    `symTriSolveForEveryNonsingularReasonable_refuted`.

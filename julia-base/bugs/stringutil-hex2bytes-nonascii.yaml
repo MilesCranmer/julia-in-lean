@@ -70,5 +70,8 @@ duplicates:
     - "issues: \"UInt8(::Char)\" overlong"
     - "PRs: \"UInt8(::Char)\" overlong"
 lean:
-  property: JuliaLean.Proofs.base.strings.util.Round15.Hex2bytesNonAsciiError
-  theorem: JuliaLean.Proofs.base.strings.util.Round15.hex2bytesNonAsciiError_refuted
+  property: JuliaLean.Proofs.base.strings.util.Layer15.Hex2bytesNonAsciiError
+  theorem: JuliaLean.Proofs.base.strings.util.Layer15.hex2bytesNonAsciiError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.util.Layer15.Hex2bytesNonAsciiErrorReasonable_refuted (`JuliaLean/Proofs/base/strings/util.lean`)

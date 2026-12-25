@@ -1,0 +1,109 @@
+id: profile-first-sample-overhead-dropped
+title: "Profile.parse_flat and Profile.tree! drop the first recorded sample's overhead and flat_count, and tree! spuriously increments root.overhead"
+priority: P1
+kind: wrong-result
+area: Profile
+files: [stdlib/Profile/src/Profile.jl]
+functions:
+  - "Profile.parse_flat"
+  - "Profile.tree!"
+  - "Profile.print"
+summary: |
+  Both `Profile.parse_flat` (`stdlib/Profile/src/Profile.jl:826-894`) and `Profile.tree!`
+  (`stdlib/Profile/src/Profile.jl:1159-1296`) iterate backwards over the profile sample buffer
+  `for i in startframe:-1:1` and credit each sample's leaf overhead (`m[leaf] += 1` in
+  `parse_flat`; `parent.overhead += 1` and the `this.flat_count += 1` ancestor walk in `tree!`)
+  only when encountering the next `is_block_end(data, i)` marker. Neither function flushes the
+  final sample after the loop terminates at `i = 1`, and `tree!` executes `parent.overhead += 1`
+  on the very first `is_block_end` when `parent === root`:
+  1. For a 1-sample profile, `parse_flat` reports `totalshots = 1` with `sum(m) == 0` (every
+     frame has overhead 0), while `tree!` sets `root.overhead = 1` (spurious),
+     `leaf.overhead = 0`, and `flat_count = 0` on every frame.
+  2. For a 2-sample profile where both samples execute the same leaf frame, `Profile.print(; format=:flat)`
+     prints `Count = 2` and `Overhead = 1` instead of `Overhead = 2`.
+  3. More generally, every non-empty CPU profile silently drops the overhead (and `flat_count`)
+     of its first recorded sample (and also drops an included sample's overhead if the
+     subsequent backwards-scanned sample is filtered out by `threads=` or `tasks=` and no
+     earlier included sample follows).
+likelihood: |
+  Hits every single non-empty CPU profile printed with `Profile.print` in either `:flat` or
+  `:tree` format. For short profiles or single-sample call sites, overhead is completely missing
+  (0 instead of 1) and `root.overhead` is spuriously nonzero.
+maybe_intended: ""
+reproducer: |
+  using Profile
+  sf_leaf = Base.StackTraces.StackFrame(:inner_work, Symbol("work.jl"), 10, nothing, false, false, 0)
+  sf_root = Base.StackTraces.StackFrame(:outer_call, Symbol("work.jl"), 20, nothing, false, false, 0)
+  lidict = Dict{UInt64, Vector{Base.StackTraces.StackFrame}}(UInt64(100) => [sf_leaf], UInt64(200) => [sf_root])
+  data1 = UInt64[100, 200, 1, 1, 100, 1, 0, 0]
+  _, n1, m1, totalshots1, _, _ = Profile.parse_flat(Base.StackTraces.StackFrame, data1, lidict, false, 1:10, typemin(UInt):typemax(UInt))
+  root1, _, _ = Profile.tree!(Profile.StackFrameTree{Base.StackTraces.StackFrame}(), data1, lidict, false, :off, 1:10, typemin(UInt):typemax(UInt))
+  data2 = UInt64[100, 1, 1, 100, 1, 0, 0, 100, 1, 1, 101, 1, 0, 0]
+  Profile.print(stdout, data2, lidict; format=:flat)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    1-sample parse_flat: totalshots=1 counts=[1, 1] overheads=[0, 0] sum(m)=0
+    1-sample tree!: root.count=1 root.overhead=1 caller.flat_count=0 leaf.overhead=0 leaf.flat_count=0
+    2-sample flat print:
+     Count  Overhead File      Line Function
+     =====  ======== ====      ==== ========
+         2         1 work.jl    10 inner_work
+    Total snapshots: 2. Utilization: 100% across all threads and tasks. Use the `groupby` kwarg to break down by thread and/or task.
+
+    2-sample parse_flat: totalshots=2 counts=[2] overheads=[1] sum(m)=1
+    REPRODUCED profile-first-sample-overhead-dropped
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    1-sample parse_flat: totalshots=1 counts=[1, 1] overheads=[0, 0] sum(m)=0
+    1-sample tree!: root.count=1 root.overhead=1 caller.flat_count=0 leaf.overhead=0 leaf.flat_count=0
+    2-sample flat print:
+     Count  Overhead File      Line Function
+     =====  ======== ====      ==== ========
+         2         1 work.jl    10 inner_work
+    Total snapshots: 2. Utilization: 100% across all threads and tasks. Use the `groupby` kwarg to break down by thread and/or task.
+
+    2-sample parse_flat: totalshots=2 counts=[2] overheads=[1] sum(m)=1
+    REPRODUCED profile-first-sample-overhead-dropped
+reproduced: {release: true, nightly: true}
+expected: |
+  Every non-empty recorded sample should credit `1` to its leaf frame's overhead (`m[leaf]` in
+  `parse_flat`, `parent.overhead` in `tree!`) and increment `flat_count` along its ancestor chain
+  in `tree!`, while `root.overhead` remains `0` whenever samples contain frames. For 1 sample,
+  `sum(m) == 1`, `leaf.overhead == 1`, `leaf.flat_count == 1`, `caller.flat_count == 1`, and
+  `root.overhead == 0`; for 2 identical single-frame samples, `Count = 2` and `Overhead = 2`.
+promised_by: |
+  `Profile.print` docstring (`stdlib/Profile/src/Profile.jl:246-248`), which defines `overhead`
+  as "the number of samples incurred by each function by itself", and `StackFrameTree` field
+  comments (`stdlib/Profile/src/Profile.jl:1057-1058`), which define `overhead` as the number of
+  frames where this was the executing code and `flat_count` as summing to 100% of parent.
+cause: |
+  In `stdlib/Profile/src/Profile.jl:865-868` (`parse_flat`) and lines 1206-1213 (`tree!`),
+  finalizing a sample's `leaf` / `parent` happens only inside the `if is_block_end(...)` branch
+  at the start of the next (earlier) sample. Neither loop runs the finalization step after
+  exiting at `i == 1`, nor when a subsequent sample is skipped by the `threads`/`tasks` filter.
+  In `tree!`, the first `is_block_end` also executes `parent.overhead += 1` while `parent === root`.
+possible_fix: |
+  In `parse_flat`, flush `if leaf != 0; m[leaf] += 1; leaf = 0; end` both before skipping a
+  filtered-out block and after the `for i in startframe:-1:1` loop finishes. In `tree!`, guard
+  the `parent.overhead += 1` / `flat_count` / `recur` finalization on having processed an active
+  sample (avoiding `root.overhead += 1` before the first sample) and run the same finalization
+  both before skipping a filtered-out block and after the loop terminates.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia Profile parse_flat OR "overhead" OR "flat_count"'
+    - 'JuliaLang/julia Profile.print overhead OR parse_flat OR flat_count'
+  notes: |
+    No duplicate issue found. Closed issue #49732 fixed an earlier bug where `parse_flat`
+    attributed overhead to the root frame instead of the leaf frame; the fix moved overhead
+    accounting to `is_block_end` without adding the post-loop flush.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFirstSampleOverheadDropped.ProfileOverheadConserved
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFirstSampleOverheadDropped.ProfileOverheadConserved_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFirstSampleOverheadDropped.ProfileOverheadConserved_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileFirstSampleOverheadDropped.ProfileOverheadConservedReasonable_refuted
+    Also proved `witness_one_sample_zero_overhead`, `witness_two_samples_drops_first`, and
+    `control_empty_profile` in JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

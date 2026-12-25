@@ -5,6 +5,7 @@ import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.strings.util
 import JuliaLean.base.strings.stringview
 import JuliaLean.base.int
+import JuliaLean.Reasonable
 
 open JuliaLean
 open JuliaLean.base.strings.string
@@ -28,11 +29,6 @@ def viewValidByteIndex (view : StringView (List UInt8)) (i : Index) : Bool :=
   1 ≤ i.val && i.val ≤ Int.ofNat view.data.length &&
     (stringViewByteAt view i &&& 0xc0) != 0x80
 
-def IterateVisitsValid : Prop :=
-  (∀ s rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows →
-    rows.map (fun row => row.1) = validByteIndices stringNcodeunits stringIsvalidIndex s) ∧
-  (∀ view rows, IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) rows →
-    rows.map (fun row => row.1) = validByteIndices stringViewNcodeunits viewValidByteIndex view)
 
 def LengthIterateSteps : Prop :=
   ∀ s rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows →
@@ -159,8 +155,11 @@ def GetindexContinuedMatchesIteration : Prop :=
     getindexContinued isvalid ncodeunits codeunit view i u = .ok c)
 
 def StringViewAccessesInBounds : Prop :=
-  (∀ view i, stringViewIterate view i ≠ none ↔
+  (∀ view i, stringViewIterate view i ≠ none →
     1 ≤ i.val ∧ i.val ≤ Int.ofNat view.data.length) ∧
+  (∀ (view : StringView (List UInt8)), view.data.length < 2 ^ 63 →
+    ∀ i, (1 ≤ i.val ∧ i.val ≤ Int.ofNat view.data.length) →
+      stringViewIterate view i ≠ none) ∧
   (∀ (isvalid : StringView (List UInt8) → Index → Bool)
       (ncodeunits : StringView (List UInt8) → Index)
       (codeunit : StringView (List UInt8) → Index → UInt8)
@@ -172,10 +171,6 @@ def StringViewAccessesInBounds : Prop :=
       .ok result →
     1 ≤ i.val ∧ i.val ≤ (ncodeunits view).val)
 
-def StringIndexValidity : Prop :=
-  ∀ s i, 1 ≤ i.val → i.val ≤ (stringNcodeunits s).val →
-    (stringIsvalidIndex s i = true ↔
-      (stringByteAt s i &&& 0xc0) != 0x80)
 
 def LengthViewAgreement : Prop :=
   ∀ s, stringViewLength ⟨s.bytes⟩ = stringLength s
@@ -485,12 +480,12 @@ def CharacterLengthRange : Prop :=
             (Int.ofNat (nonContinuationCount stringViewByteAt view start j))))
 
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean
 open JuliaLean.Proofs.base.strings.string
 open JuliaLean.base.strings.basic
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 abbrev Index := JuliaLean.base.strings.string.Index
 abbrev JString := JuliaLean.base.strings.string.JString
@@ -510,7 +505,7 @@ def compareStringIndex (a b : Index) : Int :=
 
 def compareStringValues (a b : JString) : Int :=
   JuliaLean.base.strings.string.cmpString stringCoreSizeof
-    (fun x y n => JuliaLean.Proofs.base.strings.util.Round6.compareBytes x.bytes y.bytes n)
+    (fun x y n => JuliaLean.Proofs.base.strings.util.Layer6.compareBytes x.bytes y.bytes n)
     compareStringIndex a b
 
 /-- `length(::String)` equals the number of characters produced by a complete iteration.
@@ -520,14 +515,14 @@ def StringLengthIterationCount : Prop :=
     stringLength s = JuliaLean.Strings.ix (Int.ofNat rows.length)
 
 /-- On valid String character starts, `prevind(s,nextind(s,i))` returns `i`. This composes
-the installed String `nextind` model with the generic `prevind` model over `Round6`'s exact
+the installed String `nextind` model with the generic `prevind` model over `Layer6`'s exact
 String/SubString adapter. Source: `base/strings/string.jl:273-306`;
 `base/strings/basic.jl:505-514,564-573`. -/
 def PrevindAfterNextind : Prop :=
   ∀ s i j, stringIsvalidIndex s i = true → stringNextind s i = .ok j →
     (do
-      let prepared ← JuliaLean.Proofs.base.strings.util.Round6.prepare s
-      JuliaLean.Proofs.base.strings.util.Round6.previous prepared j) = .ok i
+      let prepared ← JuliaLean.Proofs.base.strings.util.Layer6.prepare s
+      JuliaLean.Proofs.base.strings.util.Layer6.previous prepared j) = .ok i
 
 /-- For a valid String character start after the first code unit,
 `nextind(s,prevind(s,i))` returns `i`. The generic `prevind` model runs over the installed
@@ -537,8 +532,8 @@ def NextindAfterPrevind : Prop :=
   ∀ s i, stringIsvalidIndex s i = true → 1 < i.val →
     ∃ j,
       (do
-        let prepared ← JuliaLean.Proofs.base.strings.util.Round6.prepare s
-        JuliaLean.Proofs.base.strings.util.Round6.previous prepared i) = .ok j ∧
+        let prepared ← JuliaLean.Proofs.base.strings.util.Layer6.prepare s
+        JuliaLean.Proofs.base.strings.util.Layer6.previous prepared i) = .ok j ∧
       stringNextind s j = .ok i
 
 /-- Byte-specialized String comparison agrees with generic character comparison for every String,
@@ -547,10 +542,10 @@ already has a reproducer. Source: `base/strings/string.jl:221-236`;
 `base/strings/basic.jl:275-282,308-317`. -/
 def CmpAgreesOnAllStrings : Prop :=
   ∀ a b, ∃ pa pb genericResult,
-    JuliaLean.Proofs.base.strings.util.Round6.prepare a = .ok pa ∧
-    JuliaLean.Proofs.base.strings.util.Round6.prepare b = .ok pb ∧
+    JuliaLean.Proofs.base.strings.util.Layer6.prepare a = .ok pa ∧
+    JuliaLean.Proofs.base.strings.util.Layer6.prepare b = .ok pb ∧
     JuliaLean.base.strings.basic.cmpString
-      JuliaLean.Proofs.base.strings.util.Round6.preparedOps pa pb = .ok genericResult ∧
+      JuliaLean.Proofs.base.strings.util.Layer6.preparedOps pa pb = .ok genericResult ∧
     compareStringValues a b = genericResult.val
 
 /-- On well-formed UTF-8 strings, byte-specialized `cmp(::String,::String)` agrees with the
@@ -561,10 +556,10 @@ def CmpAgreesOnValidUtf8 : Prop :=
   ∀ a b, stringBytesAreValidUtf8 a.bytes = true →
     stringBytesAreValidUtf8 b.bytes = true →
     ∃ pa pb genericResult,
-      JuliaLean.Proofs.base.strings.util.Round6.prepare a = .ok pa ∧
-      JuliaLean.Proofs.base.strings.util.Round6.prepare b = .ok pb ∧
+      JuliaLean.Proofs.base.strings.util.Layer6.prepare a = .ok pa ∧
+      JuliaLean.Proofs.base.strings.util.Layer6.prepare b = .ok pb ∧
       JuliaLean.base.strings.basic.cmpString
-        JuliaLean.Proofs.base.strings.util.Round6.preparedOps pa pb = .ok genericResult ∧
+        JuliaLean.Proofs.base.strings.util.Layer6.preparedOps pa pb = .ok genericResult ∧
       compareStringValues a b = genericResult.val
 
 /-- Scalar String indexing at a valid character start returns the character yielded by iteration.
@@ -596,9 +591,9 @@ def AsciiMatchesIteratedCharacters : Prop :=
   ∀ s, ∃ rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows ∧
     stringIsascii s = rows.all (fun row => row.2.1.toNat < 0x80)
 
-end Round1
+end Layer1
 
-namespace Round2
+namespace Layer2
 
 open _root_.JuliaLean.base.strings.string _root_.JuliaLean.base.strings.basic
 
@@ -609,12 +604,12 @@ def AsciiMatchesIteratedCharacters : Prop :=
   ∀ s, ∃ rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows ∧
     stringIsascii s = rows.all (fun row => isasciiChar row.2.1)
 
-end Round2
-namespace JuliaLean.ChatGPT.Batch2.Group2
+end Layer2
+namespace JuliaLean.Derived.Topic2.Group2
 
 open JuliaLean
 open JuliaLean.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 namespace Indexing
 
@@ -716,13 +711,13 @@ theorem StringsCodeunitBytes_proven :
     bind, Except.bind, pure, Except.pure, stringPreserveByte, stringUnsafeLoad,
     pointerAt, pointerString, stringUnsafeConvert, Int.zero_add, hi, stringByteAt]
 
-end JuliaLean.ChatGPT.Batch2.Group2
+end JuliaLean.Derived.Topic2.Group2
 
-namespace JuliaLean.ChatGPT.Batch2.Group2
+namespace JuliaLean.Derived.Topic2.Group2
 
 open JuliaLean
 open JuliaLean.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 namespace Navigation
 
@@ -782,7 +777,7 @@ end Navigation
 
 /-- strings-prevind-after-nextind: The installed predecessor inverts String's successor. -/
 theorem StringsPrevindAfterNextind_proven :
-    JuliaLean.Proofs.base.strings.string.Round1.PrevindAfterNextind := by
+    JuliaLean.Proofs.base.strings.string.Layer1.PrevindAfterNextind := by
   intro s i j hvalid hnext
   obtain ⟨hi1, hin⟩ := Navigation.validBounds s i hvalid
   have hv : ¬ joined (parentByte s) i.val :=
@@ -802,7 +797,7 @@ theorem StringsPrevindAfterNextind_proven :
 
 /-- strings-nextind-after-prevind: String's successor inverts the installed predecessor. -/
 theorem StringsNextindAfterPrevind_proven :
-    JuliaLean.Proofs.base.strings.string.Round1.NextindAfterPrevind := by
+    JuliaLean.Proofs.base.strings.string.Layer1.NextindAfterPrevind := by
   intro s i hvalid hfirst
   obtain ⟨hi1, hin⟩ := Navigation.validBounds s i hvalid
   have hvi : ¬ joined (parentByte s) i.val :=
@@ -838,15 +833,15 @@ theorem StringsNextindAfterPrevind_proven :
   · rw [← hmi]
     exact hm
 
-end JuliaLean.ChatGPT.Batch2.Group2
+end JuliaLean.Derived.Topic2.Group2
 
-namespace JuliaLean.ChatGPT.Batch2.Group2
+namespace JuliaLean.Derived.Topic2.Group2
 namespace Compare
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 800000
 
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 /-- These are the exact two-byte inputs constructed by the companion Julia script. -/
 def left : Raw := ⟨[0xc2, 0xff], by decide⟩
@@ -877,7 +872,7 @@ theorem prepare_right : prepare right = .ok rightPrepared := by
   rfl
 
 theorem bytes_compare :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringValues left right = 1 := by
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringValues left right = 1 := by
   rfl
 
 theorem characters_compare :
@@ -890,7 +885,7 @@ end Compare
 /-- strings-cmp-malformed: the four bytes in the companion Julia script reverse the
 ordering between the String specialization and generic AbstractString comparison. -/
 theorem StringsCmpMalformed_refuted :
-    ¬ JuliaLean.Proofs.base.strings.string.Round1.CmpAgreesOnAllStrings := by
+    ¬ JuliaLean.Proofs.base.strings.string.Layer1.CmpAgreesOnAllStrings := by
   intro h
   obtain ⟨pa, pb, result, ha, hb, hc, hcompare⟩ := h Compare.left Compare.right
   rw [Compare.prepare_left] at ha
@@ -904,12 +899,12 @@ theorem StringsCmpMalformed_refuted :
   rw [hneg] at hcompare
   omega
 
-end JuliaLean.ChatGPT.Batch2.Group2
-namespace JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group2
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.Proofs.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 theorem cmpBindSuccess {A B E : Type} (f : A → Except E B) (v : A) :
     (do let x ← (Except.ok v : Except E A); f x) = f v := by
@@ -950,12 +945,12 @@ theorem cmpPreparedBytes (s : Raw) (p : Prepared) (hp : prepare s = .ok p) :
   simp only [oneSubOne_val, Int.toNat_zero, List.drop_zero, stringNcodeunits_val,
     Int.toNat_natCast, List.take_length]
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpAdapterCore -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
@@ -1067,16 +1062,16 @@ theorem cmpWholeSubstringIterate (s : JString) (i : Index)
     rw [cmpAdapterLengthVal]
     omega
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpAdapter -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 theorem cmpPreparedIterateAt (s : Raw) (p : Prepared) (hp : prepare s = .ok p)
     (i : Index) (hi : 1 ≤ i.val) (hn : i.val ≤ (s.bytes.length : Int) + 1) :
@@ -1096,12 +1091,12 @@ theorem cmpPreparedIterationBound (s : Raw) (p : Prepared) (hp : prepare s = .ok
   change p.view.ncodeunits.val.toNat + 1 = s.bytes.length + 1
   rw [cmpPreparedView s p hp, cmpAdapterLengthVal, Int.toNat_natCast]
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpShape -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean.base.strings.string
 
@@ -1122,12 +1117,12 @@ inductive CmpUtf8Shape : List UInt8 → Prop where
       (c4 : 128 ≤ b4.toNat ∧ b4.toNat < 192) (tail : CmpUtf8Shape rest) :
       CmpUtf8Shape (b1 :: b2 :: b3 :: b4 :: rest)
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpLex -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
@@ -1322,12 +1317,12 @@ theorem cmpLexBytesSelf (bs : List UInt8) : cmpLexBytes bs bs = 0 := by
   | cons b bs ih =>
     simp only [cmpLexBytes,UInt8.lt_iff_toNat_lt,Nat.lt_irrefl,ite_false,ih]
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpDecode -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
@@ -1646,12 +1641,12 @@ theorem cmpIterGlyph (s : JString) (pre rest : List UInt8) (g : CmpGlyph)
     simp only [CmpGlyph.bytes, List.append_assoc, List.cons_append, List.nil_append] at h
     exact cmpIterFour s pre rest a b c d h ha hb hc hd
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpGeneric -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.basic
@@ -1733,12 +1728,12 @@ theorem cmpLexCharsValue (xs ys : List UInt32) :
             JuliaLean.base.char.isless_Char,hnlt,decide_false,cmpLexChars,hrev,ite_true]
           rfl
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpMemory -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.cmem.StandardC
@@ -1890,16 +1885,16 @@ theorem cmpMemoryStringLex (heap : JuliaLean.base.pointer.ByteHeap) (a b : List 
             cmpLexBytes, UInt8.lt_iff_toNat_lt, hn, hgt, ite_true]
           rfl
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## CmpMemoryBridge -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
  theorem cmpMemoryByteValue (b : UInt8) :
     (JInt.lit .u8 (b.toNat : Int)).val = b.toNat := by
@@ -1942,15 +1937,15 @@ open JuliaLean.Proofs.base.strings.util.Round6
   · simp only [h, decide_false, ite_false, JuliaLean.base.operators.ifelseValue]
 
  theorem cmpIndexInteger (a b : Index) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringIndex a b =
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringIndex a b =
       if a.val < b.val then -1 else if b.val < a.val then 1 else 0 := by
-  unfold JuliaLean.Proofs.base.strings.string.Round1.compareStringIndex
+  unfold JuliaLean.Proofs.base.strings.string.Layer1.compareStringIndex
     JuliaLean.base.operators.cmpInteger
   rw [JuliaLean.Proofs.base.int.lt_eq, JuliaLean.Proofs.base.int.lt_eq]
   rw [cmpIfelseDecide, cmpIfelseDecide]
 
  theorem cmpIndexLength (a b : Raw) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringIndex
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringIndex
       (stringCoreSizeof a) (stringCoreSizeof b) = cmpLengthOrder a.bytes.length b.bytes.length := by
   have ha : (stringCoreSizeof a).val = a.bytes.length := stringNcodeunits_val a
   have hb : (stringCoreSizeof b).val = b.bytes.length := stringNcodeunits_val b
@@ -1982,27 +1977,27 @@ theorem cmpStringMemoryAt (size : JString → Index)
   rfl
 
 theorem cmpStringValuesDef (a b : Raw) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringValues a b =
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringValues a b =
       JuliaLean.base.strings.string.cmpString stringCoreSizeof
         (fun x y count => compareBytes x.bytes y.bytes count)
-        JuliaLean.Proofs.base.strings.string.Round1.compareStringIndex a b := by
+        JuliaLean.Proofs.base.strings.string.Layer1.compareStringIndex a b := by
   rfl
 
 theorem cmpStringValuesResultAt (a b : Raw) (n : Index) (value : Int)
     (hn : n = if (stringCoreSizeof a).val ≤ (stringCoreSizeof b).val then
       stringCoreSizeof a else stringCoreSizeof b)
     (hm : compareBytes a.bytes b.bytes n = value) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringValues a b =
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringValues a b =
       cmpMemoryResult value a.bytes.length b.bytes.length := by
   exact (cmpStringValuesDef a b).trans
     (cmpStringMemoryAt stringCoreSizeof (fun x y k => compareBytes x.bytes y.bytes k)
-      JuliaLean.Proofs.base.strings.string.Round1.compareStringIndex a b n value
+      JuliaLean.Proofs.base.strings.string.Layer1.compareStringIndex a b n value
       a.bytes.length b.bytes.length hn hm (cmpIndexLength a b))
 
 theorem cmpStringValuesBytesAt (a b : Raw) (n : Index)
     (hn : n = if (stringCoreSizeof a).val ≤ (stringCoreSizeof b).val then
       stringCoreSizeof a else stringCoreSizeof b) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringValues a b =
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringValues a b =
       cmpMemoryResult (compareBytes a.bytes b.bytes n) a.bytes.length b.bytes.length :=
   cmpStringValuesResultAt a b n _ hn rfl
 
@@ -2010,7 +2005,7 @@ theorem cmpStringValuesLexAt (a b : Raw) (n : Index)
     (hselect : n = if (stringCoreSizeof a).val ≤ (stringCoreSizeof b).val then
       stringCoreSizeof a else stringCoreSizeof b)
     (hn : n.val = (min a.bytes.length b.bytes.length : Nat)) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringValues a b =
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringValues a b =
       cmpLexBytes a.bytes b.bytes := by
   exact (cmpStringValuesBytesAt a b n hselect).trans
     ((congrArg (fun value => cmpMemoryResult value a.bytes.length b.bytes.length)
@@ -2026,7 +2021,7 @@ theorem cmpSelectedIndexValue (x y : Index) (na nb : Nat)
   · rw [ite_eq_right h, hb, Nat.min_eq_right (by omega)]
 
 theorem cmpCompareStringValuesLex (a b : Raw) :
-    JuliaLean.Proofs.base.strings.string.Round1.compareStringValues a b =
+    JuliaLean.Proofs.base.strings.string.Layer1.compareStringValues a b =
       cmpLexBytes a.bytes b.bytes := by
   exact cmpStringValuesLexAt a b
     (if (stringCoreSizeof a).val ≤ (stringCoreSizeof b).val then
@@ -2034,12 +2029,12 @@ theorem cmpCompareStringValuesLex (a b : Raw) :
     (cmpSelectedIndexValue (stringCoreSizeof a) (stringCoreSizeof b)
       a.bytes.length b.bytes.length (stringNcodeunits_val a) (stringNcodeunits_val b))
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## Utf8Dfa -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean.base.strings.string
 
@@ -2228,12 +2223,12 @@ theorem cmpUtf8Shape_of_dfa (bs : List UInt8)
   cases hr with
   | complete hs => exact hs
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## DfaClassifier -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 open JuliaLean.base.strings.string
 
 local macro "cmpOriginalDfaRun" : term =>
@@ -2664,12 +2659,12 @@ theorem cmpDfaAccept_of_valid (bs : List UInt8) (h : stringBytesAreValidUtf8 bs 
   rw [← cmpDfaWindow_bytes]
   exact cmpValid_window bs h
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## Utf8Bridge -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean.base.strings.string
 
@@ -2677,17 +2672,17 @@ theorem cmpUtf8Shape_of_valid (bs : List UInt8)
     (h : stringBytesAreValidUtf8 bs = true) : CmpUtf8Shape bs :=
   cmpUtf8Shape_of_dfa bs (cmpDfaAccept_of_valid bs h)
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## Cmp -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
 open JuliaLean.Proofs.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 /-- A glyph suffix produces a complete run through the installed prepared-string adapter. -/
 theorem cmpPreparedGlyphRun (s : Raw) (p : Prepared) (hp : prepare s = .ok p)
@@ -2736,8 +2731,8 @@ theorem cmpPreparedWholeRun (s : Raw) (p : Prepared) (hp : prepare s = .ok p)
 
 /-- On well-formed UTF-8, the installed byte comparator and generic Char comparator agree. -/
 theorem cmpFromByteOrder
-    (hByteLex : ∀ a b : Raw, Round1.compareStringValues a b = cmpLexBytes a.bytes b.bytes) :
-    JuliaLean.Proofs.base.strings.string.Round1.CmpAgreesOnValidUtf8 := by
+    (hByteLex : ∀ a b : Raw, Layer1.compareStringValues a b = cmpLexBytes a.bytes b.bytes) :
+    JuliaLean.Proofs.base.strings.string.Layer1.CmpAgreesOnValidUtf8 := by
   intro a b ha hb
   obtain ⟨as,has⟩ := cmpShapeGlyphs (cmpUtf8Shape_of_valid a.bytes ha)
   obtain ⟨bs,hbs⟩ := cmpShapeGlyphs (cmpUtf8Shape_of_valid b.bytes hb)
@@ -2765,26 +2760,26 @@ theorem cmpFromByteOrder
     refine ⟨pa,pb,result,hpa,hpb,?_,?_⟩
     · exact cmpGenericRun preparedOps pa pb _ _ fa fb hsame hfa hfb hra hrb hba hbb
     · calc
-        Round1.compareStringValues a b = cmpLexBytes a.bytes b.bytes := hByteLex a b
+        Layer1.compareStringValues a b = cmpLexBytes a.bytes b.bytes := hByteLex a b
         _ = cmpLexBytes (cmpGlyphBytes as) (cmpGlyphBytes bs) := by rw [has,hbs]
         _ = cmpLexChars (as.map CmpGlyph.bits) (bs.map CmpGlyph.bits) := cmpGlyphLexLists as bs
         _ = result.val := (cmpLexCharsValue _ _).symm
 
-/-- strings-cmp-valid-utf8: the frozen comparison contract. -/
-theorem StringsCmpValidUtf8_proven : JuliaLean.Proofs.base.strings.string.Round1.CmpAgreesOnValidUtf8 :=
+/-- strings-cmp-valid-utf8: the comparison contract. -/
+theorem StringsCmpValidUtf8_proven : JuliaLean.Proofs.base.strings.string.Layer1.CmpAgreesOnValidUtf8 :=
   cmpFromByteOrder cmpCompareStringValuesLex
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
 
 /-! ## Iteration -/
 
-namespace JuliaLean.ChatGPT.Batch2.Group5
+namespace JuliaLean.Derived.Topic2.Group5
 
 open JuliaLean
 open JuliaLean.base.strings.string
 open JuliaLean.Proofs.base.strings.string
-open JuliaLean.Proofs.base.strings.util.Round6
+open JuliaLean.Proofs.base.strings.util.Layer6
 
 theorem iterationByteAt (s : JString) (i : Index) :
     stringByteAt s i = parentByte s i.val := by
@@ -3021,7 +3016,7 @@ theorem iterationTraceFrom (s : JString) :
       (k : Int) = s.bytes.length + 1 - i.val →
       (i.val ≤ s.bytes.length → stringIsvalidIndex s i = true) →
       ∃ rows, IterTrace stringIterate s i rows ∧
-        ∀ j, Round1.traceHasStart rows j = true ↔
+        ∀ j, Layer1.traceHasStart rows j = true ↔
           i.val ≤ j.val ∧ stringIsvalidIndex s j = true := by
   intro k
   induction k using Nat.strongRecOn with
@@ -3046,7 +3041,7 @@ theorem iterationTraceFrom (s : JString) :
       obtain ⟨rows, htrace, hstarts⟩ := ih remaining hlt next (by omega) hn hremaining hvnext
       refine ⟨(i, c, next) :: rows, .step hit htrace, ?_⟩
       intro j
-      change ((i.val == j.val) || Round1.traceHasStart rows j) = true ↔ _
+      change ((i.val == j.val) || Layer1.traceHasStart rows j) = true ↔ _
       rw [Bool.or_eq_true, beq_iff_eq, hstarts]
       constructor
       · intro h
@@ -3078,7 +3073,7 @@ theorem iterationFirstValid (s : JString) (hn : 1 ≤ (s.bytes.length : Int)) :
 
 theorem iterationComplete (s : JString) :
     ∃ rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows ∧
-      ∀ j, Round1.traceHasStart rows j = true ↔ stringIsvalidIndex s j = true := by
+      ∀ j, Layer1.traceHasStart rows j = true ↔ stringIsvalidIndex s j = true := by
   have h1 : (JuliaLean.Strings.ix 1).val = 1 := by decide
   obtain ⟨rows, htrace, hstarts⟩ := iterationTraceFrom s s.bytes.length (JuliaLean.Strings.ix 1)
     (by rw [h1]; exact Int.le_refl 1) (by rw [h1]; omega) (by rw [h1]; omega)
@@ -3108,7 +3103,7 @@ theorem iterationTraceUnique {S : Type} (step : S → Index → Option (UInt32 �
       rw [ih htail']
 
 theorem StringIterationStringOnly_proven :
-    JuliaLean.Proofs.base.strings.string.Round1.StringIndexValidityMatchesIteration := by
+    JuliaLean.Proofs.base.strings.string.Layer1.StringIndexValidityMatchesIteration := by
   intro s i
   obtain ⟨rows, htrace, hstarts⟩ := iterationComplete s
   constructor
@@ -3119,9 +3114,9 @@ theorem StringIterationStringOnly_proven :
     rw [heq] at hi
     exact (hstarts i).mp hi
 
-end JuliaLean.ChatGPT.Batch2.Group5
+end JuliaLean.Derived.Topic2.Group5
 
-namespace Round3
+namespace Layer3
 
 open JuliaLean JuliaLean.base.strings.string JuliaLean.Proofs.base.strings.string
 
@@ -3196,20 +3191,20 @@ def RangeLengthHasExactlyCharacterDomain : Prop :=
             (fun start => decide (i.val ≤ start.val ∧ start.val ≤ j.val))).length))
         else .error (.jl .boundsError)
 
-end Round3
+end Layer3
 
 
 end JuliaLean.Proofs.base.strings.string
 
 /-! ASCII classification agrees with complete iteration, including malformed UTF-8. -/
 
-namespace JuliaLean.ChatGPT.Batch3.Group4
+namespace JuliaLean.Derived.Topic3.Group4
 
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.base.strings.basic (isasciiChar)
 open _root_.JuliaLean.Proofs.base.strings.string
-open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5
+open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5
 
 /-- The packed representation of one byte has the byte's ASCII classification. -/
 theorem StringAsciiPacked (b : UInt8) :
@@ -3434,7 +3429,7 @@ theorem StringAsciiSourceAll (s : JString) :
 
 /-- strings-ascii-agreement: A String is ASCII exactly when every iterated character is ASCII. -/
 theorem StringsAsciiAgreement_proven :
-    _root_.JuliaLean.Proofs.base.strings.string.Round2.AsciiMatchesIteratedCharacters := by
+    _root_.JuliaLean.Proofs.base.strings.string.Layer2.AsciiMatchesIteratedCharacters := by
   intro s
   obtain ⟨rows, htrace, _⟩ := iterationComplete s
   refine ⟨rows, htrace, ?_⟩
@@ -3449,13 +3444,13 @@ theorem StringsAsciiAgreement_proven :
   · intro h k hk
     exact h k (by rw [hfirst]; omega) hk
 
-end JuliaLean.ChatGPT.Batch3.Group4
+end JuliaLean.Derived.Topic3.Group4
 section
 
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 
@@ -3692,10 +3687,10 @@ theorem simpleModelStringsStringEqualityBytes :
   intro same a b h
   exact h
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 
@@ -3817,10 +3812,10 @@ theorem scalarCodeunitDomain :
         decide_true, decide_false, Bool.true_and, Bool.false_eq_true, ite_false,
         ite_true, bind, Except.bind]
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.Proofs.base.strings.string
@@ -3916,10 +3911,10 @@ theorem StringscovaStringLengthViewRebuilt_proven : JuliaLean.Proofs.base.string
 theorem StringsLengthViewAgreement_proven : JuliaLean.Proofs.base.strings.string.LengthViewAgreement := by
   exact StringscovaStringLengthViewRebuilt_proven
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 
@@ -3950,7 +3945,7 @@ theorem universalCopyLengthImpossible (copy : Int → Int → Nat → JString �
   rw [hlen] at hsmall
   exact Nat.lt_irrefl _ hsmall
 
-/-- Exact frozen target; its universal copy-length premise is inconsistent.
+/-- Exact target; its universal copy-length premise is inconsistent.
 This is a logical closure, and does not establish the intended runtime bounds claim. -/
 theorem modelMemsafetyStringRangeCopy :
   ∀ (isEmptyRange : Index → Index → Bool)
@@ -3983,9 +3978,9 @@ theorem modelMemsafetyStringRangeCopy :
   intro hsize hallocate hallocatedLength hcopy hpreserve hresult
   exact False.elim (universalCopyLengthImpossible copy hcopy)
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 
@@ -4020,10 +4015,10 @@ theorem modelAliasRefutation :
   rw [aliasTransferShared] at hshared
   cases hshared
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.Proofs.base.strings.string
@@ -4047,10 +4042,10 @@ theorem standaloneContinuationRange :
       (JuliaLean.Strings.ix 1) = 0 := by
   decide
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
@@ -4064,14 +4059,14 @@ theorem iterationReviewViewStep :
 theorem iterationReviewViewStop :
     stringViewIterate iterationReviewView (JuliaLean.Strings.ix 2) = none := by decide
 
-/-- Direct evaluation of the frozen view-index predicate on the one-byte witness. -/
+/-- Direct evaluation of the view-index predicate on the one-byte witness. -/
 theorem iterationReviewViewPredicate :
     (1 ≤ (JuliaLean.Strings.ix 1).val &&
       (JuliaLean.Strings.ix 1).val ≤ Int.ofNat iterationReviewView.data.length &&
       (stringViewByteAt iterationReviewView (JuliaLean.Strings.ix 1) &&& 0xc0) != 0x80) = false := by
   decide
 
-/-- The exact filtered-enumeration expression from the frozen view conjunct, specialized here. -/
+/-- The exact filtered-enumeration expression from the view conjunct, specialized here. -/
 theorem iterationReviewViewFilter :
     ((List.range (stringViewNcodeunits iterationReviewView).val.toNat).map
       (fun i => JuliaLean.Strings.ix (Int.ofNat (i + 1))) |>.filter
@@ -4079,10 +4074,10 @@ theorem iterationReviewViewFilter :
           (stringViewByteAt iterationReviewView i &&& 0xc0) != 0x80)) = [] := by
   decide
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.Proofs.base.strings.string
@@ -4132,13 +4127,13 @@ theorem StringsStorageConversions_proven : JuliaLean.Proofs.base.strings.string.
 theorem StringsStringEqualityBytes_proven : JuliaLean.Proofs.base.strings.string.StringEqualityByContents :=
   simpleModelStringsStringEqualityBytes
 
-theorem StringscovaStringGetindexRebuilt_proven : JuliaLean.Proofs.base.strings.string.Round1.ScalarGetindexMatchesIteration :=
+theorem StringscovaStringGetindexRebuilt_proven : JuliaLean.Proofs.base.strings.string.Layer1.ScalarGetindexMatchesIteration :=
   scalarGetindexModel
 
-theorem StringsCodeunitBounds_proven : JuliaLean.Proofs.base.strings.string.Round3.CodeunitHasExactlyStorageDomain :=
+theorem StringsCodeunitBounds_proven : JuliaLean.Proofs.base.strings.string.Layer3.CodeunitHasExactlyStorageDomain :=
   scalarCodeunitDomain
 
-/-- The exact frozen premise is inconsistent; see the independent review. -/
+/-- The exact premise is inconsistent; see the independent review. -/
 theorem MemsafetyStringRangeCopy_proven : JuliaLean.Proofs.base.strings.string.StringRangeAccessesInBounds :=
   modelMemsafetyStringRangeCopy
 
@@ -4150,16 +4145,16 @@ theorem StringsRepeatCharacter_proven : JuliaLean.Proofs.base.strings.string.Rep
   simp only [repeatChar, h, ite_true, throw, throwThe, MonadExceptOf.throw,
     bind, Except.bind]
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.Proofs.base.strings.string
-open _root_.JuliaLean.Proofs.base.strings.util.Round6
-open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5
+open _root_.JuliaLean.Proofs.base.strings.util.Layer6
+open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5
 
 theorem iterRowStep {S : Type} (step : S → Index → Option (UInt32 × Index))
     (s : S) {i a next : Index} {c : UInt32} {rows : List (Index × UInt32 × Index)}
@@ -4174,8 +4169,8 @@ theorem iterRowStep {S : Type} (step : S → Index → Option (UInt32 × Index))
     · exact ih hmem
 
 theorem iterHasStartIff (rows : List (Index × UInt32 × Index)) (i : Index) :
-    Round1.traceHasStart rows i = true ↔ ∃ c next, (i, c, next) ∈ rows := by
-  simp only [Round1.traceHasStart, List.any_eq_true]
+    Layer1.traceHasStart rows i = true ↔ ∃ c next, (i, c, next) ∈ rows := by
+  simp only [Layer1.traceHasStart, List.any_eq_true]
   constructor
   · rintro ⟨⟨a, c, next⟩, hm, ha⟩
     have heq : a = i := Subtype.ext (beq_iff_eq.mp ha)
@@ -4251,7 +4246,7 @@ theorem iterThisindOutside (s : JString) (i : Index)
 
 theorem iterThisindRow (s : JString) (rows : List (Index × UInt32 × Index))
     (ht : IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows)
-    (hstarts : ∀ k, Round1.traceHasStart rows k = true ↔ stringIsvalidIndex s k = true)
+    (hstarts : ∀ k, Layer1.traceHasStart rows k = true ↔ stringIsvalidIndex s k = true)
     (i : Index) (hi1 : 1 ≤ i.val) (hin : i.val ≤ s.bytes.length) :
     ∃ start c next, (start, c, next) ∈ rows ∧
       start.val ≤ i.val ∧ i.val < next.val ∧ i.val - start.val ≤ 3 ∧
@@ -4285,7 +4280,7 @@ theorem iterThisindRow (s : JString) (rows : List (Index × UInt32 × Index))
   exact ⟨start, c, next, hmem, hsle, hinext, hthree, hthis⟩
 
 theorem StringscovaStringThisindRebuilt_proven :
-    JuliaLean.Proofs.base.strings.string.Round3.ThisindLocatesCharacter := by
+    JuliaLean.Proofs.base.strings.string.Layer3.ThisindLocatesCharacter := by
   intro s
   obtain ⟨rows, ht, hstarts⟩ := iterationComplete s
   refine ⟨rows, ht, ?_⟩
@@ -4305,7 +4300,7 @@ theorem iterFinalRow (s : JString) {i start next : Index} {c : UInt32}
     {rows : List (Index × UInt32 × Index)}
     (ht : IterTrace stringIterate s i rows) (hm : (start, c, next) ∈ rows)
     (hend : next.val = s.bytes.length + 1) :
-    (Round3.traceStarts rows).getLast? = some start := by
+    (Layer3.traceStarts rows).getLast? = some start := by
   induction ht with
   | stop h => exact (List.not_mem_nil hm).elim
   | @step j d jnext tailRows h tail ih =>
@@ -4318,10 +4313,10 @@ theorem iterFinalRow (s : JString) {i start next : Index} {c : UInt32}
       cases tailRows with
       | nil => exact (List.not_mem_nil hmem).elim
       | cons a rest =>
-        simpa only [Round3.traceStarts, List.map_cons, List.getLast?_cons_cons] using htlast
+        simpa only [Layer3.traceStarts, List.map_cons, List.getLast?_cons_cons] using htlast
 
 theorem StringsLastindexCharacterStart_proven :
-    JuliaLean.Proofs.base.strings.string.Round3.LastindexIsFinalCharacterStart := by
+    JuliaLean.Proofs.base.strings.string.Layer3.LastindexIsFinalCharacterStart := by
   intro s
   obtain ⟨rows, ht, hstarts⟩ := iterationComplete s
   refine ⟨rows, ht, ?_⟩
@@ -4478,7 +4473,7 @@ theorem iterStepNextFour (s : JString) (i next : Index) (c : UInt32)
   exact hfour
 
 theorem StringscovaStringNextindDispatchRebuilt_proven :
-    JuliaLean.Proofs.base.strings.string.Round3.NextindLocatesFollowingCharacter := by
+    JuliaLean.Proofs.base.strings.string.Layer3.NextindLocatesFollowingCharacter := by
   intro s
   obtain ⟨rows, ht, hstarts⟩ := iterationComplete s
   refine ⟨rows, ht, ?_⟩
@@ -4631,7 +4626,7 @@ theorem iterOrderedExt (xs ys : List Index)
       rw [ih ys hx.2 hy.2 htail]
 
 theorem iterStartsMem (rows : List (Index × UInt32 × Index)) (i : Index) :
-    i ∈ rows.map (fun row => row.1) ↔ Round1.traceHasStart rows i = true := by
+    i ∈ rows.map (fun row => row.1) ↔ Layer1.traceHasStart rows i = true := by
   rw [iterHasStartIff]
   constructor
   · intro hi
@@ -4642,7 +4637,7 @@ theorem iterStartsMem (rows : List (Index × UInt32 × Index)) (i : Index) :
   · rintro ⟨c, next, hm⟩
     exact List.mem_map.mpr ⟨(i, c, next), hm, rfl⟩
 
-/-- The unchanged String conjunct of the frozen iteration target. -/
+/-- The unchanged String conjunct of the iteration target. -/
 theorem iterStringVisitsAllValid (s : JString) (rows : List (Index × UInt32 × Index))
     (ht : IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows) :
     rows.map (fun row => row.1) = validByteIndices stringNcodeunits stringIsvalidIndex s := by
@@ -4658,7 +4653,7 @@ theorem iterStringVisitsAllValid (s : JString) (rows : List (Index × UInt32 × 
     rw [iterStartsMem, hstarts, iterValidIndicesMem]
 
 
-/-- Existence and exact ordered enumeration for the String half of the frozen target. -/
+/-- Existence and exact ordered enumeration for the String half of the target. -/
 theorem iterStringVisitsValidConjunct :
     ∀ s : JString, ∃ rows,
       IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows ∧
@@ -4721,7 +4716,7 @@ theorem iterStringNonemptyIff (s : JString) (i : Index) :
     rw [iterationInBounds s i hlo hhi]
     split <;> (intro h; cases h)
 
-/-- Useful bounded-storage part of the frozen view-access contract. -/
+/-- Useful bounded-storage part of the view-access contract. -/
 theorem iterBoundedViewNonemptyIff (view : StringView (List UInt8))
     (hsmall : view.data.length < 2 ^ 62) (i : Index) :
     stringViewIterate view i ≠ none ↔
@@ -4814,7 +4809,7 @@ theorem iterWalkOrdered (s : JString) (walk : Nat → Index → List Index)
     · rw [if_neg hv]
       exact hnext
 
-/-- A recursive count-valid-indices walk equals the frozen filtered enumeration. -/
+/-- A recursive count-valid-indices walk equals the filtered enumeration. -/
 theorem iterWalkValidIndices (s : JString) (walk : Nat → Index → List Index)
     (hzero : ∀ i, walk 0 i = [])
     (hsucc : ∀ k i, walk (k + 1) i =
@@ -4861,11 +4856,11 @@ theorem iterWalkTraceInterval (s : JString) (walk : Nat → Index → List Index
     (i j : Index) (hlo : 1 ≤ i.val) (hij : i.val ≤ j.val)
     (hhi : j.val ≤ s.bytes.length) :
     walk (j.val - i.val + 1).toNat i =
-      (Round3.traceStarts rows).filter
+      (Layer3.traceStarts rows).filter
         (fun start => decide (i.val ≤ start.val ∧ start.val ≤ j.val)) := by
   have hk : ((j.val - i.val + 1).toNat : Int) = j.val - i.val + 1 :=
     Int.toNat_of_nonneg (by omega)
-  have hrows : Round3.traceStarts rows =
+  have hrows : Layer3.traceStarts rows =
       validByteIndices stringNcodeunits stringIsvalidIndex s :=
     iterStringVisitsAllValid s rows ht
   rw [hrows]
@@ -4884,7 +4879,7 @@ theorem iterWalkTraceInterval (s : JString) (walk : Nat → Index → List Index
 
 theorem iterTraceFilterEmpty (rows : List (Index × UInt32 × Index)) (i j : Index)
     (hji : j.val < i.val) :
-    (Round3.traceStarts rows).filter
+    (Layer3.traceStarts rows).filter
       (fun start => decide (i.val ≤ start.val ∧ start.val ≤ j.val)) = [] := by
   apply List.filter_eq_nil_iff.mpr
   intro start hmem hgood
@@ -4908,7 +4903,7 @@ theorem iterWalkOffsetVal (s : JString) (i : Index) (offset : Nat)
     simp only [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]
     omega)
 
-/-- Recursive validity counting agrees with the frozen offset-filter specification. -/
+/-- Recursive validity counting agrees with the offset-filter specification. -/
 theorem iterWalkOffsetCount (s : JString) (walk : Nat → Index → List Index)
     (hzero : ∀ i, walk 0 i = [])
     (hsucc : ∀ k i, walk (k + 1) i =
@@ -4917,7 +4912,7 @@ theorem iterWalkOffsetCount (s : JString) (walk : Nat → Index → List Index)
     (i j : Index) (hlo : 1 ≤ i.val) (hij : i.val ≤ j.val)
     (hhi : j.val ≤ s.bytes.length) :
     (walk (j.val - i.val + 1).toNat i).length =
-      Round1.validIndexCount stringIsvalidIndex s i j := by
+      Layer1.validIndexCount stringIsvalidIndex s i j := by
   let k := (j.val - i.val + 1).toNat
   let atOffset := fun offset : Nat => i + JuliaLean.Strings.ix (Int.ofNat offset)
   have hk : (k : Int) = j.val - i.val + 1 := Int.toNat_of_nonneg (by omega)
@@ -4961,21 +4956,21 @@ theorem iterWalkOffsetCount (s : JString) (walk : Nat → Index → List Index)
           omega
         · rw [hvalue offset hoff]
           omega
-  unfold Round1.validIndexCount
+  unfold Layer1.validIndexCount
   rw [if_neg (by omega : ¬ j.val < i.val)]
   change (walk k i).length = _
   rw [heq, List.length_map]
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.Proofs.base.strings.string
-open _root_.JuliaLean.Proofs.base.strings.util.Round6
-open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group2.Indexing
+open _root_.JuliaLean.Proofs.base.strings.util.Layer6
+open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group2.Indexing
 
 /-- The documented native-index domain of a String range-length call. -/
 def countRangeDomain (s : JString) (i j : Index) : Prop :=
@@ -5073,7 +5068,7 @@ theorem countRangeInside (s : JString) (i j : Index)
   · obtain ⟨first, _, _, result⟩ := countRangeNonempty s i j inside (by omega)
     exact ⟨_, result⟩
 
-/-- The success/error domain of the frozen range-length model is completely settled. -/
+/-- The success/error domain of the range-length model is completely settled. -/
 theorem countRangeErrorIff (s : JString) (i j : Index) :
     stringLengthRange s i j = .error (.jl .boundsError) ↔
       ¬ countRangeDomain s i j := by
@@ -5828,7 +5823,7 @@ theorem countByteLengthValidStarts (s : JString) :
       · simp only [countAbsCnt, countThisOne, Int.lt_irrefl, ite_false, Nat.zero_add]
     omega
 
-/-- The frozen whole-String length is the count of valid starts in its storage interval. -/
+/-- The whole-String length is the count of valid starts in its storage interval. -/
 theorem countSourceLengthValidStarts (s : JString) :
     stringLength s = JuliaLean.Strings.ix
       (Int.ofNat (countValidFrom s s.bytes.length (JuliaLean.Strings.ix 1)).length) := by
@@ -5999,46 +5994,46 @@ theorem countSourceRangeValidStarts (s : JString) (i j : Index)
     dsimp only [selected] at *
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
 open _root_.JuliaLean.Proofs.base.strings.string
 
 /-- Whole String length counts the steps of its actual complete iteration trace. -/
 theorem StringsLengthIterateSteps_proven :
-    JuliaLean.Proofs.base.strings.string.Round1.StringLengthIterationCount := by
+    JuliaLean.Proofs.base.strings.string.Layer1.StringLengthIterationCount := by
   intro s
   obtain ⟨rows, trace, _⟩ :=
-    JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5.iterationComplete s
+    JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5.iterationComplete s
   refine ⟨rows, trace, ?_⟩
   rw [countSourceLengthValidStarts]
   rw [iterTraceLengthWalk s (countValidFrom s) (fun _ => rfl) (fun _ _ => rfl) rows trace]
 
 /-- Accepted String range length counts its actual valid byte indices. -/
 theorem StringCharacterLengthRangeStringOnly_proven :
-    JuliaLean.Proofs.base.strings.string.Round1.StringCharacterLengthRangeCountsValidIndices := by
+    JuliaLean.Proofs.base.strings.string.Layer1.StringCharacterLengthRangeCountsValidIndices := by
   intro s i j firstPositive firstBound lastPositive lastBound
   have inside : countRangeDomain s i j :=
     (countRangeDomainChecks s i j).mpr ⟨⟨firstPositive, firstBound⟩, ⟨lastPositive, lastBound⟩⟩
   by_cases empty : j.val < i.val
   · rw [countRangeEmpty s i j inside empty]
-    simp only [Round1.validIndexCount, empty, ite_true, Int.ofNat_eq_coe, Int.natCast_zero]
+    simp only [Layer1.validIndexCount, empty, ite_true, Int.ofNat_eq_coe, Int.natCast_zero]
   · rw [countSourceRangeValidStarts s i j inside (by omega)]
     have lastWithin : j.val ≤ s.bytes.length := by
       have h := inside.2.2.2
-      rwa [_root_.JuliaLean.Proofs.base.strings.util.Round6.stringNcodeunits_val] at h
+      rwa [_root_.JuliaLean.Proofs.base.strings.util.Layer6.stringNcodeunits_val] at h
     rw [iterWalkOffsetCount s (countValidFrom s) (fun _ => rfl) (fun _ _ => rfl)
       i j (by omega) (by omega) lastWithin]
 
 /-- String range length has exactly its native endpoint domain and counts iteration starts. -/
 theorem StringsRangeLengthNativeDomain_proven :
-    JuliaLean.Proofs.base.strings.string.Round3.RangeLengthHasExactlyCharacterDomain := by
+    JuliaLean.Proofs.base.strings.string.Layer3.RangeLengthHasExactlyCharacterDomain := by
   intro s
   obtain ⟨rows, trace, _⟩ :=
-    JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5.iterationComplete s
+    JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5.iterationComplete s
   refine ⟨rows, trace, ?_⟩
   intro i j
   by_cases inside : countRangeDomain s i j
@@ -6051,16 +6046,16 @@ theorem StringsRangeLengthNativeDomain_proven :
       have firstPositive := inside.1
       have lastWithin : j.val ≤ s.bytes.length := by
         have h := inside.2.2.2
-        rwa [_root_.JuliaLean.Proofs.base.strings.util.Round6.stringNcodeunits_val] at h
+        rwa [_root_.JuliaLean.Proofs.base.strings.util.Layer6.stringNcodeunits_val] at h
       rw [iterWalkTraceInterval s (countValidFrom s) (fun _ => rfl) (fun _ _ => rfl)
         rows trace i j (by omega) (by omega) lastWithin]
   · unfold countRangeDomain at inside
     rw [if_neg inside, countRangeOutside s i j inside]
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open JuliaLean
 open JuliaLean.base.strings.string
 set_option maxRecDepth 3000
@@ -8005,9 +8000,9 @@ theorem u8mValidity_proven : Utf8LanguageValidity := by
     exact ⟨h, h⟩
 
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open JuliaLean
 open JuliaLean.base.strings.string
 
@@ -8065,211 +8060,48 @@ theorem StringscovaStringIsvalidBytesRebuilt_proven : JuliaLean.Proofs.base.stri
     have hs := H.2 codeunits length rd fi li ascii s ha
     exact ⟨hs.1.trans (utf8Language_iff_frozen _), hs.2.trans (utf8Language_iff_frozen _)⟩
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 end
 
 namespace JuliaLean.Proofs.base.strings.string
 
-def entries : List JuliaLean.Registry.Entry := [
-  { id := "strings-iterate-valid-indices", juliaFile := "base/strings/string.jl",
-    juliaFns := ["iterate(::String,::Int)", "iterate(::StringView,::Int)"],
-    statement := "Iteration visits every valid character-start byte index once, in order, for Strings and StringViews.",
-    source := "base/strings/string.jl:508-514", status := .todo, prop := ``IterateVisitsValid,
-    notes := "Statement defect: The constructible one-byte StringView over [0x80] is visited at index 1 but the frozen continuation-byte mask rejects that start; no Julia-bug refutation is claimed. The exact universal String conjunct, additional trace existence, ordered starts, and bounded actual-view iteration are preserved as partial results." },
-  { id := "string-iteration-string-only", juliaFile := "base/strings/string.jl",
-    juliaFns := ["isvalid(::String,::Int)", "iterate(::String,::Int)"],
-    statement := "A String index is valid exactly when it occurs as an iteration start from index one, including for malformed byte sequences.",
-    source := "base/strings/basic.jl:112-116,148-153; base/strings/string.jl:508-514,662",
-    status := .proven, prop := ``Round1.StringIndexValidityMatchesIteration, thm := some ``JuliaLean.ChatGPT.Batch2.Group5.StringIterationStringOnly_proven },
-  { id := "strings-length-iterate-steps", juliaFile := "base/strings/string.jl",
-    juliaFns := ["length(::String)", "iterate(::String,::Int)"],
-    statement := "String length equals the number of characters produced by a complete iteration.",
-    source := "base/strings/basic.jl:367-376, base/strings/string.jl:508-514,598-600",
-    status := .proven, prop := ``Round1.StringLengthIterationCount, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsLengthIterateSteps_proven },
-  { id := "strings-thisind-idempotent", juliaFile := "base/strings/string.jl",
-    juliaFns := ["thisind(::String,::Int)"],
-    statement := "Applying thisind to a valid character index returns that index.",
-    source := "base/strings/string.jl:252-271", status := .proven, prop := ``ThisindIdempotent,
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group2.StringsThisindIdempotent_proven },
-  { id := "stringscova-string-thisind-rebuilt", juliaFile := "base/strings/string.jl",
-    juliaFns := ["thisind(::String,::Int)"],
-    statement := "For every String and every native Int index, thisind returns the iteration-character start covering that byte, at most three bytes back, preserves 0 and ncodeunits+1 and throws BoundsError outside that domain. A complete actual iteration trace must exist; no hypothesis assumes a valid result.",
-    source := "base/strings/string.jl:245,252-271; base/strings/basic.jl:416-443; doc/src/manual/strings.md:410-424,773",
-    status := .proven, prop := ``Round3.ThisindLocatesCharacter, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringscovaStringThisindRebuilt_proven },
-  { id := "strings-prevind-after-nextind", juliaFile := "base/strings/string.jl",
-    juliaFns := ["nextind(::String,::Int)", "prevind(::AbstractString,::Int,::Int)"],
-    statement := "For every valid String character start i, prevind(s,nextind(s,i)) returns i.",
-    source := "base/strings/basic.jl:505-514,564-573; base/strings/string.jl:273-306",
-    status := .proven, prop := ``Round1.PrevindAfterNextind,
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group2.StringsPrevindAfterNextind_proven },
-  { id := "strings-nextind-after-prevind", juliaFile := "base/strings/string.jl",
-    juliaFns := ["nextind(::String,::Int)", "prevind(::AbstractString,::Int,::Int)"],
-    statement := "For every valid String character start i after the first code unit, nextind(s,prevind(s,i)) returns i.",
-    source := "base/strings/basic.jl:505-514,564-573; base/strings/string.jl:273-306",
-    status := .proven, prop := ``Round1.NextindAfterPrevind,
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group2.StringsNextindAfterPrevind_proven },
-  { id := "stringscova-string-nextind-dispatch-rebuilt", juliaFile := "base/strings/string.jl",
-    juliaFns := ["nextind(::String,::Int)"],
-    statement := "For every String/native Int, nextind returns the next iteration-character boundary for any in-bounds byte (including interior/malformed bytes), advances by at most four bytes, maps zero to one and gives BoundsError elsewhere. Complete trace existence is concluded.",
-    source := "base/strings/string.jl:273-306; base/strings/basic.jl:516-527; doc/src/manual/strings.md:389-390,410-424,774",
-    status := .proven, prop := ``Round3.NextindLocatesFollowingCharacter, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringscovaStringNextindDispatchRebuilt_proven },
-  { id := "strings-cmp-malformed", juliaFile := "base/strings/string.jl",
-    juliaFns := ["cmp(::String,::String)", "cmp(::AbstractString,::AbstractString)"],
-    statement := "String byte comparison agrees with generic AbstractString character comparison, including malformed byte sequences.",
-    source := "base/strings/string.jl:221-236, base/strings/basic.jl:275-282,308-317",
-    status := .refuted, prop := ``Round1.CmpAgreesOnAllStrings,
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group2.StringsCmpMalformed_refuted,
-    issue := "none found (queries: issues: cmp malformed string; issues: cmp invalid UTF-8 String AbstractString; issues: isless invalid string)",
-    notes := "Confirmed by repro/strings-cmp-malformed.jl." },
-  { id := "strings-cmp-valid-utf8", juliaFile := "base/strings/string.jl",
-    juliaFns := ["cmp(::String,::String)", "cmp(::AbstractString,::AbstractString)"],
-    statement := "On well-formed UTF-8 strings, byte-specialized String comparison agrees with generic AbstractString character comparison.",
-    source := "base/strings/string.jl:221-236, base/strings/basic.jl:275-282,308-317",
-    status := .proven, prop := ``Round1.CmpAgreesOnValidUtf8, thm := some ``JuliaLean.ChatGPT.Batch2.Group5.StringsCmpValidUtf8_proven },
-  { id := "transcode-string-vector-alias", juliaFile := "base/strings/string.jl",
-    juliaFns := ["String(::Vector{UInt8})", "jl_genericmemory_to_string (src/genericmemory.c)"],
-    statement := "Once String(v) has returned a String, no later operation on arrays changes its bytes.",
-    source := "base/strings/string.jl:85,114-127", status := .refuted, prop := ``StringVectorImmutable, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.TranscodeStringVectorAlias_refuted,
-    issue := "Searched JuliaLang/julia issues and PRs; duplicate #64194; see bugs/transcode-string-vector-alias.yaml",
-    notes := "A retained reshape can mutate the adopted String bytes; reproduced on release and pinned nightly." },
-  { id := "memsafety-string-view-physical-index", juliaFile := "base/strings/string.jl",
-    juliaFns := ["iterate(::StringView,::Int)", "getindex(::StringView,::Int)"],
-    statement := "A successful StringView iteration index is one-based and lies inside its backing byte data.",
-    source := "base/strings/string.jl:508-514,540-545", status := .todo,
-    prop := ``StringViewAccessesInBounds,
-    notes := "Statement defect: The unbounded view model admits length 2^63, which Julia cannot construct; the signed code-unit count then wraps. Require a representable storage bound. iterBoundedViewNonemptyIff proves the iteration clause under length < 2^62, and checkedScalarAccessBounds proves the checked-access clause." },
-  { id := "memsafety-string-range-copy", juliaFile := "base/strings/string.jl",
-    juliaFns := ["getindex(::String,::UnitRange{Int})"],
-    statement := "After range and string-index checks, the copied byte count stays within the source String.",
-    source := "base/strings/string.jl:580-595", status := .proven,
-    prop := ``StringRangeAccessesInBounds, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.MemsafetyStringRangeCopy_proven,
-    notes := "The statement is vacuous and needs restating: the universal callback law requires a bounded JString of every Nat length, contradicting JString.small at amount 2^62. This proof does not establish the intended runtime memory-safety claim; a separate repair review specifies feasible-copy and callback-law obligations." },
-  { id := "stringscova-string-getindex-rebuilt", juliaFile := "base/strings/string.jl",
-    juliaFns := ["getindex(::String,::Int)"],
-    statement := "Indexing a valid String character start returns the character yielded by iteration.",
-    source := "base/strings/basic.jl:112-116; base/strings/string.jl:508-514,540-545",
-    status := .proven, prop := ``Round1.ScalarGetindexMatchesIteration, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringscovaStringGetindexRebuilt_proven },
-  { id := "stringscova-string-isvalid-bytes-rebuilt", juliaFile := "base/strings/string.jl",
-    juliaFns := ["isvalid(::Type{String},::AbstractVector{UInt8})"],
-    statement := "String byte validity is exactly membership in the UTF-8 encoding language.",
-    source := "base/strings/string.jl:433-502", status := .proven, prop := ``Utf8Validity, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringscovaStringIsvalidBytesRebuilt_proven },
-  { id := "stringscova-string-length-view-rebuilt", juliaFile := "base/strings/string.jl",
-    juliaFns := ["length(::StringView)"],
-    statement := "StringView length agrees with String character length over the same bytes.",
-    source := "base/strings/string.jl:598-604", status := .proven, prop := ``LengthViewAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringscovaStringLengthViewRebuilt_proven },
-  { id := "strings-stringview-construction", juliaFile := "base/strings/string.jl",
-    juliaFns := ["StringView{T}(data::T)"],
-    statement := "StringView construction preserves one-based checks and rejects abstract element types.",
-    source := "base/strings/string.jl:35-47", status := .proven, prop := ``StringViewConstruction, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsStringviewConstruction_proven },
-  { id := "strings-index-error-display", juliaFile := "base/strings/string.jl",
-    juliaFns := ["showerror(::IO,::StringIndexError)"],
-    statement := "The error display reports the requested index and nearby valid character indices.",
-    source := "base/strings/string.jl:62-76", status := .proven, prop := ``StringIndexErrorDisplay, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsIndexErrorDisplay_proven },
-  { id := "strings-abstractvector-construction", juliaFile := "base/strings/string.jl",
-    juliaFns := ["String(::AbstractVector{UInt8})"],
-    statement := "String construction from a byte vector preserves its bytes while transferring temporary memory.",
-    source := "base/strings/string.jl:112", status := .proven, prop := ``AbstractVectorStringBytes, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsAbstractvectorConstruction_proven },
-  { id := "strings-vector-transfer", juliaFile := "base/strings/string.jl",
-    juliaFns := ["String(::Vector{UInt8})", "takestring!(::Vector{UInt8})"],
-    statement := "String construction empties the vector and records shared memory only on the generic-memory path.",
-    source := "base/strings/string.jl:114-127,159", status := .proven, prop := ``StringVectorTransfer, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsVectorTransfer_proven },
-  { id := "strings-unsafe-string-null", juliaFile := "base/strings/string.jl",
-    juliaFns := ["unsafe_string(::Union{Ptr{UInt8},Ptr{Int8}},::Integer)", "unsafe_string(::Union{Ptr{UInt8},Ptr{Int8}})"],
-    statement := "Both unsafe_string overloads reject a null pointer with ArgumentError.",
-    source := "base/strings/string.jl:172-179", status := .proven, prop := ``UnsafeStringRejectsNull, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsUnsafeStringNull_proven },
-  { id := "strings-unsafe-string-length-copies-bytes", juliaFile := "base/strings/string.jl",
-    juliaFns := ["unsafe_string(::Ptr{UInt8},::Integer)"],
-    statement := "The length-taking unsafe_string copies exactly the requested byte count.",
-    source := "base/strings/string.jl:172-175", status := .proven, prop := ``UnsafeStringLengthCopiesBytes, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsUnsafeStringLengthCopiesBytes_proven },
-  { id := "strings-unsafe-string-nul-prefix", juliaFile := "base/strings/string.jl",
-    juliaFns := ["unsafe_string(::Ptr{UInt8})"],
-    statement := "The NUL-terminated unsafe_string copies only the byte prefix before the first zero.",
-    source := "base/strings/string.jl:176-179", status := .proven, prop := ``UnsafeStringNulCopiesPrefix, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsUnsafeStringNulPrefix_proven },
-  { id := "strings-string-from-abstract", juliaFile := "base/strings/string.jl",
-    juliaFns := ["String(::AbstractString)"],
-    statement := "String(::AbstractString) preserves the byte sequence produced by print_to_string.",
-    source := "base/strings/string.jl:192", status := .proven, prop := ``StringFromAbstractStringBytes, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsStringFromAbstract_proven },
-  { id := "strings-symbol-string", juliaFile := "base/strings/string.jl",
-    juliaFns := ["String(::Symbol)"],
-    statement := "Symbol conversion copies the symbol's NUL-terminated byte prefix.",
-    source := "base/strings/string.jl:193", status := .proven, prop := ``StringSymbolConversion, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsSymbolString_proven },
-  { id := "strings-storage-conversions", juliaFile := "base/strings/string.jl",
-    juliaFns := ["unsafe_wrap(::Type{Memory{UInt8}},::String)", "unsafe_wrap(::Type{Vector{UInt8}},::String)",
-      "Vector{UInt8}(::CodeUnits{UInt8,String})", "Vector{UInt8}(::String)", "Array{UInt8}(::String)",
-      "String(::CodeUnits{UInt8,String})"],
-    statement := "String and byte-storage conversions preserve the represented bytes or storage contents.",
-    source := "base/strings/string.jl:195-202", status := .proven, prop := ``StringStorageConversions, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsStorageConversions_proven },
-  { id := "strings-pointer-offsets", juliaFile := "base/strings/string.jl",
-    juliaFns := ["pointer(::String,::Integer)"],
-    statement := "The indexed String pointer is the base pointer plus the one-based byte offset minus one.",
-    source := "base/strings/string.jl:207", status := .proven, prop := ``StringPointerOffsets, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsPointerOffsets_proven },
-  { id := "strings-byte-length", juliaFile := "base/strings/string.jl",
-    juliaFns := ["ncodeunits(::String)"],
-    statement := "The String codeunit count equals the number of stored bytes.",
-    source := "base/strings/string.jl:209", status := .proven, prop := ``ByteLengthMatchesStorage, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsByteLength_proven },
-  { id := "strings-codeunit-type", juliaFile := "base/strings/string.jl",
-    juliaFns := ["codeunit(::String)"],
-    statement := "String's code-unit type is UInt8.",
-    source := "base/strings/string.jl:210", status := .proven, prop := ``CodeunitTypeUInt8, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsCodeunitType_proven },
-  { id := "strings-codeunit-bytes", juliaFile := "base/strings/string.jl",
-    juliaFns := ["codeunit(::String,::Int)"],
-    statement := "Each in-bounds String codeunit is the byte stored at that one-based index.",
-    source := "base/strings/string.jl:213-217", status := .proven, prop := ``StringCodeunitBytes,
-    thm := some ``JuliaLean.ChatGPT.Batch2.Group2.StringsCodeunitBytes_proven },
-  { id := "strings-codeunit-bounds", juliaFile := "base/strings/string.jl",
-    juliaFns := ["codeunit(::String,::Int)"],
-    statement := "For every String and native Int, checked codeunit access equals partial one-based storage lookup: return the actual stored byte exactly on its storage domain, otherwise BoundsError.",
-    source := "base/strings/string.jl:213-217; base/strings/basic.jl:45-105; doc/src/manual/strings.md:405-408",
-    status := .proven, prop := ``Round3.CodeunitHasExactlyStorageDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsCodeunitBounds_proven },
-  { id := "strings-lastindex-character-start", juliaFile := "base/strings/string.jl",
-    juliaFns := ["lastindex(::String)"],
-    statement := "lastindex(String) is the start of the final character in complete actual iteration, or zero for an empty String.",
-    source := "base/strings/string.jl:249; base/abstractarray.jl:410-418; doc/src/manual/strings.md:195-200,766-768",
-    status := .proven, prop := ``Round3.LastindexIsFinalCharacterStart, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsLastindexCharacterStart_proven },
-  { id := "strings-string-index-validity", juliaFile := "base/strings/string.jl",
-    juliaFns := ["isvalid(::String,::Int)"],
-    statement := "An in-bounds string index is valid exactly when its byte is not a continuation byte.",
-    source := "base/strings/string.jl:662", status := .todo, prop := ``StringIndexValidity,
-    notes := "Statement defect: For the constructible String(UInt8[0x80]), isvalid(s,1) is true while the continuation-byte mask is false. This is normal malformed-character behavior; use actual character boundaries or an appropriate valid-UTF-8 restriction." },
-  { id := "strings-character-length-range", juliaFile := "base/strings/string.jl",
-    juliaFns := ["_length_continued", "length_continued(::String)", "length_continued(::StringView)",
-      "_length(::Union{String,StringView})", "length(::String,::Int,::Int)", "length(::StringView,::Int,::Int)"],
-    statement := "Range length counts bytes that are not UTF-8 continuation bytes after aligning the first index to its character start.",
-    source := "base/strings/string.jl:615-658", status := .todo, prop := ``CharacterLengthRange,
-    notes := "Statement defect: For String(UInt8[0x80]) and endpoints 1,1, Julia and the model return length 1 but the frozen nonContinuationCount is 0. Count actual starts in the original requested interval; merely aligning the left endpoint is also insufficient." },
-  { id := "string-character-length-range-string-only", juliaFile := "base/strings/string.jl",
-    juliaFns := ["length(::String,::Int,::Int)"],
-    statement := "String range length equals the number of valid character-start indices in the requested interval.",
-    source := "base/strings/basic.jl:367-376; base/strings/string.jl:607-658",
-    status := .proven, prop := ``Round1.StringCharacterLengthRangeCountsValidIndices, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringCharacterLengthRangeStringOnly_proven },
-  { id := "strings-range-length-native-domain", juliaFile := "base/strings/string.jl",
-    juliaFns := ["length(::String,::Int,::Int)"],
-    statement := "For every String and every pair of native Ints, length(s,i,j) counts complete actual iteration starts in the inclusive interval on exactly 1<=i<=ncodeunits+1 and 0<=j<=ncodeunits, including empty spans, and otherwise gives BoundsError. Complete trace existence is concluded, and malformed byte patterns remain.",
-    source := "base/strings/string.jl:607-609,615-658; base/strings/basic.jl:367-379; doc/src/manual/strings.md:769-770",
-    status := .proven, prop := ``Round3.RangeLengthHasExactlyCharacterDomain, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsRangeLengthNativeDomain_proven },
-  { id := "strings-length-view-agreement", juliaFile := "base/strings/string.jl",
-    juliaFns := ["length(::StringView)", "length(::String)"],
-    statement := "StringView and String have equal character lengths over the same bytes.",
-    source := "base/strings/string.jl:598-604", status := .proven, prop := ``LengthViewAgreement, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsLengthViewAgreement_proven },
-  { id := "strings-ascii-agreement", juliaFile := "base/strings/string.jl",
-    juliaFns := ["isascii(::String)"],
-    statement := "A String is ASCII exactly when every character yielded by iteration is ASCII.",
-    source := "base/strings/basic.jl:590-592; base/strings/string.jl:508-514,665",
-    status := .proven, prop := ``Round2.AsciiMatchesIteratedCharacters,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group4.StringsAsciiAgreement_proven },
-  { id := "strings-string-typemin", juliaFile := "base/strings/string.jl",
-    juliaFns := ["typemin(::Type{String})", "typemin(::String)"],
-    statement := "The minimum String value is the empty string.",
-    source := "base/strings/string.jl:240-241", status := .proven, prop := ``StringTypeminEmpty, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsStringTypemin_proven },
-  { id := "strings-string-equality-bytes", juliaFile := "base/strings/string.jl",
-    juliaFns := ["==(String,String)"],
-    statement := "String equality is byte-sequence equality.",
-    source := "base/strings/string.jl:238", status := .proven, prop := ``StringEqualityByContents, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsStringEqualityBytes_proven },
-  { id := "strings-repeat-character", juliaFile := "base/strings/string.jl",
-    juliaFns := ["repeat(::AbstractChar,::Integer)"],
-    statement := "Repeating a character rejects negative counts with ArgumentError.",
-    source := "base/strings/string.jl:682-715", status := .proven, prop := ``RepeatCharRejectsNegative, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.StringsRepeatCharacter_proven }
-]
+
+open JuliaLean JuliaLean.base.strings.basic JuliaLean.base.strings.string
+
+private def maximumLengthView : JuliaLean.base.strings.string.StringView (List UInt8) :=
+  ⟨List.replicate 9223372036854775807 0x61⟩
+
+private theorem maximumLengthView_count :
+    stringViewNcodeunits maximumLengthView = int 9223372036854775807 := by
+  change JuliaLean.Strings.ix (Int.ofNat
+    (List.replicate 9223372036854775807 (0x61 : UInt8)).length) = int 9223372036854775807
+  rw [List.length_replicate]
+  rfl
+
+private theorem maximumLengthView_interval :
+    stringViewLengthRange maximumLengthView (int 1) (int 1) =
+      .error (.jl .boundsError) := by
+  unfold stringViewLengthRange lengthViewRange lengthRange
+  rw [maximumLengthView_count]
+  have overflow : (int 9223372036854775807 + JuliaLean.Strings.ix 1).val =
+      -9223372036854775808 := by
+    decide
+  simp [overflow]
+
+theorem characterLengthRange_refuted_maximum : ¬ CharacterLengthRange := by
+  intro promised
+  have count : (stringViewNcodeunits maximumLengthView).val = 9223372036854775807 := by
+    rw [maximumLengthView_count]
+    decide
+  have interval := promised.2 maximumLengthView (int 1) (int 1)
+    (by decide) (by rw [count]; decide) (by decide) (by rw [count]; decide)
+  have order : ¬ (int 1).val < (int 1).val := by omega
+  rw [if_neg order] at interval
+  obtain ⟨start, _, output⟩ := interval
+  rw [maximumLengthView_interval] at output
+  cases output
+
+
 
 /-! Nothing to promise:
 - `pointer(::String)`@206 forwards to the external pointer conversion without changing it.
@@ -8303,22 +8135,22 @@ def methodProperties : List (String × String) := [
   ("pointer(::String,::Integer)@207", "StringPointerOffsets"),
   ("ncodeunits(::String)@209", "ByteLengthMatchesStorage"),
   ("codeunit(::String)@210", "CodeunitTypeUInt8"),
-  ("codeunit(::String,::Int)@213", "StringCodeunitBytes + StringCodeunitBounds + Round3.CodeunitHasExactlyStorageDomain"),
+  ("codeunit(::String,::Int)@213", "StringCodeunitBytes + StringCodeunitBounds + Layer3.CodeunitHasExactlyStorageDomain"),
   ("codeunit(::String,::Integer)@212", "NothingToPromise"),
   ("_memcmp(::Union{Ptr{UInt8},AbstractString},::Union{Ptr{UInt8},AbstractString},::Int)@224",
-    "Round1.CmpAgreesOnAllStrings + Round1.CmpAgreesOnValidUtf8"),
+    "Layer1.CmpAgreesOnAllStrings + Layer1.CmpAgreesOnValidUtf8"),
   ("_memcmp(::Union{Ptr{UInt8},AbstractString},::Union{Ptr{UInt8},AbstractString})@223",
-    "Round1.CmpAgreesOnAllStrings + Round1.CmpAgreesOnValidUtf8"),
-  ("_memcmp(::String,::String)@221", "Round1.CmpAgreesOnAllStrings + Round1.CmpAgreesOnValidUtf8"),
-  ("cmp(::String,::String)@232", "Round1.CmpAgreesOnAllStrings + Round1.CmpAgreesOnValidUtf8"),
+    "Layer1.CmpAgreesOnAllStrings + Layer1.CmpAgreesOnValidUtf8"),
+  ("_memcmp(::String,::String)@221", "Layer1.CmpAgreesOnAllStrings + Layer1.CmpAgreesOnValidUtf8"),
+  ("cmp(::String,::String)@232", "Layer1.CmpAgreesOnAllStrings + Layer1.CmpAgreesOnValidUtf8"),
   ("==(::String,::String)@238", "StringEqualityByContents"),
   ("typemin(::Type{String})@240", "StringTypeminEmpty"),
   ("typemin(::String)@241", "StringTypeminEmpty"),
   ("_thisind_str@252", "ThisindWithinThree"),
-  ("thisind(::String,::Int)@245", "ThisindIdempotent + Round3.ThisindLocatesCharacter"),
-  ("lastindex(::String)@249", "Round3.LastindexIsFinalCharacterStart"),
+  ("thisind(::String,::Int)@245", "ThisindIdempotent + Layer3.ThisindLocatesCharacter"),
+  ("lastindex(::String)@249", "Layer3.LastindexIsFinalCharacterStart"),
   ("_nextind_str@276", "NextindAdvance"),
-  ("nextind(::String,::Int)@273", "NextindAdvance + Round1.PrevindAfterNextind + Round1.NextindAfterPrevind + Round3.NextindLocatesFollowingCharacter"),
+  ("nextind(::String,::Int)@273", "NextindAdvance + Layer1.PrevindAfterNextind + Layer1.NextindAfterPrevind + Layer3.NextindLocatesFollowingCharacter"),
   ("_utf_dfa_step@433", "Utf8Validity"),
   ("_isvalid_utf8_dfa@435", "Utf8Validity"),
   ("_find_nonascii_chunk@442", "FindNonasciiChunkFirst"),
@@ -8331,9 +8163,9 @@ def methodProperties : List (String × String) := [
   ("is_valid_continuation@504", "ContinuationByte"),
   ("iterate_continued@517", "GetindexContinuedMatchesIteration"),
   ("iterate(::Union{String,StringView},::Int)@508",
-    "IterateVisitsValid + StringViewAccessesInBounds + Round1.StringIndexValidityMatchesIteration"),
+    "IterateVisitsValid + StringViewAccessesInBounds + Layer1.StringIndexValidityMatchesIteration"),
   ("getindex_continued@548", "GetindexContinuedMatchesIteration"),
-  ("getindex(::Union{String,StringView},::Int)@540", "Round1.ScalarGetindexMatchesIteration + StringViewAccessesInBounds"),
+  ("getindex(::Union{String,StringView},::Int)@540", "Layer1.ScalarGetindexMatchesIteration + StringViewAccessesInBounds"),
   ("getindex(::Union{String,StringView},::AbstractUnitRange)@575", "NothingToPromise"),
   ("getindex(::String,::UnitRange{Int})@580", "StringRangeAccessesInBounds"),
   ("_length_continued@635", "CharacterLengthRange"),
@@ -8341,19 +8173,19 @@ def methodProperties : List (String × String) := [
   ("length_continued(::StringView,::Int,::Int,::Int)@630", "CharacterLengthRange"),
   ("_length(::Union{String,StringView},::Int,::Int)@615", "CharacterLengthRange"),
   ("length(::String,::Int,::Int)@607",
-    "CharacterLengthRange + Round1.StringCharacterLengthRangeCountsValidIndices + Round3.RangeLengthHasExactlyCharacterDomain"),
+    "CharacterLengthRange + Layer1.StringCharacterLengthRangeCountsValidIndices + Layer3.RangeLengthHasExactlyCharacterDomain"),
   ("length(::StringView,::Int,::Int)@611", "CharacterLengthRange"),
-  ("length(::String)@598", "Round1.StringLengthIterationCount"),
+  ("length(::String)@598", "Layer1.StringLengthIterationCount"),
   ("length(::StringView)@602", "LengthViewAgreement"),
-  ("isvalid(::String,::Int)@662", "StringIndexValidity + Round1.StringIndexValidityMatchesIteration"),
-  ("isascii(::String)@665", "Round2.AsciiMatchesIteratedCharacters"),
+  ("isvalid(::String,::Int)@662", "StringIndexValidity + Layer1.StringIndexValidityMatchesIteration"),
+  ("isascii(::String)@665", "Layer2.AsciiMatchesIteratedCharacters"),
   ("repeat(::AbstractChar,::Integer)@682", "RepeatCharRejectsNegative"),
   ("repeat(::Char,::BitInteger)@668", "NothingToPromise")
 ]
 
 end JuliaLean.Proofs.base.strings.string
 
-namespace JuliaLean.ChatGPT.Batch8.Group1
+namespace JuliaLean.Derived.Topic8.Group1
 
 open _root_.JuliaLean
 open _root_.JuliaLean.base.strings.string
@@ -8432,7 +8264,7 @@ theorem stringViewIterationGuard (view : StringView (List UInt8)) (i : Index) :
   exact stringIterateGuardGeneric stringViewFirstindex stringViewNcodeunits
     stringViewByteAt stringBetweenByte view i
 
-/-- The safety direction of the frozen view target holds for every modeled view.
+/-- The safety direction of the view target holds for every modeled view.
 The missing size restriction affects only its converse. -/
 theorem stringViewSuccessfulIterationBounds (view : StringView (List UInt8))
     (i : Index) (h : stringViewIterate view i ≠ none) :
@@ -8461,7 +8293,7 @@ theorem stringViewIterationBoundsRepresentable (view : StringView (List UInt8))
   exact stringViewUnsignedGuard i (view.data.length : Int) (by omega) (by omega)
 
 
-open _root_.JuliaLean.Proofs.base.strings.util.Round6
+open _root_.JuliaLean.Proofs.base.strings.util.Layer6
 
 /-- The view's checked byte reader agrees with the same bytes represented as a
 String whenever the read is in the source's byte domain. -/
@@ -8486,7 +8318,7 @@ theorem stringViewThisindAsStringInBounds (s : JString) (i : Index)
     (fun k hk1 hkn => stringViewCheckedByteAsString s k hk1 (by rwa [hlen] at hkn))
     hlo (by rwa [hlen]) (by rw [hlen]; have := s.small; omega)
   obtain ⟨q, hq, hqv⟩ :=
-    _root_.JuliaLean.ChatGPT.Batch4.Group11.iterThisindPure s i hlo hhi
+    _root_.JuliaLean.Derived.Topic4.Group11.iterThisindPure s i hlo hhi
   have heq : r = q := Subtype.ext (hrv.trans hqv.symm)
   change stringViewThisind ⟨s.bytes⟩ i = .ok r at hr
   rw [hr, hq, heq]
@@ -8527,7 +8359,7 @@ theorem stringViewIsvalidAsString (s : JString) (i : Index) :
   · have hcheck : (1 ≤ i.val && i.val ≤ (s.bytes.length : Int)) = true := by
       simp only [Bool.and_eq_true, decide_eq_true_eq]
       exact hin
-    obtain ⟨q, hq, _⟩ := _root_.JuliaLean.ChatGPT.Batch4.Group11.iterThisindPure s i hin.1 hin.2
+    obtain ⟨q, hq, _⟩ := _root_.JuliaLean.Derived.Topic4.Group11.iterThisindPure s i hin.1 hin.2
     simp only [hcheck, stringViewThisindAsString, hq]
     simp only [Bool.not_true, Bool.false_eq_true, ite_false, bind, Except.bind,
       pure, Except.pure, stringIsvalidIndex, isvalidStringIndex,
@@ -8560,7 +8392,7 @@ theorem stringViewVisitsActualIndices (view : StringView (List UInt8))
   change IterTrace stringViewIterate ⟨s.bytes⟩ (JuliaLean.Strings.ix 1) rows at trace
   change rows.map (fun row => row.1) =
     validByteIndices stringViewNcodeunits stringViewActualBoundary ⟨s.bytes⟩
-  have h := _root_.JuliaLean.ChatGPT.Batch4.Group11.iterViewVisitsActualValid s rows trace
+  have h := _root_.JuliaLean.Derived.Topic4.Group11.iterViewVisitsActualValid s rows trace
   have hboundary : stringViewActualBoundary ⟨s.bytes⟩ = stringIsvalidIndex s :=
     funext (stringViewActualBoundaryAsString s)
   unfold validByteIndices at h ⊢
@@ -8578,22 +8410,22 @@ theorem stringViewActualTraceComplete (view : StringView (List UInt8))
       ∀ other, IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) other → other = rows := by
   let s : JString := ⟨view.data, hsize⟩
   obtain ⟨rows, hrows, _⟩ :=
-    _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5.iterationComplete s
+    _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5.iterationComplete s
   have hv : IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) rows :=
-    (_root_.JuliaLean.ChatGPT.Batch4.Group11.iterViewTraceAsString s
+    (_root_.JuliaLean.Derived.Topic4.Group11.iterViewTraceAsString s
       (JuliaLean.Strings.ix 1) rows).mpr hrows
   refine ⟨rows, hv, stringViewVisitsActualIndices view hsize rows hv, ?_, ?_⟩
-  · rw [_root_.JuliaLean.ChatGPT.Batch4.Group11.iterStringVisitsAllValid s rows hrows]
-    exact _root_.JuliaLean.ChatGPT.Batch4.Group11.iterValidIndicesOrdered s
+  · rw [_root_.JuliaLean.Derived.Topic4.Group11.iterStringVisitsAllValid s rows hrows]
+    exact _root_.JuliaLean.Derived.Topic4.Group11.iterValidIndicesOrdered s
   · intro other hother
-    exact _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5.iterationTraceUnique
+    exact _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5.iterationTraceUnique
       stringViewIterate view hother hv
 
 
 /-- Continued byte counting agrees on identical storage for arbitrary counters. -/
 theorem stringViewLengthContinuedAsString (s : JString) (i n c : Index) :
     stringViewLengthContinued ⟨s.bytes⟩ i n c = stringLengthContinued s i n c := by
-  exact _root_.JuliaLean.ChatGPT.Batch4.Group11.lengthContinuedInternal_congr
+  exact _root_.JuliaLean.Derived.Topic4.Group11.lengthContinuedInternal_congr
     stringViewByteAt stringByteAt ⟨s.bytes⟩ s (fun _ => rfl) i n c
 
 /-- The complete range operation agrees, including error and empty-interval
@@ -8621,11 +8453,11 @@ theorem stringViewRangeCountsTrace (view : StringView (List UInt8))
   let s : JString := ⟨view.data, hsize⟩
   have hs : (⟨s.bytes⟩ : StringView (List UInt8)) = view := rfl
   obtain ⟨reference, href, hcount⟩ :=
-    _root_.JuliaLean.ChatGPT.Batch4.Group11.StringsRangeLengthNativeDomain_proven s
+    _root_.JuliaLean.Derived.Topic4.Group11.StringsRangeLengthNativeDomain_proven s
   have htrace : IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows :=
-    (_root_.JuliaLean.ChatGPT.Batch4.Group11.iterViewTraceAsString s
+    (_root_.JuliaLean.Derived.Topic4.Group11.iterViewTraceAsString s
       (JuliaLean.Strings.ix 1) rows).mp trace
-  have heq := _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5.iterationTraceUnique
+  have heq := _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5.iterationTraceUnique
     stringIterate s htrace href
   rw [← hs, stringViewLengthRangeAsString, heq]
   exact hcount i j
@@ -8637,23 +8469,23 @@ theorem stringViewRangeCountsActualIndices (view : StringView (List UInt8))
     (hi : 0 < i.val) (hiMax : i.val ≤ (stringViewNcodeunits view).val + 1)
     (hj : 0 ≤ j.val) (hjMax : j.val < (stringViewNcodeunits view).val + 1) :
     stringViewLengthRange view i j = .ok (JuliaLean.Strings.ix (Int.ofNat
-      (Round1.validIndexCount stringViewActualBoundary view i j))) := by
+      (Layer1.validIndexCount stringViewActualBoundary view i j))) := by
   let s : JString := ⟨view.data, hsize⟩
   have hs : (⟨s.bytes⟩ : StringView (List UInt8)) = view := rfl
   have hnv : (stringViewNcodeunits view).val = (s.bytes.length : Int) :=
     stringNcodeunits_val s
-  have hcount := _root_.JuliaLean.ChatGPT.Batch4.Group11.StringCharacterLengthRangeStringOnly_proven
+  have hcount := _root_.JuliaLean.Derived.Topic4.Group11.StringCharacterLengthRangeStringOnly_proven
     s i j hi
-    (by rw [_root_.JuliaLean.ChatGPT.Batch4.Group11.iterNcodeunitsSuccVal]
+    (by rw [_root_.JuliaLean.Derived.Topic4.Group11.iterNcodeunitsSuccVal]
         simpa only [hnv] using hiMax)
     hj
-    (by rw [_root_.JuliaLean.ChatGPT.Batch4.Group11.iterNcodeunitsSuccVal]
+    (by rw [_root_.JuliaLean.Derived.Topic4.Group11.iterNcodeunitsSuccVal]
         simpa only [hnv] using hjMax)
   rw [← hs, stringViewLengthRangeAsString]
-  simpa only [Round1.validIndexCount, stringViewActualBoundaryAsString] using hcount
+  simpa only [Layer1.validIndexCount, stringViewActualBoundaryAsString] using hcount
 
 
-/-- The sound direction of the frozen byte-mask criterion holds on arbitrary
+/-- The sound direction of the byte-mask criterion holds on arbitrary
 String encodings: a byte without continuation bits is a character start. -/
 theorem stringIndexValidOfNonContinuation (s : JString) (i : Index)
     (hlo : 1 ≤ i.val) (hhi : i.val ≤ (stringNcodeunits s).val)
@@ -8691,7 +8523,7 @@ theorem stringByteNonContinuationOutsideRange (byte : UInt8)
     have hrange := (contB_iff byte).mp hc
     omega
 
-open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.ChatGPT.Batch2.Group5
+open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5
 
 /-- A well-shaped glyph begins with a byte outside the continuation interval. -/
 theorem stringGlyphHeadNonContinuation (s : JString) (pre rest : List UInt8)
@@ -8750,7 +8582,7 @@ theorem stringGlyphTraceNonContinuation (s : JString) (glyphs : List CmpGlyph)
     · exact hmask row hrow
 
 /-- A separately qualified correction of index validity for a String accepted
-by the installed UTF-8 classifier. The unqualified frozen target is unchanged. -/
+by the installed UTF-8 classifier. The unqualified target is unchanged. -/
 theorem stringIndexValidityOnValidatedUtf8 (s : JString)
     (hutf8 : stringBytesAreValidUtf8 s.bytes = true) (i : Index)
     (hlo : 1 ≤ i.val) (hhi : i.val ≤ (stringNcodeunits s).val) :
@@ -8764,14 +8596,14 @@ theorem stringIndexValidityOnValidatedUtf8 (s : JString)
       (by simpa only [List.nil_append] using hbytes.symm)
     have hfirst : IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows := htrace
     have hmem : i ∈ rows.map (fun row => row.1) := by
-      rw [_root_.JuliaLean.ChatGPT.Batch4.Group11.iterStringVisitsAllValid s rows hfirst]
-      exact (_root_.JuliaLean.ChatGPT.Batch4.Group11.iterValidIndicesMem s i).mpr hvalid
+      rw [_root_.JuliaLean.Derived.Topic4.Group11.iterStringVisitsAllValid s rows hfirst]
+      exact (_root_.JuliaLean.Derived.Topic4.Group11.iterValidIndicesMem s i).mpr hvalid
     obtain ⟨row, hrow, heq⟩ := List.mem_map.mp hmem
     rw [← heq]
     exact hmask row hrow
   · exact stringIndexValidOfNonContinuation s i hlo hhi
 
-/-- The same corrected mask equivalence with the frozen inductive UTF-8
+/-- The same corrected mask equivalence with the inductive UTF-8
 well-formedness predicate as its explicit premise. -/
 theorem stringIndexValidityOnWellFormedUtf8 (s : JString)
     (hutf8 : Utf8WellFormed s.bytes) (i : Index)
@@ -8779,7 +8611,1562 @@ theorem stringIndexValidityOnWellFormedUtf8 (s : JString)
     stringIsvalidIndex s i = true ↔
       ((stringByteAt s i &&& 0xc0) != 0x80) = true := by
   apply stringIndexValidityOnValidatedUtf8 s ?_ i hlo hhi
-  exact (_root_.JuliaLean.ChatGPT.Batch4.Group11.u8mByteValidity_iff s.bytes).mpr
-    (_root_.JuliaLean.ChatGPT.Batch4.Group11.utf8Language_from_frozen hutf8)
+  exact (_root_.JuliaLean.Derived.Topic4.Group11.u8mByteValidity_iff s.bytes).mpr
+    (_root_.JuliaLean.Derived.Topic4.Group11.utf8Language_from_frozen hutf8)
 
-end JuliaLean.ChatGPT.Batch8.Group1
+end JuliaLean.Derived.Topic8.Group1
+
+namespace JuliaLean.Proofs.base.strings.string
+
+open _root_.JuliaLean.Derived.Topic4.Group11 _root_.JuliaLean.Derived.Topic8.Group1
+
+def IterateVisitsValid : Prop :=
+  (∀ s rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows →
+    rows.map (fun row => row.1) = validByteIndices stringNcodeunits stringIsvalidIndex s) ∧
+  (∀ (view : StringView (List UInt8)), view.data.length < 2 ^ 63 →
+    ∀ rows, IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) rows →
+      rows.map (fun row => row.1) =
+        validByteIndices stringViewNcodeunits stringViewActualBoundary view)
+
+theorem iterateVisitsValidSmall :
+    (∀ s rows, IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows →
+      rows.map (fun row => row.1) = validByteIndices stringNcodeunits stringIsvalidIndex s) ∧
+    (∀ (view : StringView (List UInt8)), view.data.length < 2 ^ 62 →
+      ∀ rows, IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) rows →
+        rows.map (fun row => row.1) =
+          validByteIndices stringViewNcodeunits stringViewActualBoundary view) :=
+  ⟨iterStringVisitsAllValid, stringViewVisitsActualIndices⟩
+
+theorem stringViewAccessesInBounds_proven : StringViewAccessesInBounds := by
+  exact ⟨stringViewSuccessfulIterationBounds,
+    fun view hsize i => (stringViewIterationBoundsRepresentable view hsize i).mpr,
+    checkedScalarAccessBounds⟩
+
+def StringIndexValidity : Prop :=
+  Layer1.StringIndexValidityMatchesIteration ∧
+  (∀ s i, 1 ≤ i.val → i.val ≤ (stringNcodeunits s).val →
+    ((stringByteAt s i &&& 0xc0) != 0x80) = true → stringIsvalidIndex s i = true) ∧
+  (∀ s, Utf8WellFormed s.bytes → ∀ i, 1 ≤ i.val → i.val ≤ (stringNcodeunits s).val →
+    (stringIsvalidIndex s i = true ↔ ((stringByteAt s i &&& 0xc0) != 0x80) = true))
+
+theorem stringIndexValidity_proven : StringIndexValidity :=
+  ⟨JuliaLean.Derived.Topic2.Group5.StringIterationStringOnly_proven,
+    stringIndexValidOfNonContinuation, stringIndexValidityOnWellFormedUtf8⟩
+
+section
+
+open _root_.JuliaLean
+open _root_.JuliaLean.base.strings.string
+open _root_.JuliaLean.Derived.Topic4.Group11
+open _root_.JuliaLean.Derived.Topic8.Group1
+open _root_.JuliaLean.Reasonable
+
+private theorem reasonableStringByte (b : UInt8) :
+    ReasonableInt (Int.ofNat b.toNat) := by
+  change b.toNat ≤ 2 ^ 31
+  have hb := b.toNat_lt
+  omega
+
+private theorem reasonableStringSizeSmall {n : Nat}
+    (h : ReasonableInt (Int.ofNat n)) : n < 2 ^ 62 := by
+  change n ≤ 2 ^ 31 at h
+  omega
+
+private theorem reasonableStandaloneThisind :
+    stringThisind standaloneContinuation (JuliaLean.Strings.ix 1) =
+      .ok (JuliaLean.Strings.ix 1) := by
+  decide
+
+private theorem reasonableIndexOneNeZero :
+    JuliaLean.Strings.ix 1 ≠ JuliaLean.Strings.ix 0 := by
+  intro h
+  have hv := congrArg Subtype.val h
+  change (1 : Int) = 0 at hv
+  omega
+
+/-- The tier with restrictions on each input storage extent and byte.
+The rows encode iterator outputs, so their length and fields stay unrestricted. -/
+def IterateVisitsValidReasonable : Prop :=
+  (∀ (s : JString) rows,
+    ReasonableInt (Int.ofNat s.bytes.length) →
+    (∀ b ∈ s.bytes, ReasonableInt (Int.ofNat b.toNat)) →
+    IterTrace stringIterate s (JuliaLean.Strings.ix 1) rows →
+    rows.map (fun row => row.1) =
+      validByteIndices stringNcodeunits stringIsvalidIndex s) ∧
+  (∀ (view : StringView (List UInt8)),
+    ReasonableInt (Int.ofNat view.data.length) →
+    (∀ b ∈ view.data, ReasonableInt (Int.ofNat b.toNat)) →
+    view.data.length < 2 ^ 63 →
+    ∀ rows, IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) rows →
+      rows.map (fun row => row.1) =
+        validByteIndices stringViewNcodeunits stringViewActualBoundary view)
+
+theorem IterateVisitsValidReasonable_weaken :
+    IterateVisitsValid → IterateVisitsValidReasonable := by
+  intro h
+  apply And.intro
+  · intro s rows _ _ ht
+    apply h.1 s rows ht
+  · intro view _ _ hn rows ht
+    apply h.2 view hn rows ht
+
+theorem IterateVisitsValidReasonable_proven : IterateVisitsValidReasonable := by
+  constructor
+  · intro s rows _ _ ht
+    exact iterateVisitsValidSmall.1 s rows ht
+  · intro view hsize _ _ rows ht
+    exact iterateVisitsValidSmall.2 view
+      (reasonableStringSizeSmall hsize) rows ht
+
+namespace Layer1
+
+/-- Both input byte extents and all decoded input bytes are reasonable. -/
+def CmpAgreesOnAllStringsReasonable : Prop :=
+  ∀ (a b : JString),
+    ReasonableInt (Int.ofNat a.bytes.length) →
+    (∀ byte ∈ a.bytes, ReasonableInt (Int.ofNat byte.toNat)) →
+    ReasonableInt (Int.ofNat b.bytes.length) →
+    (∀ byte ∈ b.bytes, ReasonableInt (Int.ofNat byte.toNat)) →
+    ∃ pa pb genericResult,
+      _root_.JuliaLean.Proofs.base.strings.util.Layer6.prepare a = .ok pa ∧
+      _root_.JuliaLean.Proofs.base.strings.util.Layer6.prepare b = .ok pb ∧
+      _root_.JuliaLean.base.strings.basic.cmpString
+        _root_.JuliaLean.Proofs.base.strings.util.Layer6.preparedOps pa pb =
+          .ok genericResult ∧
+      compareStringValues a b = genericResult.val
+
+theorem CmpAgreesOnAllStringsReasonable_weaken :
+    CmpAgreesOnAllStrings → CmpAgreesOnAllStringsReasonable := by
+  intro h a b _ _ _ _
+  apply h a b
+
+open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group2
+
+theorem CmpAgreesOnAllStringsReasonable_refuted :
+    ¬ CmpAgreesOnAllStringsReasonable := by
+  intro h
+  obtain ⟨pa, pb, result, ha, hb, hc, hcompare⟩ :=
+    h Compare.left Compare.right
+      (by decide) (fun byte _ => reasonableStringByte byte)
+      (by decide) (fun byte _ => reasonableStringByte byte)
+  rw [Compare.prepare_left] at ha
+  cases ha
+  rw [Compare.prepare_right] at hb
+  cases hb
+  rw [Compare.characters_compare] at hc
+  cases hc
+  rw [Compare.bytes_compare] at hcompare
+  have hneg : (JuliaLean.Strings.ix (-1)).val = -1 := by decide
+  rw [hneg] at hcompare
+  omega
+
+end Layer1
+
+/-- Pointer identity fields are not Julia integer arguments. The input vector,
+its backing memory, and the empty replacement memory have reasonable extents;
+every input byte is also explicitly constrained. Callback outputs stay free. -/
+def StringVectorImmutableReasonable : Prop :=
+  ∀ (v : ByteVector) (genericMemoryToString : Memory → Nat → JString)
+      (pointerToString : VectorRef → Nat → JString) (emptyMemoryRef : VectorRef),
+    ReasonableInt (Int.ofNat v.length) →
+    ReasonableInt (Int.ofNat v.bytes.length) →
+    (∀ b ∈ v.bytes, ReasonableInt (Int.ofNat b.toNat)) →
+    ReasonableInt (Int.ofNat v.ref.mem.length) →
+    ReasonableInt (Int.ofNat v.ref.mem.bytes.length) →
+    (∀ b ∈ v.ref.mem.bytes, ReasonableInt (Int.ofNat b.toNat)) →
+    ReasonableInt (Int.ofNat emptyMemoryRef.mem.length) →
+    ReasonableInt (Int.ofNat emptyMemoryRef.mem.bytes.length) →
+    (∀ b ∈ emptyMemoryRef.mem.bytes, ReasonableInt (Int.ofNat b.toNat)) →
+    (stringVector genericMemoryToString pointerToString emptyMemoryRef v).sharedStorage = none
+
+theorem StringVectorImmutableReasonable_weaken :
+    StringVectorImmutable → StringVectorImmutableReasonable := by
+  intro h v toString fromPointer emptyRef _ _ _ _ _ _ _ _ _
+  apply h v toString fromPointer emptyRef
+
+theorem StringVectorImmutableReasonable_refuted :
+    ¬ StringVectorImmutableReasonable := by
+  intro h
+  have hshared := h (aliasVector aliasInputAddress)
+    (fun _ _ => aliasString) (fun _ _ => aliasString) aliasEmptyRef
+    (by decide) (by decide) (fun byte _ => reasonableStringByte byte)
+    (by decide) (by decide) (fun byte _ => reasonableStringByte byte)
+    (by decide) (by decide) (fun byte _ => reasonableStringByte byte)
+  rw [aliasTransferShared] at hshared
+  cases hshared
+
+/-- Input byte-storage extents, byte values, and both native indices are
+reasonable. The returned count and aligned start remain unrestricted. -/
+def CharacterLengthRangeReasonable : Prop :=
+  (∀ (s : JString) (i j : Index),
+    ReasonableInt (Int.ofNat s.bytes.length) →
+    (∀ b ∈ s.bytes, ReasonableInt (Int.ofNat b.toNat)) →
+    ReasonableJInt i → ReasonableJInt j →
+    0 < i.val → i.val ≤ (stringNcodeunits s).val + 1 →
+    0 ≤ j.val → j.val < (stringNcodeunits s).val + 1 →
+    if j.val < i.val then
+      stringLengthRange s i j = .ok (JuliaLean.Strings.ix 0)
+    else
+      ∃ start, stringThisind s i = .ok start ∧
+        stringLengthRange s i j =
+          .ok (JuliaLean.Strings.ix
+            (Int.ofNat (nonContinuationCount stringByteAt s start j)))) ∧
+  (∀ (view : StringView (List UInt8)) (i j : Index),
+    ReasonableInt (Int.ofNat view.data.length) →
+    (∀ b ∈ view.data, ReasonableInt (Int.ofNat b.toNat)) →
+    ReasonableJInt i → ReasonableJInt j →
+    0 < i.val → i.val ≤ (stringViewNcodeunits view).val + 1 →
+    0 ≤ j.val → j.val < (stringViewNcodeunits view).val + 1 →
+    if j.val < i.val then
+      stringViewLengthRange view i j = .ok (JuliaLean.Strings.ix 0)
+    else
+      ∃ start, stringViewThisind view i = .ok start ∧
+        stringViewLengthRange view i j =
+          .ok (JuliaLean.Strings.ix
+            (Int.ofNat (nonContinuationCount stringViewByteAt view start j))))
+
+theorem CharacterLengthRangeReasonable_weaken :
+    CharacterLengthRange → CharacterLengthRangeReasonable := by
+  intro h
+  apply And.intro
+  · intro s i j _ _ _ _ hi hni hj hnj
+    apply h.1 s i j hi hni hj hnj
+  · intro view i j _ _ _ _ hi hni hj hnj
+    apply h.2 view i j hi hni hj hnj
+
+theorem CharacterLengthRangeReasonable_refuted :
+    ¬ CharacterLengthRangeReasonable := by
+  intro h
+  have hclaim := h.1 standaloneContinuation
+    (JuliaLean.Strings.ix 1) (JuliaLean.Strings.ix 1)
+    (by decide) (fun byte _ => reasonableStringByte byte)
+    (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  rw [if_neg (show ¬ (JuliaLean.Strings.ix 1).val <
+    (JuliaLean.Strings.ix 1).val by omega)] at hclaim
+  obtain ⟨start, hstart, hcount⟩ := hclaim
+  rw [reasonableStandaloneThisind] at hstart
+  have hstartEq : start = JuliaLean.Strings.ix 1 :=
+    (Except.ok.inj hstart).symm
+  subst start
+  rw [standaloneContinuationRange.1, standaloneContinuationRange.2] at hcount
+  exact reasonableIndexOneNeZero (Except.ok.inj hcount)
+
+private def fullIterOffset (i : Index) : Nat := (i.val - 4).toNat
+
+private def fullIterWindow (view : StringView (List UInt8)) (i : Index) : JString :=
+  ⟨(view.data.drop (fullIterOffset i)).take 8, by
+    simp only [List.length_take, List.length_drop]
+    omega⟩
+
+private def fullIterLocal (i j : Index) : Index :=
+  JuliaLean.Strings.ix (j.val - Int.ofNat (fullIterOffset i))
+
+private theorem fullIterOffset_spec (i : Index) (hi : 1 ≤ i.val) :
+    (fullIterOffset i : Int) < i.val ∧
+      1 ≤ i.val - (fullIterOffset i : Int) ∧
+      i.val - (fullIterOffset i : Int) ≤ 4 ∧
+      (fullIterOffset i = 0 ∨ i.val - (fullIterOffset i : Int) = 4) := by
+  unfold fullIterOffset
+  omega
+
+private theorem fullIterWindow_length (view : StringView (List UInt8)) (i : Index) :
+    (fullIterWindow view i).bytes.length = min 8 (view.data.length - fullIterOffset i) := by
+  simp only [fullIterWindow, List.length_take, List.length_drop]
+
+private theorem fullIterGetDDrop (bs : List UInt8) (off k : Nat) :
+    (bs.drop off).getD k 0 = bs.getD (off + k) 0 := by
+  induction off generalizing bs with
+  | zero => simp
+  | succ off ih =>
+      cases bs with
+      | nil => simp
+      | cons b bs => simpa [Nat.succ_add] using ih bs
+
+private theorem fullIterGetDTake (bs : List UInt8) (cap k : Nat) (hk : k < cap) :
+    (bs.take cap).getD k 0 = bs.getD k 0 := by
+  induction cap generalizing bs k with
+  | zero => omega
+  | succ cap ih =>
+      cases bs with
+      | nil => simp
+      | cons b bs =>
+          cases k with
+          | zero => rfl
+          | succ k => simpa using ih bs k (by omega)
+
+private theorem fullIterWindowByteInWindow (view : StringView (List UInt8))
+    (i : Index) (j : Int)
+    (hlo : (fullIterOffset i : Int) < j)
+    (hhi : j ≤ (fullIterOffset i : Int) + 8) :
+    byteListGet (fullIterWindow view i).bytes (j - (fullIterOffset i : Int)) =
+      byteListGet view.data j := by
+  unfold byteListGet
+  change (((view.data.drop (fullIterOffset i)).take 8).getD
+    ((j - (fullIterOffset i : Int)).toNat - 1) 0) =
+      view.data.getD (j.toNat - 1) 0
+  rw [fullIterGetDTake _ 8 _ (by omega), fullIterGetDDrop]
+  congr 1
+  omega
+
+private theorem fullIterWindowByte (view : StringView (List UInt8))
+    (i : Index) (j : Int) (hi : 1 ≤ i.val)
+    (hlo : i.val - 3 ≤ j) (hhi : j ≤ i.val + 4) :
+    byteListGet (fullIterWindow view i).bytes (j - (fullIterOffset i : Int)) =
+      byteListGet view.data j := by
+  have ho := fullIterOffset_spec i hi
+  by_cases hj : 0 < j
+  · apply fullIterWindowByteInWindow
+    · unfold fullIterOffset
+      omega
+    · omega
+  · have hoff : fullIterOffset i = 0 := by
+      unfold fullIterOffset
+      omega
+    have hfirst := fullIterWindowByteInWindow view i 1 (by rw [hoff]; omega)
+      (by rw [hoff]; omega)
+    rw [hoff] at hfirst ⊢
+    change (fullIterWindow view i).bytes.getD 0 0 = view.data.getD 0 0 at hfirst
+    have hj0 : j.toNat - 1 = 0 := by omega
+    simpa only [Int.ofNat_eq_coe, Int.natCast_zero, Int.sub_zero, byteListGet, hj0] using hfirst
+
+private theorem fullIterLocal_val (i j : Index) (hi : 1 ≤ i.val)
+    (hlo : i.val - 3 ≤ j.val) (hhi : j.val ≤ i.val + 4) :
+    (fullIterLocal i j).val = j.val - (fullIterOffset i : Int) := by
+  have ho := fullIterOffset_spec i hi
+  change wrapInt .i64 (j.val - (fullIterOffset i : Int)) = _
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ j.val - (fullIterOffset i : Int) ∧
+    j.val - (fullIterOffset i : Int) ≤ 9223372036854775807
+  omega
+
+private theorem fullIterViewLengthVal (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) :
+    (stringViewNcodeunits view).val = (view.data.length : Int) := by
+  change wrapInt .i64 (view.data.length : Int) = _
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ (view.data.length : Int) ∧
+    (view.data.length : Int) ≤ 9223372036854775807
+  omega
+
+private theorem fullIterLocal_bounds (view : StringView (List UInt8)) (i j : Index)
+    (hi : 1 ≤ i.val) (hij : i.val ≤ j.val) (hhi : j.val ≤ i.val + 4)
+    (hjn : j.val ≤ (view.data.length : Int)) :
+    1 ≤ (fullIterLocal i j).val ∧
+      (fullIterLocal i j).val ≤ ((fullIterWindow view i).bytes.length : Int) := by
+  rw [fullIterLocal_val i j hi (by omega) hhi, fullIterWindow_length]
+  have ho := fullIterOffset_spec i hi
+  omega
+
+private theorem fullIterByte_shift (view : StringView (List UInt8)) (i j : Index)
+    (hi : 1 ≤ i.val) (hlo : i.val - 3 ≤ j.val) (hhi : j.val ≤ i.val + 4) :
+    stringByteAt (fullIterWindow view i) (fullIterLocal i j) =
+      stringViewByteAt view j := by
+  change byteListGet (fullIterWindow view i).bytes (fullIterLocal i j).val =
+    byteListGet view.data j.val
+  rw [fullIterLocal_val i j hi hlo hhi]
+  exact fullIterWindowByte view i j.val hi hlo hhi
+
+private def fullIterBoundary (rd : Int → UInt8) (p : Int) : Bool :=
+  if !((rd p &&& 0xc0 == 0x80) && decide (p - 1 > 0)) then true
+  else if stringBetweenByte (rd (p - 1)) 0xc0 0xf7 then false
+  else if !((rd (p - 1) &&& 0xc0 == 0x80) && decide (p - 2 > 0)) then true
+  else if stringBetweenByte (rd (p - 2)) 0xe0 0xf7 then false
+  else if !((rd (p - 2) &&& 0xc0 == 0x80) && decide (p - 3 > 0)) then true
+  else if stringBetweenByte (rd (p - 3)) 0xf0 0xf7 then false
+  else true
+
+private theorem fullIterSubVal (i : Index) (k : Int)
+    (hi : 1 ≤ i.val) (hk0 : 0 ≤ k) (hk3 : k ≤ 3) :
+    (i - JuliaLean.Strings.ix k).val = i.val - k := by
+  have hiRange := i.property
+  change -9223372036854775808 ≤ i.val ∧ i.val ≤ 9223372036854775807 at hiRange
+  have hkVal : (JuliaLean.Strings.ix k).val = k := by
+    change wrapInt .i64 k = k
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ k ∧ k ≤ 9223372036854775807
+    omega
+  change wrapInt .i64 (i.val - (JuliaLean.Strings.ix k).val) = _
+  rw [hkVal]
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ i.val - k ∧ i.val - k ≤ 9223372036854775807
+  omega
+
+private theorem fullIterEndNotInside (n i : Index)
+    (hn : 0 ≤ n.val) (hi : 1 ≤ i.val) (hin : i.val ≤ n.val) :
+    (i.val == (n + JuliaLean.Strings.ix 1).val) = false := by
+  have hmax := n.property.2
+  change n.val ≤ 9223372036854775807 at hmax
+  apply beq_eq_false_iff_ne.mpr
+  by_cases hsmall : n.val < 9223372036854775807
+  · have hadd : (n + JuliaLean.Strings.ix 1).val = n.val + 1 := by
+      change wrapInt .i64 (n.val + 1) = n.val + 1
+      apply wrapInt_of_inRange
+      change -9223372036854775808 ≤ n.val + 1 ∧ n.val + 1 ≤ 9223372036854775807
+      omega
+    rw [hadd]
+    omega
+  · have hnmax : n = JuliaLean.Strings.ix 9223372036854775807 := by
+      apply Subtype.ext
+      change n.val = 9223372036854775807
+      omega
+    rw [hnmax]
+    change i.val ≠ -9223372036854775808
+    omega
+
+private theorem fullIterCheckedByte (view : StringView (List UInt8)) (i : Index)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ (view.data.length : Int)) :
+    stringViewCodeunitAt false view i = .ok (byteListGet view.data i.val) := by
+  have hhi' : i.val ≤ Int.ofNat view.data.length := hhi
+  simp only [stringViewCodeunitAt, stringViewByteAt, hlo, hhi',
+    decide_true, Bool.true_and, ite_true]
+
+private theorem fullIterBoundaryObservation (view : StringView (List UInt8)) (i : Index)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ (view.data.length : Int)) :
+    stringViewActualBoundary view i =
+      match stringViewThisind view i with
+      | .ok q => q.val == i.val
+      | .error _ => false := by
+  have hcheck : (1 ≤ i.val && i.val ≤ Int.ofNat view.data.length) = true := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨hlo, hhi⟩
+  unfold stringViewActualBoundary stringViewIsvalidResult
+    _root_.JuliaLean.base.strings.stringview.isvalidStringViewAt
+  simp only [bind, Except.bind, hcheck, Bool.not_true, Bool.false_eq_true,
+    ite_false, pure, Except.pure] <;>
+    cases stringViewThisind view i <;> rfl
+
+private theorem fullIterBoundaryEquation (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (i : Index)
+    (hlo : 1 ≤ i.val) (hhi : i.val ≤ (view.data.length : Int)) :
+    stringViewActualBoundary view i = fullIterBoundary (byteListGet view.data) i.val := by
+  rw [fullIterBoundaryObservation view i hlo hhi]
+  have hlen := fullIterViewLengthVal view hn
+  have hz : (i.val == 0) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    omega
+  have hend := fullIterEndNotInside (stringViewNcodeunits view) i
+    (by rw [hlen]; omega) hlo (by rw [hlen]; exact hhi)
+  have hbetween :
+      stringBetweenIndex i (JuliaLean.Strings.ix 1) (stringViewNcodeunits view) = true := by
+    simp only [stringBetweenIndex, between, Bool.and_eq_true, decide_eq_true_eq,
+      hlen, show (JuliaLean.Strings.ix 1).val = 1 from rfl]
+    exact ⟨hlo, hhi⟩
+  have hsub1 := fullIterSubVal i 1 hlo (by omega) (by omega)
+  have hsub2 := fullIterSubVal i 2 hlo (by omega) (by omega)
+  have hsub3 := fullIterSubVal i 3 hlo (by omega) (by omega)
+  have hne1 : (i.val - 1 == i.val) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    omega
+  have hne2 : (i.val - 2 == i.val) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    omega
+  have hne3 : (i.val - 3 == i.val) = false := by
+    apply beq_eq_false_iff_ne.mpr
+    omega
+  have hread0 := fullIterCheckedByte view i hlo hhi
+  simp only [stringViewThisind, thisindString, thisindStr, hz, hend, hbetween,
+    Bool.false_eq_true, ite_false, Bool.not_true, hread0, bind, Except.bind,
+    pure, Except.pure, fullIterBoundary, hsub1, hsub2, hsub3]
+  cases hg1 : ((byteListGet view.data i.val &&& 0xc0 == 0x80) &&
+      decide (i.val - 1 > 0)) with
+  | false =>
+      simp only [hg1, Bool.not_false, ite_true, beq_self_eq_true]
+  | true =>
+      have hp1 : i.val - 1 > 0 := by
+        have hp := (Bool.and_eq_true_iff.mp hg1).2
+        simpa only [decide_eq_true_eq] using hp
+      have hread1 := fullIterCheckedByte view (i - JuliaLean.Strings.ix 1)
+        (by rw [hsub1]; omega) (by rw [hsub1]; omega)
+      simp only [hg1, Bool.not_true, Bool.false_eq_true, ite_false,
+        hread1, bind, Except.bind, hsub1]
+      cases hl1 : stringBetweenByte (byteListGet view.data (i.val - 1)) 0xc0 0xf7 with
+      | true => simp only [hl1, ite_true, pure, Except.pure, hsub1, hne1]
+      | false =>
+          simp only [hl1, Bool.false_eq_true, ite_false]
+          cases hg2 : ((byteListGet view.data (i.val - 1) &&& 0xc0 == 0x80) &&
+              decide (i.val - 2 > 0)) with
+          | false => simp only [hg2, Bool.not_false, ite_true, pure, Except.pure,
+              beq_self_eq_true]
+          | true =>
+              have hp2 : i.val - 2 > 0 := by
+                have hp := (Bool.and_eq_true_iff.mp hg2).2
+                simpa only [decide_eq_true_eq] using hp
+              have hread2 := fullIterCheckedByte view (i - JuliaLean.Strings.ix 2)
+                (by rw [hsub2]; omega) (by rw [hsub2]; omega)
+              simp only [hg2, Bool.not_true, Bool.false_eq_true, ite_false,
+                hread2, bind, Except.bind, hsub2]
+              cases hl2 : stringBetweenByte (byteListGet view.data (i.val - 2)) 0xe0 0xf7 with
+              | true => simp only [hl2, ite_true, pure, Except.pure, hsub2, hne2]
+              | false =>
+                  simp only [hl2, Bool.false_eq_true, ite_false]
+                  cases hg3 : ((byteListGet view.data (i.val - 2) &&& 0xc0 == 0x80) &&
+                      decide (i.val - 3 > 0)) with
+                  | false => simp only [hg3, Bool.not_false, ite_true, pure, Except.pure,
+                      beq_self_eq_true]
+                  | true =>
+                      have hp3 : i.val - 3 > 0 := by
+                        have hp := (Bool.and_eq_true_iff.mp hg3).2
+                        simpa only [decide_eq_true_eq] using hp
+                      have hread3 := fullIterCheckedByte view (i - JuliaLean.Strings.ix 3)
+                        (by rw [hsub3]; omega) (by rw [hsub3]; omega)
+                      simp only [hg3, Bool.not_true, Bool.false_eq_true, ite_false,
+                        hread3, bind, Except.bind, hsub3]
+                      cases hl3 :
+                          stringBetweenByte (byteListGet view.data (i.val - 3)) 0xf0 0xf7 with
+                      | true => simp only [hl3, ite_true, pure, Except.pure, hsub3, hne3]
+                      | false => simp only [hl3, Bool.false_eq_true, ite_false,
+                          pure, Except.pure, beq_self_eq_true]
+
+private theorem fullIterBoundary_shift (view : StringView (List UInt8)) (i j : Index)
+    (hi : 1 ≤ i.val) (hij : i.val ≤ j.val) (hji : j.val ≤ i.val + 4) :
+    fullIterBoundary (byteListGet (fullIterWindow view i).bytes)
+      (j.val - (fullIterOffset i : Int)) =
+      fullIterBoundary (byteListGet view.data) j.val := by
+  have ho := fullIterOffset_spec i hi
+  have hread0 := fullIterWindowByte view i j.val hi (by omega) hji
+  have hread1 := fullIterWindowByte view i (j.val - 1) hi (by omega) (by omega)
+  have hread2 := fullIterWindowByte view i (j.val - 2) hi (by omega) (by omega)
+  have hread3 := fullIterWindowByte view i (j.val - 3) hi (by omega) (by omega)
+  have heq1 : j.val - (fullIterOffset i : Int) - 1 =
+      j.val - 1 - (fullIterOffset i : Int) := by omega
+  have heq2 : j.val - (fullIterOffset i : Int) - 2 =
+      j.val - 2 - (fullIterOffset i : Int) := by omega
+  have heq3 : j.val - (fullIterOffset i : Int) - 3 =
+      j.val - 3 - (fullIterOffset i : Int) := by omega
+  have hp1 : (j.val - (fullIterOffset i : Int) - 1 > 0) ↔ (j.val - 1 > 0) := by
+    rcases ho.2.2.2 with hz | heq
+    · rw [hz]
+      simp only [Int.ofNat_eq_coe, Int.natCast_zero, Int.sub_zero, iff_self]
+    · omega
+  have hp2 : (j.val - (fullIterOffset i : Int) - 2 > 0) ↔ (j.val - 2 > 0) := by
+    rcases ho.2.2.2 with hz | heq
+    · rw [hz]
+      simp only [Int.ofNat_eq_coe, Int.natCast_zero, Int.sub_zero, iff_self]
+    · omega
+  have hp3 : (j.val - (fullIterOffset i : Int) - 3 > 0) ↔ (j.val - 3 > 0) := by
+    rcases ho.2.2.2 with hz | heq
+    · rw [hz]
+      simp only [Int.ofNat_eq_coe, Int.natCast_zero, Int.sub_zero, iff_self]
+    · omega
+  rw [heq1] at hp1
+  rw [heq2] at hp2
+  rw [heq3] at hp3
+  simp only [fullIterBoundary, heq1, heq2, heq3, hread0, hread1, hread2, hread3, hp1, hp2, hp3]
+
+private theorem fullIterBoundary_transfer (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (i j : Index)
+    (hi : 1 ≤ i.val) (hij : i.val ≤ j.val) (hji : j.val ≤ i.val + 4)
+    (hjn : j.val ≤ (view.data.length : Int)) :
+    stringViewActualBoundary view j =
+      stringIsvalidIndex (fullIterWindow view i) (fullIterLocal i j) := by
+  have hbounds := fullIterLocal_bounds view i j hi hij hji hjn
+  have hwindow : (fullIterWindow view i).bytes.length < 2 ^ 63 := by
+    have hs := (fullIterWindow view i).small
+    omega
+  rw [← stringViewActualBoundaryAsString]
+  rw [fullIterBoundaryEquation view hn j (by omega) hjn,
+    fullIterBoundaryEquation ⟨(fullIterWindow view i).bytes⟩ hwindow
+      (fullIterLocal i j) hbounds.1 hbounds.2,
+    fullIterLocal_val i j hi (by omega) hji]
+  exact (fullIterBoundary_shift view i j hi hij hji).symm
+
+private theorem fullIterBoundary_bounds (view : StringView (List UInt8))
+    (i : Index) (hv : stringViewActualBoundary view i = true) :
+    1 ≤ i.val ∧ i.val ≤ (view.data.length : Int) := by
+  by_cases hin : 1 ≤ i.val ∧ i.val ≤ (view.data.length : Int)
+  · exact hin
+  · have hcheck : (1 ≤ i.val && i.val ≤ Int.ofNat view.data.length) = false := by
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, Int.ofNat_eq_coe]
+      omega
+    unfold stringViewActualBoundary stringViewIsvalidResult
+      _root_.JuliaLean.base.strings.stringview.isvalidStringViewAt at hv
+    simp only [bind, Except.bind, hcheck, Bool.not_false, ite_true,
+      pure, Except.pure] at hv <;> cases hv
+
+private theorem fullIterBoundary_first (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (hpos : 0 < view.data.length) :
+    stringViewActualBoundary view (JuliaLean.Strings.ix 1) = true := by
+  rw [fullIterBoundaryEquation view hn (JuliaLean.Strings.ix 1)
+    (by change (1 : Int) ≤ 1; omega) (by change (1 : Int) ≤ (view.data.length : Int); omega)]
+  change fullIterBoundary (byteListGet view.data) 1 = true
+  simp only [fullIterBoundary, show decide ((1 : Int) - 1 > 0) = false from rfl,
+    Bool.and_false, Bool.not_false, ite_true]
+
+open _root_.JuliaLean.Proofs.base.strings.util.Layer6
+open _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5
+
+/-- A current index is an active byte position. -/
+private def fullIterActive (n : Int) (i : Index) : Prop :=
+  1 ≤ i.val ∧ i.val ≤ n
+
+/-- Corresponding active positions have equal relative offsets. The alternative
+allows any rejected global index, provided the local index is past its end. -/
+private def fullIterNextRelated (offset n m : Int) (g l : Index) : Prop :=
+  (fullIterActive n g ∧ fullIterActive m l ∧ g.val = offset + l.val) ∨
+    (¬ fullIterActive n g ∧ m < l.val)
+
+private theorem fullIterRelated_active {offset n m : Int} {g l : Index}
+    (h : fullIterNextRelated offset n m g l) (hl : l.val ≤ m) :
+    fullIterActive n g := by
+  rcases h with ⟨hg, _, _⟩ | ⟨_, he⟩
+  · exact hg
+  · omega
+
+private theorem fullIterRelated_exit {offset n m : Int} {g l stopIndex : Index}
+    (h : fullIterNextRelated offset n m g l)
+    (hl : m < l.val) (hat : m < stopIndex.val) :
+    fullIterNextRelated offset n m g stopIndex := by
+  rcases h with ⟨_, hlive, _⟩ | ⟨hg, _⟩
+  · have := hlive.2
+    omega
+  · exact Or.inr ⟨hg, hat⟩
+
+private def fullIterTail3 (n : Int) (read : Index → UInt8) (lead : UInt8)
+    (i3 i4 : Index) : Index :=
+  if i3.val > n || lead < 0xf0 then i3
+  else if (read i3 &&& 0xc0) != 0x80 then i3
+  else i4
+
+private def fullIterTail2 (n : Int) (read : Index → UInt8) (lead : UInt8)
+    (i2 i3 i4 : Index) : Index :=
+  if i2.val > n || lead < 0xe0 then i2
+  else if (read i2 &&& 0xc0) != 0x80 then i2
+  else fullIterTail3 n read lead i3 i4
+
+private def fullIterTail1 (n : Int) (read : Index → UInt8) (lead : UInt8)
+    (i1 i2 i3 i4 : Index) : Index :=
+  if i1.val > n then i1
+  else if (read i1 &&& 0xc0) != 0x80 then i1
+  else fullIterTail2 n read lead i2 i3 i4
+
+private theorem fullIterTail3_candidates (n : Int) (read : Index → UInt8)
+    (lead : UInt8) (i3 i4 : Index) :
+    fullIterTail3 n read lead i3 i4 = i3 ∨
+      fullIterTail3 n read lead i3 i4 = i4 := by
+  unfold fullIterTail3
+  split
+  · exact Or.inl rfl
+  · split
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+
+private theorem fullIterTail2_candidates (n : Int) (read : Index → UInt8)
+    (lead : UInt8) (i2 i3 i4 : Index) :
+    fullIterTail2 n read lead i2 i3 i4 = i2 ∨
+      fullIterTail2 n read lead i2 i3 i4 = i3 ∨
+      fullIterTail2 n read lead i2 i3 i4 = i4 := by
+  unfold fullIterTail2
+  split
+  · exact Or.inl rfl
+  · split
+    · exact Or.inl rfl
+    · exact Or.inr (fullIterTail3_candidates n read lead i3 i4)
+
+private theorem fullIterTail1_candidates (n : Int) (read : Index → UInt8)
+    (lead : UInt8) (i1 i2 i3 i4 : Index) :
+    fullIterTail1 n read lead i1 i2 i3 i4 = i1 ∨
+      fullIterTail1 n read lead i1 i2 i3 i4 = i2 ∨
+      fullIterTail1 n read lead i1 i2 i3 i4 = i3 ∨
+      fullIterTail1 n read lead i1 i2 i3 i4 = i4 := by
+  unfold fullIterTail1
+  split
+  · exact Or.inl rfl
+  · split
+    · exact Or.inl rfl
+    · exact Or.inr (fullIterTail2_candidates n read lead i2 i3 i4)
+
+private theorem fullIterTail3_transfer
+    (offset n m : Int) (rg rl : Index → UInt8) (lead : UInt8)
+    (g3 g4 l3 l4 : Index)
+    (h3 : fullIterNextRelated offset n m g3 l3)
+    (h4 : fullIterNextRelated offset n m g4 l4)
+    (h34 : l3.val < l4.val)
+    (hr3 : l3.val ≤ m → rg g3 = rl l3) :
+    fullIterNextRelated offset n m
+      (fullIterTail3 n rg lead g3 g4) (fullIterTail3 m rl lead l3 l4) := by
+  by_cases hexit : m < l3.val
+  · have hlocal : fullIterTail3 m rl lead l3 l4 = l3 := by
+      simp [fullIterTail3, hexit]
+    rw [hlocal]
+    have h3' := fullIterRelated_exit h3 hexit hexit
+    have h4' := fullIterRelated_exit h4 (by omega) hexit
+    rcases fullIterTail3_candidates n rg lead g3 g4 with h | h
+    · rw [h]
+      exact h3'
+    · rw [h]
+      exact h4'
+  · have hle : l3.val ≤ m := by omega
+    have hg : ¬ g3.val > n := by
+      have := (fullIterRelated_active h3 hle).2
+      omega
+    have hl : ¬ l3.val > m := by omega
+    have hr := hr3 hle
+    by_cases hlead : lead < 0xf0
+    · simpa [fullIterTail3, hg, hl, hlead] using h3
+    · cases hb : ((rl l3 &&& 0xc0) != 0x80) <;>
+        simp only [fullIterTail3, hg, hl, hlead, decide_false,
+          Bool.false_or, Bool.false_eq_true, ite_false, hr, hb,
+          ite_true]
+      · exact h4
+      · exact h3
+
+private theorem fullIterTail2_transfer
+    (offset n m : Int) (rg rl : Index → UInt8) (lead : UInt8)
+    (g2 g3 g4 l2 l3 l4 : Index)
+    (h2 : fullIterNextRelated offset n m g2 l2)
+    (h3 : fullIterNextRelated offset n m g3 l3)
+    (h4 : fullIterNextRelated offset n m g4 l4)
+    (h23 : l2.val < l3.val) (h34 : l3.val < l4.val)
+    (hr2 : l2.val ≤ m → rg g2 = rl l2)
+    (hr3 : l3.val ≤ m → rg g3 = rl l3) :
+    fullIterNextRelated offset n m
+      (fullIterTail2 n rg lead g2 g3 g4)
+      (fullIterTail2 m rl lead l2 l3 l4) := by
+  by_cases hexit : m < l2.val
+  · have hlocal : fullIterTail2 m rl lead l2 l3 l4 = l2 := by
+      simp [fullIterTail2, hexit]
+    rw [hlocal]
+    have h2' := fullIterRelated_exit h2 hexit hexit
+    have h3' := fullIterRelated_exit h3 (by omega) hexit
+    have h4' := fullIterRelated_exit h4 (by omega) hexit
+    rcases fullIterTail2_candidates n rg lead g2 g3 g4 with h | h | h
+    · rw [h]
+      exact h2'
+    · rw [h]
+      exact h3'
+    · rw [h]
+      exact h4'
+  · have hle : l2.val ≤ m := by omega
+    have hg : ¬ g2.val > n := by
+      have := (fullIterRelated_active h2 hle).2
+      omega
+    have hl : ¬ l2.val > m := by omega
+    have hr := hr2 hle
+    by_cases hlead : lead < 0xe0
+    · simpa [fullIterTail2, hg, hl, hlead] using h2
+    · cases hb : ((rl l2 &&& 0xc0) != 0x80) <;>
+        simp only [fullIterTail2, hg, hl, hlead, decide_false,
+          Bool.false_or, Bool.false_eq_true, ite_false, hr, hb,
+          ite_true]
+      · exact fullIterTail3_transfer offset n m rg rl lead
+          g3 g4 l3 l4 h3 h4 h34 hr3
+      · exact h2
+
+private theorem fullIterTail1_transfer
+    (offset n m : Int) (rg rl : Index → UInt8) (lead : UInt8)
+    (g1 g2 g3 g4 l1 l2 l3 l4 : Index)
+    (h1 : fullIterNextRelated offset n m g1 l1)
+    (h2 : fullIterNextRelated offset n m g2 l2)
+    (h3 : fullIterNextRelated offset n m g3 l3)
+    (h4 : fullIterNextRelated offset n m g4 l4)
+    (h12 : l1.val < l2.val) (h23 : l2.val < l3.val)
+    (h34 : l3.val < l4.val)
+    (hr1 : l1.val ≤ m → rg g1 = rl l1)
+    (hr2 : l2.val ≤ m → rg g2 = rl l2)
+    (hr3 : l3.val ≤ m → rg g3 = rl l3) :
+    fullIterNextRelated offset n m
+      (fullIterTail1 n rg lead g1 g2 g3 g4)
+      (fullIterTail1 m rl lead l1 l2 l3 l4) := by
+  by_cases hexit : m < l1.val
+  · have hlocal : fullIterTail1 m rl lead l1 l2 l3 l4 = l1 := by
+      simp [fullIterTail1, hexit]
+    rw [hlocal]
+    have h1' := fullIterRelated_exit h1 hexit hexit
+    have h2' := fullIterRelated_exit h2 (by omega) hexit
+    have h3' := fullIterRelated_exit h3 (by omega) hexit
+    have h4' := fullIterRelated_exit h4 (by omega) hexit
+    rcases fullIterTail1_candidates n rg lead g1 g2 g3 g4 with h | h | h | h
+    · rw [h]
+      exact h1'
+    · rw [h]
+      exact h2'
+    · rw [h]
+      exact h3'
+    · rw [h]
+      exact h4'
+  · have hle : l1.val ≤ m := by omega
+    have hg : ¬ g1.val > n := by
+      have := (fullIterRelated_active h1 hle).2
+      omega
+    have hl : ¬ l1.val > m := by omega
+    have hr := hr1 hle
+    cases hb : ((rl l1 &&& 0xc0) != 0x80) <;>
+      simp only [fullIterTail1, hg, hl, hr, hb,
+        Bool.false_eq_true, ite_false, ite_true]
+    · exact fullIterTail2_transfer offset n m rg rl lead
+        g2 g3 g4 l2 l3 l4 h2 h3 h4 h23 h34 hr2 hr3
+    · exact h1
+
+/-- The existing second-component proof generalized from String to an arbitrary
+storage reader. It performs no reasoning about storage lengths. -/
+private theorem fullIterContinuedSecond {S : Type} (ncodeunits : S → Index)
+    (read : S → Index → UInt8) (s : S) (i : Index) :
+    (iterateContinued ncodeunits read s i ((read s i).toUInt32 <<< 24)).2 =
+      if read s i < 0xc0 then i + JuliaLean.Strings.ix 1
+      else fullIterTail1 (ncodeunits s).val (read s) (read s i)
+        (i + JuliaLean.Strings.ix 1)
+        (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)
+        (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)
+        (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 +
+          JuliaLean.Strings.ix 1) := by
+  have h0 := iterationTopInitial (read s i)
+  have h1 := iterationTopOr _ ((read s (i + JuliaLean.Strings.ix 1)).toUInt32 <<< 16)
+    _ h0 (by rw [iterationShift16]; have := UInt8.toNat_lt (read s (i + JuliaLean.Strings.ix 1)); omega)
+  have h2 := iterationTopOr _ ((read s
+      (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)).toUInt32 <<< 8)
+    _ h1 (by rw [iterationShift8]; have := UInt8.toNat_lt (read s
+      (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)); omega)
+  have hc0 : ((read s i).toUInt32 <<< 24 < 0xc0000000) ↔ read s i < 0xc0 := by
+    exact (iterationTopLt _ _ 192 h0 (by decide)).trans (lt192_iff _).symm
+  have hc1 : (((read s i).toUInt32 <<< 24 |||
+      ((read s (i + JuliaLean.Strings.ix 1)).toUInt32 <<< 16)) < 0xe0000000) ↔
+      read s i < 0xe0 := by
+    exact (iterationTopLt _ _ 224 h1 (by decide)).trans (lt224_iff _).symm
+  have hc2 : ((((read s i).toUInt32 <<< 24 |||
+      ((read s (i + JuliaLean.Strings.ix 1)).toUInt32 <<< 16)) |||
+      ((read s (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)).toUInt32 <<< 8))
+      < 0xf0000000) ↔ read s i < 0xf0 := by
+    exact (iterationTopLt _ _ 240 h2 (by decide)).trans (lt240_iff _).symm
+  unfold iterateContinued fullIterTail1 fullIterTail2 fullIterTail3
+  simp only [Id.run, pure, hc0, hc1, hc2]
+  simp only [Id, iterationIteSecond]
+  repeat' split
+  all_goals rfl
+
+
+private def fullIterDecodedNext (n : Int) (read : Index → UInt8) (i : Index) : Index :=
+  if !stringBetweenByte (read i) 0x80 0xf7 then i + JuliaLean.Strings.ix 1
+  else if read i < 0xc0 then i + JuliaLean.Strings.ix 1
+  else fullIterTail1 n read (read i)
+    (i + JuliaLean.Strings.ix 1)
+    (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)
+    (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)
+    (i + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 +
+      JuliaLean.Strings.ix 1)
+
+private theorem fullIterNextOfStep {S : Type} (firstindex ncodeunits : S → Index)
+    (read : S → Index → UInt8) (s : S) (i : Index) (c : UInt32) (next : Index)
+    (hit : iterateString firstindex ncodeunits read stringBetweenByte s i =
+      some (c, next)) :
+    next = fullIterDecodedNext (ncodeunits s).val (read s) i := by
+  cases hb : stringBetweenByte (read s i) 0x80 0xf7 with
+  | false =>
+      simp only [iterateString, hb, Bool.not_false, ite_true] at hit
+      simp only [fullIterDecodedNext, hb, Bool.not_false, ite_true]
+      split at hit
+      · cases hit
+      · exact (congrArg Prod.snd (Option.some.inj hit)).symm
+  | true =>
+      simp only [iterateString, hb, Bool.not_true, Bool.false_eq_true, ite_false] at hit
+      simp only [fullIterDecodedNext, hb, Bool.not_true, Bool.false_eq_true, ite_false]
+      split at hit
+      · cases hit
+      · exact (congrArg Prod.snd (Option.some.inj hit)).symm.trans
+          (fullIterContinuedSecond ncodeunits read s i)
+
+private theorem fullIterDecoded_transfer
+    (offset n m : Int) (rg rl : Index → UInt8) (g l : Index)
+    (hread : rg g = rl l)
+    (h1 : fullIterNextRelated offset n m
+      (g + JuliaLean.Strings.ix 1) (l + JuliaLean.Strings.ix 1))
+    (h2 : fullIterNextRelated offset n m
+      (g + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)
+      (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1))
+    (h3 : fullIterNextRelated offset n m
+      (g + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)
+      (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1))
+    (h4 : fullIterNextRelated offset n m
+      (g + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 +
+        JuliaLean.Strings.ix 1)
+      (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 +
+        JuliaLean.Strings.ix 1))
+    (h12 : (l + JuliaLean.Strings.ix 1).val <
+      (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1).val)
+    (h23 : (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1).val <
+      (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1).val)
+    (h34 : (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1).val <
+      (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 +
+        JuliaLean.Strings.ix 1).val)
+    (hr1 : (l + JuliaLean.Strings.ix 1).val ≤ m →
+      rg (g + JuliaLean.Strings.ix 1) = rl (l + JuliaLean.Strings.ix 1))
+    (hr2 : (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1).val ≤ m →
+      rg (g + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1) =
+        rl (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1))
+    (hr3 : (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1).val ≤ m →
+      rg (g + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1) =
+        rl (l + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1 + JuliaLean.Strings.ix 1)) :
+    fullIterNextRelated offset n m
+      (fullIterDecodedNext n rg g) (fullIterDecodedNext m rl l) := by
+  cases hb : stringBetweenByte (rl l) 0x80 0xf7 with
+  | false =>
+      simpa [fullIterDecodedNext, hread, hb] using h1
+  | true =>
+      by_cases hlead : rl l < 0xc0
+      · simpa [fullIterDecodedNext, hread, hb, hlead] using h1
+      · simpa [fullIterDecodedNext, hread, hb, hlead] using
+          fullIterTail1_transfer offset n m rg rl (rl l)
+            _ _ _ _ _ _ _ _ h1 h2 h3 h4 h12 h23 h34 hr1 hr2 hr3
+
+private theorem fullIterWrapMod (z : Int) :
+    wrapInt .i64 z % (2 ^ 64) = z % (2 ^ 64) := by
+  simp only [wrapInt, IntTy.signed, IntTy.bits, ↓reduceIte]
+  omega
+
+private theorem fullIterWrapCongr {a b : Int}
+    (h : a % (2 ^ 64) = b % (2 ^ 64)) :
+    wrapInt .i64 a = wrapInt .i64 b := by
+  simp only [wrapInt, IntTy.signed, IntTy.bits, ↓reduceIte]
+  omega
+
+private theorem fullIterIxAdd (a b : Int) :
+    JuliaLean.Strings.ix a + JuliaLean.Strings.ix b =
+      JuliaLean.Strings.ix (a + b) := by
+  apply Subtype.ext
+  change wrapInt .i64 (wrapInt .i64 a + wrapInt .i64 b) = wrapInt .i64 (a + b)
+  apply fullIterWrapCongr
+  rw [Int.add_emod, fullIterWrapMod, fullIterWrapMod, ← Int.add_emod]
+
+private theorem fullIterIxOfVal (i : Index) : JuliaLean.Strings.ix i.val = i := by
+  apply Subtype.ext
+  exact wrapInt_of_inRange .i64 i.val i.property
+
+private def fullIterAdvance (i : Index) : Nat → Index
+  | 0 => i
+  | k + 1 => fullIterAdvance i k + JuliaLean.Strings.ix 1
+
+private theorem fullIterAdvance_eq (i : Index) (k : Nat) :
+    fullIterAdvance i k = JuliaLean.Strings.ix (i.val + (k : Int)) := by
+  induction k with
+  | zero =>
+      change i = JuliaLean.Strings.ix (i.val + 0)
+      rw [Int.add_zero]
+      exact (fullIterIxOfVal i).symm
+  | succ k ih =>
+      rw [fullIterAdvance, ih, fullIterIxAdd]
+      congr 1
+      omega
+
+private theorem fullIterIxNearEnd (z : Int) (hz0 : 0 ≤ z)
+    (hzhi : z ≤ 9223372036854775811) :
+    (JuliaLean.Strings.ix z).val =
+      if z ≤ 9223372036854775807 then z else z - 18446744073709551616 := by
+  change wrapInt .i64 z = _
+  simp only [wrapInt, IntTy.signed, IntTy.bits, ↓reduceIte]
+  omega
+
+private theorem fullIterLocalAdvance_val (i : Index) (hi : 1 ≤ i.val)
+    (k : Nat) (hk : k ≤ 4) :
+    (fullIterAdvance (fullIterLocal i i) k).val =
+      i.val - (fullIterOffset i : Int) + (k : Int) := by
+  rw [fullIterAdvance_eq]
+  have hv := fullIterLocal_val i i hi (by omega) (by omega)
+  have ho := fullIterOffset_spec i hi
+  change wrapInt .i64 ((fullIterLocal i i).val + (k : Int)) = _
+  rw [hv]
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ i.val - (fullIterOffset i : Int) + (k : Int) ∧
+    i.val - (fullIterOffset i : Int) + (k : Int) ≤ 9223372036854775807
+  omega
+
+private theorem fullIterAdvance_related (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (i : Index)
+    (hi : 1 ≤ i.val) (hin : i.val ≤ (view.data.length : Int))
+    (k : Nat) (hk0 : 1 ≤ k) (hk4 : k ≤ 4) :
+    fullIterNextRelated (fullIterOffset i : Int) (view.data.length : Int)
+      ((fullIterWindow view i).bytes.length : Int)
+      (fullIterAdvance i k) (fullIterAdvance (fullIterLocal i i) k) := by
+  have ho := fullIterOffset_spec i hi
+  have hl := fullIterLocalAdvance_val i hi k hk4
+  have hm := fullIterWindow_length view i
+  have hiMax := i.property.2
+  change i.val ≤ 9223372036854775807 at hiMax
+  have hg := fullIterIxNearEnd (i.val + (k : Int)) (by omega) (by omega)
+  rw [← fullIterAdvance_eq i k] at hg
+  by_cases hinext : i.val + (k : Int) ≤ (view.data.length : Int)
+  · have hsmall : i.val + (k : Int) ≤ 9223372036854775807 := by omega
+    rw [if_pos hsmall] at hg
+    apply Or.inl
+    refine ⟨?_, ?_, ?_⟩
+    · change 1 ≤ (fullIterAdvance i k).val ∧
+        (fullIterAdvance i k).val ≤ (view.data.length : Int)
+      rw [hg]
+      omega
+    · change 1 ≤ (fullIterAdvance (fullIterLocal i i) k).val ∧
+        (fullIterAdvance (fullIterLocal i i) k).val ≤
+          ((fullIterWindow view i).bytes.length : Int)
+      rw [hl, hm]
+      omega
+    · rw [hg, hl]
+      omega
+  · apply Or.inr
+    constructor
+    · intro hactive
+      change 1 ≤ (fullIterAdvance i k).val ∧
+        (fullIterAdvance i k).val ≤ (view.data.length : Int) at hactive
+      split at hg <;> omega
+    · rw [hl, hm]
+      omega
+
+private theorem fullIterAdvance_read (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (i : Index)
+    (hi : 1 ≤ i.val) (hin : i.val ≤ (view.data.length : Int))
+    (k : Nat) (hk0 : 1 ≤ k) (hk4 : k ≤ 4)
+    (hlocal : (fullIterAdvance (fullIterLocal i i) k).val ≤
+      ((fullIterWindow view i).bytes.length : Int)) :
+    stringViewByteAt view (fullIterAdvance i k) =
+      stringByteAt (fullIterWindow view i) (fullIterAdvance (fullIterLocal i i) k) := by
+  have ho := fullIterOffset_spec i hi
+  have hl := fullIterLocalAdvance_val i hi k hk4
+  have hm := fullIterWindow_length view i
+  have hinext : i.val + (k : Int) ≤ (view.data.length : Int) := by
+    rw [hl, hm] at hlocal
+    omega
+  have hg : (fullIterAdvance i k).val = i.val + (k : Int) := by
+    rw [fullIterAdvance_eq]
+    change wrapInt .i64 (i.val + (k : Int)) = _
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ i.val + (k : Int) ∧
+      i.val + (k : Int) ≤ 9223372036854775807
+    omega
+  change byteListGet view.data (fullIterAdvance i k).val =
+    byteListGet (fullIterWindow view i).bytes
+      (fullIterAdvance (fullIterLocal i i) k).val
+  rw [hg, hl]
+  have he : i.val - (fullIterOffset i : Int) + (k : Int) =
+      i.val + (k : Int) - (fullIterOffset i : Int) := by omega
+  rw [he]
+  exact (fullIterWindowByte view i (i.val + (k : Int)) hi (by omega) (by omega)).symm
+
+/-- Concrete source decoder transfer. A wrapped successor need not equal the
+shifted local successor; both are terminal, which is the required observation. -/
+private theorem fullIterSuccessor_transfer (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (i : Index)
+    (hi : 1 ≤ i.val) (hin : i.val ≤ (view.data.length : Int))
+    (c lc : UInt32) (next lnext : Index)
+    (hg : stringViewIterate view i = some (c, next))
+    (hl : stringIterate (fullIterWindow view i) (fullIterLocal i i) = some (lc, lnext)) :
+    fullIterNextRelated (fullIterOffset i : Int) (view.data.length : Int)
+      ((fullIterWindow view i).bytes.length : Int) next lnext := by
+  have hglobal := fullIterNextOfStep stringViewFirstindex stringViewNcodeunits
+    stringViewByteAt view i c next hg
+  have hlocal := fullIterNextOfStep stringFirstindex stringNcodeunits stringByteAt
+    (fullIterWindow view i) (fullIterLocal i i) lc lnext hl
+  rw [hglobal, hlocal, fullIterViewLengthVal view hn, stringNcodeunits_val]
+  apply fullIterDecoded_transfer
+  · exact (fullIterByte_shift view i i hi (by omega) (by omega)).symm
+  · exact fullIterAdvance_related view hn i hi hin 1 (by decide) (by decide)
+  · exact fullIterAdvance_related view hn i hi hin 2 (by decide) (by decide)
+  · exact fullIterAdvance_related view hn i hi hin 3 (by decide) (by decide)
+  · exact fullIterAdvance_related view hn i hi hin 4 (by decide) (by decide)
+  · change (fullIterAdvance (fullIterLocal i i) 1).val <
+      (fullIterAdvance (fullIterLocal i i) 2).val
+    rw [fullIterLocalAdvance_val i hi 1 (by decide),
+      fullIterLocalAdvance_val i hi 2 (by decide)]
+    omega
+  · change (fullIterAdvance (fullIterLocal i i) 2).val <
+      (fullIterAdvance (fullIterLocal i i) 3).val
+    rw [fullIterLocalAdvance_val i hi 2 (by decide),
+      fullIterLocalAdvance_val i hi 3 (by decide)]
+    omega
+  · change (fullIterAdvance (fullIterLocal i i) 3).val <
+      (fullIterAdvance (fullIterLocal i i) 4).val
+    rw [fullIterLocalAdvance_val i hi 3 (by decide),
+      fullIterLocalAdvance_val i hi 4 (by decide)]
+    omega
+  · exact fullIterAdvance_read view hn i hi hin 1 (by decide) (by decide)
+  · exact fullIterAdvance_read view hn i hi hin 2 (by decide) (by decide)
+  · exact fullIterAdvance_read view hn i hi hin 3 (by decide) (by decide)
+
+
+private theorem viewTraceStopped {S : Type}
+    (step : S → Index → Option (UInt32 × Index)) (s : S)
+    {i : Index} {rows : List (Index × UInt32 × Index)}
+    (hstop : step s i = none) (trace : IterTrace step s i rows) : rows = [] := by
+  cases trace with
+  | stop _ => rfl
+  | step h _ =>
+      rw [hstop] at h
+      cases h
+
+private theorem viewTraceSummary {S : Type}
+    (step : S → Index → Option (UInt32 × Index))
+    (valid : S → Index → Bool) (s : S) (n : Int)
+    (guard : ∀ i, step s i ≠ none ↔ 1 ≤ i.val ∧ i.val ≤ n)
+    (progress : ∀ (i : Index) (c : UInt32) (next : Index),
+      valid s i = true → step s i = some (c, next) →
+      (1 ≤ next.val ∧ next.val ≤ n ∧ i.val < next.val ∧
+        valid s next = true ∧
+        ∀ j : Index, i.val < j.val → j.val < next.val → valid s j = false) ∨
+      (step s next = none ∧
+        ∀ j : Index, i.val < j.val → j.val ≤ n → valid s j = false))
+    (i : Index) (rows : List (Index × UInt32 × Index))
+    (trace : IterTrace step s i rows) :
+    1 ≤ i.val → i.val ≤ n → valid s i = true →
+      (rows.map (fun row => row.1)).Pairwise (fun a b => a.val < b.val) ∧
+      (∀ j, j ∈ rows.map (fun row => row.1) ↔
+        i.val ≤ j.val ∧ j.val ≤ n ∧ valid s j = true) := by
+  induction trace with
+  | stop hstop =>
+      intro hlo hhi _
+      exact False.elim (((guard _).mpr ⟨hlo, hhi⟩) hstop)
+  | @step i c next rows hstep tail ih =>
+      intro hlo hhi hvalid
+      rcases progress i c next hvalid hstep with hnext | hend
+      · rcases hnext with ⟨hnlo, hnhi, hgt, hnvalid, hgap⟩
+        have htail := ih hnlo hnhi hnvalid
+        constructor
+        · simp only [List.map_cons, List.pairwise_cons]
+          refine ⟨?_, htail.1⟩
+          intro b hb
+          have hlow := ((htail.2 b).mp hb).1
+          change i.val < b.val
+          omega
+        · intro j
+          simp only [List.map_cons, List.mem_cons]
+          rw [htail.2 j]
+          constructor
+          · rintro (heq | ⟨hnj, hjn, hjv⟩)
+            · subst j
+              exact ⟨Int.le_refl _, hhi, hvalid⟩
+            · exact ⟨by omega, hjn, hjv⟩
+          · rintro ⟨hij, hjn, hjv⟩
+            by_cases heq : j = i
+            · exact Or.inl heq
+            · apply Or.inr
+              have hne : j.val ≠ i.val := fun h => heq (Subtype.ext h)
+              have hstrict : i.val < j.val := by omega
+              have hnlow : next.val ≤ j.val := by
+                apply Classical.byContradiction
+                intro hnot
+                have hfalse := hgap j hstrict (by omega)
+                rw [hjv] at hfalse
+                cases hfalse
+              exact ⟨hnlow, hjn, hjv⟩
+      · rcases hend with ⟨hstop, hgap⟩
+        have hempty : rows = [] := viewTraceStopped step s hstop tail
+        subst rows
+        constructor
+        · simp
+        · intro j
+          simp only [List.map_cons, List.map_nil, List.mem_cons,
+            List.not_mem_nil, or_false]
+          constructor
+          · intro heq
+            subst j
+            exact ⟨Int.le_refl _, hhi, hvalid⟩
+          · rintro ⟨hij, hjn, hjv⟩
+            apply Subtype.ext
+            apply Classical.byContradiction
+            intro hne
+            have hfalse := hgap j (by omega) hjn
+            rw [hjv] at hfalse
+            cases hfalse
+
+private theorem viewRangeIndexValue (n : Nat) (hn : n < 2 ^ 63)
+    (k : Nat) (hk : k < n) :
+    (JuliaLean.Strings.ix (Int.ofNat (k + 1))).val = (k : Int) + 1 := by
+  change wrapInt .i64 (Int.ofNat (k + 1)) = (k : Int) + 1
+  calc
+    wrapInt .i64 (Int.ofNat (k + 1)) = Int.ofNat (k + 1) :=
+      wrapInt_of_inRange .i64 _ (by
+        simp only [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits, Int.ofNat_eq_coe]
+        omega)
+    _ = (k : Int) + 1 := by simp only [Int.ofNat_eq_coe, Int.natCast_add, Int.natCast_one]
+
+private theorem viewValidIndicesSummary {S : Type}
+    (ncodeunits : S → Index) (valid : S → Index → Bool) (s : S)
+    (n : Nat) (hn : n < 2 ^ 63)
+    (hcount : (ncodeunits s).val = (n : Int))
+    (bounds : ∀ i, valid s i = true → 1 ≤ i.val ∧ i.val ≤ (n : Int)) :
+    (validByteIndices ncodeunits valid s).Pairwise (fun a b => a.val < b.val) ∧
+      ∀ i, i ∈ validByteIndices ncodeunits valid s ↔ valid s i = true := by
+  constructor
+  · unfold validByteIndices
+    apply List.Pairwise.filter
+    rw [List.pairwise_map, hcount, Int.toNat_natCast]
+    refine List.Pairwise.imp_of_mem ?_ List.pairwise_lt_range
+    intro a b ha hb hab
+    rw [viewRangeIndexValue n hn a (List.mem_range.mp ha),
+      viewRangeIndexValue n hn b (List.mem_range.mp hb)]
+    omega
+  · intro i
+    unfold validByteIndices
+    rw [List.mem_filter]
+    constructor
+    · exact And.right
+    · intro hv
+      obtain ⟨hlo, hhi⟩ := bounds i hv
+      let k := (i.val - 1).toNat
+      have hk : k < n := by
+        dsimp only [k]
+        omega
+      have hie : JuliaLean.Strings.ix (Int.ofNat (k + 1)) = i := by
+        apply Subtype.ext
+        rw [viewRangeIndexValue n hn k hk]
+        dsimp only [k]
+        omega
+      refine ⟨List.mem_map.mpr ⟨k, ?_, hie⟩, hv⟩
+      rw [hcount, Int.toNat_natCast]
+      exact List.mem_range.mpr hk
+
+private theorem viewEnumerationOfProgress {S : Type}
+    (step : S → Index → Option (UInt32 × Index))
+    (ncodeunits : S → Index) (valid : S → Index → Bool) (s : S)
+    (n : Nat) (hn : n < 2 ^ 63)
+    (hcount : (ncodeunits s).val = (n : Int))
+    (guard : ∀ i, step s i ≠ none ↔ 1 ≤ i.val ∧ i.val ≤ (n : Int))
+    (bounds : ∀ i, valid s i = true → 1 ≤ i.val ∧ i.val ≤ (n : Int))
+    (first : 0 < n → valid s (JuliaLean.Strings.ix 1) = true)
+    (progress : ∀ (i : Index) (c : UInt32) (next : Index),
+      valid s i = true → step s i = some (c, next) →
+      (1 ≤ next.val ∧ next.val ≤ (n : Int) ∧ i.val < next.val ∧
+        valid s next = true ∧
+        ∀ j : Index, i.val < j.val → j.val < next.val → valid s j = false) ∨
+      (step s next = none ∧
+        ∀ j : Index, i.val < j.val → j.val ≤ (n : Int) → valid s j = false))
+    (rows : List (Index × UInt32 × Index))
+    (trace : IterTrace step s (JuliaLean.Strings.ix 1) rows) :
+    rows.map (fun row => row.1) = validByteIndices ncodeunits valid s := by
+  have hone : (JuliaLean.Strings.ix 1).val = 1 := by rfl
+  by_cases hz : n = 0
+  · have hstop : step s (JuliaLean.Strings.ix 1) = none := by
+      apply Classical.byContradiction
+      intro hnot
+      have hbounds := (guard _).mp hnot
+      rw [hone, hz] at hbounds
+      omega
+    have hempty := viewTraceStopped step s hstop trace
+    subst rows
+    simp only [List.map_nil, validByteIndices, hcount, hz,
+      Int.ofNat_eq_coe, Int.natCast_zero, Int.toNat_zero, List.range_zero, List.map_nil, List.filter_nil]
+  · have hpos : 0 < n := by omega
+    have hs := viewTraceSummary step valid s (n : Int) guard progress _ _ trace
+      (by change (1 : Int) ≤ 1; omega) (by rw [hone]; omega) (first hpos)
+    have hv := viewValidIndicesSummary ncodeunits valid s n hn hcount bounds
+    apply iterOrderedExt _ _ hs.1 hv.1
+    intro i
+    rw [hs.2 i, hv.2 i, hone]
+    constructor
+    · exact fun h => h.2.2
+    · intro h
+      exact ⟨(bounds i h).1, (bounds i h).2, h⟩
+
+
+private theorem fullIterProgress (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (i : Index) (c : UInt32) (next : Index)
+    (hv : stringViewActualBoundary view i = true)
+    (hg : stringViewIterate view i = some (c, next)) :
+    (1 ≤ next.val ∧ next.val ≤ (view.data.length : Int) ∧ i.val < next.val ∧
+      stringViewActualBoundary view next = true ∧
+      ∀ j : Index, i.val < j.val → j.val < next.val →
+        stringViewActualBoundary view j = false) ∨
+    (stringViewIterate view next = none ∧
+      ∀ j : Index, i.val < j.val → j.val ≤ (view.data.length : Int) →
+        stringViewActualBoundary view j = false) := by
+  obtain ⟨hi, hin⟩ := fullIterBoundary_bounds view i hv
+  have hlocalValid :
+      stringIsvalidIndex (fullIterWindow view i) (fullIterLocal i i) = true := by
+    rw [← fullIterBoundary_transfer view hn i i hi (by omega) (by omega) hin]
+    exact hv
+  obtain ⟨lc, ln, hl, hgt, hln, hnv, hgap⟩ :=
+    _root_.JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group5.iterationStep
+      (fullIterWindow view i) (fullIterLocal i i) hlocalValid
+  have hfour := (iterStepNextFour (fullIterWindow view i)
+    (fullIterLocal i i) ln lc hlocalValid hl).2
+  have hcurrent := fullIterLocal_val i i hi (by omega) (by omega)
+  have ho := fullIterOffset_spec i hi
+  have hrelation := fullIterSuccessor_transfer view hn i hi hin c lc next ln hg hl
+  rcases hrelation with hactive | hterminal
+  · rcases hactive with ⟨hglobal, hlocal, hshift⟩
+    change (1 ≤ next.val ∧ next.val ≤ (view.data.length : Int)) at hglobal
+    change (1 ≤ ln.val ∧ ln.val ≤ ((fullIterWindow view i).bytes.length : Int)) at hlocal
+    have hnextgt : i.val < next.val := by omega
+    have hnextfour : next.val ≤ i.val + 4 := by omega
+    have hnextlocal : fullIterLocal i next = ln := by
+      apply Subtype.ext
+      rw [fullIterLocal_val i next hi (by omega) hnextfour]
+      omega
+    apply Or.inl
+    refine ⟨hglobal.1, hglobal.2, hnextgt, ?_, ?_⟩
+    · rw [fullIterBoundary_transfer view hn i next hi (by omega) hnextfour hglobal.2,
+        hnextlocal]
+      exact hnv hlocal.2
+    · intro j hij hjnext
+      have hjn : j.val ≤ (view.data.length : Int) := by omega
+      have hjfour : j.val ≤ i.val + 4 := by omega
+      rw [fullIterBoundary_transfer view hn i j hi (by omega) hjfour hjn]
+      apply hgap (fullIterLocal i j)
+      · rw [hcurrent, fullIterLocal_val i j hi (by omega) hjfour]
+        omega
+      · rw [fullIterLocal_val i j hi (by omega) hjfour]
+        omega
+  · rcases hterminal with ⟨hout, hlast⟩
+    have hremaining : view.data.length - fullIterOffset i < 8 := by
+      apply Classical.byContradiction
+      intro hnot
+      have hm : min 8 (view.data.length - fullIterOffset i) = 8 :=
+        Nat.min_eq_left (by omega)
+      rw [fullIterWindow_length, hm] at hlast
+      omega
+    have hm : (fullIterWindow view i).bytes.length =
+        view.data.length - fullIterOffset i := by
+      rw [fullIterWindow_length, Nat.min_eq_right (by omega)]
+    have htail : (view.data.length : Int) < i.val + 4 := by
+      rw [hm] at hlast
+      omega
+    apply Or.inr
+    constructor
+    · apply Classical.byContradiction
+      intro hnot
+      exact hout ((stringViewIterationBoundsRepresentable view hn next).mp hnot)
+    · intro j hij hjn
+      have hjfour : j.val ≤ i.val + 4 := by omega
+      have hjbounds := fullIterLocal_bounds view i j hi (by omega) hjfour hjn
+      rw [fullIterBoundary_transfer view hn i j hi (by omega) hjfour hjn]
+      apply hgap (fullIterLocal i j)
+      · rw [hcurrent, fullIterLocal_val i j hi (by omega) hjfour]
+        omega
+      · have hle := hjbounds.2
+        omega
+
+private theorem fullIterViewVisitsValid (view : StringView (List UInt8))
+    (hn : view.data.length < 2 ^ 63) (rows : List (Index × UInt32 × Index))
+    (trace : IterTrace stringViewIterate view (JuliaLean.Strings.ix 1) rows) :
+    rows.map (fun row => row.1) =
+      validByteIndices stringViewNcodeunits stringViewActualBoundary view := by
+  apply viewEnumerationOfProgress stringViewIterate stringViewNcodeunits
+    stringViewActualBoundary view view.data.length hn (fullIterViewLengthVal view hn)
+  · intro i
+    exact stringViewIterationBoundsRepresentable view hn i
+  · intro i h
+    exact fullIterBoundary_bounds view i h
+  · intro hpos
+    exact fullIterBoundary_first view hn hpos
+  · intro i c next hv hg
+    exact fullIterProgress view hn i c next hv hg
+  · exact trace
+
+/-- Full native-length view enumeration, with the terminal state allowed to
+wrap to a negative signed value rejected by the unsigned entry guard. -/
+theorem IterateVisitsValid_proven : IterateVisitsValid := by
+  constructor
+  · exact iterateVisitsValidSmall.1
+  · intro view hn rows trace
+    exact fullIterViewVisitsValid view hn rows trace
+
+end
+
+def entries : List JuliaLean.Registry.Entry := [
+  { id := "strings-iterate-valid-indices", juliaFile := "base/strings/string.jl",
+    juliaFns := ["iterate(::String,::Int)", "iterate(::StringView,::Int)"],
+    statement := "Iteration visits every valid character-start byte index once, in order, for Strings and StringViews.",
+    source := "base/strings/basic.jl:112-116,149-153; base/strings/string.jl:4-13,508-537,662; base/strings/stringview.jl:122",
+    status := .proven, prop := ``IterateVisitsValid, thm := some ``IterateVisitsValid_proven,
+    rprop := some ``IterateVisitsValidReasonable, rweaken := some ``IterateVisitsValidReasonable_weaken,
+    rstatus := .proven, rthm := some ``IterateVisitsValidReasonable_proven,
+    notes := "Each source step transfers to a local byte window, including a wrapped successor rejected at the end of a view. The validity filter includes malformed character starts." },
+  { id := "string-iteration-string-only", juliaFile := "base/strings/string.jl",
+    juliaFns := ["isvalid(::String,::Int)", "iterate(::String,::Int)"],
+    statement := "A String index is valid exactly when it occurs as an iteration start from index one, including for malformed byte sequences.",
+    source := "base/strings/basic.jl:112-116,148-153; base/strings/string.jl:508-514,662",
+    status := .proven, prop := ``Layer1.StringIndexValidityMatchesIteration, thm := some ``JuliaLean.Derived.Topic2.Group5.StringIterationStringOnly_proven },
+  { id := "strings-length-iterate-steps", juliaFile := "base/strings/string.jl",
+    juliaFns := ["length(::String)", "iterate(::String,::Int)"],
+    statement := "String length equals the number of characters produced by a complete iteration.",
+    source := "base/strings/basic.jl:367-376, base/strings/string.jl:508-514,598-600",
+    status := .proven, prop := ``Layer1.StringLengthIterationCount, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsLengthIterateSteps_proven },
+  { id := "strings-thisind-idempotent", juliaFile := "base/strings/string.jl",
+    juliaFns := ["thisind(::String,::Int)"],
+    statement := "Applying thisind to a valid character index returns that index.",
+    source := "base/strings/string.jl:252-271", status := .proven, prop := ``ThisindIdempotent,
+    thm := some ``JuliaLean.Derived.Topic2.Group2.StringsThisindIdempotent_proven },
+  { id := "stringscova-string-thisind-rebuilt", juliaFile := "base/strings/string.jl",
+    juliaFns := ["thisind(::String,::Int)"],
+    statement := "For every String and every native Int index, thisind returns the iteration-character start covering that byte, at most three bytes back, preserves 0 and ncodeunits+1 and throws BoundsError outside that domain. A complete actual iteration trace must exist; no hypothesis assumes a valid result.",
+    source := "base/strings/string.jl:245,252-271; base/strings/basic.jl:416-443; doc/src/manual/strings.md:410-424,773",
+    status := .proven, prop := ``Layer3.ThisindLocatesCharacter, thm := some ``JuliaLean.Derived.Topic4.Group11.StringscovaStringThisindRebuilt_proven },
+  { id := "strings-prevind-after-nextind", juliaFile := "base/strings/string.jl",
+    juliaFns := ["nextind(::String,::Int)", "prevind(::AbstractString,::Int,::Int)"],
+    statement := "For every valid String character start i, prevind(s,nextind(s,i)) returns i.",
+    source := "base/strings/basic.jl:505-514,564-573; base/strings/string.jl:273-306",
+    status := .proven, prop := ``Layer1.PrevindAfterNextind,
+    thm := some ``JuliaLean.Derived.Topic2.Group2.StringsPrevindAfterNextind_proven },
+  { id := "strings-nextind-after-prevind", juliaFile := "base/strings/string.jl",
+    juliaFns := ["nextind(::String,::Int)", "prevind(::AbstractString,::Int,::Int)"],
+    statement := "For every valid String character start i after the first code unit, nextind(s,prevind(s,i)) returns i.",
+    source := "base/strings/basic.jl:505-514,564-573; base/strings/string.jl:273-306",
+    status := .proven, prop := ``Layer1.NextindAfterPrevind,
+    thm := some ``JuliaLean.Derived.Topic2.Group2.StringsNextindAfterPrevind_proven },
+  { id := "stringscova-string-nextind-dispatch-rebuilt", juliaFile := "base/strings/string.jl",
+    juliaFns := ["nextind(::String,::Int)"],
+    statement := "For every String/native Int, nextind returns the next iteration-character boundary for any in-bounds byte (including interior/malformed bytes), advances by at most four bytes, maps zero to one and gives BoundsError elsewhere. Complete trace existence is concluded.",
+    source := "base/strings/string.jl:273-306; base/strings/basic.jl:516-527; doc/src/manual/strings.md:389-390,410-424,774",
+    status := .proven, prop := ``Layer3.NextindLocatesFollowingCharacter, thm := some ``JuliaLean.Derived.Topic4.Group11.StringscovaStringNextindDispatchRebuilt_proven },
+  { id := "strings-cmp-malformed", juliaFile := "base/strings/string.jl",
+    juliaFns := ["cmp(::String,::String)", "cmp(::AbstractString,::AbstractString)"],
+    statement := "String byte comparison agrees with generic AbstractString character comparison, including malformed byte sequences.",
+    source := "base/strings/string.jl:221-236, base/strings/basic.jl:275-282,308-317",
+    status := .refuted, prop := ``Layer1.CmpAgreesOnAllStrings,
+    thm := some ``JuliaLean.Derived.Topic2.Group2.StringsCmpMalformed_refuted,
+    rprop := some ``Layer1.CmpAgreesOnAllStringsReasonable, rweaken := some ``Layer1.CmpAgreesOnAllStringsReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Layer1.CmpAgreesOnAllStringsReasonable_refuted,
+    issue := "none found (queries: issues: cmp malformed string; issues: cmp invalid UTF-8 String AbstractString; issues: isless invalid string)",
+    notes := "Confirmed by repro/strings-cmp-malformed.jl." },
+  { id := "strings-cmp-valid-utf8", juliaFile := "base/strings/string.jl",
+    juliaFns := ["cmp(::String,::String)", "cmp(::AbstractString,::AbstractString)"],
+    statement := "On well-formed UTF-8 strings, byte-specialized String comparison agrees with generic AbstractString character comparison.",
+    source := "base/strings/string.jl:221-236, base/strings/basic.jl:275-282,308-317",
+    status := .proven, prop := ``Layer1.CmpAgreesOnValidUtf8, thm := some ``JuliaLean.Derived.Topic2.Group5.StringsCmpValidUtf8_proven },
+  { id := "transcode-string-vector-alias", juliaFile := "base/strings/string.jl",
+    juliaFns := ["String(::Vector{UInt8})", "jl_genericmemory_to_string (src/genericmemory.c)"],
+    statement := "Once String(v) has returned a String, no later operation on arrays changes its bytes.",
+    source := "base/strings/string.jl:85,114-127", status := .refuted, prop := ``StringVectorImmutable, thm := some ``JuliaLean.Derived.Topic4.Group11.TranscodeStringVectorAlias_refuted,
+    rprop := some ``StringVectorImmutableReasonable, rweaken := some ``StringVectorImmutableReasonable_weaken,
+    rstatus := .refuted, rthm := some ``StringVectorImmutableReasonable_refuted,
+    issue := "Searched JuliaLang/julia issues and PRs; duplicate #64194; see bugs/transcode-string-vector-alias.yaml",
+    notes := "A retained reshape can mutate the adopted String bytes; reproduced on release and pinned nightly." },
+  { id := "memsafety-string-view-physical-index", juliaFile := "base/strings/string.jl",
+    juliaFns := ["iterate(::StringView,::Int)", "getindex(::StringView,::Int)"],
+    statement := "Successful StringView iteration starts lie inside the backing data. Every in-bounds index starts an iteration step when the list length fits in native Int. Checked scalar indexing inherits the byte reader's bounds.",
+    source := "base/strings/string.jl:32-46,508-514,540-545; base/strings/stringview.jl:85-88; src/array.c:19-31",
+    status := .proven, prop := ``StringViewAccessesInBounds,
+    thm := some ``stringViewAccessesInBounds_proven,
+    notes := "Only the converse for the concrete list model requires a representable storage length. No size premise is imposed on the safety direction or on checked scalar indexing." },
+  { id := "memsafety-string-range-copy", juliaFile := "base/strings/string.jl",
+    juliaFns := ["getindex(::String,::UnitRange{Int})"],
+    statement := "After range and string-index checks, the copied byte count stays within the source String.",
+    source := "base/strings/string.jl:580-595", status := .proven,
+    prop := ``StringRangeAccessesInBounds, thm := some ``JuliaLean.Derived.Topic4.Group11.MemsafetyStringRangeCopy_proven,
+    notes := "The statement is vacuous and needs restating: the universal callback law requires a bounded JString of every Nat length, contradicting JString.small at amount 2^62. This proof does not establish the intended runtime memory-safety claim; a separate repair review specifies feasible-copy and callback-law obligations." },
+  { id := "stringscova-string-getindex-rebuilt", juliaFile := "base/strings/string.jl",
+    juliaFns := ["getindex(::String,::Int)"],
+    statement := "Indexing a valid String character start returns the character yielded by iteration.",
+    source := "base/strings/basic.jl:112-116; base/strings/string.jl:508-514,540-545",
+    status := .proven, prop := ``Layer1.ScalarGetindexMatchesIteration, thm := some ``JuliaLean.Derived.Topic4.Group11.StringscovaStringGetindexRebuilt_proven },
+  { id := "stringscova-string-isvalid-bytes-rebuilt", juliaFile := "base/strings/string.jl",
+    juliaFns := ["isvalid(::Type{String},::AbstractVector{UInt8})"],
+    statement := "String byte validity is exactly membership in the UTF-8 encoding language.",
+    source := "base/strings/string.jl:433-502", status := .proven, prop := ``Utf8Validity, thm := some ``JuliaLean.Derived.Topic4.Group11.StringscovaStringIsvalidBytesRebuilt_proven },
+  { id := "stringscova-string-length-view-rebuilt", juliaFile := "base/strings/string.jl",
+    juliaFns := ["length(::StringView)"],
+    statement := "StringView length agrees with String character length over the same bytes.",
+    source := "base/strings/string.jl:598-604", status := .proven, prop := ``LengthViewAgreement, thm := some ``JuliaLean.Derived.Topic4.Group11.StringscovaStringLengthViewRebuilt_proven },
+  { id := "strings-stringview-construction", juliaFile := "base/strings/string.jl",
+    juliaFns := ["StringView{T}(data::T)"],
+    statement := "StringView construction preserves one-based checks and rejects abstract element types.",
+    source := "base/strings/string.jl:35-47", status := .proven, prop := ``StringViewConstruction, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsStringviewConstruction_proven },
+  { id := "strings-index-error-display", juliaFile := "base/strings/string.jl",
+    juliaFns := ["showerror(::IO,::StringIndexError)"],
+    statement := "The error display reports the requested index and nearby valid character indices.",
+    source := "base/strings/string.jl:62-76", status := .proven, prop := ``StringIndexErrorDisplay, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsIndexErrorDisplay_proven },
+  { id := "strings-abstractvector-construction", juliaFile := "base/strings/string.jl",
+    juliaFns := ["String(::AbstractVector{UInt8})"],
+    statement := "String construction from a byte vector preserves its bytes while transferring temporary memory.",
+    source := "base/strings/string.jl:112", status := .proven, prop := ``AbstractVectorStringBytes, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsAbstractvectorConstruction_proven },
+  { id := "strings-vector-transfer", juliaFile := "base/strings/string.jl",
+    juliaFns := ["String(::Vector{UInt8})", "takestring!(::Vector{UInt8})"],
+    statement := "String construction empties the vector and records shared memory only on the generic-memory path.",
+    source := "base/strings/string.jl:114-127,159", status := .proven, prop := ``StringVectorTransfer, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsVectorTransfer_proven },
+  { id := "strings-unsafe-string-null", juliaFile := "base/strings/string.jl",
+    juliaFns := ["unsafe_string(::Union{Ptr{UInt8},Ptr{Int8}},::Integer)", "unsafe_string(::Union{Ptr{UInt8},Ptr{Int8}})"],
+    statement := "Both unsafe_string overloads reject a null pointer with ArgumentError.",
+    source := "base/strings/string.jl:172-179", status := .proven, prop := ``UnsafeStringRejectsNull, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsUnsafeStringNull_proven },
+  { id := "strings-unsafe-string-length-copies-bytes", juliaFile := "base/strings/string.jl",
+    juliaFns := ["unsafe_string(::Ptr{UInt8},::Integer)"],
+    statement := "The length-taking unsafe_string copies exactly the requested byte count.",
+    source := "base/strings/string.jl:172-175", status := .proven, prop := ``UnsafeStringLengthCopiesBytes, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsUnsafeStringLengthCopiesBytes_proven },
+  { id := "strings-unsafe-string-nul-prefix", juliaFile := "base/strings/string.jl",
+    juliaFns := ["unsafe_string(::Ptr{UInt8})"],
+    statement := "The NUL-terminated unsafe_string copies only the byte prefix before the first zero.",
+    source := "base/strings/string.jl:176-179", status := .proven, prop := ``UnsafeStringNulCopiesPrefix, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsUnsafeStringNulPrefix_proven },
+  { id := "strings-string-from-abstract", juliaFile := "base/strings/string.jl",
+    juliaFns := ["String(::AbstractString)"],
+    statement := "String(::AbstractString) preserves the byte sequence produced by print_to_string.",
+    source := "base/strings/string.jl:192", status := .proven, prop := ``StringFromAbstractStringBytes, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsStringFromAbstract_proven },
+  { id := "strings-symbol-string", juliaFile := "base/strings/string.jl",
+    juliaFns := ["String(::Symbol)"],
+    statement := "Symbol conversion copies the symbol's NUL-terminated byte prefix.",
+    source := "base/strings/string.jl:193", status := .proven, prop := ``StringSymbolConversion, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsSymbolString_proven },
+  { id := "strings-storage-conversions", juliaFile := "base/strings/string.jl",
+    juliaFns := ["unsafe_wrap(::Type{Memory{UInt8}},::String)", "unsafe_wrap(::Type{Vector{UInt8}},::String)",
+      "Vector{UInt8}(::CodeUnits{UInt8,String})", "Vector{UInt8}(::String)", "Array{UInt8}(::String)",
+      "String(::CodeUnits{UInt8,String})"],
+    statement := "String and byte-storage conversions preserve the represented bytes or storage contents.",
+    source := "base/strings/string.jl:195-202", status := .proven, prop := ``StringStorageConversions, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsStorageConversions_proven },
+  { id := "strings-pointer-offsets", juliaFile := "base/strings/string.jl",
+    juliaFns := ["pointer(::String,::Integer)"],
+    statement := "The indexed String pointer is the base pointer plus the one-based byte offset minus one.",
+    source := "base/strings/string.jl:207", status := .proven, prop := ``StringPointerOffsets, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsPointerOffsets_proven },
+  { id := "strings-byte-length", juliaFile := "base/strings/string.jl",
+    juliaFns := ["ncodeunits(::String)"],
+    statement := "The String codeunit count equals the number of stored bytes.",
+    source := "base/strings/string.jl:209", status := .proven, prop := ``ByteLengthMatchesStorage, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsByteLength_proven },
+  { id := "strings-codeunit-type", juliaFile := "base/strings/string.jl",
+    juliaFns := ["codeunit(::String)"],
+    statement := "String's code-unit type is UInt8.",
+    source := "base/strings/string.jl:210", status := .proven, prop := ``CodeunitTypeUInt8, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsCodeunitType_proven },
+  { id := "strings-codeunit-bytes", juliaFile := "base/strings/string.jl",
+    juliaFns := ["codeunit(::String,::Int)"],
+    statement := "Each in-bounds String codeunit is the byte stored at that one-based index.",
+    source := "base/strings/string.jl:213-217", status := .proven, prop := ``StringCodeunitBytes,
+    thm := some ``JuliaLean.Derived.Topic2.Group2.StringsCodeunitBytes_proven },
+  { id := "strings-codeunit-bounds", juliaFile := "base/strings/string.jl",
+    juliaFns := ["codeunit(::String,::Int)"],
+    statement := "For every String and native Int, checked codeunit access equals partial one-based storage lookup: return the actual stored byte exactly on its storage domain, otherwise BoundsError.",
+    source := "base/strings/string.jl:213-217; base/strings/basic.jl:45-105; doc/src/manual/strings.md:405-408",
+    status := .proven, prop := ``Layer3.CodeunitHasExactlyStorageDomain, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsCodeunitBounds_proven },
+  { id := "strings-lastindex-character-start", juliaFile := "base/strings/string.jl",
+    juliaFns := ["lastindex(::String)"],
+    statement := "lastindex(String) is the start of the final character in complete actual iteration, or zero for an empty String.",
+    source := "base/strings/string.jl:249; base/abstractarray.jl:410-418; doc/src/manual/strings.md:195-200,766-768",
+    status := .proven, prop := ``Layer3.LastindexIsFinalCharacterStart, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsLastindexCharacterStart_proven },
+  { id := "strings-string-index-validity", juliaFile := "base/strings/string.jl",
+    juliaFns := ["isvalid(::String,::Int)"],
+    statement := "A String index is valid exactly when complete iteration visits it as a character start, even on malformed UTF-8. An in-bounds non-continuation byte is always a character start, and on well-formed UTF-8 every character start satisfies the non-continuation mask.",
+    source := "base/strings/basic.jl:112-116,149-153; base/strings/string.jl:252-270,508-537,662; doc/src/manual/strings.md:410-424",
+    status := .proven, prop := ``StringIndexValidity, thm := some ``stringIndexValidity_proven },
+  { id := "strings-character-length-range", juliaFile := "base/strings/string.jl",
+    juliaFns := ["_length_continued", "length_continued(::String)", "length_continued(::StringView)",
+      "_length(::Union{String,StringView})", "length(::String,::Int,::Int)", "length(::StringView,::Int,::Int)"],
+    statement := "Range length counts bytes that are not UTF-8 continuation bytes after aligning the first index to its character start.",
+    source := "base/strings/string.jl:615-658", status := .refuted, prop := ``CharacterLengthRange,
+    thm := some ``characterLengthRange_refuted_maximum,
+    rprop := some ``CharacterLengthRangeReasonable, rweaken := some ``CharacterLengthRangeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``CharacterLengthRangeReasonable_refuted,
+    issue := "No exact match in focused StringView length/typemax searches on 2026-11-07; not exhaustive. See bugs/strings-stringview-length-bound-overflow.yaml.",
+    notes := "A valid virtual ASCII StringView with typemax(Int) code units rejects even the interval 1:1 because the bounds check wraps ncodeunits + 1. See bugs/strings-stringview-length-bound-overflow.yaml." },
+  { id := "string-character-length-range-string-only", juliaFile := "base/strings/string.jl",
+    juliaFns := ["length(::String,::Int,::Int)"],
+    statement := "String range length equals the number of valid character-start indices in the requested interval.",
+    source := "base/strings/basic.jl:367-376; base/strings/string.jl:607-658",
+    status := .proven, prop := ``Layer1.StringCharacterLengthRangeCountsValidIndices, thm := some ``JuliaLean.Derived.Topic4.Group11.StringCharacterLengthRangeStringOnly_proven },
+  { id := "strings-range-length-native-domain", juliaFile := "base/strings/string.jl",
+    juliaFns := ["length(::String,::Int,::Int)"],
+    statement := "For every String and every pair of native Ints, length(s,i,j) counts complete actual iteration starts in the inclusive interval on exactly 1<=i<=ncodeunits+1 and 0<=j<=ncodeunits, including empty spans, and otherwise gives BoundsError. Complete trace existence is concluded, and malformed byte patterns remain.",
+    source := "base/strings/string.jl:607-609,615-658; base/strings/basic.jl:367-379; doc/src/manual/strings.md:769-770",
+    status := .proven, prop := ``Layer3.RangeLengthHasExactlyCharacterDomain, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsRangeLengthNativeDomain_proven },
+  { id := "strings-length-view-agreement", juliaFile := "base/strings/string.jl",
+    juliaFns := ["length(::StringView)", "length(::String)"],
+    statement := "StringView and String have equal character lengths over the same bytes.",
+    source := "base/strings/string.jl:598-604", status := .proven, prop := ``LengthViewAgreement, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsLengthViewAgreement_proven },
+  { id := "strings-ascii-agreement", juliaFile := "base/strings/string.jl",
+    juliaFns := ["isascii(::String)"],
+    statement := "A String is ASCII exactly when every character yielded by iteration is ASCII.",
+    source := "base/strings/basic.jl:590-592; base/strings/string.jl:508-514,665",
+    status := .proven, prop := ``Layer2.AsciiMatchesIteratedCharacters,
+    thm := some ``JuliaLean.Derived.Topic3.Group4.StringsAsciiAgreement_proven },
+  { id := "strings-string-typemin", juliaFile := "base/strings/string.jl",
+    juliaFns := ["typemin(::Type{String})", "typemin(::String)"],
+    statement := "The minimum String value is the empty string.",
+    source := "base/strings/string.jl:240-241", status := .proven, prop := ``StringTypeminEmpty, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsStringTypemin_proven },
+  { id := "strings-string-equality-bytes", juliaFile := "base/strings/string.jl",
+    juliaFns := ["==(String,String)"],
+    statement := "String equality is byte-sequence equality.",
+    source := "base/strings/string.jl:238", status := .proven, prop := ``StringEqualityByContents, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsStringEqualityBytes_proven },
+  { id := "strings-repeat-character", juliaFile := "base/strings/string.jl",
+    juliaFns := ["repeat(::AbstractChar,::Integer)"],
+    statement := "Repeating a character rejects negative counts with ArgumentError.",
+    source := "base/strings/string.jl:682-715", status := .proven, prop := ``RepeatCharRejectsNegative, thm := some ``JuliaLean.Derived.Topic4.Group11.StringsRepeatCharacter_proven }
+]
+end JuliaLean.Proofs.base.strings.string

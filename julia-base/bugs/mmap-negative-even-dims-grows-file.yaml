@@ -1,0 +1,78 @@
+id: mmap-negative-even-dims-grows-file
+title: "Mmap.mmap with an even number of negative dimensions (e.g. (-2, -2)) grows the file on disk and leaks an OS memory mapping before failing"
+priority: P1
+kind: wrong-result
+area: Mmap
+files: [stdlib/Mmap/src/Mmap.jl]
+functions:
+  - "Mmap.mmap"
+  - "Mmap.checked_bytesize"
+summary: |
+  In `stdlib/Mmap/src/Mmap.jl:427-486`, `Mmap.mmap(io::IO, ::Type{Array{T,N}}, dims, offset; grow=true)`
+  computes `len = checked_bytesize(dims, Base.aligned_sizeof(T))` and checks only `len >= 0`,
+  never checking that each individual dimension in `dims` is non-negative.
+  When an even number of dimensions are negative, e.g. `Mmap.mmap(io, Matrix{Int64}, (-2, -2))`,
+  the product is positive (`len = (-2) * (-2) * 8 = 32 >= 0`). As a result, `mmap`:
+  1. Calls `grow!(io, offset, 32)`, **permanently modifying/growing the file on disk** (e.g. from
+     0 bytes to 32 bytes) even though the call fails.
+  2. Calls `ccall(:jl_mmap, ...)` to map the region into process memory, and then calls
+     `unsafe_wrap(Array, ..., (-2, -2))` which throws `ArgumentError("invalid Array dimensions: too large for system address width")`
+     **before** the `munmap` finalizer is attached at line 486, **leaking the OS memory mapping**.
+likelihood: |
+  Realistic whenever dimensions computed from user inputs or arithmetic bugs contain two negative
+  values: instead of failing cleanly like `(-2, 3)` does, `mmap` silently mutates the target file
+  on disk, leaks virtual address space, and emits a misleading "too large for system address width"
+  error message.
+maybe_intended: ""
+reproducer: |
+  using Mmap
+  mktemp() do path, io
+      println("before: ", filesize(io))
+      try Mmap.mmap(io, Matrix{Int64}, (-2, -2)) catch e; println(e) end
+      println("after:  ", filesize(io)) # => 32 (file was grown on disk)
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    (-2, 3): filesize 0 -> 0 err=ArgumentError: ArgumentError("requested size must be ≥ 0, got -48")
+    (-2, -2): filesize 0 -> 32 err=ArgumentError: ArgumentError("invalid Array dimensions: too large for system address width")
+    REPRODUCED mmap-negative-even-dims-grows-file
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    (-2, 3): filesize 0 -> 0 err=ArgumentError: ArgumentError("requested size must be ≥ 0, got -48")
+    (-2, -2): filesize 0 -> 32 err=ArgumentError: ArgumentError("invalid Array dimensions: too large for system address width")
+    REPRODUCED mmap-negative-even-dims-grows-file
+reproduced: {release: true, nightly: true}
+expected: |
+  Any negative dimension in `dims` should be rejected immediately with `ArgumentError` before
+  calling `grow!` or `jl_mmap`, leaving the file size unchanged (`0 -> 0`) and creating no OS mapping.
+promised_by: |
+  `Mmap.mmap` (`stdlib/Mmap/src/Mmap.jl:423-432`) validates inputs before performing OS side
+  effects (`grow!`, `jl_mmap`), and `Base.Array` dimension validation requires every dimension to
+  be non-negative (`d >= 0`).
+cause: |
+  `checked_bytesize(dims, elsize)` (`stdlib/Mmap/src/Mmap.jl:343-350`) multiplies all `l in dims`
+  without rejecting `l < 0`, and line 428 checks only `len >= 0`. Even counts of negative
+  dimensions cancel signs to produce a positive `len`, passing all upfront checks and proceeding
+  through `grow!` (line 450) and `jl_mmap` (line 451) before `unsafe_wrap` fails at line 485
+  prior to registering the `munmap` finalizer at line 486.
+possible_fix: |
+  Validate `l >= 0 || throw(ArgumentError("requested dimension must be ≥ 0, got $l"))` inside
+  `checked_bytesize` (or validate `Core.checked_dims(dims...)` upfront, as `mmap(::IO, ::Type{<:BitArray}, ...)`
+  already does), and unmap `ptr` in the `catch` block if `unsafe_wrap` throws.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "checked_bytesize" OR "Mmap.mmap" negative'
+    - 'JuliaLang/julia Mmap "invalid Array dimensions"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapNegativeEvenDimsGrowsFile.MmapNegDimsNoSideEffects
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapNegativeEvenDimsGrowsFile.MmapNegDimsNoSideEffects_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapNegativeEvenDimsGrowsFile.MmapNegDimsNoSideEffects_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.MmapNegativeEvenDimsGrowsFile.MmapNegDimsNoSideEffectsReasonable_refuted
+    Also proved `witness_neg_2x2_grows_file_and_leaks` and `control_single_neg_dim_clean` in
+    JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

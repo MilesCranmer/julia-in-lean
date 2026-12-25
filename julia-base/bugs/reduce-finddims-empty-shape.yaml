@@ -1,4 +1,6 @@
 id: reduce-finddims-empty-shape
+covers:
+  - multidimcov-reducedim-repair-find
 title: "findmax(zeros(0, 0); dims=1) returns 0x0 arrays instead of the reduced 1x0 shape"
 priority: P3
 kind: wrong-result

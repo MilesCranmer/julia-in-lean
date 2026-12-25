@@ -1,0 +1,82 @@
+id: dates-format-adjacent-named-roundtrip
+title: "DateFormat parsing rejects its own adjacent named-month output"
+priority: P3
+kind: documentation
+area: Dates
+files: [stdlib/Dates/src/io.jl]
+functions: ["Dates.format", "parse(Date, str, df)"]
+summary: |
+  Formatting Date(1, 1, 1) with dateformat"YYYY-Udd" produces
+  "0001-January01", but parsing that text with the same DateFormat throws an
+  ArgumentError. The adjacent day directive makes the parser treat U as a
+  fixed one-character month-name field although the formatter writes the full
+  month name.
+likelihood: |
+  Adjacent directives are useful for compact machine-readable formats. A named
+  month next to another directive is less common, but DateFormat accepts the
+  format and Dates.format emits text without warning.
+maybe_intended: |
+  DateFormat does not promise that every accepted format is invertible, and
+  fixed parse widths for adjacent directives may be deliberate. The current
+  documentation does not explain that adjacency makes a full month-name
+  directive unable to parse the output produced by the formatter.
+reproducer: |
+  using Dates
+
+  let d = Date(1, 1, 1), format = dateformat"YYYY-Udd"
+      text = Dates.format(d, format)
+      failure = try
+          parse(Date, text, format)
+          nothing
+      catch error
+          error
+      end
+      println("input = ", d, "; output = ", text)
+      println("parse result = ", failure isa Exception ? nameof(typeof(failure)) : failure)
+      if text == "0001-January01" && failure isa ArgumentError
+          println("REPRODUCED dates-format-adjacent-named-roundtrip")
+      end
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    input = 0001-01-01; output = 0001-January01
+    parse result = ArgumentError
+    REPRODUCED dates-format-adjacent-named-roundtrip
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    input = 0001-01-01; output = 0001-January01
+    parse result = ArgumentError
+    REPRODUCED dates-format-adjacent-named-roundtrip
+reproduced: {release: true, nightly: true}
+expected: |
+  Either parse the full month name emitted by Dates.format, reject this
+  DateFormat at construction, or document that adjacent named directives do
+  not parse their own formatted output.
+promised_by: |
+  stdlib/Dates/src/io.jl documents U as the full month name and accepts
+  DateFormat strings containing adjacent directives. It does not document the
+  fixed one-character parsing width introduced by adjacency.
+cause: |
+  stdlib/Dates/src/io.jl:465-480 marks adjacent directives as fixed-width. The
+  parser therefore gives U a width of one and rejects "January", while the
+  formatting path writes the complete month name.
+possible_fix: |
+  Let named directives consume a matching locale name before parsing the next
+  directive, reject ambiguous adjacency, or document the fixed-width rule and
+  recommend a delimiter or fixed three-letter uuu form.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - "Dates DateFormat adjacent month name U fixed width"
+    - "DateFormat YYYY-Udd January parse"
+    - "Dates format parse month name adjacent directive"
+  notes: "GitHub issue and pull-request searches found no exact duplicate."
+lean:
+  property: JuliaLean.Proofs.Search.dates.Formatting.AdjacentNamedRoundTripReasonable
+  theorem: JuliaLean.Proofs.Search.dates.Formatting.AdjacentNamedRoundTripReasonable_refuted
+  notes: |
+    The compiled proof in `JuliaLean/Proofs/Search/dates/Formatting.lean` uses
+    day count 1: formatting returns "0001-January01" and parsing returns an
+    ArgumentError.

@@ -18,9 +18,9 @@ base/Enums.jl	79	88	membershiptest	membershiptest(expr, values)	modelled	exprref
 base/Enums.jl	91	91	Base.broadcastable	Base.broadcastable(x::Enum)	modelled	exprreflect-enums-row-91	method-specific mirror and property: exprreflect-enums-row-91
 base/Enums.jl	93	93	enum_argument_error	enum_argument_error(typename, x)	modelled	exprreflect-enums-row-93	method-specific mirror and property: exprreflect-enums-row-93
 base/Enums.jl	144	252	enum	enum(T::Union{Symbol,Expr}, syms...)	modelled	exprreflect-enums-row-144	method-specific mirror and property: exprreflect-enums-row-144
-base/Enums.jl	221	224	$(esc(typename))	$(esc(typename))(x::Integer)	todo		generated-macro: enum
-base/Enums.jl	225	225	Enums.namemap	Enums.namemap(::Type{$(esc(typename))})	todo		generated-macro: enum
-base/Enums.jl	226	226	Base.typemin	Base.typemin(x::Type{$(esc(typename))})	todo		generated-macro: enum
-base/Enums.jl	227	227	Base.typemax	Base.typemax(x::Type{$(esc(typename))})	todo		generated-macro: enum
-base/Enums.jl	233	233	Enums._enum_hash	Enums._enum_hash(x::$(esc(typename)), h::UInt)	todo		generated-macro: enum
-base/Enums.jl	236	236	Base.instances	Base.instances(::Type{$(esc(typename))})	todo		generated-macro: enum
+base/Enums.jl	221	224	$(esc(typename))	$(esc(typename))(x::Integer)	modelled	exprreflect-enums-row-221	generated-macro: enum; generatedEnumConstructor_proven checks membership, exact conversion, and rejection.
+base/Enums.jl	225	225	Enums.namemap	Enums.namemap(::Type{$(esc(typename))})	modelled	exprreflect-enums-row-225	generated-macro: enum; generatedEnumNameMap_proven checks absent keys.
+base/Enums.jl	226	226	Base.typemin	Base.typemin(x::Type{$(esc(typename))})	modelled	exprreflect-enums-row-226,exprreflect-enum-typemin-order	generated-macro: enum; generatedEnumTypeMin_reasonable_refuted checks the out-of-order Int8 witness.
+base/Enums.jl	227	227	Base.typemax	Base.typemax(x::Type{$(esc(typename))})	modelled	exprreflect-enums-row-227	generated-macro: enum; generatedEnumTypeMax_proven checks that the result is a greatest instance.
+base/Enums.jl	233	233	Enums._enum_hash	Enums._enum_hash(x::$(esc(typename)), h::UInt)	modelled	exprreflect-enums-row-233	generated-macro: enum; generatedEnumHash_proven checks equal integer payloads under the same type and seed.
+base/Enums.jl	236	236	Base.instances	Base.instances(::Type{$(esc(typename))})	modelled	exprreflect-enums-row-236	generated-macro: enum; generatedEnumInstances_proven checks declaration order for distinct explicit Int8 members.

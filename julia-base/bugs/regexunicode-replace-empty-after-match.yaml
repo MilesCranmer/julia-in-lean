@@ -64,5 +64,8 @@ duplicates:
     - "issues: count regex overlap empty"
     - "prs: replace empty match regex"
 lean:
-  property: JuliaLean.Proofs.base.strings.util.Round6.ReplaceAssemblesEachmatch
+  property: JuliaLean.Proofs.base.strings.util.Layer6.ReplaceAssemblesEachmatch
   theorem: JuliaLean.Proofs.base.strings.util.ArgminProbe.replaceAssemblesEachmatch_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.util.ArgminProbe.ReplaceAssemblesEachmatchReasonable_refuted (`JuliaLean/Proofs/base/strings/util.lean`)

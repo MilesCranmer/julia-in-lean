@@ -1,0 +1,83 @@
+id: tasks-linked-list-wellformed
+title: "IntrusiveLinkedList push! can retain a stale successor and corrupt list endpoints"
+priority: P2
+kind: wrong-result
+area: Tasks
+files: [base/linked_list.jl]
+functions: ["push!(::IntrusiveLinkedList, value)", "push!(::ILLRef, value)", "iterate(::IntrusiveLinkedList)"]
+summary: |
+  Pushing a node whose queue field is nothing but whose next field still points
+  to a node in another intrusive list succeeds. The destination then traverses
+  through both nodes although its stored tail is the first node, and the second
+  node remains owned by and reachable from the other list.
+likelihood: |
+  IntrusiveLinkedList is an internal Base data structure, and ordinary pop!
+  clears both fields. Custom intrusive node types are supported, however, and a
+  reused or manually detached node can have queue === nothing with a stale next.
+maybe_intended: |
+  Callers may be expected to supply fully detached nodes, but the type comment
+  requires only compatible next and queue fields. push! checks queue and accepts
+  the value without checking or clearing next.
+reproducer: |
+  mutable struct StaleNextNode
+      next::Union{StaleNextNode,Nothing}
+      queue::Any
+  end
+
+  q = Base.IntrusiveLinkedList{StaleNextNode}()
+  other = Base.IntrusiveLinkedList{StaleNextNode}()
+  b = StaleNextNode(nothing, nothing)
+  push!(other, b)
+  a = StaleNextNode(b, nothing)
+  push!(q, a)
+
+  first_item = iterate(q)
+  second_item = iterate(q, first_item[2])
+  @assert first_item[1] === a
+  @assert second_item[1] === b
+  @assert iterate(q, second_item[2]) === nothing
+  @assert q.tail === a
+  @assert b.queue === other && other.head === b && other.tail === b
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    push succeeded; traversal ends at b, stored tail is a, and b remains in other
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    push succeeded; traversal ends at b, stored tail is a, and b remains in other
+reproduced: {release: true, nightly: true}
+expected: |
+  A successful push should leave one well-formed destination list whose tail is
+  its final reachable node and should not make a node owned by another list
+  reachable from the destination. push! should reject the stale link or clear it.
+promised_by: |
+  base/linked_list.jl describes IntrusiveLinkedList values as requiring next and
+  queue fields, and push! rejects values already in a list by checking queue.
+  The accepted operation is an append and should preserve the list's head-to-tail
+  chain and exclusive ownership.
+cause: |
+  push! checks only val.queue. When the destination is empty it assigns val to
+  both head and tail without clearing val.next, so iteration follows the stale
+  successor past the stored tail.
+possible_fix: |
+  Require val.next === nothing before insertion, or set val.next = nothing when
+  appending while preserving pushfirst!'s assignment of the old head.
+duplicates:
+  issues: []
+  prs: []
+  search_notes: |
+    Focused JuliaLang/julia issue and pull-request searches on 2026-11-22 found
+    no exact report for IntrusiveLinkedList retaining a stale successor. Closed
+    issue #59716 concerns illegal I/O from an OpenSSL finalizer and does not
+    identify this deterministic list-corruption path.
+  queries:
+    - "IntrusiveLinkedList stale next"
+    - "IntrusiveLinkedList push next queue"
+    - "linked_list push stale successor"
+    - "IntrusiveLinkedList corruption"
+lean:
+  property: JuliaLean.Proofs.base.linked_list.LinkedListWellFormed
+  theorem: JuliaLean.Proofs.base.linked_list.LinkedListWellFormed_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.linked_list.LinkedListWellFormedReasonable_refuted (`JuliaLean/Proofs/base/linked_list.lean`)

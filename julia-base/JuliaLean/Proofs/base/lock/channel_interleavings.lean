@@ -1,6 +1,7 @@
 import JuliaLean.base.lock
 import JuliaLean.Core
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Channels
 
@@ -54,6 +55,66 @@ theorem lockReentrancyCount_refuted : ¬ LockReentrancyCount := by
   simp only [lockUnlocks, lockAcquires, count] at bad
   have final : (lockUnlock 0 { lockedBy := some 0, reentrancy_cnt := JInt.lit .u32 1, islocked := true }).2.islocked = false := by decide
   exact Bool.noConfusion (final.symm.trans bad.1)
+
+open JuliaLean.Reasonable
+
+def LockReentrancyCountReasonable : Prop := ∀ t n k : Nat,
+  ReasonableInt (t : Int) → ReasonableInt (n : Int) → ReasonableInt (k : Int) →
+  1 ≤ n → k < n →
+  let s := lockUnlocks t k (lockAcquires t n)
+  s.islocked = true ∧ s.lockedBy = some t
+
+theorem LockReentrancyCountReasonable_weaken (h : LockReentrancyCount) :
+    LockReentrancyCountReasonable := fun t n k _ _ _ => h t n k
+
+private def heldLock (t n : Nat) : LockState :=
+  { lockedBy := some t, reentrancy_cnt := JInt.wrap .u32 (n : Int), islocked := true }
+
+private theorem unlockHeld (t n : Nat) (hlo : 1 < n) (hhi : n < 4294967296) :
+    (lockUnlock t (heldLock t n)).2 = heldLock t (n - 1) := by
+  have hr : (JInt.wrap .u32 (n : Int)).val = (n : Int) :=
+    wrapInt_of_inRange .u32 _ (by change 0 ≤ (n : Int) ∧ (n : Int) ≤ 4294967295; omega)
+  have hsub : JInt.wrap .u32 (n : Int) - JInt.lit .u32 1 =
+      JInt.wrap .u32 ((n - 1 : Nat) : Int) := by
+    apply Subtype.ext
+    change wrapInt .u32 ((JInt.wrap .u32 (n : Int)).val - 1) =
+      wrapInt .u32 ((n - 1 : Nat) : Int)
+    rw [hr, show (n : Int) - 1 = ((n - 1 : Nat) : Int) by omega]
+  have hnonzero : (JInt.wrap .u32 ((n - 1 : Nat) : Int)).val ≠ 0 := by
+    change wrapInt .u32 ((n - 1 : Nat) : Int) ≠ 0
+    rw [wrapInt_of_inRange .u32 _ (by
+      change 0 ≤ ((n - 1 : Nat) : Int) ∧ ((n - 1 : Nat) : Int) ≤ 4294967295
+      omega)]
+    omega
+  simp [lockUnlock, heldLock, hsub, hnonzero]
+
+private theorem unlocksHeld (t : Nat) :
+    ∀ k n : Nat, k < n → n < 4294967296 →
+      lockUnlocks t k (heldLock t n) = heldLock t (n - k) := by
+  intro k
+  induction k with
+  | zero => intro n _ _; rfl
+  | succ k ih =>
+    intro n hk hn
+    rw [lockUnlocks, unlockHeld t n (by omega) hn, ih (n - 1) (by omega) (by omega)]
+    congr 1
+    omega
+
+theorem LockReentrancyCountReasonable_proven : LockReentrancyCountReasonable := by
+  intro t n k _ hn _ hpos hk
+  have hb : n < 4294967296 := by
+    change ((n : Int).natAbs) ≤ 2147483648 at hn
+    simp at hn
+    omega
+  cases n with
+  | zero => omega
+  | succ n =>
+    have ha : lockAcquires t (n + 1) = heldLock t (n + 1) := by
+      have he : (1 : Int) + (n : Int) = ((n + 1 : Nat) : Int) := by omega
+      have hc := (reentrantCount_closed 1 n).trans (congrArg (JInt.wrap .u32) he)
+      exact congrArg (fun count : JInt .u32 => (⟨some t, count, true⟩ : LockState)) hc
+    rw [ha, unlocksHeld t k (n + 1) hk hb]
+    exact ⟨rfl, rfl⟩
 
 
 
@@ -316,6 +377,40 @@ theorem oncePerThreadCompletes_refuted : ¬ OncePerThreadCompletes := by
         rw [show n + 1 + 1 + 1 = 3 + n by omega, onceBad_after] at done
         contradiction
 
+def OncePerThreadCompletesReasonable : Prop := ∀ k y : Nat,
+  ReasonableInt (k : Int) → ReasonableInt (y : Int) → 1 ≤ k → ∀ schedule,
+  OnceScheduleValid k y schedule →
+  ∃ n, (onceRun y schedule n (onceInitial k)).tasks.all (· == .done) = true
+
+theorem OncePerThreadCompletesReasonable_weaken (h : OncePerThreadCompletes) :
+    OncePerThreadCompletesReasonable := fun k y _ _ => h k y
+
+theorem OncePerThreadCompletesReasonable_refuted : ¬ OncePerThreadCompletesReasonable := by
+  intro h
+  obtain ⟨n, done⟩ := h 2 1 (by decide) (by decide) (by decide) onceBadSchedule (by
+    intro n
+    constructor
+    · simp only [onceBadSchedule]
+      split <;> omega
+    · cases n with
+      | zero => decide
+      | succ n => cases n with
+        | zero => decide
+        | succ n => cases n with
+          | zero => decide
+          | succ n =>
+            rw [show n + 1 + 1 + 1 = 3 + n by omega, onceBad_after]
+            simp [onceStuck])
+  cases n with
+  | zero => contradiction
+  | succ n => cases n with
+    | zero => contradiction
+    | succ n => cases n with
+      | zero => contradiction
+      | succ n =>
+        rw [show n + 1 + 1 + 1 = 3 + n by omega, onceBad_after] at done
+        contradiction
+
 
 def lockEntries : List JuliaLean.Registry.Entry := [
   { id := "channels-lock-unlock-nonowner", juliaFile := "base/lock.jl",
@@ -329,6 +424,8 @@ def lockEntries : List JuliaLean.Registry.Entry := [
     statement := "Fewer unlocks than successful owner acquisitions leave the lock held.",
     source := "base/lock.jl:155,192: Each successful trylock/lock must be matched by an unlock; lines 167-168,319-322 wrap UInt32.",
     status := .refuted, prop := ``LockReentrancyCount, thm := some ``lockReentrancyCount_refuted,
+    rprop := some ``LockReentrancyCountReasonable, rweaken := some ``LockReentrancyCountReasonable_weaken,
+    rstatus := .proven, rthm := some ``LockReentrancyCountReasonable_proven,
     issue := "none found (queries: issues/prs 'reentrancy_cnt', 'ReentrantLock overflow', 'ReentrantLock reentrancy count', 'ReentrantLock UInt32', 'lock recursion limit')",
     notes := "n = 2^32 + 1 acquisitions and k = 1 unlock. Closed-form modular count proof. Same on 1.13.2. Reproducer: repro/channels-lock-reentrancy-wrap.jl." },
   { id := "channels-semaphore-bound", juliaFile := "base/lock.jl", juliaFns := ["Semaphore", "acquire", "release"],
@@ -360,6 +457,8 @@ def lockEntries : List JuliaLean.Registry.Entry := [
     statement := "Every cooperative schedule of finitely yielding initializers eventually finishes all calls on one thread id.",
     source := "base/lock.jl:876-879 promises calls return an initialized per-thread value; lines 974-983 spin without releasing this thread.",
     status := .refuted, prop := ``OncePerThreadCompletes, thm := some ``oncePerThreadCompletes_refuted,
+    rprop := some ``OncePerThreadCompletesReasonable, rweaken := some ``OncePerThreadCompletesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``OncePerThreadCompletesReasonable_refuted,
     issue := "#63400",
     notes := "Two callers, one initializer yield: the second task spins forever and prevents the initializer resuming. Same spin loop in 1.13.2. Reproducer: repro/channels-onceperthread-yield-hang.jl." }
 ]

@@ -57,3 +57,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.TransposeReparses
   theorem: JuliaLean.Show.transposeReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.TransposeReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

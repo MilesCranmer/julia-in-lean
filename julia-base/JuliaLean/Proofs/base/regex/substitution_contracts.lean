@@ -1,5 +1,6 @@
 import JuliaLean.base.regex
 import JuliaLean.base.strings.util
+import JuliaLean.Reasonable
 
 /-!
 # Properties of regex substitution and the regex builders
@@ -206,5 +207,94 @@ def tableOk (ncap : Nat) (tbl : NameTable) : Bool :=
 def DupnamesHaskey : Prop :=
   ∀ (ncap : Nat) (tbl : NameTable), tableOk ncap tbl = true →
     ∀ k ∈ keys ncap tbl, haskey ncap tbl k = .ok true
+
+end JuliaLean.RegexUnicode.Subst
+
+namespace JuliaLean.RegexUnicode.Subst
+
+open JuliaLean JuliaLean.IOBuffers JuliaLean.Reasonable
+
+private abbrev regexTierNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private abbrev regexTierText (s : List Char) : Prop :=
+  regexTierNat s.length ∧ regexTierNat (String.ofList s).toUTF8.size
+
+private abbrev regexTierValue (r : Regex) : Prop :=
+  regexTierText r.pattern ∧ regexTierNat r.other ∧ regexTierNat r.mopts
+
+private abbrev regexTierTable (tbl : NameTable) : Prop :=
+  regexTierNat tbl.length ∧
+  ∀ entry ∈ tbl, ReasonableInt (entry.1 : Int) ∧ regexTierNat entry.2.length ∧
+    ∀ b ∈ entry.2, ReasonableInt (b.toNat : Int)
+
+private def regexTierA : Regex := ⟨['a'], noFlags, 0, 0⟩
+
+private def regexTierComment : Regex :=
+  ⟨['a', '#'], ⟨false, false, false, true⟩, 0, 0⟩
+
+private def regexTierDupTable : NameTable := [(1, [0x78]), (2, [0x78])]
+
+private theorem regexTierPow_bad : powOk regexTierA (-1) = false := by
+  decide
+
+private theorem regexTierConcat_bad :
+    noCompileErr (mul [.rx regexTierComment, .str ['b']]) = false := by
+  decide
+
+private theorem regexTierDup_bad :
+    haskey 2 regexTierDupTable (.name [0x78]) ≠ .ok true := by
+  decide
+end JuliaLean.RegexUnicode.Subst
+
+namespace JuliaLean.RegexUnicode.Subst
+
+open JuliaLean JuliaLean.IOBuffers JuliaLean.Reasonable
+
+/-- Input pattern lengths, option fields and repetition count are bounded. -/
+def RegexPowQuantReasonable : Prop :=
+  ∀ (r : Regex) (n : Int),
+    regexTierValue r → ReasonableInt n → compiles r = true → powOk r n = true
+
+theorem RegexPowQuantReasonable_weaken : RegexPowQuant → RegexPowQuantReasonable := by
+  intro h r n _ _ hc
+  apply h r n hc
+
+theorem RegexPowQuantReasonable_refuted : ¬ RegexPowQuantReasonable := by
+  intro h
+  have hb := h regexTierA (-1) (by decide) (by decide) (by decide)
+  rw [regexTierPow_bad] at hb
+  cases hb
+
+def RegexConcatCompilesReasonable : Prop :=
+  ∀ (r : Regex) (s : List Char),
+    regexTierValue r → regexTierText s → compiles r = true →
+    noCompileErr (mul [.rx r, .str s]) = true
+
+theorem RegexConcatCompilesReasonable_weaken :
+    RegexConcatCompiles → RegexConcatCompilesReasonable := by
+  intro h r s _ _ hc
+  apply h r s hc
+
+theorem RegexConcatCompilesReasonable_refuted : ¬ RegexConcatCompilesReasonable := by
+  intro h
+  have hb := h regexTierComment ['b'] (by decide) (by decide) (by decide)
+  rw [regexTierConcat_bad] at hb
+  cases hb
+
+/-- The key k is selected from the result of keys and remains unrestricted. -/
+def DupnamesHaskeyReasonable : Prop :=
+  ∀ (ncap : Nat) (tbl : NameTable),
+    regexTierNat ncap → regexTierTable tbl → tableOk ncap tbl = true →
+    ∀ k ∈ keys ncap tbl, haskey ncap tbl k = .ok true
+
+theorem DupnamesHaskeyReasonable_weaken : DupnamesHaskey → DupnamesHaskeyReasonable := by
+  intro h ncap tbl _ _ ht k hk
+  apply h ncap tbl ht k hk
+
+theorem DupnamesHaskeyReasonable_refuted : ¬ DupnamesHaskeyReasonable := by
+  intro h
+  apply regexTierDup_bad
+  apply h 2 regexTierDupTable (by decide) (by decide) (by decide)
+    (.name [0x78]) (by decide)
 
 end JuliaLean.RegexUnicode.Subst

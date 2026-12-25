@@ -1,0 +1,96 @@
+id: tar-hardlink-implicit-dir-overwrite-typeerror
+title: "Tar.tree_hash and Tar.rewrite crash with TypeError (and Tar.extract clones directories) when a hardlink targets a file implicitly overwritten by a directory"
+priority: P1
+kind: crash
+area: Stdlib
+files: [stdlib/Tar/src/extract.jl, stdlib/Tar/src/create.jl]
+functions:
+  - "Tar.read_tarball"
+  - "Tar.tree_hash"
+  - "Tar.git_tree_hash"
+  - "Tar.rewrite"
+  - "Tar.rewrite_tarball"
+  - "Tar.extract"
+summary: |
+  When a tar archive contains a regular file `"a"`, followed by a nested entry `"a/c"`
+  (which implicitly removes file `"a"` and replaces it with directory `"a"`), followed by
+  a hardlink `"b" -> "a"`, `Tar.read_tarball` never updates or invalidates ancestor entries
+  in its `paths` dictionary (`paths["a"]` still stores the old file size as an `Int64`).
+  As a result, the hardlink bypasses `read_tarball`'s validation that hardlinks must target
+  regular files:
+  - `Tar.tree_hash` crashes with an internal `TypeError: in typeassert, expected Tar.GitLeaf, got a value of type Tar.GitTree`.
+  - `Tar.rewrite` crashes with an internal `TypeError: in typeassert, expected Tar.RewriteEntry, got a value of type Tar.RewriteTree`.
+  - `Tar.extract` silently clones the entire directory `"a"` (including `"a/c"`) to `"b"`
+    via `cp("a", "b")`, and with default `set_permissions=true` subsequently strips the
+    directory execute bit via `chmod("b", 0o644)`, leaving an inaccessible directory.
+likelihood: |
+  Triggered deterministically by any 3-entry tarball where an earlier file path becomes an
+  implicit parent directory of a later entry and is then referenced by a hardlink; bypasses
+  Tar.jl's explicit security validation against hardlinks to non-file targets.
+maybe_intended: ""
+reproducer: |
+  import Tar
+  io = IOBuffer()
+  Tar.write_tarball(io, Tar.Header("a", :file, 0o644, 5, ""), IOBuffer("hello"))
+  Tar.write_tarball(io, Tar.Header("a/c", :file, 0o644, 5, ""), IOBuffer("world"))
+  Tar.write_tarball(io, Tar.Header("b", :hardlink, 0o644, 0, "a"), nothing)
+  write(io, zeros(UInt8, 1024))
+  seekstart(io); Tar.tree_hash(io)          # throws TypeError: expected Tar.GitLeaf, got Tar.GitTree
+  seekstart(io); Tar.rewrite(io, IOBuffer()) # throws TypeError: expected Tar.RewriteEntry, got Tar.RewriteTree
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Tar.tree_hash => TypeError: TypeError: in typeassert, expected Tar.GitLeaf, got a value of type Tar.GitTree
+    Tar.rewrite   => TypeError: TypeError: in typeassert, expected Tar.RewriteEntry, got a value of type Tar.RewriteTree
+    Tar.extract(set_permissions=false) => isdir(b)=true, isfile(b/c)=true
+    Control explicit dir "a" => ErrorException: Tarball contains hardlink with directory target:
+    REPRODUCED tar-hardlink-implicit-dir-overwrite-typeerror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Tar.tree_hash => TypeError: TypeError: in typeassert, expected Tar.GitLeaf, got a value of type Tar.GitTree
+    Tar.rewrite   => TypeError: TypeError: in typeassert, expected Tar.RewriteEntry, got a value of type Tar.RewriteTree
+    Tar.extract(set_permissions=false) => isdir(b)=true, isfile(b/c)=true
+    Control explicit dir "a" => ErrorException: Tarball contains hardlink with directory target:
+    REPRODUCED tar-hardlink-implicit-dir-overwrite-typeerror
+reproduced: {release: true, nightly: true}
+expected: |
+  `Tar.read_tarball` updates ancestor prefix entries in `paths` to `:directory` (and removes
+  stale descendant entries if a directory is overwritten by a non-directory), so a hardlink
+  targeting `"a"` after `"a/c"` is cleanly rejected with the documented hardlink-target error
+  in `Tar.tree_hash`, `Tar.rewrite`, and `Tar.extract` instead of crashing with `TypeError`
+  or cloning a directory.
+promised_by: |
+  `Tar.extract` / `Tar.rewrite` / `Tar.tree_hash` docstrings (`stdlib/Tar/src/Tar.jl:218-220,311-313,373-375`):
+  "If the entry has type `:hardlink`, the link target path is normalized the same way so that it
+  will match the path of the target entry; the size field is set to the size of the target path
+  (which must be an already-seen file)." Also `stdlib/Tar/src/extract.jl:466-486` enforces that
+  hardlink targets must be plain files (`what isa Int64`), rejecting directory targets with an error.
+cause: |
+  In `stdlib/Tar/src/extract.jl:496-499`, `read_tarball` only records `paths[path] = ...` for
+  the entry's own path. When a nested entry such as `"a/c"` implicitly replaces an earlier file
+  `"a"` with a directory (which `extract_tarball` does via `rm`/`mkpath` at `extract.jl:107-108`,
+  `git_tree_hash` does at `extract.jl:262-263`, and `rewrite_tarball` does at `create.jl:68-69`),
+  `paths["a"]` retains its stale `Int64` file size. A subsequent hardlink to `"a"` therefore
+  passes `what isa Int64` (`extract.jl:476`) and hits `(linked::GitLeaf)` (`extract.jl:283`),
+  `(linked::RewriteEntry)` (`create.jl:78`), or `cp(src_path, sys_path)` on a directory (`extract.jl:125`).
+possible_fix: |
+  In `Tar.read_tarball` (`stdlib/Tar/src/extract.jl:494-499`), when recording a path with parent
+  components, mark every strict ancestor prefix `prefix` of `path` as `paths[prefix] = :directory`
+  (and when a non-directory entry overwrites an existing `:directory` in `paths`, remove any
+  descendant keys under `"$path/"`).
+duplicates:
+  issues: []
+  queries:
+    - "JuliaIO/Tar.jl hardlink OR RewriteEntry OR GitLeaf OR TypeError"
+    - "JuliaLang/julia Tar hardlink TypeError"
+  notes: |
+    No duplicate found in JuliaIO/Tar.jl or JuliaLang/julia. JuliaIO/Tar.jl#204 discusses empty
+    hardlink targets (S13) and header strictness, not stale `paths` after implicit file-to-directory overwrite.
+lean:
+  property: JuliaLean.Proofs.Bugs.StylingTarPrintf.TarHardlinkImplicitDirOverwrite.TarTreeHashNoTypeError
+  theorem: JuliaLean.Proofs.Bugs.StylingTarPrintf.TarHardlinkImplicitDirOverwrite.TarTreeHashNoTypeError_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.TarHardlinkImplicitDirOverwrite.TarTreeHashNoTypeError_refuted
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.TarHardlinkImplicitDirOverwrite.TarTreeHashNoTypeErrorReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StylingTarPrintf.lean.

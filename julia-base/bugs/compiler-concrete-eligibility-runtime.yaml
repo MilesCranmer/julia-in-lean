@@ -1,0 +1,74 @@
+id: compiler-concrete-eligibility-runtime
+title: "Concrete evaluation folds a mutable global Ref read to a stale value"
+priority: P0
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/abstractinterpretation.jl]
+functions: ["_concrete_eval_call", "const_prop_call", "_concrete_eval_eligible"]
+summary: |
+  Concrete evaluation of a helper returning a const global `Ref` replaces the
+  call's memory effects with `EFFECTS_TOTAL`. A caller then folds a read through
+  that `Ref`, so the compiled function keeps returning 0 after the cell changes to 1.
+likelihood: |
+  Ordinary code can return a const mutable object from a small helper and read
+  through it. The stale fold silently changes the program result.
+maybe_intended: ""
+reproducer: |
+  module ConcreteEligibilityRuntimeCheck
+  const A = Ref(0)
+  const B = Ref(2)
+  pick(x::Bool) = x ? A : B
+  k() = pick(true)[]
+  f() = k()
+
+  function check()
+      first = f()
+      A[] = 1
+      second = f()
+      current = A[]
+      println("Julia ", VERSION, ": before=", first, ", after=", second,
+              ", current=", current)
+      first == 0 && second == 0 && current == 1
+  end
+  end
+
+  reproduced = ConcreteEligibilityRuntimeCheck.check()
+  reproduced && println("REPRODUCED compiler-concrete-eligibility-runtime")
+output:
+  release: |
+    Julia 1.13.2: before=0, after=0, current=1
+    REPRODUCED compiler-concrete-eligibility-runtime
+  nightly: |
+    Julia 1.15.0-DEV.unknown: before=0, after=0, current=1
+    REPRODUCED compiler-concrete-eligibility-runtime
+reproduced: {release: true, nightly: true}
+expected: |
+  After `A[] = 1`, both `k()` and the already compiled `f()` return 1.
+promised_by: |
+  Optimization and concrete evaluation must preserve the program's runtime
+  result across legal mutations of reachable global memory.
+cause: |
+  At pinned commit f755f49a9e41380d7da126b3c1db9fe7f83dd027,
+  `Compiler/src/abstractinterpretation.jl:1156-1157` constructs the successful
+  concrete result with `EFFECTS_TOTAL`. This discards the incoming
+  `!inaccessiblememonly` taint for a mutable result, so the later Ref read is
+  incorrectly treated as consistent and foldable.
+possible_fix: |
+  Preserve the call's `inaccessiblememonly` effect unless the concrete result
+  is mutation-free. JuliaLang/julia#64574 implemented this fix after the pinned commit.
+duplicates:
+  issues:
+    - {number: 64412, state: closed, relation: duplicate}
+  queries: ["concrete evaluation mutable Ref stale value", "_concrete_eval_call inaccessiblememonly", "const global Ref folded stale"]
+lean:
+  property: JuliaLean.CompilerChecks.SoundnessEffects.CurrentConcreteEligibilityRuntimeSafe
+  theorem: JuliaLean.CompilerChecks.SoundnessEffects.CurrentConcreteEligibilityRuntimeSafe_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.CompilerChecks.ConcreteResultTaintSoundCurrentReasonable_refuted (`JuliaLean/CompilerChecks/ConcreteEval.lean`)
+    - JuliaLean.CompilerChecks.expressionEffectsSoundCurrentReasonable_refuted (`JuliaLean/CompilerChecks/ConcreteEval.lean`)
+    - JuliaLean.CompilerChecks.expressionFoldableSoundCurrentReasonable_refuted (`JuliaLean/CompilerChecks/ConcreteEval.lean`)
+covers:
+  - compiler-concrete-result-mutable-taint
+  - compiler-expression-effects-runtime
+  - compiler-concrete-eligibility-global-state

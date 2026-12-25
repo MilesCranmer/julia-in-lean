@@ -17,7 +17,7 @@ base/boot.jl	367	367	_boundscheck	_boundscheck()	modelled	boot-boundscheck-fresh
 base/boot.jl	370	370	TypeVar	TypeVar(@nospecialize(n))	modelled	boot-typevar-one-fields;boot-typevar-name-error-order	Source-mirrored model JuliaLean.base.boot.Models2Group1.typeVar1; reviewed against Julia f755f49.
 base/boot.jl	371	371	TypeVar	TypeVar(@nospecialize(n), @nospecialize(ub))	modelled	boot-typevar-two-fields;boot-typevar-name-error-order;boot-typevar-bound-error-order	Source-mirrored model JuliaLean.base.boot.Models2Group1.typeVar2; reviewed against Julia f755f49.
 base/boot.jl	372	372	TypeVar	TypeVar(@nospecialize(n), @nospecialize(lb), @nospecialize(ub))	modelled	boot-typevar-three-fields;boot-typevar-name-error-order;boot-typevar-bound-error-order	Source-mirrored model JuliaLean.base.boot.Models2Group1.typeVar3; reviewed against Julia f755f49.
-base/boot.jl	373	373	UnionAll	UnionAll(@nospecialize(v), @nospecialize(t))	todo		
+base/boot.jl	373	373	UnionAll	UnionAll(@nospecialize(v), @nospecialize(t))	modelled	boot-unionall-unused-binder	Self-binding and unused binders.
 base/boot.jl	381	381	convert	convert(::Type{Any}, @nospecialize(x))	modelled	boot-convert-any-lossless	Source-mirrored model JuliaLean.base.boot.convert_Any; reviewed against Julia f755f49.
 base/boot.jl	382	382	convert	convert(::Type{T}, x::T) where {T}	modelled	boot-convert-same-lossless	Source-mirrored model JuliaLean.base.boot.convert_T; reviewed against Julia f755f49.
 base/boot.jl	383	383	cconvert	cconvert(::Type{T}, x) where {T}	modelled	boot-cconvert-single-dispatch	Source-mirrored model JuliaLean.base.boot.cconvert; reviewed against Julia f755f49.
@@ -31,7 +31,7 @@ base/boot.jl	399	399	kwcall	kwcall(kwargs, ::Type{Union{}}, a...)	modelled	boot-
 base/boot.jl	403	409	resolve_typegroup	resolve_typegroup(mod::Module, typevars::SimpleVector, struct_infos::SimpleVector, old_types::SimpleVector)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	420	422	TypeApp	TypeApp(@nospecialize(head), @nospecialize(param))	modelled	boot-typeapp-fields	Source-mirrored model JuliaLean.base.boot.TypeApp; reviewed against Julia f755f49.
 base/boot.jl	426	434	_contains_typeapp	_contains_typeapp(@nospecialize(x))	modelled	boot-contains-typeapp-dispatch	Source-mirrored model JuliaLean.base.boot.Models2Group1.AliasDispatch.containsTypeApp; reviewed against Julia f755f49.
-base/boot.jl	436	467	apply_type_or_typeapp	apply_type_or_typeapp(@nospecialize(tc), @nospecialize params...)	todo		
+base/boot.jl	436	467	apply_type_or_typeapp	apply_type_or_typeapp(@nospecialize(tc), @nospecialize params...)	modelled	boot-typeapp-deferred-operand-order	Deferred operand order.
 base/boot.jl	472	472	ErrorException	ErrorException(msg::AbstractString)	modelled	boot-constructor-error-exception	Source-mirrored model JuliaLean.base.boot.Models2Group1.errorExceptionCtor; reviewed against Julia f755f49.
 base/boot.jl	478	478	BoundsError	BoundsError()	modelled	boot-bounds-error-definedness	Source-mirrored model JuliaLean.base.boot.BoundsError0; reviewed against Julia f755f49.
 base/boot.jl	479	479	BoundsError	BoundsError(@nospecialize(a))	modelled	boot-bounds-error-definedness	Source-mirrored model JuliaLean.base.boot.BoundsError1; reviewed against Julia f755f49.
@@ -74,11 +74,11 @@ base/boot.jl	624	624	EvalInto	EvalInto(m::Module)	modelled	boot-eval-into-module
 base/boot.jl	626	626	(this::EvalInto)	(this::EvalInto)(@nospecialize(e))	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	630	630	Box	Box(@nospecialize(x))	modelled	boot-box-value-identity	Source-mirrored model JuliaLean.base.boot.Models2Group1.boxWithValue; reviewed against Julia f755f49.
 base/boot.jl	631	631	Box	Box()	modelled	boot-box-undefined-identity	Source-mirrored model JuliaLean.base.boot.Models2Group1.boxWithoutValue; reviewed against Julia f755f49.
-base/boot.jl	638	638	WeakRef	WeakRef()	todo		
-base/boot.jl	639	640	WeakRef	WeakRef(@nospecialize(v))	todo		
+base/boot.jl	638	638	WeakRef	WeakRef()	modelled	boot-weakref-initial-referent	Initial referent with the default.
+base/boot.jl	639	640	WeakRef	WeakRef(@nospecialize(v))	modelled	boot-weakref-initial-referent	Initial supplied referent; no collection guarantee.
 base/boot.jl	643	643	Tuple{}	Tuple{}()	modelled	boot-simple-value-constructors	Source-mirrored model JuliaLean.base.boot.Tuple_empty; reviewed against Julia f755f49.
 base/boot.jl	647	647	VecElement{T}	VecElement{T}(value::T) where {T}	modelled	boot-vec-element-fields	Source-mirrored model JuliaLean.base.boot.Models2Group1.vecElementTypedCtor; reviewed against Julia f755f49.
-base/boot.jl	649	649	VecElement	VecElement(arg::T) where {T}	todo		
+base/boot.jl	649	649	VecElement	VecElement(arg::T) where {T}	modelled	boot-vecelement-payload-read	First-field observation.
 base/boot.jl	654	654	Const	Const(@nospecialize(v))	modelled	boot-inference-wrapper-fields	Source-mirrored model JuliaLean.base.boot.Const; reviewed against Julia f755f49.
 base/boot.jl	664	664	_PartialStruct	_PartialStruct(@nospecialize(typ), undef::Array{Union{Nothing,Bool}, 1}, fields::Array{Any, 1})	modelled	boot-opaque-inference-fields	Source-mirrored model JuliaLean.BootCov.Objects.partialStruct; reviewed against Julia f755f49.
 base/boot.jl	671	671	InterConditional	InterConditional(slot::Int, @nospecialize(thentype), @nospecialize(elsetype))	modelled	boot-inter-inference-fields	Source-mirrored model JuliaLean.base.boot.Models2Group1.interConditionalCtor; reviewed against Julia f755f49.
@@ -110,7 +110,7 @@ base/boot.jl	725	725	MethodMatch	MethodMatch(@nospecialize(spec_types), sparams:
 base/boot.jl	736	736	LineInfoNode	LineInfoNode(mod::Module, @nospecialize(method), file::Symbol, line::Int32, inlined_at::Int32)	modelled	boot-line-info-fields	Source-mirrored model JuliaLean.base.boot.Models2Group1.lineInfoCtor; reviewed against Julia f755f49.
 base/boot.jl	740	749	CodeInstance	CodeInstance( mi::Union{MethodInstance, ABIOverride}, owner, @nospecialize(rettype), @nospecialize(exctype), @nospecialize(inferred_const), @nospecialize(inferred), const_flags::Int32, min_world::UInt, max_world::UInt, effects::UInt32, @nospecialize(analysis_results), di::Union{DebugInfo,Nothing}, edges::SimpleVector)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	750	750	GlobalRef	GlobalRef(m::Module, s::Symbol)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
-base/boot.jl	751	751	Module	Module(name::Symbol=:anonymous, std_imports::Bool=true, default_names::Bool=true)	todo		
+base/boot.jl	751	751	Module	Module(name::Symbol=:anonymous, std_imports::Bool=true, default_names::Bool=true)	modelled	boot-module-constructor-defaults	Requested name and import flags at runtime boundary.
 base/boot.jl	757	757	UndefInitializer	UndefInitializer()	modelled	boot-inference-wrapper-fields	Source-mirrored model JuliaLean.base.boot.UndefInitializer; reviewed against Julia f755f49.
 base/boot.jl	762	762	(self::Type{GenericMemory{kind,T,addrspace}})	(self::Type{GenericMemory{kind,T,addrspace}})(::UndefInitializer, m::Int) where {T,addrspace,kind}	modelled	boot-memory-allocation	Source-mirrored model JuliaLean.base.boot.Models2Group1.memoryUndefCtor; reviewed against Julia f755f49.
 base/boot.jl	763	763	(self::Type{GenericMemory{kind,T,addrspace}})	(self::Type{GenericMemory{kind,T,addrspace}})(::UndefInitializer, d::NTuple{1,Int}) where {T,kind,addrspace}	modelled	boot-memory-constructor-alias	Source-mirrored model JuliaLean.base.boot.Models2Group1.memoryTupleCtor; reviewed against Julia f755f49.
@@ -141,13 +141,13 @@ base/boot.jl	840	840	Array{T}	Array{T}(::UndefInitializer, m::Int) where {T}	mod
 base/boot.jl	841	841	Array{T}	Array{T}(::UndefInitializer, m::Int, n::Int) where {T}	modelled	boot-array-native-aliases	Source-mirrored model JuliaLean.base.boot.Models2Group1.arrayNativeInferred2Ctor; reviewed against Julia f755f49.
 base/boot.jl	842	842	Array{T}	Array{T}(::UndefInitializer, m::Int, n::Int, o::Int) where {T}	modelled	boot-array-native-aliases	Source-mirrored model JuliaLean.base.boot.Models2Group1.arrayNativeInferred3Ctor; reviewed against Julia f755f49.
 base/boot.jl	844	844	Array{T}	Array{T}(::UndefInitializer, ::Tuple{}) where {T}	modelled	boot-array-native-aliases	Source-mirrored model JuliaLean.base.boot.Models2Group1.arrayNativeInferred0Ctor; reviewed against Julia f755f49.
-base/boot.jl	845	845	Array{T}	Array{T}(::UndefInitializer, d::NTuple{N, Int}) where {T, N}	todo		
+base/boot.jl	845	845	Array{T}	Array{T}(::UndefInitializer, d::NTuple{N, Int}) where {T, N}	modelled	boot-array-tuple-ctor-capacity	Shape, capacity, and zero offset.
 base/boot.jl	847	847	(self::Type{Array{T, 1}})	(self::Type{Array{T, 1}})() where {T}	modelled	boot-array-native-aliases	Source-mirrored model JuliaLean.base.boot.Models2Group1.arrayNativeEmptyVectorCtor; reviewed against Julia f755f49.
-base/boot.jl	849	849	Array{T, N} where T	(Array{T, N} where T)(x::AbstractArray{S, N}) where {S, N}	todo		
-base/boot.jl	851	851	Array	Array(A::AbstractArray{T, N}) where {T, N}	todo		
-base/boot.jl	852	852	Array{T}	Array{T}(A::AbstractArray{S, N}) where {T, N, S}	todo		
-base/boot.jl	854	854	AbstractArray{T}	AbstractArray{T}(A::AbstractArray{S, N}) where {T, S, N}	todo		
-base/boot.jl	860	861	_Symbol	_Symbol(ptr::Ptr{UInt8}, sz::Int, root::Any)	todo		
+base/boot.jl	849	849	Array{T, N} where T	(Array{T, N} where T)(x::AbstractArray{S, N}) where {S, N}	modelled	boot-array-conversion-rank-and-element	Source rank and element type selection.
+base/boot.jl	851	851	Array	Array(A::AbstractArray{T, N}) where {T, N}	modelled	boot-array-conversion-rank-and-element	Source rank and element type selection.
+base/boot.jl	852	852	Array{T}	Array{T}(A::AbstractArray{S, N}) where {T, N, S}	modelled	boot-array-conversion-rank-and-element	Source rank and requested element type selection.
+base/boot.jl	854	854	AbstractArray{T}	AbstractArray{T}(A::AbstractArray{S, N}) where {T, S, N}	modelled	boot-array-conversion-rank-and-element	Source rank and requested element type selection.
+base/boot.jl	860	861	_Symbol	_Symbol(ptr::Ptr{UInt8}, sz::Int, root::Any)	modelled	boot-symbol-byte-validation	Validation of the readable byte sequence.
 base/boot.jl	864	868	Symbol	Symbol(s::String)	modelled	boot-symbol-string-byte-observations;boot-symbol-string-nul-exactly	Source-mirrored model JuliaLean.BootCov.Arrays.symbolOfString; reviewed against Julia f755f49.
 base/boot.jl	869	872	Symbol	Symbol(a::Array{UInt8, 1})	modelled	boot-symbol-array-byte-observations;boot-symbol-array-nul-exactly	Source-mirrored model JuliaLean.BootCov.Arrays.symbolOfVector; reviewed against Julia f755f49.
 base/boot.jl	873	873	Symbol	Symbol(s::Symbol)	modelled	boot-symbol-identity-byte-observations	Source-mirrored model JuliaLean.BootCov.Arrays.symbolOfSymbol; reviewed against Julia f755f49.
@@ -159,14 +159,14 @@ base/boot.jl	885	885	+	x + y	modelled	bootcov-boot-int-ctors,bootcov-boot-int-he
 base/boot.jl	886	886	<=	x <= y	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	888	908	_eval_import	_eval_import(explicit::Bool, to::Module, from::Union{Expr, Nothing}, paths::Expr...)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	910	920	_eval_using	_eval_using(to::Module, path::Expr)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
-base/boot.jl	941	945	doc	doc(x...)	todo		
+base/boot.jl	941	945	doc	doc(x...)	modelled	boot-doc-hook-replacement-and-scope	Hook result and hygiene in the Core hook model.
 base/boot.jl	946	948	__doc__	__doc__(x)	modelled	boot-documentation-marker-dispatch	Source-mirrored model JuliaLean.base.boot.Models2Group1.documentationMarkerMacro; reviewed against Julia f755f49.
 base/boot.jl	950	950	isbasicdoc	isbasicdoc(@nospecialize x)	modelled	boot-documentation-basic-observations	Source-mirrored model JuliaLean.base.boot.Models2Group1.documentationIsBasic; reviewed against Julia f755f49.
 base/boot.jl	951	951	firstarg	firstarg(arg1, args...)	modelled	boot-first-argument-projection	Source-mirrored model JuliaLean.base.boot.firstarg; reviewed against Julia f755f49.
 base/boot.jl	952	952	iscallexpr	iscallexpr(ex::Expr)	modelled	boot-documentation-call-observations	Source-mirrored model JuliaLean.base.boot.Models2Group1.documentationIsCallExpr; reviewed against Julia f755f49.
 base/boot.jl	953	953	iscallexpr	iscallexpr(ex)	modelled	boot-documentation-fallback-all-values	Source-mirrored model JuliaLean.base.boot.Models2Group1.documentationIsCallFallback; reviewed against Julia f755f49.
 base/boot.jl	954	957	ignoredoc	ignoredoc(source, mod, str, expr)	modelled	boot-documentation-ignore-observations	Source-mirrored model JuliaLean.base.boot.Models2Group1.documentationIgnore; reviewed against Julia f755f49.
-base/boot.jl	960	960	atdoc!	atdoc!(λ)	todo		
+base/boot.jl	960	960	atdoc!	atdoc!(λ)	modelled	boot-doc-hook-replacement-and-scope	Next macro observes replacement hook.
 base/boot.jl	963	963	int128_str	int128_str	excluded		no-behaviour: declares a generic function or macro without defining a callable method.
 base/boot.jl	964	964	uint128_str	uint128_str	excluded		no-behaviour: declares a generic function or macro without defining a callable method.
 base/boot.jl	965	965	big_str	big_str	excluded		no-behaviour: declares a generic function or macro without defining a callable method.
@@ -175,10 +175,10 @@ base/boot.jl	974	974	CoreSTDOUT	CoreSTDOUT()	modelled	boot-core-stream-markers	S
 base/boot.jl	977	977	CoreSTDERR	CoreSTDERR()	modelled	boot-core-stream-markers	Source-mirrored model JuliaLean.BootCov.Misc.coreSTDERR; reviewed against Julia f755f49.
 base/boot.jl	981	981	io_pointer	io_pointer(::CoreSTDOUT)	modelled	boot-core-io-global-pointer-bits	Source-mirrored model JuliaLean.BootCov.Misc.ioPointer; reviewed against Julia f755f49.
 base/boot.jl	982	982	io_pointer	io_pointer(::CoreSTDERR)	modelled	boot-core-io-global-pointer-bits	Source-mirrored model JuliaLean.BootCov.Misc.ioPointer; reviewed against Julia f755f49.
-base/boot.jl	984	985	unsafe_write	unsafe_write(io::IO, x::Ptr{UInt8}, nb::UInt)	todo		
-base/boot.jl	986	987	unsafe_write	unsafe_write(io::IO, x::Ptr{UInt8}, nb::Int)	todo		
-base/boot.jl	988	989	write	write(io::IO, x::UInt8)	todo		
-base/boot.jl	990	994	write	write(io::IO, x::String)	todo		
+base/boot.jl	984	985	unsafe_write	unsafe_write(io::IO, x::Ptr{UInt8}, nb::UInt)	modelled	boot-core-write-byte-counts	Byte count and independent streams.
+base/boot.jl	986	987	unsafe_write	unsafe_write(io::IO, x::Ptr{UInt8}, nb::Int)	modelled	boot-core-write-byte-counts	Nonnegative byte count and independent streams.
+base/boot.jl	988	989	write	write(io::IO, x::UInt8)	modelled	boot-core-write-byte-counts	Single byte and independent streams.
+base/boot.jl	990	994	write	write(io::IO, x::String)	modelled	boot-core-write-byte-counts	String bytes and independent streams.
 base/boot.jl	996	996	show	show(io::IO, @nospecialize x)	modelled	bootcov-boot-printing,boot-boundscheck-freshness,boot-typevar-bound-error-order	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	997	997	print	print(io::IO, x::AbstractChar)	modelled	bootcov-boot-printing,boot-boundscheck-freshness,boot-typevar-bound-error-order	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	998	998	print	print(io::IO, x::String)	modelled	boot-print-string-dispatch	Source-mirrored model JuliaLean.base.boot.Models2Group1.printString; reviewed against Julia f755f49.
@@ -187,11 +187,11 @@ base/boot.jl	1000	1000	print	print(io::IO, @nospecialize(x), @nospecialize a...)
 base/boot.jl	1001	1001	println	println(io::IO)	modelled	boot-println-byte-dispatch	Source-mirrored model JuliaLean.base.boot.Models2Group1.printlnIO; reviewed against Julia f755f49.
 base/boot.jl	1002	1002	println	println(io::IO, @nospecialize x...)	modelled	boot-println-values-sequence	Source-mirrored model JuliaLean.base.boot.Models2Group1.printlnValues; reviewed against Julia f755f49.
 base/boot.jl	1004	1004	show	show(@nospecialize a)	modelled	boot-show-stdout-dispatch	Source-mirrored model JuliaLean.base.boot.Models2Group1.showStdout; reviewed against Julia f755f49.
-base/boot.jl	1005	1005	print	print(@nospecialize a...)	todo		
-base/boot.jl	1006	1006	println	println(@nospecialize a...)	todo		
+base/boot.jl	1005	1005	print	print(@nospecialize a...)	modelled	boot-core-stdout-print-order	Output order on successful calls.
+base/boot.jl	1006	1006	println	println(@nospecialize a...)	modelled	boot-core-stdout-print-order	Output order and trailing newline.
 base/boot.jl	1012	1012	GeneratedFunctionStub	GeneratedFunctionStub(@nospecialize(gen), argnames::SimpleVector, spnames::SimpleVector)	modelled	boot-generated-function-stub-fields	Source-mirrored model JuliaLean.BootCov.Objects.generatedFunctionStub; reviewed against Julia f755f49.
 base/boot.jl	1022	1022	NamedTuple	NamedTuple()	modelled	boot-empty-named-tuple-fields	Source-mirrored model JuliaLean.BootCov.Objects.namedTupleEmpty; reviewed against Julia f755f49.
-base/boot.jl	1024	1025	NamedTuple{names}	NamedTuple{names}(args::Tuple) where {names}	todo		
+base/boot.jl	1024	1025	NamedTuple{names}	NamedTuple{names}(args::Tuple) where {names}	modelled	boot-namedtuple-field-order	Name and value order; mismatched counts.
 base/boot.jl	1029	1030	(NT::Type{NamedTuple{names,T}})	(NT::Type{NamedTuple{names,T}})(args::T) where {names, T <: Tuple}	modelled	boot-typed-named-tuple-type-fields	Source-mirrored model JuliaLean.base.boot.Models2Group1.typedNamedTupleCtor; reviewed against Julia f755f49.
 base/boot.jl	1037	1042	is_top_bit_set	is_top_bit_set(x)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	1045	1045	throw_inexacterror	throw_inexacterror(func::Symbol, to, val)	modelled	boot-throw-inexact-forwarding	Source-mirrored model JuliaLean.base.boot.Models2Group1.GenericForwarding.throwInexact; reviewed against Julia f755f49.
@@ -358,6 +358,6 @@ base/boot.jl	1310	1310	typename	typename(a)	modelled	boot-typename-fallback-forw
 base/boot.jl	1311	1311	typename	typename(a::DataType)	modelled	boot-datatype-name-field	Source-mirrored model JuliaLean.base.boot.Models2Group1.typeNameDataType; reviewed against Julia f755f49.
 base/boot.jl	1312	1317	typename	typename(a::Union)	modelled	bootcov-boot-int-ctors,bootcov-boot-int-helpers,bootcov-signbit-func-name	Reviewed line by line against pinned f755f49 source.
 base/boot.jl	1318	1318	typename	typename(union::UnionAll)	modelled	boot-typename-unionall-dispatch	Source-mirrored model JuliaLean.base.boot.Models2Group1.typeNameUnionAllDispatch; reviewed against Julia f755f49.
-base/boot.jl	1322	1322	>:	(>:)(@nospecialize(a), @nospecialize(b))	todo		
-base/boot.jl	1323	1323	!==	(!==)(@nospecialize(a), @nospecialize(b))	todo		
+base/boot.jl	1322	1322	>:	(>:)(@nospecialize(a), @nospecialize(b))	modelled	boot-supertype-transitivity	Transitivity from subtype.
+base/boot.jl	1323	1323	!==	(!==)(@nospecialize(a), @nospecialize(b))	modelled	boot-nonidentity-symmetry	Symmetry and self-identity.
 base/boot.jl	1335	1335	MacroSource	MacroSource(@nospecialize(lno), @nospecialize(syntax_ver))	modelled	boot-macro-source-fields	Source-mirrored model JuliaLean.BootCov.Objects.macroSource; reviewed against Julia f755f49.

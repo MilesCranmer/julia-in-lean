@@ -57,3 +57,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.sort.DimensionMutationEmptySlices
   theorem: JuliaLean.Proofs.base.sort.dimensionMutationEmptySlices_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.DimensionMutationEmptySlicesReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

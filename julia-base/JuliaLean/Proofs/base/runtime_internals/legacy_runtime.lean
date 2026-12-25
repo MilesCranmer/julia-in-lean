@@ -1,5 +1,6 @@
 import JuliaLean.base.runtime_internals
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.runtime_internals.LegacyRuntime
 open JuliaLean JuliaLean.base.runtime_internals JuliaLean.Registry
@@ -116,18 +117,56 @@ theorem kindsConcrete_refuted : ¬ KindsConcrete := by
   change false = true at bad
   contradiction
 
+open JuliaLean.Reasonable
+
+def HasfieldTotalReasonable : Prop :=
+  ∀ (World V D N Mod P Sym : Type) (ops : TypeOps World V D N Mod P Sym)
+    (t : V) (name : Sym) (world : World),
+    ReasonableInt ((ops.names (ops.nameOf (ops.typeof t))).length : Int) →
+    ∃ result after, hasfield (fun t name error => fieldindexDispatch ops t name error) t name world =
+      some (.ok (result, after))
+
+theorem HasfieldTotalReasonable_weaken (h : HasfieldTotal) : HasfieldTotalReasonable :=
+  fun World V D N Mod P Sym ops t name world _ => h World V D N Mod P Sym ops t name world
+
+theorem HasfieldTotalReasonable_refuted : ¬ HasfieldTotalReasonable := by
+  intro h
+  obtain ⟨result, after, run⟩ :=
+    h Unit String String String Unit Unit String anyTypeOps "Union{}" "name" () (by decide)
+  change (some (Except.error (Error.jl (.methodError "fieldindex"), ())) :
+    Option (Except (Error × Unit) (Bool × Unit))) = some (Except.ok (result, after)) at run
+  cases Option.some.inj run
+
+def KindsConcreteReasonable : Prop :=
+  ∀ (World V D N Mod P Sym : Type) (ops : TypeOps World V D N Mod P Sym) t,
+    ReasonableInt (ops.kindTypes.length : Int) →
+    iskindtype ops t = true → isconcretetype ops t = true
+
+theorem KindsConcreteReasonable_weaken (h : KindsConcrete) : KindsConcreteReasonable :=
+  fun World V D N Mod P Sym ops t _ => h World V D N Mod P Sym ops t
+
+theorem KindsConcreteReasonable_refuted : ¬ KindsConcreteReasonable := by
+  intro h
+  have bad := h Unit String String String Unit Unit String anyTypeOps "Core.AnyType" (by decide) rfl
+  change false = true at bad
+  cases bad
+
 def entries : List Entry := [
   { id := "runtimecov-hasfield-kind-types", juliaFile := "base/runtime_internals.jl"
     juliaFns := ["hasfield(::Type, ::Symbol)", "fieldindex"]
     statement := "hasfield(T, name) returns a Bool for every type T."
     source := "base/runtime_internals.jl hasfield docstring", status := .refuted
     prop := ``HasfieldTotal, thm := some ``hasfieldTotal_refuted
+    rprop := some ``HasfieldTotalReasonable, rweaken := some ``HasfieldTotalReasonable_weaken
+    rstatus := .refuted, rthm := some ``HasfieldTotalReasonable_refuted
     issue := "none found (queries: hasfield Union{}; hasfield MethodError; fieldindex TypeEq)" },
   { id := "runtimecov-iskindtype-abstract-kind", juliaFile := "base/runtime_internals.jl"
     juliaFns := ["iskindtype"]
     statement := "Every type iskindtype accepts is concrete, as its docstring states."
     source := "base/runtime_internals.jl:1041-1048 (iskindtype docstring)", status := .refuted
     prop := ``KindsConcrete, thm := some ``kindsConcrete_refuted
+    rprop := some ``KindsConcreteReasonable, rweaken := some ``KindsConcreteReasonable_weaken
+    rstatus := .refuted, rthm := some ``KindsConcreteReasonable_refuted
     issue := "none found (queries: iskindtype; AnyType abstract kind; related PRs #61915 and #58774)" }
 ]
 

@@ -1,0 +1,52 @@
+id: dates-parse-signed-year-min
+title: "Dates formats typemin(Int64) year text that its parser rejects"
+priority: P2
+kind: wrong-exception
+area: Dates
+files: [stdlib/Dates/src/io.jl]
+functions: ["Dates.format(DatePart{Y})", "Dates.tryparsenext(DatePart{Y})", "parse(Date, str, dateformat)"]
+summary: |
+  On nightly, formatting the Int64 year -9223372036854775808 produces its
+  complete decimal text, but the matching uppercase-Y parser returns nothing.
+  The public Date parser therefore throws ArgumentError on the emitted year.
+likelihood: |
+  Low: the failing year is the minimum Int64 and cannot be represented safely as
+  an ordinary Date, but the DatePart formatter and parser both accept Int64 years.
+maybe_intended: ""
+reproducer: |
+  using Dates
+  struct ModelYear
+      value::Int64
+  end
+  Dates.year(y::ModelYear) = y.value
+  part = Dates.DatePart{'Y'}(1, false)
+  s = sprint(io -> Dates.format(io, part, ModelYear(typemin(Int64))))
+  println(s, " => ", Dates.tryparsenext(part, s, firstindex(s), lastindex(s), Dates.ENGLISH))
+output:
+  release: |
+    year text=-9223372036854775808; parser accepts it
+    NOT_REPRODUCED dates-parse-signed-year-min
+  nightly: |
+    year text=-9223372036854775808; year_parser=nothing; public_parser=ArgumentError
+    REPRODUCED dates-parse-signed-year-min
+reproduced: {release: false, nightly: true}
+expected: |
+  The year directive parses -9223372036854775808 back to typemin(Int64), before
+  any separate Date-constructor range check.
+promised_by: |
+  The DateFormat parser and formatter use the same y/Y year directives. The
+  uppercase directive preserves the full year digits, so emitted directive text
+  should be accepted by the matching parser.
+cause: |
+  io.jl:114-128 parses the sign separately, then asks the unsigned decimal
+  scanner for the magnitude. That scanner accepts at most typemax(Int64), so it
+  rejects 9223372036854775808 before the negative sign can produce typemin(Int64).
+possible_fix: |
+  Parse negative years against a magnitude bound of typemax(Int64)+1 and map that
+  one extra magnitude directly to typemin(Int64), without positive Int64 overflow.
+duplicates:
+  issues: []
+  queries: ["issues: Dates typemin year parse", "issues: DateFormat typemin Int64", "issues: tryparsenext_base10 signed year", "prs: Dates signed year parser"]
+lean:
+  property: JuliaLean.Proofs.Search.dates.Parsing.SignedYearRoundTrip
+  theorem: JuliaLean.Proofs.Search.dates.Parsing.SignedYearRoundTrip_refuted

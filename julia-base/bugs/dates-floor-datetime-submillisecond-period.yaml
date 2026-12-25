@@ -1,0 +1,70 @@
+id: dates-floor-datetime-submillisecond-period
+title: "floor(DateTime, Microsecond(1)) throws instead of returning the already aligned value"
+priority: P2
+kind: crash
+area: Dates
+files: [stdlib/Dates/src/rounding.jl, stdlib/Dates/src/periods.jl]
+functions: ["floor(::DateTime, ::TimePeriod)", "convert(::Type{Millisecond}, ::Microsecond)"]
+summary: |
+  `floor(DateTime(2020, 1, 2, 3, 4, 5, 678), Microsecond(1))` throws
+  `InexactError(:divexact, (Int64, 0.001))`. A `DateTime` stores whole milliseconds,
+  so every representable value is already aligned to a one-microsecond interval.
+  Flooring to that interval should return the input. `Nanosecond(1)` fails similarly.
+likelihood: |
+  Callers can reasonably use a finer fixed period as a rounding resolution for a
+  `DateTime`. Every current `DateTime` value is exactly aligned to each period that
+  evenly divides a millisecond, so this failure affects ordinary timestamps and
+  positive periods rather than boundary values.
+maybe_intended: ""
+reproducer: |
+  using Dates
+  dt = DateTime(2020, 1, 2, 3, 4, 5, 678)
+  floor(dt, Millisecond(1))  # returns dt
+  floor(dt, Microsecond(1))  # throws InexactError
+  floor(dt, Nanosecond(1))   # throws InexactError
+output:
+  release: |
+    floor(dt, Millisecond(1)) = 2020-01-02T03:04:05.678
+    floor(dt, Microsecond(1)) = InexactError(:divexact, (Int64, 0.001))
+    floor(dt, Nanosecond(1)) = InexactError(:divexact, (Int64, 1.0e-6))
+    REPRODUCED dates-floor-datetime-submillisecond-period
+  nightly: |
+    floor(dt, Millisecond(1)) = 2020-01-02T03:04:05.678
+    floor(dt, Microsecond(1)) = InexactError(:divexact, (Int64, 0.001))
+    floor(dt, Nanosecond(1)) = InexactError(:divexact, (Int64, 1.0e-6))
+    REPRODUCED dates-floor-datetime-submillisecond-period
+reproduced: {release: true, nightly: true}
+expected: |
+  `floor(dt, Microsecond(1))` and `floor(dt, Nanosecond(1))` should return `dt`:
+  every `DateTime` value is an exact multiple of both intervals.
+promised_by: |
+  `floor(dt::TimeType, p::Period)` in `stdlib/Dates/src/rounding.jl` documents
+  returning the nearest `Date`, `DateTime`, or `Timestamp` less than or equal to
+  `dt` at resolution `p`. `DateTime` stores whole milliseconds (`types.jl`), which
+  makes every stored value aligned to a positive submillisecond period that divides
+  one millisecond.
+cause: |
+  `floor(dt::DateTime, p::TimePeriod)` in `stdlib/Dates/src/rounding.jl` passes
+  `Millisecond(p)` to `value`. Converting a `Microsecond` to `Millisecond` calls
+  `divexact(value(p), 1000)` in `stdlib/Dates/src/periods.jl`; for `Microsecond(1)`,
+  the nonzero remainder throws `InexactError` before the floor calculation runs.
+possible_fix: |
+  Convert the stored millisecond value to the requested finer unit before applying
+  the floor operation, then convert the aligned result back to `DateTime`.
+duplicates:
+  issues:
+    - {number: 9169, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "floor" DateTime Microsecond'
+    - 'repo:JuliaLang/julia DateTime floor submillisecond'
+    - 'repo:JuliaLang/julia floor(::DateTime) Microsecond'
+  notes: |
+    Issue #9169 discusses lossy `DateTime` to `Date` conversion, not flooring to a
+    finer `TimePeriod`. The searches found no report of this `floor` failure.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeFloorSubmillisecondPeriod.DateTimeFloorSupportsAlignedPeriod
+  theorem: JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeFloorSubmillisecondPeriod.DateTimeFloorSupportsAlignedPeriod_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeFloorSubmillisecondPeriod.DateTimeFloorSupportsAlignedPeriod_refuted
+    - JuliaLean.Proofs.Bugs.DatesAndRandom.DateTimeFloorSubmillisecondPeriod.DateTimeFloorSupportsAlignedPeriodReasonable_refuted

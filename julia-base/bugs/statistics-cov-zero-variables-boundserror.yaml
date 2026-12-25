@@ -1,0 +1,87 @@
+id: statistics-cov-zero-variables-boundserror
+title: "Statistics.cov throws BoundsError on matrices with 0 variables (e.g. zeros(2, 0)) while cor and var succeed"
+priority: P1
+kind: wrong-exception
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions:
+  - "Statistics.cov(X::AbstractMatrix; dims::Int=1, corrected::Bool=true)"
+  - "Statistics.cov(X::AbstractVecOrMat, Y::AbstractVecOrMat; dims::Int=1, corrected::Bool=true)"
+  - "Statistics.covzm(x::AbstractMatrix, vardim::Int=1; corrected::Bool=true)"
+  - "Statistics.covzm(x::AbstractVecOrMat, y::AbstractVecOrMat, vardim::Int=1; corrected::Bool=true)"
+summary: |
+  Calling `cov(zeros(2, 0))`, `cov(zeros(2, 0), zeros(2, 0))`, or `cov(zeros(0, 2); dims=2)`
+  on a matrix with 0 variables crashes with
+  `BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]`. By contrast,
+  `cor(zeros(2, 0))` succeeds and returns a `0×0 Matrix{Float64}`, and
+  `var(zeros(2, 0); dims=1)` succeeds and returns a `1×0 Matrix{Float64}`. The cause is
+  `Statistics.jl:553` and `563`, where `covzm` computes
+  `T = promote_type(typeof(first(C) / 1), eltype(C))` unconditionally on the `0×0` matrix `C`
+  returned by `unscaled_covzm`, throwing `BoundsError` on `first(C)`.
+likelihood: |
+  Common when feature selection or column filtering leaves 0 features (an `n × 0` design
+  matrix): `cor(X)` and `var(X; dims=1)` handle the 0-feature case gracefully, while `cov(X)`
+  and `cov(X, Y)` crash with an unexpected `BoundsError` inside `covzm`.
+maybe_intended: ""
+reproducer: |
+  using Statistics
+  cov(zeros(2, 0))                 # BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+  cov(zeros(2, 0), zeros(2, 0))    # BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+  cov(zeros(0, 2); dims=2)         # BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+  cor(zeros(2, 0))                 # 0×0 Matrix{Float64}
+  var(zeros(2, 0); dims=1)         # 1×0 Matrix{Float64}
+output:
+  release: |
+    cov(zeros(2, 0))                 => BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+    cov(zeros(2, 0), zeros(2, 0))    => BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+    cov(zeros(0, 2); dims=2)         => BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+    cor(zeros(2, 0))                 => Matrix{Float64} size=(0, 0)
+    var(zeros(2, 0); dims=1)         => Matrix{Float64} size=(1, 0)
+    REPRODUCED statistics-cov-zero-variables-boundserror
+  nightly: |
+    cov(zeros(2, 0))                 => BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+    cov(zeros(2, 0), zeros(2, 0))    => BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+    cov(zeros(0, 2); dims=2)         => BoundsError: BoundsError: attempt to access 0×0 Matrix{Float64} at index [1]
+    cor(zeros(2, 0))                 => Matrix{Float64} size=(0, 0)
+    var(zeros(2, 0); dims=1)         => Matrix{Float64} size=(1, 0)
+    REPRODUCED statistics-cov-zero-variables-boundserror
+reproduced: {release: true, nightly: true}
+expected: |
+  `cov(zeros(2, 0))`, `cov(zeros(2, 0), zeros(2, 0))`, and `cov(zeros(0, 2); dims=2)` should
+  return a `0×0 Matrix{Float64}`, matching `cor(zeros(2, 0))`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  For an `n × p` matrix with `dims=1`, `cov(X)` computes the `p × p` covariance matrix. For
+  `p = 0`, the unique `0 × 0` covariance matrix is well-defined and already returned cleanly
+  by `cor(zeros(2, 0))`.
+cause: |
+  `stdlib/Statistics/src/Statistics.jl:551-568`:
+      function covzm(x::AbstractMatrix, vardim::Int=1; corrected::Bool=true)
+          C = unscaled_covzm(x, vardim)
+          T = promote_type(typeof(first(C) / 1), eltype(C))
+          ...
+      function covzm(x::AbstractVecOrMat, y::AbstractVecOrMat, vardim::Int=1; corrected::Bool=true)
+          C = unscaled_covzm(x, y, vardim)
+          T = promote_type(typeof(first(C) / 1), eltype(C))
+          ...
+  `first(C)` is evaluated unconditionally only to infer the element type after division by `1`,
+  crashing with `BoundsError` whenever `C` is empty (`0×0`).
+possible_fix: |
+  Infer the output element type without indexing into `C` when `isempty(C)` (e.g.
+  `T = isempty(C) ? Base.promote_op(/, eltype(C), Int) : promote_type(typeof(first(C) / 1), eltype(C))`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "covzm OR cov(zeros(0 OR cov BoundsError"'
+    - 'gh issue list -R JuliaStats/Statistics.jl --state all --limit 20 --search "cov empty OR covzm OR cor empty OR cov BoundsError"'
+  notes: |
+    No matching upstream issue or PR found in either JuliaLang/julia or JuliaStats/Statistics.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovZeroVariablesBoundsError.CovMatrixTotalOnZeroVars
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovZeroVariablesBoundsError.covMatrixTotalOnZeroVars_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovZeroVariablesBoundsError.covMatrixTotalOnZeroVars_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovZeroVariablesBoundsError.covMatrixTotalOnZeroVars_reasonable_refuted
+    Witness theorem: cov_2x0_boundserror in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

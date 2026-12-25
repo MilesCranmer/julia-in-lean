@@ -1,0 +1,90 @@
+id: lazy-str-escaped-and-trailing-dollar
+title: "@lazy_str ignores escaped `\\$` (evaluating the variable and keeping `\\`) and silently interpolates trailing `$` as `\"nothing\"`"
+priority: P1
+kind: wrong-result
+area: Strings
+files: [base/strings/lazy.jl]
+functions:
+  - "Base.@lazy_str"
+summary: |
+  In `base/strings/lazy.jl:73-87`, `macro lazy_str(text, flags...)` implements string
+  interpolation by scanning `while (idx = findnext('$', text, idx)) !== nothing`, incrementing
+  `idx += 1`, and calling `expr, idx = Meta.parseatom(text, idx)` with no handling for
+  escaped `\$` or end-of-string `$`:
+  1. **Escaped dollar `\$` is still interpolated**: with `x = 42`, `String(lazy"a\$x")`
+     returns `"a\\42"` (keeping a literal backslash and interpolating `x`) instead of `"a$x"`,
+     breaking the documented regular string interpolation syntax.
+  2. **Trailing or bare `$` silently produces `"nothing"`**: when `$` is the final character
+     of `text`, `idx += 1` points past the end of the string, `Meta.parseatom` returns
+     `(nothing, idx)`, and `@lazy_str` splices `nothing` into `LazyString(...)`. As a result,
+     `String(lazy"cost$")` silently evaluates to `"costnothing"` and `String(lazy"$")`
+     silently evaluates to `"nothing"` instead of throwing a syntax error.
+likelihood: |
+  Realistic in error messages and logging using `lazy"..."` (its primary documented use case):
+  writing a literal dollar amount or shell/LaTeX variable `lazy"cost is \$x"` or `lazy"total $"`
+  silently corrupts the message into `"cost is \\42"` or `"total nothing"` (or throws an
+  unexpected `UndefVarError` for `x`).
+maybe_intended: ""
+reproducer: |
+  x = 42
+  String(lazy"a\$x")   # => "a\\42"  (regular "a\$x" => "a$x")
+  String(lazy"cost$")  # => "costnothing"
+  String(lazy"$")      # => "nothing"
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    lazy"a\$x"   => "a\\42" (regular string: "a\$x")
+    lazy"cost$"  => "costnothing"
+    lazy"$"      => "nothing"
+    REPRODUCED lazy-str-escaped-and-trailing-dollar
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    lazy"a\$x"   => "a\\42" (regular string: "a\$x")
+    lazy"cost$"  => "costnothing"
+    lazy"$"      => "nothing"
+    REPRODUCED lazy-str-escaped-and-trailing-dollar
+reproduced: {release: true, nightly: true}
+expected: |
+  `lazy"a\$x"` should treat `\$` as an escaped literal `$` (producing `"a$x"`, matching
+  regular Julia string interpolation), and `lazy"cost$"` / `lazy"$"` should reject the
+  trailing `$` with a syntax error rather than silently splicing `nothing`.
+promised_by: |
+  `Base.@lazy_str` docstring (`base/strings/lazy.jl:46-50`):
+  "Create a [`LazyString`](@ref) using regular string interpolation syntax."
+cause: |
+  In `base/strings/lazy.jl:78-84`:
+  ```julia
+  while (idx = findnext('$', text, idx)) !== nothing
+      lastidx < idx && push!(parts, text[lastidx:prevind(text, idx)])
+      idx += 1
+      expr, idx = Meta.parseatom(text, idx; filename=string(__source__.file))
+      push!(parts, esc(expr))
+      lastidx = idx
+  end
+  ```
+  The scanner neither checks whether `$` is preceded by an odd number of backslashes nor
+  checks whether `idx > lastindex(text)` (or whether `Meta.parseatom` consumed any input)
+  before pushing `esc(expr)`.
+possible_fix: |
+  Track backslash escapes while scanning `text` (converting `\$` to literal `$` instead of
+  interpolating), and reject an unescaped `$` at end-of-string (or where `Meta.parseatom`
+  fails to parse a valid expression) with an error matching regular string interpolation.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia LazyString OR lazy_str'
+    - 'JuliaLang/julia lazy_str OR "lazy\"" escape OR dollar'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. Closed issue #51654 concerned
+    interpolating unescaped double quotes inside `lazy"$(\"...\")"`, not `\$` escaping or
+    trailing `$` producing `"nothing"`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.LazyStrEscapedAndTrailingDollar.LazyStrMatchesRegularInterpolation
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.LazyStrEscapedAndTrailingDollar.LazyStrMatchesRegularInterpolation_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.LazyStrEscapedAndTrailingDollar.LazyStrMatchesRegularInterpolation_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.LazyStrEscapedAndTrailingDollar.LazyStrMatchesRegularInterpolationReasonable_refuted
+    Also proved `witness_escaped_dollar_interpolates`, `witness_trailing_dollar_emits_nothing`,
+    `witness_lone_dollar_emits_nothing`, and `control_ordinary_interpolation` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

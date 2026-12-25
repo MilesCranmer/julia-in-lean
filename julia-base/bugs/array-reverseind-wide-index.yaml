@@ -1,6 +1,6 @@
 id: array-reverseind-wide-index
-title: reverseind overflows its endpoint sum before subtracting a wide index
-priority: P3
+title: reverseind miscomputes wide or unsigned indices through promoted arithmetic
+priority: P1
 kind: wrong-result
 area: Array
 files:
@@ -9,42 +9,100 @@ files:
 functions:
   - reverseind(a::AbstractVector, i::Integer)
 summary: |
-  For a lazy AbstractVector of length typemax(Int), reverseind(v, Int128(1))
-  returns -9223372036854775809 on a 64-bit runtime. The corresponding index
-  should be 9223372036854775807. The machine-sized endpoint sum wraps before the
-  Int128 subtraction can widen it. The reproducer allocates no enormous array.
+  For a four-element AbstractVector with axes -2:1, UInt(1) is a valid index
+  and v[UInt(1)] returns 1, but reverseind(v, UInt(1)) returns
+  0xfffffffffffffffe instead of -2. Indexing with that result throws
+  InexactError. A separate lazy-vector witness shows that reverseind also
+  overflows the endpoint sum before subtracting a wider Int128 index.
 likelihood: |
-  Very low. The reproducer requires a custom lazy vector with typemax(Int)
-  elements and a wider integer index. An ordinary dense vector cannot
-  practically have that length.
+  Needs an offset vector whose axis contains negative indices and an unsigned
+  index, or a vector near the maximum Int length with a wider index. The first
+  combination is uncommon but plausible in generic array code, and uses only
+  four elements.
 maybe_intended: |
   No restriction on vector length beyond its valid Int size is stated here, and
   the method explicitly accepts Integer indices. The failure is an intermediate
   arithmetic overflow rather than an invalid index supplied by the caller.
 reproducer: |
-  struct HugeReverseVector <: AbstractVector{Int} end
+  struct HugeReverseVector <: AbstractVector{Int}
+  end
   Base.size(::HugeReverseVector) = (typemax(Int),)
   Base.getindex(::HugeReverseVector, i::Int) = i
+
   v = HugeReverseVector()
   i = Int128(1)
   expected = Int128(typemax(Int))
   actual = reverseind(v, i)
   println("reverseind result=", actual, " expected=", expected)
+  @assert actual != expected
+  println("REPRODUCED array-reverseind-wide-index")
+
+  struct SmallOffsetReverse <: AbstractVector{Int} end
+  Base.size(::SmallOffsetReverse) = (4,)
+  Base.axes(::SmallOffsetReverse) = (Base.IdentityUnitRange(-2:1),)
+  Base.IndexStyle(::Type{SmallOffsetReverse}) = IndexLinear()
+  Base.getindex(::SmallOffsetReverse, i::Int) =
+      -2 <= i <= 1 ? i : throw(BoundsError())
+
+  small = SmallOffsetReverse()
+  li = LinearIndices(small)
+  unsigned_index = UInt(1)
+  unsigned_result = reverseind(small, unsigned_index)
+  unsigned_error = try
+      small[unsigned_result]
+      nothing
+  catch e
+      e
+  end
+
+  println("first(li), last(li) = ", (first(li), last(li)))
+  println("checkindex(Bool, axes(small, 1), UInt(1)) = ",
+          checkindex(Bool, axes(small, 1), unsigned_index))
+  println("small[UInt(1)] = ", small[unsigned_index])
+  println("reverseind(small, UInt(1)) = ", repr(unsigned_result), " expected=-2")
+  println("small[reverseind(small, UInt(1))] = ",
+          unsigned_error === nothing ? "no error" : sprint(showerror, unsigned_error))
+  println("control reverseind(small, 1) = ", reverseind(small, 1))
+  println("control reverseind([10, 20, 30], UInt(1)) = ",
+          repr(reverseind([10, 20, 30], unsigned_index)))
+
+  checkindex(Bool, axes(small, 1), unsigned_index) &&
+      small[unsigned_index] == 1 &&
+      unsigned_result != -2 &&
+      unsigned_error isa InexactError &&
+      reverseind(small, 1) == -2 &&
+      reverseind([10, 20, 30], unsigned_index) == 3 &&
+      println("REPRODUCED array-reverseind-unsigned-offset-index")
 output:
   release: |
-    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
     reverseind result=-9223372036854775809 expected=9223372036854775807
     REPRODUCED array-reverseind-wide-index
+    first(li), last(li) = (-2, 1)
+    checkindex(Bool, axes(small, 1), UInt(1)) = true
+    small[UInt(1)] = 1
+    reverseind(small, UInt(1)) = 0xfffffffffffffffe expected=-2
+    small[reverseind(small, UInt(1))] = InexactError: convert(Int64, 0xfffffffffffffffe)
+    control reverseind(small, 1) = -2
+    control reverseind([10, 20, 30], UInt(1)) = 0x0000000000000003
+    REPRODUCED array-reverseind-unsigned-offset-index
   nightly: |
-    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
     reverseind result=-9223372036854775809 expected=9223372036854775807
     REPRODUCED array-reverseind-wide-index
+    first(li), last(li) = (-2, 1)
+    checkindex(Bool, axes(small, 1), UInt(1)) = true
+    small[UInt(1)] = 1
+    reverseind(small, UInt(1)) = 0xfffffffffffffffe expected=-2
+    small[reverseind(small, UInt(1))] = InexactError: convert(Int64, 0xfffffffffffffffe)
+    control reverseind(small, 1) = -2
+    control reverseind([10, 20, 30], UInt(1)) = 0x0000000000000003
+    REPRODUCED array-reverseind-unsigned-offset-index
 reproduced:
   release: true
   nightly: true
 expected: |
-  reverseind(v, Int128(1)) returns Int128(typemax(Int)), a valid final index
-  in v. It should never produce a negative index for this positive input.
+  reverseind(small, UInt(1)) returns -2, so indexing with the result returns
+  the element at the reflected axis position. The huge-vector witness should
+  return Int128(typemax(Int)).
 promised_by: |
   base/strings/basic.jl:724-726 at f755f49a9e41380d7da126b3c1db9fe7f83dd027:
   "Given an index `i` in [`reverse(v)`](@ref), return the corresponding index in
@@ -52,13 +110,15 @@ promised_by: |
   cases where `v` contains non-ASCII characters.)"
   The AbstractVector implementation is at base/array.jl:2276-2279.
 cause: |
-  base/array.jl:2278 evaluates first(li) + last(li) - i left to right.
-  Both endpoints are Int, so 1 + typemax(Int) wraps to typemin(Int). Only
-  the subsequent subtraction promotes to Int128, producing typemin(Int) - 1.
+  base/array.jl:2278 evaluates first(li) + last(li) - i using ordinary
+  promotion and left-associative arithmetic. For the small offset axis,
+  (-2 + 1) - UInt(1) promotes the negative intermediate to UInt and returns
+  0xfffffffffffffffe. For the huge axis, 1 + typemax(Int) wraps before the
+  subsequent subtraction promotes to Int128.
 possible_fix: |
-  Subtract the index before adding the first endpoint, for example
-  first(li) + (last(li) - i). For valid vector indices, the endpoint
-  difference does not require the overflowing intermediate sum.
+  Convert a valid input index to the axis index type, then subtract it from
+  the last endpoint before adding the first endpoint. This avoids both the
+  unsigned promotion and the overflowing endpoint sum.
 duplicates:
   issues: []
   prs:
@@ -72,11 +132,18 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia reverseind overflow'
     - 'gh search prs --repo JuliaLang/julia reverseind Int128'
     - 'gh search prs --repo JuliaLang/julia reverseind'
+    - 'gh search issues --repo JuliaLang/julia "reverseind unsigned"'
+    - 'gh search issues --repo JuliaLang/julia "reverseind UInt offset array"'
+    - 'gh search issues --repo JuliaLang/julia "reverseind negative axis"'
+    - 'gh search prs --repo JuliaLang/julia "reverseind unsigned"'
+    - 'gh search prs --repo JuliaLang/julia "reverseind UInt offset array"'
+    - 'gh search prs --repo JuliaLang/julia "reverseind negative axis"'
   notes: |
-    No existing issue reports this. PR #42366 adds array tests for reverseind
-    (its body says "Both appear uncovered on codecov."). It is related
-    coverage work, not a report or fix of the overflowing endpoint sum. Other
-    reverseind work concerns strings.
+    No existing issue reports either witness. Searches for unsigned
+    and negative-axis reverseind behavior found no direct report. PR #42366
+    adds array tests for reverseind (its body says "Both appear uncovered on
+    codecov."). It is related coverage work, not a report or fix of the
+    promoted endpoint arithmetic. Other reverseind work concerns strings.
 lean:
   property: JuliaLean.Proofs.base.array.ReverseIndexReflectionSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.ArrayReverseindWideIndex_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.ArrayReverseindWideIndex_refuted

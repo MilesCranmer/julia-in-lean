@@ -1,4 +1,4 @@
-# Differential oracle for JuliaLean/MathFuncs/CheckExp.lean: prints the `float` corpus lines
+# Differential oracle for JuliaLean/Proofs/base/special/exp/Check.lean: prints the `float` corpus lines
 # followed by the `int` corpus lines, in the same format and order as the Lean checker.
 
 lcg(s::UInt64) = s * 0x5851f42d4c957f2d + 0x14057b7ef767814f

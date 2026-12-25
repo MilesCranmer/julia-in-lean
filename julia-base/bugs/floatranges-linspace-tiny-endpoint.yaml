@@ -72,3 +72,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatRanges.LinspaceEndpoints
   theorem: JuliaLean.FloatRanges.linspaceEndpoints_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.LinspaceFloatEndpointsReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

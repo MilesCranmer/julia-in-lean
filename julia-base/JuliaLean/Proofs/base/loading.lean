@@ -4,6 +4,12 @@ import JuliaLean.base.operators
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.tuple
+import JuliaLean.Reasonable
+import JuliaLean.Proofs.base.loading.ImageTarget
+import JuliaLean.Proofs.base.loading.Precompile
+import JuliaLean.Proofs.base.loading.Slug
+import JuliaLean.Proofs.base.loading.CoverageOptions
+import JuliaLean.Proofs.base.loading.SHA
 
 
 namespace JuliaLean.Proofs.base.loading.ValueContracts
@@ -58,6 +64,123 @@ theorem fileMacroSourceInformation_proven : FileMacroSourceInformation := by
   exact ⟨rfl, fun _ => rfl⟩
 
 
+
+private theorem lookup_map_set {K V : Type} [BEq K] [LawfulBEq K]
+    (m : AMap K V) (key : K) (value : V) :
+    (m.map (fun (k, v) => if k == key then (k, value) else (k, v))).lookup key =
+      (m.lookup key).map (fun _ => value) := by
+  induction m with
+  | nil => rfl
+  | cons pair rest ih =>
+    rcases pair with ⟨k, v⟩
+    by_cases h : k = key
+    · subst k; simp [List.lookup]
+    · have reverse : (key == k) = false := by simp [Ne.symm h]
+      simp [List.lookup, h, ih, reverse]
+
+private theorem lookup_map_other {K V : Type} [BEq K] [LawfulBEq K]
+    (m : AMap K V) (key other : K) (value : V) (different : other ≠ key) :
+    (m.map (fun (k, v) => if k == key then (k, value) else (k, v))).lookup other =
+      m.lookup other := by
+  induction m with
+  | nil => rfl
+  | cons pair rest ih =>
+    rcases pair with ⟨k, v⟩
+    by_cases hk : k = key
+    · subst k
+      have reverse : (other == key) = false := by simp [different]
+      simp [List.lookup, reverse, ih]
+    · simp [List.lookup, hk, ih]
+
+private theorem map_get_set {K V : Type} [BEq K] [LawfulBEq K]
+    (m : AMap K V) (key : K) (value : V) : (m.set key value).get key = some value := by
+  unfold AMap.set AMap.get
+  cases h : m.lookup key with
+  | none => simp [h, List.lookup_append]
+  | some found => simp [h, lookup_map_set]
+
+private theorem map_get_set_other {K V : Type} [BEq K] [LawfulBEq K]
+    (m : AMap K V) (key other : K) (value : V) (different : other ≠ key) :
+    (m.set key value).get other = m.get other := by
+  unfold AMap.set AMap.get
+  cases h : m.lookup key with
+  | none =>
+    have reverse : (other == key) = false := by simp [different]
+    simp [h, List.lookup_append, List.lookup, reverse]
+  | some found => simp [h, lookup_map_other m key other value different]
+
+theorem rejectionCounterIncrement_proven : RejectionCounterIncrement := by
+  intro before reason
+  dsimp only [record_reason]
+  refine ⟨?_, map_get_set before reason _, ?_⟩
+  · rw [JuliaLean.Proofs.base.int.add_int_val]
+    congr 1
+  · intro other different
+    exact map_get_set_other before reason other _ different
+
+private theorem map_update_absent {K V : Type} [BEq K] [LawfulBEq K]
+    (m : AMap K V) (key : K) (value : V) (absent : m.lookup key = none) :
+    m.map (fun (k, v) => if k == key then (k, value) else (k, v)) = m := by
+  induction m with
+  | nil => rfl
+  | cons pair rest ih =>
+    rcases pair with ⟨k, v⟩
+    by_cases same : k = key
+    · subst k; simp [List.lookup] at absent
+    · have reverse : (key == k) = false := by simp [Ne.symm same]
+      simp only [List.lookup, reverse] at absent
+      simp [same, ih absent]
+
+private theorem map_set_idempotent {K V : Type} [BEq K] [LawfulBEq K]
+    (m : AMap K V) (key : K) (value : V) :
+    (m.set key value).set key value = m.set key value := by
+  have has : (m.set key value).lookup key = some value := map_get_set m key value
+  rw [AMap.set]
+  simp only [has, Option.isSome_some, ↓reduceIte]
+  unfold AMap.set
+  cases present : m.lookup key with
+  | none =>
+    simp only [present, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+      List.map_append, List.map_cons, List.map_nil, beq_self_eq_true]
+    rw [map_update_absent m key value present]
+  | some old =>
+    simp only [present, Option.isSome_some, ↓reduceIte, List.map_map]
+    congr 1
+    funext pair
+    rcases pair with ⟨k, v⟩
+    by_cases same : k = key <;> simp [Function.comp_def, same]
+
+theorem preferenceRecordingSetSemantics_proven : PreferenceRecordingSetSemantics := by
+  intro X Y E D CI CF V o uuid key before
+  let old := (before.compiletime_preferences.get uuid).getD []
+  let inserted := if old.contains key then old else old ++ [key]
+  let after : World X D CI CF :=
+    { before with compiletime_preferences := before.compiletime_preferences.set uuid inserted }
+  have includes : key ∈ inserted := by
+    dsimp [inserted]
+    split
+    · exact List.contains_iff_mem.mp ‹old.contains key = true›
+    · simp
+  have lookup : after.compiletime_preferences.get uuid = some inserted :=
+    map_get_set before.compiletime_preferences uuid inserted
+  refine ⟨after, rfl, ?_, ?_, ?_⟩
+  · rw [lookup]; exact includes
+  · intro other different
+    exact map_get_set_other before.compiletime_preferences uuid other inserted different
+  · have present : inserted.contains key = true := List.contains_iff_mem.mpr includes
+    change (some (Except.ok (), { after with compiletime_preferences :=
+      (after.compiletime_preferences.set uuid
+        (if ((after.compiletime_preferences.get uuid).getD []).contains key
+          then (after.compiletime_preferences.get uuid).getD []
+          else (after.compiletime_preferences.get uuid).getD [] ++ [key])) }) :
+      Option (Except (LErr E) Unit × World X D CI CF)) = some (.ok (), after)
+    rw [lookup]
+    simp only [Option.getD_some, present, ↓reduceIte]
+    have stable : after.compiletime_preferences.set uuid inserted = after.compiletime_preferences :=
+      map_set_idempotent before.compiletime_preferences uuid inserted
+    rw [stable]
+
+
 def entries : List Entry := [
   { id := "loading-missing-dependency-stanza", juliaFile := "base/loading.jl"
     juliaFns := ["dep_stanza_get(::Nothing, ::String)"]
@@ -83,17 +206,121 @@ def entries : List Entry := [
     juliaFns := ["record_reason(::Dict{Symbol,Int}, ::Symbol)"]
     statement := "Recording a reason increments and returns its native wrapping Int64 count, starting at one, while preserving other counters."
     source := "base/loading.jl:5032-5034 @ fde6b21ac586989298989da029d63d1825c4ae6a"
-    status := .todo, prop := ``RejectionCounterIncrement },
+    status := .proven, thm := some ``rejectionCounterIncrement_proven, prop := ``RejectionCounterIncrement },
   { id := "loading-preference-recording-set-semantics", juliaFile := "base/loading.jl"
     juliaFns := ["record_compiletime_preference(::UUID, ::String)"]
     statement := "Recording a compile-time preference inserts the key, preserves other packages' observations, and is idempotent."
     source := "base/loading.jl:4944-4948 @ fde6b21ac586989298989da029d63d1825c4ae6a"
-    status := .todo, prop := ``PreferenceRecordingSetSemantics }
+    status := .proven, thm := some ``preferenceRecordingSetSemantics_proven, prop := ``PreferenceRecordingSetSemantics }
 ]
 
 end JuliaLean.Proofs.base.loading.ValueContracts
 
-namespace JuliaLean.Proofs.base.loading.Round1
+namespace JuliaLean.Proofs.base.loading.NativeRegistry
+open JuliaLean JuliaLean.base.loading JuliaLean.Registry
+
+/-- An object outside a module has no module build identifier. -/
+def ObjectWithoutModule : Prop :=
+  ∀ (X Y E D CI CF V Object Module : Type) (o : LOps X Y E D CI CF V)
+    (ops : ObjectBuildIdOps o Object Module) (object : Object) (before after : World X D CI CF),
+    StateT.run (ExceptT.run (ops.objectTopModule object)) before = some (.ok none, after) →
+    StateT.run (ExceptT.run (object_build_id o ops object)) before = some (.ok none, after)
+
+private theorem nativeActionBindRun {X Y E D CI CF V α β : Type} {o : LOps X Y E D CI CF V}
+    (act : LM o α) (f : α → LM o β) (world : World X D CI CF) :
+    StateT.run (ExceptT.run (act >>= f)) world =
+      match StateT.run (ExceptT.run act) world with
+      | none => none
+      | some (.error error, after) => some (.error error, after)
+      | some (.ok value, after) => StateT.run (ExceptT.run (f value)) after := by
+  simp only [ExceptT.run, StateT.run, Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.bindCont,
+    StateT.bind, Option.bind]
+  cases act world with
+  | none => rfl
+  | some pair => rcases pair with ⟨result, after⟩; cases result <;> rfl
+
+theorem objectWithoutModule_proven : ObjectWithoutModule := by
+  intro X Y E D CI CF V Object Module o ops object before after absent
+  unfold object_build_id
+  rw [nativeActionBindRun, absent]
+  rfl
+
+end JuliaLean.Proofs.base.loading.NativeRegistry
+
+
+namespace JuliaLean.Proofs.base.loading.NativeRegistry
+open JuliaLean JuliaLean.base.loading.NativeRegistry JuliaLean.Registry
+
+private theorem registryActionBindRun {E W B : Type}
+    (action : JuliaLean.base.locks_mt.M E W Unit)
+    (next : JuliaLean.base.locks_mt.M E W B) (world : W) :
+    ((do action; next) : JuliaLean.base.locks_mt.M E W B) world =
+      match action world with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (_, after)) => next after := by
+  simp only [Bind.bind]
+  cases action world with
+  | none => rfl
+  | some outcome =>
+    cases outcome with
+    | error error => rfl
+    | ok pair => rcases pair with ⟨unit, after⟩; rfl
+
+/-- An empty loaded-module registry reports absence and raises KeyError on lookup;
+lock cleanup determines the final world for either query. -/
+def EmptyRegistryQueries : Prop :=
+  ∀ (E W RL Task Queue Spin Entry Slot Source Token LockState Value Mod : Type)
+    (runtime : JuliaLean.base.lock.Runtime (Error E) W RL Task Queue Spin Entry Slot Source Token LockState Value)
+    (tupleOps : JuliaLean.base.tuple.Ops JuliaLean.base.hashing.Word)
+    (nothingObjectId : JuliaLean.base.hashing.Word) (store : Store W RL Mod)
+    (key : Key) (before locked final : W),
+    JuliaLean.base.lock.lock runtime store.requireLock .default before = some (.ok ((), locked)) →
+    store.loadedModules locked = JuliaLean.base.dict.dictEmpty Key Mod →
+    JuliaLean.base.lock.unlock runtime store.requireLock locked = some (.ok ((), final)) →
+    rootModule runtime tupleOps nothingObjectId store key before =
+      some (.error (.keyError key.value, final)) ∧
+    rootModuleExists runtime tupleOps nothingObjectId store key before = some (.ok (false, final))
+
+theorem emptyRegistryQueries_proven : EmptyRegistryQueries := by
+  intro E W RL Task Queue Spin Entry Slot Source Token LockState Value Mod runtime tupleOps nothingObjectId store key before locked final acquired empty released
+  have missing : JuliaLean.base.dict.getindex (hashKey tupleOps nothingObjectId) equalKey
+      (store.loadedModules locked) key = .error .keyError := by
+    rw [empty]
+    rfl
+  have absent : JuliaLean.base.dict.haskey (hashKey tupleOps nothingObjectId) equalKey
+      (store.loadedModules locked) key = .ok false := by
+    rw [empty]
+    rfl
+  constructor
+  · unfold rootModule JuliaLean.base.loading.root_module_selected JuliaLean.base.lock.lockReentrantBody
+    dsimp only
+    rw [registryActionBindRun, acquired]
+    simp [JuliaLean.base.locks_mt.finallyDo, missing, dictionaryError, released,
+      bind, pure, tryCatch, tryCatchThe, MonadExceptOf.tryCatch, throw, throwThe, MonadExceptOf.throw]
+  · unfold rootModuleExists JuliaLean.base.loading.root_module_exists_selected JuliaLean.base.lock.lockReentrantBody
+    dsimp only
+    rw [registryActionBindRun, acquired]
+    simp [JuliaLean.base.locks_mt.finallyDo, absent, released,
+      bind, pure, tryCatch, tryCatchThe, MonadExceptOf.tryCatch]
+
+def entries : List Entry := [
+  { id := "loading-object-without-module", juliaFile := "base/loading.jl"
+    juliaFns := ["object_build_id"]
+    statement := "An object outside a module has no module build identifier."
+    source := "base/loading.jl:4306-4312 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    status := .proven, prop := ``ObjectWithoutModule, thm := some ``objectWithoutModule_proven },
+  { id := "loading-empty-root-module-registry", juliaFile := "base/loading.jl"
+    juliaFns := ["root_module", "root_module_exists"]
+    statement := "An empty module registry reports absence and raises KeyError, with lock cleanup on both paths."
+    source := "base/loading.jl:3368,3374 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    status := .proven, prop := ``EmptyRegistryQueries, thm := some ``emptyRegistryQueries_proven }
+]
+
+end JuliaLean.Proofs.base.loading.NativeRegistry
+
+
+namespace JuliaLean.Proofs.base.loading.Layer1
 
 open JuliaLean JuliaLean.base.loading
 
@@ -147,14 +374,14 @@ def ShaOrderingCorrect : Prop :=
     (isless_SHA (ShaOrderBindings o tupleOps) a b = true ↔
       ShaMagnitude a.bytes < ShaMagnitude b.bytes)
 
-end JuliaLean.Proofs.base.loading.Round1
+end JuliaLean.Proofs.base.loading.Layer1
 
 section
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 open _root_.JuliaLean
 open _root_.JuliaLean.base.loading
-open _root_.JuliaLean.Proofs.base.loading.Round1
+open _root_.JuliaLean.Proofs.base.loading.Layer1
 
 def shaMagnitudeModel (bytes : List UInt8) : Nat :=
   bytes.foldl (fun value byte => 256 * value + byte.toNat) 0
@@ -370,15 +597,15 @@ theorem shaOrderingModel (tupleOps : JuliaLean.base.tuple.Ops UInt8) (a b : List
     exact shaShortCorrect tupleOps _ _ hlen
   · exact shaShortCorrect tupleOps _ _ hlen
 
-theorem LoadingMethod143V2_proven : JuliaLean.Proofs.base.loading.Round1.ShaEqualityCorrect := by
+theorem LoadingMethod143V2_proven : JuliaLean.Proofs.base.loading.Layer1.ShaEqualityCorrect := by
   intro n a b hn ha hb
   exact shaEqualityBytes a.bytes b.bytes (ha.trans hb.symm)
 
-theorem LoadingMethod141V2_proven : JuliaLean.Proofs.base.loading.Round1.ShaOrderingCorrect := by
+theorem LoadingMethod141V2_proven : JuliaLean.Proofs.base.loading.Layer1.ShaOrderingCorrect := by
   intro X Y E D CI CF V o tupleOps n a b hn ha hb
   exact shaOrderingModel tupleOps a.bytes b.bytes (ha.trans hb.symm)
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 end
 
 namespace JuliaLean.Proofs.base.loading
@@ -395,254 +622,311 @@ def StdlibProjectDepMissingProject : Prop :=
       some (.ok (.inl b), w') →
     ∃ w'', (identify_stdlib_project_dep o stdlib depname).run.run w = some (.ok none, w'')
 
+private def missingProjectUnusedOps : LOps Unit Unit Unit Unit Unit Unit Unit := by
+  repeat' (first | exact Unit | exact (JInt.lit _ 0) | exact default | intro _ | constructor)
+  all_goals exact ()
+
+private def missingProjectWorld : World Unit Unit Unit Unit := by
+  repeat' (first | exact Unit | exact (JInt.lit _ 0) | exact default | intro _ | constructor)
+
+private def missingProjectOps : LOps Unit Unit Unit Unit Unit Unit Unit :=
+  { missingProjectUnusedOps with
+    pathKernel := "Linux"
+    sys := { missingProjectUnusedOps.sys with isunix := true, isapple := false }
+    fs := { missingProjectUnusedOps.fs with isfile := fun _ => .ok false } }
+
+private def missingProjectPackage : PkgId := ⟨none, lit "NoSuchStdlib"⟩
+
+theorem stdlibProjectDepMissingProject_refuted : ¬ StdlibProjectDepMissingProject := by
+  intro promised
+  have missing :
+      ((do locate_project_file missingProjectOps (← joinpath missingProjectOps [missingProjectOps.STDLIB, missingProjectPackage.name])) :
+        LM missingProjectOps _).run.run missingProjectWorld =
+        some (.ok (.inl true), missingProjectWorld) := by rfl
+  obtain ⟨after, success⟩ := promised Unit Unit Unit Unit Unit Unit Unit
+    missingProjectOps missingProjectPackage [] missingProjectWorld missingProjectWorld true missing
+  have actual :
+      (identify_stdlib_project_dep missingProjectOps missingProjectPackage []).run.run missingProjectWorld =
+        some (.error (.methodError "explicit_project_deps_get"), missingProjectWorld) := by rfl
+  rw [actual] at success
+  cases success
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.base.loading JuliaLean.Reasonable
+open JuliaLean.base.pkgid (PkgId)
+
+private def batchLoadingBytesReasonable (bytes : Bytes) : Prop :=
+  ReasonableInt bytes.length ∧ ∀ byte ∈ bytes, ReasonableInt byte.toNat
+
+private def batchLoadingListReasonable {α : Type} (p : α → Prop) (xs : List α) : Prop :=
+  ReasonableInt xs.length ∧ ∀ x ∈ xs, p x
+
+private def batchLoadingOptionReasonable {α : Type} (p : α → Prop) : Option α → Prop
+  | none => True
+  | some x => p x
+
+private def batchLoadingPkgReasonable (p : PkgId) : Prop :=
+  batchLoadingBytesReasonable p.name ∧
+  batchLoadingOptionReasonable
+    (fun (u : JuliaLean.base.uuid.UUID) => ReasonableJInt u.value) p.uuid
+
+private def batchLoadingValueReasonable {X : Type} :
+    JuliaLean.base.toml.parser.Val X → Prop
+  | .str s => batchLoadingBytesReasonable s
+  | .bool _ => True
+  | .int64 x => ReasonableJInt x
+  | .uint64 x => ReasonableJInt x
+  | .int128 x => ReasonableJInt x
+  | .uint128 x => ReasonableJInt x
+  | .bigint x => ReasonableInt x
+  | .float64 x => ReasonableFl x
+  | .date d => ReasonableJInt d.year ∧ ReasonableJInt d.month ∧ ReasonableJInt d.day
+  | .time t => ReasonableJInt t.hour ∧ ReasonableJInt t.minute ∧
+      ReasonableJInt t.second ∧ ReasonableJInt t.ms
+  | .datetime d => ReasonableJInt d.date.year ∧ ReasonableJInt d.date.month ∧
+      ReasonableJInt d.date.day ∧ ReasonableJInt d.time.hour ∧
+      ReasonableJInt d.time.minute ∧ ReasonableJInt d.time.second ∧ ReasonableJInt d.time.ms
+  | .dates _ => True
+  | .table r => ReasonableInt r
+  | .vector r => ReasonableInt r
+
+private def batchLoadingCacheReasonable (c : LoadingCache) : Prop :=
+  batchLoadingListReasonable batchLoadingBytesReasonable c.load_path ∧
+  batchLoadingListReasonable
+    (fun (p : Bytes × JuliaLean.base.uuid.UUID) =>
+      batchLoadingBytesReasonable p.1 ∧ ReasonableJInt p.2.value) c.dummy_uuid ∧
+  batchLoadingListReasonable (fun (p : Bytes × (Bool ⊕ Bytes)) => batchLoadingBytesReasonable p.1 ∧
+    match p.2 with | .inl _ => True | .inr s => batchLoadingBytesReasonable s)
+      c.env_project_file ∧
+  batchLoadingListReasonable (fun (p : Bytes × Option Bytes) => batchLoadingBytesReasonable p.1 ∧
+    batchLoadingOptionReasonable batchLoadingBytesReasonable p.2)
+      c.project_file_manifest_path ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable c.require_parsed ∧
+  batchLoadingListReasonable (fun (p : (PkgId × Bytes) × Option (PkgId × Bytes)) =>
+    batchLoadingPkgReasonable p.1.1 ∧
+    batchLoadingBytesReasonable p.1.2 ∧
+    batchLoadingOptionReasonable (fun (q : PkgId × Bytes) => batchLoadingPkgReasonable q.1 ∧
+      batchLoadingBytesReasonable q.2) p.2) c.identified_where ∧
+  batchLoadingListReasonable (fun (p : Bytes × Option (PkgId × Bytes)) =>
+    batchLoadingBytesReasonable p.1 ∧
+    batchLoadingOptionReasonable (fun (q : PkgId × Bytes) => batchLoadingPkgReasonable q.1 ∧
+      batchLoadingBytesReasonable q.2) p.2) c.identified ∧
+  batchLoadingListReasonable (fun (p : (PkgId × Option Bytes) × Option (PkgLoadSpec × Bytes)) =>
+    batchLoadingPkgReasonable p.1.1 ∧
+    batchLoadingOptionReasonable batchLoadingBytesReasonable p.1.2 ∧
+    batchLoadingOptionReasonable (fun (q : PkgLoadSpec × Bytes) => batchLoadingBytesReasonable q.1.path ∧
+      ReasonableJInt q.1.julia_edition.1 ∧ ReasonableJInt q.1.julia_edition.2 ∧
+      batchLoadingBytesReasonable q.2) p.2) c.located
+
+private def batchLoadingSpecReasonable (spec : PkgLoadSpec) : Prop :=
+  batchLoadingBytesReasonable spec.path ∧
+  ReasonableJInt spec.julia_edition.1 ∧ ReasonableJInt spec.julia_edition.2
+
+private def batchLoadingExtsReasonable (exts : List (Bytes × List PkgId)) : Prop :=
+  batchLoadingListReasonable (fun (entry : Bytes × List PkgId) =>
+    batchLoadingBytesReasonable entry.1 ∧
+    batchLoadingListReasonable batchLoadingPkgReasonable entry.2) exts
+
+private def batchLoadingPreresolvedReasonable (table : PreresolvedTable) : Prop :=
+  batchLoadingListReasonable (fun (entry : PreresolvedPkg) =>
+    batchLoadingPkgReasonable entry.pkg ∧
+    batchLoadingListReasonable batchLoadingPkgReasonable entry.deps ∧
+    batchLoadingOptionReasonable batchLoadingSpecReasonable entry.spec ∧
+    batchLoadingOptionReasonable batchLoadingBytesReasonable entry.cachefile ∧
+    ReasonableJInt entry.build_id ∧
+    batchLoadingOptionReasonable batchLoadingExtsReasonable entry.exts) table.entries ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable table.load_path ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable table.depot_path ∧
+  batchLoadingListReasonable (fun (entry : (PkgId × Bytes) × PkgId) =>
+    batchLoadingPkgReasonable entry.1.1 ∧ batchLoadingBytesReasonable entry.1.2 ∧
+    batchLoadingPkgReasonable entry.2) table.names ∧
+  batchLoadingListReasonable (fun (entry : PkgId × PkgLoadSpec) =>
+    batchLoadingPkgReasonable entry.1 ∧ batchLoadingSpecReasonable entry.2) table.specs ∧
+  batchLoadingListReasonable (fun (entry : PkgId × Bytes) =>
+    batchLoadingPkgReasonable entry.1 ∧ batchLoadingBytesReasonable entry.2) table.cachefiles ∧
+  batchLoadingListReasonable (fun (entry : PkgId × List (Bytes × List PkgId)) =>
+    batchLoadingPkgReasonable entry.1 ∧ batchLoadingExtsReasonable entry.2) table.exts ∧
+  batchLoadingListReasonable (fun (entry : PkgId × JInt .u128) =>
+    batchLoadingPkgReasonable entry.1 ∧ ReasonableJInt entry.2) table.pinned
+
+private def batchLoadingWorldReasonable {X D CI CF : Type} (w : World X D CI CF) : Prop :=
+  let p := w.toml_parser
+  batchLoadingBytesReasonable p.str ∧
+  ReasonableInt p.current_char.toNat ∧
+  ReasonableJInt p.pos ∧ ReasonableJInt p.prevpos ∧ ReasonableJInt p.column ∧
+  ReasonableJInt p.line ∧ ReasonableJInt p.marker ∧ ReasonableInt p.active_table ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable p.dotted_keys ∧
+  batchLoadingListReasonable
+    (fun (q : JInt64 × JInt64) => ReasonableJInt q.1 ∧ ReasonableJInt q.2) p.chunks ∧
+  batchLoadingListReasonable (fun (n : Nat) => ReasonableInt n) p.inline_tables ∧
+  batchLoadingListReasonable (fun (n : Nat) => ReasonableInt n) p.static_arrays ∧
+  batchLoadingListReasonable (fun (n : Nat) => ReasonableInt n) p.defined_tables ∧
+  batchLoadingListReasonable (fun (n : Nat) => ReasonableInt n) p.implicit_tables ∧
+  ReasonableInt p.root ∧
+  batchLoadingOptionReasonable batchLoadingBytesReasonable p.filepath ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable p.pending_comments ∧
+  batchLoadingBytesReasonable p.captured_comment ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable p.active_table_path ∧
+  batchLoadingOptionReasonable
+    (batchLoadingListReasonable batchLoadingBytesReasonable) p.last_item_path ∧
+  ReasonableInt p.tables.length ∧
+  batchLoadingListReasonable
+    (fun (v : JuliaLean.base.toml.parser.Vec X) =>
+      batchLoadingListReasonable batchLoadingValueReasonable v.elems) p.vectors ∧
+  batchLoadingListReasonable (fun (entry : Bytes × CachedTOMLDict) => batchLoadingBytesReasonable entry.1 ∧
+    batchLoadingBytesReasonable entry.2.path ∧ ReasonableJInt entry.2.inode ∧
+    ReasonableFl entry.2.mtime ∧ ReasonableJInt entry.2.size ∧
+    ReasonableJInt entry.2.hash ∧ ReasonableInt entry.2.d) w.toml_cache ∧
+  batchLoadingOptionReasonable batchLoadingCacheReasonable w.loading_cache ∧
+  batchLoadingOptionReasonable batchLoadingCacheReasonable w.session_loading_cache ∧
+  batchLoadingOptionReasonable batchLoadingPreresolvedReasonable w.preresolved ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable w.LOAD_PATH ∧
+  ReasonableInt w.require_lock ∧ ReasonableJInt w.require_runtime.dependencyLoadNs ∧
+  ReasonableJInt w.require_runtime.dependencyLoadDepth ∧ ReasonableJInt w.timing_imports ∧
+  batchLoadingListReasonable (fun (entry : PkgId × List PkgId) => batchLoadingPkgReasonable entry.1 ∧
+    batchLoadingListReasonable batchLoadingPkgReasonable entry.2) w.ext_primed ∧
+  batchLoadingListReasonable batchLoadingBytesReasonable w.depot_path ∧
+  batchLoadingListReasonable (fun (e : ExtensionId) => batchLoadingPkgReasonable e.id ∧
+    batchLoadingPkgReasonable e.parentid ∧ ReasonableJInt e.n_total_triggers ∧
+    ReasonableJInt e.ntriggers) w.ext_ids ∧
+  batchLoadingListReasonable (fun (entry : PkgId × List Nat) => batchLoadingPkgReasonable entry.1 ∧
+    batchLoadingListReasonable (fun (n : Nat) => ReasonableInt n) entry.2) w.ext_dormitory ∧
+  batchLoadingListReasonable (fun (n : Nat) => ReasonableInt n) w.ext_dormitory_failed ∧
+  batchLoadingListReasonable batchLoadingPkgReasonable w.loaded_modules ∧
+  batchLoadingListReasonable batchLoadingPkgReasonable w.package_locks ∧
+  batchLoadingListReasonable (fun (entry : JuliaLean.base.uuid.UUID × List Bytes) =>
+    ReasonableJInt entry.1.value ∧
+    batchLoadingListReasonable batchLoadingBytesReasonable entry.2) w.compiletime_preferences
+
+private def batchLoadingOpsInputsReasonable {X Y E D CI CF V : Type}
+    (o : LOps X Y E D CI CF V) : Prop :=
+  ReasonableInt o.pfs.currentUid ∧
+  ReasonableJInt o.pathFiles.ops.uvEnoent ∧ ReasonableJInt o.pathFiles.ops.uvEacces ∧
+  ReasonableJInt o.pathFiles.ops.uvEnobufs ∧ ReasonableJInt o.pathFiles.ops.uvEof ∧
+  ReasonableJInt o.pathFiles.ops.avgPath ∧ ReasonableJInt o.pathFiles.ops.jlOWronly ∧
+  ReasonableJInt o.pathFiles.ops.jlOCreat ∧
+  batchLoadingBytesReasonable o.pathFiles.ops.pathSeparator.toUTF8.toList ∧
+  batchLoadingBytesReasonable o.pathKernel.toUTF8.toList ∧
+  batchLoadingBytesReasonable o.STDLIB ∧
+  batchLoadingBytesReasonable o.BINDIR ∧ batchLoadingBytesReasonable o.DATAROOTDIR ∧
+  batchLoadingBytesReasonable o.version_major ∧ batchLoadingBytesReasonable o.version_minor ∧
+  ReasonableJInt o.jl_ver_major_minor.1 ∧ ReasonableJInt o.jl_ver_major_minor.2
+
+private theorem batchLoadingBytesReasonable_of_length (bytes : Bytes)
+    (small : ReasonableInt bytes.length) : batchLoadingBytesReasonable bytes := by
+  refine ⟨small, ?_⟩
+  intro byte _
+  change byte.toNat ≤ 2 ^ 31
+  have h := UInt8.toNat_lt byte
+  omega
+
+private theorem batchMissingProjectPathSmall :
+    batchLoadingOpsInputsReasonable missingProjectOps := by
+  unfold batchLoadingOpsInputsReasonable
+  repeat' first | apply batchLoadingBytesReasonable_of_length | apply And.intro | decide +kernel
+
+private theorem batchMissingProjectNameSmall :
+    batchLoadingPkgReasonable missingProjectPackage := by
+  refine ⟨batchLoadingBytesReasonable_of_length _ (by decide +kernel), ?_⟩
+  trivial
+
+private theorem batchMissingProjectDepSmall :
+    batchLoadingBytesReasonable ([] : Bytes) := by
+  simp [batchLoadingBytesReasonable, ReasonableInt]
+
+private theorem batchMissingProjectWorldSmall :
+    batchLoadingWorldReasonable missingProjectWorld := by
+  unfold batchLoadingWorldReasonable
+  repeat' first
+    | apply batchLoadingBytesReasonable_of_length
+    | apply And.intro
+    | exact True.intro
+    | decide +kernel
+    | intro _ member; cases member
+
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.base.loading JuliaLean.Reasonable
+open JuliaLean.base.pkgid (PkgId)
+
+def StdlibProjectDepMissingProjectReasonable : Prop :=
+  ∀ (X Y E D CI CF V : Type) (o : LOps X Y E D CI CF V)
+      (stdlib : PkgId) (depname : Bytes)
+      (w w' : World X D CI CF) (b : Bool),
+    batchLoadingOpsInputsReasonable o →
+    batchLoadingPkgReasonable stdlib →
+    batchLoadingBytesReasonable depname →
+    batchLoadingWorldReasonable w →
+    ((do locate_project_file o (← joinpath o [o.STDLIB, stdlib.name])) : LM o _).run.run w =
+      some (.ok (.inl b), w') →
+    ∃ w'', (identify_stdlib_project_dep o stdlib depname).run.run w = some (.ok none, w'')
+
+theorem StdlibProjectDepMissingProjectReasonable_weaken :
+    StdlibProjectDepMissingProject → StdlibProjectDepMissingProjectReasonable := by
+  intro h X Y E D CI CF V o stdlib depname w w' b _ _ _ _ observed
+  apply h X Y E D CI CF V o stdlib depname w w' b observed
+
+theorem StdlibProjectDepMissingProjectReasonable_refuted :
+    ¬ StdlibProjectDepMissingProjectReasonable := by
+  intro promised
+  have missing :
+      ((do locate_project_file missingProjectOps (← joinpath missingProjectOps [missingProjectOps.STDLIB, missingProjectPackage.name])) :
+        LM missingProjectOps _).run.run missingProjectWorld =
+        some (.ok (.inl true), missingProjectWorld) := by
+    rfl
+  obtain ⟨after, success⟩ := promised Unit Unit Unit Unit Unit Unit Unit
+    missingProjectOps missingProjectPackage [] missingProjectWorld missingProjectWorld true
+    batchMissingProjectPathSmall batchMissingProjectNameSmall batchMissingProjectDepSmall
+    batchMissingProjectWorldSmall missing
+  have actual :
+      (identify_stdlib_project_dep missingProjectOps missingProjectPackage []).run.run
+        missingProjectWorld =
+        some (.error (.methodError "explicit_project_deps_get"), missingProjectWorld) := by
+    rfl
+  rw [actual] at success
+  cases success
+
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.base.loading JuliaLean.Registry
+open JuliaLean.base.pkgid (PkgId)
+
 def entries : List Entry := [
   { id := "loading-method-141-v2", juliaFile := "base/loading.jl"
     juliaFns := ["isless(::SHA1, ::SHA1)", "isless(::SHA256, ::SHA256)"]
     statement := "SHA1 and SHA256 ordering agrees with the strict order of their complete big-endian digest values, hence is a strict total order on each digest type."
     source := "base/loading.jl:120-147; base/operators.jl:205-225; base/tuple.jl:655-668 (isless documentation)"
     status := .proven
-    prop := ``JuliaLean.Proofs.base.loading.Round1.ShaOrderingCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.LoadingMethod141V2_proven },
+    prop := ``JuliaLean.Proofs.base.loading.Layer1.ShaOrderingCorrect, thm := some ``JuliaLean.Derived.Topic4.Group11.LoadingMethod141V2_proven },
   { id := "loading-method-143-v2", juliaFile := "base/loading.jl"
     juliaFns := ["==(::SHA1, ::SHA1)", "==(::SHA256, ::SHA256)"]
     statement := "SHA1 and SHA256 equality returns true exactly when their complete big-endian digest values agree."
     source := "base/loading.jl:120-149; base/operators.jl:109-118 (== documentation)"
     status := .proven
-    prop := ``JuliaLean.Proofs.base.loading.Round1.ShaEqualityCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.LoadingMethod143V2_proven
+    prop := ``JuliaLean.Proofs.base.loading.Layer1.ShaEqualityCorrect, thm := some ``JuliaLean.Derived.Topic4.Group11.LoadingMethod143V2_proven
     notes := "HELD for source coverage: the installed eq_SHA (JuliaLean/base/loading.lean:729) compares Lean lists with BEq and bypasses tuple.eqTuple (JuliaLean/base/tuple.lean:2122) and the UInt8 == model, so a proof would not reach Julia's tuple == until that mirror is repaired. The statement is approved and unchanged." },
   { id := "loading-stdlib-project-dep-missing-project", juliaFile := "base/loading.jl"
     juliaFns := ["identify_stdlib_project_dep(stdlib::PkgId, depname::String)"]
     statement := "identify_stdlib_project_dep returns nothing when the stdlib directory has no project file."
     source := "base/loading.jl:465-486 @ fde6b21ac586989298989da029d63d1825c4ae6a"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.StdlibProjectDepMissingProject
-    notes := "locate_project_file returns true, never nothing, when no project file exists, so the `=== nothing` check never fires and explicit_project_deps_get(true, depname) throws MethodError. Reproduced on Julia 1.13.2 and nightly (repro/loading-stdlib-project-dep-missing-project.jl). The model shows the MethodError branch; the Lean refutation needs a concrete LOps instance, which no proof file builds yet." }
+    status := .refuted, prop := ``JuliaLean.Proofs.base.loading.StdlibProjectDepMissingProject
+    thm := some ``stdlibProjectDepMissingProject_refuted
+    rprop := some ``StdlibProjectDepMissingProjectReasonable
+    rweaken := some ``StdlibProjectDepMissingProjectReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``StdlibProjectDepMissingProjectReasonable_refuted
+    issue := "Focused JuliaLang/julia issue searches rechecked 2026-11-06 found no matching report; explicit_project_deps_get returned only unrelated test-summary match #54234. Related PR #56148 introduced the guard. The search was not exhaustive."
+    notes := "With neither project filename present, locate_project_file returns true and the next dispatch raises MethodError. Native LOps/World counterexample; reproduced on release and pinned nightly." }
 ]
 
 end JuliaLean.Proofs.base.loading
 
-namespace JuliaLean.Proofs.base.loading.Models1Group9.SHAIO
-
-open JuliaLean
-open JuliaLean.base.loading
-open JuliaLean.base.loading.Models1Group9.SHAIO
-open JuliaLean.base.show
-open JuliaLean.base.strings.io
-
-/-- An observation of one existing IOPrims/CharIO runtime dispatch.
-Bytes record the arguments requested, including a dispatch that throws;
-they do not claim that a failed stream actually committed every requested byte. -/
-inductive Event where
-  | lock (stream : Nat)
-  | unlock (stream : Nat)
-  | bytes (stream : Nat) (value : List UInt8)
-  | byte (stream : Nat) (value : UInt8)
-  deriving DecidableEq, Repr
-
-def Event.stream : Event → Nat
-  | .lock s | .unlock s | .bytes s _ | .byte s _ => s
-
-def Event.requested : Event → List UInt8
-  | .bytes _ bs => bs
-  | .byte _ b => [b]
-  | _ => []
-
-structure Attempt where
-  event : Event
-  succeeded : Bool
-  deriving DecidableEq, Repr
-
-structure ProbeState where
-  attempts : List Attempt := []
-  /-- Zero-based primitive calls that throw; positions past the end are irrelevant. -/
-  failures : List Nat := []
-
-inductive ProbeError where
-  | primitive (call : Nat)
-  | jl
-  | char
-  | string (error : JuliaLean.Strings.SErr)
-  deriving DecidableEq, Repr
-
-abbrev ProbeM := EStateM ProbeError ProbeState
-
-/-- Observer lifts retain the exceptional outcome as a distinct error tag.
-The subjects do not catch either lifted exception class. -/
-instance : MonadLiftT (Except JlError) ProbeM where
-  monadLift result := match result with
-    | .ok value => pure value
-    | .error _ => throwThe ProbeError .jl
-
-instance : MonadLiftT (Except JuliaLean.base.char.CharError) ProbeM where
-  monadLift result := match result with
-    | .ok value => pure value
-    | .error _ => throwThe ProbeError .char
-
-/-- Preserve the selected String concatenation exception before any IO dispatch. -/
-instance : MonadLiftT (Except JuliaLean.Strings.SErr) ProbeM where
-  monadLift result := match result with
-    | .ok value => pure value
-    | .error error => throwThe ProbeError (.string error)
-
-/-- A concrete error-injecting observer of the pre-existing IO primitive boundary.
-It retains every attempted call in state before returning or throwing. No
-correctness law about a supplied printer is assumed. -/
-def observe (event : Event) : ProbeM Unit := fun state =>
-  let fails := state.failures.contains state.attempts.length
-  let next := { state with attempts := state.attempts ++ [⟨event, !fails⟩] }
-  if fails then .error (.primitive state.attempts.length) next else .ok () next
-
-def probePrims : IOPrims ProbeM Nat Unit where
-  write stream bytes := observe (.bytes stream bytes)
-  lock stream := observe (.lock stream)
-  unlock stream := observe (.unlock stream)
-  get _ _ := none
-  displaysize _ := pure (JInt.wrap .i64 24, JInt.wrap .i64 80)
-
-def probeCharIO : CharIO ProbeM Nat Unit where
-  prims := probePrims
-  writeByte stream byte := do
-    observe (.byte stream byte)
-    pure (JInt.wrap .i64 1)
-
-/-- The stream identity that an IOContext exposes to the installed dispatch. -/
-def streamOf : JIO Nat Unit → Nat
-  | .plain stream => stream
-  | .context context => context.io
-
-def requestedBytes (attempts : List Attempt) : List UInt8 :=
-  attempts.flatMap (fun attempt => attempt.event.requested)
-
-/-- Mathematical lowercase hexadecimal digits, independent of the model's
-bit shifts, table lookup, tuple iterator and Char representation. -/
-def digitValue (byte : UInt8) : Option Nat :=
-  if 48 ≤ byte.toNat ∧ byte.toNat ≤ 57 then some (byte.toNat - 48)
-  else if 97 ≤ byte.toNat ∧ byte.toNat ≤ 102 then some (byte.toNat - 87)
-  else none
-
-/-- Positional hexadecimal encoding, including the exact output length. -/
-def Encodes (input output : List UInt8) : Prop :=
-  output.length = 2 * input.length ∧
-  ∀ (i : Nat) (byte : UInt8), input[i]? = some byte →
-    ∃ high low highValue lowValue,
-      output[2 * i]? = some high ∧ output[2 * i + 1]? = some low ∧
-      digitValue high = some highValue ∧ digitValue low = some lowValue ∧
-      byte.toNat = 16 * highValue + lowValue
-
-/-- Every successful lock has one attempted unlock, even if that unlock is
-itself the failing primitive. An unsuccessful lock needs no unlock. -/
-def CleanupBalanced (attempts : List Attempt) : Prop :=
-  (attempts.filter (fun a => match a.event with
-    | .lock _ => a.succeeded | _ => false)).length =
-  (attempts.filter (fun a => match a.event with
-    | .unlock _ => true | _ => false)).length
-
-/-- Once a primitive throws, only finally-block unlocks may be dispatched. -/
-def OnlyCleanupAfterFailure (attempts : List Attempt) : Prop :=
-  ∀ (i : Nat) (a : Attempt), attempts[i]? = some a → a.succeeded = false →
-    ∀ (j : Nat) (b : Attempt), i < j → attempts[j]? = some b →
-      ∃ stream, b.event = .unlock stream
-
-def IsPrefix (initial full : List UInt8) : Prop := ∃ rest, full = initial ++ rest
-
-/-- Independent observable result specification for a complete digest output.
-Every runtime call targets the supplied stream. The primitive fault schedule
-is arbitrary, and error cases retain the requested byte prefix and cleanup. -/
-def Emission (stream : Nat) (Output : List UInt8 → Prop)
-    (result : EStateM.Result ProbeError ProbeState Unit) : Prop :=
-  let state := match result with | .ok _ state | .error _ state => state
-  CleanupBalanced state.attempts ∧ OnlyCleanupAfterFailure state.attempts ∧
-  (∀ a ∈ state.attempts, a.event.stream = stream) ∧
-  match result with
-  | .ok _ _ =>
-      Output (requestedBytes state.attempts) ∧
-      (∀ a ∈ state.attempts, a.succeeded = true)
-  | .error (.primitive call) _ =>
-      (∃ failed, state.attempts[call]? = some failed ∧ failed.succeeded = false) ∧
-      (∀ j a, call < j → state.attempts[j]? = some a → a.succeeded = true) ∧
-      ∃ full, Output full ∧ IsPrefix (requestedBytes state.attempts) full
-  | .error _ _ => False
-
-/-- SHA1 and SHA256 print request exactly two lowercase hex digits per byte,
-in digest order, with no delimiters. Every possible primitive failure schedule
-propagates the primitive error, preserves the requested prefix and performs
-all applicable unlock attempts; IOContext forwarding preserves stream identity.
-The sole input condition is the source NTuple field invariant.
-Julia source: base/loading.jl:120-144; base/strings/util.jl:1289-1294,1329-1334;
-base/strings/io.jl:42-54 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
-def PrintCorrect : Prop :=
-  ∀ (kind : Kind) (hash : SHA kind.width) (io : JIO Nat Unit) (failures : List Nat),
-    hash.bytes.length = kind.width →
-    Emission (streamOf io) (Encodes hash.bytes)
-      (printDigest probeCharIO io kind hash { failures := failures })
-
-/-- SHA show's constructor syntax surrounds the independent hexadecimal output.
-Every raw prefix allocation outcome and fresh byte value is included. Refusal
-of its6/8-byte String allocation yields OutOfMemoryError before any IO event;
-success retains the complete arbitrary primitive-error/cleanup contract.
-The expected prefix spelling and hexadecimal relation do not call the prefix
-builder, String copy or output implementation.
-Julia source: base/loading.jl:120-145; base/strings/basic.jl:257-263;
-base/strings/substring.jl:252-283; base/strings/io.jl:42-54. -/
-def ShowCorrect : Prop :=
-  ∀ (allocation : Nat → JuliaLean.base.strings.string.StringAllocationOutcome)
-      (initial : Nat → JuliaLean.base.pointer.Byte)
-      (kind : Kind) (hash : SHA kind.width) (io : JIO Nat Unit) (failures : List Nat),
-    hash.bytes.length = kind.width →
-    let result := showDigest allocation initial probeCharIO io kind hash { failures := failures }
-    let prefixSize := match kind with | .sha1 => 6 | .sha256 => 8
-    match allocation prefixSize with
-    | .outOfMemory =>
-        result = .error (.string .outOfMemory) { failures := failures }
-    | .allocated =>
-        Emission (streamOf io)
-          (fun output => ∃ digits, Encodes hash.bytes digits ∧ output =
-            (match kind with | .sha1 => "SHA1(\"" | .sha256 => "SHA256(\"").toUTF8.toList ++
-              digits ++ "\")".toUTF8.toList)
-          result
-
-end JuliaLean.Proofs.base.loading.Models1Group9.SHAIO
-namespace JuliaLean.Proofs.base.loading.Models1Group9.SHAString
-
-open JuliaLean
-open JuliaLean.base.loading
-open JuliaLean.base.loading.Models1Group9.SHAString
-open JuliaLean.base.strings.string (StringAllocationOutcome)
-
-/-- Mathematical value of an ASCII lowercase hexadecimal digit. This does not
-refer to the model's table, bit shifts, pointer heap or enumeration. -/
-def digitValue (byte : UInt8) : Option Nat :=
-  if 48 ≤ byte.toNat ∧ byte.toNat ≤ 57 then some (byte.toNat - 48)
-  else if 97 ≤ byte.toNat ∧ byte.toNat ≤ 102 then some (byte.toNat - 87)
-  else none
-
-/-- Independent positional encoding relation, including exact output length. -/
-def Encodes (input output : List UInt8) : Prop :=
-  output.length = 2 * input.length ∧
-  ∀ (i : Nat) (byte : UInt8), input[i]? = some byte →
-    ∃ high low highValue lowValue,
-      output[2 * i]? = some high ∧ output[2 * i + 1]? = some low ∧
-      digitValue high = some highValue ∧ digitValue low = some lowValue ∧
-      byte.toNat = 16 * highValue + lowValue
-
-/-- Both digest String methods produce exactly two lowercase hexadecimal digits
-per byte, with no delimiters, from every possible fixed-width digest. The result
-is independent of the fresh allocation's initial contents. OutOfMemoryError at
-the actual requested size propagates, without a successful-run premise or an
-assumed allocator correctness law. The only hypotheses restore the generated
-NTuple{20/32,UInt8} field invariant. Runtime allocation decisions at all sizes
-are quantified freely; the expected 40/64-byte request is mathematical.
-Julia source: base/loading.jl:120-143; base/strings/util.jl:1292-1297,1319-1330;
-base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
-def StringCorrect : Prop :=
-  ∀ (allocation : Nat → StringAllocationOutcome) (initial : Nat → JuliaLean.base.pointer.Byte)
-      (n : Nat) (hash : SHA n),
-    (n = 20 ∨ n = 32) → hash.bytes.length = n →
-    match allocation (2 * n) with
-    | .allocated => ∃ output,
-        stringDigest allocation initial hash = .ok output ∧ Encodes hash.bytes output.bytes
-    | .outOfMemory => stringDigest allocation initial hash = .error .outOfMemory
-
-
-end JuliaLean.Proofs.base.loading.Models1Group9.SHAString
 
 
 namespace JuliaLean.Proofs.base.loading.Models1Group9
@@ -733,113 +1017,61 @@ def VersionVariant : Prop :=
 open JuliaLean.Registry
 
 
+open JuliaLean.Proofs.base.int
+open JuliaLean.base.int
+
+private def withFormat (x : JInt .u128) : JInt .u128 :=
+  bor (band x (JInt.wrap .u128 0xffffffffffff0fff3fffffffffffffff))
+    (JInt.wrap .u128 0x00000000000050008000000000000000)
+
+private theorem bitField (x : JInt .u128) (offset width number : Nat)
+    (small : number < 2 ^ width)
+    (bits : ∀ i : Fin width, bitOf x (i.val + offset) = number.testBit i.val) :
+    (x.val.toNat / 2 ^ offset) % 2 ^ width = number := by
+  rw [← pattern_of_unsigned rfl x]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow]
+  by_cases hi : i < width
+  · simpa only [hi, decide_true, Bool.true_and, bitOf_eq] using bits ⟨i, hi⟩
+  · simp only [hi, decide_false, Bool.false_and]
+    have hp : (2 : Nat) ^ width ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
+    exact (Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le small hp)).symm
+
+private theorem withFormatVersion (x : JInt .u128) :
+    ((withFormat x).val.toNat / 2 ^ 76) % 16 = 5 := by
+  have clear : ∀ i : Fin 4,
+      bitOf (JInt.wrap .u128 0xffffffffffff0fff3fffffffffffffff) (i.val + 76) = false := by decide
+  have set : ∀ i : Fin 4,
+      bitOf (JInt.wrap .u128 0x00000000000050008000000000000000) (i.val + 76) = (5 : Nat).testBit i.val := by decide
+  apply bitField _ 76 4 5 (by decide)
+  intro i
+  simp only [withFormat, bitOf_bor, bitOf_band, clear i, set i, Bool.and_false, Bool.false_or]
+
+private theorem withFormatVariant (x : JInt .u128) :
+    ((withFormat x).val.toNat / 2 ^ 62) % 4 = 2 := by
+  have clear : ∀ i : Fin 2,
+      bitOf (JInt.wrap .u128 0xffffffffffff0fff3fffffffffffffff) (i.val + 62) = false := by decide
+  have set : ∀ i : Fin 2,
+      bitOf (JInt.wrap .u128 0x00000000000050008000000000000000) (i.val + 62) = (2 : Nat).testBit i.val := by decide
+  apply bitField _ 62 2 2 (by decide)
+  intro i
+  simp only [withFormat, bitOf_bor, bitOf_band, clear i, set i, Bool.and_false, Bool.false_or]
+
+theorem versionVariant_proven : VersionVariant := by
+  intro ops ns key
+  unfold uuid5
+  dsimp only [JuliaLean.base.int.sizeof]
+  change ∃ result : UUID,
+    Except.ok (⟨withFormat _⟩ : UUID) = Except.ok result ∧
+    (result.value.val.toNat / 2 ^ 76) % 16 = 5 ∧
+    (result.value.val.toNat / 2 ^ 62) % 4 = 2
+  exact ⟨_, rfl, withFormatVersion _, withFormatVariant _⟩
+
+
 end JuliaLean.Proofs.base.loading.Models1Group9.Uuid5
 
 
-namespace JuliaLean.Proofs.base.loading.Models1Group9.Slug
-
-open JuliaLean
-open JuliaLean.base.loading.Models1Group9.Slug
-
-/-- Positional digit spelling independent of the String table and integer loop. -/
-def digitCode (digit : Nat) : Nat :=
-  if digit < 26 then 65 + digit
-  else if digit < 52 then 97 + (digit - 26)
-  else 48 + (digit - 52)
-
-/-- Raw allocator outcomes sufficient for the single exact-capacity operation.
-This is a predicate on supplied primitive outcomes, not a correctness law for
-any constructor. Zero-byte String and Memory use shared singleton objects,
-while the mutable IOBuffer header is still allocated. -/
-def Allocated (allocation : Allocation) (p : JInt .i64) : Prop :=
-  allocation.bufferHeader = .allocated ∧
-    (0 < p.val → allocation.stringBytes p.val.toNat = .allocated ∧
-      allocation.memoryHeader = .allocated)
-
-/-- Complete allocation-aware output invariant for every UInt32 input, Int64
-precision, raw allocator outcome and fresh-memory contents. Any required
-allocation failure propagates as OutOfMemoryError. If the required allocations
-succeed, output has exactly max(p,0) least-significant-first base62 digits.
-Nonpositive precision still depends on allocation of the IOBuffer object.
-Expected digits use mathematical powers and ASCII ranges, not the encoder.
-Source: base/loading.jl:191-204; base/iobuffer.jl:96-107,246-270;
-base/strings/string.jl:166-167,195. -/
-def OutputInvariant : Prop :=
-  ∀ (V Ty : Type) (allocation : Allocation) (initial : Nat → UInt8)
-    (contextValues : JuliaLean.base.show.AnyOps V Ty)
-    (displaySize : JInt .i64 × JInt .i64) (x : JInt .u32) (p : JInt .i64),
-    (Allocated allocation p →
-      ∃ output, slug allocation initial contextValues displaySize x p = .ok output ∧
-        output.bytes.length = p.val.toNat ∧
-        ∀ index : Nat, index < output.bytes.length →
-          ∃ byte, output.bytes[index]? = some byte ∧
-            byte.toNat = digitCode ((x.val.toNat / 62 ^ index) % 62)) ∧
-    (¬ Allocated allocation p →
-      slug allocation initial contextValues displaySize x p =
-        .error (.callback (.string .outOfMemory)))
-
-end JuliaLean.Proofs.base.loading.Models1Group9.Slug
-
-
-namespace JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs
-
-open JuliaLean
-open JuliaLean.base.loading
-open JuliaLean.base.loading.Models1Group9.CRCSlugs
-
-/-- Mathematical ASCII ranges of the package slug alphabet, independent of
-its String table and the encoder's division/remainder implementation. -/
-def IsDigit (byte : UInt8) : Prop :=
-  (65 ≤ byte.toNat ∧ byte.toNat ≤ 90) ∨
-  (97 ≤ byte.toNat ∧ byte.toNat ≤ 122) ∨
-  (48 ≤ byte.toNat ∧ byte.toNat ≤ 57)
-
-/-- Successful raw allocations for package_slug. This only inspects primitive
-outcomes; it is not a correctness assumption about a Julia-level constructor. -/
-def PackageAllocated (references : ReferenceAllocation)
-    (allocation : JuliaLean.base.loading.Models1Group9.Slug.Allocation) (p : JInt64) : Prop :=
-  references.uint128 = .allocated ∧
-    JuliaLean.Proofs.base.loading.Models1Group9.Slug.Allocated allocation p
-
-/-- Version_slug additionally allocates its private SHA1 tuple reference. -/
-def VersionAllocated (references : ReferenceAllocation)
-    (allocation : JuliaLean.base.loading.Models1Group9.Slug.Allocation) (p : JInt64) : Prop :=
-  references.tuple = .allocated ∧ PackageAllocated references allocation p
-
-/-- Independent output formatting and raw-allocation failure contract.
-No encoder or checksum operation occurs in this predicate. Nonpositive widths
-still require the source's RefValue and IOBuffer object allocations. -/
-def Format (requiredAllocations : Prop) (p : JInt64)
-    (result : Except (JuliaLean.base.strings.io.Error
-      JuliaLean.base.loading.Models1Group9.Slug.OpError)
-      JuliaLean.base.strings.io.JuliaString) : Prop :=
-  (requiredAllocations →
-    ∃ output, result = .ok output ∧
-      output.bytes.length = p.val.toNat ∧ ∀ byte ∈ output.bytes, IsDigit byte) ∧
-  (¬ requiredAllocations → result = .error (.callback (.string .outOfMemory)))
-
-/-- Whole-domain package/version slug formatting. Every raw CRC result,
-reference and buffer allocation outcome, fresh-memory byte and machine precision
-is included. No runtime correctness law or success precondition is assumed.
-SHA1's exact field length is its generated NTuple representation invariant.
-Source: base/loading.jl:193-215; base/refvalue.jl:8. -/
-def Formatting : Prop :=
-  ∀ {V Ty : Type} (runtime : Runtime) (references : ReferenceAllocation)
-      (allocation : JuliaLean.base.loading.Models1Group9.Slug.Allocation)
-      (initial : Nat → UInt8)
-      (contextValues : JuliaLean.base.show.AnyOps V Ty)
-      (displaySize : JInt64 × JInt64) (uuid : JuliaLean.base.uuid.UUID)
-      (sha1 : SHA 20) (p : JInt64),
-    sha1.bytes.length = 20 →
-    Format (PackageAllocated references allocation p) p
-      (packageSlug runtime references allocation initial contextValues displaySize uuid p) ∧
-    Format (VersionAllocated references allocation p) p
-      (versionSlug runtime references allocation initial contextValues displaySize uuid sha1 p)
-
-open JuliaLean.Registry
-
-
-end JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs
 namespace JuliaLean.Proofs.base.loading.Models1Group9.TOMLConstructor
 
 open JuliaLean
@@ -1297,130 +1529,6 @@ def RejectsInvalidCoverageWithoutEffects : Prop :=
       some (.ok (.error (.inexactError name)), world)
 
 end JuliaLean.Proofs.base.loading.Models1Group9.Coverage
-namespace JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions
-
-open JuliaLean
-open JuliaLean.base.loading
-open JuliaLean.base.loading.Models1Group9
-open JuliaLean.base.loading.Models1Group9.CoverageOptions
-open JuliaLean.base.pointer (Byte)
-
-/-- Independent source allocation schedule. Sizes are mathematical byte/cell
-counts derived from the literal widths and input path, rather than calls to
-the builder, array allocator or target method. Source: base/loading.jl:2152-2157. -/
-def RequiredAllocations (input : CacheFlagOptions.Input) : List AllocationEvent :=
-  if input.flags.coverage.val = 0 then
-    [⟨.vectorMemory, 1⟩, ⟨.vectorHeader, 0⟩]
-  else
-    (match input.flags.coverage_path with
-      | none => []
-      | some path => [⟨.scope, path.length + 1⟩]) ++
-    [⟨.coverageArgument, 16 +
-        (match input.flags.coverage_path with | none => 4 | some path => path.length + 1)⟩,
-     ⟨.modeArgument, if input.flags.coverage.val = 2 then 26 else 24⟩,
-     ⟨.vectorMemory, 2⟩, ⟨.vectorHeader, 0⟩]
-
-/-- A positional byte segment. This mathematical relation invokes no String
-builder, copying primitive, array operation or coverage method.
-Source: the command-line byte promise of base/loading.jl:2152-2157. -/
-def BytesAt (bytes : Bytes) (offset : Nat) (expected : Bytes) : Prop :=
-  ∀ i, i < expected.length → bytes[offset + i]? = expected[i]?
-
-/-- Independent positional command-line specification. It fixes the number
-of assigned arguments, their lengths, literal prefixes and each path byte's
-position, without invoking either the old or new coverage_cache_options body.
-Source: base/loading.jl:2152-2157. -/
-def CommandBytes (input : CacheFlagOptions.Input) (cells : List (Option Bytes)) : Prop :=
-  if input.flags.coverage.val = 0 then
-    ∃ argument, cells = [some argument] ∧ argument.length = 20 ∧
-      BytesAt argument 0 (lit "--code-coverage=none")
-  else
-    ∃ first second, cells = [some first, some second] ∧
-      BytesAt first 0 (lit "--code-coverage=") ∧
-      (match input.flags.coverage_path with
-        | none => first.length = 20 ∧ BytesAt first 16 (lit "user")
-        | some path => first.length = 17 + path.length ∧
-            first[16]? = some 64 ∧ BytesAt first 17 path) ∧
-      BytesAt second 0 (lit "--code-coverage-mode=") ∧
-      (if input.flags.coverage.val = 2 then
-        second.length = 26 ∧ BytesAt second 21 (lit "count")
-       else second.length = 24 ∧ BytesAt second 21 (lit "hit"))
-
-/-- Every successful call returns a fresh mutable String vector with the
-independently specified command-line byte positions, while preserving all old
-memories/headers. All native CacheFlags fields, all path bytes, all raw outcomes
-and arbitrary fresh storage are quantified.
-Source: base/loading.jl:2152-2157; base/array.jl:159-166. -/
-def FreshCommandVector : Prop :=
-  ∀ (allocation : Allocation) (initial : AllocationSite → Nat → Byte)
-      (input : CacheFlagOptions.Input) (before : State),
-    match coverageCacheOptions allocation initial input before with
-    | .error _ after =>
-        after.vectors.arrays = before.vectors.arrays ∧
-        (∀ i, i < before.vectors.memories.length →
-          after.vectors.memories[i]? = before.vectors.memories[i]?)
-    | .ok vector after =>
-        vector = before.vectors.arrays.length ∧
-        after.vectors.arrays.length = before.vectors.arrays.length + 1 ∧
-        after.vectors.memories.length = before.vectors.memories.length + 1 ∧
-        after.vectors.validVector vector ∧
-        (∀ i, i < before.vectors.arrays.length →
-          after.vectors.arrays[i]? = before.vectors.arrays[i]?) ∧
-        (∀ i, i < before.vectors.memories.length →
-          after.vectors.memories[i]? = before.vectors.memories[i]?) ∧
-        CommandBytes input (after.vectors.contents vector)
-
-/-- Full-domain allocation and exception precedence, including disabled
-coverage and absent paths. Success reaches exactly the source's required raw
-sites and has every required outcome allocated. Failure is OutOfMemoryError
-at the first refused site; neither later outcomes nor a later vector header
-are reached. An earlier Memory remains present when only its subsequent Array
-header fails. No allocator-correctness or success premise is assumed.
-Source: base/loading.jl:2152-2157; base/boot.jl:867-870;
-base/strings/substring.jl:256-283. -/
-def AllocationOrderAndErrors : Prop :=
-  ∀ (allocation : Allocation) (initial : AllocationSite → Nat → Byte)
-      (input : CacheFlagOptions.Input) (before : State),
-    match coverageCacheOptions allocation initial input before with
-    | .ok _ after =>
-        after.allocations = before.allocations ++ RequiredAllocations input ∧
-        ∀ event ∈ RequiredAllocations input,
-          allocation event.site event.size = .allocated
-    | .error error after =>
-        error = .string .outOfMemory ∧
-        ∃ prior refused later,
-          RequiredAllocations input = prior ++ refused :: later ∧
-          (∀ event ∈ prior, allocation event.site event.size = .allocated) ∧
-          allocation refused.site refused.size = .outOfMemory ∧
-          after.allocations = before.allocations ++ prior ++ [refused] ∧
-          after.vectors.arrays = before.vectors.arrays ∧
-          (if refused.site = .vectorHeader then
-            after.vectors.memories = before.vectors.memories ++
-              [List.replicate (if input.flags.coverage.val = 0 then 1 else 2) none]
-           else after.vectors.memories = before.vectors.memories)
-
-/-- Mutable result identity is independent of equal command-line contents.
-Two successful calls return different vector objects, and constructing the
-second leaves the first object's live cells intact. All intervening primitive
-allocation failures are included by quantifying both runs and case-splitting
-their outcomes; they are not assumptions on the input domain.
-Source: base/loading.jl:2152-2157; base/array.jl:159-166. -/
-def SeparateResultIdentities : Prop :=
-  ∀ (firstAllocation secondAllocation : Allocation)
-      (firstInitial secondInitial : AllocationSite → Nat → Byte)
-      (firstInput secondInput : CacheFlagOptions.Input) (before : State),
-    match coverageCacheOptions firstAllocation firstInitial firstInput before with
-    | .error _ _ => True
-    | .ok first middle =>
-        match coverageCacheOptions secondAllocation secondInitial secondInput middle with
-        | .error _ _ => True
-        | .ok second after =>
-            first ≠ second ∧ after.vectors.contents first = middle.vectors.contents first
-
-open JuliaLean.Registry
-
-
-end JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions
 
 
 namespace JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest
@@ -2025,8 +2133,8 @@ open JuliaLean.base.loading.Models1Group9
 
 private theorem shaScalarEq (ops : JuliaLean.base.tuple.Ops UInt8) (a b : UInt8) :
     (shaTupleBindings ops).eq a b = some (a == b) := by
-  change some ((JuliaLean.ChatGPT.Batch4.Group11.shaTupleBindings ops).isequal a b) = _
-  rw [JuliaLean.ChatGPT.Batch4.Group11.shaTupleEqual]
+  change some ((JuliaLean.Derived.Topic4.Group11.shaTupleBindings ops).isequal a b) = _
+  rw [JuliaLean.Derived.Topic4.Group11.shaTupleEqual]
 
 private theorem shaTupleCodes (ops : JuliaLean.base.tuple.Ops UInt8) (a b : List UInt8)
     (lengths : a.length = b.length) :
@@ -2053,10 +2161,10 @@ private theorem shaTupleCodes (ops : JuliaLean.base.tuple.Ops UInt8) (a b : List
         simp [same]
 
 private theorem shaValuePlace (bytes : List UInt8) :
-    shaValue bytes = JuliaLean.ChatGPT.Batch4.Group11.shaPlaceValue bytes := by
+    shaValue bytes = JuliaLean.Derived.Topic4.Group11.shaPlaceValue bytes := by
   induction bytes with
   | nil => rfl
-  | cons x xs ih => simp only [shaValue, JuliaLean.ChatGPT.Batch4.Group11.shaPlaceValue, ih]
+  | cons x xs ih => simp only [shaValue, JuliaLean.Derived.Topic4.Group11.shaPlaceValue, ih]
 
 theorem shaEquality_proven : ShaEquality := by
   intro ops n a b width lengthA lengthB
@@ -2067,7 +2175,7 @@ theorem shaEquality_proven : ShaEquality := by
   rw [if_neg (by omega), shaTupleCodes ops a.bytes b.bytes lengths]
   have values : shaValue a.bytes = shaValue b.bytes ↔ a.bytes = b.bytes := by
     rw [shaValuePlace, shaValuePlace]
-    exact ⟨JuliaLean.ChatGPT.Batch4.Group11.shaPlaceInjective a.bytes b.bytes lengths,
+    exact ⟨JuliaLean.Derived.Topic4.Group11.shaPlaceInjective a.bytes b.bytes lengths,
       fun equality => congrArg _ equality⟩
   simp only [values]
 
@@ -2133,7 +2241,2178 @@ theorem passesWordsPositionally_proven : PassesWordsPositionally := by
 end Models1Group9.PlainCoverage
 
 
-def entriesModels1Group9 : List Entry := [
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.TopicSectionESHA
+
+open JuliaLean
+open JuliaLean.base.hashing
+open JuliaLean.base.loading
+open JuliaLean.base.loading.Models1Group9.SHAHash
+
+private theorem shaWordNatBound (x : Word) : x.val.toNat < 2 ^ 64 := by
+  have h := x.property
+  change 0 ≤ x.val ∧ x.val ≤ 18446744073709551615 at h
+  omega
+
+private theorem shaWordExt (x y : Word) (h : x.val.toNat = y.val.toNat) :
+    x = y := by
+  apply Subtype.ext
+  have hx := x.property
+  have hy := y.property
+  change 0 ≤ x.val ∧ x.val ≤ 18446744073709551615 at hx
+  change 0 ≤ y.val ∧ y.val ≤ 18446744073709551615 at hy
+  omega
+
+private theorem shaWrapNat (n : Nat) :
+    (JInt.wrap .u64 (Int.ofNat n)).val.toNat = n % 2 ^ 64 := by
+  change (Int.ofNat n % Int.ofNat (2 ^ 64)).toNat = _
+  exact congrArg Int.toNat (Int.natCast_emod n (2 ^ 64)).symm
+
+private theorem shaWordNatMod (x : Word) :
+    x.val.toNat % 2 ^ 64 = x.val.toNat :=
+  Nat.mod_eq_of_lt (shaWordNatBound x)
+
+private theorem shaWordMod (x : Word) :
+    x.val % 18446744073709551616 = x.val := by
+  change wrapInt .u64 x.val = x.val
+  exact wrapInt_of_inRange .u64 x.val x.property
+
+private theorem shaWordHighBit (x : Word) (i : Nat) (hi : 64 ≤ i) :
+    x.val.toNat.testBit i = false := by
+  have hp : (2 : Nat) ^ 64 ≤ 2 ^ i :=
+    Nat.pow_le_pow_right (by decide) hi
+  exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (shaWordNatBound x) hp)
+
+private theorem shaXorBit (x y : Word) (i : Nat) :
+    (xorWord x y).val.toNat.testBit i =
+      Bool.xor (x.val.toNat.testBit i) (y.val.toNat.testBit i) := by
+  change (JInt.wrap .u64
+    (Int.ofNat (Nat.xor x.val.toNat y.val.toNat))).val.toNat.testBit i = _
+  rw [shaWrapNat, Nat.testBit_mod_two_pow]
+  change (decide (i < 64) && (x.val.toNat ^^^ y.val.toNat).testBit i) = _
+  rw [Nat.testBit_xor]
+  by_cases hi : i < 64
+  · simp only [hi, decide_true, Bool.true_and]
+  · rw [shaWordHighBit x i (by omega), shaWordHighBit y i (by omega)]
+    simp only [hi, decide_false, Bool.false_and, Bool.xor_false]
+
+private theorem shaShrNat (x : Word) (n : Nat) :
+    (shrWord x n).val.toNat = x.val.toNat / 2 ^ n := by
+  have hx : x.val = Int.ofNat x.val.toNat := by
+    have hp := x.property
+    change 0 ≤ x.val ∧ x.val ≤ 18446744073709551615 at hp
+    exact (Int.toNat_of_nonneg hp.1).symm
+  have hd : x.val / Int.ofNat (2 ^ n) =
+      Int.ofNat (x.val.toNat / 2 ^ n) := by
+    calc
+      x.val / Int.ofNat (2 ^ n) =
+          Int.ofNat x.val.toNat / Int.ofNat (2 ^ n) :=
+        congrArg (fun z : Int => z / Int.ofNat (2 ^ n)) hx
+      _ = Int.ofNat (x.val.toNat / 2 ^ n) := by
+        simpa only [Int.ofNat_eq_natCast] using
+          (Int.natCast_ediv x.val.toNat (2 ^ n)).symm
+  change (JInt.wrap .u64 (x.val / Int.ofNat (2 ^ n))).val.toNat = _
+  rw [hd, shaWrapNat]
+  exact Nat.mod_eq_of_lt
+    (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (shaWordNatBound x))
+
+private theorem shaShrBit (x : Word) (n i : Nat) :
+    (shrWord x n).val.toNat.testBit i = x.val.toNat.testBit (i + n) := by
+  rw [shaShrNat, Nat.testBit_div_two_pow]
+
+private def shaShiftXor (x : Word) (n : Nat) : Word :=
+  xorWord x (shrWord x n)
+
+private theorem shaShiftXorTwice (x : Word) (n : Nat) (hn : 32 ≤ n) :
+    shaShiftXor (shaShiftXor x n) n = x := by
+  apply shaWordExt
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [shaShiftXor, shaXorBit, shaShrBit]
+  rw [shaWordHighBit x ((i + n) + n) (by omega)]
+  cases x.val.toNat.testBit i <;>
+    cases x.val.toNat.testBit (i + n) <;> rfl
+
+private theorem shaShiftXorInjective (n : Nat) (hn : 32 ≤ n)
+    (x y : Word) (h : shaShiftXor x n = shaShiftXor y n) : x = y := by
+  have hh := congrArg (fun z => shaShiftXor z n) h
+  exact (shaShiftXorTwice x n hn).symm.trans
+    (hh.trans (shaShiftXorTwice y n hn))
+
+private theorem shaMulModRight (a b : Int) :
+    (a * (b % 18446744073709551616)) % 18446744073709551616 =
+      (a * b) % 18446744073709551616 := by
+  rw [Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
+
+private theorem shaAddModLeft (a b : Int) :
+    (a % 18446744073709551616 + b) % 18446744073709551616 =
+      (a + b) % 18446744073709551616 := by
+  rw [Int.add_emod, Int.emod_emod, ← Int.add_emod]
+
+private theorem shaMulModCancel (factor inverse x y : Int)
+    (hinverse : (inverse * factor) % 18446744073709551616 = 1)
+    (h : (factor * x) % 18446744073709551616 =
+      (factor * y) % 18446744073709551616) :
+    x % 18446744073709551616 = y % 18446744073709551616 := by
+  have cancel (z : Int) :
+      (inverse * ((factor * z) % 18446744073709551616)) %
+          18446744073709551616 = z % 18446744073709551616 := by
+    rw [shaMulModRight, ← Int.mul_assoc, Int.mul_emod, hinverse]
+    simp only [Int.one_mul, Int.emod_emod]
+  have hh := congrArg (fun z : Int =>
+    (inverse * z) % 18446744073709551616) h
+  exact (cancel x).symm.trans (hh.trans (cancel y))
+
+private theorem shaAffineModCancel (factor inverse offset x y : Int)
+    (hinverse : (inverse * factor) % 18446744073709551616 = 1)
+    (h : (factor * x - offset) % 18446744073709551616 =
+      (factor * y - offset) % 18446744073709551616) :
+    x % 18446744073709551616 = y % 18446744073709551616 := by
+  have hh := congrArg (fun z : Int =>
+    (z + offset) % 18446744073709551616) h
+  simp only [shaAddModLeft, Int.sub_add_cancel] at hh
+  exact shaMulModCancel factor inverse x y hinverse hh
+
+private theorem shaFinalizerMultiplyInjective (x y : Word)
+    (h : x * JInt.lit .u64 0x63652a4cd374b267 =
+      y * JInt.lit .u64 0x63652a4cd374b267) : x = y := by
+  have hv := congrArg (fun z : Word => z.val) h
+  change (x.val * 7162177291856163431) % 18446744073709551616 =
+    (y.val * 7162177291856163431) % 18446744073709551616 at hv
+  rw [Int.mul_comm x.val 7162177291856163431,
+    Int.mul_comm y.val 7162177291856163431] at hv
+  have hm := shaMulModCancel 7162177291856163431 7543476849012656471
+    x.val y.val (by decide) hv
+  apply Subtype.ext
+  simpa only [shaWordMod] using hm
+
+private theorem shaFinalizerInjective (x y : Word)
+    (h : hashFinalizer x = hashFinalizer y) : x = y := by
+  change shaShiftXor
+      (shaShiftXor x 32 * JInt.lit .u64 0x63652a4cd374b267) 33 =
+    shaShiftXor
+      (shaShiftXor y 32 * JInt.lit .u64 0x63652a4cd374b267) 33 at h
+  have hm := shaShiftXorInjective 33 (by decide) _ _ h
+  have hs := shaFinalizerMultiplyInjective _ _ hm
+  exact shaShiftXorInjective 32 (by decide) x y hs
+
+private theorem shaLinearSeedInjective {t : IntTy} (x : JInt t)
+    (ht : t = .u64 ∨ t = .u32) (left right : Word)
+    (h : hashMixLinear x left ht = hashMixLinear x right ht) :
+    left = right := by
+  have hv := congrArg (fun z : Word => z.val) h
+  change ((3 * left.val) % 18446744073709551616 -
+      x.val % 18446744073709551616) % 18446744073709551616 =
+    ((3 * right.val) % 18446744073709551616 -
+      x.val % 18446744073709551616) % 18446744073709551616 at hv
+  have normalized : (3 * left.val - x.val) % 18446744073709551616 =
+      (3 * right.val - x.val) % 18446744073709551616 := by
+    exact (Int.sub_emod (3 * left.val) x.val 18446744073709551616).trans
+      (hv.trans (Int.sub_emod (3 * right.val) x.val 18446744073709551616).symm)
+  have hm := shaAffineModCancel 3 12297829382473034411 x.val
+    left.val right.val (by decide) normalized
+  apply Subtype.ext
+  simpa only [shaWordMod] using hm
+
+private theorem shaUIntSeedInjective (x left right : Word)
+    (h : hashUInt64 x left = hashUInt64 x right) : left = right := by
+  exact shaLinearSeedInjective x (Or.inl rfl) left right
+    (shaFinalizerInjective _ _ h)
+
+private theorem shaSmallSeedInjective (x : SmallInteger) (left right : Word)
+    (h : hashSmallInteger x left = hashSmallInteger x right) :
+    left = right := by
+  exact shaUIntSeedInjective _ left right h
+
+private theorem shaXorModCancel (left right constant : Nat)
+    (h : Nat.xor left constant % 2 ^ 64 =
+      Nat.xor right constant % 2 ^ 64) :
+    left % 2 ^ 64 = right % 2 ^ 64 := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  have hb := congrArg (fun n : Nat => n.testBit i) h
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow] at hb
+  change (decide (i < 64) && (left ^^^ constant).testBit i) =
+    (decide (i < 64) && (right ^^^ constant).testBit i) at hb
+  rw [Nat.testBit_xor, Nat.testBit_xor] at hb
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
+  by_cases hi : i < 64
+  · simp only [hi, decide_true, Bool.true_and] at hb ⊢
+    cases hl : left.testBit i <;> cases hr : right.testBit i <;>
+      cases hc : constant.testBit i <;> simp_all
+  · simp only [hi, decide_false, Bool.false_and]
+
+private theorem shaTupleSeedInjective {α : Type}
+    (ops : JuliaLean.base.tuple.Ops α)
+    (hashLaw : ∀ element left right,
+      ops.hash element left % 2 ^ 64 = ops.hash element right % 2 ^ 64 →
+      left % 2 ^ 64 = right % 2 ^ 64)
+    (xs : List α) (left right : Nat)
+    (h : JuliaLean.base.tuple.hashTuple ops xs left % 2 ^ 64 =
+      JuliaLean.base.tuple.hashTuple ops xs right % 2 ^ 64) :
+    left % 2 ^ 64 = right % 2 ^ 64 := by
+  induction xs generalizing left right with
+  | nil => exact shaXorModCancel left right _ h
+  | cons element xs ih =>
+      simp only [JuliaLean.base.tuple.hashTuple] at h
+      exact ih _ _ (hashLaw element _ _ h)
+
+private theorem shaLongSeedInjective {α : Type}
+    (ops : JuliaLean.base.tuple.Ops α)
+    (hashLaw : ∀ element left right,
+      ops.hash element left % 2 ^ 64 = ops.hash element right % 2 ^ 64 →
+      left % 2 ^ 64 = right % 2 ^ 64)
+    (xs : List α) (k left right : Nat)
+    (h : JuliaLean.base.tuple.hashLongLoop ops xs k left % 2 ^ 64 =
+      JuliaLean.base.tuple.hashLongLoop ops xs k right % 2 ^ 64) :
+    left % 2 ^ 64 = right % 2 ^ 64 := by
+  induction k generalizing left right with
+  | zero => exact h
+  | succ k ih =>
+      simp only [JuliaLean.base.tuple.hashLongLoop] at h
+      cases hx : xs[k]? with
+      | none => simpa only [hx] using h
+      | some element =>
+          simp only [hx] at h
+          exact hashLaw element left right (ih _ _ h)
+
+private theorem shaTupleMethodSeedInjective {α : Type}
+    (ops : JuliaLean.base.tuple.Ops α)
+    (hashLaw : ∀ element left right,
+      ops.hash element left % 2 ^ 64 = ops.hash element right % 2 ^ 64 →
+      left % 2 ^ 64 = right % 2 ^ 64)
+    (xs : List α) (left right : Nat)
+    (h : JuliaLean.base.tuple.hashTupleMethod ops xs left % 2 ^ 64 =
+      JuliaLean.base.tuple.hashTupleMethod ops xs right % 2 ^ 64) :
+    left % 2 ^ 64 = right % 2 ^ 64 := by
+  unfold JuliaLean.base.tuple.hashTupleMethod JuliaLean.base.tuple.hashLong at h
+  split at h
+  all_goals first
+    | exact shaTupleSeedInjective ops hashLaw xs left right h
+    | exact shaXorModCancel left right _
+        (shaLongSeedInjective ops hashLaw xs _ _ _ h)
+
+private theorem shaByteSeedLaw (ops : JuliaLean.base.tuple.Ops UInt8)
+    (byte : UInt8) (left right : Nat)
+    (h : (byteBindings ops).hash byte left % 2 ^ 64 =
+      (byteBindings ops).hash byte right % 2 ^ 64) :
+    left % 2 ^ 64 = right % 2 ^ 64 := by
+  dsimp only [byteBindings] at h
+  rw [shaWordNatMod, shaWordNatMod] at h
+  have hs := shaSmallSeedInjective _ _ _ (shaWordExt _ _ h)
+  have hn := congrArg (fun z : Word => z.val.toNat) hs
+  simpa only [shaWrapNat] using hn
+
+private theorem shaBytesSeedInjective
+    (ops : JuliaLean.base.tuple.Ops UInt8) (bytes : Bytes) (left right : Word)
+    (h : hashBytes ops bytes left = hashBytes ops bytes right) :
+    left = right := by
+  have hn := congrArg (fun z : Word => z.val.toNat) h
+  dsimp only [hashBytes] at hn
+  simp only [shaWrapNat] at hn
+  have hi := shaTupleMethodSeedInjective (byteBindings ops) (shaByteSeedLaw ops)
+    bytes _ _ hn
+  apply shaWordExt
+  simpa only [shaWordNatMod] using hi
+
+private theorem shaPairSeedLaw (runtimeTypeHash : Kind → Word)
+    (byteOps : JuliaLean.base.tuple.Ops UInt8)
+    (pairOps : JuliaLean.base.tuple.Ops (Kind ⊕ Bytes))
+    (element : Kind ⊕ Bytes) (left right : Nat)
+    (h : (pairBindings runtimeTypeHash byteOps pairOps).hash element left % 2 ^ 64 =
+      (pairBindings runtimeTypeHash byteOps pairOps).hash element right % 2 ^ 64) :
+    left % 2 ^ 64 = right % 2 ^ 64 := by
+  cases element with
+  | inl kind =>
+      dsimp only [pairBindings, hashType, jlTypeHash] at h
+      rw [shaWordNatMod, shaWordNatMod] at h
+      have hs := shaUIntSeedInjective _ _ _ (shaWordExt _ _ h)
+      have hn := congrArg (fun z : Word => z.val.toNat) hs
+      simpa only [shaWrapNat] using hn
+  | inr bytes =>
+      dsimp only [pairBindings] at h
+      rw [shaWordNatMod, shaWordNatMod] at h
+      have hs := shaBytesSeedInjective byteOps bytes _ _ (shaWordExt _ _ h)
+      have hn := congrArg (fun z : Word => z.val.toNat) hs
+      simpa only [shaWrapNat] using hn
+
+end JuliaLean.Proofs.base.loading.TopicSectionESHA
+
+-- loading_cacheflags_byte
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.Proofs.base.int
+open Models1Group9.Flags
+
+private theorem cfPattern (x : JInt .i64) :
+    pattern x = (x.val % (2 : Int) ^ 64).toNat := by
+  first
+  | rfl
+  | simp [pattern, JuliaLean.C.fromJInt, BitVec.toNat_ofInt, IntTy.bits]
+
+private theorem cfWrapMod (x : Int) :
+    wrapInt .i64 x % (2 : Int) ^ 64 = x % (2 : Int) ^ 64 := by
+  simp only [wrapInt, IntTy.signed, IntTy.bits, ↓reduceIte]
+  omega
+
+private theorem cfModMulLeft (a b : Int) :
+    ((a % (2 : Int) ^ 64) * b) % (2 : Int) ^ 64 =
+      (a * b) % (2 : Int) ^ 64 := by
+  rw [Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
+
+private theorem cfPatternBound (x : JInt .i64) : pattern x < 2 ^ 64 := by
+  rw [cfPattern]
+  have hnonnegative := Int.emod_nonneg x.val (show (2 : Int) ^ 64 ≠ 0 by decide)
+  have hbound := Int.emod_lt_of_pos x.val (show (0 : Int) < 2 ^ 64 by decide)
+  omega
+
+private theorem cfLiteralPattern (n : Nat) (hn : n < 2 ^ 64) :
+    pattern (JInt.wrap .i64 (Int.ofNat n)) = n := by
+  rw [cfPattern]
+  change (wrapInt .i64 (Int.ofNat n) % (2 : Int) ^ 64).toNat = n
+  rw [cfWrapMod]
+  calc
+    (Int.ofNat n % (2 : Int) ^ 64).toNat = n % 2 ^ 64 :=
+      congrArg Int.toNat (Int.natCast_emod n (2 ^ 64)).symm
+    _ = n := Nat.mod_eq_of_lt hn
+
+private theorem cfShiftVal (x : JInt .i64) (count : JInt .i64)
+    (nonnegative : 0 ≤ count.val) :
+    (JuliaLean.base.int.shl_Int x count).val =
+      wrapInt .i64 (x.val * Int.ofNat (2 ^ count.val.toNat)) := by
+  have shifted := (JuliaLean.Proofs.base.int.shiftIntCount_proven .i64 x count).2
+  rw [ite_eq_left nonnegative] at shifted
+  simpa only [Int.ofNat_eq_natCast, Int.natCast_pow, Int.cast_ofNat_Int] using shifted.1
+
+private theorem cfShiftPattern (x : JInt .i64) (count : JInt .i64)
+    (nonnegative : 0 ≤ count.val) :
+    pattern (JuliaLean.base.int.shl_Int x count) =
+      (pattern x * 2 ^ count.val.toNat) % 2 ^ 64 := by
+  have represented : Int.ofNat (pattern x) = x.val % (2 : Int) ^ 64 := by
+    rw [cfPattern]
+    have hnonnegative := Int.emod_nonneg x.val (show (2 : Int) ^ 64 ≠ 0 by decide)
+    exact Int.toNat_of_nonneg hnonnegative
+  rw [cfPattern, cfShiftVal x count nonnegative, cfWrapMod, ← cfModMulLeft,
+    ← represented]
+  have product : Int.ofNat (pattern x * 2 ^ count.val.toNat) =
+      Int.ofNat (pattern x) * Int.ofNat (2 ^ count.val.toNat) :=
+    Int.natCast_mul _ _
+  rw [← product]
+  exact congrArg Int.toNat
+    (Int.natCast_emod (pattern x * 2 ^ count.val.toNat) (2 ^ 64)).symm
+
+private theorem cfShiftBit (x : JInt .i64) (count : JInt .i64)
+    (nonnegative : 0 ≤ count.val) (bit : Nat) (within : bit < 64) :
+    bitOf (JuliaLean.base.int.shl_Int x count) bit =
+      (decide (count.val.toNat ≤ bit) && bitOf x (bit - count.val.toNat)) := by
+  rw [bitOf_eq, cfShiftPattern x count nonnegative, Nat.testBit_mod_two_pow,
+    Nat.testBit_mul_two_pow]
+  simp only [within, decide_true, Bool.true_and, bitOf_eq]
+
+private theorem cfBoolShiftZero (value : Bool) :
+    JuliaLean.base.bool.shlBool value
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.lit .i64 0)) =
+        JInt.wrap .i64 (Int.ofNat value.toNat) := by
+  cases value <;> decide
+
+private theorem cfBoolShiftFive (value : Bool) :
+    JuliaLean.base.bool.shlBool value
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.lit .i64 5)) =
+        JInt.wrap .i64 (Int.ofNat (value.toNat * 2 ^ 5)) := by
+  cases value <;> decide
+
+private theorem cfBoolZeroBit (value : Bool) (bit : Nat) :
+    bitOf (JuliaLean.base.bool.shlBool value
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.lit .i64 0))) bit =
+        (decide (bit = 0) && value) := by
+  rw [cfBoolShiftZero, bitOf_eq,
+    cfLiteralPattern value.toNat (by cases value <;> decide)]
+  exact Nat.testBit_bool_toNat value bit
+
+private theorem cfBoolFiveBit (value : Bool) (bit : Nat) :
+    bitOf (JuliaLean.base.bool.shlBool value
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.lit .i64 5))) bit =
+        (decide (bit = 5) && value) := by
+  rw [cfBoolShiftFive, bitOf_eq,
+    cfLiteralPattern (value.toNat * 2 ^ 5) (by cases value <;> decide)]
+  cases value with
+  | false => simp
+  | true =>
+      change ((2 : Nat) ^ 5).testBit bit = (decide (bit = 5) && true)
+      rw [Nat.testBit_two_pow]
+      simp [eq_comm]
+
+private def cfPackedWord (cf : CacheFlags) : JInt .i64 :=
+  let initial := JuliaLean.base.int.bor
+    (JuliaLean.base.int.widenTo .i64 (JuliaLean.base.int.lit .u8 0))
+    (JuliaLean.base.bool.shlBool cf.use_pkgimages
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.lit .i64 0)))
+  let debug := JuliaLean.base.int.bor initial
+    (JuliaLean.base.int.shl_Int cf.debug_level (JuliaLean.base.int.lit .i64 1))
+  let bounds := JuliaLean.base.int.bor debug
+    (JuliaLean.base.int.shl_Int cf.check_bounds (JuliaLean.base.int.lit .i64 3))
+  let inlining := JuliaLean.base.int.bor bounds
+    (JuliaLean.base.bool.shlBool cf.inline
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.lit .i64 5)))
+  JuliaLean.base.int.bor inlining
+    (JuliaLean.base.int.shl_Int cf.opt_level (JuliaLean.base.int.lit .i64 6))
+
+private theorem cfPackedBit (cf : CacheFlags) (bit : Nat) (within : bit < 64) :
+    bitOf (cfPackedWord cf) bit = decide (destinationBit cf bit) := by
+  have zero : bitOf
+      (JuliaLean.base.int.widenTo .i64 (JuliaLean.base.int.lit .u8 0)) bit = false := by
+    rw [bitOf_eq]
+    change (0 : Nat).testBit bit = false
+    exact Nat.zero_testBit bit
+  have one : (JuliaLean.base.int.lit .i64 1).val = 1 := wrap_i64_one
+  have three : (JuliaLean.base.int.lit .i64 3).val = 3 := wrap_i64_three
+  have six : (JuliaLean.base.int.lit .i64 6).val = 6 := wrap_i64_six
+  have debug : bitOf
+      (JuliaLean.base.int.shl_Int cf.debug_level (JuliaLean.base.int.lit .i64 1)) bit =
+      (decide (1 ≤ bit) && bitOf cf.debug_level (bit - 1)) := by
+    simpa only [one, show (1 : Int).toNat = 1 from rfl] using cfShiftBit cf.debug_level (JuliaLean.base.int.lit .i64 1)
+      (by rw [one]; decide) bit within
+  have bounds : bitOf
+      (JuliaLean.base.int.shl_Int cf.check_bounds (JuliaLean.base.int.lit .i64 3)) bit =
+      (decide (3 ≤ bit) && bitOf cf.check_bounds (bit - 3)) := by
+    simpa only [three, show (3 : Int).toNat = 3 from rfl] using cfShiftBit cf.check_bounds (JuliaLean.base.int.lit .i64 3)
+      (by rw [three]; decide) bit within
+  have opt : bitOf
+      (JuliaLean.base.int.shl_Int cf.opt_level (JuliaLean.base.int.lit .i64 6)) bit =
+      (decide (6 ≤ bit) && bitOf cf.opt_level (bit - 6)) := by
+    simpa only [six, show (6 : Int).toNat = 6 from rfl] using cfShiftBit cf.opt_level (JuliaLean.base.int.lit .i64 6)
+      (by rw [six]; decide) bit within
+  simp only [cfPackedWord, bitOf_bor, zero, cfBoolZeroBit, cfBoolFiveBit,
+    debug, bounds, opt, Bool.false_or]
+  apply Bool.eq_iff_iff.mpr
+  simp only [destinationBit, wordBit, bitOf_eq, cfPattern,
+    Nat.testBit_eq_decide_div_mod_eq, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  rw [or_assoc, or_assoc, or_assoc]
+  exact ⟨fun h => decide_eq_true h, fun h => of_decide_eq_true h⟩
+
+private theorem cfBitSum (number width : Nat) :
+    ((List.range width).map fun bit => if number.testBit bit then 2 ^ bit else 0).sum =
+      number % 2 ^ width := by
+  induction width with
+  | zero => simp [Nat.mod_one]
+  | succ width ih =>
+      rw [List.range_succ, List.map_append, List.sum_append]
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, ih]
+      cases high : number.testBit width with
+      | false =>
+          simp only [high, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+          apply Nat.eq_of_testBit_eq
+          intro bit
+          rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
+          by_cases lower : bit < width
+          · have next : bit < width + 1 := by omega
+            simp [lower, next]
+          · by_cases same : bit = width
+            · subst bit
+              simp [high]
+            · have next : ¬ bit < width + 1 := by omega
+              simp [lower, next]
+      | true =>
+          simp only [high, eq_self, ↓reduceIte]
+          rw [← Nat.or_two_pow_eq_add_of_lt
+            (Nat.mod_lt number (show 0 < 2 ^ width by exact Nat.pow_pos (by decide)))]
+          apply Nat.eq_of_testBit_eq
+          intro bit
+          rw [Nat.testBit_or, Nat.testBit_mod_two_pow, Nat.testBit_two_pow,
+            Nat.testBit_mod_two_pow]
+          by_cases lower : bit < width
+          · have next : bit < width + 1 := by omega
+            have different : width ≠ bit := by omega
+            simp [lower, next, different]
+          · by_cases same : bit = width
+            · subst bit
+              simp [high]
+            · have next : ¬ bit < width + 1 := by omega
+              have different : width ≠ bit := by omega
+              simp [lower, next, different]
+
+private theorem cfPackedMagnitude (cf : CacheFlags) :
+    packedMagnitude cf = pattern (cfPackedWord cf) := by
+  unfold packedMagnitude
+  have mapped : ((List.range 64).map fun bit => if destinationBit cf bit then 2 ^ bit else 0) =
+      ((List.range 64).map fun bit =>
+        if (pattern (cfPackedWord cf)).testBit bit then 2 ^ bit else 0) := by
+    apply List.map_congr_left
+    intro bit present
+    have within : bit < 64 := List.mem_range.mp present
+    have same := cfPackedBit cf bit within
+    rw [bitOf_eq] at same
+    simp [same]
+  rw [mapped, cfBitSum, Nat.mod_eq_of_lt (cfPatternBound _)]
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.TopicSectionESHA
+
+open JuliaLean
+open JuliaLean.base.hashing
+open JuliaLean.base.loading
+open JuliaLean.base.loading.Models1Group9.SHAHash
+
+theorem shaHashSeed_batch_proven :
+    JuliaLean.Proofs.base.loading.Models1Group9.SHAHash.SeedInjective := by
+  intro runtimeTypeHash byteOps pairOps kind digest left right _
+  constructor
+  · intro h
+    have hn := congrArg (fun z : Word => z.val.toNat) h
+    dsimp only [hashDigest] at hn
+    simp only [shaWrapNat] at hn
+    have hi := shaTupleMethodSeedInjective
+      (pairBindings runtimeTypeHash byteOps pairOps)
+      (shaPairSeedLaw runtimeTypeHash byteOps pairOps)
+      [.inl kind, .inr digest.bytes] _ _ hn
+    apply shaWordExt
+    simpa only [shaWordNatMod] using hi
+  · intro h
+    cases h
+    rfl
+
+end JuliaLean.Proofs.base.loading.TopicSectionESHA
+
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.Proofs.base.int
+open Models1Group9.Flags
+
+theorem cacheFlagsByteEncoding_batch_proven : Models1Group9.Flags.ByteEncodingCorrect := by
+  intro cf _
+  change (match JuliaLean.base.int.convert .u8 (cfPackedWord cf) with
+    | .ok byte => packedMagnitude cf < 256 ∧ byte.val = (packedMagnitude cf : Int)
+    | .error (.inexactError _) => 256 ≤ packedMagnitude cf
+    | .error _ => False)
+  rw [convert_u8_i64]
+  by_cases inRange : IntTy.u8.min ≤ (cfPackedWord cf).val ∧
+      (cfPackedWord cf).val ≤ IntTy.u8.max
+  · rw [dite_eq_left inRange]
+    have bounds : 0 ≤ (cfPackedWord cf).val ∧ (cfPackedWord cf).val ≤ 255 := by
+      simpa only [u8_min_eq, u8_max_eq] using inRange
+    have magnitude : packedMagnitude cf = (cfPackedWord cf).val.toNat := by
+      rw [cfPackedMagnitude, pattern_of_nonneg _ bounds.1]
+    change packedMagnitude cf < 256 ∧ (cfPackedWord cf).val = _
+    omega
+  · rw [dite_eq_right inRange]
+    change 256 ≤ packedMagnitude cf
+    apply Nat.le_of_not_gt
+    intro hsmall
+    have value : (cfPackedWord cf).val = Int.ofNat (packedMagnitude cf) := by
+      rw [val_eq_wrap_pattern, ← cfPackedMagnitude]
+      apply wrapInt_of_inRange
+      change -9223372036854775808 ≤ Int.ofNat (packedMagnitude cf) ∧
+        Int.ofNat (packedMagnitude cf) ≤ 9223372036854775807
+      simp only [Int.ofNat_eq_natCast]
+      omega
+    apply inRange
+    rw [u8_min_eq, u8_max_eq, value]
+    simp only [Int.ofNat_eq_natCast]
+    omega
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.Registry JuliaLean.base.loading
+
+open JuliaLean.Reasonable
+open Models1Group9.Flags in
+def cacheFlagsIntReasonable : Prop :=
+  ∀ flags : JInt .i64, ReasonableJInt flags →
+    match JuliaLean.base.loading.Models1Group9.Flags.fromInt flags with
+    | .ok cf =>
+        0 ≤ flags.val ∧ flags.val < 256 ∧
+        cf.use_pkgimages = decide (flags.val % 2 = 1) ∧
+        cf.debug_level.val = (flags.val / 2) % 4 ∧
+        cf.check_bounds.val = (flags.val / 8) % 4 ∧
+        cf.inline = decide ((flags.val / 32) % 2 = 1) ∧
+        cf.opt_level.val = (flags.val / 64) % 4 ∧
+        cf.coverage.val = 0 ∧ cf.coverage_path = none
+    | .error (.inexactError _) => flags.val < 0 ∨ 256 ≤ flags.val
+    | .error _ => False
+
+theorem cacheFlagsIntReasonable_weaken :
+    Models1Group9.Flags.IntConstructorCorrect → cacheFlagsIntReasonable :=
+  fun h flags _ => h flags
+
+theorem cacheFlagsIntReasonable_proven : cacheFlagsIntReasonable :=
+  cacheFlagsIntReasonable_weaken intConstructorCorrect_proven
+
+open JuliaLean.base.loading.Models1Group9.SHAHash in
+def shaSeedReasonable : Prop :=
+  ∀ (runtimeTypeHash : Kind → JuliaLean.base.hashing.Word)
+      (byteOps : JuliaLean.base.tuple.Ops UInt8)
+      (pairOps : JuliaLean.base.tuple.Ops (Kind ⊕ Bytes))
+      (kind : Kind) (digest : SHA kind.width) (left right : JuliaLean.base.hashing.Word),
+    ReasonableJInt left → ReasonableJInt right →
+    digest.bytes.length = kind.width →
+    (hashDigest runtimeTypeHash byteOps pairOps kind digest left =
+      hashDigest runtimeTypeHash byteOps pairOps kind digest right ↔ left = right)
+
+theorem shaSeedReasonable_weaken :
+    Models1Group9.SHAHash.SeedInjective → shaSeedReasonable :=
+  fun h typeHash byteOps pairOps kind digest left right _ _ =>
+    h typeHash byteOps pairOps kind digest left right
+
+theorem shaSeedReasonable_proven : shaSeedReasonable :=
+  shaSeedReasonable_weaken TopicSectionESHA.shaHashSeed_batch_proven
+
+end JuliaLean.Proofs.base.loading
+
+
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+open JuliaLean
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageMemory
+open JuliaLean.base.pointer (Byte ByteHeap Ptr)
+open JuliaLean.base.strings.string (CStringPrefix CStringOutcome StringAllocationOutcome)
+open JuliaLean.Proofs.base.int
+
+private theorem covByteBound (byte : Byte) : byte.val.toNat < 256 := by
+  have h := byte.property
+  change 0 ≤ byte.val ∧ byte.val ≤ 255 at h
+  omega
+
+private theorem covWordBound (word : JInt .u64) : word.val.toNat < 2 ^ 64 := by
+  have h := word.property
+  change 0 ≤ word.val ∧ word.val ≤ 18446744073709551615 at h
+  omega
+
+private theorem covWrapNat (n : Nat) :
+    (JInt.wrap .u64 (Int.ofNat n)).val.toNat = n % 2 ^ 64 := by
+  change (Int.ofNat n % Int.ofNat (2 ^ 64)).toNat = _
+  exact congrArg Int.toNat (Int.natCast_emod n (2 ^ 64)).symm
+
+private theorem covOrNat (left right : JInt .u64) :
+    (JuliaLean.base.int.bor left right).val.toNat =
+      left.val.toNat ||| right.val.toNat := by
+  apply Nat.eq_of_testBit_eq
+  intro bit
+  have h : bitOf (JuliaLean.base.int.bor left right) bit =
+      (bitOf left bit || bitOf right bit) := by
+    simp only [bitOf_bor]
+  rw [bitOf_eq, bitOf_eq, bitOf_eq,
+    pattern_of_nonneg _ (JuliaLean.base.int.bor left right).property.1,
+    pattern_of_nonneg _ left.property.1,
+    pattern_of_nonneg _ right.property.1] at h
+  simpa only [Nat.testBit_or] using h
+
+private theorem covShiftByte (byte : Byte) (position : Nat) (hp : position < 8) :
+    (JuliaLean.base.int.shl_Int (JInt.wrap .u64 byte.val)
+      (JInt.wrap .i64 (Int.ofNat (8 * position)))).val.toNat =
+      byte.val.toNat * 256 ^ position := by
+  have hb := byte.property
+  change 0 ≤ byte.val ∧ byte.val ≤ 255 at hb
+  have hv : (JInt.wrap .u64 byte.val).val = byte.val :=
+    wrapInt_of_inRange .u64 _ (by
+      change 0 ≤ byte.val ∧ byte.val ≤ 18446744073709551615
+      omega)
+  have hc : (JInt.wrap .i64 (Int.ofNat (8 * position))).val =
+      Int.ofNat (8 * position) :=
+    wrapInt_of_inRange .i64 _ (by
+      change -9223372036854775808 ≤ Int.ofNat (8 * position) ∧
+        Int.ofNat (8 * position) ≤ 9223372036854775807
+      change -9223372036854775808 ≤ (↑(8 * position) : Int) ∧
+        (↑(8 * position) : Int) ≤ 9223372036854775807
+      omega)
+  have hs := (shiftIntCount_proven .u64 (JInt.wrap .u64 byte.val)
+    (JInt.wrap .i64 (Int.ofNat (8 * position)))).2
+  have hc0 : 0 ≤ (JInt.wrap .i64 (Int.ofNat (8 * position))).val := by
+    rw [hc]
+    exact Int.natCast_nonneg _
+  rw [ite_eq_left hc0] at hs
+  have shifted := hs.1
+  rw [hv, hc] at shifted
+  have shifted' :
+      (JuliaLean.base.int.shl_Int (JInt.wrap .u64 byte.val)
+        (JInt.wrap .i64 (Int.ofNat (8 * position)))).val =
+      wrapInt .u64 (byte.val * Int.ofNat (2 ^ (8 * position))) := by
+    simpa only [Int.toNat_natCast, Int.ofNat_eq_natCast,
+      Int.natCast_pow, Int.cast_ofNat_Int] using shifted
+  have hn : byte.val = Int.ofNat byte.val.toNat :=
+    (Int.toNat_of_nonneg hb.1).symm
+  have hpowers : (2 : Nat) ^ (8 * position) = 256 ^ position := by
+    rw [Nat.pow_mul]
+  have productBound : byte.val.toNat * 2 ^ (8 * position) < 2 ^ 64 := by
+    have powerBound : (2 : Nat) ^ (8 * position) ≤ 2 ^ 56 :=
+      Nat.pow_le_pow_right (by decide) (by omega)
+    have bBound : byte.val.toNat ≤ 255 := by omega
+    have bound := Nat.mul_le_mul bBound powerBound
+    omega
+  change (JuliaLean.base.int.shl_Int _ _).val.toNat = _
+  rw [shifted']
+  conv => lhs; rw [hn]
+  change (wrapInt .u64 ((byte.val.toNat : Int) * ((2 ^ (8 * position) : Nat) : Int))).toNat = _
+  rw [← Int.natCast_mul]
+  change (JInt.wrap .u64
+    (Int.ofNat (byte.val.toNat * 2 ^ (8 * position)))).val.toNat = _
+  rw [covWrapNat, Nat.mod_eq_of_lt productBound, hpowers]
+
+private def covMagnitude (bytes : Nat → Byte) (count : Nat) : Nat :=
+  ((List.range count).map (fun i => (bytes i).val.toNat * 256 ^ i)).sum
+
+private theorem covMagnitudeStep (bytes : Nat → Byte) (count : Nat) :
+    covMagnitude bytes (count + 1) =
+      covMagnitude bytes count + (bytes count).val.toNat * 256 ^ count := by
+  simp only [covMagnitude, List.range_succ, List.map_append, List.sum_append,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+
+private theorem covMagnitudeBound (bytes : Nat → Byte) (count : Nat) :
+    covMagnitude bytes count < 256 ^ count := by
+  induction count with
+  | zero => simp [covMagnitude]
+  | succ count ih =>
+      rw [covMagnitudeStep, Nat.pow_succ]
+      have hbyte : (bytes count).val.toNat ≤ 255 := by
+        have h := covByteBound (bytes count)
+        omega
+      have hmul := Nat.mul_le_mul_right (256 ^ count) hbyte
+      omega
+
+private def covWord (bytes : Nat → Byte) : Nat → JInt .u64
+  | 0 => JInt.wrap .u64 0
+  | count + 1 => JuliaLean.base.int.bor (covWord bytes count)
+      (JuliaLean.base.int.shl_Int (JInt.wrap .u64 (bytes count).val)
+        (JInt.wrap .i64 (Int.ofNat (8 * count))))
+
+private theorem covWordValue (bytes : Nat → Byte) (count : Nat) (hc : count ≤ 8) :
+    (covWord bytes count).val.toNat = covMagnitude bytes count := by
+  revert hc
+  induction count with
+  | zero => intro _; rfl
+  | succ count ih =>
+      intro hc
+      rw [covWord, covOrNat, covShiftByte _ _ (by omega), ih (by omega),
+        covMagnitudeStep]
+      have hlow : covMagnitude bytes count < 2 ^ (8 * count) := by
+        simpa only [Nat.pow_mul, show (2 : Nat) ^ 8 = 256 from rfl] using
+          covMagnitudeBound bytes count
+      have h := (Nat.two_pow_add_eq_or_of_lt hlow (bytes count).val.toNat).symm
+      rw [show (2 : Nat) ^ (8 * count) = 256 ^ count by
+        rw [Nat.pow_mul]] at h
+      simpa only [Nat.or_comm, Nat.mul_comm, Nat.add_comm] using h
+
+private theorem covReadLength (heap : ByteHeap) (address count : Nat) :
+    (heap.readBytes address count).length = count := by
+  induction count generalizing address with
+  | zero => rfl
+  | succ count ih =>
+      change (heap.readByte address :: heap.readBytes (address + 1) count).length = count + 1
+      simp only [List.length_cons, ih]
+
+private theorem covReadGet (heap : ByteHeap) (address count index : Nat)
+    (hi : index < count) :
+    (heap.readBytes address count)[index]? = some (heap.readByte (address + index)) := by
+  induction count generalizing address index with
+  | zero => omega
+  | succ count ih =>
+      cases index with
+      | zero => rfl
+      | succ index =>
+          change (heap.readBytes (address + 1) count)[index]? =
+            some (heap.readByte (address + (index + 1)))
+          simpa only [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using
+            ih (address + 1) index (by omega)
+
+private def covImage (runtime : Runtime) : Image :=
+  fun i => runtime.strings.heap.readByte
+    (runtime.optionsAddress.address.val.toNat + i.val)
+
+private theorem covLoadImage (runtime : Runtime) :
+    loadOptions runtime.optionsAddress runtime.strings.heap = .ok (covImage runtime) := by
+  have hwrap : wrapInt .u64 runtime.optionsAddress.address.val =
+      runtime.optionsAddress.address.val :=
+    wrapInt_of_inRange .u64 _ runtime.optionsAddress.address.property
+  change (Except.ok (fun i : Fin 272 =>
+    (runtime.strings.heap.readBytes
+      (wrapInt .u64 (runtime.optionsAddress.address.val + 0)).toNat 272).getD
+        i.val (JInt.wrap .u8 0))) = Except.ok (covImage runtime)
+  rw [Int.add_zero, hwrap]
+  apply congrArg Except.ok
+  funext i
+  rw [List.getD_eq_getElem?_getD, covReadGet _ _ _ _ i.isLt] <;> rfl
+
+private theorem covSignedEq (image : Image) (offset : Fin 272) (number : Int)
+    (hn : 0 ≤ number ∧ number ≤ 127) :
+    (signedByte image offset).val = number ↔ (image offset).val = number := by
+  have h := (image offset).property
+  change 0 ≤ (image offset).val ∧ (image offset).val ≤ 255 at h
+  change wrapInt .i8 ((BitVec.ofInt 8 (image offset).val).toInt) = number ↔ _
+  rw [BitVec.toInt_ofInt]
+  simp only [wrapInt, IntTy.signed, IntTy.bits, Int.bmod_def]
+  split <;> omega
+
+private def covAddressBytes (runtime : Runtime) (i : Nat) : Byte :=
+  runtime.strings.heap.readByte (runtime.optionsAddress.address.val.toNat + 104 + i)
+
+private theorem covAddressBound (runtime : Runtime) : Address runtime < 2 ^ 64 := by
+  exact covMagnitudeBound (covAddressBytes runtime) 8
+
+private theorem covSpecAddress (runtime : Runtime) :
+    (SpecPointer runtime).address.val.toNat = Address runtime := by
+  change (JInt.wrap .u64 (Int.ofNat (Address runtime))).val.toNat = _
+  rw [covWrapNat, Nat.mod_eq_of_lt (covAddressBound runtime)]
+
+private theorem covTrackedPointer (runtime : Runtime) :
+    trackedPointer (covImage runtime) = SpecPointer runtime := by
+  have hword := covWordValue (covAddressBytes runtime) 8 (by decide)
+  have haddress : (trackedPointer (covImage runtime)).address.val.toNat = Address runtime := by
+    change (covWord (covAddressBytes runtime) 8).val.toNat = Address runtime
+    exact hword
+  cases hptr : trackedPointer (covImage runtime) with
+  | mk word =>
+      apply congrArg (fun w : JInt .u64 => (⟨w⟩ : Ptr Byte))
+      apply Subtype.ext
+      have hn : 0 ≤ word.val := word.property.1
+      have hp : 0 ≤ (SpecPointer runtime).address.val := (SpecPointer runtime).address.property.1
+      rw [hptr] at haddress
+      change word.val.toNat = Address runtime at haddress
+      have hs := covSpecAddress runtime
+      exact (Int.toNat_of_nonneg hn).symm.trans
+        ((congrArg Int.ofNat (haddress.trans hs.symm)).trans (Int.toNat_of_nonneg hp))
+
+local instance (runtime : Runtime) : Decidable (PathMode runtime) := by
+  unfold PathMode
+  infer_instance
+
+local instance (runtime : Runtime) (n : Nat) : Decidable (AllocationRefused runtime n) := by
+  unfold AllocationRefused
+  infer_instance
+
+private theorem covGuard {A : Type} (x y : Int) (disabled enabled : A) :
+    (if !(decide (x = 3)) then disabled
+      else if !(decide (y = 0)) then disabled else enabled) =
+      if x = 3 ∧ y = 0 then enabled else disabled := by
+  by_cases hx : x = 3 <;> by_cases hy : y = 0 <;> simp [hx, hy]
+
+private def covFinish (outcome : CStringOutcome (List UInt8)) :
+    JuliaLean.base.pointer.PtrResult (CStringOutcome (Option (List UInt8))) :=
+  .ok (match outcome with
+    | .success bytes => .success (some bytes)
+    | .juliaError error => .juliaError error
+    | .undefinedMemory => .undefinedMemory)
+
+private theorem covPathLoaded (runtime : Runtime) (image : Image)
+    (loaded : loadOptions runtime.optionsAddress runtime.strings.heap = .ok image) :
+    currentCoveragePath runtime =
+      if !(JuliaLean.base.int.eq (signedByte image ⟨101, by decide⟩)
+          (JInt.wrap .i64 3)) then .ok (.success none)
+      else if !(JuliaLean.base.int.eq (signedByte image ⟨103, by decide⟩)
+          (JInt.wrap .i64 0)) then .ok (.success none)
+      else covFinish (JuliaLean.base.strings.string.unsafeStringNul
+        (⟨JInt.wrap .u64 0⟩ : Ptr Byte)
+        runtime.strings.jlCstrToString (trackedPointer image)) := by
+  unfold currentCoveragePath
+  rw [loaded]
+  rfl
+
+private theorem covPathEquation (runtime : Runtime) :
+    currentCoveragePath runtime =
+      if PathMode runtime then
+        covFinish (JuliaLean.base.strings.string.unsafeStringNul
+          (⟨JInt.wrap .u64 0⟩ : Ptr Byte)
+          runtime.strings.jlCstrToString (SpecPointer runtime))
+      else .ok (.success none) := by
+  rw [covPathLoaded runtime (covImage runtime) (covLoadImage runtime)]
+  simp only [JuliaLean.Proofs.base.int.eq_eq, show (JInt.wrap .i64 3).val = 3 from rfl,
+    show (JInt.wrap .i64 0).val = 0 from rfl, covSignedEq _ _ 3 (by decide),
+    covSignedEq _ _ 0 (by decide), covTrackedPointer, covGuard]
+  rfl
+
+private def covCopied (runtime : Runtime) (count : Nat) : List UInt8 :=
+  (runtime.strings.heap.readBytes (Address runtime) count).map
+    (fun byte => UInt8.ofNat byte.val.toNat)
+
+private theorem covCopies (runtime : Runtime) (count : Nat) :
+    CopiesPrefix runtime count (covCopied runtime count) := by
+  constructor
+  · simp only [covCopied, List.length_map, covReadLength]
+  · intro index hi
+    refine ⟨UInt8.ofNat
+      (runtime.strings.heap.readByte (Address runtime + index)).val.toNat, ?_, ?_⟩
+    · simp only [covCopied, List.getElem?_map, covReadGet _ _ _ _ hi, Option.map_some]
+    · change (runtime.strings.heap.readByte (Address runtime + index)).val.toNat % 256 = _
+      exact Nat.mod_eq_of_lt (covByteBound _)
+
+private theorem covStringAt
+    (ops : JuliaLean.base.strings.string.StringPointerPrimitive) (pointer : Ptr Byte)
+    (region : CStringPrefix ops.heap pointer) :
+    ops.jlCstrToString pointer =
+      if region.length ≠ 0 ∧
+          (2 ^ 64 - 10 < region.length ∨
+            ops.allocateString region.length = StringAllocationOutcome.outOfMemory)
+      then .juliaError .outOfMemory
+      else .success ((ops.heap.readBytes pointer.address.val.toNat region.length).map
+        (fun byte => UInt8.ofNat byte.val.toNat)) := by
+  rcases ops with ⟨heap, scan, complete, allocation⟩
+  obtain ⟨actual, hscan, hlength⟩ := complete pointer region
+  unfold JuliaLean.base.strings.string.StringPointerPrimitive.jlCstrToString
+  simp only [hscan, JuliaLean.base.strings.string.jlPcharToString,
+    JuliaLean.base.strings.string.jlAllocString, hlength]
+  by_cases hz : region.length = 0
+  · simp [hz, CStringOutcome.ofStringResult, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  · by_cases hlarge : 2 ^ 64 - 10 < region.length
+    · simp [hz, hlarge, CStringOutcome.ofStringResult, Bind.bind, Except.bind]
+    · cases ha : allocation region.length <;>
+        simp [hz, hlarge, ha, CStringOutcome.ofStringResult, Bind.bind, Except.bind,
+          Pure.pure, Except.pure]
+
+private theorem covStringUndefined
+    (ops : JuliaLean.base.strings.string.StringPointerPrimitive) (pointer : Ptr Byte)
+    (h : ¬ ∃ _region : CStringPrefix ops.heap pointer, True) :
+    ops.jlCstrToString pointer = .undefinedMemory := by
+  rcases ops with ⟨heap, scan, complete, allocation⟩
+  unfold JuliaLean.base.strings.string.StringPointerPrimitive.jlCstrToString
+  dsimp only
+  cases hscan : scan pointer with
+  | terminated region => exact False.elim (h ⟨region, True.intro⟩)
+  | undefinedMemory => rfl
+
+private theorem covNulGuard (call : Ptr Byte → CStringOutcome (List UInt8))
+    (pointer : Ptr Byte) :
+    JuliaLean.base.strings.string.unsafeStringNul (⟨JInt.wrap .u64 0⟩ : Ptr Byte) call pointer =
+      if pointer.address.val == (0 : Int) then
+        CStringOutcome.juliaError (.jl (.argumentError "cannot convert NULL to string"))
+      else call pointer := rfl
+
+private theorem covNulAtZero (call : Ptr Byte → CStringOutcome (List UInt8))
+    (pointer : Ptr Byte) (hz : pointer.address.val = 0) :
+    JuliaLean.base.strings.string.unsafeStringNul (⟨JInt.wrap .u64 0⟩ : Ptr Byte) call pointer =
+      .juliaError (.jl (.argumentError "cannot convert NULL to string")) := by
+  simp only [covNulGuard, hz, beq_self_eq_true, if_true]
+
+private theorem covNull (runtime : Runtime) (hm : PathMode runtime)
+    (hz : Address runtime = 0) :
+    currentCoveragePath runtime =
+      .ok (.juliaError (.jl (.argumentError "cannot convert NULL to string"))) := by
+  rw [covPathEquation, if_pos hm]
+  have hzero : (SpecPointer runtime).address.val = 0 := by
+    have hn : 0 ≤ (SpecPointer runtime).address.val := (SpecPointer runtime).address.property.1
+    rw [← Int.toNat_of_nonneg hn, covSpecAddress, hz]
+    rfl
+  rw [covNulAtZero _ _ hzero]
+  rfl
+
+private theorem covNonNull (runtime : Runtime) (hm : PathMode runtime)
+    (hz : Address runtime ≠ 0) :
+    currentCoveragePath runtime =
+      .ok (match runtime.strings.jlCstrToString (SpecPointer runtime) with
+        | .success bytes => .success (some bytes)
+        | .juliaError error => .juliaError error
+        | .undefinedMemory => .undefinedMemory) := by
+  rw [covPathEquation, if_pos hm]
+  have hnonzero : (SpecPointer runtime).address.val ≠ 0 := by
+    intro hzero
+    apply hz
+    rw [← covSpecAddress runtime, hzero] <;> rfl
+  rw [covNulGuard, if_neg (by simpa only [beq_iff_eq] using hnonzero)]
+  rfl
+
+private theorem covAtRegion (runtime : Runtime) (hm : PathMode runtime)
+    (hz : Address runtime ≠ 0)
+    (region : CStringPrefix runtime.strings.heap (SpecPointer runtime)) :
+    currentCoveragePath runtime =
+      if AllocationRefused runtime region.length then .ok (.juliaError .outOfMemory)
+      else .ok (.success (some (covCopied runtime region.length))) := by
+  rw [covNonNull runtime hm hz, covStringAt runtime.strings (SpecPointer runtime) region]
+  rw [covSpecAddress]
+  by_cases h : AllocationRefused runtime region.length <;>
+    simp only [AllocationRefused] at h <;>
+    simp [AllocationRefused, h, covCopied]
+
+private theorem covUndefined (runtime : Runtime) (hm : PathMode runtime)
+    (hz : Address runtime ≠ 0)
+    (hn : ¬ ∃ _region : CStringPrefix runtime.strings.heap (SpecPointer runtime), True) :
+    currentCoveragePath runtime = .ok .undefinedMemory := by
+  rw [covNonNull runtime hm hz, covStringUndefined runtime.strings (SpecPointer runtime) hn]
+
+private theorem covComplete (runtime : Runtime) :
+    match currentCoveragePath runtime with
+    | .error _ => False
+    | .ok (.success none) => ¬ PathMode runtime
+    | .ok (.success (some bytes)) =>
+        PathMode runtime ∧ Address runtime ≠ 0 ∧
+        ∃ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+          ¬ AllocationRefused runtime region.length ∧ CopiesPrefix runtime region.length bytes
+    | .ok (.juliaError (.jl (.argumentError _))) =>
+        PathMode runtime ∧ Address runtime = 0
+    | .ok (.juliaError .outOfMemory) =>
+        PathMode runtime ∧ Address runtime ≠ 0 ∧
+        ∃ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+          AllocationRefused runtime region.length
+    | .ok .undefinedMemory =>
+        PathMode runtime ∧ Address runtime ≠ 0 ∧
+        ¬ ∃ _region : CStringPrefix runtime.strings.heap (SpecPointer runtime), True
+    | .ok (.juliaError _) => False := by
+  classical
+  by_cases hm : PathMode runtime
+  · by_cases hz : Address runtime = 0
+    · rw [covNull runtime hm hz]
+      exact ⟨hm, hz⟩
+    · by_cases hn : ∃ _region : CStringPrefix runtime.strings.heap (SpecPointer runtime), True
+      · obtain ⟨region, _⟩ := hn
+        rw [covAtRegion runtime hm hz region]
+        by_cases ha : AllocationRefused runtime region.length
+        · rw [if_pos ha]
+          exact ⟨hm, hz, region, ha⟩
+        · rw [if_neg ha]
+          exact ⟨hm, hz, region, ha, covCopies runtime region.length⟩
+      · rw [covUndefined runtime hm hz hn]
+        exact ⟨hm, hz, hn⟩
+  · rw [covPathEquation, if_neg hm]
+    exact hm
+
+end JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+open JuliaLean
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageMemory
+open JuliaLean.base.pointer (Byte ByteHeap Ptr)
+open JuliaLean.base.strings.string (CStringPrefix CStringOutcome StringAllocationOutcome)
+open JuliaLean.Proofs.base.int
+
+def CompleteOutcomeReasonable : Prop :=
+  ∀ runtime : Runtime,
+    JuliaLean.Reasonable.ReasonableJInt runtime.optionsAddress.address →
+    JuliaLean.Reasonable.ReasonableInt (Address runtime) →
+    (∀ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+      JuliaLean.Reasonable.ReasonableInt region.length) →
+    (∀ address : Nat, JuliaLean.Reasonable.ReasonableJInt (runtime.strings.heap.readByte address)) →
+    match currentCoveragePath runtime with
+    | .error _ => False
+    | .ok (.success none) => ¬ PathMode runtime
+    | .ok (.success (some bytes)) =>
+        PathMode runtime ∧ Address runtime ≠ 0 ∧
+        ∃ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+          ¬ AllocationRefused runtime region.length ∧ CopiesPrefix runtime region.length bytes
+    | .ok (.juliaError (.jl (.argumentError _))) =>
+        PathMode runtime ∧ Address runtime = 0
+    | .ok (.juliaError .outOfMemory) =>
+        PathMode runtime ∧ Address runtime ≠ 0 ∧
+        ∃ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+          AllocationRefused runtime region.length
+    | .ok .undefinedMemory =>
+        PathMode runtime ∧ Address runtime ≠ 0 ∧
+        ¬ ∃ _region : CStringPrefix runtime.strings.heap (SpecPointer runtime), True
+    | .ok (.juliaError _) => False
+
+theorem CompleteOutcomeReasonable_weaken : CompleteOutcome → CompleteOutcomeReasonable := by
+  intro h runtime _ _ _ _
+  apply h runtime
+
+theorem CompleteOutcome_proven : CompleteOutcome := by
+  intro runtime
+  exact covComplete runtime
+
+theorem CompleteOutcomeReasonable_proven : CompleteOutcomeReasonable :=
+  CompleteOutcomeReasonable_weaken CompleteOutcome_proven
+
+end JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest
+open JuliaLean
+open JuliaLean.base.loading
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageRequest
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageMemory (Runtime currentCoveragePath)
+open JuliaLean.base.strings.string (CStringPrefix)
+open JuliaLean.Proofs.base.loading
+open JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+
+private theorem reqCopyUnique (runtime : Runtime) (count : Nat) (left right : Bytes)
+    (hl : CopiesPrefix runtime count left) (hr : CopiesPrefix runtime count right) :
+    left = right := by
+  have hllength := hl.1
+  have hrlength := hr.1
+  apply List.ext_getElem?
+  intro index
+  by_cases hi : index < count
+  · obtain ⟨a, ha, hva⟩ := hl.2 index hi
+    obtain ⟨b, hb, hvb⟩ := hr.2 index hi
+    rw [ha, hb]
+    exact congrArg some (UInt8.toNat_inj.mp (hva.trans hvb.symm))
+  · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+
+private theorem reqPathEq (path : Bytes) (runtime : Runtime)
+    (region : CStringPrefix runtime.strings.heap (SpecPointer runtime)) :
+    PathMatches path runtime region ↔ path = covCopied runtime region.length := by
+  change CopiesPrefix runtime region.length path ↔ _
+  constructor
+  · intro h
+    exact reqCopyUnique runtime region.length _ _ h (covCopies runtime region.length)
+  · intro h
+    rw [h]
+    exact covCopies runtime region.length
+
+private theorem reqNoPath {X Y E D CI CF V : Type}
+    (o : LOps X Y E D CI CF V) (ops : CoverageOps o) (runtime : Runtime)
+    (requested : Request) (world : World X D CI CF)
+    (hpath : requested.flags.coverage_path = none) :
+    (isCurrentCoverageRequest o ops runtime requested).run.run world =
+      some (.ok (.ok (.success false)), world) := by
+  unfold isCurrentCoverageRequest
+  split
+  · rfl
+  · rename_i _ hsome
+    rw [hpath] at hsome
+    cases hsome
+
+private theorem reqPath {X Y E D CI CF V : Type}
+    (o : LOps X Y E D CI CF V) (ops : CoverageOps o) (runtime : Runtime)
+    (requested : Request) (path : Bytes)
+    (hpath : requested.flags.coverage_path = some path) :
+    isCurrentCoverageRequest o ops runtime requested =
+      match currentCoveragePath runtime with
+      | .error error => pure (.error error)
+      | .ok (.juliaError error) => pure (.ok (.juliaError error))
+      | .ok .undefinedMemory => pure (.ok .undefinedMemory)
+      | .ok (.success none) => pure (.ok (.success false))
+      | .ok (.success (some current)) =>
+          if !(path == current) then pure (.ok (.success false))
+          else (do
+            let coverage ← ops.imageCoverageConfig
+            pure (.ok (.success (JuliaLean.base.int.eq requested.flags.coverage coverage)))) := by
+  unfold isCurrentCoverageRequest
+  split
+  · rename_i hnone
+    rw [hnone] at hpath
+    cases hpath
+  · rename_i value hsome
+    have he : value = path := Option.some.inj (hsome.symm.trans hpath)
+    subst value
+    rfl
+
+private theorem reqComplete {X Y E D CI CF V : Type}
+    (o : LOps X Y E D CI CF V) (ops : CoverageOps o)
+    (runtime : Runtime) (requested : Request) (world : World X D CI CF) :
+    let observed := (isCurrentCoverageRequest o ops runtime requested).run.run world
+    ((requested.flags.coverage_path = none ∨ ¬ PathMode runtime) →
+      observed = some (.ok (.ok (.success false)), world)) ∧
+    (∀ path, requested.flags.coverage_path = some path →
+      (PathMode runtime → Address runtime = 0 →
+        ∃ message : String,
+          observed = some (.ok (.ok (.juliaError (.jl (.argumentError message)))), world)) ∧
+      (PathMode runtime → Address runtime ≠ 0 →
+        ((¬ ∃ _region : CStringPrefix runtime.strings.heap (SpecPointer runtime), True) →
+          observed = some (.ok (.ok .undefinedMemory), world)) ∧
+        (∀ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+          (AllocationRefused runtime region.length →
+            observed = some (.ok (.ok (.juliaError .outOfMemory)), world)) ∧
+          (¬ AllocationRefused runtime region.length →
+            ((¬ PathMatches path runtime region) →
+              observed = some (.ok (.ok (.success false)), world)) ∧
+            (PathMatches path runtime region →
+              observed = (ops.imageCoverageConfig.run.run world).map
+                (fun (result, finalWorld) =>
+                  (result.map (fun code => .ok (.success
+                    (decide (requested.flags.coverage.val = code.val)))), finalWorld))))))) := by
+  dsimp only
+  constructor
+  · intro hearly
+    rcases hearly with hn | hm
+    · exact reqNoPath o ops runtime requested world hn
+    · have hout : currentCoveragePath runtime = .ok (.success none) := by
+        rw [covPathEquation, if_neg hm]
+      cases hn : requested.flags.coverage_path with
+      | none => exact reqNoPath o ops runtime requested world hn
+      | some path => rw [reqPath o ops runtime requested path hn, hout, lm_pure_run]
+  · intro path hpath
+    constructor
+    · intro hm hz
+      refine ⟨"cannot convert NULL to string", ?_⟩
+      simp only [reqPath o ops runtime requested path hpath, covNull runtime hm hz, lm_pure_run]
+    · intro hm hz
+      constructor
+      · intro hn
+        simp only [reqPath o ops runtime requested path hpath, covUndefined runtime hm hz hn, lm_pure_run]
+      · intro region
+        constructor
+        · intro ha
+          have hout := covAtRegion runtime hm hz region
+          rw [if_pos ha] at hout
+          simp only [reqPath o ops runtime requested path hpath, hout, lm_pure_run]
+        · intro ha
+          have hout := covAtRegion runtime hm hz region
+          rw [if_neg ha] at hout
+          constructor
+          · intro different
+            have hne : path ≠ covCopied runtime region.length := by
+              intro heq
+              exact different ((reqPathEq path runtime region).mpr heq)
+            have hbeq := beq_eq_false_iff_ne.mpr hne
+            simp only [reqPath o ops runtime requested path hpath, hout, eqRuntimeString,
+              hbeq, Bool.not_false, if_true, lm_pure_run]
+          · intro same
+            have heq := (reqPathEq path runtime region).mp same
+            simp only [reqPath o ops runtime requested path hpath, hout, eqRuntimeString,
+              heq, beq_self_eq_true, Bool.not_true, Bool.false_eq_true, if_false,
+              lm_bind_run, lm_pure_run]
+            cases hrun : ops.imageCoverageConfig.run.run world with
+            | none => rfl
+            | some step =>
+                rcases step with ⟨result, finalWorld⟩
+                cases result with
+                | error error => rfl
+                | ok code =>
+                    simp only [Option.map_some, Except.map,
+                      JuliaLean.Proofs.base.int.eq_eq]
+
+end JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest
+open JuliaLean
+open JuliaLean.base.loading
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageRequest
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageMemory (Runtime currentCoveragePath)
+open JuliaLean.base.strings.string (CStringPrefix)
+open JuliaLean.Proofs.base.loading
+open JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+
+def CompleteOutcomeReasonable : Prop :=
+  ∀ (X Y E D CI CF V : Type)
+    (o : LOps X Y E D CI CF V) (ops : CoverageOps o)
+    (runtime : Runtime) (requested : Request) (world : World X D CI CF),
+    JuliaLean.Reasonable.ReasonableJInt runtime.optionsAddress.address →
+    JuliaLean.Reasonable.ReasonableInt (Address runtime) →
+    (∀ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+      JuliaLean.Reasonable.ReasonableInt region.length) →
+    (∀ address : Nat, JuliaLean.Reasonable.ReasonableJInt (runtime.strings.heap.readByte address)) →
+    JuliaLean.Reasonable.ReasonableJInt requested.flags.debug_level →
+    JuliaLean.Reasonable.ReasonableJInt requested.flags.check_bounds →
+    JuliaLean.Reasonable.ReasonableJInt requested.flags.opt_level →
+    JuliaLean.Reasonable.ReasonableJInt requested.flags.coverage →
+    (∀ path, requested.flags.coverage_path = some path →
+      JuliaLean.Reasonable.ReasonableInt path.length ∧ ∀ byte ∈ path, JuliaLean.Reasonable.ReasonableInt byte.toNat) →
+    let observed := (isCurrentCoverageRequest o ops runtime requested).run.run world
+    ((requested.flags.coverage_path = none ∨ ¬ PathMode runtime) →
+      observed = some (.ok (.ok (.success false)), world)) ∧
+    (∀ path, requested.flags.coverage_path = some path →
+      (PathMode runtime → Address runtime = 0 →
+        ∃ message : String,
+          observed = some (.ok (.ok (.juliaError (.jl (.argumentError message)))), world)) ∧
+      (PathMode runtime → Address runtime ≠ 0 →
+        ((¬ ∃ _region : CStringPrefix runtime.strings.heap (SpecPointer runtime), True) →
+          observed = some (.ok (.ok .undefinedMemory), world)) ∧
+        (∀ region : CStringPrefix runtime.strings.heap (SpecPointer runtime),
+          (AllocationRefused runtime region.length →
+            observed = some (.ok (.ok (.juliaError .outOfMemory)), world)) ∧
+          (¬ AllocationRefused runtime region.length →
+            ((¬ PathMatches path runtime region) →
+              observed = some (.ok (.ok (.success false)), world)) ∧
+            (PathMatches path runtime region →
+              observed = (ops.imageCoverageConfig.run.run world).map
+                (fun (result, finalWorld) =>
+                  (result.map (fun code => .ok (.success
+                    (decide (requested.flags.coverage.val = code.val)))), finalWorld)))))))
+
+theorem CompleteOutcomeReasonable_weaken : CompleteOutcome → CompleteOutcomeReasonable := by
+  intro h X Y E D CI CF V o ops runtime requested world _ _ _ _ _ _ _ _ _
+  apply h X Y E D CI CF V o ops runtime requested world
+
+theorem CompleteOutcome_proven : CompleteOutcome := by
+  intro X Y E D CI CF V o ops runtime requested world
+  exact reqComplete o ops runtime requested world
+
+theorem CompleteOutcomeReasonable_proven : CompleteOutcomeReasonable :=
+  CompleteOutcomeReasonable_weaken CompleteOutcome_proven
+
+end JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions
+open JuliaLean
+open JuliaLean.base.loading
+open JuliaLean.base.loading.Models1Group9.CacheFlagOptions
+open JuliaLean.base.loading.Models1Group9.CurrentCoverageMemory (Runtime currentCoveragePath)
+open JuliaLean.base.strings.string (CStringPrefix)
+open JuliaLean.Proofs.base.loading
+open JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory
+
+def DefaultInputReasonable : Prop :=
+  ∀ (X Y E D CI CF V : Type)
+    (o : LOps X Y E D CI CF V) (cacheRuntime : CacheFlagsRuntimeOps o)
+    (coverageRuntime : CoverageOps o) (options : Runtime)
+    (overrides : Overrides) (world : World X D CI CF),
+    JuliaLean.Reasonable.ReasonableJInt options.optionsAddress.address →
+    JuliaLean.Reasonable.ReasonableInt (Address options) →
+    (∀ region : CStringPrefix options.strings.heap (SpecPointer options),
+      JuliaLean.Reasonable.ReasonableInt region.length) →
+    (∀ address : Nat, JuliaLean.Reasonable.ReasonableJInt (options.strings.heap.readByte address)) →
+    (∀ value, overrides.debug_level = some value → JuliaLean.Reasonable.ReasonableJInt value) →
+    (∀ value, overrides.check_bounds = some value → JuliaLean.Reasonable.ReasonableJInt value) →
+    (∀ value, overrides.opt_level = some value → JuliaLean.Reasonable.ReasonableJInt value) →
+    (∀ value, overrides.coverage = some value → JuliaLean.Reasonable.ReasonableJInt value) →
+    (∀ path, overrides.coverage_path = some (some path) →
+      JuliaLean.Reasonable.ReasonableInt path.bytes.length ∧ ∀ byte ∈ path.bytes, JuliaLean.Reasonable.ReasonableInt byte.toNat) →
+    let observed := (withOptions o cacheRuntime coverageRuntime options none overrides).run.run world
+    match cacheRuntime.jlCacheFlags.run.run world with
+    | none => observed = none
+    | some (.error error, next) => observed = some (.error error, next)
+    | some (.ok flags, afterFlags) =>
+        match coverageRuntime.imageCoverageConfig.run.run afterFlags with
+        | none => observed = none
+        | some (.error error, next) => observed = some (.error error, next)
+        | some (.ok coverage, afterCoverage) =>
+            let successful := fun path : Option Bytes =>
+              ∃ result : CacheFlags,
+                observed = some (.ok (.ok (.success result)), afterCoverage) ∧
+                Fields overrides (DefaultFields flags coverage path) result
+            (¬ PathMode options → successful none) ∧
+            (PathMode options → Address options = 0 →
+              ∃ message : String,
+                observed = some (.ok (.ok (.juliaError (.jl (.argumentError message)))),
+                  afterCoverage)) ∧
+            (PathMode options → Address options ≠ 0 →
+              ((¬ ∃ _region : CStringPrefix options.strings.heap (SpecPointer options), True) →
+                observed = some (.ok (.ok .undefinedMemory), afterCoverage)) ∧
+              (∀ region : CStringPrefix options.strings.heap (SpecPointer options),
+                (AllocationRefused options region.length →
+                  observed = some (.ok (.ok (.juliaError .outOfMemory)), afterCoverage)) ∧
+                (¬ AllocationRefused options region.length →
+                  ∃ bytes, CopiesPrefix options region.length bytes ∧ successful (some bytes))))
+
+theorem DefaultInputReasonable_weaken : DefaultInput → DefaultInputReasonable := by
+  intro h X Y E D CI CF V o cacheRuntime coverageRuntime options overrides world _ _ _ _ _ _ _ _ _
+  apply h X Y E D CI CF V o cacheRuntime coverageRuntime options overrides world
+
+private theorem optsConvertByte (byte : JInt .u8) :
+    JuliaLean.base.int.convert .i64 byte = .ok (JInt.wrap .i64 byte.val) := by
+  have hb := byte.property
+  change 0 ≤ byte.val ∧ byte.val ≤ 255 at hb
+  have fits : IntTy.i64.min ≤ byte.val ∧ byte.val ≤ IntTy.i64.max := by
+    change -9223372036854775808 ≤ byte.val ∧ byte.val ≤ 9223372036854775807
+    omega
+  unfold JuliaLean.base.int.convert JInt.convert
+  rw [dite_eq_left fits]
+  apply congrArg Except.ok
+  apply Subtype.ext
+  exact (wrapInt_of_inRange .i64 _ fits).symm
+
+private theorem optsFromByte (flags coverage : JInt .u8) (path : Option Bytes) :
+    fromUInt8Path flags coverage path = .ok (DefaultFields flags coverage path) := by
+  have hf := flags.property
+  have hc := coverage.property
+  change 0 ≤ flags.val ∧ flags.val ≤ 255 at hf
+  change 0 ≤ coverage.val ∧ coverage.val ≤ 255 at hc
+  have hcov : (JInt.wrap .i64 coverage.val).val = coverage.val :=
+    wrapInt_of_inRange .i64 _ (by
+      change -9223372036854775808 ≤ coverage.val ∧ coverage.val ≤ 9223372036854775807
+      omega)
+  have shift (n : Nat) (hn : n ≤ 6) :
+      (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 ((n : Int)))).val =
+        flags.val / Int.ofNat (2 ^ n) := by
+    have hnval : (JuliaLean.base.int.lit .i64 ((n : Int))).val = (n : Int) :=
+      wrapInt_of_inRange .i64 _ (by
+        change -9223372036854775808 ≤ (n : Int) ∧ (n : Int) ≤ 9223372036854775807
+        omega)
+    have hs := shr_u8_val flags (JuliaLean.base.int.lit .i64 (n : Int)) (by rw [hnval]; omega)
+    rw [hnval] at hs
+    exact hs
+  have bit0 : (JuliaLean.base.int.band (JuliaLean.base.int.widenTo .i64 flags)
+      (JuliaLean.base.int.lit .i64 1)).val = flags.val % 2 := band_widen_u8_one_val flags
+  have bit5 : (JuliaLean.base.int.band
+      (JuliaLean.base.int.widenTo .i64
+        (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 5)))
+      (JuliaLean.base.int.lit .i64 1)).val = (flags.val / 32) % 2 := by
+    rw [band_widen_u8_one_val]
+    exact congrArg (fun v : Int => v % 2) (shift 5 (by decide))
+  have castField (n : Nat) :
+      Int.ofNat (flags.val.toNat / n % 4) = flags.val / (n : Int) % 4 := by
+    change ((flags.val.toNat / n % 4 : Nat) : Int) = _
+    rw [Int.natCast_emod, Int.natCast_ediv, Int.toNat_of_nonneg hf.1] <;> rfl
+  have hdebug : JuliaLean.base.int.band
+      (JuliaLean.base.int.widenTo .i64
+        (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 1)))
+      (JuliaLean.base.int.lit .i64 3) =
+      JInt.wrap .i64 (Int.ofNat ((flags.val.toNat / 2) % 4)) := by
+    apply Subtype.ext
+    rw [band_widen_u8_three_val]
+    have hr : (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 1)).val = flags.val / 2 :=
+      shift 1 (by decide)
+    rw [hr]
+    have fits : IntTy.i64.min ≤ Int.ofNat ((flags.val.toNat / 2) % 4) ∧
+        Int.ofNat ((flags.val.toNat / 2) % 4) ≤ IntTy.i64.max := by
+      change -9223372036854775808 ≤ Int.ofNat ((flags.val.toNat / 2) % 4) ∧
+        Int.ofNat ((flags.val.toNat / 2) % 4) ≤ 9223372036854775807
+      rw [castField 2]
+      omega
+    exact ((wrapInt_of_inRange .i64 _ fits).trans (castField 2)).symm
+  have hbounds : JuliaLean.base.int.band
+      (JuliaLean.base.int.widenTo .i64
+        (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 3)))
+      (JuliaLean.base.int.lit .i64 3) =
+      JInt.wrap .i64 (Int.ofNat ((flags.val.toNat / 8) % 4)) := by
+    apply Subtype.ext
+    rw [band_widen_u8_three_val]
+    have hr : (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 3)).val = flags.val / 8 :=
+      shift 3 (by decide)
+    rw [hr]
+    have fits : IntTy.i64.min ≤ Int.ofNat ((flags.val.toNat / 8) % 4) ∧
+        Int.ofNat ((flags.val.toNat / 8) % 4) ≤ IntTy.i64.max := by
+      change -9223372036854775808 ≤ Int.ofNat ((flags.val.toNat / 8) % 4) ∧
+        Int.ofNat ((flags.val.toNat / 8) % 4) ≤ 9223372036854775807
+      rw [castField 8]
+      omega
+    exact ((wrapInt_of_inRange .i64 _ fits).trans (castField 8)).symm
+  have hopt : JuliaLean.base.int.band
+      (JuliaLean.base.int.widenTo .i64
+        (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 6)))
+      (JuliaLean.base.int.lit .i64 3) =
+      JInt.wrap .i64 (Int.ofNat ((flags.val.toNat / 64) % 4)) := by
+    apply Subtype.ext
+    rw [band_widen_u8_three_val]
+    have hr : (JuliaLean.base.int.shr_Int flags (JuliaLean.base.int.lit .i64 6)).val = flags.val / 64 :=
+      shift 6 (by decide)
+    rw [hr]
+    have fits : IntTy.i64.min ≤ Int.ofNat ((flags.val.toNat / 64) % 4) ∧
+        Int.ofNat ((flags.val.toNat / 64) % 4) ≤ IntTy.i64.max := by
+      change -9223372036854775808 ≤ Int.ofNat ((flags.val.toNat / 64) % 4) ∧
+        Int.ofNat ((flags.val.toNat / 64) % 4) ≤ 9223372036854775807
+      rw [castField 64]
+      omega
+    exact ((wrapInt_of_inRange .i64 _ fits).trans (castField 64)).symm
+  have hb0 : decide (flags.val % 2 = 1) = decide (flags.val.toNat % 2 = 1) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    omega
+  have hb5 : decide ((flags.val / 32) % 2 = 1) =
+      decide ((flags.val.toNat / 32) % 2 = 1) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    omega
+  unfold fromUInt8Path JuliaLean.base.loading.Models1Group9.Flags.fromUInt8BitInteger
+  rw [boolFromReal_bit _ (bit0 ▸ mod_two_zero_or_one flags.val),
+    boolFromReal_bit _ (bit5 ▸ mod_two_zero_or_one (flags.val / 32)),
+    convert_i64_self, convert_i64_self, convert_i64_self, optsConvertByte]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
+    CacheFlags_fields, hdebug, hbounds, hopt, bit0, bit5, hb0, hb5]
+  unfold keywordBody DefaultFields
+  simp only [Option.getD_none, Option.getD_some, JuliaLean.base.int.eqSame,
+    JuliaLean.Proofs.base.int.eq_int_eq, hcov,
+    show (JuliaLean.base.int.lit .i64 0).val = 0 from rfl,
+    decide_eq_true_eq]
+
+private theorem optsFields (overrides : Overrides) (original : CacheFlags) :
+    Fields overrides original (keywordBody original (eraseOverrides overrides)) := by
+  unfold Fields keywordBody eraseOverrides
+  dsimp only
+  rw [eqSame_int_lit_i64_zero]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro h; simp [h]
+  · intro v h; simp [h]
+  · intro h; simp [h]
+  · intro v h; simp [h]
+  · intro h; simp [h]
+  · intro v h; simp [h]
+  · intro h; simp [h]
+  · intro v h; simp [h]
+  · intro h; simp [h]
+  · intro v h; simp [h]
+  · intro h; simp [h]
+  · intro v h; simp [h]
+  · intro h; simp [h]
+  · intro hne
+    simp only [hne, decide_false, Bool.false_eq_true, if_false]
+    refine ⟨?_, ?_, ?_⟩
+    · intro h; simp [h]
+    · intro h; simp [h]
+    · intro path h; simp [h]
+
+private theorem optsRun {X Y E D CI CF V : Type}
+    (o : LOps X Y E D CI CF V) (cacheRuntime : CacheFlagsRuntimeOps o)
+    (coverageRuntime : CoverageOps o) (options : Runtime)
+    (overrides : Overrides) (world : World X D CI CF) :
+    (withOptions o cacheRuntime coverageRuntime options none overrides).run.run world =
+      match cacheRuntime.jlCacheFlags.run.run world with
+      | none => none
+      | some (.error error, next) => some (.error error, next)
+      | some (.ok flags, afterFlags) =>
+          match coverageRuntime.imageCoverageConfig.run.run afterFlags with
+          | none => none
+          | some (.error error, next) => some (.error error, next)
+          | some (.ok coverage, afterCoverage) =>
+              match currentCoveragePath options with
+              | .error error => some (.ok (.error error), afterCoverage)
+              | .ok (.juliaError error) => some (.ok (.ok (.juliaError error)), afterCoverage)
+              | .ok .undefinedMemory => some (.ok (.ok .undefinedMemory), afterCoverage)
+              | .ok (.success path) =>
+                  some (.ok (.ok (.success
+                    (keywordBody (DefaultFields flags coverage path) (eraseOverrides overrides)))),
+                    afterCoverage) := by
+  unfold withOptions
+  rw [lm_bind_run]
+  cases hc : cacheRuntime.jlCacheFlags.run.run world with
+  | none => rfl
+  | some step =>
+      rcases step with ⟨result, afterFlags⟩
+      cases result with
+      | error error => rfl
+      | ok flags =>
+          dsimp only
+          rw [lm_bind_run]
+          cases hi : coverageRuntime.imageCoverageConfig.run.run afterFlags with
+          | none => rfl
+          | some step =>
+              rcases step with ⟨result, afterCoverage⟩
+              cases result with
+              | error error => rfl
+              | ok coverage =>
+                  cases hp : currentCoveragePath options with
+                  | error error => rfl
+                  | ok result =>
+                      cases result with
+                      | juliaError error => rfl
+                      | undefinedMemory => rfl
+                      | success path =>
+                          dsimp only
+                          rw [optsFromByte]
+                          rfl
+
+private theorem optsComplete {X Y E D CI CF V : Type}
+    (o : LOps X Y E D CI CF V) (cacheRuntime : CacheFlagsRuntimeOps o)
+    (coverageRuntime : CoverageOps o) (options : Runtime)
+    (overrides : Overrides) (world : World X D CI CF) :
+    let observed := (withOptions o cacheRuntime coverageRuntime options none overrides).run.run world
+    match cacheRuntime.jlCacheFlags.run.run world with
+    | none => observed = none
+    | some (.error error, next) => observed = some (.error error, next)
+    | some (.ok flags, afterFlags) =>
+        match coverageRuntime.imageCoverageConfig.run.run afterFlags with
+        | none => observed = none
+        | some (.error error, next) => observed = some (.error error, next)
+        | some (.ok coverage, afterCoverage) =>
+            let successful := fun path : Option Bytes =>
+              ∃ result : CacheFlags,
+                observed = some (.ok (.ok (.success result)), afterCoverage) ∧
+                Fields overrides (DefaultFields flags coverage path) result
+            (¬ PathMode options → successful none) ∧
+            (PathMode options → Address options = 0 →
+              ∃ message : String,
+                observed = some (.ok (.ok (.juliaError (.jl (.argumentError message)))),
+                  afterCoverage)) ∧
+            (PathMode options → Address options ≠ 0 →
+              ((¬ ∃ _region : CStringPrefix options.strings.heap (SpecPointer options), True) →
+                observed = some (.ok (.ok .undefinedMemory), afterCoverage)) ∧
+              (∀ region : CStringPrefix options.strings.heap (SpecPointer options),
+                (AllocationRefused options region.length →
+                  observed = some (.ok (.ok (.juliaError .outOfMemory)), afterCoverage)) ∧
+                (¬ AllocationRefused options region.length →
+                  ∃ bytes, CopiesPrefix options region.length bytes ∧ successful (some bytes)))) := by
+  dsimp only
+  simp only [optsRun]
+  cases hc : cacheRuntime.jlCacheFlags.run.run world with
+  | none => rfl
+  | some step =>
+      rcases step with ⟨result, afterFlags⟩
+      cases result with
+      | error error => rfl
+      | ok flags =>
+          dsimp only
+          cases hi : coverageRuntime.imageCoverageConfig.run.run afterFlags with
+          | none => simp only [hi]
+          | some step =>
+              rcases step with ⟨result, afterCoverage⟩
+              cases result with
+              | error error => simp only [hi]
+              | ok coverage =>
+                  dsimp only
+                  refine ⟨?_, ?_, ?_⟩
+                  · intro hm
+                    have hp : currentCoveragePath options = .ok (.success none) := by
+                      rw [covPathEquation, if_neg hm]
+                    rw [hp]
+                    exact ⟨_, rfl, optsFields overrides _⟩
+                  · intro hm hz
+                    rw [covNull options hm hz]
+                    exact ⟨"cannot convert NULL to string", rfl⟩
+                  · intro hm hz
+                    constructor
+                    · intro hn
+                      rw [covUndefined options hm hz hn]
+                    · intro region
+                      constructor
+                      · intro ha
+                        rw [covAtRegion options hm hz region, if_pos ha]
+                      · intro ha
+                        rw [covAtRegion options hm hz region, if_neg ha]
+                        exact ⟨_, covCopies options region.length,
+                          _, rfl, optsFields overrides _⟩
+
+theorem DefaultInput_proven : DefaultInput := by
+  intro X Y E D CI CF V o cacheRuntime coverageRuntime options overrides world
+  exact optsComplete o cacheRuntime coverageRuntime options overrides world
+
+theorem DefaultInputReasonable_proven : DefaultInputReasonable :=
+  DefaultInputReasonable_weaken DefaultInput_proven
+
+end JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions
+
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.Registry JuliaLean.base.loading
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean JuliaLean.Reasonable
+open JuliaLean.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean.base.strings.string (JString)
+open JuliaLean.base.operators (Truth)
+
+private def batchMembershipReasonable (heap : Heap) (vector : Nat) (name : JString) : Prop :=
+  ReasonableInt vector ∧
+  ReasonableInt name.bytes.length ∧
+  (∀ byte ∈ name.bytes, ReasonableInt byte.toNat) ∧
+  ReasonableInt heap.arrays.length ∧
+  ReasonableInt heap.memories.length ∧
+  (∀ header ∈ heap.arrays,
+    ReasonableInt header.reference.1 ∧
+    ReasonableJInt header.reference.2 ∧ ReasonableJInt header.size) ∧
+  ∀ cells ∈ heap.memories,
+    ReasonableInt cells.length ∧
+    ∀ cell ∈ cells, ∀ value, cell = some value →
+      ReasonableInt value.bytes.length ∧
+      ∀ byte ∈ value.bytes, ReasonableInt byte.toNat
+
+
+end JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean
+open JuliaLean.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean.base.strings.string (JString)
+open JuliaLean.base.operators (Truth)
+
+private theorem batchReadBind {A B : Type}
+    (action : ReadM A) (next : A → ReadM B) :
+    (action >>= next).run =
+      match action.run with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok value) => (next value).run := by
+  simp only [Bind.bind, ExceptT.bind, ExceptT.run, ExceptT.mk, Option.bind]
+  cases action with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem batchDependencyFromMembership
+    (membership : MembershipOutcome) : DependencyOutcome := by
+  intro heap vector name constructible
+  obtain ⟨response, observed, description⟩ := membership heap vector name constructible
+  change (member heap name vector).run = some response at observed
+  cases response with
+  | error error =>
+      refine ⟨.error error, ?_, ?_⟩
+      unfold depStanzaGet
+      rw [batchReadBind, observed] <;> rfl
+      cases error with
+      | inl error => cases error <;> exact description
+      | inr error => exact description
+  | ok value =>
+      cases value with
+      | true =>
+          refine ⟨.ok (some (JuliaLean.base.pkgid.PkgId_1
+            (fun string : JString => string.bytes) name)), ?_, rfl, rfl, description⟩
+          unfold depStanzaGet
+          rw [batchReadBind, observed] <;> rfl
+      | false =>
+          refine ⟨.ok none, ?_, description⟩
+          unfold depStanzaGet
+          rw [batchReadBind, observed] <;> rfl
+      | missing =>
+          exact False.elim description
+
+private theorem batchNoMatchNil (name : JString) : NoMatch [] name := by
+  intro slot impossible
+  cases impossible
+
+private theorem batchNoMatchCons (name value : JString) (rest : List (Option JString))
+    (different : value.bytes ≠ name.bytes) (tail : NoMatch rest name) :
+    NoMatch (some value :: rest) name := by
+  intro slot present
+  cases present with
+  | head => exact ⟨value, rfl, different⟩
+  | tail _ present => exact tail slot present
+
+private theorem batchMatchHead (name value : JString) (rest : List (Option JString))
+    (same : value.bytes = name.bytes) :
+    MatchBeforeGap (some value :: rest) name := by
+  refine ⟨[], value, rest, rfl, same, ?_⟩
+  intro slot impossible
+  cases impossible
+
+private theorem batchMatchCons (name value : JString) (rest : List (Option JString))
+    (tail : MatchBeforeGap rest name) :
+    MatchBeforeGap (some value :: rest) name := by
+  obtain ⟨prior, matched, suffix, shape, same, assigned⟩ := tail
+  refine ⟨some value :: prior, matched, suffix, ?_, same, ?_⟩
+  · rw [shape] <;> rfl
+  · intro slot present
+    cases present with
+    | head => rfl
+    | tail _ present => exact assigned slot present
+
+private theorem batchGapHead (name : JString) (rest : List (Option JString)) :
+    GapBeforeMatch (none :: rest) name :=
+  ⟨[], rest, rfl, batchNoMatchNil name⟩
+
+private theorem batchGapCons (name value : JString) (rest : List (Option JString))
+    (different : value.bytes ≠ name.bytes) (tail : GapBeforeMatch rest name) :
+    GapBeforeMatch (some value :: rest) name := by
+  obtain ⟨prior, suffix, shape, priorDifferent⟩ := tail
+  refine ⟨some value :: prior, suffix, ?_, batchNoMatchCons name value prior different priorDifferent⟩
+  rw [shape] <;> rfl
+
+private theorem batchReadPure {A : Type} (value : A) :
+    (pure value : ReadM A).run = some (.ok value) := rfl
+
+private theorem batchMutationPure {A : Type} (value : A) (heap : Heap) :
+    (pure value : JuliaLean.base.array.MutationM JString A).run heap =
+      (.ok value, heap) := rfl
+
+private theorem batchMutationThrow {A : Type}
+    (error : JuliaLean.base.array.Error) (heap : Heap) :
+    (throw error : JuliaLean.base.array.MutationM JString A).run heap =
+      (.error error, heap) := rfl
+
+private theorem batchMutationBind {A B : Type}
+    (action : JuliaLean.base.array.MutationM JString A)
+    (next : A → JuliaLean.base.array.MutationM JString B) (heap : Heap) :
+    (action >>= next).run heap =
+      match action.run heap with
+      | (.ok value, after) => (next value).run after
+      | (.error error, after) => (.error error, after) := by
+  simp only [ExceptT.run, Bind.bind, ExceptT.bind, ExceptT.mk, StateT.bind,
+    ExceptT.bindCont]
+  all_goals
+    cases action heap with
+    | mk result after => cases result <;> rfl
+
+private theorem batchMutationGet (heap : Heap) :
+    (get : JuliaLean.base.array.MutationM JString Heap).run heap =
+      (.ok heap, heap) := rfl
+
+private theorem batchHeaderRun (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) :
+    (JuliaLean.base.array.mutableVector vector).run heap = (.ok header, heap) := by
+  simp only [JuliaLean.base.array.mutableVector, batchMutationBind,
+    batchMutationGet, hheader, batchMutationPure]
+
+private theorem batchMemoryRun (heap : Heap) (memory : Nat)
+    (cells : List (Option JString))
+    (hmemory : heap.memories[memory]? = some cells) :
+    (JuliaLean.base.array.memoryRead memory).run heap = (.ok cells, heap) := by
+  simp only [JuliaLean.base.array.memoryRead, batchMutationBind,
+    batchMutationGet, hmemory, batchMutationPure]
+
+private theorem batchLengthRun (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) :
+    (JuliaLean.base.array.mutableLength vector).run heap = (.ok header.size, heap) := by
+  simp only [JuliaLean.base.array.mutableLength, batchMutationBind,
+    batchHeaderRun heap vector header hheader, batchMutationPure]
+
+private theorem batchReadLength (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) :
+    (readArray heap (JuliaLean.base.array.mutableLength vector)).run =
+      some (.ok header.size) := by
+  simp only [readArray, batchLengthRun heap vector header hheader] <;> rfl
+
+private theorem batchOneVal : (JInt.wrap .i64 1).val = 1 := rfl
+
+private theorem batchReadBounds (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) (index : JInt .i64) :
+    (readArray heap (JuliaLean.base.array.mutableInBounds vector index)).run =
+      some (.ok (decide (1 ≤ index.val ∧ index.val ≤ header.size.val))) := by
+  simp only [readArray, JuliaLean.base.array.mutableInBounds, batchMutationBind,
+    batchLengthRun heap vector header hheader, batchMutationPure] <;> rfl
+
+private theorem batchReadCell (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector) (cells : List (Option JString))
+    (hheader : heap.arrays[vector]? = some header)
+    (hmemory : heap.memories[header.reference.1]? = some cells)
+    (index : JInt .i64) (cell : Option JString)
+    (hin : 1 ≤ index.val ∧ index.val ≤ header.size.val)
+    (hcell : cells[(header.reference.2.val + index.val - 2).toNat]? = some cell) :
+    (readArray heap (JuliaLean.base.array.mutableGet vector index)).run =
+      some (match cell with
+        | none => .error (.inl .undefinedReference)
+        | some value => .ok value) := by
+  have hin' : 1 ≤ index.val ∧ index ≤ header.size := hin
+  cases cell <;>
+    simp [readArray, JuliaLean.base.array.mutableGet,
+      batchMutationBind, batchHeaderRun heap vector header hheader,
+      batchMemoryRun heap header.reference.1 cells hmemory, hin', hcell,
+      batchMutationPure, batchMutationThrow] <;> rfl
+
+private theorem batchFirstIndex (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) :
+    (firstIndex heap vector).run = some (.ok (JInt.wrap .i64 1)) := by
+  simp [firstIndex, batchReadBind, batchReadLength heap vector header hheader,
+    JuliaLean.base.abstractarray.firstindexArray,
+    JuliaLean.base.abstractarray.eachindexDense,
+    JuliaLean.base.range.unchecked_oneto, JuliaLean.base.range.first_OneTo] <;> rfl
+
+private theorem batchIterateInitial (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) :
+    iterate heap vector none = iterate heap vector (some (JInt.wrap .i64 1)) := by
+  change (iterate heap vector none).run =
+    (iterate heap vector (some (JInt.wrap .i64 1))).run
+  simp only [iterate, JuliaLean.base.abstractarray.iterateStartingLinear,
+    batchReadBind, batchReadPure, batchFirstIndex heap vector header hheader]
+
+private theorem batchNatVal (n : Nat) (hn : n < 2 ^ 63) :
+    (JInt.wrap .i64 (n : Int)).val = (n : Int) := by
+  change wrapInt .i64 (n : Int) = (n : Int)
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ (n : Int) ∧ (n : Int) ≤ 9223372036854775807
+  omega
+
+private theorem batchNextIndex (position : Nat) (hsmall : position + 1 < 2 ^ 63) :
+    JuliaLean.base.int.add (JInt.wrap .i64 ((position + 1 : Nat) : Int))
+      (JInt.wrap .i64 1) = JInt.wrap .i64 ((position + 2 : Nat) : Int) := by
+  apply Subtype.ext
+  change (JuliaLean.base.int.add_int _ _).val =
+    (JInt.wrap .i64 ((position + 2 : Nat) : Int)).val
+  rw [JuliaLean.Proofs.base.int.add_int_val,
+    batchNatVal (position + 1) hsmall, batchOneVal]
+  change wrapInt .i64 (((position + 1 : Nat) : Int) + 1) =
+    wrapInt .i64 ((position + 2 : Nat) : Int)
+  congr 1
+
+private theorem batchWindowLength (cells : List (Option JString))
+    (offset count : Nat) (within : offset + count ≤ cells.length) :
+    ((cells.drop offset).take count).length = count := by
+  simp only [List.length_take, List.length_drop]
+  omega
+
+private theorem batchWindowLookup (cells : List (Option JString))
+    (offset count position : Nat) (within : position < count) :
+    ((cells.drop offset).take count)[position]? = cells[offset + position]? := by
+  simp only [List.getElem?_take, if_pos within, List.getElem?_drop]
+
+private theorem batchIterateEnd (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) (count : Nat)
+    (hsize : header.size.val = (count : Int)) (hsmall : count + 1 < 2 ^ 63) :
+    (iterate heap vector (some (JInt.wrap .i64 ((count + 1 : Nat) : Int)))).run =
+      some (.ok none) := by
+  have out : ¬ (1 ≤ (JInt.wrap .i64 ((count + 1 : Nat) : Int)).val ∧
+      (JInt.wrap .i64 ((count + 1 : Nat) : Int)).val ≤ header.size.val) := by
+    rw [batchNatVal (count + 1) hsmall, hsize]
+    omega
+  simp only [iterate, JuliaLean.base.abstractarray.iterateArray,
+    JuliaLean.base.abstractarray.iterateInteger, batchReadBind, batchReadPure,
+    batchReadBounds heap vector header hheader, decide_eq_false out, Bool.not_false,
+    if_true]
+
+private theorem batchIterateCell (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector) (cells : List (Option JString))
+    (hheader : heap.arrays[vector]? = some header)
+    (hmemory : heap.memories[header.reference.1]? = some cells)
+    (offset count position : Nat) (cell : Option JString)
+    (hoffset : header.reference.2.val = (offset : Int) + 1)
+    (hsize : header.size.val = (count : Int))
+    (hsmall : count + 1 < 2 ^ 63) (hposition : position < count)
+    (hcell : ((cells.drop offset).take count)[position]? = some cell) :
+    (iterate heap vector (some (JInt.wrap .i64 ((position + 1 : Nat) : Int)))).run =
+      some (match cell with
+        | none => .error (.inl .undefinedReference)
+        | some value => .ok (some
+            (value, JInt.wrap .i64 ((position + 2 : Nat) : Int)))) := by
+  have indexSmall : position + 1 < 2 ^ 63 := by omega
+  have inside : 1 ≤ (JInt.wrap .i64 ((position + 1 : Nat) : Int)).val ∧
+      (JInt.wrap .i64 ((position + 1 : Nat) : Int)).val ≤ header.size.val := by
+    rw [batchNatVal (position + 1) indexSmall, hsize]
+    omega
+  have address :
+      (header.reference.2.val +
+        (JInt.wrap .i64 ((position + 1 : Nat) : Int)).val - 2).toNat =
+      offset + position := by
+    rw [hoffset, batchNatVal (position + 1) indexSmall]
+    omega
+  have rawCell : cells[(header.reference.2.val +
+      (JInt.wrap .i64 ((position + 1 : Nat) : Int)).val - 2).toNat]? = some cell := by
+    rw [address]
+    rw [batchWindowLookup cells offset count position hposition] at hcell
+    exact hcell
+  have readCell := batchReadCell heap vector header cells hheader hmemory
+    (JInt.wrap .i64 ((position + 1 : Nat) : Int)) cell inside rawCell
+  cases cell <;>
+    simp only [iterate, JuliaLean.base.abstractarray.iterateArray,
+      JuliaLean.base.abstractarray.iterateInteger, batchReadBind, batchReadPure,
+      batchReadBounds heap vector header hheader, decide_eq_true inside, Bool.not_true,
+      Bool.false_eq_true, if_false, readCell, batchNextIndex position indexSmall] <;> rfl
+
+private theorem batchEqualTrue (value name : JString) (same : value.bytes = name.bytes) :
+    equal value name = .true := by
+  simp [equal, JuliaLean.base.strings.string.eqString, same]
+
+private theorem batchEqualFalse (value name : JString) (different : value.bytes ≠ name.bytes) :
+    equal value name = .false := by
+  simp [equal, JuliaLean.base.strings.string.eqString, different]
+
+private theorem batchAnyEnd {State : Type}
+    (next : Option State → ReadM (Option (JString × State)))
+    (name : JString) (state : Option State)
+    (stopped : (next state).run = some (.ok none)) :
+    (JuliaLean.base.anyall.anyIterate next (fun value => pure (equal value name))
+      false state).run = some (.ok .false) := by
+  unfold JuliaLean.base.anyall.anyIterate
+  simp only [batchReadBind, batchReadPure, stopped] <;> rfl
+
+private theorem batchAnyGap {State : Type}
+    (next : Option State → ReadM (Option (JString × State)))
+    (name : JString) (state : Option State)
+    (failed : (next state).run = some (.error (.inl .undefinedReference))) :
+    (JuliaLean.base.anyall.anyIterate next (fun value => pure (equal value name))
+      false state).run = some (.error (.inl .undefinedReference)) := by
+  unfold JuliaLean.base.anyall.anyIterate
+  simp only [batchReadBind, batchReadPure, failed] <;> rfl
+
+private theorem batchAnyMatch {State : Type}
+    (next : Option State → ReadM (Option (JString × State)))
+    (name value : JString) (state : Option State) (following : State)
+    (observed : (next state).run = some (.ok (some (value, following))))
+    (same : value.bytes = name.bytes) :
+    (JuliaLean.base.anyall.anyIterate next (fun value => pure (equal value name))
+      false state).run = some (.ok .true) := by
+  unfold JuliaLean.base.anyall.anyIterate
+  simp only [batchReadBind, batchReadPure, observed, batchEqualTrue value name same] <;> rfl
+
+private theorem batchAnySkip {State : Type}
+    (next : Option State → ReadM (Option (JString × State)))
+    (name value : JString) (state : Option State) (following : State)
+    (observed : (next state).run = some (.ok (some (value, following))))
+    (different : value.bytes ≠ name.bytes) :
+    (JuliaLean.base.anyall.anyIterate next (fun value => pure (equal value name))
+      false state).run =
+    (JuliaLean.base.anyall.anyIterate next (fun value => pure (equal value name))
+      false (some following)).run := by
+  conv => lhs; unfold JuliaLean.base.anyall.anyIterate
+  simp only [batchReadBind, batchReadPure, observed, batchEqualFalse value name different] <;> rfl
+
+private theorem batchAnyInitial (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector)
+    (hheader : heap.arrays[vector]? = some header) (name : JString) :
+    (JuliaLean.base.anyall.anyIterate (iterate heap vector)
+      (fun value => pure (equal value name)) false none).run =
+    (JuliaLean.base.anyall.anyIterate (iterate heap vector)
+      (fun value => pure (equal value name)) false (some (JInt.wrap .i64 1))).run := by
+  unfold JuliaLean.base.anyall.anyIterate
+  rw [batchIterateInitial heap vector header hheader]
+
+private theorem batchMemberBody (heap : Heap) (vector : Nat) (name : JString) :
+    member heap name vector =
+      JuliaLean.base.anyall.anyIterate (iterate heap vector)
+        (fun value => pure (equal value name)) false none := rfl
+
+private def batchDescription (slots : List (Option JString)) (name : JString) :
+    Except Error Truth → Prop
+  | .ok .true => MatchBeforeGap slots name
+  | .ok .false => NoMatch slots name
+  | .error (.inl .undefinedReference) => GapBeforeMatch slots name
+  | _ => False
+
+private theorem batchDescriptionCons (value name : JString)
+    (rest : List (Option JString)) (response : Except Error Truth)
+    (different : value.bytes ≠ name.bytes)
+    (tail : batchDescription rest name response) :
+    batchDescription (some value :: rest) name response := by
+  cases response with
+  | ok truth =>
+      cases truth with
+      | true => exact batchMatchCons name value rest tail
+      | false => exact batchNoMatchCons name value rest different tail
+      | missing => exact False.elim tail
+  | error error =>
+      cases error with
+      | inr error => exact False.elim tail
+      | inl error =>
+          cases error <;> simp only [batchDescription] at tail ⊢
+          exact batchGapCons name value rest different tail
+
+private theorem batchScanWindow (heap : Heap) (vector : Nat)
+    (header : JuliaLean.base.array.MutableVector) (cells : List (Option JString))
+    (hheader : heap.arrays[vector]? = some header)
+    (hmemory : heap.memories[header.reference.1]? = some cells)
+    (offset count : Nat)
+    (hoffset : header.reference.2.val = (offset : Int) + 1)
+    (hsize : header.size.val = (count : Int))
+    (hsmall : count + 1 < 2 ^ 63) (within : offset + count ≤ cells.length)
+    (name : JString) (rest : List (Option JString)) :
+    ∀ position, position ≤ count →
+      ((cells.drop offset).take count).drop position = rest →
+      ∃ response : Except Error Truth,
+        (JuliaLean.base.anyall.anyIterate (iterate heap vector)
+          (fun value => pure (equal value name)) false
+          (some (JInt.wrap .i64 ((position + 1 : Nat) : Int)))).run = some response ∧
+        batchDescription rest name response := by
+  have windowLength := batchWindowLength cells offset count within
+  induction rest with
+  | nil =>
+      intro position positionBound shape
+      have lengthEq := congrArg List.length shape
+      simp only [List.length_drop, windowLength, List.length_nil] at lengthEq
+      have endPosition : position = count := by omega
+      subst position
+      refine ⟨.ok .false, ?_, batchNoMatchNil name⟩
+      exact batchAnyEnd (iterate heap vector) name _
+        (batchIterateEnd heap vector header hheader count hsize hsmall)
+  | cons cell rest ih =>
+      intro position positionBound shape
+      have lengthEq := congrArg List.length shape
+      simp only [List.length_drop, windowLength, List.length_cons] at lengthEq
+      have positionInside : position < count := by omega
+      have cellAt : ((cells.drop offset).take count)[position]? = some cell := by
+        have first := congrArg (fun slots : List (Option JString) => slots[0]?) shape
+        simpa only [List.getElem?_drop, Nat.add_zero, List.getElem?_cons_zero] using first
+      have step := batchIterateCell heap vector header cells hheader hmemory
+        offset count position cell hoffset hsize hsmall positionInside cellAt
+      cases cell with
+      | none =>
+          refine ⟨.error (.inl .undefinedReference), ?_, batchGapHead name rest⟩
+          exact batchAnyGap (iterate heap vector) name _ step
+      | some value =>
+          by_cases same : value.bytes = name.bytes
+          · refine ⟨.ok .true, ?_, batchMatchHead name value rest same⟩
+            exact batchAnyMatch (iterate heap vector) name value _ _ step same
+          · have followingShape :
+                ((cells.drop offset).take count).drop (position + 1) = rest := by
+              rw [List.drop_add_one_eq_tail_drop, shape]
+              rfl
+            obtain ⟨response, following, description⟩ :=
+              ih (position + 1) (by omega) followingShape
+            refine ⟨response, ?_, batchDescriptionCons value name rest response same description⟩
+            rw [batchAnySkip (iterate heap vector) name value _ _ step same]
+            simpa only [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using following
+
+private theorem batchMembershipRun (heap : Heap) (vector : Nat) (name : JString)
+    (constructible : Constructible heap vector) :
+    ∃ response : Except Error Truth,
+      (extMayLoadWeakdep heap vector name).run = some response ∧
+      match response with
+      | .ok .true => MatchBeforeGap (heap.contents vector) name
+      | .ok .false => NoMatch (heap.contents vector) name
+      | .error (.inl .undefinedReference) => GapBeforeMatch (heap.contents vector) name
+      | _ => False := by
+  rcases constructible with ⟨valid, header, cells, hheader, hmemory, memoryBound⟩
+  have representation :
+      0 ≤ header.size.val ∧ 1 ≤ header.reference.2.val ∧
+      header.reference.2.val - 1 + header.size.val ≤ (cells.length : Int) ∧
+      cells.length < 2 ^ 63 := by
+    simpa only [JuliaLean.base.array.MutableMemory.validVector, hheader, hmemory] using valid
+  let offset := (header.reference.2.val - 1).toNat
+  let count := header.size.val.toNat
+  have hoffset : header.reference.2.val = (offset : Int) + 1 := by
+    dsimp [offset]
+    omega
+  have hsize : header.size.val = (count : Int) := by
+    dsimp [count]
+    omega
+  have within : offset + count ≤ cells.length := by
+    rw [hoffset, hsize] at representation
+    omega
+  have hsmall : count + 1 < 2 ^ 63 := by
+    have counts : count ≤ cells.length := by omega
+    change cells.length * 8 < 9223372036854775806 at memoryBound
+    omega
+  have contents : heap.contents vector = (cells.drop offset).take count := by
+    simp only [JuliaLean.base.array.MutableMemory.contents, hheader, hmemory,
+      Option.getD_some] <;> rfl
+  obtain ⟨response, scanned, description⟩ :=
+    batchScanWindow heap vector header cells hheader hmemory offset count
+      hoffset hsize hsmall within name ((cells.drop offset).take count) 0
+      (Nat.zero_le _) (by rfl)
+  refine ⟨response, ?_, ?_⟩
+  · change (member heap name vector).run = some response
+    rw [batchMemberBody, batchAnyInitial heap vector header hheader name]
+    exact scanned
+  · rw [contents]
+    exact description
+
+
+end JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean JuliaLean.Reasonable
+open JuliaLean.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean.base.strings.string (JString)
+open JuliaLean.base.operators (Truth)
+
+def MembershipOutcomeReasonable : Prop :=
+  ∀ (heap : Heap) (vector : Nat) (name : JString),
+    batchMembershipReasonable heap vector name →
+    Constructible heap vector →
+    ∃ response : Except Error Truth,
+      (extMayLoadWeakdep heap vector name).run = some response ∧
+      match response with
+      | .ok .true => MatchBeforeGap (heap.contents vector) name
+      | .ok .false => NoMatch (heap.contents vector) name
+      | .error (.inl .undefinedReference) => GapBeforeMatch (heap.contents vector) name
+      | _ => False
+
+theorem MembershipOutcomeReasonable_weaken :
+    MembershipOutcome → MembershipOutcomeReasonable := by
+  intro h heap vector name _ constructible
+  apply h heap vector name constructible
+
+def DependencyOutcomeReasonable : Prop :=
+  ∀ (heap : Heap) (vector : Nat) (name : JString),
+    batchMembershipReasonable heap vector name →
+    Constructible heap vector →
+    ∃ response : Except Error (Option JuliaLean.base.pkgid.PkgId),
+      (depStanzaGet heap vector name).run = some response ∧
+      match response with
+      | .ok (some package) =>
+          package.uuid = none ∧ package.name = name.bytes ∧
+          MatchBeforeGap (heap.contents vector) name
+      | .ok none => NoMatch (heap.contents vector) name
+      | .error (.inl .undefinedReference) => GapBeforeMatch (heap.contents vector) name
+      | _ => False
+
+theorem DependencyOutcomeReasonable_weaken :
+    DependencyOutcome → DependencyOutcomeReasonable := by
+  intro h heap vector name _ constructible
+  apply h heap vector name constructible
+
+
+end JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+
+namespace JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean
+open JuliaLean.base.loading.Models1Group9.StringVectorMembership
+open JuliaLean.base.strings.string (JString)
+open JuliaLean.base.operators (Truth)
+
+theorem MembershipOutcomeReasonable_proven : MembershipOutcomeReasonable := by
+  intro heap vector name _ constructible
+  exact batchMembershipRun heap vector name constructible
+
+theorem MembershipOutcome_proven : MembershipOutcome := by
+  intro heap vector name constructible
+  exact batchMembershipRun heap vector name constructible
+
+theorem DependencyOutcomeReasonable_proven : DependencyOutcomeReasonable := by
+  intro heap vector name _ constructible
+  exact batchDependencyFromMembership MembershipOutcome_proven heap vector name constructible
+
+theorem DependencyOutcome_proven : DependencyOutcome :=
+  batchDependencyFromMembership MembershipOutcome_proven
+
+end JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.Registry JuliaLean.base.loading
+
+def entriesModels1Group9 : List Entry := JuliaLean.Proofs.base.loading.NativeRegistry.entries ++ [
   {
     id := "loading-sha-equality"
     juliaFile := "base/loading.jl"
@@ -2148,9 +4427,11 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["slug(x::UInt32, p::Int)"]
     statement := "For every UInt32, Int64 precision, raw allocation outcome and initial storage content, successful required allocations produce exactly max(p,0) least-significant-first base62 digits; failure of any required String, Memory or IOBuffer allocation returns OutOfMemoryError. Nonpositive precision still requires the mutable IOBuffer allocation."
     source := "base/loading.jl:191-204; base/iobuffer.jl:96-107,246-270; base/strings/string.jl:166-167,195"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Slug.OutputInvariant, thm := none
-    notes := "Concrete installed arithmetic, String indexing, range and Char writes; allocation-aware local IOBuffer constructor binds only existing raw GC boundaries. Exact-capacity writes need no resize or final String copy. All outcomes and initial bytes are quantified; no runtime correctness law or success-domain restriction." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Slug.OutputInvariant
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.Slug.OutputInvariant_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.Slug.OutputInvariantReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.Slug.OutputInvariantReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.Slug.OutputInvariantReasonable_proven },
   {
     id := "loading-cache-fetch-cleanup"
     juliaFile := "base/loading.jl"
@@ -2168,6 +4449,8 @@ def entriesModels1Group9 : List Entry := [
     source := "base/loading.jl:2087-2095; independent constructor digit and checked-conversion invariant"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Flags.IntConstructorCorrect, thm := some ``JuliaLean.Proofs.base.loading.intConstructorCorrect_proven
+    rprop := some ``cacheFlagsIntReasonable, rweaken := some ``cacheFlagsIntReasonable_weaken,
+    rstatus := .proven, rthm := some ``cacheFlagsIntReasonable_proven
     notes := "All native Int64 inputs; the broader coverage::Integer overload remains partial for Bool, BigInt and user-defined Integer subtypes." },
   {
     id := "loading-cacheflags-byte-encoding"
@@ -2175,27 +4458,32 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["_cacheflag_to_uint8(::CacheFlags)"]
     statement := "Across every constructible CacheFlags value, byte encoding is the positional union of the 64-bit source field bits when it fits UInt8, and otherwise raises InexactError."
     source := "base/loading.jl:2128-2136; doc/src/manual/integers-and-floating-point-numbers.md:231-249; independent bit-layout invariant"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Flags.ByteEncodingCorrect, thm := none
-    notes := "Negative fields, shifted-out high bits and overlaps are included. Only the final return performs checked UInt8 conversion." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Flags.ByteEncodingCorrect, thm := some ``cacheFlagsByteEncoding_batch_proven },
   {
     id := "loading-sha-print"
     juliaFile := "base/loading.jl"
     juliaFns := ["print(::IO, ::SHA1)", "print(::IO, ::SHA256)"]
     statement := "SHA printing requests exactly two lowercase hexadecimal digits per stored byte; every primitive failure schedule preserves the requested prefix, propagates the error and attempts all applicable unlocks, including IOContext forwarding; a later cleanup error takes precedence."
     source := "base/loading.jl:120-144; base/strings/util.jl:1289-1294,1329-1334; base/strings/io.jl:42-54"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.PrintCorrect, thm := none
-    notes := "Concrete fault-injecting observation of the existing arbitrary-IO primitive boundary. Requested bytes on a failed write are not claimed to have been committed by the external stream." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.PrintCorrect
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.PrintCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.PrintCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.PrintCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.PrintCorrectReasonable_proven,
+    notes := "Lowercase pair encoding and exact attempted traces for every primitive failure schedule." },
   {
     id := "loading-sha-show"
     juliaFile := "base/loading.jl"
     juliaFns := ["show(::IO, ::SHA1)", "show(::IO, ::SHA256)"]
     statement := "For every SHA1/SHA256 value, raw String-allocation outcome, initial storage content and IO primitive failure schedule, prefix allocation failure returns OutOfMemoryError before any IO event; successful allocation requests constructor syntax with lowercase hexadecimal digits, retaining the requested prefix and all applicable unlock attempts when IO fails, with later cleanup errors taking precedence."
     source := "base/loading.jl:120-145; base/strings/basic.jl:257-263; base/strings/substring.jl:233-283; base/strings/string.jl:166-167; base/strings/io.jl:42-54"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.ShowCorrect, thm := none
-    notes := "Concrete installed String concatenation, allocation, pointer, unsafe-copy and StandardC memmove bodies replace the constant-prefix shortcut. The source performs a 6/8-byte String allocation before entering print. All raw outcomes and arbitrary fresh bytes are quantified; no allocation-success or IO-correctness assumption. Plain streams and IOContexts are included; requested bytes do not claim committed external-stream output. PrintCorrect and printDigest retain their prior contracts." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.ShowCorrect
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.ShowCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.ShowCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.ShowCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAIO.ShowCorrectReasonable_proven,
+    notes := "Exact allocated prefix, nested locks, suffix, allocation refusal and last-cleanup-error precedence." },
   {
     id := "loading-match-cache-coverage-checked-arguments"
     juliaFile := "base/loading.jl"
@@ -2211,18 +4499,22 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["string(::SHA1)", "string(::SHA256)"]
     statement := "A SHA1 or SHA256 String contains exactly two lowercase hexadecimal digits per digest byte in order, independently of uninitialized allocation contents; allocation failure at the required 40/64-byte size propagates as OutOfMemoryError."
     source := "base/loading.jl:120-143; base/strings/util.jl:1292-1297,1319-1330; base/strings/string.jl:166-167"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAString.StringCorrect, thm := none
-    notes := "Uses installed bytes2hex, stringN, checked UInt64 conversion, jlAllocString, tuple/enumerate and typed pointer stores. Only the existing allocation-outcome boundary and arbitrary fresh-memory contents are inputs; no encoder callback or correctness law. The existing JString size invariant is automatic at digest widths20/32." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAString.StringCorrect
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAString.StringCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAString.StringCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAString.StringCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.SHAString.StringCorrectReasonable_proven,
+    notes := "Structural ordered heap writes prove exact 40/64-byte encoding and allocation-error propagation." },
   {
     id := "loading-sha-hash-seed"
     juliaFile := "base/loading.jl"
     juliaFns := ["hash(::SHA1, ::UInt)", "hash(::SHA256, ::UInt)"]
     statement := "For each fixed SHA1/SHA256 digest and every runtime type-hash result, the UInt64 seed is mixed injectively: output hashes are equal exactly when the seeds are equal."
     source := "base/loading.jl:120-148; base/tuple.jl:609-617; base/hashing.jl:44-45,55-63,75-77"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAHash.SeedInjective, thm := none
-    notes := "Independent seed-mixing invariant; does not claim collision freedom between different digests. Only the existing jl_type_hash primitive remains an input." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.SHAHash.SeedInjective, thm := some ``TopicSectionESHA.shaHashSeed_batch_proven,
+    rprop := some ``shaSeedReasonable, rweaken := some ``shaSeedReasonable_weaken,
+    rstatus := .proven, rthm := some ``shaSeedReasonable_proven },
   {
     id := "loading-sha-hash-equal"
     juliaFile := "base/loading.jl"
@@ -2238,8 +4530,8 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["uuid5(namespace::UUID, key::String)"]
     statement := "For every UUID namespace and every constructible String, including malformed UTF-8, fake uuid5 returns successfully with version nibble 5 and RFC variant bits 10."
     source := "base/loading.jl:153-166"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Uuid5.VersionVariant, thm := none
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.Uuid5.VersionVariant, thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.Uuid5.versionVariant_proven
     notes := "Concrete installed String/byte and UInt64/tuple hashing is bound; no supplied hash correctness law. The sole unused tuple-interface fields are quantified freely. This is the source's fake UUID5 format invariant, not a claim of SHA-1 UUID5 compatibility." },
   {
     id := "loading-crc-slug-format"
@@ -2247,9 +4539,11 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["package_slug(uuid::UUID, p::Int=5)", "version_slug(uuid::UUID, sha1::SHA1, p::Int=5)"]
     statement := "For every raw CRC32C runtime, reference/buffer allocation outcome and Int precision, package/version slugs have exactly max(p,0) ASCII letters/digits when their required allocations succeed, and return OutOfMemoryError otherwise. RefValue and IOBuffer headers remain required at nonpositive precision."
     source := "base/loading.jl:193-215; base/refvalue.jl:5-10; base/refpointer.jl:113; base/uuid.jl:39; base/util.jl:522-525,542-543"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs.Formatting, thm := none
-    notes := "Concrete allocation-aware slug body. UUID and tuple CRC composition uses the existing jl_crc32c C boundary with UInt32 seeds and Csize_t counts. RefValue new outcomes precede the corresponding raw CRC calls. Full-domain property quantifies all outcomes and makes no CRC or constructor correctness assumption." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs.Formatting
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs.Formatting_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs.FormattingReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs.FormattingReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CRCSlugs.FormattingReasonable_proven },
   {
     id := "loading-toml-constructor-identity"
     juliaFile := "base/loading.jl"
@@ -2274,27 +4568,35 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["current_coverage_path()"]
     statement := "A single typed options-memory snapshot determines path coverage: disabled flags return nothing, a selected null pointer raises ArgumentError, and a selected readable C string is copied through its first NUL or reports allocation failure; invalid C memory remains undefined."
     source := "base/loading.jl:2120-2124; base/options.jl:4-86; base/c.jl:94-97"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory.CompleteOutcome, thm := none
-    notes := "All physical options bytes are quantified on the supplied 64-bit little-endian ABI; actual Int8 fields and Ptr{UInt8} are concretely decoded by the supplied pointer model. Only existing C strlen/allocation primitives remain inputs. The expected first-NUL copy and address arithmetic are independent of the model body." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory.CompleteOutcome, thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory.CompleteOutcome_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory.CompleteOutcomeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory.CompleteOutcomeReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageMemory.CompleteOutcomeReasonable_proven },
   {
     id := "loading-string-vector-membership"
     juliaFile := "base/loading.jl"
     juliaFns := ["ext_may_load_weakdep(exts::Vector{String}, name::String)"]
     statement := "Every constructible String vector terminates with true for a match before any unassigned cell, false for all assigned unequal cells, or UndefRefError when a gap precedes the first match."
     source := "base/loading.jl:867; base/operators.jl:1456; base/anyall.jl:120-132"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.MembershipOutcome, thm := none
-    notes := "Concrete installed membership/Fix2/any and native Array iteration with shared mutable-memory reads. All unassigned cells, shifted aliases, malformed UTF-8 and embedded NUL are included. Only actual machine-sized vector/String representation invariants are required; independent positional prefix predicates supply the expected outcomes." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.MembershipOutcome, thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.MembershipOutcome_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.MembershipOutcomeReasonable
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.MembershipOutcomeReasonable_weaken
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.MembershipOutcomeReasonable_proven
+    notes := "Induction over the shifted live window gives the exact match, gap, and absence cases." },
   {
     id := "loading-string-vector-dependency"
     juliaFile := "base/loading.jl"
     juliaFns := ["dep_stanza_get(stanza::Vector{String}, name::String)"]
     statement := "A matching String before any unassigned cell returns the exact requested name with no UUID; complete absence returns nothing, while an earlier unassigned reference raises UndefRefError."
     source := "base/loading.jl:1233-1236; base/pkgid.jl:8,10"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.DependencyOutcome, thm := none
-    notes := "Concrete installed membership/Fix2/any and native Array iteration with shared mutable-memory reads. All unassigned cells, shifted aliases, malformed UTF-8 and embedded NUL are included. Only actual machine-sized vector/String representation invariants are required; independent positional prefix predicates supply the expected outcomes." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.DependencyOutcome, thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.DependencyOutcome_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.DependencyOutcomeReasonable
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.DependencyOutcomeReasonable_weaken
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.StringVectorMembership.DependencyOutcomeReasonable_proven
+    notes := "The proof propagates the membership result and its errors and returns the original name without a UUID on a match." },
   {
     id := "loading-cache-options-explicit"
     juliaFile := "base/loading.jl"
@@ -2310,45 +4612,55 @@ def entriesModels1Group9 : List Entry := [
     juliaFns := ["CacheFlags(; use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, coverage_path)"]
     statement := "Default construction preserves cache-flags then image-coverage C action order/state/errors, obtains the concrete options C-string outcome, decodes the runtime byte, applies the inner path-clearing constructor and only then applies outer keywords."
     source := "base/loading.jl:2096-2117; base/options.jl:86; base/c.jl:94-97"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions.DefaultInput, thm := none
-    notes := "Flags.fromUInt8BitInteger binds the required UInt8 specialization; the complete Integer overload at source2000 remains outside this helper. The expected byte fields use independent arithmetic, and path outcomes use physical first-NUL relations. No whole constructor or current_coverage_path callback is assumed." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions.DefaultInput, thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions.DefaultInput_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions.DefaultInputReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions.DefaultInputReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CacheFlagOptions.DefaultInputReasonable_proven },
   {
     id := "loading-current-coverage-request"
     juliaFile := "base/loading.jl"
     juliaFns := ["is_current_coverage_request(requested::CacheFlags)"]
     statement := "The image coverage runtime is queried exactly after a present requested path matches the selected first-NUL options path; all earlier false/error/undefined-memory outcomes leave state unchanged, and a matching path preserves the runtime action while comparing its UInt8 result with every Int64 coverage request."
     source := "base/loading.jl:2178-2180; base/options.jl:86; base/c.jl:94-97,238"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest.CompleteOutcome, thm := none
-    notes := "The complete CacheFlags record carries only its actual String-field size invariant. current_coverage_path is concretely bound to section076; String identity is byte equality at its existing primitive boundary, with no invented oversized-result error. Expected path matching is positional, and the expected final numeric comparison is mathematical integer equality." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest.CompleteOutcome, thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest.CompleteOutcome_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest.CompleteOutcomeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest.CompleteOutcomeReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CurrentCoverageRequest.CompleteOutcomeReasonable_proven },
   {
     id := "loading-coverage-options-fresh-vector"
     juliaFile := "base/loading.jl"
     juliaFns := ["coverage_cache_options"]
     statement := "Every successful call returns the specified command-line bytes in a fresh mutable String vector and preserves all old array headers/memories; failures preserve every old object."
     source := "base/loading.jl:2152-2157; base/array.jl:159-166"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVector, thm := none
-    notes := "Full native CacheFlags domain with only the installed String input bound. Actual concat/copy/allocation and shared-array writes are bound; command bytes have an independent positional specification. Raw output strings have no artificial JStr length guard." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVector
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVector_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVectorReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVectorReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVectorReasonable_proven },
   {
     id := "loading-coverage-options-allocation-order"
     juliaFile := "base/loading.jl"
     juliaFns := ["coverage_cache_options"]
     statement := "Across every raw allocation plan, calls reach exactly the required String, Memory and Array-header sites in source order, stopping with OutOfMemoryError at the first refused site and retaining preceding allocation effects."
     source := "base/loading.jl:2152-2157; base/boot.jl:867-870; base/strings/substring.jl:256-283"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.AllocationOrderAndErrors, thm := none
-    notes := "Disabled coverage still allocates its mutable vector. Absent paths skip only scope concatenation. Every native integer flag value and arbitrary initial String storage are included; no success premise or supplied callee law is used." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.AllocationOrderAndErrors
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.AllocationOrderAndErrors_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.AllocationOrderAndErrorsReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.AllocationOrderAndErrorsReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.AllocationOrderAndErrorsReasonable_proven },
   {
     id := "loading-coverage-options-distinct-identities"
     juliaFile := "base/loading.jl"
     juliaFns := ["coverage_cache_options"]
     statement := "Two successful coverage option calls yield distinct mutable vector identities, even when their contents agree, and constructing the second preserves the first result's live cells."
     source := "base/loading.jl:2152-2157; base/array.jl:159-166"
-    status := .todo
-    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentities, thm := none
-    notes := "Both runs quantify all raw outcomes; failures are covered separately by the full allocation-order contract. Logical heap handles denote object identity, not a Julia integer length." },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentities
+    thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentities_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentitiesReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentitiesReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentitiesReasonable_proven },
   {
     id := "loading-plain-coverage-native-words"
     juliaFile := "base/loading.jl"
@@ -2380,8 +4692,6 @@ def entriesModels1Group9 : List Entry := [
 
 end JuliaLean.Proofs.base.loading
 
-
--- UNCHECKED group-10 additions: source review only; no successful Lean elaboration.
 
 namespace JuliaLean.Proofs.base.loading.Models1Group10
 
@@ -2849,7 +5159,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileAdmission
     thm := some ``JuliaLean.Proofs.base.loading.precompileAdmission_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." },
+    notes := "" },
   { id := "loading-precompile-permitted-no-query", juliaFile := "base/loading.jl"
     juliaFns := ["__precompile__(::Bool)"]
     statement := "Declaring a file precompilable returns nothing with unchanged state and does not execute either runtime observation, even if those observations would fail or diverge."
@@ -2857,7 +5167,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompilePermittedDoesNotObserveRuntime
     thm := some ``JuliaLean.Proofs.base.loading.precompilePermittedNoQuery_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." },
+    notes := "" },
   { id := "loading-precompile-runtime-effects", juliaFile := "base/loading.jl"
     juliaFns := ["__precompile__(::Bool)"]
     statement := "For a file that refuses precompilation, the runtime query determines admission; its errors, nontermination, and post-action state are preserved, and nonzero output-generation status raises PrecompilableError."
@@ -2865,7 +5175,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileRuntimeFailurePreserved
     thm := some ``JuliaLean.Proofs.base.loading.precompileRuntimeFailurePreserved_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." },
+    notes := "" },
   { id := "loading-precompile-hint-flag", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "For all original runtime operations and signatures, whenever the compiler hint and wrapper return normally, the returned Bool is true exactly when the observed Int32 status is nonzero."
@@ -2873,7 +5183,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintFlagResult
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintFlagResult_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." },
+    notes := "" },
   { id := "loading-precompile-hint-success", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "A successful compile-hint observation returns true in its actual post-hint world without reading the warning flag or invoking the logger, including when those unused actions would mutate, fail or diverge."
@@ -2881,7 +5191,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintSuccessSkipsWarnings
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintSuccessSkipsWarnings_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." },
+    notes := "" },
   { id := "loading-precompile-hint-disabled", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "After an actual zero-status hint, a warning read in the actual post-hint world that returns false causes the wrapper to return false in the post-read world without invoking an arbitrary logger."
@@ -2889,7 +5199,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintDisabledWarningsSkipLogger
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintDisabledWarningsSkipLogger_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." },
+    notes := "" },
   { id := "loading-precompile-hint-failures", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "The wrapper preserves exceptions, post-error worlds and nontermination from each reached operation in the state produced by its predecessors; a successful enabled diagnostic returns false and retains the diagnostic final world."
@@ -2897,7 +5207,7 @@ def entriesModels1Group10 : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintFailureEffects
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintFailureEffects_proven
-    notes := "Additive group-10 model; unproved statement. Compiler validation unavailable in this environment; see NOTES.md." }
+    notes := "" }
 ]
 
 end JuliaLean.Proofs.base.loading
@@ -3423,7 +5733,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.CacheBuildIdOpenFailure
     thm := some ``JuliaLean.Proofs.base.loading.cacheBuildIdOpenFailure_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-origin-allocation-fresh", juliaFile := "base/loading.jl"
     juliaFns := ["PkgOrigin()"]
     statement := "Constructing PkgOrigin allocates a fresh all-nothing cell, preserves all existing cells and leaves registry and loading state unchanged."
@@ -3431,7 +5741,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.OriginAllocationFresh
     thm := some ``JuliaLean.Proofs.base.loading.originAllocationFresh_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-root-registration-lookup-failure", juliaFile := "base/loading.jl"
     juliaFns := ["register_root_module(m::Module)"]
     statement := "A failing first registry lookup escapes unchanged except for releasing the acquired lock."
@@ -3439,7 +5749,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.RootRegistrationLookupFailure
     thm := some ``JuliaLean.Proofs.base.loading.rootRegistrationLookupFailure_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-reused-module-present", juliaFile := "base/loading.jl"
     juliaFns := ["register_reused_module(m::Module)"]
     statement := "An already present reused module returns false without attempting registration and retains the lookup post-state."
@@ -3447,7 +5757,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.ReusedModulePresentSkipsRegistration
     thm := some ``JuliaLean.Proofs.base.loading.reusedModulePresentSkipsRegistration_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-unreference-absent", juliaFile := "base/loading.jl"
     juliaFns := ["unreference_module(key::PkgId)"]
     statement := "An absent module returns nothing without a pop or module-order access, preserving the lookup post-state apart from unlocking."
@@ -3455,7 +5765,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.UnreferenceAbsentSkipsPop
     thm := some ``JuliaLean.Proofs.base.loading.unreferenceAbsentSkipsPop_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-trace-observation-failure", juliaFile := "base/loading.jl"
     juliaFns := ["current_trace_eval_level()"]
     statement := "Failure or divergence of the first TRACE_EVAL observation cannot be replaced by a default trace setting."
@@ -3463,7 +5773,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.TraceObservationFailurePreserved
     thm := some ``JuliaLean.Proofs.base.loading.traceObservationFailurePreserved_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-empty-nested-precomp-list", juliaFile := "base/loading.jl"
     juliaFns := ["list()"]
     statement := "An empty live precompilation stack formats as empty bytes with the actual stack-read post-state."
@@ -3471,7 +5781,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.EmptyNestedPrecompList
     thm := some ``JuliaLean.Proofs.base.loading.emptyNestedPrecompList_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-identity-timestamps", juliaFile := "base/loading.jl"
     juliaFns := ["file_identity(st::StatStruct)"]
     statement := "File identities retain both timestamp values exactly, including NaNs and signed zeros."
@@ -3479,7 +5789,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.IdentityTimestampsPreserved
     thm := some ``JuliaLean.Proofs.base.loading.identityTimestampsPreserved_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-checksum-object-stat-failure", juliaFile := "base/loading.jl"
     juliaFns := ["checksum_key(io::IOStream, ocachefile::Union{Nothing, String})"]
     statement := "An object-stat failure occurs before stream stat and escapes with its original error and post-state."
@@ -3487,7 +5797,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.ChecksumObjectStatFailure
     thm := some ``JuliaLean.Proofs.base.loading.checksumObjectStatFailure_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-combined-checksum-skip", juliaFile := "base/loading.jl"
     juliaFns := ["checksums_invalid(io::IOStream, cachefile::String, ocachefile::Union{Nothing, String}, reasons; split_checksums::Bool=true)"]
     statement := "Combined-checksum mode with a native image skips all validations and returns false without any state changes."
@@ -3495,7 +5805,7 @@ def entriesModels1Group10Coverage : List Entry := [
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.CombinedChecksumSkip
     thm := some ``JuliaLean.Proofs.base.loading.combinedChecksumSkip_proven
-    notes := "Independent invariant added during scratch preparation; unchecked. Runtime and representation boundaries remain explicit." },
+    notes := "Independent invariant. Runtime and representation boundaries remain explicit." },
   { id := "loading-checksum-now-path-failure", juliaFile := "base/loading.jl"
     juliaFns := ["checksums_valid_now(cachefile::String)"]
     statement := "Once the cache is open and its header is read, a failure of the object-cache path derivation closes the stream and escapes, unless it is an IO or system error, and its divergence is kept."
@@ -3512,12 +5822,6 @@ namespace JuliaLean.Proofs.base.loading.Models2Group4
 open JuliaLean JuliaLean.Registry
 open JuliaLean.base.loading.Models2Group4
 
-/-- ExceptT outside StateT retains mutations on failure; none is divergence. -/
-abbrev ObservationM (E W : Type) (A : Type) := ExceptT (DispatchError E) (StateT W Option) A
-
-def observe {E W A : Type} (action : ObservationM E W A) (world : W) :
-    Option (Except (DispatchError E) A × W) :=
-  StateT.run (ExceptT.run action) world
 
 /-- Independent class specification; does not call the model's classifier. -/
 def IsIOError {E : Type} (error : DispatchError E) : Prop :=
@@ -4077,32 +6381,6 @@ inductive PackageEvent (E W P U Other Proj CompareOther : Type) where
   | compare (project : Proj) (context : JuliaLean.base.pkgid.PkgId) (before : W)
       (outcome : Except (DispatchError E) (DispatchValue CompareOther)) (after : W)
 
-/-- Observe one arbitrary action and retain its input world, outcome and output
-world. This instrumentation changes neither the action nor its error/divergence;
-the caller cannot forge records because it receives only W.
-Julia source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function package_get_here(project_file, name::String)
---     # if `where` matches the project, use [deps] section as manifest, and stop searching
---     pkg_uuid = explicit_project_deps_get(project_file, name)
---     pkg_uuid === nothing && return PkgId(name)
---     return PkgId(pkg_uuid, name)
--- end
--- 
--- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
---     if where !== nothing
---         proj = project_file_name_uuid(project_file, where.name)
---         proj != where && return nothing
---     end
---     return package_get_here(project_file, name)
--- end
--- /Source
-def recordPackageStep {E W A Event : Type}
-    (event : W → Except (DispatchError E) A → W → Event)
-    (action : ObservationM E W A) : ObservationM E (W × List Event) A :=
-  ExceptT.mk (StateT.mk (fun initial => do
-    let (outcome, finalWorld) ← observe action initial.1
-    pure (outcome, (finalWorld, initial.2 ++ [event initial.1 outcome finalWorld]))))
 
 /-- Instrument the two independently selected package_get_here callees, retaining
 all original arguments and terminal effects. No result law is imposed.
@@ -7725,635 +10003,6 @@ def CheckForHintCorrect : Prop :=
       HintTrace ops.core into selector world outcome after events) ∧
     (plain = none ↔ HintDiverges ops into selector world)
 
-/-- Result kinds separate unfixed Julia values, both ABI observations,
-the native Ref{String} foreign result, and the arbitrary constructor result.
-These are protected observation metadata, not runtime Julia dispatch tags.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-inductive ImageParseKind where
-  | value
-  | pointer
-  | int32
-  | nativeString
-  | result
-
-/-- The already installed runtime assertion carrier keeps both valid
-native values and every wrong-type result observable.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseResponse (V R : Type) : ImageParseKind → Type
-  | .value => V
-  | .pointer =>
-      JuliaLean.base.abstractarray.Models1Group1.TypeAssertion ImageBytePointer V
-  | .int32 =>
-      JuliaLean.base.abstractarray.Models1Group1.TypeAssertion (JInt .i32) V
-  | .nativeString => JuliaLean.Strings.JStr
-  | .result => R
-
-/-- Requests retain exact source arguments and group both GC owners
-with each operation performed in the foreign-call preservation region. The
-native read type and conversion target are fixed by the constructor name.
-No request stands for the parse body or an entire conversion helper.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-inductive ImageParseRequest (IO V : Type) : ImageParseKind → Type where
-  | readInt32 (io : IO) : ImageParseRequest IO V .value
-  | multiply (factor : JInt .i64) (nwords : V) : ImageParseRequest IO V .value
-  | readCount (io : IO) (count : V) : ImageParseRequest IO V .value
-  | constructString (value : V) : ImageParseRequest IO V .value
-  | cconvertPointer (value : V) : ImageParseRequest IO V .value
-  | cconvertInt32 (value : V) : ImageParseRequest IO V .value
-  | unsafeConvertPointer (owners : ImageCallOwners V) (owner : V) :
-      ImageParseRequest IO V .pointer
-  | unsafeConvertInt32 (owners : ImageCallOwners V) (owner : V) :
-      ImageParseRequest IO V .int32
-  | featureBitsToString (owners : ImageCallOwners V) (pointer : ImageBytePointer)
-      (nwords : JInt .i32) : ImageParseRequest IO V .nativeString
-  | constructImageTarget (name flags base extFeatures : V)
-      (featuresEnabled featuresDisabled : JuliaLean.Strings.JStr) :
-      ImageParseRequest IO V .result
-
-/-- Every completed selected or foreign call records its typed result
-or exact exception and its before/after worlds. The protected log is outside
-the world supplied to arbitrary dispatch implementations.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-structure ImageParseEvent (E W IO V R : Type) where
-  kind : ImageParseKind
-  request : ImageParseRequest IO V kind
-  before : W
-  outcome : Except (ImageParseException E) (ImageParseResponse V R kind)
-  after : W
-
-/-- Instrument each leaf independently, preserving native typed C
-arguments, the two owner values, every custom result and every exception.
-No assertion or source control flow is hidden in the instrumentation.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def traceParseImage {E W IO V R : Type}
-    (ops : ParseImageTargetOps
-      (ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E) W) IO V R) :
-    ParseImageTargetOps
-      (ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E)
-        (W × List (ImageParseEvent E W IO V R))) IO V R where
-  readInt32 := fun io =>
-    recordPackageStep
-      (fun before outcome after => ⟨.value, .readInt32 io, before, outcome, after⟩)
-      (ops.readInt32 io)
-  multiply := fun factor nwords =>
-    recordPackageStep
-      (fun before outcome after => ⟨.value, .multiply factor nwords, before, outcome, after⟩)
-      (ops.multiply factor nwords)
-  readCount := fun io count =>
-    recordPackageStep
-      (fun before outcome after => ⟨.value, .readCount io count, before, outcome, after⟩)
-      (ops.readCount io count)
-  constructString := fun value =>
-    recordPackageStep
-      (fun before outcome after => ⟨.value, .constructString value, before, outcome, after⟩)
-      (ops.constructString value)
-  cconvertPointer := fun value =>
-    recordPackageStep
-      (fun before outcome after => ⟨.value, .cconvertPointer value, before, outcome, after⟩)
-      (ops.cconvertPointer value)
-  cconvertInt32 := fun value =>
-    recordPackageStep
-      (fun before outcome after => ⟨.value, .cconvertInt32 value, before, outcome, after⟩)
-      (ops.cconvertInt32 value)
-  unsafeConvertPointer := fun owners owner =>
-    recordPackageStep
-      (fun before outcome after =>
-        ⟨.pointer, .unsafeConvertPointer owners owner, before, outcome, after⟩)
-      (ops.unsafeConvertPointer owners owner)
-  unsafeConvertInt32 := fun owners owner =>
-    recordPackageStep
-      (fun before outcome after =>
-        ⟨.int32, .unsafeConvertInt32 owners owner, before, outcome, after⟩)
-      (ops.unsafeConvertInt32 owners owner)
-  featureBitsToString := fun owners pointer nwords =>
-    recordPackageStep
-      (fun before outcome after =>
-        ⟨.nativeString, .featureBitsToString owners pointer nwords, before, outcome, after⟩)
-      (ops.featureBitsToString owners pointer nwords)
-  constructImageTarget := fun name flags base extFeatures featuresEnabled featuresDisabled =>
-    recordPackageStep
-      (fun before outcome after =>
-        ⟨.result, .constructImageTarget name flags base extFeatures featuresEnabled featuresDisabled,
-          before, outcome, after⟩)
-      (ops.constructImageTarget name flags base extFeatures featuresEnabled featuresDisabled)
-
-/-- Read a successful unfixed value from a protected earlier event.
-There is no default value for an absent, failing or differently typed event.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def imageParseValueAt {E W IO V R : Type}
-    (events : List (ImageParseEvent E W IO V R)) (index : Nat) : Option V :=
-  match events[index]? with
-  | some ⟨.value, _, _, .ok value, _⟩ => some value
-  | _ => none
-
-/-- Read an accepted native pointer from a protected earlier unsafe
-conversion. A rejected ABI tag is never coerced to an address.
-Julia source: base/loading.jl:2284-2285. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
--- /Source
-def imageParsePointerAt {E W IO V R : Type}
-    (events : List (ImageParseEvent E W IO V R)) (index : Nat) : Option ImageBytePointer :=
-  match events[index]? with
-  | some ⟨.pointer, _, _, .ok (.accepted value), _⟩ => some value
-  | _ => none
-
-/-- Read an accepted native Int32 from a protected earlier unsafe
-conversion, without conversion or a fabricated fallback.
-Julia source: base/loading.jl:2284-2285. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
--- /Source
-def imageParseInt32At {E W IO V R : Type}
-    (events : List (ImageParseEvent E W IO V R)) (index : Nat) : Option (JInt .i32) :=
-  match events[index]? with
-  | some ⟨.int32, _, _, .ok (.accepted value), _⟩ => some value
-  | _ => none
-
-/-- Read the native String returned by one completed C call. Its
-identity in the installed JStr representation is forwarded to the constructor.
-Julia source: base/loading.jl:2284-2287. -/
--- Source: base/loading.jl:2284-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def imageParseStringAt {E W IO V R : Type}
-    (events : List (ImageParseEvent E W IO V R)) (index : Nat) :
-    Option JuliaLean.Strings.JStr :=
-  match events[index]? with
-  | some ⟨.nativeString, _, _, .ok value, _⟩ => some value
-  | _ => none
-
-/-- Independent causal argument constraints for the 24 observable
-calls. Slot numbers count only selected calls and the actual C primitive,
-not pure ABI assertions. Every reference is strictly to an earlier slot.
-This is a predicate on recorded requests, not an executable expected-result
-model: the factor is specified by its mathematical value 8, and all other
-arguments must be the exact recorded earlier values. In particular the two
-multiplications and both independent nwords conversions are required.
-The two owner values must accompany both unsafe conversions and the C call.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseRequestAllowed {E W IO V R : Type}
-    (io : IO) (events : List (ImageParseEvent E W IO V R)) (slot : Nat)
-    {kind : ImageParseKind} (request : ImageParseRequest IO V kind) : Prop :=
-  match request with
-  | .readInt32 actualIO =>
-      actualIO = io ∧ (slot = 0 ∨ slot = 1 ∨ slot = 2 ∨ slot = 7 ∨ slot = 10)
-  | .multiply factor nwords =>
-      (slot = 3 ∨ slot = 5) ∧ factor.val = 8 ∧ imageParseValueAt events 2 = some nwords
-  | .readCount actualIO count =>
-      actualIO = io ∧
-      ((slot = 4 ∧ imageParseValueAt events 3 = some count) ∨
-       (slot = 6 ∧ imageParseValueAt events 5 = some count) ∨
-       (slot = 8 ∧ imageParseValueAt events 7 = some count) ∨
-       (slot = 11 ∧ imageParseValueAt events 10 = some count))
-  | .constructString value =>
-      (slot = 9 ∧ imageParseValueAt events 8 = some value) ∨
-      (slot = 12 ∧ imageParseValueAt events 11 = some value)
-  | .cconvertPointer value =>
-      (slot = 13 ∧ imageParseValueAt events 4 = some value) ∨
-      (slot = 18 ∧ imageParseValueAt events 6 = some value)
-  | .cconvertInt32 value =>
-      (slot = 14 ∨ slot = 19) ∧ imageParseValueAt events 2 = some value
-  | .unsafeConvertPointer owners owner =>
-      owner = owners.pointerOwner ∧
-      ((slot = 15 ∧ imageParseValueAt events 13 = some owners.pointerOwner ∧
-          imageParseValueAt events 14 = some owners.countOwner) ∨
-       (slot = 20 ∧ imageParseValueAt events 18 = some owners.pointerOwner ∧
-          imageParseValueAt events 19 = some owners.countOwner))
-  | .unsafeConvertInt32 owners owner =>
-      owner = owners.countOwner ∧
-      ((slot = 16 ∧ imageParseValueAt events 13 = some owners.pointerOwner ∧
-          imageParseValueAt events 14 = some owners.countOwner) ∨
-       (slot = 21 ∧ imageParseValueAt events 18 = some owners.pointerOwner ∧
-          imageParseValueAt events 19 = some owners.countOwner))
-  | .featureBitsToString owners pointer nwords =>
-      (slot = 17 ∧ imageParseValueAt events 13 = some owners.pointerOwner ∧
-        imageParseValueAt events 14 = some owners.countOwner ∧
-        imageParsePointerAt events 15 = some pointer ∧ imageParseInt32At events 16 = some nwords) ∨
-      (slot = 22 ∧ imageParseValueAt events 18 = some owners.pointerOwner ∧
-        imageParseValueAt events 19 = some owners.countOwner ∧
-        imageParsePointerAt events 20 = some pointer ∧ imageParseInt32At events 21 = some nwords)
-  | .constructImageTarget name flags base extFeatures featuresEnabled featuresDisabled =>
-      slot = 23 ∧ imageParseValueAt events 9 = some name ∧
-      imageParseValueAt events 0 = some flags ∧ imageParseValueAt events 1 = some base ∧
-      imageParseValueAt events 12 = some extFeatures ∧
-      imageParseStringAt events 17 = some featuresEnabled ∧
-      imageParseStringAt events 22 = some featuresDisabled
-
-/-- A completed operation permits a later call only after success and,
-for an unsafe conversion, an accepted native ABI result. A wrong-type return
-therefore stops the trace before the next unsafe conversion or C call.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseContinues {E W IO V R : Type} (event : ImageParseEvent E W IO V R) : Prop :=
-  match event with
-  | ⟨.value, _, _, .ok _, _⟩ => True
-  | ⟨.pointer, _, _, .ok (.accepted _), _⟩ => True
-  | ⟨.int32, _, _, .ok (.accepted _), _⟩ => True
-  | ⟨.nativeString, _, _, .ok _, _⟩ => True
-  | ⟨.result, _, _, .ok _, _⟩ => True
-  | _ => False
-
-/-- Continuous worlds make mutations before both selected-call errors
-and generated ABI TypeErrors observable. Empty prefixes preserve their
-initial world. This relation contains no Julia operation.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-inductive ImageParseWorldChain {E W IO V R : Type} :
-    W → W → List (ImageParseEvent E W IO V R) → Prop where
-  | empty (world : W) :
-      ImageParseWorldChain (E := E) (IO := IO) (V := V) (R := R) world world []
-  | step (event : ImageParseEvent E W IO V R) (finalWorld : W)
-      (events : List (ImageParseEvent E W IO V R))
-      (following : ImageParseWorldChain event.after finalWorld events) :
-      ImageParseWorldChain event.before finalWorld (event :: events)
-
-/-- Every observed call must satisfy the source's independent causal
-slot constraints. In particular no extra call can appear after slot 23.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseCallOrder {E W IO V R : Type}
-    (io : IO) (events : List (ImageParseEvent E W IO V R)) : Prop :=
-  ∀ slot event, events[slot]? = some event →
-    ImageParseRequestAllowed io events slot event.request
-
-/-- The only terminal outcomes are an unchanged selected-call error,
-a generated TypeError immediately after a rejected ABI result, or the
-unchanged arbitrary final constructor value. All other successful calls
-require continuation. The final world is checked separately by WorldChain.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseLastResult {E W IO V R : Type}
-    (last : ImageParseEvent E W IO V R) (result : Except (ImageParseException E) R) : Prop :=
-  let success : (kind : ImageParseKind) → ImageParseResponse V R kind → Prop :=
-    fun kind => match kind with
-    | .pointer => fun value => match value with
-      | .rejected _ => result = .error .typeError
-      | .accepted _ => False
-    | .int32 => fun value => match value with
-      | .rejected _ => result = .error .typeError
-      | .accepted _ => False
-    | .result => fun value => result = .ok value
-    | .value => fun _ => False
-    | .nativeString => fun _ => False
-  match last.outcome with
-  | .error error => result = .error error
-  | .ok value => success last.kind value
-
-/-- A terminal execution has a nonempty source-ordered trace, a
-successful accepted prefix, and one legal terminal observation. This
-independent relation detects early returns, delayed type assertions, calls
-after failure, incorrect argument forwarding, owner loss and changed worlds.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseTerminal {E W IO V R : Type} (io : IO)
-    (world : W) (result : Except (ImageParseException E) R) (finalWorld : W)
-    (events : List (ImageParseEvent E W IO V R)) : Prop :=
-  events.length ≤ 24 ∧ ImageParseCallOrder io events ∧
-  ImageParseWorldChain world finalWorld events ∧
-  ∃ («prefix» : List (ImageParseEvent E W IO V R)) (last : ImageParseEvent E W IO V R),
-    events = «prefix» ++ [last] ∧
-    (∀ event, event ∈ «prefix» → ImageParseContinues event) ∧
-    ImageParseLastResult last result
-
-/-- Interpret a single independently recorded request to formulate
-reachability. No whole source method or conversion helper is interpreted here.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def imageParseRequestAction {E W IO V R : Type}
-    (ops : ParseImageTargetOps
-      (ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E) W) IO V R)
-    {kind : ImageParseKind} (request : ImageParseRequest IO V kind) :
-    ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E) W
-      (ImageParseResponse V R kind) :=
-  match request with
-  | .readInt32 io => ops.readInt32 io
-  | .multiply factor nwords => ops.multiply factor nwords
-  | .readCount io count => ops.readCount io count
-  | .constructString value => ops.constructString value
-  | .cconvertPointer value => ops.cconvertPointer value
-  | .cconvertInt32 value => ops.cconvertInt32 value
-  | .unsafeConvertPointer owners owner => ops.unsafeConvertPointer owners owner
-  | .unsafeConvertInt32 owners owner => ops.unsafeConvertInt32 owners owner
-  | .featureBitsToString owners pointer nwords => ops.featureBitsToString owners pointer nwords
-  | .constructImageTarget name flags base extFeatures featuresEnabled featuresDisabled =>
-      ops.constructImageTarget name flags base extFeatures featuresEnabled featuresDisabled
-
-/-- A reachability witness contains actual successful observations of
-arbitrary selected callees, not assumed correctness laws. Every earlier ABI
-assertion must have accepted. This prevents a divergent later call from being
-claimed reachable after a selected failure or wrong-type unsafe return.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseReachedPrefix {E W IO V R : Type}
-    (ops : ParseImageTargetOps
-      (ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E) W) IO V R)
-    (io : IO) (world middle : W) (events : List (ImageParseEvent E W IO V R)) : Prop :=
-  events.length < 24 ∧ ImageParseCallOrder io events ∧
-  ImageParseWorldChain world middle events ∧
-  ∀ event, event ∈ events →
-    ImageParseContinues event ∧
-    observe (imageParseRequestAction ops event.request) event.before =
-      some (event.outcome, event.after)
-
-/-- Nontermination has a reached-callee origin after a successful
-prefix. The existential witness describes actual observations, includes the
-foreign-call owner scope, and imposes no correctness premise on any callee.
-Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ImageParseDivergence {E W IO V R : Type}
-    (ops : ParseImageTargetOps
-      (ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E) W) IO V R)
-    (io : IO) (world : W) : Prop :=
-  ∃ («prefix» : List (ImageParseEvent E W IO V R)) (middle : W)
-      (kind : ImageParseKind) (request : ImageParseRequest IO V kind),
-    ImageParseReachedPrefix ops io world middle «prefix» ∧
-    ImageParseRequestAllowed io «prefix» «prefix».length request ∧
-    observe (imageParseRequestAction ops request) middle = none
-
-/-- Full-domain causal protocol for parse_image_target. The quantified
-IO/read/arithmetic/String/conversion/constructor dispatch is unrestricted.
-The protected log checks all 24 reached operation slots, both multiplications
-with native 8 and original nwords, both String calls, all cconvert/unsafe
-conversion ordering, the exact owner pairs and typed C arguments, and final
-six-argument forwarding. The native assertions stop on their first wrong
-result with TypeError and the already-mutated world. Other failures and the
-arbitrary constructor result pass through unchanged. Divergence is equivalent
-to a reached divergent selected or foreign operation.
-
-This registration covers imageFeatureBitsToString, assertImageABI and the
-exception adapter through every reached conversion branch, without a callee
-correctness law or a fixed native read-result restriction.
-Julia source: base/loading.jl:2274-2287.
-Julia documentation: doc/src/manual/calling-c-and-fortran-code.md:246-276,710-727;
-doc/src/devdocs/ast.md:497-506,530-564; doc/src/manual/functions.md (return values). -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function parse_image_target(io::IO)
---     flags = read(io, Int32)
---     base = read(io, Int32)
---     nwords = read(io, Int32)  # number of uint64_t feature words
---     feature_en_raw = read(io, 8*nwords)
---     feature_dis_raw = read(io, 8*nwords)
---     name_len = read(io, Int32)
---     name = String(read(io, name_len))
---     ext_features_len = read(io, Int32)
---     ext_features = String(read(io, ext_features_len))
---     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
---     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
--- end
--- /Source
-def ParseImageTargetCorrect : Prop :=
-  ∀ (E W IO V R : Type)
-      (ops : ParseImageTargetOps
-        (ObservationM (Sum JuliaLean.base.abstractarray.ArrayError E) W) IO V R)
-      (io : IO) (world : W),
-    (observe (parseImageTarget (E := E) ops io) world =
-      (observe (parseImageTarget (E := E) (traceParseImage ops) io) (world, [])).map
-        (fun observation => (observation.1, observation.2.1))) ∧
-    (∀ result finalWorld events,
-      observe (parseImageTarget (E := E) (traceParseImage ops) io) (world, []) =
-        some (result, (finalWorld, events)) →
-      ImageParseTerminal io world result finalWorld events) ∧
-    (observe (parseImageTarget (E := E) ops io) world = none ↔
-      ImageParseDivergence ops io world)
 
 
 /-- Protected observations retain complete call arguments, including
@@ -8868,649 +10517,6 @@ def CompilerChiCorrect : Prop :=
 
 open JuliaLean.base.loading (World LOps LM LErr)
 
-/-- Observe the existing loading effect carrier without altering its
-exception representation or losing the world attached to a failure.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def observePrecompilable {E W A : Type}
-    (action : ExceptT (LErr E) (StateT W Option) A) (world : W) :
-    Option (Except (LErr E) A × W) :=
-  StateT.run (ExceptT.run action) world
-
-/-- Distinguish runtime type-construction values, the native C Int32
-result, and an arbitrary custom method result. These are observation tags.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-inductive PrecompilableKind where
-  | value
-  | int32
-  | returned
-
-/-- Native C results retain their fixed-width carrier. Type construction
-and arbitrary custom returns preserve their entire runtime value domains.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableResponse (L : Type) : PrecompilableKind → Type
-  | .value => PrecompilableValue L
-  | .int32 => JInt .i32
-  | .returned => DispatchValue (PrecompilableValue L)
-
-/-- Requests retain exact native type parameters, splat grouping and
-function identities. Separate final Base and custom requests make selection
-observable. No request stands for Typeof or the entire wrapper body.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-inductive PrecompilableRequest (L : Type) : PrecompilableKind → Type where
-  | customTypeof (function : PrecompilableValue L) : PrecompilableRequest L .value
-  | typeApplication (typeConstructor : PrecompilableValue L)
-      (parameters : List (PrecompilableValue L)) : PrecompilableRequest L .value
-  | splat (iteration : PrecompilableValue L)
-      (arguments : List (PrecompilableValue L)) : PrecompilableRequest L .value
-  | query (signature : PrecompilableValue L) : PrecompilableRequest L .int32
-  | custom (signature : PrecompilableValue L) : PrecompilableRequest L .returned
-
-/-- One actual primitive or selected method observation includes its
-complete result or exception and both worlds. Witnesses are subsequently
-checked against actual observations, not accepted as correctness premises.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-structure PrecompilableEvent (W L : Type) where
-  kind : PrecompilableKind
-  request : PrecompilableRequest L kind
-  before : W
-  outcome : Except (LErr (PrecompilableValue L)) (PrecompilableResponse L kind)
-  after : W
-
-/-- Read a successful earlier runtime value without manufacturing a
-default for an absent, failed or differently typed observation.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def precompilableValueAt {W L : Type}
-    (events : List (PrecompilableEvent W L)) (slot : Nat) : Option (PrecompilableValue L) :=
-  match events[slot]? with
-  | some ⟨.value, _, _, .ok value, _⟩ => some value
-  | _ => none
-
-/-- Custom Core.Typeof contributes an effectful observation. Selected
-Base does so only for a type-valued argument; its ordinary typeof branch is
-pure. This is source dispatch metadata, not a selected-callee result law.
-Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def precompilableHasTypeofCall {W L : Type}
-    (core : JuliaLean.base.boot.CoreOps W (PrecompilableLeaf L))
-    (typeOfSelection : PrecompilableValue L → PrecompilableSelection)
-    (function : PrecompilableValue L) : Bool :=
-  match typeOfSelection function with
-  | .base => core.isa function (JuliaLean.base.boot.coreV core "Type")
-  | .custom => true
-
-/-- Independent source-slot and argument constraints. Selected custom Core.Typeof contributes an unrestricted effectful value.
-Selected Base on a type value requires one Type or TypeEgal application;
-selected Base on any other value contributes its native typeof result. The following splat preserves
-every original tuple field, including invalid parameters. The final request
-must use the preceding signature and its actual Base/custom selection.
-Every causal reference is strictly earlier than its request slot.
-Julia documentation: base/boot.jl:297-309.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableRequestAllowed {W L : Type}
-    (core : JuliaLean.base.boot.CoreOps W (PrecompilableLeaf L))
-    (typeOfSelection : PrecompilableValue L → PrecompilableSelection)
-    (selection : PrecompilableValue L → PrecompilableSelection)
-    (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-    (events : List (PrecompilableEvent W L)) (slot : Nat)
-    {kind : PrecompilableKind} (request : PrecompilableRequest L kind) : Prop :=
-  match request with
-  | .customTypeof actualFunction =>
-      typeOfSelection function = .custom ∧ slot = 0 ∧ actualFunction = function
-  | .typeApplication typeConstructor parameters =>
-      typeOfSelection function = .base ∧
-      core.isa function (JuliaLean.base.boot.coreV core "Type") = true ∧
-      slot = 0 ∧ parameters = [function] ∧
-      typeConstructor = JuliaLean.base.boot.coreV core
-        (if core.hasFreeTypevars function then "Type" else "TypeEgal")
-  | .splat iteration arguments =>
-      slot = (if precompilableHasTypeofCall core typeOfSelection function then 1 else 0) ∧
-      iteration = .leaf (.inl PrecompilableBuiltin.baseIterate) ∧
-      ∃ functionType,
-        ((precompilableHasTypeofCall core typeOfSelection function = true ∧
-            precompilableValueAt events 0 = some functionType) ∨
-         (precompilableHasTypeofCall core typeOfSelection function = false ∧
-            functionType = .leaf (core.typeOf function))) ∧
-        arguments = [.leaf (.inl PrecompilableBuiltin.coreApplyType),
-          .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", functionType]),
-          .leaf (core.tuple argtypes.values)]
-  | .query signature =>
-      slot = (if precompilableHasTypeofCall core typeOfSelection function then 2 else 1) ∧
-      precompilableValueAt events (slot - 1) = some signature ∧ selection signature = .base
-  | .custom signature =>
-      slot = (if precompilableHasTypeofCall core typeOfSelection function then 2 else 1) ∧
-      precompilableValueAt events (slot - 1) = some signature ∧ selection signature = .custom
-
-/-- World continuity retains mutations before all errors. An empty
-prefix has the same incoming and outgoing world.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-inductive PrecompilableWorldChain {W L : Type} :
-    W → W → List (PrecompilableEvent W L) → Prop where
-  | empty (world : W) : PrecompilableWorldChain (L := L) world world []
-  | step (event : PrecompilableEvent W L) (finalWorld : W)
-      (events : List (PrecompilableEvent W L))
-      (following : PrecompilableWorldChain event.after finalWorld events) :
-      PrecompilableWorldChain event.before finalWorld (event :: events)
-
-/-- Each event occupies its unique allowed source slot. No operation
-can appear after the selected unary query or custom method.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableCallOrder {W L : Type}
-    (core : JuliaLean.base.boot.CoreOps W (PrecompilableLeaf L))
-    (typeOfSelection : PrecompilableValue L → PrecompilableSelection)
-    (selection : PrecompilableValue L → PrecompilableSelection)
-    (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-    (events : List (PrecompilableEvent W L)) : Prop :=
-  ∀ slot event, events[slot]? = some event →
-    PrecompilableRequestAllowed core typeOfSelection selection function argtypes events slot event.request
-
-/-- Only a successful event may precede another source operation.
-Its result kind and slot are checked independently by the request protocol.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableSucceeded {W L : Type} (event : PrecompilableEvent W L) : Prop :=
-  match event.outcome with
-  | .ok _ => True
-  | .error _ => False
-
-/-- The terminal outcome is an unchanged exception, the mathematical
-nonzero classification of the final signed Int32 C result, or the exact
-arbitrary custom return. A successful type construction cannot terminate
-the wrapper early. No Bool coercion is imposed on a custom result.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableLastResult {W L : Type} (event : PrecompilableEvent W L)
-    (result : Except (LErr (PrecompilableValue L)) (DispatchValue (PrecompilableValue L))) : Prop :=
-  match event with
-  | ⟨_, _, _, .error error, _⟩ => result = .error error
-  | ⟨.int32, _, _, .ok code, _⟩ =>
-      ∃ value, result = .ok (.bool value) ∧ (value = true ↔ code.val ≠ 0)
-  | ⟨.returned, _, _, .ok value, _⟩ => result = .ok value
-  | _ => False
-
-/-- An independent finite protocol requires a successful prefix, exact
-source arguments and continuous worlds before its one legal terminal event.
-All invalid tuple fields and native failures remain in the input domain.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableTerminal {W L : Type}
-    (core : JuliaLean.base.boot.CoreOps W (PrecompilableLeaf L))
-    (typeOfSelection : PrecompilableValue L → PrecompilableSelection)
-    (selection : PrecompilableValue L → PrecompilableSelection)
-    (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-    (world : W)
-    (result : Except (LErr (PrecompilableValue L)) (DispatchValue (PrecompilableValue L)))
-    (finalWorld : W) (events : List (PrecompilableEvent W L)) : Prop :=
-  events.length ≤ 3 ∧ PrecompilableCallOrder core typeOfSelection selection function argtypes events ∧
-  PrecompilableWorldChain world finalWorld events ∧
-  ∃ («prefix» : List (PrecompilableEvent W L)) (last : PrecompilableEvent W L),
-    events = «prefix» ++ [last] ∧
-    (∀ event, event ∈ «prefix» → PrecompilableSucceeded event) ∧
-    PrecompilableLastResult last result
-
-/-- Interpret only a single recorded primitive or selected request.
-This is not an expected-result function for the wrapper or its signature
-helper. It uses the existing Core adapter and typed C interface unchanged.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def precompilableRequestAction {X Y D CI CF Version L : Type}
-    (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-    (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-    (typeOfOps : PrecompilableTypeofOps o)
-    (dispatch : PrecompilableDispatch o)
-    {kind : PrecompilableKind} (request : PrecompilableRequest L kind) :
-    LM o (PrecompilableResponse L kind) :=
-  match request with
-  | .customTypeof function => typeOfOps.custom function
-  | .typeApplication typeConstructor parameters =>
-      liftPrecompilableCore o (core.applyType typeConstructor parameters)
-  | .splat iteration arguments =>
-      liftPrecompilableCore o (core.applyIterate iteration arguments)
-  | .query signature => dispatch.compiler.isCompilable signature
-  | .custom signature => dispatch.custom signature
-
-/-- Verify each event against its actual primitive observation. An
-existential trace cannot invent results, turn a failure into success, or
-forge a before/after world; all call implementations are universally quantified.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableActualEvents {X Y D CI CF Version L : Type}
-    (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-    (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-    (typeOfOps : PrecompilableTypeofOps o)
-    (dispatch : PrecompilableDispatch o)
-    (events : List (PrecompilableEvent (World X D CI CF) L)) : Prop :=
-  ∀ event, event ∈ events →
-    observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request) event.before =
-      some (event.outcome, event.after)
-
-/-- A reached prefix contains only actual successful earlier calls.
-A later divergence cannot be reached after an earlier error. The length
-excludes any already-completed final query/custom call.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableReachedPrefix {X Y D CI CF Version L : Type}
-    (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-    (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-    (typeOfOps : PrecompilableTypeofOps o)
-    (dispatch : PrecompilableDispatch o)
-    (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-    (world middle : World X D CI CF)
-    (events : List (PrecompilableEvent (World X D CI CF) L)) : Prop :=
-  events.length < (if precompilableHasTypeofCall core typeOfOps.selection function then 3 else 2) ∧
-  PrecompilableCallOrder core typeOfOps.selection dispatch.selection function argtypes events ∧
-  PrecompilableWorldChain world middle events ∧
-  (∀ event, event ∈ events → PrecompilableSucceeded event) ∧
-  PrecompilableActualEvents o core typeOfOps dispatch events
-
-/-- Divergence originates in a genuinely reached native Typeof
-application, type-application splat, C query or selected custom method.
-Earlier worlds and values satisfy the same independent source protocol.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableDivergence {X Y D CI CF Version L : Type}
-    (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-    (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-    (typeOfOps : PrecompilableTypeofOps o)
-    (dispatch : PrecompilableDispatch o)
-    (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-    (world : World X D CI CF) : Prop :=
-  ∃ («prefix» : List (PrecompilableEvent (World X D CI CF) L)) (middle : World X D CI CF)
-      (kind : PrecompilableKind) (request : PrecompilableRequest L kind),
-    PrecompilableReachedPrefix o core typeOfOps dispatch function argtypes world middle «prefix» ∧
-    PrecompilableRequestAllowed core typeOfOps.selection dispatch.selection function argtypes «prefix» «prefix».length request ∧
-    observePrecompilable (precompilableRequestAction o core typeOfOps dispatch request) middle = none
-
-/-- Independent raw-Core observation law for the representation adapter.
-The expected side inspects only action world, not another invocation of the
-adapter. This detects changes to any successful value, exact exception
-payload, failure world or divergence and is conjoined in all public properties.
-Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def PrecompilableCoreAdapterCorrect : Prop :=
-  ∀ (X Y D CI CF Version L A : Type)
-      (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-      (action : JuliaLean.base.boot.CoreM (World X D CI CF) (PrecompilableLeaf L) A)
-      (world : World X D CI CF),
-    match action world with
-    | none => observePrecompilable (liftPrecompilableCore o action) world = none
-    | some (.ok (value, finalWorld)) =>
-        observePrecompilable (liftPrecompilableCore o action) world = some (.ok value, finalWorld)
-    | some (.error (error, finalWorld)) =>
-        observePrecompilable (liftPrecompilableCore o action) world =
-          some (.error (.ext error), finalWorld)
-
-/-- Full-domain source protocol over all bounded native argument tuples,
-including invalid parameters/Varargs, all function/type values and all native
-worlds. Core and compiler/custom operations have no correctness-law premise.
-The independent event language fixes Typeof selection, exact splat identities,
-grouping and field order, fail-fast errors/worlds, final dispatch and the native
-nonzero result or unchanged custom return. Each witness is verified against
-actual primitive observations; divergence has exactly a reached-call origin.
-This covers the signature helper, the lossless Core adapter and actual reuse
-of installed isprecompilable_type. Obsolete pure adapters are never consulted.
-Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- """
---     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
--- 
--- Check, as far as is possible without actually compiling, if the given
--- function `f` can be compiled for the argument tuple (of types) `argtypes`.
--- """
--- function isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     isprecompilable(Tuple{Core.Typeof(f), argtypes...})
--- end
--- 
--- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
--- end
--- /Source
-def IsPrecompilableFunctionCorrect : Prop :=
-  PrecompilableCoreAdapterCorrect ∧
-  ∀ (X Y D CI CF Version L : Type)
-      (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-      (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-      (typeOfOps : PrecompilableTypeofOps o)
-      (dispatch : PrecompilableDispatch o)
-      (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-      (world : World X D CI CF),
-    (∀ result finalWorld,
-      observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world =
-        some (result, finalWorld) →
-      ∃ events,
-        PrecompilableTerminal core typeOfOps.selection dispatch.selection function argtypes world result finalWorld events ∧
-        PrecompilableActualEvents o core typeOfOps dispatch events) ∧
-    (observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none ↔
-      PrecompilableDivergence o core typeOfOps dispatch function argtypes world)
-
-/-- Reuse the independent native-signature event protocol with a final
-selected unary precompile call. The witness compiler record is universally
-quantified observation metadata: selection is always custom in this trace
-encoding, so its C-query branch is unreachable and contributes no premise.
-Actual event observations fix the final target to ops.unary. Every successful
-return, exception and mutation world is preserved, and divergence has a
-reached-call origin. No selected-precompile correctness law is assumed.
-Julia source: base/loading.jl:5576-5578. -/
--- Source: base/loading.jl:5576-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple))
---     precompile(Tuple{Core.Typeof(f), argtypes...})
--- end
--- /Source
-def PrecompileFunctionCorrect : Prop :=
-  PrecompilableCoreAdapterCorrect ∧
-  ∀ (X Y D CI CF Version L Method : Type)
-      (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-      (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-      (typeOfOps : PrecompilableTypeofOps o)
-      (witnessCompiler : PrecompilableCompilerOps o)
-      (ops : PrecompileForwardOps o Method)
-      (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-      (world : World X D CI CF),
-    let observed : PrecompilableDispatch o :=
-      { compiler := witnessCompiler, selection := fun _ => .custom, custom := ops.unary }
-    (∀ result finalWorld,
-      observePrecompilable (precompileFunction o core typeOfOps ops function argtypes) world =
-        some (result, finalWorld) →
-      ∃ events,
-        PrecompilableTerminal core typeOfOps.selection observed.selection function argtypes world result finalWorld events ∧
-        PrecompilableActualEvents o core typeOfOps observed events) ∧
-    (observePrecompilable (precompileFunction o core typeOfOps ops function argtypes) world = none ↔
-      PrecompilableDivergence o core typeOfOps observed function argtypes world)
-
-/-- The same independent source protocol fixes the final selected
-precompile call to the exact constructed signature and original Method.
-Changing the Method, its ordering or either signature input is detectable
-over arbitrary selected callees. The custom tag here denotes the open
-selected-call observation; it does not exclude selection of a Base method.
-The universally quantified witness compiler is unreachable observation
-metadata, not a required law or a callee implementation supplied to the model.
-Julia source: base/loading.jl:5600-5602. -/
--- Source: base/loading.jl:5600-5602 @ fde6b21ac586989298989da029d63d1825c4ae6a
--- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple), m::Method)
---     precompile(Tuple{Core.Typeof(f), argtypes...}, m)
--- end
--- /Source
-def PrecompileFunctionMethodCorrect : Prop :=
-  PrecompilableCoreAdapterCorrect ∧
-  ∀ (X Y D CI CF Version L Method : Type)
-      (o : LOps X Y (PrecompilableValue L) D CI CF Version)
-      (core : JuliaLean.base.boot.CoreOps (World X D CI CF) (PrecompilableLeaf L))
-      (typeOfOps : PrecompilableTypeofOps o)
-      (witnessCompiler : PrecompilableCompilerOps o)
-      (ops : PrecompileForwardOps o Method)
-      (function : PrecompilableValue L) (argtypes : PrecompilableArguments L)
-      (method : Method) (world : World X D CI CF),
-    let observed : PrecompilableDispatch o :=
-      { compiler := witnessCompiler, selection := fun _ => .custom,
-        custom := fun signature => ops.withMethod signature method }
-    (∀ result finalWorld,
-      observePrecompilable (precompileFunctionMethod o core typeOfOps ops function argtypes method) world =
-        some (result, finalWorld) →
-      ∃ events,
-        PrecompilableTerminal core typeOfOps.selection observed.selection function argtypes world result finalWorld events ∧
-        PrecompilableActualEvents o core typeOfOps observed events) ∧
-    (observePrecompilable (precompileFunctionMethod o core typeOfOps ops function argtypes method) world = none ↔
-      PrecompilableDivergence o core typeOfOps observed function argtypes world)
 
 
 
@@ -13304,6 +14310,6090 @@ theorem checkForHintCorrect_proven :
                             (hps.2.2.mp hnone)
 
 
+end JuliaLean.Proofs.base.loading
+
+-- loading_show_helpers
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private def batchShowView : LoadingShowRequest → LoadingShowRequestSpec
+  | .print arguments => .print (arguments.map loadingShowArgumentView)
+  | .showOptionString value => .showOptionString (value.map (fun s => s.bytes))
+
+private theorem batchShowArgInjective (a b : LoadingShowArgument)
+    (same : loadingShowArgumentView a = loadingShowArgumentView b) : a = b := by
+  cases a <;> cases b <;> first
+    | (cases same <;> rfl)
+    | (injection same with bytesEq
+       have stringsEq := jstr_ext bytesEq
+       cases stringsEq
+       rfl)
+
+private theorem batchShowArgsInjective (a b : List LoadingShowArgument)
+    (same : a.map loadingShowArgumentView = b.map loadingShowArgumentView) : a = b := by
+  induction a generalizing b with
+  | nil => cases b <;> simp_all
+  | cons a rest ih =>
+      cases b with
+      | nil => simp at same
+      | cons b tail =>
+          injection same with headEq tailEq
+          rw [batchShowArgInjective a b headEq, ih tail tailEq]
+
+private theorem batchShowMatchesUnique (request original : LoadingShowRequest)
+    (matched : LoadingShowRequestMatches request (batchShowView original)) :
+    request = original := by
+  cases request with
+  | print arguments =>
+      cases original with
+      | print expected =>
+          exact congrArg LoadingShowRequest.print (batchShowArgsInjective _ _ matched)
+      | showOptionString value => exact False.elim matched
+  | showOptionString value =>
+      cases original with
+      | print expected => exact False.elim matched
+      | showOptionString expected =>
+          change value.map (fun s => s.bytes) = expected.map (fun s => s.bytes) at matched
+          cases value with
+          | none => cases expected <;> simp_all
+          | some value =>
+              cases expected with
+              | none => simp at matched
+              | some expected =>
+                  injection matched with bytesEq
+                  have same := jstr_ext bytesEq
+                  subst expected
+                  rfl
+
+private theorem batchShowMatchesSelf (request : LoadingShowRequest) :
+    LoadingShowRequestMatches request (batchShowView request) := by
+  cases request <;> rfl
+
+private def batchShowSeq {E W IO R : Type}
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R) (io : IO)
+    (forwardLast : Bool) : List LoadingShowRequest → Option R → ObservationM E W (Option R)
+  | [], previous => pure (if forwardLast then previous else none)
+  | request :: rest, _ => do
+      let value ← loadingShowRequestAction ops io request
+      batchShowSeq ops io forwardLast rest value
+
+private theorem batchShowActionTrace {E W IO R : Type}
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R) (io : IO)
+    (request : LoadingShowRequest) (world : W)
+    (events : List (LoadingShowEvent E W IO R)) :
+    observe (loadingShowRequestAction (traceLoadingShow ops) io request) (world, events) =
+      match observe (loadingShowRequestAction ops io request) world with
+      | none => none
+      | some (result, after) =>
+          some (result, (after, events ++ [⟨io, request, world, result, after⟩])) := by
+  cases request with
+  | print arguments =>
+      simp only [loadingShowRequestAction, traceLoadingShow, observe_recordPackageStep]
+      cases observe (ops.print io arguments) world with
+      | none => rfl
+      | some pair => rcases pair with ⟨result, after⟩; rfl
+  | showOptionString value =>
+      simp only [loadingShowRequestAction, traceLoadingShow, observe_recordPackageStep]
+      cases observe (ops.showOptionString io value) world with
+      | none => rfl
+      | some pair => rcases pair with ⟨result, after⟩; rfl
+
+private theorem batchShowErasure {E W IO R : Type}
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R) (io : IO)
+    (forwardLast : Bool) (requests : List LoadingShowRequest)
+    (previous : Option R) (world : W) (events : List (LoadingShowEvent E W IO R)) :
+    (observe (batchShowSeq (traceLoadingShow ops) io forwardLast requests previous)
+      (world, events)).map (fun result => (result.1, result.2.1)) =
+      observe (batchShowSeq ops io forwardLast requests previous) world := by
+  induction requests generalizing previous world events with
+  | nil => rfl
+  | cons request rest ih =>
+      simp only [batchShowSeq, observe_bind, batchShowActionTrace]
+      cases observe (loadingShowRequestAction ops io request) world with
+      | none => rfl
+      | some pair =>
+          rcases pair with ⟨result, after⟩
+          cases result with
+          | error error => rfl
+          | ok value => exact ih value after _
+
+private theorem batchShowTerminalCons {E W IO R : Type} (io : IO)
+    (request : LoadingShowRequest) (required : List LoadingShowRequestSpec)
+    (forwardLast : Bool) (world middle after : W) (value : Option R)
+    (result : Except (DispatchError E) (Option R))
+    (events : List (LoadingShowEvent E W IO R))
+    (terminal : LoadingShowTerminal io required forwardLast middle result after events) :
+    LoadingShowTerminal io (batchShowView request :: required) forwardLast world result after
+      (⟨io, request, world, .ok value, middle⟩ :: events) := by
+  rcases terminal with failed | completed
+  · rcases failed with ⟨«prefix», next, suffix, call, lastWorld, error, previous,
+      requiredEq, prefixOk, matched, eventsEq, resultEq⟩
+    exact Or.inl ⟨batchShowView request :: «prefix», next, suffix, call, lastWorld,
+      error, ⟨io, request, world, .ok value, middle⟩ :: previous,
+      by simp only [List.cons_append, requiredEq],
+      .step _ _ _ _ _ _ _ _ (batchShowMatchesSelf request) prefixOk,
+      matched, by simp only [List.cons_append, eventsEq], resultEq⟩
+  · rcases completed with ⟨«prefix», last, call, lastWorld, lastValue, previous,
+      requiredEq, prefixOk, matched, eventsEq, resultEq⟩
+    exact Or.inr ⟨batchShowView request :: «prefix», last, call, lastWorld, lastValue,
+      ⟨io, request, world, .ok value, middle⟩ :: previous,
+      by simp only [List.cons_append, requiredEq],
+      .step _ _ _ _ _ _ _ _ (batchShowMatchesSelf request) prefixOk,
+      matched, by simp only [List.cons_append, eventsEq], resultEq⟩
+
+private theorem batchShowTerminal {E W IO R : Type}
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R) (io : IO)
+    (forwardLast : Bool) (requests : List LoadingShowRequest) :
+    ∀ (nonempty : requests ≠ []) (previous : Option R) (world : W)
+      (before events : List (LoadingShowEvent E W IO R))
+      (result : Except (DispatchError E) (Option R)) (after : W),
+    observe
+      (batchShowSeq (traceLoadingShow ops) io forwardLast requests previous)
+      (world, before) = some (result, (after, events)) →
+    ∃ produced, events = before ++ produced ∧
+      LoadingShowTerminal io (requests.map batchShowView) forwardLast
+        world result after produced := by
+  induction requests with
+  | nil =>
+      intro nonempty previous world before events result after observed
+      exact False.elim (nonempty rfl)
+  | cons request rest ih =>
+      intro nonempty previous world before events result after observed
+      simp only [batchShowSeq, observe_bind, batchShowActionTrace] at observed
+      cases action : observe (loadingShowRequestAction ops io request) world with
+      | none => rw [action] at observed; contradiction
+      | some pair =>
+          rcases pair with ⟨outcome, middle⟩
+          rw [action] at observed
+          cases outcome with
+          | error error =>
+              injection observed with pairEq
+              injection pairEq with resultEq stateEq
+              injection stateEq with afterEq eventsEq
+              subst result after events
+              refine ⟨[⟨io, request, world, .error error, middle⟩], rfl, ?_⟩
+              exact Or.inl ⟨[], batchShowView request, rest.map batchShowView,
+                request, world, error, [], rfl, .empty world,
+                batchShowMatchesSelf request, rfl, rfl⟩
+          | ok value =>
+              cases rest with
+              | nil =>
+                  simp only [batchShowSeq, observe_pure] at observed
+                  injection observed with pairEq
+                  injection pairEq with resultEq stateEq
+                  injection stateEq with afterEq eventsEq
+                  subst result after events
+                  refine ⟨[⟨io, request, world, .ok value, middle⟩], rfl, ?_⟩
+                  exact Or.inr ⟨[], batchShowView request, request, world, value, [],
+                    rfl, .empty world, batchShowMatchesSelf request, rfl, rfl⟩
+              | cons next tail =>
+                  obtain ⟨produced, eventsEq, terminal⟩ :=
+                    ih (by simp) value middle _ events result after observed
+                  refine ⟨⟨io, request, world, .ok value, middle⟩ :: produced, ?_, ?_⟩
+                  · simpa only [List.append_assoc, List.cons_append, List.nil_append]
+                      using eventsEq
+                  · exact batchShowTerminalCons io request _ forwardLast world middle after
+                      value result produced terminal
+
+private theorem batchShowDivergence {E W IO R : Type}
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R) (io : IO)
+    (forwardLast : Bool) (requests : List LoadingShowRequest)
+    (previous : Option R) (world : W) :
+    observe (batchShowSeq ops io forwardLast requests previous) world = none ↔
+      LoadingShowDivergence ops io (requests.map batchShowView) world := by
+  induction requests generalizing previous world with
+  | nil =>
+      constructor
+      · intro impossible; cases impossible
+      · rintro ⟨«prefix», next, suffix, request, middle, impossible, rest⟩
+        have lengthEq := congrArg List.length impossible
+        simp at lengthEq
+  | cons request rest ih =>
+      constructor
+      · intro divergent
+        simp only [batchShowSeq, observe_bind] at divergent
+        cases action : observe (loadingShowRequestAction ops io request) world with
+        | none =>
+            exact ⟨[], batchShowView request, rest.map batchShowView,
+              request, world, rfl, .empty world, batchShowMatchesSelf request, action⟩
+        | some pair =>
+            rcases pair with ⟨outcome, middle⟩
+            rw [action] at divergent
+            cases outcome with
+            | error error => contradiction
+            | ok value =>
+                obtain ⟨«prefix», next, suffix, call, lastWorld,
+                  requiredEq, reached, matched, failed⟩ := (ih value middle).mp divergent
+                exact ⟨batchShowView request :: «prefix», next, suffix, call, lastWorld,
+                  by simp only [List.map_cons, List.cons_append, requiredEq],
+                  .step _ _ _ _ _ _ _ (batchShowMatchesSelf request) action reached,
+                  matched, failed⟩
+      · rintro ⟨«prefix», next, suffix, call, lastWorld,
+          requiredEq, reached, matched, failed⟩
+        cases «prefix» with
+        | nil =>
+            simp only [List.nil_append, List.map_cons, List.cons.injEq] at requiredEq
+            rcases requiredEq with ⟨nextEq, suffixEq⟩
+            subst next
+            have same := batchShowMatchesUnique call request matched
+            subst call
+            cases reached
+            simp only [batchShowSeq, observe_bind, failed]
+        | cons first «prefix» =>
+            simp only [List.cons_append, List.map_cons, List.cons.injEq] at requiredEq
+            rcases requiredEq with ⟨firstEq, restEq⟩
+            subst first
+            cases reached
+            rename_i actual middle value hmatch observed following
+            have same := batchShowMatchesUnique actual request hmatch
+            subst actual
+            have tailDiverges : LoadingShowDivergence ops io
+                (rest.map batchShowView) middle :=
+              ⟨«prefix», next, suffix, call, lastWorld, restEq, following, matched, failed⟩
+            simp only [batchShowSeq, observe_bind, observed]
+            exact (ih value middle).mpr tailDiverges
+
+end JuliaLean.Proofs.base.loading
+
+-- loading_show_cache
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private def batchCacheRequests (cf : ShowCacheFlagsNative) : List LoadingShowRequest :=
+  [.print [.string ⟨[67, 97, 99, 104, 101, 70, 108, 97, 103, 115, 40], by decide⟩],
+   .print [.string ⟨[59, 32, 117, 115, 101, 95, 112, 107, 103, 105, 109, 97, 103, 101, 115, 61], by decide⟩],
+   .print [.boolean cf.raw.use_pkgimages],
+   .print [.string ⟨[44, 32, 100, 101, 98, 117, 103, 95, 108, 101, 118, 101, 108, 61], by decide⟩],
+   .print [.int64 cf.raw.debug_level],
+   .print [.string ⟨[44, 32, 99, 104, 101, 99, 107, 95, 98, 111, 117, 110, 100, 115, 61], by decide⟩],
+   .print [.int64 cf.raw.check_bounds],
+   .print [.string ⟨[44, 32, 105, 110, 108, 105, 110, 101, 61], by decide⟩],
+   .print [.boolean cf.raw.inline],
+   .print [.string ⟨[44, 32, 111, 112, 116, 95, 108, 101, 118, 101, 108, 61], by decide⟩],
+   .print [.int64 cf.raw.opt_level],
+   .print [.string ⟨[44, 32, 99, 111, 118, 101, 114, 97, 103, 101, 61], by decide⟩],
+   .print [.int64 cf.raw.coverage]] ++
+  (if cf.raw.coverage.val = 0 then [] else
+    [.print [.string ⟨[44, 32, 99, 111, 118, 101, 114, 97, 103, 101, 95, 112, 97, 116, 104, 61], by decide⟩],
+     .showOptionString cf.coveragePath]) ++
+  [.print [.string ⟨[41], by decide⟩]]
+
+private theorem batchCacheRequirements (cf : ShowCacheFlagsNative) :
+    (batchCacheRequests cf).map batchShowView = cacheFlagShowRequirements cf.raw := by
+  by_cases zero : cf.raw.coverage.val = 0 <;>
+    simp [batchCacheRequests, cacheFlagShowRequirements, batchShowView,
+      loadingShowArgumentView, zero, cf.coveragePathBytes]
+
+private theorem batchCacheProgram {E W IO R : Type}
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R)
+    (io : IO) (cf : ShowCacheFlagsNative) :
+    showCacheFlags ops io cf = batchShowSeq ops io true (batchCacheRequests cf) none := by
+  have zeroValue : (JInt.lit .i64 0).val = 0 := wrap_i64_zero
+  by_cases zero : cf.raw.coverage.val = 0 <;>
+    simp [showCacheFlags, batchShowSeq, batchCacheRequests, loadingShowRequestAction,
+      JuliaLean.base.int.eqSame, JuliaLean.Proofs.base.int.eq_int_eq,
+      zeroValue, zero, bind_assoc]
+
+private theorem batchCacheNonempty (cf : ShowCacheFlagsNative) :
+    batchCacheRequests cf ≠ [] := by
+  simp [batchCacheRequests]
+
+end JuliaLean.Proofs.base.loading
+
+-- loading_show_image
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private def batchImageRequests (target : ShowImageTargetNative) : List LoadingShowRequest :=
+  [.print [.string ⟨target.raw.name, target.nameSmall⟩]] ++
+  (if target.raw.ext_features = [] then [] else
+    [.print [.string ⟨[44], by decide⟩,
+      .string ⟨target.raw.ext_features, target.extFeaturesSmall⟩]]) ++
+  (if 0 ≤ target.raw.base.val then
+    [.print [.string ⟨[59, 32, 98, 97, 115, 101, 61], by decide⟩,
+      .int32 target.raw.base]] else []) ++
+  [.print [.string ⟨[59, 32, 102, 108, 97, 103, 115, 61], by decide⟩,
+    .int32 target.raw.flags]] ++
+  (if target.raw.features_en = [] then [] else
+    [.print [.string ⟨[59, 32, 102, 101, 97, 116, 117, 114, 101, 115, 95, 101, 110, 61, 40], by decide⟩,
+      .string ⟨target.raw.features_en, target.enabledSmall⟩,
+      .string ⟨[41], by decide⟩]]) ++
+  (if target.raw.features_dis = [] then [] else
+    [.print [.string ⟨[59, 32, 102, 101, 97, 116, 117, 114, 101, 115, 95, 100, 105, 115, 61, 40], by decide⟩,
+      .string ⟨target.raw.features_dis, target.disabledSmall⟩,
+      .string ⟨[41], by decide⟩]])
+
+private theorem batchImageRequirements (target : ShowImageTargetNative) :
+    (batchImageRequests target).map batchShowView =
+      imageTargetShowRequirements target.raw := by
+  by_cases he : target.raw.ext_features = [] <;>
+    by_cases hb : 0 ≤ target.raw.base.val <;>
+    by_cases hn : target.raw.features_en = [] <;>
+    by_cases hd : target.raw.features_dis = [] <;>
+    simp [batchImageRequests, imageTargetShowRequirements, batchShowView,
+      loadingShowArgumentView, he, hb, hn, hd]
+
+private theorem batchImageNonempty (target : ShowImageTargetNative) :
+    batchImageRequests target ≠ [] := by
+  simp [batchImageRequests]
+
+private theorem batchImageProgramOfGuards {E W IO R : Type}
+    (rt : JuliaLean.base.strings.search.StringRuntime)
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R)
+    (io : IO) (target : ShowImageTargetNative)
+    (emptyGuard : ∀ s : JuliaLean.Strings.JStr,
+      JuliaLean.base.strings.basic.isemptyString
+        (JuliaLean.base.strings.search.stringBasic rt) s = decide (s.bytes = []))
+    (baseGuard : JuliaLean.base.int.le (JInt.lit .i64 0) target.raw.base =
+      decide (0 ≤ target.raw.base.val)) :
+    showImageTarget rt ops io target =
+      batchShowSeq ops io (decide (target.raw.features_dis ≠ []))
+        (batchImageRequests target) none := by
+  by_cases he : target.raw.ext_features = [] <;>
+    by_cases hb : 0 ≤ target.raw.base.val <;>
+    by_cases hn : target.raw.features_en = [] <;>
+    by_cases hd : target.raw.features_dis = [] <;>
+    simp [showImageTarget, batchShowSeq, batchImageRequests, loadingShowRequestAction,
+      emptyGuard, baseGuard, he, hb, hn, hd, bind_assoc]
+
+private theorem batchImageProtocolOfGuards {E W IO R : Type}
+    (rt : JuliaLean.base.strings.search.StringRuntime)
+    (ops : LoadingGenericShowOps (ObservationM E W) IO R)
+    (io : IO) (target : ShowImageTargetNative) (world : W)
+    (emptyGuard : ∀ s : JuliaLean.Strings.JStr,
+      JuliaLean.base.strings.basic.isemptyString
+        (JuliaLean.base.strings.search.stringBasic rt) s = decide (s.bytes = []))
+    (baseGuard : JuliaLean.base.int.le (JInt.lit .i64 0) target.raw.base =
+      decide (0 ≤ target.raw.base.val)) :
+    (observe (showImageTarget rt ops io target) world =
+      (observe (showImageTarget rt (traceLoadingShow ops) io target) (world, [])).map
+        (fun observation => (observation.1, observation.2.1))) ∧
+    (∀ result finalWorld events,
+      observe (showImageTarget rt (traceLoadingShow ops) io target) (world, []) =
+        some (result, (finalWorld, events)) →
+      LoadingShowTerminal io (imageTargetShowRequirements target.raw)
+        (decide (target.raw.features_dis ≠ [])) world result finalWorld events) ∧
+    (observe (showImageTarget rt ops io target) world = none ↔
+      LoadingShowDivergence ops io (imageTargetShowRequirements target.raw) world) := by
+  rw [batchImageProgramOfGuards rt ops io target emptyGuard baseGuard,
+    batchImageProgramOfGuards rt (traceLoadingShow ops) io target emptyGuard baseGuard]
+  refine ⟨(batchShowErasure ops io (decide (target.raw.features_dis ≠ []))
+    (batchImageRequests target) none world []).symm, ?_, ?_⟩
+  · intro result after events observed
+    obtain ⟨produced, eventsEq, terminal⟩ :=
+      batchShowTerminal ops io (decide (target.raw.features_dis ≠ []))
+        (batchImageRequests target) (batchImageNonempty target)
+        none world [] events result after observed
+    simp only [List.nil_append] at eventsEq
+    subst events
+    simpa only [batchImageRequirements] using terminal
+  · simpa only [batchImageRequirements] using
+      batchShowDivergence ops io (decide (target.raw.features_dis ≠ []))
+        (batchImageRequests target) none world
+
+end JuliaLean.Proofs.base.loading
+
+-- loading_show_image_guard_candidates
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private theorem batchImageEmptyGuard
+    (rt : JuliaLean.base.strings.search.StringRuntime) (s : JuliaLean.Strings.JStr) :
+    JuliaLean.base.strings.basic.isemptyString
+      (JuliaLean.base.strings.search.stringBasic rt) s = decide (s.bytes = []) := by
+  have small := s.small
+  have represented : wrapInt .i64 (s.bytes.length : Int) = s.bytes.length :=
+    wrapInt_of_inRange _ _ (by
+      simp only [IntTy.min, IntTy.max, IntTy.bits, IntTy.signed]
+      omega)
+  unfold JuliaLean.base.strings.basic.isemptyString
+    JuliaLean.base.strings.search.stringBasic
+  first
+  | rw [JuliaLean.Proofs.base.int.eq_eq]
+    change decide (wrapInt .i64 (s.bytes.length : Int) = wrapInt .i64 0) =
+      decide (s.bytes = [])
+  | rw [JuliaLean.base.int.eqSame, JuliaLean.Proofs.base.int.eq_int_eq]
+    change decide (wrapInt .i64 (s.bytes.length : Int) = wrapInt .i64 0) =
+      decide (s.bytes = [])
+  | change decide (wrapInt .i64 (s.bytes.length : Int) = wrapInt .i64 0) =
+      decide (s.bytes = [])
+  rw [represented, wrap_i64_zero]
+  simp
+
+private theorem batchImageFromI64 (value : JInt .i64) :
+    (JuliaLean.C.fromJInt value).toInt = value.val := by
+  have bounds := value.property
+  change -9223372036854775808 ≤ value.val ∧ value.val ≤ 9223372036854775807 at bounds
+  simp only [JuliaLean.C.fromJInt, BitVec.toInt_ofInt]
+  change value.val.bmod 18446744073709551616 = value.val
+  simp only [Int.bmod_def]
+  split <;> omega
+
+private theorem batchImageSleI64 (left right : JInt .i64) :
+    JuliaLean.base.int.sle_int left right = decide (left.val ≤ right.val) := by
+  simp only [JuliaLean.base.int.sle_int, JuliaLean.C.jlSleInt, batchImageFromI64]
+
+private theorem batchImageBaseGuard (value : JInt .i32) :
+    JuliaLean.base.int.le (JInt.lit .i64 0) value = decide (0 ≤ value.val) := by
+  have bounds := value.property
+  change -2147483648 ≤ value.val ∧ value.val ≤ 2147483647 at bounds
+  have represented : wrapInt .i64 value.val = value.val :=
+    wrapInt_of_inRange _ _ (by
+      change -9223372036854775808 ≤ value.val ∧ value.val ≤ 9223372036854775807
+      omega)
+  change JuliaLean.base.int.sle_int
+    (JInt.wrap .i64 (JInt.lit .i64 0).val) (JInt.wrap .i64 value.val) = _
+  rw [batchImageSleI64]
+  change decide (wrapInt .i64 (wrapInt .i64 0) ≤ wrapInt .i64 value.val) =
+    decide (0 ≤ value.val)
+  simp only [wrap_i64_zero, represented]
+
+end JuliaLean.Proofs.base.loading
+
+-- loading_wrapped_append
+namespace JuliaLean.Proofs.base.loading.TopicSectionE.Wrapped
+
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private theorem recordedStep {E W A Event : Type}
+    (event : W → Except (DispatchError E) A → W → Event)
+    (action : ObservationM E W A) (world : W) («prefix» : List Event) :
+    observe (recordPackageStep event action) (world, «prefix») =
+      match observe action world with
+      | none => none
+      | some (outcome, after) => some (outcome, (after, «prefix» ++ [event world outcome after])) := by
+  unfold recordPackageStep
+  simp only [observe, ExceptT.run, ExceptT.mk, StateT.run, StateT.mk,
+    Bind.bind, Option.bind, Pure.pure]
+  cases action world <;> rfl
+
+private theorem runEquation {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther)
+    (wrapped : Wrapped) (world : W) :
+    wrappedPrecompilableRun ops wrapped world =
+      match observe (ops.getproperty wrapped "error") world with
+      | none => none
+      | some (.error error, nextWorld) => some (.error error, nextWorld)
+      | some (.ok (.wrapped next), nextWorld) =>
+          match ops.wrappedSelection next with
+          | .base => wrappedPrecompilableRun ops next nextWorld
+          | .custom => observe (ops.customWrapped next) nextWorld
+      | some (.ok (.precompilable _), nextWorld) =>
+          some (.ok (.bool true), nextWorld)
+      | some (.ok (.other value), nextWorld) =>
+          match ops.otherSelection value with
+          | .base => some (.ok (.bool false), nextWorld)
+          | .custom => observe (ops.customOther value) nextWorld := by
+  rw [wrappedPrecompilableRun.eq_def]
+  all_goals
+    change ((do
+      let (field, nextWorld) ← observe (ops.getproperty wrapped "error") world
+      match field with
+      | .error error => pure (.error error, nextWorld)
+      | .ok (.wrapped next) =>
+          match ops.wrappedSelection next with
+          | .base => wrappedPrecompilableRun ops next nextWorld
+          | .custom => observe (ops.customWrapped next) nextWorld
+      | .ok (.precompilable _) => pure (.ok (.bool true), nextWorld)
+      | .ok (.other value) =>
+          match ops.otherSelection value with
+          | .base => pure (.ok (.bool false), nextWorld)
+          | .custom => observe (ops.customOther value) nextWorld) : Option (Except (DispatchError E) (DispatchValue ReturnOther) × W)) = _
+    cases hp : observe (ops.getproperty wrapped "error") world with
+    | none => rfl
+    | some observation =>
+        rcases observation with ⟨field, nextWorld⟩
+        cases field with
+        | error error => rfl
+        | ok field =>
+            cases field <;> rfl
+
+private theorem tracedRunEquation {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther)
+    (wrapped : Wrapped) (world : W)
+    («prefix» : List (WrappedPrecompileEvent E W Wrapped Other ReturnOther)) :
+    wrappedPrecompilableRun (traceWrappedPrecompile ops) wrapped (world, «prefix») =
+      match observe (ops.getproperty wrapped "error") world with
+      | none => none
+      | some (.error error, nextWorld) =>
+          some (.error error,
+            (nextWorld, «prefix» ++ [.property wrapped "error" world (.error error) nextWorld]))
+      | some (.ok (.wrapped next), nextWorld) =>
+          let events := «prefix» ++
+            [.property wrapped "error" world (.ok (.wrapped next)) nextWorld]
+          match ops.wrappedSelection next with
+          | .base =>
+              wrappedPrecompilableRun (traceWrappedPrecompile ops) next (nextWorld, events)
+          | .custom =>
+              match observe (ops.customWrapped next) nextWorld with
+              | none => none
+              | some (outcome, after) =>
+                  some (outcome, (after,
+                    events ++ [.customWrapped next nextWorld outcome after]))
+      | some (.ok (.precompilable value), nextWorld) =>
+          some (.ok (.bool true), (nextWorld,
+            «prefix» ++ [.property wrapped "error" world (.ok (.precompilable value)) nextWorld]))
+      | some (.ok (.other value), nextWorld) =>
+          let events := «prefix» ++
+            [.property wrapped "error" world (.ok (.other value)) nextWorld]
+          match ops.otherSelection value with
+          | .base => some (.ok (.bool false), (nextWorld, events))
+          | .custom =>
+              match observe (ops.customOther value) nextWorld with
+              | none => none
+              | some (outcome, after) =>
+                  some (outcome, (after,
+                    events ++ [.customOther value nextWorld outcome after])) := by
+  rw [wrappedPrecompilableRun.eq_def]
+  all_goals
+    change ((do
+      let (field, nextState) ← observe ((traceWrappedPrecompile ops).getproperty wrapped "error")
+        (world, «prefix»)
+      match field with
+      | .error error => pure (.error error, nextState)
+      | .ok (.wrapped next) =>
+          match (traceWrappedPrecompile ops).wrappedSelection next with
+          | .base => wrappedPrecompilableRun (traceWrappedPrecompile ops) next nextState
+          | .custom => observe ((traceWrappedPrecompile ops).customWrapped next) nextState
+      | .ok (.precompilable _) => pure (.ok (.bool true), nextState)
+      | .ok (.other value) =>
+          match (traceWrappedPrecompile ops).otherSelection value with
+          | .base => pure (.ok (.bool false), nextState)
+          | .custom => observe ((traceWrappedPrecompile ops).customOther value) nextState) : Option (Except (DispatchError E) (DispatchValue ReturnOther) × (W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther)))) = _
+    dsimp only [traceWrappedPrecompile]
+    rw [recordedStep]
+    cases hp : observe (ops.getproperty wrapped "error") world with
+    | none => rfl
+    | some observation =>
+        rcases observation with ⟨field, nextWorld⟩
+        cases field with
+        | error error => rfl
+        | ok field =>
+            cases field with
+            | wrapped next =>
+                dsimp only [Bind.bind, Option.bind]
+                cases hs : ops.wrappedSelection next with
+                | base => rfl
+                | custom =>
+                    rw [recordedStep]
+                    cases observe (ops.customWrapped next) nextWorld with
+                    | none => rfl
+                    | some pair => rcases pair with ⟨outcome, after⟩; rfl
+            | precompilable value => rfl
+            | other value =>
+                dsimp only [Bind.bind, Option.bind]
+                cases hs : ops.otherSelection value with
+                | base => rfl
+                | custom =>
+                    rw [recordedStep]
+                    cases observe (ops.customOther value) nextWorld with
+                    | none => rfl
+                    | some pair => rcases pair with ⟨outcome, after⟩; rfl
+
+private theorem reachTrans {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther)
+    {first middle last : Wrapped} {firstWorld middleWorld lastWorld : W}
+    (left : WrappedPrecompileReach ops first firstWorld middle middleWorld)
+    (right : WrappedPrecompileReach ops middle middleWorld last lastWorld) :
+    WrappedPrecompileReach ops first firstWorld last lastWorld := by
+  induction right with
+  | start => exact left
+  | step current next before after reached property selected ih =>
+      exact .step current next before after ih property selected
+
+private def PlainInvariant {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther)
+    (wrapped : Wrapped) (world : W)
+    (out : Except (DispatchError E) (DispatchValue ReturnOther) × W) : Prop :=
+  (∀ «prefix» : List (WrappedPrecompileEvent E W Wrapped Other ReturnOther),
+    ∃ events,
+      wrappedPrecompilableRun (traceWrappedPrecompile ops) wrapped (world, «prefix») =
+        some (out.1, (out.2, «prefix» ++ events)) ∧
+      WrappedPrecompileTrace ops.wrappedSelection ops.otherSelection
+        wrapped world out.1 out.2 events) ∧
+  ∃ current before,
+    WrappedPrecompileReach ops wrapped world current before ∧
+    WrappedPrecompileTerminal ops current before
+
+private theorem plainTerminatingInvariant {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther) :
+    ∀ wrapped world out, wrappedPrecompilableRun ops wrapped world = some out →
+      PlainInvariant ops wrapped world out := by
+  refine wrappedPrecompilableRun.fixpoint_induct ops
+    (fun f => ∀ wrapped world out, f wrapped world = some out →
+      PlainInvariant ops wrapped world out) ?_ ?_
+  · exact Lean.Order.admissible_pi_apply
+      (P := fun (wrapped : Wrapped)
+        (g : W → Option (Except (DispatchError E) (DispatchValue ReturnOther) × W)) =>
+        ∀ world out, g world = some out → PlainInvariant ops wrapped world out)
+      (fun wrapped => Lean.Order.admissible_pi_apply
+        (P := fun (world : W)
+          (o : Option (Except (DispatchError E) (DispatchValue ReturnOther) × W)) =>
+          ∀ out, o = some out → PlainInvariant ops wrapped world out)
+        (fun world => Lean.Order.admissible_pi
+          (P := fun o out => o = some out → PlainInvariant ops wrapped world out)
+          (fun out => Lean.Order.Option.admissible_eq_some _ out)))
+  · intro f ih wrapped world out h
+    rcases out with ⟨outcome, after⟩
+    change (do
+      let (field, nextWorld) ← observe (ops.getproperty wrapped "error") world
+      match field with
+      | .error error => pure (.error error, nextWorld)
+      | .ok (.wrapped next) =>
+          match ops.wrappedSelection next with
+          | .base => f next nextWorld
+          | .custom => observe (ops.customWrapped next) nextWorld
+      | .ok (.precompilable _) => pure (.ok (.bool true), nextWorld)
+      | .ok (.other value) =>
+          match ops.otherSelection value with
+          | .base => pure (.ok (.bool false), nextWorld)
+          | .custom => observe (ops.customOther value) nextWorld) = some (outcome, after) at h
+    cases hp : observe (ops.getproperty wrapped "error") world with
+    | none => rw [hp] at h; nomatch h
+    | some observation =>
+        rcases observation with ⟨field, nextWorld⟩
+        rw [hp] at h
+        cases field with
+        | error error =>
+            injection h with hout
+            injection hout with houtcome hworld
+            subst outcome
+            subst after
+            constructor
+            · intro «prefix»
+              refine ⟨[.property wrapped "error" world (.error error) nextWorld], ?_,
+                .propertyError wrapped world nextWorld error⟩
+              rw [tracedRunEquation, hp]
+            · exact ⟨wrapped, world, .start, Or.inl ⟨error, nextWorld, hp⟩⟩
+        | ok field =>
+            cases field with
+            | precompilable value =>
+                injection h with hout
+                injection hout with houtcome hworld
+                subst outcome
+                subst after
+                constructor
+                · intro «prefix»
+                  refine ⟨[.property wrapped "error" world (.ok (.precompilable value)) nextWorld],
+                    ?_, .precompilable wrapped world nextWorld value⟩
+                  rw [tracedRunEquation, hp]
+                · exact ⟨wrapped, world, .start, Or.inr (Or.inl ⟨value, nextWorld, hp⟩)⟩
+            | wrapped next =>
+                dsimp only [Bind.bind, Option.bind] at h
+                cases hs : ops.wrappedSelection next with
+                | base =>
+                    rw [hs] at h
+                    obtain ⟨trace, current, before, reach, terminal⟩ := ih next nextWorld _ h
+                    constructor
+                    · intro «prefix»
+                      obtain ⟨events, hrun, htrace⟩ := trace («prefix» ++
+                        [.property wrapped "error" world (.ok (.wrapped next)) nextWorld])
+                      refine ⟨.property wrapped "error" world (.ok (.wrapped next)) nextWorld ::
+                        events, ?_, .recursive wrapped next world nextWorld after outcome events hs htrace⟩
+                      rw [tracedRunEquation]
+                      simpa only [hp, hs, List.append_assoc, List.singleton_append] using hrun
+                    · exact ⟨current, before,
+                        reachTrans ops (.step wrapped next world nextWorld .start hp hs) reach,
+                        terminal⟩
+                | custom =>
+                    rw [hs] at h
+                    constructor
+                    · intro «prefix»
+                      refine ⟨[.property wrapped "error" world (.ok (.wrapped next)) nextWorld,
+                        .customWrapped next nextWorld outcome after], ?_,
+                        .wrappedCustom wrapped next world nextWorld after outcome hs⟩
+                      rw [tracedRunEquation]
+                      simp only [hp, hs, h, List.append_assoc, List.singleton_append]
+                    · refine ⟨wrapped, world, .start, Or.inr (Or.inr (Or.inr
+                        ⟨next, nextWorld, hp, hs, ?_⟩))⟩
+                      dsimp only at h
+                      rw [h] <;> rfl
+            | other value =>
+                dsimp only [Bind.bind, Option.bind] at h
+                cases hs : ops.otherSelection value with
+                | base =>
+                    rw [hs] at h
+                    injection h with hout
+                    injection hout with houtcome hworld
+                    subst outcome
+                    subst after
+                    constructor
+                    · intro «prefix»
+                      refine ⟨[.property wrapped "error" world (.ok (.other value)) nextWorld],
+                        ?_, .fallback wrapped world nextWorld value hs⟩
+                      rw [tracedRunEquation]
+                      simp only [hp, hs]
+                    · exact ⟨wrapped, world, .start,
+                        Or.inr (Or.inr (Or.inl ⟨value, nextWorld, hp, Or.inl hs⟩))⟩
+                | custom =>
+                    rw [hs] at h
+                    constructor
+                    · intro «prefix»
+                      refine ⟨[.property wrapped "error" world (.ok (.other value)) nextWorld,
+                        .customOther value nextWorld outcome after], ?_,
+                        .otherCustom wrapped world nextWorld after value outcome hs⟩
+                      rw [tracedRunEquation]
+                      simp only [hp, hs, h, List.append_assoc, List.singleton_append]
+                    · refine ⟨wrapped, world, .start,
+                        Or.inr (Or.inr (Or.inl ⟨value, nextWorld, hp, Or.inr ⟨hs, ?_⟩⟩))⟩
+                      dsimp only at h
+                      rw [h] <;> rfl
+
+private theorem tracedTerminatingErasure {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther) :
+    ∀ wrapped state out,
+      wrappedPrecompilableRun (traceWrappedPrecompile ops) wrapped state = some out →
+      wrappedPrecompilableRun ops wrapped state.1 = some (out.1, out.2.1) := by
+  refine wrappedPrecompilableRun.fixpoint_induct (traceWrappedPrecompile ops)
+    (fun f => ∀ wrapped state out, f wrapped state = some out →
+      wrappedPrecompilableRun ops wrapped state.1 = some (out.1, out.2.1)) ?_ ?_
+  · exact Lean.Order.admissible_pi_apply
+      (P := fun (wrapped : Wrapped)
+        (g : (W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther)) →
+          Option (Except (DispatchError E) (DispatchValue ReturnOther) ×
+            (W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther)))) =>
+        ∀ state out, g state = some out →
+          wrappedPrecompilableRun ops wrapped state.1 = some (out.1, out.2.1))
+      (fun wrapped => Lean.Order.admissible_pi_apply
+        (P := fun (state : W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther))
+          (o : Option (Except (DispatchError E) (DispatchValue ReturnOther) ×
+            (W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther)))) =>
+          ∀ out, o = some out →
+            wrappedPrecompilableRun ops wrapped state.1 = some (out.1, out.2.1))
+        (fun state => Lean.Order.admissible_pi
+          (P := fun o (out : Except (DispatchError E) (DispatchValue ReturnOther) ×
+              (W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther))) => o = some out →
+            wrappedPrecompilableRun ops wrapped state.1 = some (out.1, out.2.1))
+          (fun out => Lean.Order.Option.admissible_eq_some _ out)))
+  · intro f ih wrapped state out h
+    rcases state with ⟨world, «prefix»⟩
+    rcases out with ⟨outcome, after, events⟩
+    change (do
+      let (field, nextState) ← observe ((traceWrappedPrecompile ops).getproperty wrapped "error")
+        (world, «prefix»)
+      match field with
+      | .error error => pure (.error error, nextState)
+      | .ok (.wrapped next) =>
+          match (traceWrappedPrecompile ops).wrappedSelection next with
+          | .base => f next nextState
+          | .custom => observe ((traceWrappedPrecompile ops).customWrapped next) nextState
+      | .ok (.precompilable _) => pure (.ok (.bool true), nextState)
+      | .ok (.other value) =>
+          match (traceWrappedPrecompile ops).otherSelection value with
+          | .base => pure (.ok (.bool false), nextState)
+          | .custom => observe ((traceWrappedPrecompile ops).customOther value) nextState) =
+      some (outcome, (after, events)) at h
+    dsimp only [traceWrappedPrecompile] at h
+    rw [recordedStep] at h
+    change wrappedPrecompilableRun ops wrapped world = some (outcome, after)
+    rw [runEquation]
+    cases hp : observe (ops.getproperty wrapped "error") world with
+    | none => rw [hp] at h; nomatch h
+    | some observation =>
+        rcases observation with ⟨field, nextWorld⟩
+        rw [hp] at h
+        cases field with
+        | error error => cases h; rfl
+        | ok field =>
+            cases field with
+            | precompilable value => cases h; rfl
+            | wrapped next =>
+                dsimp only [Bind.bind, Option.bind] at h ⊢
+                cases hs : ops.wrappedSelection next with
+                | base =>
+                    rw [hs] at h
+                    exact ih next _ _ h
+                | custom =>
+                    rw [hs, recordedStep] at h
+                    cases hc : observe (ops.customWrapped next) nextWorld with
+                    | none => rw [hc] at h; nomatch h
+                    | some result =>
+                        rcases result with ⟨value, finalWorld⟩
+                        rw [hc] at h
+                        cases h
+                        rfl
+            | other value =>
+                dsimp only [Bind.bind, Option.bind] at h ⊢
+                cases hs : ops.otherSelection value with
+                | base => rw [hs] at h; cases h; rfl
+                | custom =>
+                    rw [hs, recordedStep] at h
+                    cases hc : observe (ops.customOther value) nextWorld with
+                    | none => rw [hc] at h; nomatch h
+                    | some result =>
+                        rcases result with ⟨value, finalWorld⟩
+                        rw [hc] at h
+                        cases h
+                        rfl
+
+private theorem terminalProducesResult {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther)
+    (wrapped : Wrapped) (world : W)
+    (terminal : WrappedPrecompileTerminal ops wrapped world) :
+    ∃ out, wrappedPrecompilableRun ops wrapped world = some out := by
+  rcases terminal with error | precompilable | other | custom
+  · rcases error with ⟨error, after, hp⟩
+    refine ⟨(.error error, after), ?_⟩
+    rw [runEquation, hp]
+  · rcases precompilable with ⟨value, after, hp⟩
+    refine ⟨(.ok (.bool true), after), ?_⟩
+    rw [runEquation, hp]
+  · rcases other with ⟨value, after, hp, selected⟩
+    rcases selected with selected | ⟨selected, completed⟩
+    · refine ⟨(.ok (.bool false), after), ?_⟩
+      rw [runEquation]
+      simp only [hp, selected]
+    · cases hc : observe (ops.customOther value) after with
+      | none => rw [hc] at completed; cases completed
+      | some out =>
+          exact ⟨out, by rw [runEquation]; simp only [hp, selected, hc]⟩
+  · rcases custom with ⟨next, after, hp, selected, completed⟩
+    cases hc : observe (ops.customWrapped next) after with
+    | none => rw [hc] at completed; cases completed
+    | some out =>
+        exact ⟨out, by rw [runEquation]; simp only [hp, selected, hc]⟩
+
+private theorem reachedResult {E W Wrapped Other ReturnOther : Type}
+    (ops : WrappedPrecompileOps (ObservationM E W) Wrapped Other ReturnOther)
+    {initial current : Wrapped} {world before : W}
+    (reach : WrappedPrecompileReach ops initial world current before) :
+    ∀ out, wrappedPrecompilableRun ops current before = some out →
+      wrappedPrecompilableRun ops initial world = some out := by
+  induction reach with
+  | start => intro out h; exact h
+  | step current next before after reached property selected ih =>
+      intro out h
+      apply ih out
+      rw [runEquation]
+      simpa only [property, selected] using h
+
+end JuliaLean.Proofs.base.loading.TopicSectionE.Wrapped
+
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+theorem showCacheFlags_batch_proven : ShowCacheFlagsCorrect := by
+  intro E W IO R ops io cf world
+  rw [batchCacheProgram, batchCacheProgram]
+  refine ⟨(batchShowErasure ops io true (batchCacheRequests cf) none world []).symm, ?_, ?_⟩
+  · intro result after events observed
+    obtain ⟨produced, eventsEq, terminal⟩ :=
+      batchShowTerminal ops io true (batchCacheRequests cf) (batchCacheNonempty cf)
+        none world [] events result after observed
+    simp only [List.nil_append] at eventsEq
+    subst events
+    simpa only [batchCacheRequirements] using terminal
+  · simpa only [batchCacheRequirements] using
+      batchShowDivergence ops io true (batchCacheRequests cf) none world
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+theorem showImageTarget_batch_proven : ShowImageTargetCorrect := by
+  intro E W IO R rt ops io target world
+  exact batchImageProtocolOfGuards rt ops io target world
+    (batchImageEmptyGuard rt) (batchImageBaseGuard target.raw.base)
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.TopicSectionE.Wrapped
+
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+theorem wrappedPrecompilableCorrect_proven : WrappedPrecompilableCorrect := by
+  intro E W Wrapped Other ReturnOther ops wrapped world
+  change
+    (wrappedPrecompilableRun (traceWrappedPrecompile ops) wrapped (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) =
+      wrappedPrecompilableRun ops wrapped world ∧
+    (∀ outcome after events,
+      wrappedPrecompilableRun (traceWrappedPrecompile ops) wrapped (world, []) =
+        some (outcome, (after, events)) →
+      WrappedPrecompileTrace ops.wrappedSelection ops.otherSelection
+        wrapped world outcome after events) ∧
+    (wrappedPrecompilableRun ops wrapped world = none ↔
+      ¬ ∃ current before, WrappedPrecompileReach ops wrapped world current before ∧
+        WrappedPrecompileTerminal ops current before)
+  refine ⟨?_, ?_, ?_⟩
+  · cases hp : wrappedPrecompilableRun ops wrapped world with
+    | none =>
+        cases ht : wrappedPrecompilableRun (traceWrappedPrecompile ops) wrapped (world, []) with
+        | none => rfl
+        | some out =>
+            have h := tracedTerminatingErasure ops wrapped (world, []) out ht
+            rw [hp] at h
+            nomatch h
+    | some out =>
+        obtain ⟨events, ht, _⟩ := (plainTerminatingInvariant ops wrapped world out hp).1 []
+        rw [ht] <;> rfl
+  · intro outcome after events ht
+    have hp := tracedTerminatingErasure ops wrapped (world, []) (outcome, (after, events)) ht
+    obtain ⟨recorded, hrecorded, trace⟩ :=
+      (plainTerminatingInvariant ops wrapped world (outcome, after) hp).1 []
+    simp only [List.nil_append] at hrecorded
+    rw [ht] at hrecorded
+    have hevents : events = recorded := by
+      exact congrArg
+        (fun observation : Except (DispatchError E) (DispatchValue ReturnOther) ×
+            (W × List (WrappedPrecompileEvent E W Wrapped Other ReturnOther)) => observation.2.2)
+        (Option.some.inj hrecorded)
+    simpa only [← hevents] using trace
+  · constructor
+    · intro diverges ⟨current, before, reached, terminal⟩
+      obtain ⟨out, hterminal⟩ := terminalProducesResult ops current before terminal
+      have h := reachedResult ops reached out hterminal
+      rw [diverges] at h
+      nomatch h
+    · intro noTerminal
+      cases hp : wrappedPrecompilableRun ops wrapped world with
+      | none => rfl
+      | some out => exact False.elim (noTerminal (plainTerminatingInvariant ops wrapped world out hp).2)
+
+end JuliaLean.Proofs.base.loading.TopicSectionE.Wrapped
+
+namespace JuliaLean.Proofs.base.loading.Models2Group4
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+
+def ExpandCompilerPathCorrectReasonable : Prop :=
+  ∀ (W L : Type) (ops : ExpandCompilerPathOps W L)
+      (otherCore : JuliaLean.base.boot.CoreOps
+        (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+      (tup : CompilerPathValue L) (world : W),
+    (JuliaLean.Reasonable.ReasonableInt ops.bindir.bytes.length ∧
+      ∀ byte ∈ ops.bindir.bytes, JuliaLean.Reasonable.ReasonableInt byte.toNat) →
+    (JuliaLean.Reasonable.ReasonableInt ops.datarootdir.bytes.length ∧
+      ∀ byte ∈ ops.datarootdir.bytes, JuliaLean.Reasonable.ReasonableInt byte.toNat) →
+    (observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1))) ∧
+    (∀ result finalWorld events,
+      observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, []) =
+        some (result, (finalWorld, events)) →
+      CompilerPathTerminal ops tup world result finalWorld events) ∧
+    (observe (expandCompilerPath ops tup) world = none ↔
+      CompilerPathDivergence ops tup world)
+
+theorem ExpandCompilerPathCorrectReasonable_weaken :
+    ExpandCompilerPathCorrect → ExpandCompilerPathCorrectReasonable := by
+  intro h W L ops otherCore tup world hbindir hdatarootdir
+  apply h
+
+def CompilerChiCorrectReasonable : Prop :=
+  ∀ (W L : Type) (ops : CompilerChiOps W L)
+      (otherCore : JuliaLean.base.boot.CoreOps
+        (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+      (tup : CompilerChiTuple L) (world : W),
+    JuliaLean.Reasonable.ReasonableInt tup.values.length →
+    (JuliaLean.Reasonable.ReasonableInt ops.baseExpansion.bindir.bytes.length ∧
+      ∀ byte ∈ ops.baseExpansion.bindir.bytes, JuliaLean.Reasonable.ReasonableInt byte.toNat) →
+    (JuliaLean.Reasonable.ReasonableInt ops.baseExpansion.datarootdir.bytes.length ∧
+      ∀ byte ∈ ops.baseExpansion.datarootdir.bytes, JuliaLean.Reasonable.ReasonableInt byte.toNat) →
+    let value : CompilerPathValue L := .leaf (ops.baseExpansion.core.tuple tup.values)
+    let plain := observe (compilerChi ops tup) world
+    let traced := observe (compilerChi (traceCompilerChi ops otherCore) tup) (world, [])
+    traced.map (fun observation => (observation.1, observation.2.1)) = plain ∧
+    (∀ result finalWorld events, traced = some (result, (finalWorld, events)) →
+      CompilerChiTerminal ops value world result finalWorld events) ∧
+    (plain = none ↔ CompilerChiDivergence ops value world)
+
+end JuliaLean.Proofs.base.loading.Models2Group4
+
+namespace JuliaLean.Proofs.base.loading.Models2Group4
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.base.loading (World LOps LM LErr)
+
+theorem CompilerChiCorrectReasonable_weaken :
+    CompilerChiCorrect → CompilerChiCorrectReasonable := by
+  intro h W L ops otherCore tup world harity hbindir hdatarootdir
+  apply h
+end JuliaLean.Proofs.base.loading.Models2Group4
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private theorem protocols_lit_one : (JInt.lit .i64 1).val = 1 := by
+  change wrapInt .i64 1 = 1
+  exact wrap_i64_one
+
+
+private theorem protocols_lit_two : (JInt.lit .i64 2).val = 2 := by
+  change wrapInt .i64 2 = 2
+  exact wrap_i64_two
+
+
+private theorem protocols_lit_three : (JInt.lit .i64 3).val = 3 := by
+  change wrapInt .i64 3 = 3
+  exact wrap_i64_three
+
+
+private theorem protocols_record_core {W L A Event : Type}
+    (event : W → Except (DispatchError (GenericValue L)) A → W → Event)
+    (action : JuliaLean.base.boot.CoreM W L A) (world : W) (events : List Event) :
+    observe (liftCoreAction (recordSortCoreStep
+      (fun before outcome after => event before (outcome.mapError DispatchError.other) after)
+      action)) (world, events) =
+      match observe (liftCoreAction action) world with
+      | none => none
+      | some (outcome, after) => some (outcome, (after, events ++ [event world outcome after])) := by
+  rw [observe_recordSortCoreStep, observe_liftCoreAction]
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+
+private theorem protocols_path_chain_cons {W L : Type} {before after : W}
+    {event : CompilerPathEvent W L} {rest : List (CompilerPathEvent W L)}
+    (h : CompilerPathWorldChain before after (event :: rest)) :
+    before = event.before ∧ CompilerPathWorldChain event.after after rest := by
+  cases h with
+  | step event after rest following => exact ⟨rfl, following⟩
+
+private theorem protocols_path_chain_step {W L : Type} {before middle after : W}
+    {call : CompilerPathCall L}
+    {outcome : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L)}
+    {rest : List (CompilerPathEvent W L)}
+    (tail : CompilerPathWorldChain middle after rest) :
+    CompilerPathWorldChain before after (⟨call, before, outcome, middle⟩ :: rest) :=
+  .step ⟨call, before, outcome, middle⟩ after rest tail
+
+
+private theorem protocols_path_chain_nil {W L : Type} {before after : W}
+    (h : CompilerPathWorldChain (L := L) before after []) : before = after := by
+  cases h
+  rfl
+
+
+private theorem protocols_path_erasure_stage6 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : CompilerPathValue L)
+    (h5 : observe (ops.getindexSlice tup v4) w5 = some (.ok v5, w6))
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h6 : observe (liftCoreAction (ops.core.applyIterate (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5])) w6 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+      | ok v6 =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+
+
+private theorem protocols_path_erasure_stage5 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h5 : observe (ops.getindexSlice tup v4) w5 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5]
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5]
+      | ok v5 =>
+          exact protocols_path_erasure_stage6 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5
+
+
+private theorem protocols_path_erasure_stage4 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4]
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4]
+      | ok v4 =>
+          exact protocols_path_erasure_stage5 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4
+
+
+private theorem protocols_path_erasure_stage3 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h3 : observe (ops.lastindex tup) w3 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3]
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3]
+      | ok v3 =>
+          exact protocols_path_erasure_stage4 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3
+
+
+private theorem protocols_path_erasure_stage2 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2]
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2]
+      | ok v2 =>
+          exact protocols_path_erasure_stage3 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2
+
+
+private theorem protocols_path_erasure_stage1 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1]
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1]
+      | ok v1 =>
+          exact protocols_path_erasure_stage2 ops otherCore tup world w1 v0 h0 w2 v1 h1
+
+
+private theorem protocols_path_erasure {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    : observe (expandCompilerPath ops tup) world =
+      (observe (expandCompilerPath (traceCompilerPath ops otherCore) tup) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0]
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0]
+      | ok v0 =>
+          exact protocols_path_erasure_stage1 ops otherCore tup world w1 v0 h0
+
+
+private theorem protocols_path_terminal_stage6 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : CompilerPathValue L)
+    (h5 : observe (ops.getindexSlice tup v4) w5 = some (.ok v5, w6))
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h6 : observe (liftCoreAction (ops.core.applyIterate (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5])) w6 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    cases slot with
+                                    | zero =>
+                                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                        subst event
+                                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                    | succ slot =>
+                                        simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩], ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .error error, w7⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v6 =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    cases slot with
+                                    | zero =>
+                                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                        subst event
+                                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                    | succ slot =>
+                                        simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩], ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .ok v6, w7⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+
+
+private theorem protocols_path_terminal_stage5 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h5 : observe (ops.getindexSlice tup v4) w5 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩], ⟨.slice tup v4, w5, .error error, w6⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v5 =>
+          exact protocols_path_terminal_stage6 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 result finalWorld events observed
+
+
+private theorem protocols_path_terminal_stage4 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩], ⟨.colon (JInt.lit .i64 3) v3, w4, .error error, w5⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v4 =>
+          exact protocols_path_terminal_stage5 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 result finalWorld events observed
+
+
+private theorem protocols_path_terminal_stage3 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h3 : observe (ops.lastindex tup) w3 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩], ⟨.lastindex tup, w3, .error error, w4⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v3 =>
+          exact protocols_path_terminal_stage4 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 result finalWorld events observed
+
+
+private theorem protocols_path_terminal_stage2 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩], ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .error error, w3⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v2 =>
+          exact protocols_path_terminal_stage3 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 result finalWorld events observed
+
+
+private theorem protocols_path_terminal_stage1 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩], ⟨.scalar tup (JInt.lit .i64 2), w1, .error error, w2⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v1 =>
+          exact protocols_path_terminal_stage2 ops otherCore tup world w1 v0 h0 w2 v1 h1 result finalWorld events observed
+
+
+private theorem protocols_path_terminal {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerPathEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (result : Except (DispatchError (CompilerPathValue L)) (CompilerPathValue L))
+    (finalWorld : W) (events : List (CompilerPathEvent W L))
+    (observed : observe (expandCompilerPath (traceCompilerPath ops otherCore) tup)
+      (world, []) = some (result, (finalWorld, events))) :
+    CompilerPathTerminal ops tup world result finalWorld events := by
+  cases h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world with
+  | none =>
+      simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                simp at atSlot
+          ·
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+          · refine ⟨[], ⟨.scalar tup (JInt.lit .i64 1), world, .error error, w1⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            · simp
+      | ok v0 =>
+          exact protocols_path_terminal_stage1 ops otherCore tup world w1 v0 h0 result finalWorld events observed
+
+
+private theorem protocols_path_divergence_forward_stage6 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : CompilerPathValue L)
+    (h5 : observe (ops.getindexSlice tup v4) w5 = some (.ok v5, w6))
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h6 : observe (liftCoreAction (ops.core.applyIterate (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5])) w6 with
+  | none =>
+      refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩], w6, .splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  simp at atSlot
+        ·
+          repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [compilerPathCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [compilerPathCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [compilerPathCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [compilerPathCallAction] using h3⟩
+          · exact ⟨⟨v4, rfl⟩, by simpa only [compilerPathCallAction] using h4⟩
+          · exact ⟨⟨v5, rfl⟩, by simpa only [compilerPathCallAction] using h5⟩
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h6
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6] at divergent
+      | ok v6 =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6] at divergent
+
+
+private theorem protocols_path_divergence_forward_stage5 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h5 : observe (ops.getindexSlice tup v4) w5 with
+  | none =>
+      refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩], w5, .slice tup v4, ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              simp at atSlot
+        ·
+          repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [compilerPathCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [compilerPathCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [compilerPathCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [compilerPathCallAction] using h3⟩
+          · exact ⟨⟨v4, rfl⟩, by simpa only [compilerPathCallAction] using h4⟩
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h5
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5] at divergent
+      | ok v5 =>
+          exact protocols_path_divergence_forward_stage6 ops tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 divergent
+
+
+private theorem protocols_path_divergence_forward_stage4 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 with
+  | none =>
+      refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩], w4, .colon (JInt.lit .i64 3) v3, ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          simp at atSlot
+        ·
+          repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [compilerPathCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [compilerPathCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [compilerPathCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [compilerPathCallAction] using h3⟩
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h4
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4] at divergent
+      | ok v4 =>
+          exact protocols_path_divergence_forward_stage5 ops tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 divergent
+
+
+private theorem protocols_path_divergence_forward_stage3 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h3 : observe (ops.lastindex tup) w3 with
+  | none =>
+      refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩], w3, .lastindex tup, ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      simp at atSlot
+        ·
+          repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [compilerPathCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [compilerPathCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [compilerPathCallAction] using h2⟩
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h3
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3] at divergent
+      | ok v3 =>
+          exact protocols_path_divergence_forward_stage4 ops tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 divergent
+
+
+private theorem protocols_path_divergence_forward_stage2 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 with
+  | none =>
+      refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩], w2, .joinpath ops.bindir ops.datarootdir v1, ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  simp at atSlot
+        ·
+          repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [compilerPathCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [compilerPathCallAction] using h1⟩
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h2
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2] at divergent
+      | ok v2 =>
+          exact protocols_path_divergence_forward_stage3 ops tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 divergent
+
+
+private theorem protocols_path_divergence_forward_stage1 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 with
+  | none =>
+      refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩], w1, .scalar tup (JInt.lit .i64 2), ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              simp at atSlot
+        ·
+          repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [compilerPathCallAction] using h0⟩
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h1
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1] at divergent
+      | ok v1 =>
+          exact protocols_path_divergence_forward_stage2 ops tup world w1 v0 h0 w2 v1 h1 divergent
+
+
+private theorem protocols_path_divergence_forward {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (tup : CompilerPathValue L) (world : W)
+    (divergent : observe (expandCompilerPath ops tup) world = none) :
+    CompilerPathDivergence ops tup world := by
+  cases h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world with
+  | none =>
+      refine ⟨[], world, .scalar tup (JInt.lit .i64 1), ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          simp at atSlot
+        ·
+          exact .empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+      · simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [compilerPathCallAction] using h0
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          simp [expandCompilerPath, traceCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0] at divergent
+      | ok v0 =>
+          exact protocols_path_divergence_forward_stage1 ops tup world w1 v0 h0 divergent
+
+
+private theorem protocols_path_allowed_0 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (call : CompilerPathCall L)
+    (allowed : CompilerPathCallAllowed ops tup events 0 call) :
+    call = .scalar tup (JInt.lit .i64 1) := by
+  cases call with
+  | scalar actual index =>
+      rcases allowed with ⟨same, choices⟩
+      rcases choices with first | second
+      · rcases first with ⟨_, value⟩
+        have indexEq : index = JInt.lit .i64 1 :=
+          Subtype.ext (value.trans protocols_lit_one.symm)
+        subst actual index
+        rfl
+      · simp at second
+  | joinpath _ _ _ => simp [CompilerPathCallAllowed] at allowed
+  | lastindex _ => simp [CompilerPathCallAllowed] at allowed
+  | colon _ _ => simp [CompilerPathCallAllowed] at allowed
+  | slice _ _ => simp [CompilerPathCallAllowed] at allowed
+  | splat _ _ => simp [CompilerPathCallAllowed] at allowed
+
+
+private theorem protocols_path_allowed_1 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (call : CompilerPathCall L)
+    (allowed : CompilerPathCallAllowed ops tup events 1 call) :
+    call = .scalar tup (JInt.lit .i64 2) := by
+  cases call with
+  | scalar actual index =>
+      rcases allowed with ⟨same, choices⟩
+      rcases choices with first | second
+      · simp at first
+      · rcases second with ⟨_, value⟩
+        have indexEq : index = JInt.lit .i64 2 :=
+          Subtype.ext (value.trans protocols_lit_two.symm)
+        subst actual index
+        rfl
+  | joinpath _ _ _ => simp [CompilerPathCallAllowed] at allowed
+  | lastindex _ => simp [CompilerPathCallAllowed] at allowed
+  | colon _ _ => simp [CompilerPathCallAllowed] at allowed
+  | slice _ _ => simp [CompilerPathCallAllowed] at allowed
+  | splat _ _ => simp [CompilerPathCallAllowed] at allowed
+
+
+private theorem protocols_path_allowed_2 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (second : CompilerPathValue L)
+    (call : CompilerPathCall L)
+    (prior : compilerPathValueAt events 1 = some second)
+    (allowed : CompilerPathCallAllowed ops tup events 2 call) :
+    call = .joinpath ops.bindir ops.datarootdir second := by
+  cases call <;> simp_all [CompilerPathCallAllowed]
+
+
+private theorem protocols_path_allowed_3 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (call : CompilerPathCall L)
+    (allowed : CompilerPathCallAllowed ops tup events 3 call) :
+    call = .lastindex tup := by
+  cases call <;> simp_all [CompilerPathCallAllowed]
+
+
+private theorem protocols_path_allowed_4 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (last : CompilerPathValue L)
+    (call : CompilerPathCall L)
+    (prior : compilerPathValueAt events 3 = some last)
+    (allowed : CompilerPathCallAllowed ops tup events 4 call) :
+    call = .colon (JInt.lit .i64 3) last := by
+  cases call with
+  | scalar _ _ => simp [CompilerPathCallAllowed] at allowed
+  | joinpath _ _ _ => simp [CompilerPathCallAllowed] at allowed
+  | lastindex _ => simp [CompilerPathCallAllowed] at allowed
+  | colon first actualLast =>
+      have values : first.val = 3 ∧ last = actualLast := by
+        simpa [CompilerPathCallAllowed, prior] using allowed
+      have indexEq : first = JInt.lit .i64 3 :=
+        Subtype.ext (values.1.trans protocols_lit_three.symm)
+      rcases values with ⟨_, same⟩
+      subst first actualLast
+      rfl
+  | slice _ _ => simp [CompilerPathCallAllowed] at allowed
+  | splat _ _ => simp [CompilerPathCallAllowed] at allowed
+
+
+private theorem protocols_path_allowed_5 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (range : CompilerPathValue L)
+    (call : CompilerPathCall L)
+    (prior : compilerPathValueAt events 4 = some range)
+    (allowed : CompilerPathCallAllowed ops tup events 5 call) :
+    call = .slice tup range := by
+  cases call <;> simp_all [CompilerPathCallAllowed]
+
+
+private theorem protocols_path_allowed_6 {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L)
+    (events : List (CompilerPathEvent W L)) (first joined tail : CompilerPathValue L)
+    (call : CompilerPathCall L)
+    (prior0 : compilerPathValueAt events 0 = some first)
+    (prior2 : compilerPathValueAt events 2 = some joined)
+    (prior5 : compilerPathValueAt events 5 = some tail)
+    (allowed : CompilerPathCallAllowed ops tup events 6 call) :
+    call = .splat (.leaf (.inl CompilerPathBuiltin.baseIterate))
+      [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [first, joined]), tail] := by
+  cases call <;> simp_all [CompilerPathCallAllowed]
+
+
+private theorem protocols_path_divergence_reverse {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L) (world : W)
+    (witness : CompilerPathDivergence ops tup world) :
+    observe (expandCompilerPath ops tup) world = none := by
+  rcases witness with ⟨events, middle, call,
+    ⟨bound, order, chain0, actual⟩, allowed, divergent⟩
+
+  cases events with
+  | nil =>
+      have requestEq := protocols_path_allowed_0 ops tup _ call (allowed)
+      subst call
+      have middleEq := protocols_path_chain_nil chain0
+      subst middle
+      change observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = none at divergent
+      simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, divergent]
+  | cons event0 rest1 =>
+      rcases event0 with ⟨request0, before0, outcome0, w1⟩
+      have requestEq0 := protocols_path_allowed_0 ops tup _ request0 (order 0 _ (by rfl))
+      rcases protocols_path_chain_cons chain0 with ⟨beforeEq0, chain1⟩
+      dsimp only at beforeEq0
+      subst before0
+      have success0 := actual ⟨request0, world, outcome0, w1⟩ (by simp)
+      rcases success0 with ⟨⟨v0, outcomeEq0⟩, step0⟩
+      dsimp only at outcomeEq0
+      subst request0 outcome0
+      have h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1) := by
+        simpa only [compilerPathCallAction] using step0
+      cases rest1 with
+      | nil =>
+          have requestEq := protocols_path_allowed_1 ops tup _ call (allowed)
+          subst call
+          have middleEq := protocols_path_chain_nil chain1
+          subst middle
+          change observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = none at divergent
+          simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, divergent]
+      | cons event1 rest2 =>
+          rcases event1 with ⟨request1, before1, outcome1, w2⟩
+          have requestEq1 := protocols_path_allowed_1 ops tup _ request1 (order 1 _ (by rfl))
+          rcases protocols_path_chain_cons chain1 with ⟨beforeEq1, chain2⟩
+          dsimp only at beforeEq1
+          subst before1
+          have success1 := actual ⟨request1, w1, outcome1, w2⟩ (by simp)
+          rcases success1 with ⟨⟨v1, outcomeEq1⟩, step1⟩
+          dsimp only at outcomeEq1
+          subst request1 outcome1
+          have h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2) := by
+            simpa only [compilerPathCallAction] using step1
+          cases rest2 with
+          | nil =>
+              have requestEq := protocols_path_allowed_2 ops tup _ v1 call (by rfl) (allowed)
+              subst call
+              have middleEq := protocols_path_chain_nil chain2
+              subst middle
+              change observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = none at divergent
+              simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, divergent]
+          | cons event2 rest3 =>
+              rcases event2 with ⟨request2, before2, outcome2, w3⟩
+              have allowed2 := order 2 ⟨request2, before2, outcome2, w3⟩ (by rfl)
+              have requestEq2 := protocols_path_allowed_2 ops tup _ v1 request2 (by rfl) allowed2
+              rcases protocols_path_chain_cons chain2 with ⟨beforeEq2, chain3⟩
+              dsimp only at beforeEq2
+              subst before2
+              have success2 := actual ⟨request2, w2, outcome2, w3⟩ (by simp)
+              rcases success2 with ⟨⟨v2, outcomeEq2⟩, step2⟩
+              dsimp only at outcomeEq2
+              subst request2 outcome2
+              have h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3) := by
+                simpa only [compilerPathCallAction] using step2
+              cases rest3 with
+              | nil =>
+                  have requestEq := protocols_path_allowed_3 ops tup _ call (allowed)
+                  subst call
+                  have middleEq := protocols_path_chain_nil chain3
+                  subst middle
+                  change observe (ops.lastindex tup) w3 = none at divergent
+                  simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, divergent]
+              | cons event3 rest4 =>
+                  rcases event3 with ⟨request3, before3, outcome3, w4⟩
+                  have requestEq3 := protocols_path_allowed_3 ops tup _ request3 (order 3 _ (by rfl))
+                  rcases protocols_path_chain_cons chain3 with ⟨beforeEq3, chain4⟩
+                  dsimp only at beforeEq3
+                  subst before3
+                  have success3 := actual ⟨request3, w3, outcome3, w4⟩ (by simp)
+                  rcases success3 with ⟨⟨v3, outcomeEq3⟩, step3⟩
+                  dsimp only at outcomeEq3
+                  subst request3 outcome3
+                  have h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4) := by
+                    simpa only [compilerPathCallAction] using step3
+                  cases rest4 with
+                  | nil =>
+                      have requestEq := protocols_path_allowed_4 ops tup _ v3 call (by rfl) (allowed)
+                      subst call
+                      have middleEq := protocols_path_chain_nil chain4
+                      subst middle
+                      change observe (ops.colon (JInt.lit .i64 3) v3) w4 = none at divergent
+                      simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, divergent]
+                  | cons event4 rest5 =>
+                      rcases event4 with ⟨request4, before4, outcome4, w5⟩
+                      have allowed4 := order 4 ⟨request4, before4, outcome4, w5⟩ (by rfl)
+                      have requestEq4 := protocols_path_allowed_4 ops tup _ v3 request4 (by rfl) allowed4
+                      rcases protocols_path_chain_cons chain4 with ⟨beforeEq4, chain5⟩
+                      dsimp only at beforeEq4
+                      subst before4
+                      have success4 := actual ⟨request4, w4, outcome4, w5⟩ (by simp)
+                      rcases success4 with ⟨⟨v4, outcomeEq4⟩, step4⟩
+                      dsimp only at outcomeEq4
+                      subst request4 outcome4
+                      have h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5) := by
+                        simpa only [compilerPathCallAction] using step4
+                      cases rest5 with
+                      | nil =>
+                          have requestEq := protocols_path_allowed_5 ops tup _ v4 call (by rfl) (allowed)
+                          subst call
+                          have middleEq := protocols_path_chain_nil chain5
+                          subst middle
+                          change observe (ops.getindexSlice tup v4) w5 = none at divergent
+                          simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, divergent]
+                      | cons event5 rest6 =>
+                          rcases event5 with ⟨request5, before5, outcome5, w6⟩
+                          have allowed5 := order 5 ⟨request5, before5, outcome5, w6⟩ (by rfl)
+                          have requestEq5 := protocols_path_allowed_5 ops tup _ v4 request5 (by rfl) allowed5
+                          rcases protocols_path_chain_cons chain5 with ⟨beforeEq5, chain6⟩
+                          dsimp only at beforeEq5
+                          subst before5
+                          have success5 := actual ⟨request5, w5, outcome5, w6⟩ (by simp)
+                          rcases success5 with ⟨⟨v5, outcomeEq5⟩, step5⟩
+                          dsimp only at outcomeEq5
+                          subst request5 outcome5
+                          have h5 : observe (ops.getindexSlice tup v4) w5 = some (.ok v5, w6) := by
+                            simpa only [compilerPathCallAction] using step5
+                          cases rest6 with
+                          | nil =>
+                              have requestEq := protocols_path_allowed_6 ops tup _ v0 v2 v5 call (by rfl) (by rfl) (by rfl) (allowed)
+                              subst call
+                              have middleEq := protocols_path_chain_nil chain6
+                              subst middle
+                              change observe (liftCoreAction (ops.core.applyIterate (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5])) w6 = none at divergent
+                              simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5, divergent]
+                          | cons event6 rest7 =>
+                              simp only [List.length_cons] at bound
+                              omega
+
+
+private theorem protocols_path_success_reverse {W L : Type}
+    (ops : ExpandCompilerPathOps W L) (tup : CompilerPathValue L) (world : W)
+    (expanded : CompilerPathValue L) (middle : W)
+    (witness : CompilerChiBaseProduces ops tup world expanded middle) :
+    observe (expandCompilerPath ops tup) world = some (.ok expanded, middle) := by
+  rcases witness with ⟨events, terminal, actual⟩
+  rcases terminal with ⟨bound, order, chain0, priorEvents, last, eventsEq, good, resultEq, fullLength⟩
+  have length : events.length = 7 := fullLength expanded rfl
+  have successes : ∀ event, event ∈ events → ∃ value, event.outcome = .ok value := by
+    intro event member
+    rw [eventsEq] at member
+    simp only [List.mem_append, List.mem_singleton] at member
+    rcases member with member | same
+    · exact good event member
+    · subst event
+      exact ⟨expanded, resultEq⟩
+
+  cases events with
+  | nil =>
+      simp at length
+  | cons event0 rest1 =>
+      rcases event0 with ⟨request0, before0, outcome0, w1⟩
+      have requestEq0 := protocols_path_allowed_0 ops tup _ request0 (order 0 _ (by rfl))
+      rcases protocols_path_chain_cons chain0 with ⟨beforeEq0, chain1⟩
+      dsimp only at beforeEq0
+      subst before0
+      have step0 := actual ⟨request0, world, outcome0, w1⟩ (by simp)
+      obtain ⟨v0, outcomeEq0⟩ := successes ⟨request0, world, outcome0, w1⟩ (by simp)
+      dsimp only at outcomeEq0
+      subst request0 outcome0
+      have h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1) := by
+        simpa only [compilerPathCallAction] using step0
+      cases rest1 with
+      | nil =>
+          simp at length
+      | cons event1 rest2 =>
+          rcases event1 with ⟨request1, before1, outcome1, w2⟩
+          have requestEq1 := protocols_path_allowed_1 ops tup _ request1 (order 1 _ (by rfl))
+          rcases protocols_path_chain_cons chain1 with ⟨beforeEq1, chain2⟩
+          dsimp only at beforeEq1
+          subst before1
+          have step1 := actual ⟨request1, w1, outcome1, w2⟩ (by simp)
+          obtain ⟨v1, outcomeEq1⟩ := successes ⟨request1, w1, outcome1, w2⟩ (by simp)
+          dsimp only at outcomeEq1
+          subst request1 outcome1
+          have h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2) := by
+            simpa only [compilerPathCallAction] using step1
+          cases rest2 with
+          | nil =>
+              simp at length
+          | cons event2 rest3 =>
+              rcases event2 with ⟨request2, before2, outcome2, w3⟩
+              have allowed2 := order 2 ⟨request2, before2, outcome2, w3⟩ (by rfl)
+              have requestEq2 := protocols_path_allowed_2 ops tup _ v1 request2 (by rfl) allowed2
+              rcases protocols_path_chain_cons chain2 with ⟨beforeEq2, chain3⟩
+              dsimp only at beforeEq2
+              subst before2
+              have step2 := actual ⟨request2, w2, outcome2, w3⟩ (by simp)
+              obtain ⟨v2, outcomeEq2⟩ := successes ⟨request2, w2, outcome2, w3⟩ (by simp)
+              dsimp only at outcomeEq2
+              subst request2 outcome2
+              have h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3) := by
+                simpa only [compilerPathCallAction] using step2
+              cases rest3 with
+              | nil =>
+                  simp at length
+              | cons event3 rest4 =>
+                  rcases event3 with ⟨request3, before3, outcome3, w4⟩
+                  have requestEq3 := protocols_path_allowed_3 ops tup _ request3 (order 3 _ (by rfl))
+                  rcases protocols_path_chain_cons chain3 with ⟨beforeEq3, chain4⟩
+                  dsimp only at beforeEq3
+                  subst before3
+                  have step3 := actual ⟨request3, w3, outcome3, w4⟩ (by simp)
+                  obtain ⟨v3, outcomeEq3⟩ := successes ⟨request3, w3, outcome3, w4⟩ (by simp)
+                  dsimp only at outcomeEq3
+                  subst request3 outcome3
+                  have h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4) := by
+                    simpa only [compilerPathCallAction] using step3
+                  cases rest4 with
+                  | nil =>
+                      simp at length
+                  | cons event4 rest5 =>
+                      rcases event4 with ⟨request4, before4, outcome4, w5⟩
+                      have allowed4 := order 4 ⟨request4, before4, outcome4, w5⟩ (by rfl)
+                      have requestEq4 := protocols_path_allowed_4 ops tup _ v3 request4 (by rfl) allowed4
+                      rcases protocols_path_chain_cons chain4 with ⟨beforeEq4, chain5⟩
+                      dsimp only at beforeEq4
+                      subst before4
+                      have step4 := actual ⟨request4, w4, outcome4, w5⟩ (by simp)
+                      obtain ⟨v4, outcomeEq4⟩ := successes ⟨request4, w4, outcome4, w5⟩ (by simp)
+                      dsimp only at outcomeEq4
+                      subst request4 outcome4
+                      have h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5) := by
+                        simpa only [compilerPathCallAction] using step4
+                      cases rest5 with
+                      | nil =>
+                          simp at length
+                      | cons event5 rest6 =>
+                          rcases event5 with ⟨request5, before5, outcome5, w6⟩
+                          have allowed5 := order 5 ⟨request5, before5, outcome5, w6⟩ (by rfl)
+                          have requestEq5 := protocols_path_allowed_5 ops tup _ v4 request5 (by rfl) allowed5
+                          rcases protocols_path_chain_cons chain5 with ⟨beforeEq5, chain6⟩
+                          dsimp only at beforeEq5
+                          subst before5
+                          have step5 := actual ⟨request5, w5, outcome5, w6⟩ (by simp)
+                          obtain ⟨v5, outcomeEq5⟩ := successes ⟨request5, w5, outcome5, w6⟩ (by simp)
+                          dsimp only at outcomeEq5
+                          subst request5 outcome5
+                          have h5 : observe (ops.getindexSlice tup v4) w5 = some (.ok v5, w6) := by
+                            simpa only [compilerPathCallAction] using step5
+                          cases rest6 with
+                          | nil =>
+                              simp at length
+                          | cons event6 rest7 =>
+                              rcases event6 with ⟨request6, before6, outcome6, w7⟩
+                              have allowed6 := order 6 ⟨request6, before6, outcome6, w7⟩ (by rfl)
+                              have requestEq6 := protocols_path_allowed_6 ops tup _ v0 v2 v5 request6 (by rfl) (by rfl) (by rfl) allowed6
+                              rcases protocols_path_chain_cons chain6 with ⟨beforeEq6, chain7⟩
+                              dsimp only at beforeEq6
+                              subst before6
+                              have step6 := actual ⟨request6, w6, outcome6, w7⟩ (by simp)
+                              obtain ⟨v6, outcomeEq6⟩ := successes ⟨request6, w6, outcome6, w7⟩ (by simp)
+                              dsimp only at outcomeEq6
+                              subst request6 outcome6
+                              have h6 : observe (liftCoreAction (ops.core.applyIterate (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5])) w6 = some (.ok v6, w7) := by
+                                simpa only [compilerPathCallAction] using step6
+                              have restEmpty : rest7 = [] := by
+                                have zeroLength : rest7.length = 0 := by simpa using length
+                                exact List.length_eq_zero_iff.mp zeroLength
+                              subst rest7
+                              have middleEq := protocols_path_chain_nil chain7
+                              subst middle
+                              have reversed := congrArg List.reverse eventsEq
+                              simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.cons_append, List.nil_append, List.append_assoc, List.append_nil, List.cons.injEq] at reversed
+                              have lastSame : (⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .ok v6, w7⟩ : CompilerPathEvent W L) = last := reversed.1
+                              rw [← lastSame] at resultEq
+                              have valueEq : v6 = expanded := by simpa only [Except.ok.injEq] using resultEq
+                              subst v6
+                              simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5, h6]
+
+
+private theorem protocols_chi_base_observation_stage6 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : CompilerPathValue L)
+    (h5 : observe (ops.getindexSlice tup v4) w5 = some (.ok v5, w6))
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h6 : observe (liftCoreAction (ops.core.applyIterate (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5])) w6 with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5, h6]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+      rw [protocols_record_core (fun before outcome after => CompilerChiEvent.expansion
+        ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate))
+          [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5],
+          before, outcome, after⟩), h6] <;> rfl
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w7) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5, h6]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩, ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .error error, w7⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+            rw [protocols_record_core (fun before outcome after => CompilerChiEvent.expansion
+              ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate))
+                [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5],
+                before, outcome, after⟩), h6] <;> rfl
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  cases slot with
+                                  | zero =>
+                                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                      subst event
+                                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                  | succ slot =>
+                                      cases slot with
+                                      | zero =>
+                                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                          subst event
+                                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                      | succ slot =>
+                                          simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩], ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .error error, w7⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+            · simpa only [compilerPathCallAction] using h2
+            · simpa only [compilerPathCallAction] using h3
+            · simpa only [compilerPathCallAction] using h4
+            · simpa only [compilerPathCallAction] using h5
+            · simpa only [compilerPathCallAction] using h6
+      | ok v6 =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.ok v6, w7) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5, h6]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩, ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .ok v6, w7⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+            rw [protocols_record_core (fun before outcome after => CompilerChiEvent.expansion
+              ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate))
+                [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5],
+                before, outcome, after⟩), h6] <;> rfl
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  cases slot with
+                                  | zero =>
+                                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                      subst event
+                                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                  | succ slot =>
+                                      cases slot with
+                                      | zero =>
+                                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                          subst event
+                                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                      | succ slot =>
+                                          simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .ok v5, w6⟩], ⟨.splat (.leaf (.inl CompilerPathBuiltin.baseIterate)) [.leaf (.inl CompilerPathBuiltin.coreTuple), .leaf (ops.core.tuple [v0, v2]), v5], w6, .ok v6, w7⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+            · simpa only [compilerPathCallAction] using h2
+            · simpa only [compilerPathCallAction] using h3
+            · simpa only [compilerPathCallAction] using h4
+            · simpa only [compilerPathCallAction] using h5
+            · simpa only [compilerPathCallAction] using h6
+
+
+private theorem protocols_chi_base_observation_stage5 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : CompilerPathValue L)
+    (h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 = some (.ok v4, w5))
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h5 : observe (ops.getindexSlice tup v4) w5 with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5]
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w6) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4, h5]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩, ⟨.slice tup v4, w5, .error error, w6⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5]
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  cases slot with
+                                  | zero =>
+                                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                      subst event
+                                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                  | succ slot =>
+                                      simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .ok v4, w5⟩], ⟨.slice tup v4, w5, .error error, w6⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl | rfl | rfl | rfl | rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+            · simpa only [compilerPathCallAction] using h2
+            · simpa only [compilerPathCallAction] using h3
+            · simpa only [compilerPathCallAction] using h4
+            · simpa only [compilerPathCallAction] using h5
+      | ok v5 =>
+          exact protocols_chi_base_observation_stage6 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5
+
+
+private theorem protocols_chi_base_observation_stage4 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : CompilerPathValue L)
+    (h3 : observe (ops.lastindex tup) w3 = some (.ok v3, w4))
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h4 : observe (ops.colon (JInt.lit .i64 3) v3) w4 with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4]
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w5) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3, h4]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩, ⟨.colon (JInt.lit .i64 3) v3, w4, .error error, w5⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4]
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .ok v3, w4⟩], ⟨.colon (JInt.lit .i64 3) v3, w4, .error error, w5⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl | rfl | rfl | rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl | rfl | rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+            · simpa only [compilerPathCallAction] using h2
+            · simpa only [compilerPathCallAction] using h3
+            · simpa only [compilerPathCallAction] using h4
+      | ok v4 =>
+          exact protocols_chi_base_observation_stage5 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4
+
+
+private theorem protocols_chi_base_observation_stage3 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : CompilerPathValue L)
+    (h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 = some (.ok v2, w3))
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h3 : observe (ops.lastindex tup) w3 with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3]
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w4) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2, h3]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩, ⟨.lastindex tup, w3, .error error, w4⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3]
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .ok v2, w3⟩], ⟨.lastindex tup, w3, .error error, w4⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl | rfl | rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl | rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+            · simpa only [compilerPathCallAction] using h2
+            · simpa only [compilerPathCallAction] using h3
+      | ok v3 =>
+          exact protocols_chi_base_observation_stage4 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3
+
+
+private theorem protocols_chi_base_observation_stage2 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    (w2 : W) (v1 : CompilerPathValue L)
+    (h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 = some (.ok v1, w2))
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h2 : observe (ops.joinpath ops.bindir ops.datarootdir v1) w2 with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2]
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w3) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1, h2]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩, ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .error error, w3⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2]
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .ok v1, w2⟩], ⟨.joinpath ops.bindir ops.datarootdir v1, w2, .error error, w3⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl | rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+            · simpa only [compilerPathCallAction] using h2
+      | ok v2 =>
+          exact protocols_chi_base_observation_stage3 ops otherCore tup world w1 v0 h0 w2 v1 h1 w3 v2 h2
+
+
+private theorem protocols_chi_base_observation_stage1 {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    (w1 : W) (v0 : CompilerPathValue L)
+    (h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world = some (.ok v0, w1))
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h1 : observe (ops.getindexScalar tup (JInt.lit .i64 2)) w1 with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1]
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w2) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0, h1]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩, ⟨.scalar tup (JInt.lit .i64 2), w1, .error error, w2⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1]
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .ok v0, w1⟩], ⟨.scalar tup (JInt.lit .i64 2), w1, .error error, w2⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+                rcases member with rfl
+                all_goals exact ⟨_, rfl⟩
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl | rfl
+            · simpa only [compilerPathCallAction] using h0
+            · simpa only [compilerPathCallAction] using h1
+      | ok v1 =>
+          exact protocols_chi_base_observation_stage2 ops otherCore tup world w1 v0 h0 w2 v1 h1
+
+
+private theorem protocols_chi_base_observation {W L : Type} (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W)
+    : match observe (expandCompilerPath ops tup) world with
+      | none => observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) = none
+      | some (result, after) =>
+          ∃ events : List (CompilerPathEvent W L),
+            observe (expandCompilerPath (traceCompilerChiExpansion ops otherCore) tup) (world, []) =
+              some (result, (after, events.map CompilerChiEvent.expansion)) ∧
+            CompilerPathTerminal ops tup world result after events ∧
+            ∀ event, event ∈ events →
+              observe (compilerPathCallAction ops event.call) event.before = some (event.outcome, event.after) := by
+  cases h0 : observe (ops.getindexScalar tup (JInt.lit .i64 1)) world with
+  | none =>
+      have plain : observe (expandCompilerPath ops tup) world = none := by
+        simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0]
+      rw [plain]
+      simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0]
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          have plain : observe (expandCompilerPath ops tup) world = some (.error error, w1) := by
+            simp only [expandCompilerPath, JuliaLean.base.boot.tupleV, observe_bind, h0]
+          rw [plain]
+          refine ⟨[⟨.scalar tup (JInt.lit .i64 1), world, .error error, w1⟩], ?_, ?_, ?_⟩
+          · simp [expandCompilerPath, traceCompilerChiExpansion, JuliaLean.base.boot.tupleV, observe_bind, observe_recordPackageStep, protocols_record_core, h0]
+          ·
+            refine ⟨by simp, ?_, ?_, ?_⟩
+            ·
+              intro slot event atSlot
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [CompilerPathCallAllowed, compilerPathValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  simp at atSlot
+            repeat' first | apply protocols_path_chain_step | exact CompilerPathWorldChain.empty _
+            · refine ⟨[], ⟨.scalar tup (JInt.lit .i64 1), world, .error error, w1⟩, rfl, ?_, rfl, ?_⟩
+              · intro event member
+                simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              · simp
+          · intro event member
+            simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            rcases member with rfl
+            · simpa only [compilerPathCallAction] using h0
+      | ok v0 =>
+          exact protocols_chi_base_observation_stage1 ops otherCore tup world w1 v0 h0
+
+
+private theorem protocols_bind_none {E W A B : Type}
+    (action : ObservationM E W A) (next : A → ObservationM E W B) (world : W) :
+    observe (action >>= next) world = none ↔
+      observe action world = none ∨
+      ∃ value middle, observe action world = some (.ok value, middle) ∧
+        observe (next value) middle = none := by
+  rw [observe_bind]
+  cases h : observe action world with
+  | none => simp [h]
+  | some pair =>
+      rcases pair with ⟨result, middle⟩
+      cases result with
+      | error _ => simp
+      | ok value =>
+          simp only [reduceCtorEq, false_or, Option.some.injEq, Prod.mk.injEq, Except.ok.injEq]
+          constructor
+          · intro hn
+            exact ⟨value, middle, ⟨rfl, rfl⟩, hn⟩
+          · rintro ⟨_, _, ⟨rfl, rfl⟩, hn⟩
+            exact hn
+
+
+private theorem protocols_chi_base_produces {W L : Type}
+    (ops : ExpandCompilerPathOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps
+      (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W) (expanded : CompilerPathValue L) (middle : W) :
+    CompilerChiBaseProduces ops tup world expanded middle ↔
+      observe (expandCompilerPath ops tup) world = some (.ok expanded, middle) := by
+  constructor
+  · exact protocols_path_success_reverse ops tup world expanded middle
+  · intro observed
+    have recorded := protocols_chi_base_observation ops otherCore tup world
+    rw [observed] at recorded
+    rcases recorded with ⟨events, _, terminal, actual⟩
+    exact ⟨events, terminal, actual⟩
+
+
+private theorem protocols_chi_expansion_produces {W L : Type}
+    (ops : CompilerChiOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps
+      (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W) (expanded : CompilerPathValue L) (middle : W) :
+    CompilerChiExpansionProduces ops tup world expanded middle ↔
+      observe (selectedCompilerChiExpansion ops tup) world = some (.ok expanded, middle) := by
+  cases selected : ops.selection tup with
+  | base =>
+      simpa only [CompilerChiExpansionProduces, selectedCompilerChiExpansion, selected] using
+        protocols_chi_base_produces ops.baseExpansion otherCore tup world expanded middle
+  | custom =>
+      simp only [CompilerChiExpansionProduces, selectedCompilerChiExpansion, selected]
+
+
+private theorem protocols_chi_expansion_diverges {W L : Type}
+    (ops : CompilerChiOps W L) (tup : CompilerPathValue L) (world : W) :
+    observe (selectedCompilerChiExpansion ops tup) world = none ↔
+      (match ops.selection tup with
+       | .base => CompilerPathDivergence ops.baseExpansion tup world
+       | .custom => observe (ops.customExpansion tup) world = none) := by
+  cases selected : ops.selection tup with
+  | base =>
+      simpa only [selectedCompilerChiExpansion, selected] using
+        (Iff.intro (protocols_path_divergence_forward ops.baseExpansion tup world)
+          (protocols_path_divergence_reverse ops.baseExpansion tup world))
+  | custom => simp only [selectedCompilerChiExpansion, selected]
+
+
+private theorem protocols_chi_divergence {W L : Type}
+    (ops : CompilerChiOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps
+      (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W) :
+    observe (selectedCompilerChiExpansion ops tup >>= ops.constructHeader) world = none ↔
+      CompilerChiDivergence ops tup world := by
+  rw [protocols_bind_none]
+  constructor
+  · intro divergent
+    rcases divergent with expansion | ⟨expanded, middle, expansion, constructionDiverges⟩
+    · exact Or.inl ((protocols_chi_expansion_diverges ops tup world).mp expansion)
+    · exact Or.inr ⟨expanded, middle,
+        (protocols_chi_expansion_produces ops otherCore tup world expanded middle).mpr expansion,
+        constructionDiverges⟩
+  · intro divergent
+    rcases divergent with expansion | ⟨expanded, middle, expansion, constructionDiverges⟩
+    · exact Or.inl ((protocols_chi_expansion_diverges ops tup world).mpr expansion)
+    · exact Or.inr ⟨expanded, middle,
+        (protocols_chi_expansion_produces ops otherCore tup world expanded middle).mp expansion,
+        constructionDiverges⟩
+
+
+private theorem protocols_chi_selected_observation {W L : Type}
+    (ops : CompilerChiOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps
+      (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W) :
+    match observe (selectedCompilerChiExpansion ops tup) world with
+    | none =>
+        observe (selectedCompilerChiExpansion (traceCompilerChi ops otherCore) tup) (world, []) = none
+    | some (result, middle) =>
+        ∃ events : List (CompilerChiEvent W L),
+          observe (selectedCompilerChiExpansion (traceCompilerChi ops otherCore) tup) (world, []) =
+            some (result, (middle, events)) ∧
+          ∀ finalResult finalWorld suffix,
+            CompilerChiContinuation result finalResult middle finalWorld suffix →
+            CompilerChiTerminal ops tup world finalResult finalWorld (events ++ suffix) := by
+  cases selected : ops.selection tup with
+  | base =>
+      simp only [selectedCompilerChiExpansion, traceCompilerChi, selected]
+      have recorded := protocols_chi_base_observation ops.baseExpansion otherCore tup world
+      cases observed : observe (expandCompilerPath ops.baseExpansion tup) world with
+      | none => simpa only [observed] using recorded
+      | some pair =>
+          rcases pair with ⟨result, middle⟩
+          rw [observed] at recorded
+          rcases recorded with ⟨events, trace, terminal, actual⟩
+          refine ⟨events.map CompilerChiEvent.expansion, trace, ?_⟩
+          intro finalResult finalWorld suffix continuation
+          simp only [CompilerChiTerminal, selected]
+          exact ⟨events, result, middle, suffix, rfl, terminal, continuation⟩
+  | custom =>
+      simp only [selectedCompilerChiExpansion, traceCompilerChi, selected,
+        observe_recordPackageStep, List.nil_append]
+      cases observed : observe (ops.customExpansion tup) world with
+      | none => rfl
+      | some pair =>
+          rcases pair with ⟨result, middle⟩
+          refine ⟨[.custom tup world result middle], rfl, ?_⟩
+          intro finalResult finalWorld suffix continuation
+          simp only [CompilerChiTerminal, selected]
+          exact ⟨result, middle, suffix, rfl, continuation⟩
+
+
+private theorem protocols_chi_body {W L : Type}
+    (ops : CompilerChiOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps
+      (W × List (CompilerChiEvent W L)) (CompilerPathLeaf L))
+    (tup : CompilerPathValue L) (world : W) :
+    let plain := observe (selectedCompilerChiExpansion ops tup >>= ops.constructHeader) world
+    let traced := observe
+      (selectedCompilerChiExpansion (traceCompilerChi ops otherCore) tup >>=
+        (traceCompilerChi ops otherCore).constructHeader) (world, [])
+    traced.map (fun observation => (observation.1, observation.2.1)) = plain ∧
+    (∀ result finalWorld events, traced = some (result, (finalWorld, events)) →
+      CompilerChiTerminal ops tup world result finalWorld events) ∧
+    (plain = none ↔ CompilerChiDivergence ops tup world) := by
+  dsimp only
+  refine ⟨?_, ?_, protocols_chi_divergence ops otherCore tup world⟩
+  · have recorded := protocols_chi_selected_observation ops otherCore tup world
+    cases expansion : observe (selectedCompilerChiExpansion ops tup) world with
+    | none =>
+        rw [expansion] at recorded
+        simp only [observe_bind, expansion, recorded, Option.map_none]
+    | some pair =>
+        rcases pair with ⟨outcome, middle⟩
+        rw [expansion] at recorded
+        rcases recorded with ⟨priorEvents, trace, continuation⟩
+        cases outcome with
+        | error error => simp only [observe_bind, expansion, trace, Option.map_some]
+        | ok expanded =>
+            rw [observe_bind, trace, observe_bind, expansion]
+            simp only [traceCompilerChi, observe_recordPackageStep]
+            cases observe (ops.constructHeader expanded) middle with
+            | none => rfl
+            | some pair => cases pair; rfl
+  · intro result finalWorld events observed
+    have recorded := protocols_chi_selected_observation ops otherCore tup world
+    cases expansion : observe (selectedCompilerChiExpansion ops tup) world with
+    | none =>
+        rw [expansion] at recorded
+        simp only [observe_bind, recorded] at observed
+        cases observed
+    | some pair =>
+        rcases pair with ⟨outcome, middle⟩
+        rw [expansion] at recorded
+        rcases recorded with ⟨priorEvents, trace, continuation⟩
+        rw [observe_bind, trace] at observed
+        cases outcome with
+        | error error =>
+            injection observed with pairEq
+            injection pairEq with resultEq stateEq
+            injection stateEq with worldEq eventsEq
+            subst result finalWorld events
+            have terminal := continuation (.error error) middle [] ⟨rfl, rfl, rfl⟩
+            simpa only [List.append_nil] using terminal
+        | ok expanded =>
+            simp only [traceCompilerChi, observe_recordPackageStep] at observed
+            cases construction : observe (ops.constructHeader expanded) middle with
+            | none =>
+                rw [construction] at observed
+                cases observed
+            | some pair =>
+                rcases pair with ⟨outcome, after⟩
+                rw [construction] at observed
+                injection observed with pairEq
+                injection pairEq with resultEq stateEq
+                injection stateEq with worldEq eventsEq
+                subst result finalWorld events
+                exact continuation outcome after [.construct expanded middle outcome after] rfl
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.Models2Group4
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+
+theorem ExpandCompilerPathCorrectReasonable_proven :
+    ExpandCompilerPathCorrectReasonable := by
+  intro W L ops otherCore tup world _ _
+  refine ⟨protocols_path_erasure ops otherCore tup world, ?_, ?_⟩
+  · intro result finalWorld events observed
+    exact protocols_path_terminal ops otherCore tup world result finalWorld events observed
+  · exact ⟨protocols_path_divergence_forward ops tup world,
+      protocols_path_divergence_reverse ops tup world⟩
+
+theorem ExpandCompilerPathCorrect_proven : ExpandCompilerPathCorrect := by
+  intro W L ops otherCore tup world
+  refine ⟨protocols_path_erasure ops otherCore tup world, ?_, ?_⟩
+  · intro result finalWorld events observed
+    exact protocols_path_terminal ops otherCore tup world result finalWorld events observed
+  · exact ⟨protocols_path_divergence_forward ops tup world,
+      protocols_path_divergence_reverse ops tup world⟩
+
+theorem CompilerChiCorrectReasonable_proven : CompilerChiCorrectReasonable := by
+  intro W L ops otherCore tup world _ _ _
+  exact protocols_chi_body ops otherCore (.leaf (ops.baseExpansion.core.tuple tup.values)) world
+
+theorem CompilerChiCorrect_proven : CompilerChiCorrect := by
+  intro W L ops otherCore tup world
+  exact protocols_chi_body ops otherCore (.leaf (ops.baseExpansion.core.tuple tup.values)) world
+end JuliaLean.Proofs.base.loading.Models2Group4
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private abbrev protocols_io_loop := @JuliaLean.base.io.whileLoop
+
+private def protocols_io_result {W A Event : Type} (events : List Event) :
+    Except (JuliaLean.base.io.Error × W) (A × W) →
+      Except (JuliaLean.base.io.Error × (W × List Event)) (A × (W × List Event))
+  | .error (error, world) => .error (error, (world, events))
+  | .ok (value, world) => .ok (value, (world, events))
+
+private theorem protocols_keep_run {W A Event : Type}
+    (action : JuliaLean.base.io.M W A) (world : W) (events : List Event) :
+    keepModuleQueryLog action (world, events) = (action world).map (protocols_io_result events) := by
+  unfold keepModuleQueryLog
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem protocols_keep_pure {W A Event : Type} (value : A) :
+    (keepModuleQueryLog (pure value : JuliaLean.base.io.M W A) :
+      JuliaLean.base.io.M (W × List Event) A) = pure value := rfl
+
+private theorem protocols_keep_bind {W A B Event : Type}
+    (action : JuliaLean.base.io.M W A) (next : A → JuliaLean.base.io.M W B) :
+    (keepModuleQueryLog (action >>= next) : JuliaLean.base.io.M (W × List Event) B) =
+      (keepModuleQueryLog action >>= fun value => keepModuleQueryLog (next value)) := by
+  funext state
+  rcases state with ⟨world, events⟩
+  simp only [keepModuleQueryLog, Bind.bind, Option.bind, Pure.pure]
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem protocols_keep_if {W A Event : Type} (condition : Bool)
+    (yes no : JuliaLean.base.io.M W A) :
+    (keepModuleQueryLog (if condition then yes else no) : JuliaLean.base.io.M (W × List Event) A) =
+      (if condition then keepModuleQueryLog yes else keepModuleQueryLog no) := by
+  cases condition <;> rfl
+
+private theorem protocols_loop_plain_terminates {W S A Event : Type}
+    (step : S → JuliaLean.base.io.M W (Sum A S)) :
+    ∀ state world out, protocols_io_loop step state world = some out →
+      ∀ events : List Event,
+        protocols_io_loop (fun state => keepModuleQueryLog (step state)) state (world, events) =
+          some (protocols_io_result events out) := by
+  refine JuliaLean.base.io.whileLoop.fixpoint_induct step
+    (fun f => ∀ state world out, f state world = some out →
+      ∀ events : List Event,
+        protocols_io_loop (fun state => keepModuleQueryLog (step state)) state (world, events) =
+          some (protocols_io_result events out)) ?_ ?_
+  · exact Lean.Order.admissible_pi_apply
+      (P := fun (state : S) (g : W → Option (Except (JuliaLean.base.io.Error × W) (A × W))) =>
+        ∀ world out, g world = some out → ∀ events : List Event,
+          protocols_io_loop (fun state => keepModuleQueryLog (step state)) state (world, events) =
+            some (protocols_io_result events out))
+      (fun state => Lean.Order.admissible_pi_apply
+        (P := fun (world : W) (o : Option (Except (JuliaLean.base.io.Error × W) (A × W))) =>
+          ∀ out, o = some out → ∀ events : List Event,
+            protocols_io_loop (fun state => keepModuleQueryLog (step state)) state (world, events) =
+              some (protocols_io_result events out))
+        (fun world => Lean.Order.admissible_pi
+          (P := fun o out => o = some out → ∀ events : List Event,
+            protocols_io_loop (fun state => keepModuleQueryLog (step state)) state (world, events) =
+              some (protocols_io_result events out))
+          (fun out => Lean.Order.Option.admissible_eq_some _ out)))
+  · intro f ih state world out observed events
+    change (match step state world with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (.inl value, after)) => some (.ok (value, after))
+      | some (.ok (.inr next, after)) => f next after) = some out at observed
+    dsimp only [protocols_io_loop]
+    rw [JuliaLean.base.io.whileLoop.eq_def, protocols_keep_run]
+    cases reached : step state world with
+    | none =>
+        rw [reached] at observed
+        cases observed
+    | some result =>
+        rw [reached] at observed
+        cases result with
+        | error pair =>
+            rcases pair with ⟨error, after⟩
+            have outEq := Option.some.inj observed
+            subst out
+            rfl
+        | ok pair =>
+            rcases pair with ⟨value, after⟩
+            cases value with
+            | inl value =>
+                have outEq := Option.some.inj observed
+                subst out
+                rfl
+            | inr next =>
+                exact ih next after out observed events
+
+private theorem protocols_loop_traced_terminates {W S A Event : Type}
+    (step : S → JuliaLean.base.io.M W (Sum A S)) :
+    ∀ state (initial : W × List Event) out,
+      protocols_io_loop (fun state => keepModuleQueryLog (step state)) state initial = some out →
+      ∃ plain, out = protocols_io_result initial.2 plain ∧
+        protocols_io_loop step state initial.1 = some plain := by
+  refine JuliaLean.base.io.whileLoop.fixpoint_induct
+    (fun state => (keepModuleQueryLog (step state) : JuliaLean.base.io.M (W × List Event) (Sum A S)))
+    (fun f => ∀ state initial out, f state initial = some out →
+      ∃ plain, out = protocols_io_result initial.2 plain ∧
+        protocols_io_loop step state initial.1 = some plain) ?_ ?_
+  · exact Lean.Order.admissible_pi_apply
+      (P := fun (state : S)
+        (g : (W × List Event) → Option
+          (Except (JuliaLean.base.io.Error × (W × List Event)) (A × (W × List Event)))) =>
+        ∀ initial out, g initial = some out →
+          ∃ plain, out = protocols_io_result initial.2 plain ∧
+            protocols_io_loop step state initial.1 = some plain)
+      (fun state => Lean.Order.admissible_pi_apply
+        (P := fun (initial : W × List Event)
+          (o : Option (Except (JuliaLean.base.io.Error × (W × List Event)) (A × (W × List Event)))) =>
+          ∀ out, o = some out →
+            ∃ plain, out = protocols_io_result initial.2 plain ∧
+              protocols_io_loop step state initial.1 = some plain)
+        (fun initial => Lean.Order.admissible_pi
+          (P := fun o out => o = some out →
+            ∃ plain, out = protocols_io_result initial.2 plain ∧
+              protocols_io_loop step state initial.1 = some plain)
+          (fun out => Lean.Order.Option.admissible_eq_some _ out)))
+  · intro f ih state initial out observed
+    rcases initial with ⟨world, events⟩
+    simp only [protocols_keep_run] at observed
+    cases reached : step state world with
+    | none =>
+        rw [reached] at observed
+        cases observed
+    | some result =>
+        rw [reached] at observed
+        cases result with
+        | error pair =>
+            rcases pair with ⟨error, after⟩
+            refine ⟨.error (error, after), (Option.some.inj observed).symm, ?_⟩
+            dsimp only [protocols_io_loop]
+            rw [JuliaLean.base.io.whileLoop.eq_def, reached]
+        | ok pair =>
+            rcases pair with ⟨value, after⟩
+            cases value with
+            | inl value =>
+                refine ⟨.ok (value, after), (Option.some.inj observed).symm, ?_⟩
+                dsimp only [protocols_io_loop]
+                rw [JuliaLean.base.io.whileLoop.eq_def, reached]
+            | inr next =>
+                obtain ⟨plain, same, terminates⟩ := ih next (after, events) out observed
+                refine ⟨plain, same, ?_⟩
+                dsimp only [protocols_io_loop]
+                rw [JuliaLean.base.io.whileLoop.eq_def, reached]
+                exact terminates
+
+private theorem protocols_loop_keep {W S A Event : Type}
+    (step : S → JuliaLean.base.io.M W (Sum A S)) (state : S) :
+    protocols_io_loop (fun state => keepModuleQueryLog (step state)) state =
+      (keepModuleQueryLog (protocols_io_loop step state) : JuliaLean.base.io.M (W × List Event) A) := by
+  funext initial
+  rcases initial with ⟨world, events⟩
+  rw [protocols_keep_run]
+  cases plain : protocols_io_loop step state world with
+  | some out =>
+      exact protocols_loop_plain_terminates step state world out plain events
+  | none =>
+      cases traced : protocols_io_loop (fun state => keepModuleQueryLog (step state)) state (world, events) with
+      | none => rfl
+      | some out =>
+          obtain ⟨result, _, terminates⟩ := protocols_loop_traced_terminates step state (world, events) out traced
+          rw [plain] at terminates
+          cases terminates
+
+private def protocols_is_root {W Mod Sym : Type}
+    (ops : JuliaLean.base.runtime_internals.ModuleOps W Mod Sym) (module : Mod) :
+    JuliaLean.base.io.M W Bool := do
+  if ops.egal (← ops.parent module) module then return true
+  if ops.egal module ops.compiler then return true
+  if !(← ops.definedMainBase) then return false
+  pure (ops.egal module (← ops.getMainBase))
+
+private def protocols_module_step {W Mod Sym : Type}
+    (ops : JuliaLean.base.runtime_internals.ModuleOps W Mod Sym) (module : Mod) :
+    JuliaLean.base.io.M W (Sum Mod Mod) := do
+  if ← protocols_is_root ops module then return .inl module
+  let parent ← ops.parent module
+  if ops.egal parent module then return .inl module
+  pure (.inr parent)
+
+private theorem protocols_moduleroot_equation {W Mod Sym : Type}
+    (ops : JuliaLean.base.runtime_internals.ModuleOps W Mod Sym) (module : Mod) :
+    JuliaLean.base.runtime_internals.moduleroot ops module =
+      protocols_io_loop (protocols_module_step ops) module := by
+  unfold JuliaLean.base.runtime_internals.moduleroot protocols_io_loop
+  congr 1
+  funext m
+  simp only [protocols_module_step, protocols_is_root,
+    JuliaLean.base.runtime_internals.isRootModule,
+    JuliaLean.base.runtime_internals.parentmoduleModule]
+  have bindEq {A B : Type} (action : JuliaLean.base.io.M W A)
+      (next : A → JuliaLean.base.io.M W B) :
+      @Bind.bind (JuliaLean.base.io.M W)
+        (@Monad.toBind _ JuliaLean.base.io.instMonadM) A B action next =
+      @Bind.bind (JuliaLean.base.io.M W)
+        (@Monad.toBind _ JuliaLean.base.locks_mt.instMonadM) A B action next := by
+    funext world
+    simp only [Bind.bind, JuliaLean.base.io.instMonadM, JuliaLean.base.locks_mt.instMonadM]
+    cases action world with
+    | none => rfl
+    | some result => cases result with
+      | error error => rfl
+      | ok pair => cases pair; rfl
+  simp only [bindEq, Pure.pure, JuliaLean.base.io.instMonadM,
+    JuliaLean.base.locks_mt.instMonadM]
+
+private theorem protocols_module_step_keep {W L Mod D N P : Type}
+    (ops : IncludeMapexprsQueryOps W L Mod D N P)
+    (otherTypes : JuliaLean.base.runtime_internals.TypeOps
+      (W × List (ModuleQueryEvent W L)) (GenericValue L) D N Mod P String)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (ModuleQueryEvent W L)) L)
+    (module : Mod) :
+    protocols_module_step (traceModuleQuery ops otherTypes otherCore).modules module =
+      keepModuleQueryLog (protocols_module_step ops.modules module) := by
+  simp only [protocols_module_step, protocols_is_root, traceModuleQuery,
+    protocols_keep_bind, protocols_keep_pure, protocols_keep_if]
+  rfl
+
+private theorem protocols_moduleroot_keep {W L Mod D N P : Type}
+    (ops : IncludeMapexprsQueryOps W L Mod D N P)
+    (otherTypes : JuliaLean.base.runtime_internals.TypeOps
+      (W × List (ModuleQueryEvent W L)) (GenericValue L) D N Mod P String)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (ModuleQueryEvent W L)) L)
+    (module : Mod) :
+    JuliaLean.base.runtime_internals.moduleroot (traceModuleQuery ops otherTypes otherCore).modules module =
+      keepModuleQueryLog (JuliaLean.base.runtime_internals.moduleroot ops.modules module) := by
+  rw [protocols_moduleroot_equation, protocols_moduleroot_equation]
+  have stepEq : protocols_module_step (traceModuleQuery ops otherTypes otherCore).modules =
+      fun module => keepModuleQueryLog (protocols_module_step ops.modules module) := by
+    funext module
+    exact protocols_module_step_keep ops otherTypes otherCore module
+  rw [stepEq]
+  exact protocols_loop_keep (protocols_module_step ops.modules) module
+
+private theorem protocols_query_runtime_run {W L A : Type}
+    (action : JuliaLean.base.io.M W A) (world : W) :
+    observe (liftModuleQueryRuntime (L := L) action) world =
+      match action world with
+      | none => none
+      | some (.error (error, after)) => some (.error (.other (.inl error)), after)
+      | some (.ok (value, after)) => some (.ok value, after) := by
+  unfold observe liftModuleQueryRuntime
+  simp only [ExceptT.run, ExceptT.mk, StateT.run, StateT.mk, Bind.bind, Option.bind, Pure.pure]
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem protocols_query_core_run {W L A : Type}
+    (action : JuliaLean.base.boot.CoreM W L A) (world : W) :
+    observe (liftModuleQueryCore action) world =
+      match action world with
+      | none => none
+      | some (.error (error, after)) => some (.error (.other (.inr error)), after)
+      | some (.ok (value, after)) => some (.ok value, after) := by
+  unfold observe liftModuleQueryCore
+  simp only [ExceptT.run, ExceptT.mk, StateT.run, StateT.mk, Bind.bind, Option.bind, Pure.pure]
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem protocols_query_record_runtime {W L A Event : Type}
+    (event : W → Except JuliaLean.base.io.Error A → W → Event)
+    (action : JuliaLean.base.io.M W A) (world : W) (events : List Event) :
+    observe (liftModuleQueryRuntime (L := L) (recordModuleQueryRuntime event action)) (world, events) =
+      match action world with
+      | none => none
+      | some (.error (error, after)) =>
+          some (.error (.other (.inl error)), (after, events ++ [event world (.error error) after]))
+      | some (.ok (value, after)) =>
+          some (.ok value, (after, events ++ [event world (.ok value) after])) := by
+  rw [protocols_query_runtime_run]
+  unfold recordModuleQueryRuntime
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem protocols_query_record_core {W L A Event : Type}
+    (event : W → Except (GenericValue L) A → W → Event)
+    (action : JuliaLean.base.boot.CoreM W L A) (world : W) (events : List Event) :
+    observe (liftModuleQueryCore (recordSortCoreStep event action)) (world, events) =
+      match action world with
+      | none => none
+      | some (.error (error, after)) =>
+          some (.error (.other (.inr error)), (after, events ++ [event world (.error error) after]))
+      | some (.ok (value, after)) =>
+          some (.ok value, (after, events ++ [event world (.ok value) after])) := by
+  rw [protocols_query_core_run]
+  unfold recordSortCoreStep
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem protocols_query_typeassert {W L : Type}
+    (core : JuliaLean.base.boot.CoreOps W L) (value type : GenericValue L) (world : W) :
+    observe (liftModuleQueryCore (JuliaLean.base.boot.typeassert core value type)) world =
+      if core.isa value type then some (.ok value, world)
+      else some (.error (.other (.inr (.leaf (core.obj
+        (.typeError (.symbol "typeassert") (.leaf (core.str "")) type value))))), world) := by
+  unfold JuliaLean.base.boot.typeassert
+  cases core.isa value type <;> rfl
+
+private theorem protocols_query_plain_run {W L Mod D N P : Type}
+    (ops : IncludeMapexprsQueryOps W L Mod D N P) (module : Mod) (world : W) :
+    observe (includeMapexprsQuery ops module) world =
+      match JuliaLean.base.runtime_internals.moduleroot ops.modules module world with
+      | none => none
+      | some (.error (error, after)) => some (.error (.other (.inl error)), after)
+      | some (.ok (root, rootWorld)) =>
+          match ops.types.isdefined (ops.moduleValue root) "#include_mapexprs#" rootWorld with
+          | none => none
+          | some (.error (error, after)) => some (.error (.other (.inl error)), after)
+          | some (.ok (false, after)) => some (.ok (.leaf ops.core.nothing), after)
+          | some (.ok (true, queriedWorld)) =>
+              match ops.core.getglobal (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld with
+              | none => none
+              | some (.error (error, after)) => some (.error (.other (.inr error)), after)
+              | some (.ok (table, after)) =>
+                  if ops.core.isa table ops.tableType then some (.ok table, after)
+                  else some (.error (.other (.inr (.leaf (ops.core.obj
+                    (.typeError (.symbol "typeassert") (.leaf (ops.core.str "")) ops.tableType table))))), after) := by
+  unfold includeMapexprsQuery
+  rw [observe_bind, protocols_query_runtime_run]
+  cases rootObservation : JuliaLean.base.runtime_internals.moduleroot ops.modules module world with
+  | none => rfl
+  | some result =>
+      cases result with
+      | error pair => cases pair; rfl
+      | ok pair =>
+          rcases pair with ⟨root, rootWorld⟩
+          dsimp only
+          rw [observe_bind, protocols_query_runtime_run]
+          cases definedObservation : ops.types.isdefined (ops.moduleValue root) "#include_mapexprs#" rootWorld with
+          | none => rfl
+          | some result =>
+              cases result with
+              | error pair => cases pair; rfl
+              | ok pair =>
+                  rcases pair with ⟨defined, queriedWorld⟩
+                  cases defined with
+                  | false => rfl
+                  | true =>
+                      simp only [Bool.not_true, Bool.false_eq_true, if_false]
+                      rw [observe_bind, protocols_query_core_run]
+                      cases globalObservation : ops.core.getglobal
+                          (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld with
+                      | none => rfl
+                      | some result =>
+                          cases result with
+                          | error pair => cases pair; rfl
+                          | ok pair =>
+                              rcases pair with ⟨table, after⟩
+                              simpa only [protocols_query_typeassert]
+
+private theorem protocols_query_trace_run {W L Mod D N P : Type}
+    (ops : IncludeMapexprsQueryOps W L Mod D N P)
+    (otherTypes : JuliaLean.base.runtime_internals.TypeOps
+      (W × List (ModuleQueryEvent W L)) (GenericValue L) D N Mod P String)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (ModuleQueryEvent W L)) L)
+    (module : Mod) (world : W) :
+    observe (includeMapexprsQuery (traceModuleQuery ops otherTypes otherCore) module) (world, []) =
+      match JuliaLean.base.runtime_internals.moduleroot ops.modules module world with
+      | none => none
+      | some (.error (error, after)) => some (.error (.other (.inl error)), (after, []))
+      | some (.ok (root, rootWorld)) =>
+          match ops.types.isdefined (ops.moduleValue root) "#include_mapexprs#" rootWorld with
+          | none => none
+          | some (.error (error, after)) =>
+              some (.error (.other (.inl error)), (after,
+                [.defined (ops.moduleValue root) "#include_mapexprs#" rootWorld (.error error) after]))
+          | some (.ok (false, after)) =>
+              some (.ok (.leaf ops.core.nothing), (after,
+                [.defined (ops.moduleValue root) "#include_mapexprs#" rootWorld (.ok false) after]))
+          | some (.ok (true, queriedWorld)) =>
+              match ops.core.getglobal (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld with
+              | none => none
+              | some (.error (error, after)) =>
+                  some (.error (.other (.inr error)), (after,
+                    [.defined (ops.moduleValue root) "#include_mapexprs#" rootWorld (.ok true) queriedWorld,
+                     .readGlobal (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld (.error error) after]))
+              | some (.ok (table, after)) =>
+                  let events :=
+                    [.defined (ops.moduleValue root) "#include_mapexprs#" rootWorld (.ok true) queriedWorld,
+                     .readGlobal (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld (.ok table) after]
+                  if ops.core.isa table ops.tableType then some (.ok table, (after, events))
+                  else some (.error (.other (.inr (.leaf (ops.core.obj
+                    (.typeError (.symbol "typeassert") (.leaf (ops.core.str "")) ops.tableType table))))),
+                    (after, events)) := by
+  unfold includeMapexprsQuery
+  rw [observe_bind, protocols_query_runtime_run, protocols_moduleroot_keep, protocols_keep_run]
+  cases rootObservation : JuliaLean.base.runtime_internals.moduleroot ops.modules module world with
+  | none => rfl
+  | some result =>
+      cases result with
+      | error pair => cases pair; rfl
+      | ok pair =>
+          rcases pair with ⟨root, rootWorld⟩
+          simp only [Option.map_some, protocols_io_result, traceModuleQuery]
+          rw [observe_bind, protocols_query_record_runtime]
+          cases definedObservation : ops.types.isdefined (ops.moduleValue root) "#include_mapexprs#" rootWorld with
+          | none => rfl
+          | some result =>
+              cases result with
+              | error pair => cases pair; rfl
+              | ok pair =>
+                  rcases pair with ⟨defined, queriedWorld⟩
+                  cases defined with
+                  | false => rfl
+                  | true =>
+                      simp only [Bool.not_true, Bool.false_eq_true, if_false]
+                      rw [observe_bind, protocols_query_record_core]
+                      cases globalObservation : ops.core.getglobal
+                          (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld with
+                      | none => rfl
+                      | some result =>
+                          cases result with
+                          | error pair => cases pair; rfl
+                          | ok pair =>
+                              rcases pair with ⟨table, after⟩
+                              simp only [protocols_query_typeassert, List.nil_append,
+                                List.cons_append]
+
+private theorem protocols_query_terminal {W L Mod D N P : Type}
+    (ops : IncludeMapexprsQueryOps W L Mod D N P)
+    (otherTypes : JuliaLean.base.runtime_internals.TypeOps
+      (W × List (ModuleQueryEvent W L)) (GenericValue L) D N Mod P String)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (ModuleQueryEvent W L)) L)
+    (module : Mod) (world : W)
+    (result : Except (DispatchError (ModuleQueryPayload L)) (GenericValue L))
+    (finalWorld : W) (events : List (ModuleQueryEvent W L))
+    (observed : observe (includeMapexprsQuery (traceModuleQuery ops otherTypes otherCore) module)
+      (world, []) = some (result, (finalWorld, events))) :
+    ((∃ error,
+        JuliaLean.base.runtime_internals.moduleroot ops.modules module world =
+          some (.error (error, finalWorld)) ∧
+        events = [] ∧ result = .error (.other (.inl error))) ∨
+       (∃ root rootWorld,
+        JuliaLean.base.runtime_internals.moduleroot ops.modules module world =
+          some (.ok (root, rootWorld)) ∧
+        IncludeMapexprsBindingTrace ops root rootWorld result finalWorld events)) := by
+  rw [protocols_query_trace_run] at observed
+  cases rootObservation : JuliaLean.base.runtime_internals.moduleroot ops.modules module world with
+  | none => rw [rootObservation] at observed; cases observed
+  | some outcome =>
+      rw [rootObservation] at observed
+      cases outcome with
+      | error pair =>
+          rcases pair with ⟨error, after⟩
+          injection observed with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          exact Or.inl ⟨error, rfl, rfl, rfl⟩
+      | ok pair =>
+          rcases pair with ⟨root, rootWorld⟩
+          refine Or.inr ⟨root, rootWorld, rfl, ?_⟩
+          dsimp only at observed
+          cases definedObservation : ops.types.isdefined (ops.moduleValue root) "#include_mapexprs#" rootWorld with
+          | none => rw [definedObservation] at observed; cases observed
+          | some outcome =>
+              rw [definedObservation] at observed
+              cases outcome with
+              | error pair =>
+                  rcases pair with ⟨error, after⟩
+                  injection observed with pairEq
+                  injection pairEq with resultEq stateEq
+                  injection stateEq with worldEq eventsEq
+                  subst result finalWorld events
+                  exact Or.inl ⟨error, rfl, rfl⟩
+              | ok pair =>
+                  rcases pair with ⟨defined, queriedWorld⟩
+                  cases defined with
+                  | false =>
+                      injection observed with pairEq
+                      injection pairEq with resultEq stateEq
+                      injection stateEq with worldEq eventsEq
+                      subst result finalWorld events
+                      exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+                  | true =>
+                      dsimp only at observed
+                      cases globalObservation : ops.core.getglobal
+                          (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld with
+                      | none => rw [globalObservation] at observed; cases observed
+                      | some outcome =>
+                          rw [globalObservation] at observed
+                          cases outcome with
+                          | error pair =>
+                              rcases pair with ⟨error, after⟩
+                              injection observed with pairEq
+                              injection pairEq with resultEq stateEq
+                              injection stateEq with worldEq eventsEq
+                              subst result finalWorld events
+                              exact Or.inr (Or.inr ⟨queriedWorld, .error error, rfl, rfl⟩)
+                          | ok pair =>
+                              rcases pair with ⟨table, after⟩
+                              cases correctType : ops.core.isa table ops.tableType with
+                              | false =>
+                                  simp only [correctType] at observed
+                                  injection observed with pairEq
+                                  injection pairEq with resultEq stateEq
+                                  injection stateEq with worldEq eventsEq
+                                  subst result finalWorld events
+                                  exact Or.inr (Or.inr ⟨queriedWorld, .ok table, rfl,
+                                    Or.inr ⟨correctType, rfl⟩⟩)
+                              | true =>
+                                  simp only [correctType] at observed
+                                  injection observed with pairEq
+                                  injection pairEq with resultEq stateEq
+                                  injection stateEq with worldEq eventsEq
+                                  subst result finalWorld events
+                                  exact Or.inr (Or.inr ⟨queriedWorld, .ok table, rfl,
+                                    Or.inl ⟨correctType, rfl⟩⟩)
+
+private theorem protocols_query_divergence {W L Mod D N P : Type}
+    (ops : IncludeMapexprsQueryOps W L Mod D N P) (module : Mod) (world : W) :
+    observe (includeMapexprsQuery ops module) world = none ↔
+      IncludeMapexprsQueryDiverges ops module world := by
+  cases rootObservation : JuliaLean.base.runtime_internals.moduleroot ops.modules module world with
+  | none =>
+      simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges, rootObservation]
+  | some outcome =>
+      cases outcome with
+      | error pair =>
+          rcases pair with ⟨error, after⟩
+          simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges, rootObservation]
+      | ok pair =>
+          rcases pair with ⟨root, rootWorld⟩
+          cases definedObservation : ops.types.isdefined (ops.moduleValue root) "#include_mapexprs#" rootWorld with
+          | none =>
+              simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges,
+                rootObservation, definedObservation]
+              exact ⟨root, rootWorld, ⟨rfl, rfl⟩, Or.inl definedObservation⟩
+          | some outcome =>
+              cases outcome with
+              | error pair =>
+                  rcases pair with ⟨error, after⟩
+                  simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges,
+                    rootObservation, definedObservation]
+              | ok pair =>
+                  rcases pair with ⟨defined, queriedWorld⟩
+                  cases defined with
+                  | false =>
+                      simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges,
+                        rootObservation, definedObservation]
+                  | true =>
+                      cases globalObservation : ops.core.getglobal
+                          (ops.moduleValue root) (.symbol "#include_mapexprs#") queriedWorld with
+                      | none =>
+                          simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges,
+                            rootObservation, definedObservation, globalObservation]
+                          exact ⟨root, rootWorld, ⟨rfl, rfl⟩,
+                            Or.inr ⟨queriedWorld, definedObservation, globalObservation⟩⟩
+                      | some outcome =>
+                          cases outcome with
+                          | error pair =>
+                              rcases pair with ⟨error, after⟩
+                              simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges,
+                                rootObservation, definedObservation, globalObservation]
+                          | ok pair =>
+                              rcases pair with ⟨table, after⟩
+                              cases correctType : ops.core.isa table ops.tableType <;>
+                                simp [protocols_query_plain_run, IncludeMapexprsQueryDiverges,
+                                  rootObservation, definedObservation, globalObservation, correctType]
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.Models2Group4
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+
+
+open JuliaLean.base.loading (World LOps LM LErr)
+
+
+def PrecompileTypeMethodCorrectReasonable : Prop := PrecompileTypeMethodCorrect
+
+theorem PrecompileTypeMethodCorrectReasonable_weaken : PrecompileTypeMethodCorrect → PrecompileTypeMethodCorrectReasonable := by
+  intro h
+  apply h
+
+end JuliaLean.Proofs.base.loading.Models2Group4
+
+namespace JuliaLean.Proofs.base.loading.Models2Group4
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+
+def IncludeMapexprsCorrectReasonable : Prop := IncludeMapexprsCorrect
+
+theorem IncludeMapexprsCorrectReasonable_weaken : IncludeMapexprsCorrect → IncludeMapexprsCorrectReasonable := by
+  intro h
+  apply h
+
+theorem IncludeMapexprsCorrectReasonable_proven : IncludeMapexprsCorrectReasonable := by
+  intro W L Mod D N P ops otherTypes otherCore module world
+  refine ⟨?_, protocols_query_divergence ops module world⟩
+  intro result finalWorld events observed
+  exact protocols_query_terminal ops otherTypes otherCore module world result finalWorld events observed
+
+theorem IncludeMapexprsCorrect_proven : IncludeMapexprsCorrect := by
+  intro W L Mod D N P ops otherTypes otherCore module world
+  refine ⟨?_, protocols_query_divergence ops module world⟩
+  intro result finalWorld events observed
+  exact protocols_query_terminal ops otherTypes otherCore module world result finalWorld events observed
+
+end JuliaLean.Proofs.base.loading.Models2Group4
+
+namespace JuliaLean.Proofs.base.loading
+
+open JuliaLean
+open JuliaLean.base.loading.Models2Group4
+open Models2Group4
+
+private def batchGenericAccessEvent {L : Type}
+    (selection : AccessibleFileSelection) (path : GenericValue L) : GenericEvent L :=
+  match selection with
+  | .base => .isfile path
+  | .custom => .customAccessibleFile path
+
+private theorem batchGenericAccessTrace {W L : Type}
+    (ops : GenericCaseOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (GenericEvent L)) L)
+    (path : GenericValue L) (world : W) (events : List (GenericEvent L)) :
+    observe (selectedAccessibleFile (E := GenericValue L)
+      (traceGeneric ops otherCore).accessible path) (world, events) =
+      match observe (selectedAccessibleFile (E := GenericValue L) ops.accessible path) world with
+      | none => none
+      | some (result, after) => some (result,
+          (after, events ++ [batchGenericAccessEvent (ops.accessible.selection path) path])) := by
+  cases selected : ops.accessible.selection path with
+  | custom =>
+      simp only [selectedAccessibleFile, traceGeneric, selected, batchGenericAccessEvent]
+      rw [observe_record]
+      cases observe (ops.accessible.custom path) world with
+      | none => rfl
+      | some p => cases p; rfl
+  | base =>
+      simp only [selectedAccessibleFile, traceGeneric, selected, batchGenericAccessEvent]
+      unfold isAccessibleFile
+      rw [observe_tryCatch, observe_tryCatch, observe_record]
+      cases observe (ops.accessible.predicates.isfile path) world with
+      | none => rfl
+      | some pair =>
+          rcases pair with ⟨result, after⟩
+          cases result with
+          | ok value => rfl
+          | error error => cases error <;> rfl
+
+private theorem batchGenericCoreTrace {W L A Event : Type}
+    (event : Except (GenericValue L) A → Event)
+    (action : JuliaLean.base.boot.CoreM W L A) (world : W) (events : List Event) :
+    observe (liftCoreAction (recordCoreResult event action)) (world, events) =
+      match action world with
+      | none => none
+      | some (.ok (value, after)) =>
+          some (.ok value, (after, events ++ [event (.ok value)]))
+      | some (.error (error, after)) =>
+          some (.error (.other error), (after, events ++ [event (.error error)])) := by
+  rw [observe_liftCoreAction]
+  unfold recordCoreResult
+  simp only [Bind.bind, Option.bind, Pure.pure]
+  cases action world with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem batchGenericBindRecord {W L A B : Type}
+    (event : GenericEvent L) (action : GenericM W L A)
+    (next : A → GenericM (W × List (GenericEvent L)) L B)
+    (world : W) (events : List (GenericEvent L)) :
+    observe (record event action >>= next) (world, events) =
+      match observe action world with
+      | none => none
+      | some (.error e, after) => some (.error e, (after, events ++ [event]))
+      | some (.ok value, after) => observe (next value) (after, events ++ [event]) := by
+  rw [observe_bind, observe_record]
+  cases observe action world with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨res, after⟩
+    cases res <;> rfl
+
+private theorem batchGenericBindCore {W L A B : Type}
+    (event : Except (GenericValue L) A → GenericEvent L)
+    (action : JuliaLean.base.boot.CoreM W L A)
+    (next : A → GenericM (W × List (GenericEvent L)) L B)
+    (world : W) (events : List (GenericEvent L)) :
+    observe (liftCoreAction (recordCoreResult event action) >>= next) (world, events) =
+      match action world with
+      | none => none
+      | some (.error (e, after)) =>
+        some (.error (.other e), (after, events ++ [event (.error e)]))
+      | some (.ok (value, after)) => observe (next value) (after, events ++ [event (.ok value)]) := by
+  rw [observe_bind, batchGenericCoreTrace]
+  cases action world with
+  | none => rfl
+  | some res => cases res <;> rename_i p <;> cases p <;> rfl
+
+theorem genericCaseSensitive_batch_proven : GenericCaseSensitiveCorrect := by
+  intro W L ops otherCore path world
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro result finalWorld events observed
+    unfold isFileCaseSensitiveGeneric at observed
+    rw [observe_bind, batchGenericAccessTrace] at observed
+    cases selected : ops.accessible.selection path <;>
+      simp only [selected, batchGenericAccessEvent] at observed
+    all_goals
+      (rcases haccess : observe
+          (selectedAccessibleFile (E := GenericValue L) ops.accessible path) world with
+        _ | ⟨res, after⟩ <;> rw [haccess] at observed)
+    all_goals try solve | cases observed
+    all_goals cases res
+    all_goals
+      repeat' (first
+        | simp only [traceGeneric, JuliaLean.base.boot.intV,
+            batchGenericBindRecord, batchGenericBindCore, observe_recordResult,
+            observe_pure, observe_throw,
+            List.nil_append, List.append_assoc, List.cons_append] at observed
+        | split at observed)
+    all_goals
+      first
+      | contradiction
+      | (injection observed with pairEq
+         injection pairEq with resultEq stateEq
+         injection stateEq with worldEq eventsEq
+         subst result finalWorld events
+         refine ⟨by simp, ⟨_, rfl⟩, ?_, ?_, ?_, ?_⟩
+         all_goals simp [genericStage, JuliaLean.base.boot.intV,
+           JInt.lit, JInt.wrap, wrap_i64_one, wrap_i64_two])
+    all_goals
+      intro _ a _ _ state _ ha hs
+      subst a
+      subst state
+      refine ⟨rfl, ?_⟩
+      first | exact ⟨_, Or.inr ⟨rfl, rfl⟩⟩
+            | exact ⟨_, Or.inr (Or.inl ⟨rfl, rfl⟩)⟩
+  · intro after observed
+    unfold isFileCaseSensitiveGeneric
+    rw [observe_bind, observed]
+    all_goals rfl
+  · intro value after observed
+    unfold isFileCaseSensitiveGeneric
+    rw [observe_bind, observed]
+    all_goals rfl
+  · intro error after observed
+    unfold isFileCaseSensitiveGeneric
+    rw [observe_bind, observed]
+  · intro observed
+    unfold isFileCaseSensitiveGeneric
+    rw [observe_bind, observed]
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+open JuliaLean.Proofs.base.loading.Models2Group4
+
+private theorem protocols_method_chain_step {W L : Type} {before middle after : W}
+    {call : PrecompileMethodCall L}
+    {outcome : Except (DispatchError (GenericValue L)) (GenericValue L)}
+    {rest : List (PrecompileMethodEvent W L)}
+    (tail : PrecompileMethodWorldChain middle after rest) :
+    PrecompileMethodWorldChain before after (⟨call, before, outcome, middle⟩ :: rest) :=
+  .step ⟨call, before, outcome, middle⟩ after rest tail
+
+private theorem protocols_method_erasure_stage8 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (w7 : W) (v6 : GenericValue L)
+    (h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7))
+    (w8 : W) (v7 : GenericValue L)
+    (h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 = some (.ok v7, w8))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h8 : observe (ops.call .precompile [v7]) w8 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8]
+  | some pair =>
+      rcases pair with ⟨outcome, w9⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8]
+      | ok v8 =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8]
+
+
+private theorem protocols_method_erasure_stage7 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (w7 : W) (v6 : GenericValue L)
+    (h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7]
+  | some pair =>
+      rcases pair with ⟨outcome, w8⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7]
+      | ok v7 =>
+          exact protocols_method_erasure_stage8 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 w7 v6 h6 w8 v7 h7
+
+
+private theorem protocols_method_erasure_stage6 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6]
+      | ok v6 =>
+          exact protocols_method_erasure_stage7 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 w7 v6 h6
+
+
+private theorem protocols_method_erasure_stage5 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5]
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5]
+      | ok v5 =>
+          exact protocols_method_erasure_stage6 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5
+
+
+private theorem protocols_method_erasure_stage4 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4]
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4]
+      | ok v4 =>
+          exact protocols_method_erasure_stage5 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4
+
+
+private theorem protocols_method_erasure_stage3 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3]
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3]
+      | ok v3 =>
+          exact protocols_method_erasure_stage4 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3
+
+
+private theorem protocols_method_erasure_stage2 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2]
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2]
+      | ok v2 =>
+          exact protocols_method_erasure_stage3 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2
+
+
+private theorem protocols_method_erasure_stage1 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1]
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1]
+      | ok v1 =>
+          exact protocols_method_erasure_stage2 ops otherCore argtype method world w1 v0 h0 w2 v1 h1
+
+
+private theorem protocols_method_erasure {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    : observe (precompileTypeMethod ops argtype method) world =
+      (observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method) (world, [])).map
+        (fun observation => (observation.1, observation.2.1)) := by
+  cases h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0]
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0]
+      | ok v0 =>
+          exact protocols_method_erasure_stage1 ops otherCore argtype method world w1 v0 h0
+
+
+private theorem protocols_method_terminal_stage8 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (w7 : W) (v6 : GenericValue L)
+    (h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7))
+    (w8 : W) (v7 : GenericValue L)
+    (h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 = some (.ok v7, w8))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h8 : observe (ops.call .precompile [v7]) w8 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w9⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    cases slot with
+                                    | zero =>
+                                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                        subst event
+                                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                    | succ slot =>
+                                        cases slot with
+                                        | zero =>
+                                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                            subst event
+                                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                        | succ slot =>
+                                            cases slot with
+                                            | zero =>
+                                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                                subst event
+                                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                            | succ slot =>
+                                                simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩, ⟨.field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), w6, .ok v6, w7⟩, ⟨.dispatch .compilerSpecializeMethod [method, v3, v6], w7, .ok v7, w8⟩], ⟨.dispatch .precompile [v7], w8, .error error, w9⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v8 =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    cases slot with
+                                    | zero =>
+                                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                        subst event
+                                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                    | succ slot =>
+                                        cases slot with
+                                        | zero =>
+                                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                            subst event
+                                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                        | succ slot =>
+                                            cases slot with
+                                            | zero =>
+                                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                                subst event
+                                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                            | succ slot =>
+                                                simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩, ⟨.field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), w6, .ok v6, w7⟩, ⟨.dispatch .compilerSpecializeMethod [method, v3, v6], w7, .ok v7, w8⟩], ⟨.dispatch .precompile [v7], w8, .ok v8, w9⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+
+
+private theorem protocols_method_terminal_stage7 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (w7 : W) (v6 : GenericValue L)
+    (h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w8⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    cases slot with
+                                    | zero =>
+                                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                        subst event
+                                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                    | succ slot =>
+                                        cases slot with
+                                        | zero =>
+                                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                            subst event
+                                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                        | succ slot =>
+                                            simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩, ⟨.field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), w6, .ok v6, w7⟩], ⟨.dispatch .compilerSpecializeMethod [method, v3, v6], w7, .error error, w8⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v7 =>
+          exact protocols_method_terminal_stage8 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 w7 v6 h6 w8 v7 h7 result finalWorld events observed
+
+
+private theorem protocols_method_terminal_stage6 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    cases slot with
+                                    | zero =>
+                                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                        subst event
+                                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                    | succ slot =>
+                                        simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩], ⟨.field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), w6, .error error, w7⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v6 =>
+          exact protocols_method_terminal_stage7 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 w7 v6 h6 result finalWorld events observed
+
+
+private theorem protocols_method_terminal_stage5 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                cases slot with
+                                | zero =>
+                                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                    subst event
+                                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                | succ slot =>
+                                    simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩], ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .error error, w6⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v5 =>
+          exact protocols_method_terminal_stage6 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 result finalWorld events observed
+
+
+private theorem protocols_method_terminal_stage4 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            cases slot with
+                            | zero =>
+                                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                subst event
+                                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                            | succ slot =>
+                                simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩], ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .error error, w5⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v4 =>
+          exact protocols_method_terminal_stage5 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 result finalWorld events observed
+
+
+private theorem protocols_method_terminal_stage3 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        cases slot with
+                        | zero =>
+                            simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                            subst event
+                            simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                        | succ slot =>
+                            simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩], ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .error error, w4⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v3 =>
+          exact protocols_method_terminal_stage4 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 result finalWorld events observed
+
+
+private theorem protocols_method_terminal_stage2 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    cases slot with
+                    | zero =>
+                        simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                        subst event
+                        simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                    | succ slot =>
+                        simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩], ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .error error, w3⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl | rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v2 =>
+          exact protocols_method_terminal_stage3 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 result finalWorld events observed
+
+
+private theorem protocols_method_terminal_stage1 {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                cases slot with
+                | zero =>
+                    simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                    subst event
+                    simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                | succ slot =>
+                    simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩], ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .error error, w2⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+              rcases member with rfl
+              all_goals exact ⟨_, rfl⟩
+            · simp
+      | ok v1 =>
+          exact protocols_method_terminal_stage2 ops otherCore argtype method world w1 v0 h0 w2 v1 h1 result finalWorld events observed
+
+
+private theorem protocols_method_terminal {W L : Type} (ops : PrecompileMethodOps W L)
+    (otherCore : JuliaLean.base.boot.CoreOps (W × List (PrecompileMethodEvent W L)) (L))
+    (argtype method : GenericValue L) (world : W)
+    (result : Except (DispatchError (GenericValue L)) (GenericValue L))
+    (finalWorld : W) (events : List (PrecompileMethodEvent W L))
+    (observed : observe (precompileTypeMethod (tracePrecompileMethod ops otherCore) argtype method)
+      (world, []) = some (result, (finalWorld, events))) :
+    PrecompileMethodTerminal ops argtype method world result finalWorld events := by
+  cases h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world with
+  | none =>
+      simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0] at observed
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          have equalObservation := observed
+          simp only [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, List.nil_append, List.append_assoc, List.cons_append, List.append_nil] at equalObservation
+          injection equalObservation with pairEq
+          injection pairEq with resultEq stateEq
+          injection stateEq with worldEq eventsEq
+          subst result finalWorld events
+          refine ⟨by simp, ?_, ?_, ?_⟩
+          ·
+            intro slot event atSlot
+            cases slot with
+            | zero =>
+                simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                subst event
+                simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+            | succ slot =>
+                simp at atSlot
+          ·
+            repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+          · refine ⟨[], ⟨.field method (.symbol "sig"), world, .error error, w1⟩, rfl, ?_, rfl, ?_⟩
+            · intro event member
+              simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+            · simp
+      | ok v0 =>
+          exact protocols_method_terminal_stage1 ops otherCore argtype method world w1 v0 h0 result finalWorld events observed
+
+
+private theorem protocols_method_divergence_forward_stage8 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (w7 : W) (v6 : GenericValue L)
+    (h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7))
+    (w8 : W) (v7 : GenericValue L)
+    (h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 = some (.ok v7, w8))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h8 : observe (ops.call .precompile [v7]) w8 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩, ⟨.field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), w6, .ok v6, w7⟩, ⟨.dispatch .compilerSpecializeMethod [method, v3, v6], w7, .ok v7, w8⟩], w8, .dispatch .precompile [v7], ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  cases slot with
+                                  | zero =>
+                                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                      subst event
+                                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                  | succ slot =>
+                                      cases slot with
+                                      | zero =>
+                                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                          subst event
+                                          simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                      | succ slot =>
+                                          simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [precompileMethodCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [precompileMethodCallAction] using h3⟩
+          · exact ⟨⟨v4, rfl⟩, by simpa only [precompileMethodCallAction] using h4⟩
+          · exact ⟨⟨v5, rfl⟩, by simpa only [precompileMethodCallAction] using h5⟩
+          · exact ⟨⟨v6, rfl⟩, by simpa only [precompileMethodCallAction] using h6⟩
+          · exact ⟨⟨v7, rfl⟩, by simpa only [precompileMethodCallAction] using h7⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h8
+  | some pair =>
+      rcases pair with ⟨outcome, w9⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8] at divergent
+      | ok v8 =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7, h8] at divergent
+
+
+private theorem protocols_method_divergence_forward_stage7 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (w7 : W) (v6 : GenericValue L)
+    (h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩, ⟨.field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), w6, .ok v6, w7⟩], w7, .dispatch .compilerSpecializeMethod [method, v3, v6], ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  cases slot with
+                                  | zero =>
+                                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                      subst event
+                                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                                  | succ slot =>
+                                      simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [precompileMethodCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [precompileMethodCallAction] using h3⟩
+          · exact ⟨⟨v4, rfl⟩, by simpa only [precompileMethodCallAction] using h4⟩
+          · exact ⟨⟨v5, rfl⟩, by simpa only [precompileMethodCallAction] using h5⟩
+          · exact ⟨⟨v6, rfl⟩, by simpa only [precompileMethodCallAction] using h6⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h7
+  | some pair =>
+      rcases pair with ⟨outcome, w8⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6, h7] at divergent
+      | ok v7 =>
+          exact protocols_method_divergence_forward_stage8 ops argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 w7 v6 h6 w8 v7 h7 divergent
+
+
+private theorem protocols_method_divergence_forward_stage6 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (w6 : W) (v5 : GenericValue L)
+    (h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], w5, .ok v5, w6⟩], w6, .field v5 (.leaf (ops.core.int (JInt.lit .i64 1))), ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              cases slot with
+                              | zero =>
+                                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                                  subst event
+                                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                              | succ slot =>
+                                  simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [precompileMethodCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [precompileMethodCallAction] using h3⟩
+          · exact ⟨⟨v4, rfl⟩, by simpa only [precompileMethodCallAction] using h4⟩
+          · exact ⟨⟨v5, rfl⟩, by simpa only [precompileMethodCallAction] using h5⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h6
+  | some pair =>
+      rcases pair with ⟨outcome, w7⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5, h6] at divergent
+      | ok v6 =>
+          exact protocols_method_divergence_forward_stage7 ops argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 w7 v6 h6 divergent
+
+
+private theorem protocols_method_divergence_forward_stage5 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (w5 : W) (v4 : GenericValue L)
+    (h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), w4, .ok v4, w5⟩], w5, .dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4], ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          cases slot with
+                          | zero =>
+                              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                              subst event
+                              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                          | succ slot =>
+                              simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [precompileMethodCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [precompileMethodCallAction] using h3⟩
+          · exact ⟨⟨v4, rfl⟩, by simpa only [precompileMethodCallAction] using h4⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h5
+  | some pair =>
+      rcases pair with ⟨outcome, w6⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4, h5] at divergent
+      | ok v5 =>
+          exact protocols_method_divergence_forward_stage6 ops argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 w6 v5 h5 divergent
+
+
+private theorem protocols_method_divergence_forward_stage4 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (w4 : W) (v3 : GenericValue L)
+    (h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩, ⟨.field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), w3, .ok v3, w4⟩], w4, .field v2 (.leaf (ops.core.int (JInt.lit .i64 2))), ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      cases slot with
+                      | zero =>
+                          simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                          subst event
+                          simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                      | succ slot =>
+                          simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [precompileMethodCallAction] using h2⟩
+          · exact ⟨⟨v3, rfl⟩, by simpa only [precompileMethodCallAction] using h3⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h4
+  | some pair =>
+      rcases pair with ⟨outcome, w5⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3, h4] at divergent
+      | ok v4 =>
+          exact protocols_method_divergence_forward_stage5 ops argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 w5 v4 h4 divergent
+
+
+private theorem protocols_method_divergence_forward_stage3 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (w3 : W) (v2 : GenericValue L)
+    (h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩, ⟨.dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], w2, .ok v2, w3⟩], w3, .field v2 (.leaf (ops.core.int (JInt.lit .i64 1))), ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  cases slot with
+                  | zero =>
+                      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                      subst event
+                      simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+                  | succ slot =>
+                      simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+          · exact ⟨⟨v2, rfl⟩, by simpa only [precompileMethodCallAction] using h2⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h3
+  | some pair =>
+      rcases pair with ⟨outcome, w4⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2, h3] at divergent
+      | ok v3 =>
+          exact protocols_method_divergence_forward_stage4 ops argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 w4 v3 h3 divergent
+
+
+private theorem protocols_method_divergence_forward_stage2 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (w2 : W) (v1 : GenericValue L)
+    (h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩, ⟨.dispatch .typeintersectEnv [argtype, v0], w1, .ok v1, w2⟩], w2, .dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))], ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              cases slot with
+              | zero =>
+                  simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+                  subst event
+                  simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+              | succ slot =>
+                  simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+          · exact ⟨⟨v1, rfl⟩, by simpa only [precompileMethodCallAction] using h1⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h2
+  | some pair =>
+      rcases pair with ⟨outcome, w3⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1, h2] at divergent
+      | ok v2 =>
+          exact protocols_method_divergence_forward_stage3 ops argtype method world w1 v0 h0 w2 v1 h1 w3 v2 h2 divergent
+
+
+private theorem protocols_method_divergence_forward_stage1 {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (w1 : W) (v0 : GenericValue L)
+    (h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1))
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 with
+  | none =>
+      refine ⟨[⟨.field method (.symbol "sig"), world, .ok v0, w1⟩], w1, .dispatch .typeintersectEnv [argtype, v0], ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          cases slot with
+          | zero =>
+              simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at atSlot
+              subst event
+              simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+          | succ slot =>
+              simp at atSlot
+        ·
+          repeat' first | apply protocols_method_chain_step | exact PrecompileMethodWorldChain.empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+          rcases member with rfl
+          · exact ⟨⟨v0, rfl⟩, by simpa only [precompileMethodCallAction] using h0⟩
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h1
+  | some pair =>
+      rcases pair with ⟨outcome, w2⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0, h1] at divergent
+      | ok v1 =>
+          exact protocols_method_divergence_forward_stage2 ops argtype method world w1 v0 h0 w2 v1 h1 divergent
+
+
+private theorem protocols_method_divergence_forward {W L : Type} (ops : PrecompileMethodOps W L)
+    (argtype method : GenericValue L) (world : W)
+    (divergent : observe (precompileTypeMethod ops argtype method) world = none) :
+    PrecompileMethodDivergence ops argtype method world := by
+  cases h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world with
+  | none =>
+      refine ⟨[], world, .field method (.symbol "sig"), ?_, ?_, ?_⟩
+      · refine ⟨by simp, ?_, ?_, ?_⟩
+        ·
+          intro slot event atSlot
+          simp at atSlot
+        ·
+          exact .empty _
+        · intro event member
+          simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at member
+      · simp [PrecompileMethodCallAllowed, precompileMethodValueAt, protocols_lit_one, protocols_lit_two, protocols_lit_three]
+      · simpa only [precompileMethodCallAction] using h0
+  | some pair =>
+      rcases pair with ⟨outcome, w1⟩
+      cases outcome with
+      | error error =>
+          simp [precompileTypeMethod, tracePrecompileMethod, JuliaLean.base.boot.intV, observe_bind, observe_recordPackageStep, protocols_record_core, h0] at divergent
+      | ok v0 =>
+          exact protocols_method_divergence_forward_stage1 ops argtype method world w1 v0 h0 divergent
+
+
+private theorem protocols_method_chain_cons {W L : Type} {before after : W}
+    {event : PrecompileMethodEvent W L} {rest : List (PrecompileMethodEvent W L)}
+    (h : PrecompileMethodWorldChain before after (event :: rest)) :
+    before = event.before ∧ PrecompileMethodWorldChain event.after after rest := by
+  cases h with
+  | step event after rest following => exact ⟨rfl, following⟩
+
+
+private theorem protocols_method_chain_nil {W L : Type} {before after : W}
+    (h : PrecompileMethodWorldChain (L := L) before after []) : before = after := by
+  cases h
+  rfl
+
+
+private theorem protocols_method_allowed_0 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (call : PrecompileMethodCall L)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 0 call) :
+    call = .field method (.symbol "sig") := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_1 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v0 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior0 : precompileMethodValueAt events 0 = some v0)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 1 call) :
+    call = .dispatch .typeintersectEnv [argtype, v0] := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_2 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v1 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior1 : precompileMethodValueAt events 1 = some v1)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 2 call) :
+    call = .dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))] := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_3 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v2 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior2 : precompileMethodValueAt events 2 = some v2)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 3 call) :
+    call = .field v2 (.leaf (ops.core.int (JInt.lit .i64 1))) := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_4 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v2 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior2 : precompileMethodValueAt events 2 = some v2)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 4 call) :
+    call = .field v2 (.leaf (ops.core.int (JInt.lit .i64 2))) := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_5 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v1 v4 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior1 : precompileMethodValueAt events 1 = some v1)
+    (prior4 : precompileMethodValueAt events 4 = some v4)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 5 call) :
+    call = .dispatch .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4] := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_6 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v5 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior5 : precompileMethodValueAt events 5 = some v5)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 6 call) :
+    call = .field v5 (.leaf (ops.core.int (JInt.lit .i64 1))) := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_7 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v3 v6 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior3 : precompileMethodValueAt events 3 = some v3)
+    (prior6 : precompileMethodValueAt events 6 = some v6)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 7 call) :
+    call = .dispatch .compilerSpecializeMethod [method, v3, v6] := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_allowed_8 {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L)
+    (events : List (PrecompileMethodEvent W L))
+    (v7 : GenericValue L)
+    (call : PrecompileMethodCall L)
+    (prior7 : precompileMethodValueAt events 7 = some v7)
+    (allowed : PrecompileMethodCallAllowed ops argtype method events 8 call) :
+    call = .dispatch .precompile [v7] := by
+  cases call with
+  | field object selector => simp_all [PrecompileMethodCallAllowed]
+  | dispatch function arguments =>
+      cases function <;> simp_all [PrecompileMethodCallAllowed]
+
+
+private theorem protocols_method_divergence_reverse {W L : Type}
+    (ops : PrecompileMethodOps W L) (argtype method : GenericValue L) (world : W)
+    (witness : PrecompileMethodDivergence ops argtype method world) :
+    observe (precompileTypeMethod ops argtype method) world = none := by
+  rcases witness with ⟨events, middle, call,
+    ⟨bound, order, chain0, actual⟩, allowed, divergent⟩
+
+  cases events with
+  | nil =>
+      have requestEq := protocols_method_allowed_0 ops argtype method _ call (allowed)
+      subst call
+      have middleEq := protocols_method_chain_nil chain0
+      subst middle
+      change observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = none at divergent
+      simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, divergent]
+  | cons event0 rest1 =>
+      rcases event0 with ⟨request0, before0, outcome0, w1⟩
+      have allowed0 := order 0 ⟨request0, before0, outcome0, w1⟩ (by rfl)
+      have requestEq0 := protocols_method_allowed_0 ops argtype method _ request0 allowed0
+      rcases protocols_method_chain_cons chain0 with ⟨beforeEq0, chain1⟩
+      dsimp only at beforeEq0
+      subst before0
+      have success0 := actual ⟨request0, world, outcome0, w1⟩ (by simp)
+      rcases success0 with ⟨⟨v0, outcomeEq0⟩, step0⟩
+      dsimp only at outcomeEq0
+      subst request0 outcome0
+      have h0 : observe (liftCoreAction (ops.core.getfield method (.symbol "sig"))) world = some (.ok v0, w1) := by
+        simpa only [precompileMethodCallAction] using step0
+      cases rest1 with
+      | nil =>
+          have requestEq := protocols_method_allowed_1 ops argtype method _ v0 call (by rfl) (allowed)
+          subst call
+          have middleEq := protocols_method_chain_nil chain1
+          subst middle
+          change observe (ops.call .typeintersectEnv [argtype, v0]) w1 = none at divergent
+          simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, divergent]
+      | cons event1 rest2 =>
+          rcases event1 with ⟨request1, before1, outcome1, w2⟩
+          have allowed1 := order 1 ⟨request1, before1, outcome1, w2⟩ (by rfl)
+          have requestEq1 := protocols_method_allowed_1 ops argtype method _ v0 request1 (by rfl) allowed1
+          rcases protocols_method_chain_cons chain1 with ⟨beforeEq1, chain2⟩
+          dsimp only at beforeEq1
+          subst before1
+          have success1 := actual ⟨request1, w1, outcome1, w2⟩ (by simp)
+          rcases success1 with ⟨⟨v1, outcomeEq1⟩, step1⟩
+          dsimp only at outcomeEq1
+          subst request1 outcome1
+          have h1 : observe (ops.call .typeintersectEnv [argtype, v0]) w1 = some (.ok v1, w2) := by
+            simpa only [precompileMethodCallAction] using step1
+          cases rest2 with
+          | nil =>
+              have requestEq := protocols_method_allowed_2 ops argtype method _ v1 call (by rfl) (allowed)
+              subst call
+              have middleEq := protocols_method_chain_nil chain2
+              subst middle
+              change observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = none at divergent
+              simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, divergent]
+          | cons event2 rest3 =>
+              rcases event2 with ⟨request2, before2, outcome2, w3⟩
+              have allowed2 := order 2 ⟨request2, before2, outcome2, w3⟩ (by rfl)
+              have requestEq2 := protocols_method_allowed_2 ops argtype method _ v1 request2 (by rfl) allowed2
+              rcases protocols_method_chain_cons chain2 with ⟨beforeEq2, chain3⟩
+              dsimp only at beforeEq2
+              subst before2
+              have success2 := actual ⟨request2, w2, outcome2, w3⟩ (by simp)
+              rcases success2 with ⟨⟨v2, outcomeEq2⟩, step2⟩
+              dsimp only at outcomeEq2
+              subst request2 outcome2
+              have h2 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 1))]) w2 = some (.ok v2, w3) := by
+                simpa only [precompileMethodCallAction] using step2
+              cases rest3 with
+              | nil =>
+                  have requestEq := protocols_method_allowed_3 ops argtype method _ v2 call (by rfl) (allowed)
+                  subst call
+                  have middleEq := protocols_method_chain_nil chain3
+                  subst middle
+                  change observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = none at divergent
+                  simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, h2, divergent]
+              | cons event3 rest4 =>
+                  rcases event3 with ⟨request3, before3, outcome3, w4⟩
+                  have allowed3 := order 3 ⟨request3, before3, outcome3, w4⟩ (by rfl)
+                  have requestEq3 := protocols_method_allowed_3 ops argtype method _ v2 request3 (by rfl) allowed3
+                  rcases protocols_method_chain_cons chain3 with ⟨beforeEq3, chain4⟩
+                  dsimp only at beforeEq3
+                  subst before3
+                  have success3 := actual ⟨request3, w3, outcome3, w4⟩ (by simp)
+                  rcases success3 with ⟨⟨v3, outcomeEq3⟩, step3⟩
+                  dsimp only at outcomeEq3
+                  subst request3 outcome3
+                  have h3 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 1))))) w3 = some (.ok v3, w4) := by
+                    simpa only [precompileMethodCallAction] using step3
+                  cases rest4 with
+                  | nil =>
+                      have requestEq := protocols_method_allowed_4 ops argtype method _ v2 call (by rfl) (allowed)
+                      subst call
+                      have middleEq := protocols_method_chain_nil chain4
+                      subst middle
+                      change observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = none at divergent
+                      simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, h2, h3, divergent]
+                  | cons event4 rest5 =>
+                      rcases event4 with ⟨request4, before4, outcome4, w5⟩
+                      have allowed4 := order 4 ⟨request4, before4, outcome4, w5⟩ (by rfl)
+                      have requestEq4 := protocols_method_allowed_4 ops argtype method _ v2 request4 (by rfl) allowed4
+                      rcases protocols_method_chain_cons chain4 with ⟨beforeEq4, chain5⟩
+                      dsimp only at beforeEq4
+                      subst before4
+                      have success4 := actual ⟨request4, w4, outcome4, w5⟩ (by simp)
+                      rcases success4 with ⟨⟨v4, outcomeEq4⟩, step4⟩
+                      dsimp only at outcomeEq4
+                      subst request4 outcome4
+                      have h4 : observe (liftCoreAction (ops.core.getfield v2 (.leaf (ops.core.int (JInt.lit .i64 2))))) w4 = some (.ok v4, w5) := by
+                        simpa only [precompileMethodCallAction] using step4
+                      cases rest5 with
+                      | nil =>
+                          have requestEq := protocols_method_allowed_5 ops argtype method _ v1 v4 call (by rfl) (by rfl) (allowed)
+                          subst call
+                          have middleEq := protocols_method_chain_nil chain5
+                          subst middle
+                          change observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = none at divergent
+                          simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, h2, h3, h4, divergent]
+                      | cons event5 rest6 =>
+                          rcases event5 with ⟨request5, before5, outcome5, w6⟩
+                          have allowed5 := order 5 ⟨request5, before5, outcome5, w6⟩ (by rfl)
+                          have requestEq5 := protocols_method_allowed_5 ops argtype method _ v1 v4 request5 (by rfl) (by rfl) allowed5
+                          rcases protocols_method_chain_cons chain5 with ⟨beforeEq5, chain6⟩
+                          dsimp only at beforeEq5
+                          subst before5
+                          have success5 := actual ⟨request5, w5, outcome5, w6⟩ (by simp)
+                          rcases success5 with ⟨⟨v5, outcomeEq5⟩, step5⟩
+                          dsimp only at outcomeEq5
+                          subst request5 outcome5
+                          have h5 : observe (ops.call .indexedIterate [v1, .leaf (ops.core.int (JInt.lit .i64 2)), v4]) w5 = some (.ok v5, w6) := by
+                            simpa only [precompileMethodCallAction] using step5
+                          cases rest6 with
+                          | nil =>
+                              have requestEq := protocols_method_allowed_6 ops argtype method _ v5 call (by rfl) (allowed)
+                              subst call
+                              have middleEq := protocols_method_chain_nil chain6
+                              subst middle
+                              change observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = none at divergent
+                              simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, h2, h3, h4, h5, divergent]
+                          | cons event6 rest7 =>
+                              rcases event6 with ⟨request6, before6, outcome6, w7⟩
+                              have allowed6 := order 6 ⟨request6, before6, outcome6, w7⟩ (by rfl)
+                              have requestEq6 := protocols_method_allowed_6 ops argtype method _ v5 request6 (by rfl) allowed6
+                              rcases protocols_method_chain_cons chain6 with ⟨beforeEq6, chain7⟩
+                              dsimp only at beforeEq6
+                              subst before6
+                              have success6 := actual ⟨request6, w6, outcome6, w7⟩ (by simp)
+                              rcases success6 with ⟨⟨v6, outcomeEq6⟩, step6⟩
+                              dsimp only at outcomeEq6
+                              subst request6 outcome6
+                              have h6 : observe (liftCoreAction (ops.core.getfield v5 (.leaf (ops.core.int (JInt.lit .i64 1))))) w6 = some (.ok v6, w7) := by
+                                simpa only [precompileMethodCallAction] using step6
+                              cases rest7 with
+                              | nil =>
+                                  have requestEq := protocols_method_allowed_7 ops argtype method _ v3 v6 call (by rfl) (by rfl) (allowed)
+                                  subst call
+                                  have middleEq := protocols_method_chain_nil chain7
+                                  subst middle
+                                  change observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 = none at divergent
+                                  simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, h2, h3, h4, h5, h6, divergent]
+                              | cons event7 rest8 =>
+                                  rcases event7 with ⟨request7, before7, outcome7, w8⟩
+                                  have allowed7 := order 7 ⟨request7, before7, outcome7, w8⟩ (by rfl)
+                                  have requestEq7 := protocols_method_allowed_7 ops argtype method _ v3 v6 request7 (by rfl) (by rfl) allowed7
+                                  rcases protocols_method_chain_cons chain7 with ⟨beforeEq7, chain8⟩
+                                  dsimp only at beforeEq7
+                                  subst before7
+                                  have success7 := actual ⟨request7, w7, outcome7, w8⟩ (by simp)
+                                  rcases success7 with ⟨⟨v7, outcomeEq7⟩, step7⟩
+                                  dsimp only at outcomeEq7
+                                  subst request7 outcome7
+                                  have h7 : observe (ops.call .compilerSpecializeMethod [method, v3, v6]) w7 = some (.ok v7, w8) := by
+                                    simpa only [precompileMethodCallAction] using step7
+                                  cases rest8 with
+                                  | nil =>
+                                      have requestEq := protocols_method_allowed_8 ops argtype method _ v7 call (by rfl) (allowed)
+                                      subst call
+                                      have middleEq := protocols_method_chain_nil chain8
+                                      subst middle
+                                      change observe (ops.call .precompile [v7]) w8 = none at divergent
+                                      simp only [precompileTypeMethod, JuliaLean.base.boot.intV, observe_bind, h0, h1, h2, h3, h4, h5, h6, h7, divergent]
+                                  | cons event8 rest9 =>
+                                      simp only [List.length_cons] at bound
+                                      omega
+
+
+end JuliaLean.Proofs.base.loading
+
+namespace JuliaLean.Proofs.base.loading.Models2Group4
+open JuliaLean JuliaLean.base.loading
+open JuliaLean.base.loading.Models2Group4
+
+theorem PrecompileTypeMethodCorrectReasonable_proven :
+    PrecompileTypeMethodCorrectReasonable := by
+  intro W L ops otherCore argtype method world
+  refine ⟨(protocols_method_erasure ops otherCore argtype method world).symm, ?_, ?_⟩
+  · intro result finalWorld events observed
+    exact protocols_method_terminal ops otherCore argtype method world result finalWorld events observed
+  · exact ⟨protocols_method_divergence_forward ops argtype method world,
+      protocols_method_divergence_reverse ops argtype method world⟩
+
+theorem PrecompileTypeMethodCorrect_proven : PrecompileTypeMethodCorrect := by
+  intro W L ops otherCore argtype method world
+  refine ⟨(protocols_method_erasure ops otherCore argtype method world).symm, ?_, ?_⟩
+  · intro result finalWorld events observed
+    exact protocols_method_terminal ops otherCore argtype method world result finalWorld events observed
+  · exact ⟨protocols_method_divergence_forward ops argtype method world,
+      protocols_method_divergence_reverse ops argtype method world⟩
+
+end JuliaLean.Proofs.base.loading.Models2Group4
+
+namespace JuliaLean.Proofs.base.loading
+open JuliaLean JuliaLean.Registry JuliaLean.base.loading
+
 def entriesModels2Group4 : List Entry := [
   { id := "loading-isfile-casesensitive-unix"
     juliaFile := "base/loading.jl", juliaFns := ["isfile_casesensitive(path) [Unix/non-Apple]"]
@@ -13319,7 +20409,8 @@ def entriesModels2Group4 : List Entry := [
     juliaFile := "base/loading.jl", juliaFns := ["isfile_casesensitive(path) [generic platform]"]
     statement := "The generic fallback preserves fail-fast call order, native destructuring indices and forwarded state, materializes before any, preserves accessibility errors, and returns the final any observation unchanged."
     source := "base/loading.jl:83-87; base/tuple.jl:161-172; doc/src/manual/functions.md (destructuring assignment)"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.GenericCaseSensitiveCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.GenericCaseSensitiveCorrect,
+    thm := some ``genericCaseSensitive_batch_proven },
   { id := "loading-core-action-adapter"
     juliaFile := "base/loading.jl", juliaFns := ["isfile_casesensitive(path) [internal Core adapter]"]
     statement := "The internal adapter preserves divergence, successful values, thrown runtime-value identity and the final world of every Core primitive action."
@@ -13404,7 +20495,7 @@ def entriesModels2Group4 : List Entry := [
     juliaFile := "base/loading.jl", juliaFns := ["show(io::IO, cf::CacheFlags)"]
     statement := "All selected print/show calls preserve IO identity, exact source argument groups and native fields, conditionally print the coverage path and return the arbitrary closing-print outcome."
     source := "base/loading.jl:2070-2084,2104-2124"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ShowCacheFlagsCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ShowCacheFlagsCorrect, thm := some ``showCacheFlags_batch_proven },
   { id := "loading-cache-flags-six"
     juliaFile := "base/loading.jl", juliaFns := ["CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage)"]
     statement := "The six-argument constructor forwards all six unrestricted inputs and actual nothing to one selected seven-argument constructor, preserving all observations."
@@ -13424,12 +20515,14 @@ def entriesModels2Group4 : List Entry := [
     juliaFile := "base/loading.jl", juliaFns := ["show(io::IO, it::ImageTarget)"]
     statement := "Exact unary and grouped print calls follow concrete native emptiness and promoted integer comparisons; the final conditional returns nothing or the arbitrary final print result, preserving errors, state and divergence."
     source := "base/loading.jl:2265-2272,2186-2201"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ShowImageTargetCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ShowImageTargetCorrect, thm := some ``showImageTarget_batch_proven },
   { id := "loading-parse-image-target"
     juliaFile := "base/loading.jl", juliaFns := ["parse_image_target"]
     statement := "Preserve all generic read results, separate native-eight multiplications, explicit String calls, both complete ordered foreign conversion/ABI-check/root regions, and arbitrary final ImageTarget constructor result with exact errors, worlds and divergence."
     source := "base/loading.jl:2274-2287; base/c.jl:426-440; doc/src/manual/calling-c-and-fortran-code.md:246-276,710-727"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ParseImageTargetCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ParseImageTargetCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.ParseImageTargetCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.ParseImageTargetCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.ParseImageTargetCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.ParseImageTargetCorrectReasonable_proven },
   { id := "loading-include-dependency-internal"
     juliaFile := "base/loading.jl", juliaFns := ["_include_dependency"]
     statement := "Read the captured native Ref field x before selected dependency recording and forward the original captures, module, path and keyword flags, preserving outcomes, worlds, defaults and divergence."
@@ -13439,7 +20532,11 @@ def entriesModels2Group4 : List Entry := [
     juliaFile := "base/loading.jl", juliaFns := ["include_mapexprs"]
     statement := "Execute the installed module-root traversal, then exact definedness/global-read/typeassert protocol; preserve absent binding, object identity, failure worlds, exact exception payloads and divergence."
     source := "base/loading.jl:3013-3017; base/runtime_internals.jl; base/boot.jl"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.IncludeMapexprsCorrect, thm := none },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models2Group4.IncludeMapexprsCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.IncludeMapexprsCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.IncludeMapexprsCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.IncludeMapexprsCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.IncludeMapexprsCorrectReasonable_proven },
   { id := "loading-include-dependency-public"
     juliaFile := "base/loading.jl", juliaFns := ["include_dependency"]
     statement := "Selected Base/custom delegation uses Main, the original path and track-content flag, enables directory paths, preserves failures and divergence, and discards every successful result in favor of actual nothing."
@@ -13454,7 +20551,7 @@ def entriesModels2Group4 : List Entry := [
     juliaFile := "base/loading.jl", juliaFns := ["precompilableerror(ex::WrappedException)"]
     statement := "Every wrapped entry reads its actual error property before selected classification; Base wrapped results recurse without fuel, native terminal branches use installed bodies, and arbitrary custom values/errors/worlds/divergence are retained."
     source := "base/loading.jl:3046-3048"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.WrappedPrecompilableCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.WrappedPrecompilableCorrect, thm := some ``TopicSectionE.Wrapped.wrappedPrecompilableCorrect_proven },
   { id := "loading-check-for-hint"
     juliaFile := "base/loading.jl", juliaFns := ["check_for_hint"]
     statement := "Use full-domain Core definedness/getfield/isa and two separate selected parentmodule calls; preserve original selector, short-circuit behavior, exact native hint tuples, errors, worlds and reached-callee divergence."
@@ -13494,32 +20591,50 @@ def entriesModels2Group4 : List Entry := [
     juliaFile := "base/loading.jl", juliaFns := ["expand_compiler_path"]
     statement := "Preserve full generic indexing, native global String arguments, lastindex/colon/slice calls, exact native prefix tuple and Base.iterate/Core.tuple splat identities; retain arbitrary results, first failures, state and reached-callee divergence."
     source := "base/loading.jl:5552-5554; base/boot.jl:1299-1300; doc/src/manual/functions.md"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ExpandCompilerPathCorrect, thm := none },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models2Group4.ExpandCompilerPathCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.ExpandCompilerPathCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.ExpandCompilerPathCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.ExpandCompilerPathCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.ExpandCompilerPathCorrectReasonable_proven },
   { id := "loading-compiler-chi"
     juliaFile := "base/loading.jl", juliaFns := ["compiler_chi"]
     statement := "All native tuple arities and element parameterizations retain Base/custom expansion selection; actual Base expansion runs, its exact result reaches selected header construction, and errors/worlds/divergence are preserved."
     source := "base/loading.jl:5555; doc/src/devdocs/types.md:250-318"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.CompilerChiCorrect, thm := none },
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models2Group4.CompilerChiCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.CompilerChiCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.CompilerChiCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.CompilerChiCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.CompilerChiCorrectReasonable_proven },
   { id := "loading-isprecompilable-function"
     juliaFile := "base/loading.jl", juliaFns := ["isprecompilable(@nospecialize(f), @nospecialize(argtypes::Tuple))"]
     statement := "Full native tuple-domain signature construction preserves selected Core.Typeof, installed Base Typeof, native type application and splat, exact function identities, Base C-query versus unrestricted custom return, errors, failure worlds and reached divergence; the raw Core adapter law is independent."
     source := "base/loading.jl:5563-5569"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.IsPrecompilableFunctionCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.IsPrecompilableFunctionCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.IsPrecompilableFunctionCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.IsPrecompilableFunctionCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.IsPrecompilableFunctionCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.IsPrecompilableFunctionCorrectReasonable_proven },
   { id := "loading-precompile-function"
     juliaFile := "base/loading.jl", juliaFns := ["precompile(@nospecialize(f), @nospecialize(argtypes::Tuple))"]
     statement := "Selected Core.Typeof and actual native signature construction precede the exact selected unary precompile call; arbitrary results, errors, state and reached divergence are preserved over every bounded native tuple, with an independent raw Core adapter invariant."
     source := "base/loading.jl:5576-5578"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionCorrectReasonable_proven },
   { id := "loading-precompile-function-method"
     juliaFile := "base/loading.jl", juliaFns := ["precompile(@nospecialize(f), @nospecialize(argtypes::Tuple), m::Method)"]
     statement := "Full selected Typeof and native type-splat construction preserve all tuple values and errors, then forward the exact signature and original Method reference to selected precompile; arbitrary returns, failure worlds and reached divergence obey the independent protocol."
     source := "base/loading.jl:5600-5602"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionMethodCorrect, thm := none },
+    status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionMethodCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionMethodCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionMethodCorrectReasonable, rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionMethodCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileFunctionMethodCorrectReasonable_proven },
   { id := "loading-precompile-type-method"
     juliaFile := "base/loading.jl", juliaFns := ["precompile(@nospecialize(argt::Type), m::Method)"]
     statement := "The concrete Method.sig read, two-target destructuring, exact Base.Compiler.specialize_method identity and final selected precompile preserve all operands, arbitrary results, errors, failure worlds and reached divergence in the independent nine-operation protocol."
     source := "base/loading.jl:5604-5608"
-    status := .todo, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileTypeMethodCorrect, thm := none }
+    status := .proven
+    prop := ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileTypeMethodCorrect, thm := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileTypeMethodCorrect_proven
+    rprop := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileTypeMethodCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileTypeMethodCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.loading.Models2Group4.PrecompileTypeMethodCorrectReasonable_proven },
 ]
 end JuliaLean.Proofs.base.loading
 

@@ -50,6 +50,6 @@ duplicates:
     - {number: 61893, state: open, relation: related}
   queries: ["isdisjoint threshold", "isdisjoint isequal", "isdisjoint range", "isdisjoint DivideError"]
 lean:
-  property: JuliaLean.BitSetsCov.IsdisjointSizeIndependent
-  theorem: JuliaLean.BitSetsCov.isdisjointSizeIndependent_refuted
+  property: JuliaLean.Proofs.base.abstractset.IsdisjointSizeIndependent
+  theorem: JuliaLean.Proofs.base.abstractset.IsdisjointSizeIndependent_refuted
 covers: [bitsetscov-abstractset-disjoint-filter]

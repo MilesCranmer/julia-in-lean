@@ -1,5 +1,6 @@
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.io.IOCovIo
+import JuliaLean.Reasonable
 
 /-!
 Models for the remaining text, delimiter, iterator, filename-wrapper, and byte
@@ -342,6 +343,21 @@ theorem reverseEachlineMatches_refuted : Not ReverseEachlineMatches := by
   have bad := h [88] [97] (by decide) (by decide)
   simp [reverseRemaining, gatherChunks, stripNewline] at bad
 
+open JuliaLean.Reasonable
+
+def ReverseEachlineMatchesReasonable : Prop :=
+  ∀ (first last : B), ReasonableInt (first.length : Int) → ReasonableInt (last.length : Int) →
+    (first != []) = true → (last != []) = true →
+    reverseRemaining true [first, last] 1 1 last.length = first ++ last
+
+theorem reverseEachlineMatchesReasonable_weaken : ReverseEachlineMatches → ReverseEachlineMatchesReasonable :=
+  fun h first last _ _ => h first last
+
+theorem reverseEachlineMatchesReasonable_refuted : ¬ ReverseEachlineMatchesReasonable := by
+  intro h
+  have bad := h [88] [97] (by decide) (by decide) (by decide) (by decide)
+  simp [reverseRemaining, gatherChunks, stripNewline] at bad
+
 def ReverseInitChunks : Prop := forall input,
   reverseInit input = if input.isEmpty then [] else
     (List.range ((input.length + 4095) / 4096)).map (fun k =>
@@ -384,6 +400,8 @@ def entries : List Entry := [
     statement := "Reverse EachLine returns every complete line, including a first line split across chunks.",
     source := "base/io.jl:1372-1374 (EachLine docstring)", status := .refuted,
     prop := ``ReverseEachlineMatches, thm := some ``reverseEachlineMatches_refuted,
+    rprop := some ``ReverseEachlineMatchesReasonable, rweaken := some ``reverseEachlineMatchesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``reverseEachlineMatchesReasonable_refuted,
     issue := "#42225 (related); queries: eachline reverse, Iterators.reverse eachline, last eachline, reverse eachline chunk",
     notes := "With chunks [X] and [a], the wrapped search leaves ichunk equal to jchunk and the remaining-line branch returns only [a]. Reproduced on 1.13.2 and nightly." },
   { id := "iocov-io-reverse-strip-newline", juliaFile := "base/io.jl",

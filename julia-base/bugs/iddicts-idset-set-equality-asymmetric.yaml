@@ -1,0 +1,68 @@
+id: iddicts-idset-set-equality-asymmetric
+title: "Set equality is asymmetric between IdSet and Set"
+priority: P2
+kind: wrong-result
+area: IdDicts
+files: [base/abstractset.jl, base/idset.jl]
+functions: ["==(::AbstractSet, ::AbstractSet)", "issetequal(::AbstractSet, ::AbstractSet)", "issubset(a, b)"]
+summary: |
+  Two separately allocated vectors with equal contents are one element under Set's
+  isequal semantics and two identities under IdSet's === semantics. For singleton sets
+  containing one vector each, IdSet([x]) == Set([y]) returns true, while reversing the
+  operands returns false. issetequal has the same asymmetry, even though its documented
+  definition requires both subset directions and therefore should be false in either order.
+likelihood: |
+  Moderate: comparing identity-keyed and value-keyed sets is natural when an API accepts
+  AbstractSet. Equal but separately allocated mutable objects are ordinary IdSet keys.
+  The result silently changes when the arguments are swapped.
+maybe_intended: |
+  Mixed equality semantics make membership ambiguous, but equality itself must be
+  symmetric. AbstractDict already returns false when exactly one operand is an IdDict.
+reproducer: |
+  x, y = [1], [1]
+  identity_set = IdSet{Any}([x])
+  value_set = Set{Any}([y])
+  @assert (identity_set == value_set) != (value_set == identity_set)
+  @assert issetequal(identity_set, value_set) != issetequal(value_set, identity_set)
+  println("REPRODUCED iddicts-idset-set-equality-asymmetric")
+output:
+  release: |
+    x === y = false, isequal(x, y) = true
+    IdSet == Set = true
+    Set == IdSet = false
+    issetequal(IdSet, Set) = true
+    issetequal(Set, IdSet) = false
+    REPRODUCED iddicts-idset-set-equality-asymmetric
+  nightly: |
+    x === y = false, isequal(x, y) = true
+    IdSet == Set = true
+    Set == IdSet = false
+    issetequal(IdSet, Set) = true
+    issetequal(Set, IdSet) = false
+    REPRODUCED iddicts-idset-set-equality-asymmetric
+reproduced: {release: true, nightly: true}
+expected: |
+  Both equality calls and both issetequal calls return false. The two sets use different
+  key equivalence relations, and the value_set element is not identical to the
+  identity_set element.
+promised_by: |
+  Equality is symmetric by definition. The issetequal docstring at
+  base/abstractset.jl:505-508 says it is equivalent to a ⊆ b && b ⊆ a. Here only
+  identity_set ⊆ value_set is true. The IdSet docstring at base/idset.jl:7-8 says it
+  uses === as equality.
+cause: |
+  base/abstractset.jl:622 defines == as a one-directional subset check after comparing
+  lengths. issubset at lines 335-351 tests each left element using the right operand's
+  membership semantics. Set accepts the distinct but isequal vector; IdSet rejects it.
+  issetequal at line 521 delegates directly to this asymmetric == method.
+possible_fix: |
+  As AbstractDict does at base/abstractdict.jl:518-521, return false when exactly one
+  set is identity-keyed, or require both subset directions when the operands use
+  different membership semantics.
+duplicates:
+  issues:
+    - {number: 61893, state: open, relation: related}
+  queries: ["issues: IdSet Set equality asymmetric", "issues: IdSet Set isdisjoint", "issues: IdSet equality", "prs: IdSet Set equality"]
+lean:
+  property: ""
+  theorem: ""

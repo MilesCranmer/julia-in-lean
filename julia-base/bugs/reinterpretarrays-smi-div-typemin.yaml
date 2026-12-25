@@ -47,4 +47,4 @@ duplicates:
   queries: ["SignedMultiplicativeInverse", "multiplicativeinverse", "MultiplicativeInverses", "multiplicative inverse typemin"]
 lean:
   property: JuliaLean.Proofs.base.multinverses.SignedInverseDivisionAndDivrem
-  theorem: JuliaLean.Proofs.base.multinverses.round4SignedInverseDivisionAndDivrem_refuted
+  theorem: JuliaLean.Proofs.base.multinverses.layer4SignedInverseDivisionAndDivrem_refuted

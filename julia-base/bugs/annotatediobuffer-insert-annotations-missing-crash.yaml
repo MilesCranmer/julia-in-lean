@@ -1,0 +1,85 @@
+id: annotatediobuffer-insert-annotations-missing-crash
+title: "Base._insert_annotations! crashes with TypeError when merging adjacent AnnotatedStrings with `missing` annotation values"
+priority: P1
+kind: crash
+area: Strings
+files: [base/strings/annotated_io.jl]
+functions:
+  - "Base._insert_annotations!"
+  - "Base.write(::Base.AnnotatedIOBuffer, ::Base.AnnotatedString)"
+  - "Base.replace(::Base.AnnotatedString, ::Pair...)"
+summary: |
+  `Base.RegionAnnotation` explicitly permits arbitrary `value::Any` payloads (`base/strings/annotated.jl:4,26-27`),
+  including `missing`. However, `Base._insert_annotations!` (`base/strings/annotated_io.jl:176,183`)
+  checks whether adjacent annotations have matching values using Julia's three-valued `==` and `!=`:
+  ```julia
+  annot.value == last(annots).value || continue
+  ...
+  old.value != new.value
+  ```
+  When either annotation value is `missing` (or any type whose `==` returns `missing`), `missing || continue`
+  throws `TypeError: non-boolean (Missing) used in boolean context`. This crashes both:
+  1. Adjacent writes of `AnnotatedString`s to an `AnnotatedIOBuffer` (e.g. `write(io, s); write(io, s)`
+     for `s = AnnotatedString("a", [(1:1, :k, missing)])`), and
+  2. `replace(::AnnotatedString, pat => replacement)` whenever two adjacent matches produce
+     replacement annotations with `missing` values (e.g. `replace(AnnotatedString("aa"), "a" => AnnotatedString("b", [(1:1, :k, missing)]))`).
+likelihood: |
+  Moderate-to-high whenever `AnnotatedString` metadata carries tabular/nullable `missing` values
+  (e.g. missing tags, spans, or data values attached to strings) and is written to an
+  `AnnotatedIOBuffer` or transformed with `replace`.
+maybe_intended: ""
+reproducer: |
+  using Base: AnnotatedString, AnnotatedIOBuffer
+  s = AnnotatedString("a", [(1:1, :k, missing)])
+  io = AnnotatedIOBuffer()
+  write(io, s)
+  write(io, s)  # throws TypeError: non-boolean (Missing) used in boolean context
+
+  replace(AnnotatedString("aa"), "a" => AnnotatedString("b", [(1:1, :k, missing)]))
+  # throws TypeError: non-boolean (Missing) used in boolean context
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    AnnotatedIOBuffer adjacent writes with missing value => TypeError: TypeError(:if, "", Bool, missing)
+    replace(::AnnotatedString) with missing value => TypeError: TypeError(:if, "", Bool, missing)
+    REPRODUCED annotatediobuffer-insert-annotations-missing-crash
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    AnnotatedIOBuffer adjacent writes with missing value => TypeError: TypeError(:if, "", Bool, missing)
+    replace(::AnnotatedString) with missing value => TypeError: TypeError(:if, "", Bool, missing)
+    REPRODUCED annotatediobuffer-insert-annotations-missing-crash
+reproduced: {release: true, nightly: true}
+expected: |
+  `write(io::AnnotatedIOBuffer, s)` and `replace(::AnnotatedString, ...)` handle `missing` (and
+  any other `Any` value) in annotation payloads without throwing `TypeError`, merging identical
+  values via `isequal`.
+promised_by: |
+  `Base.AnnotatedString` and `Base._insert_annotations!` contracts (`base/strings/annotated.jl:4,26-27`,
+  `base/strings/annotated_io.jl:35-41,152-167`): annotations store arbitrary `value::Any` values,
+  and writing valid `AnnotatedString`s to an `AnnotatedIOBuffer` or running `replace` must succeed
+  for all valid annotation payloads.
+cause: |
+  `base/strings/annotated_io.jl:176` uses `annot.value == last(annots).value || continue` and
+  line 183 uses `old.value != new.value` instead of `isequal(annot.value, last(annots).value)`
+  and `!isequal(old.value, new.value)`. Because `missing == x` returns `missing` rather than
+  `Bool`, short-circuit boolean control flow throws `TypeError(:if, "", Bool, missing)`.
+possible_fix: |
+  Replace `annot.value == last(annots).value` with `isequal(annot.value, last(annots).value)` at
+  `base/strings/annotated_io.jl:176` and `old.value != new.value` with
+  `!isequal(old.value, new.value)` at `base/strings/annotated_io.jl:183`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia AnnotatedIOBuffer write clear OR _insert_annotations missing OR relpath SubString"
+    - "JuliaLang/julia AnnotatedIOBuffer"
+  notes: |
+    No duplicate found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferInsertMissingCrash.InsertAnnotationsNoTypeError
+  theorem: JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferInsertMissingCrash.InsertAnnotationsNoTypeError_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferInsertMissingCrash.InsertAnnotationsNoTypeError_refuted
+    - JuliaLean.Proofs.Bugs.AnnotationsMetaPrintf.AnnotatedIOBufferInsertMissingCrash.InsertAnnotationsNoTypeErrorReasonable_refuted
+    Also proved the concrete witness (`witness_missing_insert_crashes`) in
+    JuliaLean/Proofs/Bugs/AnnotationsMetaPrintf.lean.

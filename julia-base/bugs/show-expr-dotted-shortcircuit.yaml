@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.DottedShortCircuitReparses
   theorem: JuliaLean.Show.dottedShortCircuitReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.DottedShortCircuitReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

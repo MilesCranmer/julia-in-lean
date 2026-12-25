@@ -2720,8 +2720,7 @@ has a nontrivial argument expression. Fixed Cint zero/Bool conversions use
 installed concrete integer models. The ios_fd parameter is precisely the typed C primitive.
 No lock, validation of its return pointer, or forced IOStream return is added.
 Staging follows manual calling-c-and-fortran-code.md:248-265 and cached primary
-src/julia-syntax.scm:1069-1106,4861-4897,4973-4982. The source cache provenance
-and its exact digest are recorded in Fdio-NOTES.md.
+src/julia-syntax.scm:1069-1106,4861-4897,4973-4982.
 Source reference: base/iostream.jl:281-286
 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 -- Source: base/iostream.jl:281-286 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

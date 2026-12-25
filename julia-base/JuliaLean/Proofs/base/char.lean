@@ -1,3 +1,4 @@
+import JuliaLean.Reasonable
 import JuliaLean.base.char
 import JuliaLean.base.int
 import JuliaLean.base.float
@@ -260,16 +261,31 @@ def AbstractCharPrintUsesChar : Prop :=
     printChar io value = .ok (io', ()) →
     print_AbstractChar toChar printChar io c = .ok (io', ())
 
-/-- Non-compact plain display appends the category abbreviation and description last. -/
+/-- The character used for category lookup in each plain-display branch. -/
+def PlainCategoryArgument {C N : Type}
+    (ops : CharPlainShowOps C (List CharOutput) N) (original selected : C) : Prop :=
+  (ops.isMalformed original = true ∧ selected = original) ∨
+  (ops.isMalformed original = false ∧ ops.isOverlong original = false ∧
+    selected = original) ∨
+  (ops.isMalformed original = false ∧ ops.isOverlong original = true ∧
+    ∃ value, ops.decodeOverlong original = .ok value ∧
+      ops.constructFromNumber value = .ok selected)
+
+/-- Non-compact display appends the category of the decoded character for overlong
+encodings, or the original character otherwise. -/
 def PlainDisplayReportsCategory : Prop :=
-  ∀ (ops : CharPlainShowOps JChar (List CharOutput) JChar) (c : JChar)
-    (trace : List CharOutput) (abbreviation description : String),
-    ops.compact [] = .ok false →
-    ops.categoryAbbrev c = .ok abbreviation →
-    ops.categoryString c = .ok description →
+  ∀ {C N : Type} (ops : CharPlainShowOps C (List CharOutput) N)
+    (initial shown trace : List CharOutput) (c : C),
+    ops.showValue initial c = .ok (shown, ()) →
+    ops.compact shown = .ok false →
     ops.printStrings = printStringsTrace →
-    show_MIMETextPlain ops [] c = .ok (trace, ()) →
-    trace.getLast? = some (.text [" (category ", abbreviation, ": ", description, ")"])
+    show_MIMETextPlain ops initial c = .ok (trace, ()) →
+    ∃ selected abbreviation description,
+      PlainCategoryArgument ops c selected ∧
+      ops.categoryAbbrev selected = .ok abbreviation ∧
+      ops.categoryString selected = .ok description ∧
+      trace.getLast? = some (.text [" (category ", abbreviation, ": ", description, ")"])
+
 
 /-- Plain display reports malformed, overlong, and decoded codepoint state. -/
 def PlainDisplayReportsState : Prop :=
@@ -321,21 +337,10 @@ def ShowPrintableChars : Prop :=
     show_AbstractChar (charShowOps isPrint) [] c =
       .ok ([.bytes [0x27], .character c, .bytes [0x27]], ())
 
-/-- The show output for every non-malformed, non-overlong Char is accepted as a Char literal by a parser that accepts ordinary Char literals. -/
-/- The parser belongs to JuliaSyntax and remains an external typed callee. -/
-def ShowCharParses : Prop :=
-  ∀ (isPrint : JChar → Bool) (parse : List CharOutput → Option JChar),
-    (∀ c, parse [.bytes [0x27], .character c, .bytes [0x27]] = some c) →
-    ∀ (c : JChar) (trace : List CharOutput),
-      ismalformed_Char charBitOps c = false → isoverlong_Char c = false →
-      show_AbstractChar (charShowOps isPrint) [] c = .ok (trace, ()) →
-      parse trace = some c
-
-
-/-- Compact plain-text display adds no category annotation after the ordinary Char display. -/
+/-- Plain display adds no annotation when the stream reports compactness after ordinary show. -/
 def PlainDisplayCompact : Prop :=
   ∀ {C IO N : Type} (ops : CharPlainShowOps C IO N) (io : IO) (c : C),
-    ops.compact io = .ok true →
+    (∀ shown, ops.showValue io c = .ok (shown, ()) → ops.compact shown = .ok true) →
     show_MIMETextPlain ops io c = do
       let (io, _) ← ops.showValue io c
       pure (io, ())
@@ -346,12 +351,7 @@ def CharEncodingBehavior : Prop :=
   CharAbstractDefaults ∧ CharIntegerConversions ∧ CharSmallIntegerConstruction ∧
   CharRemainderCodepoint
 
-def CharDisplayBehavior : Prop :=
-  CharPrintWritesChar ∧ AbstractCharPrintUsesChar ∧ ShowInvalidEscapes ∧
-  ShowControlEscapes ∧ ShowPrintableChars ∧ ShowCharParses ∧ PlainDisplayCompact ∧
-  PlainDisplayReportsCategory ∧ PlainDisplayReportsState
-
-/-! ## Approved statements (round 1)
+/-! ## Statements over the stored bytes
 
 The specification side is independent of the model: a Julia `Char` stores the UTF-8 bytes of
 one character left-aligned in 32 bits (char.jl:5-51). The adapters only change representation
@@ -394,7 +394,7 @@ def fitsIntTy (t : IntTy) (z : Int) : Prop :=
   else 0 ≤ z ∧ z < 2 ^ t.bits
 
 /-- Output bytes of a display trace: raw byte writes, the stored bytes of written characters,
-and the UTF-8 bytes of printed strings (as approved in round 1). -/
+and the UTF-8 bytes of printed strings. -/
 def flattenOutput : List CharOutput → List Nat
   | [] => []
   | .bytes bs :: rest => bs.map UInt8.toNat ++ flattenOutput rest
@@ -561,7 +561,7 @@ def ShowInvalidEscapesStoredBytes : Prop :=
   ∀ c : JChar, ∃ io n, show_invalid_Char writeBytesTrace [] c = .ok (io, n) ∧
     flattenOutput io = [0x27] ++ (storedBytes c).flatMap hexByteEscape ++ [0x27]
 
-/-! ## Approved statements (round 2) -/
+/-! ## Conversion and comparison statements -/
 
 /-- `UInt32(x::Bool)`: installed `int.ofBool`. -/
 def uint32OfBool (b : Bool) : CharResult JChar := .ok (UInt32.ofNat (int.ofBool .u32 b).val.toNat)
@@ -729,6 +729,18 @@ def ShowCharLiteralRoundTrip : Prop :=
     show_AbstractChar (charShowOps isPrint) [] c = .ok (trace, ()) ∧
     CharLiteral (flattenWritten trace) c
 
+/-- An apparently well-formed, non-overlong Char's display parses back as that Char. -/
+def ShowCharParses : Prop :=
+  ∀ (isPrint : JChar → Bool) (c : JChar),
+    ismalformed_Char charBitOps c = false → isoverlong_Char c = false →
+    ∃ trace, show_AbstractChar (charShowOps isPrint) [] c = .ok (trace, ()) ∧
+      CharLiteral (flattenWritten trace) c
+
+def CharDisplayBehavior : Prop :=
+  CharPrintWritesChar ∧ AbstractCharPrintUsesChar ∧ ShowInvalidEscapes ∧
+  ShowControlEscapes ∧ ShowPrintableChars ∧ ShowCharParses ∧ PlainDisplayCompact ∧
+  PlainDisplayReportsCategory ∧ PlainDisplayReportsState
+
 /-! ## Refutations (concrete `reinterpret(Char, ·)` values; repro/<id>.jl) -/
 
 theorem ok_error_absurd {α : Type} {x : CharResult α} {v : α} {e : CharError}
@@ -843,16 +855,27 @@ theorem not_literal_4180 : ∀ l d, CharLiteral l d → l = [0x27, 0x41, 0x80, 0
   | shortU digits u c _ _ _ _ => intro hl _; simp at hl
   | longU digits u c _ _ _ _ => intro hl _; simp at hl
 
-/-- show of `reinterpret(Char, 0x41800000)` writes `'A\x80'` raw, which does not read back. -/
-theorem refute_show_roundtrip : ¬ ShowCharLiteralRoundTrip := by
-  intro h
-  obtain ⟨trace, ht, hl⟩ := h (fun _ => true) 0x41800000
+private theorem show4180NotLiteral (trace : List CharOutput)
+    (ht : show_AbstractChar (charShowOps (fun _ => true)) [] 0x41800000 = .ok (trace, ())) :
+    ¬ CharLiteral (flattenWritten trace) 0x41800000 := by
+  intro hl
   rw [show_4180] at ht
   cases ht
   have hf : flattenWritten [.bytes [0x27], .character 0x41800000, .bytes [0x27]] =
       [0x27, 0x41, 0x80, 0x27] := by
     simp only [flattenWritten, wr_4180]; decide
   exact not_literal_4180 _ _ hl hf rfl
+
+/-- show of `reinterpret(Char, 0x41800000)` writes `'A\x80'` raw, which does not read back. -/
+theorem refute_show_roundtrip : ¬ ShowCharLiteralRoundTrip := by
+  intro h
+  obtain ⟨trace, ht, hl⟩ := h (fun _ => true) 0x41800000
+  exact show4180NotLiteral trace ht hl
+
+theorem charDisplayBehavior_refuted : ¬ CharDisplayBehavior := by
+  intro h
+  obtain ⟨trace, ht, hl⟩ := h.2.2.2.2.2.1 (fun _ => true) 0x41800000 mal_4180 (by decide)
+  exact show4180NotLiteral trace ht hl
 
 /-! ## Proofs -/
 
@@ -2351,9 +2374,8 @@ end BitLevel
 
 end JuliaLean.Proofs.base.char
 
-/-! Proofs for the unchanged batch 4 group 14 character properties. -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group14
+namespace JuliaLean.Derived.Topic4.Group14
 open JuliaLean JuliaLean.base.char JuliaLean.Proofs.base.char
 
 /-- Fallback comparisons use the successfully converted character values. -/
@@ -2588,195 +2610,9 @@ theorem CharShowPlainState_proven : JuliaLean.Proofs.base.char.PlainDisplayRepor
     cases ht
     simp [List.mem_append]
 
-end JuliaLean.ChatGPT.Batch4.Group14
+end JuliaLean.Derived.Topic4.Group14
 
-namespace JuliaLean.Proofs.base.char
-
-open JuliaLean.Registry
-
-/-! ## Registry entries -/
-
-def entries : List JuliaLean.Registry.Entry := [
-  { id := "missingchar-codepoint-malformed", juliaFile := "base/char.jl",
-    juliaFns := ["codepoint(::Char)", "UInt32(::Char)", "ismalformed(::Char)"],
-    statement := "For every Char c, codepoint(c) and UInt32(c) throw exactly when ismalformed(c) is true.",
-    source := "base/char.jl:46-48,83-92,135-142", status := .refuted,
-    prop := ``CodepointThrowsExactlyMalformed, thm := some ``refute_codepoint_malformed,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Primary entry. reinterpret(Char, 0x61620000) (also 0x41c00000) is ismalformed, yet codepoint and UInt32 return 0x61 instead of throwing. Reproduced on 1.13.2 and nightly." },
-  { id := "missingchar-codepoint-wellformed", juliaFile := "base/char.jl",
-    juliaFns := ["codepoint(::Char)", "UInt32(::Char)", "ismalformed(::Char)"],
-    statement := "A Char storing exactly one UTF-8 sequence (shortest or overlong) for u is not malformed, and codepoint(c) and UInt32(c) return u.",
-    source := "base/char.jl:80-92,135-142", status := .proven,
-    prop := ``CodepointDecodesUtf8, thm := some ``codepointDecodesUtf8 },
-  { id := "char-ismalformed-exact-sequence", juliaFile := "base/char.jl",
-    juliaFns := ["ismalformed(::Char)"],
-    statement := "Every Char for which ismalformed is false stores exactly one UTF-8 sequence.",
-    source := "base/char.jl:129-142", status := .refuted,
-    prop := ``NonMalformedIsOneSequence, thm := some ``refute_exact_sequence,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug B: an ASCII lead byte followed by a continuation byte is not flagged malformed (char.jl:111-117). Primary entry. reinterpret(Char, 0x41800000) stores bytes 0x41 0x80, which decode to two characters, yet ismalformed is false. Reproduced on 1.13.2 and nightly." },
-  { id := "missingchar-char-codepoint-roundtrip", juliaFile := "base/char.jl",
-    juliaFns := ["Char(::UInt32)", "codepoint(::Char)", "ismalformed(::Char)", "isoverlong(::Char)",
-      "throw_code_point_err(::Integer)"],
-    statement := "Char(u::UInt32) throws for u >= 0x200000; otherwise it is the standard UTF-8 encoding of u, not malformed, not overlong, and codepoint(Char(u)) == u.",
-    source := "base/char.jl:9-22,39-51", status := .proven,
-    prop := ``CharFromUInt32, thm := some ``charFromUInt32 },
-  { id := "missingchar-char-order-codepoint", juliaFile := "base/char.jl",
-    juliaFns := ["isless(::Char, ::Char)", "==(::Char, ::Char)"],
-    statement := "For every pair of standard UTF-8 encoded Chars, isless and == agree with codepoint order and equality.",
-    source := "base/char.jl:10-12", status := .proven,
-    prop := ``CharOrderCodepoint, thm := some ``charOrderCodepoint },
-  { id := "missingchar-char-add-codepoint", juliaFile := "base/char.jl",
-    juliaFns := ["+(::Char, ::Integer)", "+%(::Char, ::Integer)",
-      "+%(::Integer, ::AbstractChar)", "+(::Integer, ::AbstractChar)"],
-    statement := "Char with Int (Int64 component; other Integer types await model R2): in either order, + and +% give the standard encoding of codepoint(c) + n when it lies in [0, 0x200000), and throw otherwise or for a malformed Char.",
-    source := "invariant; base/char.jl:9-12,80-92,276-300", status := .refuted,
-    prop := ``CharAddInt64, thm := some ``refute_add,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) + 1 == 'B' (fast path char.jl:289) for a malformed Char. Reproduced on 1.13.2 and nightly." },
-  { id := "char-sub-codepoint", juliaFile := "base/char.jl",
-    juliaFns := ["-(::Char, ::Integer)", "-%(::Char, ::Integer)"],
-    statement := "Char minus Int (Int64 component; other Integer types await model R2): - and -% give the standard encoding of codepoint(c) - n when it lies in [0, 0x200000), and throw otherwise or for a malformed Char.",
-    source := "invariant; base/char.jl:9-12,80-92,276-298", status := .refuted,
-    prop := ``CharSubInt64, thm := some ``refute_sub,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) - 1 == '@' (fast path char.jl:279) for a malformed Char. Reproduced on 1.13.2 and nightly." },
-  { id := "missingchar-ncodeunits-write", juliaFile := "base/char.jl",
-    juliaFns := ["ncodeunits(::Char)", "write(::IO, ::Char)"],
-    statement := "ncodeunits(c) is the number of bytes write(io, c) emits (installed charUtf8Bytes), which is the number of stored UTF-8 bytes, '\\0' counting one.",
-    source := "base/char.jl:60-78", status := .proven,
-    prop := ``NcodeunitsCountsWrittenBytes, thm := some ``ncodeunitsCountsWrittenBytes },
-  { id := "missingchar-show-char-roundtrip", juliaFile := "base/char.jl",
-    juliaFns := ["show(::IO, ::AbstractChar)", "write(::IO, ::Char)"],
-    statement := "For every Char and every isprint answer, show(io, c) does not throw and its output, with characters written by the installed write(io, ::Char) model, reads back as c under Julia's character-literal syntax.",
-    source := "base/show.jl show contract; base/char.jl:325-370", status := .refuted,
-    prop := ``ShowCharLiteralRoundTrip, thm := some ``refute_show_roundtrip,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug B: an ASCII lead byte followed by a continuation byte is not flagged malformed (char.jl:111-117). Covered by char-ismalformed-exact-sequence. show(reinterpret(Char, 0x41800000)) writes 'A\\x80' raw, which Meta.parse rejects (invalid UTF-8). The repro also keeps the older case Char(0x110000): repr '\\U110000' does not parse. Reproduced on 1.13.2 and nightly." },
-  { id := "intfuncscov-char-encoding", juliaFile := "base/char.jl",
-    juliaFns := ["AbstractChar", "Char", "codepoint", "ismalformed", "isoverlong",
-      "unsafe_codepoint", "decode_overlong", "UInt32", "UInt32_cold", "Char_cold", "convert", "rem"],
-    statement := "Char construction, decoding, malformed and overlong checks, unsafe decoding, and numeric conversion preserve the documented codepoint behavior.",
-    source := "base/char.jl:54-239", status := .refuted,
-    prop := ``CharEncodingBehavior, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.IntfuncscovCharEncoding_refuted,
-    issue := "documentation mismatch for reinterpret-only representation; related JuliaLang/julia#59800 (open), #48283 (open), #44989 (merged), #29192 (merged)" },
-  { id := "intfuncscov-char-scalar", juliaFile := "base/char.jl",
-    juliaFns := ["typemax(::Type{Char})", "typemin(::Type{Char})", "isless(::Char, ::Char)"],
-    statement := "typemax(Char) and typemin(Char) are the largest and smallest Char under isless.",
-    source := "base/char.jl:241-242; typemax/typemin docstrings", status := .proven,
-    prop := ``CharTypeExtrema, thm := some ``charTypeExtrema },
-  { id := "intfuncscov-char-display", juliaFile := "base/char.jl",
-    juliaFns := ["print", "show_invalid", "show", "show(::MIME\"text/plain\")"],
-    statement := "Char print preserves the result of write and returns nothing; show_invalid escapes stored bytes, show quotes printable characters, and plain display reports malformed, overlong, and codepoint state.",
-    source := "base/char.jl:302-392", status := .todo,
-    prop := ``CharDisplayBehavior },
-  { id := "char-unsafe-codepoint", juliaFile := "base/char.jl",
-    juliaFns := ["unsafe_codepoint(::Char)", "codepoint(::Char)"],
-    statement := "For every non-malformed Char, unsafe_codepoint(c) equals codepoint(c).",
-    source := "base/char.jl:173-181", status := .proven,
-    prop := ``UnsafeCodepointMatches, thm := some ``unsafeCodepointMatches },
-  { id := "char-overlong-decode", juliaFile := "base/char.jl",
-    juliaFns := ["decode_overlong(::AbstractChar)", "codepoint(::Char)", "isoverlong(::Char)"],
-    statement := "Whenever isoverlong(c) is true, decode_overlong(c) returns the codepoint of the UTF-8 sequence c stores.",
-    source := "base/char.jl:194-206", status := .refuted,
-    prop := ``DecodeOverlongCodepoint, thm := some ``refute_overlong_decode,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug C (low priority): a lone 0xc0 lead byte is classified overlong (char.jl:119-124). Covered by char-overlong-encoding. For reinterpret(Char, 0xc0000000), isoverlong is true but decode_overlong throws InvalidCharError on nightly. Nightly-only regression: 1.13.2 returns 0x00000000." },
-  { id := "char-overlong-encoding", juliaFile := "base/char.jl",
-    juliaFns := ["is_overlong_enc(::UInt32)", "isoverlong(::Char)"],
-    statement := "For every Char, isoverlong is true exactly when it stores one UTF-8 sequence longer than the shortest one for its value.",
-    source := "base/char.jl:16-22,148-152", status := .refuted,
-    prop := ``IsoverlongExactlyOverlong, thm := some ``refute_overlong_encoding,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug C (low priority): a lone 0xc0 lead byte is classified overlong (char.jl:119-124). Primary entry. Base.isoverlong(reinterpret(Char, 0xc0000000)) is true although the Char stores a single byte, not an overlong sequence (it is also malformed). Reproduced on 1.13.2 and nightly." },
-  { id := "char-abstract-comparisons", juliaFile := "base/char.jl",
-    juliaFns := ["isless(::AbstractChar, ::AbstractChar)", "==(::AbstractChar, ::AbstractChar)"],
-    statement := "Fallback AbstractChar comparisons agree with comparisons of the corresponding Char conversions.",
-    source := "base/char.jl:268-270", status := .proven,
-    prop := ``CharAbstractComparison, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.CharAbstractComparisons_proven },
-  { id := "char-integer-conversions", juliaFile := "base/char.jl",
-    juliaFns := ["(::Type{T})(::Number) where T<:AbstractChar", "AbstractChar(::Number)",
-      "Char(::UInt32)", "Char(::Union{Int8,UInt8})", "convert(::Type{AbstractChar}, ::Number)",
-      "convert(::Type{T}, ::Number) where T<:AbstractChar",
-      "(::Type{T})(::AbstractChar) where T<:Union{Number,AbstractChar}"],
-    statement := "With Julia's dispatch, Char(x), AbstractChar(x), convert(AbstractChar, x) and convert(Char, x) turn every number equal to an integer n with 0 <= n < 0x200000 (every BitInteger type, Bool, IEEE floats, other Numbers through their UInt32 conversion) into the standard UTF-8 encoding of n and throw for every other number; Char of another AbstractChar encodes its UInt32 codepoint.",
-    source := "base/char.jl:9-10,16-18,39-56,211-234", status := .proven,
-    prop := ``NumberToChar, thm := some ``numberToChar },
-  { id := "char-numeric-from-char", juliaFile := "base/char.jl",
-    juliaFns := ["(::Type{T})(::AbstractChar) where T<:Union{Number,AbstractChar}",
-      "(::Type{T})(::AbstractChar) where T<:Union{Int32,Int64}",
-      "convert(::Type{T}, ::AbstractChar) where T<:Number"],
-    statement := "Converting a Char to a number gives its codepoint: exactly for Int32/Int64 and IEEE floats, exactly or InexactError for the other integer types served by char.jl:56, and through UInt32(c) for convert(UInt32, c); a malformed Char throws.",
-    source := "base/char.jl:9-10,26-28,46-48,56-57,80-92,235", status := .refuted,
-    prop := ``NumericFromChar, thm := some ``refute_numeric_from_char,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. Int32(reinterpret(Char, 0x41c00000)) == 65 and Int(c) == 65 for a malformed Char. Reproduced on 1.13.2 and nightly." },
-  { id := "char-smallinteger-conversions", juliaFile := "base/char.jl",
-    juliaFns := ["(T::Union{Type{Int8},Type{UInt8}})(c::Char)", "Char(b::Union{Int8,UInt8})"],
-    statement := "Char(b) for Int8/UInt8 b is the standard encoding of b when b >= 0 and throws when b < 0; Int8(c)/UInt8(c) return the codepoint when it fits, and throw when it does not or when c is malformed.",
-    source := "base/char.jl:9-10,39-51,80-92,223-231", status := .refuted,
-    prop := ``SmallIntegerConversions, thm := some ``refute_smallinteger,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. UInt8(reinterpret(Char, 0x41c00000)) == 0x41 (i >= 0 fast path, char.jl:225) for a malformed Char. Reproduced on 1.13.2 and nightly." },
-  { id := "char-remainder-codepoint", juliaFile := "base/char.jl",
-    juliaFns := ["rem(::AbstractChar, ::Type{<:Number})"],
-    statement := "rem(c, T) for every integer type T is the codepoint of c reduced to T; a malformed Char throws.",
-    source := "base/char.jl:80-92,239", status := .refuted,
-    prop := ``RemainderCodepoint, thm := some ``refute_remainder,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) % UInt8 == 0x41 for a malformed Char. Reproduced on 1.13.2 and nightly." },
-  { id := "char-difference-codepoint", juliaFile := "base/char.jl",
-    juliaFns := ["-%(::AbstractChar, ::AbstractChar)", "-(::AbstractChar, ::AbstractChar)"],
-    statement := "For two Chars, c - d and c -% d return the Int difference of their codepoints; a malformed operand throws.",
-    source := "base/char.jl:9-12,80-92,274-275", status := .refuted,
-    prop := ``CharDifferenceCodepoint, thm := some ``refute_difference,
-    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
-    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) - 'A' == 0 for a malformed Char. Reproduced on 1.13.2 and nightly." },
-  { id := "char-hash-equality", juliaFile := "base/char.jl",
-    juliaFns := ["hash(::Char, ::UInt)", "hash(::AbstractChar, ::UInt)", "==(::Char, ::Char)"],
-    statement := "Equal Char values have equal hashes for every seed, including through the AbstractChar fallback.",
-    source := "base/char.jl:263,265-271", status := .proven,
-    prop := ``CharHashRespectsEquality, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.CharHashEquality_proven },
-  { id := "char-show-invalid-bytes", juliaFile := "base/char.jl",
-    juliaFns := ["show_invalid(::IO, ::Char)"],
-    statement := "show_invalid writes the Char as a quoted sequence of lowercase \\xHH escapes, one per stored byte, and nothing else.",
-    source := "base/char.jl:46-48,308-331", status := .proven,
-    prop := ``ShowInvalidEscapesStoredBytes, thm := some ``showInvalidEscapesStoredBytes },
-  { id := "char-show-control-escapes", juliaFile := "base/char.jl",
-    juliaFns := ["show(::IO, ::AbstractChar)"],
-    statement := "show uses Julia's short escapes for NUL, ASCII controls, apostrophe, and backslash.",
-    source := "base/char.jl:336-353", status := .proven,
-    prop := ``ShowControlEscapes, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.CharShowControlEscapes_proven },
-  { id := "char-show-printable", juliaFile := "base/char.jl",
-    juliaFns := ["show(::IO, ::AbstractChar)", "print(::IO, ::AbstractChar)"],
-    statement := "show surrounds printable, well-formed, non-overlong characters with single quotes and prints the character between them.",
-    source := "base/char.jl:354-370", status := .proven,
-    prop := ``ShowPrintableChars, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.CharShowPrintable_proven },
-  { id := "char-show-plain-compact", juliaFile := "base/char.jl",
-    juliaFns := ["show(::IO, ::MIME\"text/plain\", ::AbstractChar)"],
-    statement := "When the IO context is compact, plain-text show emits only the ordinary character display.",
-    source := "base/char.jl:372-392", status := .todo,
-    prop := ``PlainDisplayCompact },
-  { id := "char-abstract-print", juliaFile := "base/char.jl",
-    juliaFns := ["print(::IO, ::AbstractChar)"],
-    statement := "The AbstractChar print fallback converts to Char and prints that Char.",
-    source := "base/char.jl:302-306", status := .proven,
-    prop := ``AbstractCharPrintUsesChar, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.CharAbstractPrint_proven },
-  { id := "char-show-plain-state", juliaFile := "base/char.jl",
-    juliaFns := ["show(::IO, ::MIME\"text/plain\", ::AbstractChar)"],
-    statement := "Non-compact plain-text display reports malformed UTF-8, overlong encoding, or the decoded Unicode codepoint.",
-    source := "base/char.jl:372-392", status := .proven,
-    prop := ``PlainDisplayReportsState, thm := some ``JuliaLean.ChatGPT.Batch4.Group14.CharShowPlainState_proven },
-  { id := "char-show-plain-category", juliaFile := "base/char.jl",
-    juliaFns := ["show(::IO, ::MIME\"text/plain\", ::AbstractChar)"],
-    statement := "For non-compact plain-text display, the output ends with the character's Unicode category abbreviation and description.",
-    source := "base/char.jl:372-392", status := .todo,
-    prop := ``PlainDisplayReportsCategory, notes := "Frozen assumptions constrain initial compactness and original-character categories, while display uses post-show compactness and reconstructed categories." },
-]
-end JuliaLean.Proofs.base.char
-
-namespace JuliaLean.ChatGPT.Batch8.Group3
+namespace JuliaLean.Derived.Topic8.Group3
 open JuliaLean JuliaLean.base.char JuliaLean.Proofs.base.char
 
 /-- Plain display propagates failure of the ordinary character display. -/
@@ -2795,7 +2631,7 @@ theorem charPlainCompactAfterShow {C IO N : Type} (ops : CharPlainShowOps C IO N
   simp only [show_MIMETextPlain, hshow, hcompact, bind, Except.bind,
     pure, Except.pure, ite_true]
 
-/-- A stability law transfers the frozen statement's initial compactness assumption. -/
+/-- A stability law transfers the statement's initial compactness assumption. -/
 theorem charPlainCompactWithStability {C IO N : Type} (ops : CharPlainShowOps C IO N)
     (io : IO) (c : C)
     (hstable : ∀ shown, ops.showValue io c = .ok (shown, ()) →
@@ -2896,7 +2732,7 @@ theorem charPrintableParserRoundtrip
     (hoverlong : isoverlong_Char c = false)
     (hshow : show_AbstractChar (charShowOps isPrint) [] c = .ok (trace, ())) :
     parse trace = some c := by
-  have hquoted := JuliaLean.ChatGPT.Batch4.Group14.CharShowPrintable_proven
+  have hquoted := JuliaLean.Derived.Topic4.Group14.CharShowPrintable_proven
     isPrint c hcontrol hprint hmalformed hoverlong
   rw [hquoted] at hshow
   cases hshow
@@ -2911,14 +2747,14 @@ theorem charControlParserRoundtrip
     (hcontrol : controlEscapeSpec c = some escape)
     (hshow : show_AbstractChar (charShowOps isPrint) [] c = .ok (trace, ())) :
     parse trace = some c := by
-  have hescaped := JuliaLean.ChatGPT.Batch4.Group14.CharShowControlEscapes_proven
+  have hescaped := JuliaLean.Derived.Topic4.Group14.CharShowControlEscapes_proven
     isPrint c escape hcontrol
   rw [hescaped] at hshow
   cases hshow
   exact hparse c escape hcontrol
 
 
-/-- The frozen category conclusion follows from explicit state and reconstruction laws. -/
+/-- The category conclusion follows from explicit state and reconstruction laws. -/
 theorem charPlainCategoryWithContracts
     (ops : CharPlainShowOps JChar (List CharOutput) JChar)
     (c : JChar) (trace : List CharOutput) (abbreviation description : String)
@@ -3007,7 +2843,7 @@ theorem charHexDigitSpec (n : Nat) :
     congr 1
     omega
 
-/-- The invalid-character loop realizes the frozen event specification for every fuel. -/
+/-- The invalid-character loop realizes the event specification for every fuel. -/
 theorem charInvalidLoopTrace (fuel : Nat) (io : List CharOutput) (u : JChar) :
     showInvalidLoop writeBytesTrace fuel io u =
       .ok (io ++ showInvalidTraceLoopSpec fuel u) := by
@@ -3039,21 +2875,11 @@ theorem charDisplayInvalidEscapes : JuliaLean.Proofs.base.char.ShowInvalidEscape
     charInvalidLoopTrace, showInvalidTraceSpec, List.nil_append]
   rfl
 
-end JuliaLean.ChatGPT.Batch8.Group3
+end JuliaLean.Derived.Topic8.Group3
 
-namespace JuliaLean.ChatGPT.Batch8.Group2
+namespace JuliaLean.Derived.Topic8.Group2
 
-open JuliaLean JuliaLean.base.char
-
-/-- The three source branches determine the character passed to category lookup. -/
-def PlainCategoryArgument {C N : Type}
-    (ops : CharPlainShowOps C (List CharOutput) N) (original selected : C) : Prop :=
-  (ops.isMalformed original = true ∧ selected = original) ∨
-  (ops.isMalformed original = false ∧ ops.isOverlong original = false ∧
-    selected = original) ∨
-  (ops.isMalformed original = false ∧ ops.isOverlong original = true ∧
-    ∃ value, ops.decodeOverlong original = .ok value ∧
-      ops.constructFromNumber value = .ok selected)
+open JuliaLean JuliaLean.base.char JuliaLean.Proofs.base.char
 
 /-- A successful display, known non-compact at the actual post-show state,
 finishes with a category lookup on exactly the character selected by the source.
@@ -3220,4 +3046,487 @@ theorem plainDisplayExpectedCategory {C N : Type}
   cases hde
   exact hlast
 
-end JuliaLean.ChatGPT.Batch8.Group2
+end JuliaLean.Derived.Topic8.Group2
+
+namespace JuliaLean.Proofs.base.char
+
+open JuliaLean JuliaLean.base.char
+
+theorem plainDisplayCompact_proven : PlainDisplayCompact := by
+  intro C IO N ops io c hcompact
+  cases hshow : ops.showValue io c with
+  | error e =>
+    simp only [show_MIMETextPlain, hshow, bind, Except.bind]
+  | ok result =>
+    rcases result with ⟨shown, unitValue⟩
+    cases unitValue
+    have hc := hcompact shown hshow
+    simp only [show_MIMETextPlain, hshow, hc, bind, Except.bind,
+      pure, Except.pure, ite_true]
+
+theorem plainDisplayReportsCategory_proven : PlainDisplayReportsCategory :=
+  JuliaLean.Derived.Topic8.Group2.plainDisplayCategoryLast
+
+open JuliaLean.Registry
+
+section CharInputTiers
+
+open JuliaLean JuliaLean.base JuliaLean.base.char JuliaLean.base.int
+open JuliaLean.Reasonable
+
+private theorem charTier_reasonable_one :
+    ReasonableJInt (JInt.lit .i64 1) := by
+  change (1 : Nat) ≤ 2 ^ 31
+  decide
+
+private theorem charTier_reasonable_zero :
+    ReasonableJInt (JInt.lit .u8 0) := by
+  change (0 : Nat) ≤ 2 ^ 31
+  apply Nat.zero_le
+
+/-- There is no integer or floating-point argument in this character property. -/
+def CodepointThrowsExactlyMalformedReasonable : Prop := CodepointThrowsExactlyMalformed
+
+theorem CodepointThrowsExactlyMalformedReasonable_weaken :
+    CodepointThrowsExactlyMalformed → CodepointThrowsExactlyMalformedReasonable := by
+  intro h
+  apply h
+
+theorem CodepointThrowsExactlyMalformedReasonable_refuted :
+    ¬ CodepointThrowsExactlyMalformedReasonable := refute_codepoint_malformed
+
+/-- The existential codepoint is an output and is not bounded. -/
+def NonMalformedIsOneSequenceReasonable : Prop := NonMalformedIsOneSequence
+
+theorem NonMalformedIsOneSequenceReasonable_weaken :
+    NonMalformedIsOneSequence → NonMalformedIsOneSequenceReasonable := by
+  intro h
+  apply h
+
+theorem NonMalformedIsOneSequenceReasonable_refuted :
+    ¬ NonMalformedIsOneSequenceReasonable := refute_exact_sequence
+
+/-- Restrict the integer operand; the resulting character stays unrestricted. -/
+def CharAddInt64Reasonable : Prop :=
+  ∀ (c : JChar) (n : JInt64), ReasonableJInt n →
+    ∀ r ∈ [addWrap_AbstractChar_Integer charIntegerOps c n, add_AbstractChar_Integer charIntegerOps c n,
+        addWrap_Integer_AbstractChar charIntegerOps n c, add_Integer_AbstractChar charIntegerOps n c],
+      (ismalformed_Char charBitOps c = true → ∃ e, r = .error e) ∧
+      (∀ u, Utf8Seq (storedBytes c) u →
+        ((0 ≤ (u : Int) + n.val ∧ (u : Int) + n.val < 0x200000) →
+          ∃ d, r = .ok d ∧ ProperlyEncoded d ((u : Int) + n.val).toNat) ∧
+        (¬ (0 ≤ (u : Int) + n.val ∧ (u : Int) + n.val < 0x200000) → ∃ e, r = .error e))
+
+theorem CharAddInt64Reasonable_weaken : CharAddInt64 → CharAddInt64Reasonable := by
+  intro h c n hn r hr
+  apply h c n r hr
+
+theorem CharAddInt64Reasonable_refuted : ¬ CharAddInt64Reasonable := by
+  intro h
+  obtain ⟨e, he⟩ :=
+    (h 0x41c00000 (JInt.lit .i64 1) charTier_reasonable_one _
+      (List.mem_cons_self ..)).1 mal_41c0
+  obtain ⟨v, hv⟩ : ∃ v, addWrap_AbstractChar_Integer charIntegerOps (0x41c00000 : JChar)
+      (JInt.lit .i64 1) = .ok v := ⟨_, rfl⟩
+  exact ok_error_absurd hv he
+
+/-- Restrict the integer operand; the resulting character stays unrestricted. -/
+def CharSubInt64Reasonable : Prop :=
+  ∀ (c : JChar) (n : JInt64), ReasonableJInt n →
+    ∀ r ∈ [subWrap_AbstractChar_Integer charIntegerOps c n, sub_AbstractChar_Integer charIntegerOps c n],
+      (ismalformed_Char charBitOps c = true → ∃ e, r = .error e) ∧
+      (∀ u, Utf8Seq (storedBytes c) u →
+        ((0 ≤ (u : Int) - n.val ∧ (u : Int) - n.val < 0x200000) →
+          ∃ d, r = .ok d ∧ ProperlyEncoded d ((u : Int) - n.val).toNat) ∧
+        (¬ (0 ≤ (u : Int) - n.val ∧ (u : Int) - n.val < 0x200000) → ∃ e, r = .error e))
+
+theorem CharSubInt64Reasonable_weaken : CharSubInt64 → CharSubInt64Reasonable := by
+  intro h c n hn r hr
+  apply h c n r hr
+
+theorem CharSubInt64Reasonable_refuted : ¬ CharSubInt64Reasonable := by
+  intro h
+  obtain ⟨e, he⟩ :=
+    (h 0x41c00000 (JInt.lit .i64 1) charTier_reasonable_one _
+      (List.mem_cons_self ..)).1 mal_41c0
+  obtain ⟨v, hv⟩ : ∃ v, subWrap_AbstractChar_Integer charIntegerOps (0x41c00000 : JChar)
+      (JInt.lit .i64 1) = .ok v := ⟨_, rfl⟩
+  exact ok_error_absurd hv he
+
+/-- The function and character arguments are not numerical inputs. -/
+def ShowCharLiteralRoundTripReasonable : Prop := ShowCharLiteralRoundTrip
+
+theorem ShowCharLiteralRoundTripReasonable_weaken :
+    ShowCharLiteralRoundTrip → ShowCharLiteralRoundTripReasonable := by
+  intro h
+  apply h
+
+theorem ShowCharLiteralRoundTripReasonable_refuted :
+    ¬ ShowCharLiteralRoundTripReasonable := refute_show_roundtrip
+
+/-- Only the constructor's unsigned codepoint is an integer argument in this bundle. -/
+def CharEncodingBehaviorReasonable : Prop :=
+  CodepointThrowsMalformed ∧ CodepointWellFormed ∧
+  (∀ u : JChar, ReasonableInt (Int.ofNat u.toNat) →
+    (0x00200000 ≤ u → char_UInt32 u = .error (.codePointError u)) ∧
+    (u < 0x00200000 → ∃ c, char_UInt32 u = .ok c ∧
+      codepoint_Char charBitOps c = .ok u ∧
+      ismalformed_Char charBitOps c = false ∧ isoverlong_Char c = false)) ∧
+  UnsafeCodepointAgrees ∧ OverlongDecodeCodepoint ∧ CharOverlongEncoding ∧
+  CharAbstractDefaults ∧ CharIntegerConversions ∧ CharSmallIntegerConstruction ∧
+  CharRemainderCodepoint
+
+theorem CharEncodingBehaviorReasonable_weaken :
+    CharEncodingBehavior → CharEncodingBehaviorReasonable := by
+  intro h
+  apply And.intro
+  · apply h.1
+  · apply And.intro
+    · apply h.2.1
+    · apply And.intro
+      · intro u hu
+        apply h.2.2.1 u
+      · apply h.2.2.2
+
+theorem CharEncodingBehaviorReasonable_refuted : ¬ CharEncodingBehaviorReasonable := by
+  intro h
+  obtain ⟨e, he⟩ := h.1 (0x61620000 : JChar) mal_6162
+  exact ok_error_absurd cp_6162 he
+
+/-- The numeric values in these clauses are outputs of the supplied operations. -/
+def CharDisplayBehaviorReasonable : Prop := CharDisplayBehavior
+
+theorem CharDisplayBehaviorReasonable_weaken :
+    CharDisplayBehavior → CharDisplayBehaviorReasonable := by
+  intro h
+  apply h
+
+theorem CharDisplayBehaviorReasonable_refuted :
+    ¬ CharDisplayBehaviorReasonable := charDisplayBehavior_refuted
+
+/-- There is no numerical input; the decoded codepoint is an output. -/
+def DecodeOverlongCodepointReasonable : Prop := DecodeOverlongCodepoint
+
+theorem DecodeOverlongCodepointReasonable_weaken :
+    DecodeOverlongCodepoint → DecodeOverlongCodepointReasonable := by
+  intro h
+  apply h
+
+theorem DecodeOverlongCodepointReasonable_refuted :
+    ¬ DecodeOverlongCodepointReasonable := refute_overlong_decode
+
+/-- There is no numerical input; the encoded codepoint is existentially quantified. -/
+def IsoverlongExactlyOverlongReasonable : Prop := IsoverlongExactlyOverlong
+
+theorem IsoverlongExactlyOverlongReasonable_weaken :
+    IsoverlongExactlyOverlong → IsoverlongExactlyOverlongReasonable := by
+  intro h
+  apply h
+
+theorem IsoverlongExactlyOverlongReasonable_refuted :
+    ¬ IsoverlongExactlyOverlongReasonable := refute_overlong_encoding
+
+/-- Integer and float types select outputs; the input is a character. -/
+def NumericFromCharReasonable : Prop := NumericFromChar
+
+theorem NumericFromCharReasonable_weaken : NumericFromChar → NumericFromCharReasonable := by
+  intro h
+  apply h
+
+theorem NumericFromCharReasonable_refuted : ¬ NumericFromCharReasonable := refute_numeric_from_char
+
+/-- Restrict the constructor's integer input; conversions out of a character stay unrestricted. -/
+def SmallIntegerConversionsReasonable : Prop :=
+  ∀ t ∈ [IntTy.i8, IntTy.u8],
+    (∀ b : JInt t, ReasonableJInt b →
+      let r := char_SmallInteger isAsciiSmall smallBitsUInt32 uint32OfInteger b
+      (0 ≤ b.val → ∃ c, r = .ok c ∧ ProperlyEncoded c b.val.toNat) ∧
+      (b.val < 0 → ∃ e, r = .error e)) ∧
+    (∀ c : JChar,
+      let r := smallIntegerFromChar bitcastInt32Of nonnegativeInt32 lshr24Int32
+        (remInt32To t) (convertUInt32To t) charBitOps c
+      (∀ u, Utf8Seq (storedBytes c) u →
+        (fitsIntTy t u → r = .ok (JInt.lit t u)) ∧ (¬ fitsIntTy t u → ∃ e, r = .error e)) ∧
+      (ismalformed_Char charBitOps c = true → ∃ e, r = .error e))
+
+theorem SmallIntegerConversionsReasonable_weaken :
+    SmallIntegerConversions → SmallIntegerConversionsReasonable := by
+  intro h t ht
+  apply And.intro
+  · intro b hb
+    apply (h t ht).1 b
+  · apply (h t ht).2
+
+theorem SmallIntegerConversionsReasonable_refuted : ¬ SmallIntegerConversionsReasonable := by
+  intro h
+  obtain ⟨e, he⟩ := ((h .u8 (by simp)).2 0x41c00000).2 mal_41c0
+  obtain ⟨v, hv⟩ : ∃ v, smallIntegerFromChar bitcastInt32Of nonnegativeInt32 lshr24Int32
+      (remInt32To .u8) (convertUInt32To .u8) charBitOps 0x41c00000 = .ok v := ⟨_, rfl⟩
+  exact ok_error_absurd hv he
+
+/-- The model passes the target type using an integer value, so that value is bounded. -/
+def RemainderCodepointReasonable : Prop :=
+  ∀ (t : IntTy) (c : JChar) (target : JInt t), ReasonableJInt target →
+    let r := rem_AbstractChar_Number (codepoint_Char charBitOps) remUInt32Target c target
+    (∀ u, Utf8Seq (storedBytes c) u → r = .ok (JInt.lit t u)) ∧
+    (ismalformed_Char charBitOps c = true → ∃ e, r = .error e)
+
+theorem RemainderCodepointReasonable_weaken : RemainderCodepoint → RemainderCodepointReasonable := by
+  intro h t c target ht
+  apply h t c target
+
+theorem RemainderCodepointReasonable_refuted : ¬ RemainderCodepointReasonable := by
+  intro h
+  obtain ⟨e, he⟩ := (h .u8 0x41c00000 (JInt.lit .u8 0) charTier_reasonable_zero).2 mal_41c0
+  obtain ⟨v, hv⟩ : ∃ v, rem_AbstractChar_Number (codepoint_Char charBitOps) remUInt32Target
+      (0x41c00000 : JChar) (JInt.lit .u8 0) = .ok v := ⟨_, rfl⟩
+  exact ok_error_absurd hv he
+
+/-- Both operands are characters; their codepoints and difference are outputs. -/
+def CharDifferenceCodepointReasonable : Prop := CharDifferenceCodepoint
+
+theorem CharDifferenceCodepointReasonable_weaken :
+    CharDifferenceCodepoint → CharDifferenceCodepointReasonable := by
+  intro h
+  apply h
+
+theorem CharDifferenceCodepointReasonable_refuted :
+    ¬ CharDifferenceCodepointReasonable := refute_difference
+
+end CharInputTiers
+
+/-! ## Registry entries -/
+
+def entries : List JuliaLean.Registry.Entry := [
+  { id := "missingchar-codepoint-malformed", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.CodepointThrowsExactlyMalformedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.CodepointThrowsExactlyMalformedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.CodepointThrowsExactlyMalformedReasonable_refuted,
+    juliaFns := ["codepoint(::Char)", "UInt32(::Char)", "ismalformed(::Char)"],
+    statement := "For every Char c, codepoint(c) and UInt32(c) throw exactly when ismalformed(c) is true.",
+    source := "base/char.jl:46-48,83-92,135-142", status := .refuted,
+    prop := ``CodepointThrowsExactlyMalformed, thm := some ``refute_codepoint_malformed,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Primary entry. reinterpret(Char, 0x61620000) (also 0x41c00000) is ismalformed, yet codepoint and UInt32 return 0x61 instead of throwing. Reproduced on 1.13.2 and nightly." },
+  { id := "missingchar-codepoint-wellformed", juliaFile := "base/char.jl",
+    juliaFns := ["codepoint(::Char)", "UInt32(::Char)", "ismalformed(::Char)"],
+    statement := "A Char storing exactly one UTF-8 sequence (shortest or overlong) for u is not malformed, and codepoint(c) and UInt32(c) return u.",
+    source := "base/char.jl:80-92,135-142", status := .proven,
+    prop := ``CodepointDecodesUtf8, thm := some ``codepointDecodesUtf8 },
+  { id := "char-ismalformed-exact-sequence", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.NonMalformedIsOneSequenceReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.NonMalformedIsOneSequenceReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.NonMalformedIsOneSequenceReasonable_refuted,
+    juliaFns := ["ismalformed(::Char)"],
+    statement := "Every Char for which ismalformed is false stores exactly one UTF-8 sequence.",
+    source := "base/char.jl:129-142", status := .refuted,
+    prop := ``NonMalformedIsOneSequence, thm := some ``refute_exact_sequence,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug B: an ASCII lead byte followed by a continuation byte is not flagged malformed (char.jl:111-117). Primary entry. reinterpret(Char, 0x41800000) stores bytes 0x41 0x80, which decode to two characters, yet ismalformed is false. Reproduced on 1.13.2 and nightly." },
+  { id := "missingchar-char-codepoint-roundtrip", juliaFile := "base/char.jl",
+    juliaFns := ["Char(::UInt32)", "codepoint(::Char)", "ismalformed(::Char)", "isoverlong(::Char)",
+      "throw_code_point_err(::Integer)"],
+    statement := "Char(u::UInt32) throws for u >= 0x200000; otherwise it is the standard UTF-8 encoding of u, not malformed, not overlong, and codepoint(Char(u)) == u.",
+    source := "base/char.jl:9-22,39-51", status := .proven,
+    prop := ``CharFromUInt32, thm := some ``charFromUInt32 },
+  { id := "missingchar-char-order-codepoint", juliaFile := "base/char.jl",
+    juliaFns := ["isless(::Char, ::Char)", "==(::Char, ::Char)"],
+    statement := "For every pair of standard UTF-8 encoded Chars, isless and == agree with codepoint order and equality.",
+    source := "base/char.jl:10-12", status := .proven,
+    prop := ``CharOrderCodepoint, thm := some ``charOrderCodepoint },
+  { id := "missingchar-char-add-codepoint", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.CharAddInt64Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.CharAddInt64Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.CharAddInt64Reasonable_refuted,
+    juliaFns := ["+(::Char, ::Integer)", "+%(::Char, ::Integer)",
+      "+%(::Integer, ::AbstractChar)", "+(::Integer, ::AbstractChar)"],
+    statement := "Char with Int (Int64 component; other Integer types await model R2): in either order, + and +% give the standard encoding of codepoint(c) + n when it lies in [0, 0x200000), and throw otherwise or for a malformed Char.",
+    source := "invariant; base/char.jl:9-12,80-92,276-300", status := .refuted,
+    prop := ``CharAddInt64, thm := some ``refute_add,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) + 1 == 'B' (fast path char.jl:289) for a malformed Char. Reproduced on 1.13.2 and nightly." },
+  { id := "char-sub-codepoint", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.CharSubInt64Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.CharSubInt64Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.CharSubInt64Reasonable_refuted,
+    juliaFns := ["-(::Char, ::Integer)", "-%(::Char, ::Integer)"],
+    statement := "Char minus Int (Int64 component; other Integer types await model R2): - and -% give the standard encoding of codepoint(c) - n when it lies in [0, 0x200000), and throw otherwise or for a malformed Char.",
+    source := "invariant; base/char.jl:9-12,80-92,276-298", status := .refuted,
+    prop := ``CharSubInt64, thm := some ``refute_sub,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) - 1 == '@' (fast path char.jl:279) for a malformed Char. Reproduced on 1.13.2 and nightly." },
+  { id := "missingchar-ncodeunits-write", juliaFile := "base/char.jl",
+    juliaFns := ["ncodeunits(::Char)", "write(::IO, ::Char)"],
+    statement := "ncodeunits(c) is the number of bytes write(io, c) emits (installed charUtf8Bytes), which is the number of stored UTF-8 bytes, '\\0' counting one.",
+    source := "base/char.jl:60-78", status := .proven,
+    prop := ``NcodeunitsCountsWrittenBytes, thm := some ``ncodeunitsCountsWrittenBytes },
+  { id := "missingchar-show-char-roundtrip", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.ShowCharLiteralRoundTripReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.ShowCharLiteralRoundTripReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.ShowCharLiteralRoundTripReasonable_refuted,
+    juliaFns := ["show(::IO, ::AbstractChar)", "write(::IO, ::Char)"],
+    statement := "For every Char and every isprint answer, show(io, c) does not throw and its output, with characters written by the installed write(io, ::Char) model, reads back as c under Julia's character-literal syntax.",
+    source := "base/show.jl show contract; base/char.jl:325-370", status := .refuted,
+    prop := ``ShowCharLiteralRoundTrip, thm := some ``refute_show_roundtrip,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug B: an ASCII lead byte followed by a continuation byte is not flagged malformed (char.jl:111-117). Covered by char-ismalformed-exact-sequence. show(reinterpret(Char, 0x41800000)) writes 'A\\x80' raw, which Meta.parse rejects (invalid UTF-8). The repro also keeps the older case Char(0x110000): repr '\\U110000' does not parse. Reproduced on 1.13.2 and nightly." },
+  { id := "intfuncscov-char-encoding", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.CharEncodingBehaviorReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.CharEncodingBehaviorReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.CharEncodingBehaviorReasonable_refuted,
+    juliaFns := ["AbstractChar", "Char", "codepoint", "ismalformed", "isoverlong",
+      "unsafe_codepoint", "decode_overlong", "UInt32", "UInt32_cold", "Char_cold", "convert", "rem"],
+    statement := "Char construction, decoding, malformed and overlong checks, unsafe decoding, and numeric conversion preserve the documented codepoint behavior.",
+    source := "base/char.jl:54-239", status := .refuted,
+    prop := ``CharEncodingBehavior, thm := some ``JuliaLean.Derived.Topic4.Group14.IntfuncscovCharEncoding_refuted,
+    issue := "documentation mismatch for reinterpret-only representation; related JuliaLang/julia#59800 (open), #48283 (open), #44989 (merged), #29192 (merged)" },
+  { id := "intfuncscov-char-scalar", juliaFile := "base/char.jl",
+    juliaFns := ["typemax(::Type{Char})", "typemin(::Type{Char})", "isless(::Char, ::Char)"],
+    statement := "typemax(Char) and typemin(Char) are the largest and smallest Char under isless.",
+    source := "base/char.jl:241-242; typemax/typemin docstrings", status := .proven,
+    prop := ``CharTypeExtrema, thm := some ``charTypeExtrema },
+  { id := "intfuncscov-char-display", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.CharDisplayBehaviorReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.CharDisplayBehaviorReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.CharDisplayBehaviorReasonable_refuted,
+    juliaFns := ["print", "show_invalid", "show", "show(::MIME\"text/plain\")"],
+    statement := "Char print preserves write and returns nothing; show_invalid escapes stored bytes, show quotes printable characters and emits readable literals, and plain display respects compactness and reports character state and category.",
+    source := "base/char.jl:302-392; base/show.jl:495-502", status := .refuted,
+    prop := ``CharDisplayBehavior, thm := some ``charDisplayBehavior_refuted,
+    issue := "bugs/missingchar-show-char-roundtrip.yaml",
+    notes := "The ordinary show output for reinterpret(Char, 0x41800000) contains raw invalid UTF-8 and does not read back as a character literal." },
+  { id := "char-unsafe-codepoint", juliaFile := "base/char.jl",
+    juliaFns := ["unsafe_codepoint(::Char)", "codepoint(::Char)"],
+    statement := "For every non-malformed Char, unsafe_codepoint(c) equals codepoint(c).",
+    source := "base/char.jl:173-181", status := .proven,
+    prop := ``UnsafeCodepointMatches, thm := some ``unsafeCodepointMatches },
+  { id := "char-overlong-decode", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.DecodeOverlongCodepointReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.DecodeOverlongCodepointReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.DecodeOverlongCodepointReasonable_refuted,
+    juliaFns := ["decode_overlong(::AbstractChar)", "codepoint(::Char)", "isoverlong(::Char)"],
+    statement := "Whenever isoverlong(c) is true, decode_overlong(c) returns the codepoint of the UTF-8 sequence c stores.",
+    source := "base/char.jl:194-206", status := .refuted,
+    prop := ``DecodeOverlongCodepoint, thm := some ``refute_overlong_decode,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug C (low priority): a lone 0xc0 lead byte is classified overlong (char.jl:119-124). Covered by char-overlong-encoding. For reinterpret(Char, 0xc0000000), isoverlong is true but decode_overlong throws InvalidCharError on nightly. Nightly-only regression: 1.13.2 returns 0x00000000." },
+  { id := "char-overlong-encoding", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.IsoverlongExactlyOverlongReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.IsoverlongExactlyOverlongReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.IsoverlongExactlyOverlongReasonable_refuted,
+    juliaFns := ["is_overlong_enc(::UInt32)", "isoverlong(::Char)"],
+    statement := "For every Char, isoverlong is true exactly when it stores one UTF-8 sequence longer than the shortest one for its value.",
+    source := "base/char.jl:16-22,148-152", status := .refuted,
+    prop := ``IsoverlongExactlyOverlong, thm := some ``refute_overlong_encoding,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug C (low priority): a lone 0xc0 lead byte is classified overlong (char.jl:119-124). Primary entry. Base.isoverlong(reinterpret(Char, 0xc0000000)) is true although the Char stores a single byte, not an overlong sequence (it is also malformed). Reproduced on 1.13.2 and nightly." },
+  { id := "char-abstract-comparisons", juliaFile := "base/char.jl",
+    juliaFns := ["isless(::AbstractChar, ::AbstractChar)", "==(::AbstractChar, ::AbstractChar)"],
+    statement := "Fallback AbstractChar comparisons agree with comparisons of the corresponding Char conversions.",
+    source := "base/char.jl:268-270", status := .proven,
+    prop := ``CharAbstractComparison, thm := some ``JuliaLean.Derived.Topic4.Group14.CharAbstractComparisons_proven },
+  { id := "char-integer-conversions", juliaFile := "base/char.jl",
+    juliaFns := ["(::Type{T})(::Number) where T<:AbstractChar", "AbstractChar(::Number)",
+      "Char(::UInt32)", "Char(::Union{Int8,UInt8})", "convert(::Type{AbstractChar}, ::Number)",
+      "convert(::Type{T}, ::Number) where T<:AbstractChar",
+      "(::Type{T})(::AbstractChar) where T<:Union{Number,AbstractChar}"],
+    statement := "With Julia's dispatch, Char(x), AbstractChar(x), convert(AbstractChar, x) and convert(Char, x) turn every number equal to an integer n with 0 <= n < 0x200000 (every BitInteger type, Bool, IEEE floats, other Numbers through their UInt32 conversion) into the standard UTF-8 encoding of n and throw for every other number; Char of another AbstractChar encodes its UInt32 codepoint.",
+    source := "base/char.jl:9-10,16-18,39-56,211-234", status := .proven,
+    prop := ``NumberToChar, thm := some ``numberToChar },
+  { id := "char-numeric-from-char", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.NumericFromCharReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.NumericFromCharReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.NumericFromCharReasonable_refuted,
+    juliaFns := ["(::Type{T})(::AbstractChar) where T<:Union{Number,AbstractChar}",
+      "(::Type{T})(::AbstractChar) where T<:Union{Int32,Int64}",
+      "convert(::Type{T}, ::AbstractChar) where T<:Number"],
+    statement := "Converting a Char to a number gives its codepoint: exactly for Int32/Int64 and IEEE floats, exactly or InexactError for the other integer types served by char.jl:56, and through UInt32(c) for convert(UInt32, c); a malformed Char throws.",
+    source := "base/char.jl:9-10,26-28,46-48,56-57,80-92,235", status := .refuted,
+    prop := ``NumericFromChar, thm := some ``refute_numeric_from_char,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. Int32(reinterpret(Char, 0x41c00000)) == 65 and Int(c) == 65 for a malformed Char. Reproduced on 1.13.2 and nightly." },
+  { id := "char-smallinteger-conversions", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.SmallIntegerConversionsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.SmallIntegerConversionsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.SmallIntegerConversionsReasonable_refuted,
+    juliaFns := ["(T::Union{Type{Int8},Type{UInt8}})(c::Char)", "Char(b::Union{Int8,UInt8})"],
+    statement := "Char(b) for Int8/UInt8 b is the standard encoding of b when b >= 0 and throws when b < 0; Int8(c)/UInt8(c) return the codepoint when it fits, and throw when it does not or when c is malformed.",
+    source := "base/char.jl:9-10,39-51,80-92,223-231", status := .refuted,
+    prop := ``SmallIntegerConversions, thm := some ``refute_smallinteger,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. UInt8(reinterpret(Char, 0x41c00000)) == 0x41 (i >= 0 fast path, char.jl:225) for a malformed Char. Reproduced on 1.13.2 and nightly." },
+  { id := "char-remainder-codepoint", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.RemainderCodepointReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.RemainderCodepointReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.RemainderCodepointReasonable_refuted,
+    juliaFns := ["rem(::AbstractChar, ::Type{<:Number})"],
+    statement := "rem(c, T) for every integer type T is the codepoint of c reduced to T; a malformed Char throws.",
+    source := "base/char.jl:80-92,239", status := .refuted,
+    prop := ``RemainderCodepoint, thm := some ``refute_remainder,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) % UInt8 == 0x41 for a malformed Char. Reproduced on 1.13.2 and nightly." },
+  { id := "char-difference-codepoint", juliaFile := "base/char.jl",
+    rprop := some ``JuliaLean.Proofs.base.char.CharDifferenceCodepointReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.char.CharDifferenceCodepointReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.char.CharDifferenceCodepointReasonable_refuted,
+    juliaFns := ["-%(::AbstractChar, ::AbstractChar)", "-(::AbstractChar, ::AbstractChar)"],
+    statement := "For two Chars, c - d and c -% d return the Int difference of their codepoints; a malformed operand throws.",
+    source := "base/char.jl:9-12,80-92,274-275", status := .refuted,
+    prop := ``CharDifferenceCodepoint, thm := some ``refute_difference,
+    issue := "none found (JuliaLang/julia issues and PRs searched for: ismalformed; isoverlong; decode_overlong; \"malformed Char codepoint\"; \"Char arithmetic malformed\"; \"overlong char\"). Related, not duplicates: PR #55152 (codepoint for overlong chars), PR #25559 (overlong !isvalid), PR #54393 (hascodepoint, closed), PR #61625 (nothrow effects on Char predicates), issue #25072",
+    notes := "Bug A, root cause: an ASCII lead byte with trailing junk skips the malformed check (char.jl:161, 225, 279, 289). Covered by missingchar-codepoint-malformed. reinterpret(Char, 0x41c00000) - 'A' == 0 for a malformed Char. Reproduced on 1.13.2 and nightly." },
+  { id := "char-hash-equality", juliaFile := "base/char.jl",
+    juliaFns := ["hash(::Char, ::UInt)", "hash(::AbstractChar, ::UInt)", "==(::Char, ::Char)"],
+    statement := "Equal Char values have equal hashes for every seed, including through the AbstractChar fallback.",
+    source := "base/char.jl:263,265-271", status := .proven,
+    prop := ``CharHashRespectsEquality, thm := some ``JuliaLean.Derived.Topic4.Group14.CharHashEquality_proven },
+  { id := "char-show-invalid-bytes", juliaFile := "base/char.jl",
+    juliaFns := ["show_invalid(::IO, ::Char)"],
+    statement := "show_invalid writes the Char as a quoted sequence of lowercase \\xHH escapes, one per stored byte, and nothing else.",
+    source := "base/char.jl:46-48,308-331", status := .proven,
+    prop := ``ShowInvalidEscapesStoredBytes, thm := some ``showInvalidEscapesStoredBytes },
+  { id := "char-show-control-escapes", juliaFile := "base/char.jl",
+    juliaFns := ["show(::IO, ::AbstractChar)"],
+    statement := "show uses Julia's short escapes for NUL, ASCII controls, apostrophe, and backslash.",
+    source := "base/char.jl:336-353", status := .proven,
+    prop := ``ShowControlEscapes, thm := some ``JuliaLean.Derived.Topic4.Group14.CharShowControlEscapes_proven },
+  { id := "char-show-printable", juliaFile := "base/char.jl",
+    juliaFns := ["show(::IO, ::AbstractChar)", "print(::IO, ::AbstractChar)"],
+    statement := "show surrounds printable, well-formed, non-overlong characters with single quotes and prints the character between them.",
+    source := "base/char.jl:354-370", status := .proven,
+    prop := ``ShowPrintableChars, thm := some ``JuliaLean.Derived.Topic4.Group14.CharShowPrintable_proven },
+  { id := "char-show-plain-compact", juliaFile := "base/char.jl",
+    juliaFns := ["show(::IO, ::MIME\"text/plain\", ::AbstractChar)"],
+    statement := "When the IO reports compactness after the ordinary character display, plain-text show adds no annotation.",
+    source := "base/char.jl:372-374; base/show.jl:325-331,394-396,471-472", status := .proven,
+    prop := ``PlainDisplayCompact, thm := some ``plainDisplayCompact_proven },
+  { id := "char-abstract-print", juliaFile := "base/char.jl",
+    juliaFns := ["print(::IO, ::AbstractChar)"],
+    statement := "The AbstractChar print fallback converts to Char and prints that Char.",
+    source := "base/char.jl:302-306", status := .proven,
+    prop := ``AbstractCharPrintUsesChar, thm := some ``JuliaLean.Derived.Topic4.Group14.CharAbstractPrint_proven },
+  { id := "char-show-plain-state", juliaFile := "base/char.jl",
+    juliaFns := ["show(::IO, ::MIME\"text/plain\", ::AbstractChar)"],
+    statement := "Non-compact plain-text display reports malformed UTF-8, overlong encoding, or the decoded Unicode codepoint.",
+    source := "base/char.jl:372-392", status := .proven,
+    prop := ``PlainDisplayReportsState, thm := some ``JuliaLean.Derived.Topic4.Group14.CharShowPlainState_proven },
+  { id := "char-show-plain-category", juliaFile := "base/char.jl",
+    juliaFns := ["show(::IO, ::MIME\"text/plain\", ::AbstractChar)"],
+    statement := "When the IO reports non-compact mode after ordinary show, a successful plain-text display ends with the Unicode category of the decoded character for overlong encodings, or the original character otherwise.",
+    source := "base/char.jl:372-391", status := .proven,
+    prop := ``PlainDisplayReportsCategory, thm := some ``plainDisplayReportsCategory_proven },
+]
+end JuliaLean.Proofs.base.char

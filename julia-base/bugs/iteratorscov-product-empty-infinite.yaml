@@ -73,3 +73,7 @@ covers: [iteratorsr4-product-trait-cardinality, iteratorscov-product-empty-infin
 lean:
   property: JuliaLean.IteratorsCov.ProductSizeSound
   theorem: JuliaLean.IteratorsCov.productSizeSound_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.Layer5.ProductSizeQuerySoundReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)
+    - JuliaLean.Proofs.base.iterators.Layer4.ProductSizeSoundReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)

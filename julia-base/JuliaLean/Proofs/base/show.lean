@@ -84,7 +84,7 @@ def IOContextMissingKeyUsesDefault : Prop :=
 def IOContextGetHaskey : Prop :=
   IOContextGetImpliesHaskey ∧ IOContextMissingKeyUsesDefault
 
-namespace Round3
+namespace Layer3
 
 open _root_.JuliaLean.base.show _root_.JuliaLean.base.dict
 
@@ -122,9 +122,9 @@ def IOContextParentLookupInheritance : Prop :=
         get_IOContext symEq child key fallback = get_IOContext symEq parent key fallback ∧
         haskey (.context child) key = haskey (.context parent) key
 
-end Round3
+end Layer3
 
-namespace ChatGPTBatch2.Group3
+namespace DerivedTopic2.Group3
 
 open _root_.JuliaLean.base.dict _root_.JuliaLean.base.show
 
@@ -182,10 +182,10 @@ theorem ShowR2IocontextGetHaskey_proven :
   · intro Io V ctx key fallback h
     exact lookupMissingUsesDefault symEq ctx.dict key fallback h
 
-end ChatGPTBatch2.Group3
+end DerivedTopic2.Group3
 end JuliaLean.Proofs.base.show
 
-namespace JuliaLean.ChatGPT.Batch3.Group4
+namespace JuliaLean.Derived.Topic3.Group4
 
 open JuliaLean.base.show JuliaLean.base.dict
 
@@ -239,7 +239,7 @@ theorem showMkContextDict {Io V : Type} (io : JIO Io V)
 
 /-- show-r2-iocontext-newest: the new pair precedes the inherited dictionary. -/
 theorem ShowR2IocontextNewest_proven :
-    JuliaLean.Proofs.base.show.Round3.IOContextNewestPairOverride := by
+    JuliaLean.Proofs.base.show.Layer3.IOContextNewestPairOverride := by
   intro Io V Ty p a parent key new fallback child h
   have hc : mkIOContext (.context parent) ((key, new) :: parent.dict) = child := by
     change Except.ok (mkIOContext (.context parent) ((key, new) :: parent.dict)) =
@@ -278,7 +278,7 @@ theorem showPairSuccess {Io V Ty W : Type}
 
 /-- show-r2-iocontext-bool-options: successful Bool conversion preserves the option. -/
 theorem ShowR2IocontextBoolOptions_proven :
-    JuliaLean.Proofs.base.show.Round3.IOContextBooleanOptionOverride := by
+    JuliaLean.Proofs.base.show.Layer3.IOContextBooleanOptionOverride := by
   intro Io V Ty p a io key value child _ h
   obtain ⟨dict, rfl⟩ := showPairSuccess p a io key value (a.ofBool value)
     (boolConv a) rfl child h
@@ -294,7 +294,7 @@ theorem ShowR2IocontextBoolOptions_proven :
 
 /-- show-r2-iocontext-typeinfo: successful type conversion stores the type value. -/
 theorem ShowR2IocontextTypeinfo_proven :
-    JuliaLean.Proofs.base.show.Round3.IOContextTypeinfoOverride := by
+    JuliaLean.Proofs.base.show.Layer3.IOContextTypeinfoOverride := by
   intro Io V Ty p a io T child h
   have hp : IOContext_pair p a (fieldConv Sym) (typeConv a) io ("typeinfo", T) =
       .ok child := by
@@ -324,7 +324,7 @@ theorem ShowR2IocontextTypeinfo_proven :
 
 /-- show-r2-iocontext-parent: replacement preserves the entire dictionary. -/
 theorem ShowR2IocontextParent_proven :
-    JuliaLean.Proofs.base.show.Round3.IOContextParentLookupInheritance := by
+    JuliaLean.Proofs.base.show.Layer3.IOContextParentLookupInheritance := by
   intro Io V Ty p a replacement parent child h
   have hc : mkIOContext (.plain replacement) parent.dict = child := by
     change Except.ok (mkIOContext (.plain replacement) parent.dict) = Except.ok child at h
@@ -332,7 +332,7 @@ theorem ShowR2IocontextParent_proven :
   rw [← hc]
   intro key fallback
   exact ⟨rfl, rfl⟩
-end JuliaLean.ChatGPT.Batch3.Group4
+end JuliaLean.Derived.Topic3.Group4
 
 
 namespace JuliaLean.ShowCov.Methods.ShowFile
@@ -1867,35 +1867,35 @@ def entries : List Entry := [
       "haskey(io::IOContext, key)"]
     statement := "For :compact, :limit, :color, and :hexunsigned, the public pair constructor preserves the supplied Bool for get and marks the key present."
     source := "base/show.jl:383-457,465-475,510-531; base/dict.jl:828-849"
-    status := .proven, prop := ``Round3.IOContextBooleanOptionOverride, thm := some ``JuliaLean.ChatGPT.Batch3.Group4.ShowR2IocontextBoolOptions_proven },
+    status := .proven, prop := ``Layer3.IOContextBooleanOptionOverride, thm := some ``JuliaLean.Derived.Topic3.Group4.ShowR2IocontextBoolOptions_proven },
   { id := "show-r2-iocontext-typeinfo", juliaFile := "base/show.jl"
     juliaFns := ["IOContext(io::IO, KV::Pair...)", "get(io::IOContext, key, default)",
       "haskey(io::IOContext, key)"]
     statement := "A public IOContext pair with :typeinfo=>T is returned by get and remains present."
     source := "base/show.jl:383-457,465-475,520-531; base/dict.jl:828-849"
-    status := .proven, prop := ``Round3.IOContextTypeinfoOverride, thm := some ``JuliaLean.ChatGPT.Batch3.Group4.ShowR2IocontextTypeinfo_proven },
+    status := .proven, prop := ``Layer3.IOContextTypeinfoOverride, thm := some ``JuliaLean.Derived.Topic3.Group4.ShowR2IocontextTypeinfo_proven },
   { id := "show-r2-iocontext-parent", juliaFile := "base/show.jl"
     juliaFns := ["IOContext(io::IO, context::IOContext)", "get(io::IOContext, key, default)",
       "haskey(io::IOContext, key)"]
     statement := "Wrapping an IOContext with a replacement stream preserves get results and key presence for every key."
     source := "base/show.jl:371-382,465-475"
-    status := .proven, prop := ``Round3.IOContextParentLookupInheritance, thm := some ``JuliaLean.ChatGPT.Batch3.Group4.ShowR2IocontextParent_proven },
+    status := .proven, prop := ``Layer3.IOContextParentLookupInheritance, thm := some ``JuliaLean.Derived.Topic3.Group4.ShowR2IocontextParent_proven },
   { id := "show-r2-iocontext-newest", juliaFile := "base/show.jl"
     juliaFns := ["IOContext(io::IO, KV::Pair...)", "get(io::IOContext, key, default)",
       "haskey(io::IOContext, key)"]
     statement := "A newly added pair takes precedence over an older value for the same key and remains present."
     source := "base/show.jl:366-370,383-457,465-475; base/dict.jl:782,828-849"
-    status := .proven, prop := ``Round3.IOContextNewestPairOverride, thm := some ``JuliaLean.ChatGPT.Batch3.Group4.ShowR2IocontextNewest_proven },
+    status := .proven, prop := ``Layer3.IOContextNewestPairOverride, thm := some ``JuliaLean.Derived.Topic3.Group4.ShowR2IocontextNewest_proven },
   { id := "show-r2-iocontext-get-haskey", juliaFile := "base/show.jl"
     juliaFns := ["get(io::IOContext, key, default)", "haskey(io::IOContext, key)"]
     statement := "A successful get result implies haskey is true, and an absent key returns the caller's default."
     source := "base/show.jl:465-475; base/dict.jl:828-849"
-    status := .proven, prop := ``IOContextGetHaskey, thm := some ``ChatGPTBatch2.Group3.ShowR2IocontextGetHaskey_proven },
+    status := .proven, prop := ``IOContextGetHaskey, thm := some ``DerivedTopic2.Group3.ShowR2IocontextGetHaskey_proven },
   { id := "show-r4-nothing-show-output", juliaFile := "base/show.jl"
     juliaFns := ["show(io, ::Nothing)"]
     statement := "For an IOBuffer, the public show method produces the bytes for the Julia literal nothing."
     source := "base/show.jl:1424"
-    status := .proven, prop := ``NothingShowOutput, thm := some ``JuliaLean.ChatGPT.Batch3.Group4.ShowR4NothingShowOutput_proven }
+    status := .proven, prop := ``NothingShowOutput, thm := some ``JuliaLean.Derived.Topic3.Group4.ShowR4NothingShowOutput_proven }
 ] ++ [
   entry "showcov-show-l6" "base/show.jl" "show(io::IO, ::MIME\"text/plain\", u::UndefInitializer)" "The source-order model of show(io::IO, ::MIME\"text/plain\", u::UndefInitializer) has a result for every allowed input." ``P6 ``p6,
   entry "showcov-show-l14" "base/show.jl" "show(io::IO, ::MIME\"text/plain\", r::AbstractRange)" "The source-order model of show(io::IO, ::MIME\"text/plain\", r::AbstractRange) has a result for every allowed input." ``P14 ``p14,

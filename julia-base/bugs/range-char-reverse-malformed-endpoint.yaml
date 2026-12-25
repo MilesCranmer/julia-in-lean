@@ -1,0 +1,103 @@
+id: range-char-reverse-malformed-endpoint
+title: "Reversing a Char range canonicalizes a malformed endpoint"
+priority: P3
+kind: wrong-result
+area: Ranges
+files:
+  - base/range.jl
+  - base/char.jl
+functions:
+  - reverse(::StepRange{Char, Int64})
+  - StepRange(::Char, ::Int64, ::Char)
+  - steprange_last
+  - +%(::Char, ::Integer)
+summary: |
+  A two-element Char range starts with the malformed raw value 0x61620000.
+  Reversing the range replaces that endpoint with canonical 'a' (0x61000000),
+  so collect(reverse(r)) differs from reverse(collect(r)).
+likelihood: |
+  Requires a malformed Char made through reinterpret or equivalent raw storage.
+  Ordinary valid character literals and string iteration are unaffected.
+maybe_intended: |
+  Char can losslessly store malformed byte sequences, but arithmetic on malformed
+  Char values has limited guarantees. Even so, reverse accepts the constructed
+  range and silently changes one of its elements rather than rejecting it.
+reproducer: |
+  id = "range-char-reverse-malformed-endpoint"
+  a = reinterpret(Char, UInt32(0x61620000))
+  r = a:1:'b'
+  q = reverse(r)
+  raw_r = reinterpret.(UInt32, collect(r))
+  raw_q = reinterpret.(UInt32, collect(q))
+  raw_reversed = reinterpret.(UInt32, reverse(collect(r)))
+  control = collect(reverse('a':1:'c')) == reverse(collect('a':1:'c'))
+
+  println("isvalid(a) = ", isvalid(a))
+  println("typeof(r) = ", typeof(r), ", length(r) = ", length(r))
+  println("raw collect(r) = ", raw_r)
+  println("raw collect(reverse(r)) = ", raw_q)
+  println("raw reverse(collect(r)) = ", raw_reversed)
+  println("collect(reverse(r)) == reverse(collect(r)) = ",
+          collect(q) == reverse(collect(r)))
+  println("control valid Char range reversal = ", control)
+
+  reproduced =
+      !isvalid(a) && length(r) == 2 &&
+      raw_r == UInt32[0x61620000, 0x62000000] &&
+      raw_q == UInt32[0x62000000, 0x61000000] &&
+      raw_reversed == UInt32[0x62000000, 0x61620000] &&
+      collect(q) != reverse(collect(r)) && control
+  println((reproduced ? "REPRODUCED " : "NOT_REPRODUCED ") * id)
+output:
+  release: |
+    isvalid(a) = false
+    typeof(r) = StepRange{Char, Int64}, length(r) = 2
+    raw collect(r) = UInt32[0x61620000, 0x62000000]
+    raw collect(reverse(r)) = UInt32[0x62000000, 0x61000000]
+    raw reverse(collect(r)) = UInt32[0x62000000, 0x61620000]
+    collect(reverse(r)) == reverse(collect(r)) = false
+    control valid Char range reversal = true
+    REPRODUCED range-char-reverse-malformed-endpoint
+  nightly: |
+    isvalid(a) = false
+    typeof(r) = StepRange{Char, Int64}, length(r) = 2
+    raw collect(r) = UInt32[0x61620000, 0x62000000]
+    raw collect(reverse(r)) = UInt32[0x62000000, 0x61000000]
+    raw reverse(collect(r)) = UInt32[0x62000000, 0x61620000]
+    collect(reverse(r)) == reverse(collect(r)) = false
+    control valid Char range reversal = true
+    REPRODUCED range-char-reverse-malformed-endpoint
+reproduced: {release: true, nightly: true}
+expected: |
+  Reversing a range preserves every stored element and only reverses their order,
+  so the raw first element must remain 0x61620000 at the end of the reverse.
+promised_by: |
+  The reverse docstring at base/array.jl:2212-2216 says reverse returns a reversed
+  copy. A StepRange is an AbstractVector, and base/range.jl:1435 implements its
+  specialized reverse.
+cause: |
+  base/range.jl:1435 reconstructs an OrdinalRange as
+  last(r):negate(step(r)):first(r). The StepRange constructor at lines 344-349
+  recomputes its stored stop through steprange_last. For the malformed stop,
+  Char addition at base/char.jl:286-294 uses only the leading ASCII byte and
+  returns canonical 'a', discarding the remaining raw byte.
+possible_fix: |
+  Reverse a StepRange without recomputing or canonicalizing its accepted endpoint,
+  or reject malformed Char endpoints before constructing or reversing the range.
+duplicates:
+  issues:
+    - {number: 59800, state: open, relation: related}
+  queries:
+    - "Char range reverse malformed"
+    - "StepRange Char reverse"
+    - "reverse malformed Char range"
+    - "reinterpret Char range reverse"
+  notes: |
+    No direct issue or pull request was found. Issue #59800 discusses the broader
+    validity of reinterpret-only Char representations.
+lean:
+  property: JuliaLean.Proofs.Search.ranges.CharReverseIterationReasonable
+  theorem: JuliaLean.Proofs.Search.ranges.charReverseIterationReasonable_refuted
+  notes: |
+    The full statement has a separate typemin(Int64) step-negation refutation.
+covers: [search-ranges-relations-char-reverse]

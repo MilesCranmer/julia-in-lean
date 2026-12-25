@@ -1,0 +1,66 @@
+id: complex-exp10-phase-overflow
+covers: [complex-exp-log-special-values]
+title: "Complex exp10 throws when finite phase scaling overflows"
+priority: P3
+kind: wrong-exception
+area: Complex
+files: [base/complex.jl, base/special/exp.jl]
+functions: ["exp10(::Complex)"]
+summary: |
+  exp10(complex(0.0, floatmax(Float64))) throws DomainError because the
+  implementation multiplies the finite imaginary component by log(10),
+  overflowing the phase to Inf before calling sincos. The mathematical result
+  is finite with magnitude exactly one.
+likelihood: |
+  Requires a finite imaginary component above floatmax(Float64)/log(10), so the
+  input is extreme. The result itself does not approach overflow: every purely
+  imaginary complex exp10 value lies on the unit circle.
+maybe_intended: |
+  No. The input is finite, the result has magnitude one, and the exp10 docstring
+  specifies no DomainError for finite complex inputs. exp2 at the same input
+  reaches sincos with a finite phase because log(2) is below one.
+reproducer: |
+  M = floatmax(Float64)
+  exp10(complex(0.0, M))
+output:
+  release: |
+    exp10(complex(0.0, M)): DomainError: sincos(x) is only defined for finite x.
+    REPRODUCED complex-exp10-phase-overflow
+  nightly: |
+    exp10(complex(0.0, M)): DomainError: sincos(x) is only defined for finite x.
+    REPRODUCED complex-exp10-phase-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  A finite ComplexF64 value of magnitude one, or at minimum no exception for
+  this finite input. No low-precision BigFloat phase is used as a reference.
+promised_by: |
+  The exp10 docstring at base/special/exp.jl:373-388 defines the function as
+  10^x and specifies no DomainError for finite Complex inputs. For z = iy,
+  abs(10^z) = abs(exp(i*y*log(10))) = 1.
+cause: |
+  base/complex.jl:783-788 computes theta = imag(z)*log(10) in the component
+  type and passes it directly to sincos. At floatmax(Float64), multiplication
+  by log(10) overflows to Inf although the phase factor only controls direction
+  on the unit circle. sincos then rejects the infinite intermediate.
+possible_fix: |
+  Form the phase in units of pi without an overflowing intermediate, for example
+  imag(z)*(log(10)/pi), and use sincospi, with a separate nonfinite-input path.
+duplicates:
+  issues:
+    - {number: 21200, state: closed, relation: related}
+  prs:
+    - {number: 24497, state: merged, relation: introduced}
+  queries: ["exp10 Complex overflow", "exp10 complex floatmax", "exp10(complex", "sincos(x) is only defined for finite x", "complex exponential infinite imaginary"]
+  notes: |
+    No direct report was found. Issue #21200 concerned missing exp2/exp10 methods
+    for Complex{Bool}. PR #24497 added the current complex exp2 and exp10 methods,
+    including the overflowing phase multiplication, while addressing complex
+    power dispatch. This has a different cause and fix from
+    bugs/complex-exp-intermediate-overflow.yaml, which overflows final products
+    after computing a finite phase.
+lean:
+  property: JuliaLean.Proofs.base.complex.ExpLogSpecialValues
+  theorem: JuliaLean.Proofs.base.complex.expLogSpecialValues_refuted
+  notes: |
+    The compiled refutation uses
+    exp10(complex(0.0, floatmax(Float64))), the witness recorded here.

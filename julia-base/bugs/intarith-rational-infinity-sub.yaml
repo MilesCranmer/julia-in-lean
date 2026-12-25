@@ -50,5 +50,8 @@ duplicates:
     - 'gh search issues --repo JuliaLang/julia rational infinity --limit 40'
     - 'gh search prs --repo JuliaLang/julia rational unsigned infinity --limit 30'
 lean:
-  property: JuliaLean.Proofs.base.rational.Round4.infinity_sub
-  theorem: JuliaLean.ChatGPT.Batch4.Group19.IntarithRationalInfinitySub_refuted
+  property: JuliaLean.Proofs.base.rational.Layer4.infinity_sub
+  theorem: JuliaLean.Derived.Topic4.Group19.IntarithRationalInfinitySub_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Layer4.infinity_subReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/ConversionTiers.lean`) compiles with the same witness.

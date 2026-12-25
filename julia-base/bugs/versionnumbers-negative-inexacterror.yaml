@@ -71,3 +71,6 @@ duplicates:
 lean:
   property: JuliaLean.VersionNumbers.NegativeArgumentError
   theorem: JuliaLean.VersionNumbers.negativeArgumentError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.VersionNumbers.NegativeArgumentErrorReasonable_refuted (`JuliaLean/Proofs/base/version.lean`)

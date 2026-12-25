@@ -73,3 +73,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.UnaryCallReparses
   theorem: JuliaLean.Show.unaryCallReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.UnaryCallReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

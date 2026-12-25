@@ -1,0 +1,67 @@
+id: mathfuncs-log-rational-base-rounding
+title: "log returns Inf for a Rational base above one whose Float64 conversion rounds to one"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/math.jl, base/rational.jl]
+functions: ["log(::Rational{Int64}, ::Rational{Int64})", "log(::Number, ::Number)"]
+summary: |
+  With b = 9007199254740993//9007199254740992, log(b, 2) returns Inf
+  because b first rounds to Float64(1.0). A 256-bit calculation gives the finite
+  Float64 result 6.24331476816536e15.
+likelihood: |
+  The input is an exact Rational{Int64} just above one and an ordinary integer
+  argument. Bases close to one occur in compounding, decay, and repeated-growth
+  calculations, where the corresponding logarithm is large but finite.
+maybe_intended: |
+  The generic logarithm returns floating point, but converting each operand
+  before forming the logarithm can erase the fact that a valid base differs
+  from one. This changes a finite mathematical result into infinity rather than
+  introducing a small rounding error.
+reproducer: |
+  Stored at repro/mathfuncs-log-rational-base-rounding.jl. Run with
+  `julia repro/mathfuncs-log-rational-base-rounding.jl`.
+output:
+  release: |
+    base = 9007199254740993//9007199254740992; Float64(base) = 1.0
+    log(base, 2) = Inf; expected = 6.24331476816536e15
+    log(3//2, 2) = 1.7095112913514547; expected = 1.7095112913514547
+    REPRODUCED mathfuncs-log-rational-base-rounding
+  nightly: |
+    base = 9007199254740993//9007199254740992; Float64(base) = 1.0
+    log(base, 2) = Inf; expected = 6.24331476816536e15
+    log(3//2, 2) = 1.7095112913514547; expected = 1.7095112913514547
+    REPRODUCED mathfuncs-log-rational-base-rounding
+reproduced: {release: true, nightly: true}
+expected: |
+  Return a finite Float64 close to 6.24331476816536e15, matching evaluation of
+  the exact rational base at sufficient precision followed by one conversion.
+promised_by: |
+  base/math.jl:262-265 at f755f49a defines log(b,x) as the base-b logarithm of x.
+  The demonstrated b is positive and unequal to one, and its mathematical
+  logarithm is finite.
+cause: |
+  base/math.jl:304 promotes both arguments to Rational{Int64}, then line 259
+  computes log(x)/log(b). The generic unary log fallback converts each Rational
+  to Float64. Conversion maps b to exactly 1.0, so log(b) becomes zero and the
+  division returns Inf.
+possible_fix: |
+  For exact Real inputs whose ordinary floating conversion collapses a valid
+  base to one, evaluate the logarithm ratio at enough BigFloat precision to
+  distinguish the base and convert the completed result once.
+duplicates:
+  issues: []
+  prs:
+    - {number: 49749, state: draft, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia log Rational base rounds to 1 Inf'
+    - 'repo:JuliaLang/julia "log" "Rational" "base" precision'
+    - 'repo:JuliaLang/julia log Rational base precision'
+  notes: |
+    No exact duplicate was identified. PR 49749 improves conversion of a
+    Rational to its correctly rounded float, but this exact base correctly
+    rounds to 1.0; log must preserve more information until after division.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

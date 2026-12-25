@@ -1,5 +1,6 @@
 import JuliaLean.base.namedtuple
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/namedtuple.jl`
@@ -390,6 +391,44 @@ theorem mergeZipAgrees_refuted : ¬ MergeZipAgrees := by
       = .ok ⟨⟨["x"], [.any]⟩, [Value.box ()]⟩ := by rfl
   rw [hl, hr] at hc
   contradiction
+
+open JuliaLean.Reasonable
+
+def HaskeyIntegerReasonable : Prop :=
+  ∀ (native : Bool) (nt : ModelNT) (i : Int) (default : Value) (fallback : Unit → Value),
+    ReasonableInt i → nt.values.length = nt.type.names.length →
+    let key := if native then Key.nativeInteger i else Key.integer i
+    let inBounds := 1 ≤ i ∧ i ≤ Int.ofNat nt.values.length
+    haskey nt key = .ok (decide inBounds) ∧
+    getDefault nt key default = (if inBounds then getfieldIndex nt i else .ok default) ∧
+    getDefaultFunction fallback nt key = (if inBounds then getfieldIndex nt i else .ok (fallback ()))
+
+theorem haskeyIntegerReasonable_weaken : HaskeyInteger → HaskeyIntegerReasonable :=
+  fun h native nt i d f _ => h native nt i d f
+
+theorem haskeyIntegerReasonable_refuted : ¬ HaskeyIntegerReasonable := by
+  intro h
+  have hb := h false ⟨⟨["a"], [.any]⟩, [Value.box ()]⟩
+    1 (Value.box ()) (fun _ => Value.box ()) (by decide) rfl
+  cases hb.1
+
+def MergeZipAgreesReasonable : Prop :=
+  ∀ (generated : Bool) (typeofValue : Value → TypeTag) (a : ModelNT)
+    (keys : List String) (values : List Value),
+    ReasonableInt (a.values.length : Int) →
+    ReasonableInt (keys.length : Int) → ReasonableInt (values.length : Int) →
+    mergeZip generated typeofValue a keys values =
+      mergeIterator generated tupleToNamedTuple typeofValue a
+        ((keys.zip values).map fun (key, value) => ⟨.symbol key, value⟩)
+
+theorem mergeZipAgreesReasonable_weaken : MergeZipAgrees → MergeZipAgreesReasonable :=
+  fun h g ty a ks vs _ _ _ => h g ty a ks vs
+
+theorem mergeZipAgreesReasonable_refuted : ¬ MergeZipAgreesReasonable := by
+  intro h
+  have bad := h true (fun _ => .any) ⟨⟨["x"], [.any]⟩, [Value.box ()]⟩ ["x", "x"]
+    [Value.box (), Value.box ()] (by decide) (by decide) (by decide)
+  cases bad
 
 /-! ## Added proofs -/
 universe u v
@@ -1614,6 +1653,8 @@ def entries : List Entry := [
     statement := "Integer keys address the corresponding one-based named-tuple field; missing integer keys use the supplied default."
     source := "base/namedtuple.jl:384-386 (integer and symbol key methods)"
     status := .refuted, prop := ``HaskeyInteger, thm := some ``haskeyInteger_refuted,
+    rprop := some ``HaskeyIntegerReasonable, rweaken := some ``haskeyIntegerReasonable_weaken,
+    rstatus := .refuted, rthm := some ``haskeyIntegerReasonable_refuted,
     notes := "Non-native integer keys throw TypeError in isdefined; repro/tuples-namedtuple-haskey-integer.jl."
     issue := "none found (queries: haskey NamedTuple, NamedTuple get Integer, isdefined Int32)" },
   { id := "tuples-namedtuple-merge", juliaFile := "base/namedtuple.jl"
@@ -1653,6 +1694,8 @@ def entries : List Entry := [
     statement := "Merging a zip of key and value iterators agrees with merging the iterator's key-value pairs."
     source := "base/namedtuple.jl:354-357 (merge iterator contract)"
     status := .refuted, prop := ``MergeZipAgrees, thm := some ``mergeZipAgrees_refuted,
+    rprop := some ``MergeZipAgreesReasonable, rweaken := some ``mergeZipAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``mergeZipAgreesReasonable_refuted,
     notes := "Duplicate-key zip merging throws while collected-pair merging succeeds; repro/sorttuplescov-merge-zip.jl."
     issue := "none found (queries: merge NamedTuple zip, merge zip duplicate, NamedTuple merge iterator)" },
   { id := "sorttuplescov-namedtuple-show", juliaFile := "base/namedtuple.jl"

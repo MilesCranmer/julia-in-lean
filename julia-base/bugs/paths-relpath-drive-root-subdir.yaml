@@ -1,0 +1,69 @@
+id: paths-relpath-drive-root-subdir
+covers: [paths-relpath-roundtrip]
+title: "Windows relpath from a subdirectory misresolves a drive-root destination"
+priority: P2
+kind: wrong-result
+area: Paths
+files: [base/path.jl]
+functions: ["relpath(::AbstractString, ::AbstractString)", "joinpath(::AbstractString, ::AbstractString)", "abspath(::AbstractString)"]
+summary: |
+  With cwd C:\a, relpath("..", "/") returns "C:". Joining that result to
+  abspath("/") produces "C:", which abspath resolves as C:\a\ instead of
+  the requested drive root C:\.
+likelihood: |
+  A caller computing a relative path to a root directory can silently resolve
+  the result to the current working directory instead of the requested root.
+maybe_intended: |
+  No. relpath should identify the destination path, and joining its result to
+  the absolute start must not change that destination.
+reproducer: |
+  Run repro/paths-relpath-drive-root-subdir.jl. The pinned nightly harness
+  runs the Windows relpath implementation copied from base/path.jl. For Julia 1.13.2, the
+  reproducer loads the 1.13.2 Windows path harness and adds the Windows
+  relpath implementation from v1.13.2/base/path.jl with its Windows branch
+  selected. Both paths are exercised on Linux.
+output:
+  release: |
+    relpath("..", "/") = "C:"
+    abspath("/") = "\\"
+    joinpath(start, relative) = "C:"
+    resolved = "C:\\a\\"
+    expected = "C:\\"
+    REPRODUCED paths-relpath-drive-root-subdir
+  nightly: |
+    relpath("..", "/") = "C:"
+    abspath("/") = "\\"
+    joinpath(start, relative) = "C:"
+    resolved = "C:\\a\\"
+    expected = "C:\\"
+    REPRODUCED paths-relpath-drive-root-subdir
+reproduced: {release: true, nightly: true}
+expected: |
+  The relative result joined to the absolute start should resolve to the same
+  destination as abspath("..").
+promised_by: |
+  The relpath docstring in base/path.jl describes the returned value as a
+  relative filepath to the requested path.
+cause: |
+  Windows relpath strips the drive from the path components after making
+  relative paths; when its result is the drive-only spelling "C:", joining it
+  with the absolute root start creates a drive-relative path. abspath then
+  resolves that path against cwd C:\a.
+possible_fix: |
+  Return a relative path whose Windows drive-relative interpretation cannot
+  change the destination when joined to the absolute start.
+duplicates:
+  issues:
+    - {number: 23646, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'gh search issues --repo JuliaLang/julia relpath Windows drive root'
+    - 'gh search issues --repo JuliaLang/julia relpath Windows C'
+    - 'gh search prs --repo JuliaLang/julia relpath Windows drive root'
+  notes: |
+    Issue #23646 concerns case sensitivity and different-drive behavior, not
+    this drive-root destination mismatch. No exact duplicate was found.
+lean:
+  property: JuliaLean.Proofs.base.path.RelpathDestinationRoundtrip
+  theorem: JuliaLean.Proofs.base.path.relpathDriveRootSubdir_refuted
+  notes: Compiled Lean refutation of the drive-root destination roundtrip.

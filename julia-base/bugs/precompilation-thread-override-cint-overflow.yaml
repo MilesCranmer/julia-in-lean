@@ -1,0 +1,60 @@
+id: precompilation-thread-override-cint-overflow
+title: "Pkg.precompile throws InexactError for oversized JULIA_PRECOMPILE_THREADS"
+priority: P2
+kind: wrong-exception
+area: Precompilation
+files: [base/precompilation.jl]
+functions: ["Base.Precompilation.precompilepkgs", "setup_precompile_jobserver!"]
+summary: |
+  With a parallel precompile request, JULIA_PRECOMPILE_THREADS is parsed as Int
+  and passed to setup_precompile_jobserver!, which converts it to Cint for the
+  native jobserver call. A value above typemax(Cint), such as 2147483648, reaches
+  that conversion and makes Pkg.precompile throw InexactError before compiling
+  the package. The pinned nightly reproduces this failure; Julia 1.13.2 completes
+  the same Pkg.precompile request without the error.
+likelihood: |
+  Requires an explicit JULIA_PRECOMPILE_THREADS value larger than the native
+  jobserver's Cint range and a package precompile request with parallel tasks.
+maybe_intended: |
+  Values larger than the native jobserver can accept cannot be used as a thread
+  budget, but the override is parsed as Int before the narrower conversion fails.
+reproducer: |
+  JULIA_PRECOMPILE_THREADS=2147483648
+  JULIA_NUM_PRECOMPILE_TASKS=2
+  Pkg.precompile()  # InexactError: trunc(Int32, 2147483648) on pinned nightly
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    NO REPRODUCTION on 1.13.2: Pkg.precompile completed
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    REPRODUCED precompilation-thread-override-cint-overflow
+    Pkg.precompile threw InexactError: InexactError: trunc(Int32, 2147483648)
+reproduced: {release: false, nightly: true}
+expected: |
+  The precompile thread budget is checked against the native jobserver's Cint
+  limit before setup. An unsupported value should be rejected explicitly or
+  handled without an uncaught conversion error.
+promised_by: |
+  base/precompilation.jl:3405-3408 reads JULIA_PRECOMPILE_THREADS as a native Int
+  and uses it as the precompile jobserver budget. The selected budget is passed
+  to setup_precompile_jobserver!, whose native boundary accepts Cint.
+cause: |
+  setup_precompile_jobserver! calls jl_precompile_jobserver_create with
+  Cint(ntokens). The parsed value 2147483648 fits Int64 but not Int32, so the
+  conversion throws InexactError before the jobserver call.
+possible_fix: |
+  Check the selected budget against typemin(Cint):typemax(Cint) before the native
+  conversion and report the unsupported JULIA_PRECOMPILE_THREADS value clearly.
+duplicates:
+  issues: []
+  queries:
+    - "issues: JuliaLang/julia JULIA_PRECOMPILE_THREADS InexactError"
+    - "issues: JuliaLang/julia precompile jobserver Cint thread budget"
+    - "issues: JuliaLang/julia JULIA_PRECOMPILE_THREADS overflow"
+lean:
+  property: JuliaLean.Proofs.base.precompilation.JobServerContracts.ThreadBudgetFitsCint
+  theorem: JuliaLean.Proofs.base.precompilation.JobServerContracts.threadBudgetFitsCint_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    JuliaLean.Proofs.base.precompilation.JobServerContracts.threadBudgetFitsCint_reasonable_refuted

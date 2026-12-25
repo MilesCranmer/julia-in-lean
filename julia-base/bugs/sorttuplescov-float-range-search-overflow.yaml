@@ -1,59 +1,127 @@
 id: sorttuplescov-float-range-search-overflow
-title: "searchsortedfirst/last on a float range throw InexactError when the range spans more than floatmax"
+title: "Float range search estimates can overflow or exceed the range bounds"
 priority: P2
 kind: wrong-exception
 area: Sort
-files: [base/sort.jl]
+files: [base/sort.jl, base/range.jl]
 functions: ["searchsortedlast(a::AbstractRange{<:Real}, x::Real, o::FastRangeOrderings)", "searchsortedfirst(a::AbstractRange{<:Real}, x::Real, o::FastRangeOrderings)", "searchsorted(a::AbstractRange{<:Real}, x::Real, o::FastRangeOrderings)"]
 summary: |
-  The float range methods estimate the index as round(Integer, (x - f) / h + 1).
-  When x - first(a) overflows to Inf, round throws InexactError. For
-  r = range(-1e308, 1e308, length=3), searchsortedlast(r, 9e307) throws while
-  searchsortedlast(collect(r), 9e307) == 2; insorted(9e307, r) also throws.
+  For the ordinary Float16 range LinRange(-32, 32, 765), searching for the
+  finite value prevfloat(Float16(32)) produces an estimated index 766 beyond
+  the 765-element range. searchsortedfirst, searchsortedlast, and searchsorted
+  all throw BoundsError, while the collected vector returns 765, 764, and the
+  empty insertion range 765:764.
+  A two-element Float16 StepRangeLen similarly estimates index 4 when searching
+  for its present last value and throws BoundsError instead of returning 2.
+  A third Float64 witness whose span exceeds floatmax produces Inf or NaN in
+  the same estimate and throws InexactError before indexing.
 likelihood: |
-  Low: needs a range whose span exceeds floatmax(Float64) (or the analogous bound for
-  Float32), such as ranges between large negative and positive extremes.
-maybe_intended: ""
+  The first two witnesses use ordinary finite Float16 ranges with 765 and two
+  elements. No input component is extreme. Rounding error in compact range
+  arithmetic is enough to push the estimate beyond the end. The Float64
+  overflow witness is rarer, but all failures come from trusting one unbounded
+  floating-point index estimate.
+maybe_intended: |
+  No. The optimized range methods implement the same searches as the generic
+  vector methods. They may use an estimate for speed, but must return the same
+  insertion positions without indexing outside the range.
 reproducer: |
-  r = range(-1e308, 1e308, length=3)
-  searchsortedlast(collect(r), 9e307)   # 2
-  searchsortedlast(r, 9e307)            # InexactError: Int64(Inf)
+  r16 = LinRange(Float16(-32), Float16(32), 765)
+  x16 = prevfloat(Float16(32))
+  searchsortedfirst(collect(r16), x16)  # 765
+  searchsortedfirst(r16, x16)           # BoundsError at 766
+  searchsortedlast(collect(r16), x16)   # 764
+  searchsortedlast(r16, x16)            # BoundsError at 766
+
+  r2 = Base.StepRangeLen{Float16}(64.03125f0, 0.02f0, 2)
+  searchsortedfirst(collect(r2), last(r2)) # 2
+  searchsortedfirst(r2, last(r2))          # BoundsError at 4
+
+  r64 = range(-1e308, 1e308, length=3)
+  searchsortedlast(collect(r64), 9e307) # 2
+  searchsortedlast(r64, 9e307)          # InexactError: Int64(Inf)
 output:
   release: |
-    2 InexactError
-    REPRODUCED sorttuplescov-float-range-search-overflow
-  nightly: |
-    2 InexactError
-    REPRODUCED sorttuplescov-float-range-search-overflow
-reproduced: {release: true, nightly: true}
-expected: |
-  The same index as on collect(r): 2 for searchsortedlast, 3 for searchsortedfirst.
-promised_by: |
-  base/sort.jl:353-357 and 392-396 (searchsortedfirst/searchsortedlast docstrings):
-  return the first/last index of a value not ordered before/after x; range methods
-  are optimized implementations of the same functions.
-cause: |
-  base/sort.jl:250 and 263: n = round(Integer, (x - f) / h + 1) with no guard against
-  x - f overflowing to Inf.
-possible_fix: |
-  Compute (x - f) / h as x / h - f / h when x - f is not finite, or fall back to the
-  generic binary search when the estimate is not finite.
-duplicates:
-  issues:
-    - {number: 34408, state: open, relation: related}
-  search_notes: |
-    No exact duplicate is known; issue #34408 remains related. Both the range and LinRange examples reproduce on the release and pinned nightly.
-  queries: ["issues: searchsorted float range InexactError", "issues: searchsortedlast range Inf", "issues: searchsorted range overflow float", "issues/prs: searchsorted Float64 range", "issues/prs: searchsortedfirst StepRangeLen", "gh search issues 'searchsorted range InexactError' --repo JuliaLang/julia --limit 50 --json number,title,state,url", "gh search issues 'searchsorted range' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search prs 'searchsorted overflow' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search issues 'searchsorted InexactError' --repo JuliaLang/julia --limit 100 --json number,title,state,url", "gh search issues '34408' --repo JuliaLang/julia --limit 10 --json number,title,state,url"]
-lean:
-  property: JuliaLean.Proofs.base.sort.FloatRangeSearchNoThrow
-  theorem: JuliaLean.ChatGPT.Batch8.Group10.SorttuplescovFloatRangeSearchOverflow_refuted
-current:
-  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
-  reproduced: true
-  output: |
     2 InexactError
     REPRODUCED sorttuplescov-float-range-search-overflow
     LinRange searchsortedfirst expected 3 got InexactError
     LinRange searchsortedlast expected 2 got InexactError
     LinRange searchsorted expected 3:2 got InexactError
     REPRODUCED exact-LinRange-all-searchsorted
+    Float16 LinRange estimate = 766, length = 765
+    searchsortedfirst expected 765 got BoundsError
+    searchsortedlast expected 764 got BoundsError
+    searchsorted expected 765:764 got BoundsError
+    last(r) in r expected true got true
+    REPRODUCED float16-LinRange-search-estimate-out-of-bounds
+    Float16 StepRangeLen searchsortedfirst expected 2 got BoundsError
+    REPRODUCED float16-StepRangeLen-search-estimate-out-of-bounds
+  nightly: |
+    2 InexactError
+    REPRODUCED sorttuplescov-float-range-search-overflow
+    LinRange searchsortedfirst expected 3 got InexactError
+    LinRange searchsortedlast expected 2 got InexactError
+    LinRange searchsorted expected 3:2 got InexactError
+    REPRODUCED exact-LinRange-all-searchsorted
+    Float16 LinRange estimate = 766, length = 765
+    searchsortedfirst expected 765 got BoundsError
+    searchsortedlast expected 764 got BoundsError
+    searchsorted expected 765:764 got BoundsError
+    last(r) in r expected true got true
+    REPRODUCED float16-LinRange-search-estimate-out-of-bounds
+    Float16 StepRangeLen searchsortedfirst expected 2 got BoundsError
+    REPRODUCED float16-StepRangeLen-search-estimate-out-of-bounds
+reproduced: {release: true, nightly: true}
+expected: |
+  Match searching the materialized vectors. For the 765-element Float16
+  LinRange, searchsortedfirst returns 765, searchsortedlast returns 764, and
+  searchsorted returns 765:764. For the two-element StepRangeLen,
+  searchsortedfirst returns 2. For the Float64 witness, searchsortedlast returns
+  2 without throwing.
+promised_by: |
+  base/sort.jl:353-357 and 392-396 document searchsortedfirst and
+  searchsortedlast as returning the first or last insertion index under the
+  ordering. The optimized range methods must preserve those semantics.
+cause: |
+  base/sort.jl:243-266 estimates n with
+  round(Integer, (x - first(a)) / step(a) + 1), then indexes a[n] without
+  checking that n lies in 1:length(a). Compact Float16 arithmetic gives finite
+  out-of-bounds estimates 766 and 4 for the LinRange and StepRangeLen
+  witnesses. In the wide Float64 witness, subtraction and division produce Inf
+  or NaN and round throws.
+possible_fix: |
+  Treat the quotient as an estimate rather than a trusted index. Reject
+  nonfinite estimates, clamp finite estimates to the valid neighboring indices,
+  and compare those elements under the requested ordering before returning an
+  insertion position.
+duplicates:
+  issues:
+    - {number: 34408, state: open, relation: related}
+  prs: []
+  queries:
+    - "issues: searchsorted float range InexactError"
+    - "issues: searchsortedlast range Inf"
+    - "issues: searchsorted range overflow float"
+    - "issues: searchsorted Float16"
+    - "issues: LinRange Float16 searchsorted"
+    - "issues: searchsorted LinRange BoundsError"
+    - "prs: searchsorted Float16"
+    - "prs: LinRange searchsorted BoundsError"
+  notes: |
+    No exact upstream duplicate was found. Issue #34408 is related to floating
+    range search behavior but does not report either index-estimate failure.
+    The finite Float16 and nonfinite Float64 witnesses are one defect: all
+    methods trust an unchecked rounded floating-point estimate as an exact
+    index. The two-element StepRangeLen family is also covered by the report
+    gaps-sort-srl-f64.
+lean:
+  property: JuliaLean.Proofs.base.sort.FloatRangeSearchNoThrow
+  theorem: JuliaLean.Derived.Topic8.Group10.SorttuplescovFloatRangeSearchOverflow_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.FloatRangeSearchNoThrowReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)
+current:
+  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
+  reproduced: true
+  output: |
+    Float64 and Float16 witnesses reproduce with the release output above.

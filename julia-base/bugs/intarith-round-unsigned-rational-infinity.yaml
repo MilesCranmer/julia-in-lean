@@ -56,5 +56,10 @@ duplicates:
     - "Web: site:github.com/JuliaLang/julia Rational unsigned infinity round OverflowError"
 lean:
   property: JuliaLean.Proofs.base.rational.Models1Group20.RoundNativeDefaultCorrect
-  theorem: JuliaLean.ChatGPT.Batch10.Group2.Models1G20RoundNativeDefault_refuted
+  theorem: JuliaLean.Derived.Topic10.Group2.Models1G20RoundNativeDefault_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Models1Group20.RoundNativeDefaultCorrectReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/RationalRangesAndRounding.lean`) and
+    JuliaLean.Proofs.base.rational.MethodContracts.defaultRoundingReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/MethodContracts.lean`) compile with the same witness.
 covers: [rational-default-rounding-selected]

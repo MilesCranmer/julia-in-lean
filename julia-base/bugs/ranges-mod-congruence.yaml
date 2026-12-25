@@ -1,16 +1,20 @@
 id: ranges-mod-congruence
 title: "mod(x, r::AbstractUnitRange) returns a non-congruent value when x - first(r) overflows"
-priority: P2
+priority: P1
 kind: wrong-result
 area: Ranges
 files: [base/range.jl]
 functions: ["mod(::Integer, ::AbstractUnitRange)"]
 summary: |
-  mod(typemin(Int), 1:3) returns 2, but typemin(Int) ≡ 1 (mod 3). The method
-  computes x - first(r) with wrapping subtraction, which changes the residue.
+  mod(0x00, 0x01:0x03) returns 1, although the congruent member of the range
+  is 3. The same silent wrong result occurs for Int8, Int16, and
+  UInt64 inputs. The method computes x - first(r) with wrapping subtraction,
+  which changes the residue.
 likelihood: |
-  Needs x within first(r) of typemin/typemax; rare in practice. Already
-  reported upstream.
+  For unsigned inputs, every x below first(r) triggers subtraction wrap; the
+  result is wrong whenever the range length does not divide 2^nbits. This
+  includes ordinary small integers and ranges. Signed inputs need values near
+  typemin or typemax. The exact defect is covered by open PR #62286.
 maybe_intended: ""
 reproducer: |
   i = typemin(Int)
@@ -20,30 +24,83 @@ reproducer: |
   println("mod(typemin(Int), 1:3) = ", y)
   println("expected = ", expected)
   y == 2 && expected == 1 && println("REPRODUCED ranges-mod-congruence")
+
+  function check_case(name, x, r, wrong, want)
+      y = mod(x, r)
+      exact = mod(big(x) - big(first(r)), big(length(r))) + big(first(r))
+      println("mod(", repr(x), ", ", repr(r), ") = ", repr(y))
+      println("exact = ", exact)
+      y == wrong && exact == want && println("REPRODUCED ranges-mod-congruence-", name)
+  end
+
+  check_case("uint8", 0x00, 0x01:0x03, 0x01, 3)
+  check_case("int8", Int8(-128), Int8(1):Int8(3), Int8(2), 1)
+  check_case("int16", Int16(-32768), Int16(1):Int16(3), Int16(2), 1)
+  check_case("uint64", UInt64(0), UInt64(1):UInt64(3), UInt64(1), 3)
+  println("control mod(0, 1:3) = ", mod(0, 1:3))
 output:
   release: |
     mod(typemin(Int), 1:3) = 2
     expected = 1
     REPRODUCED ranges-mod-congruence
+    mod(0x00, 0x01:0x03) = 1
+    exact = 3
+    REPRODUCED ranges-mod-congruence-uint8
+    mod(-128, 1:3) = 2
+    exact = 1
+    REPRODUCED ranges-mod-congruence-int8
+    mod(-32768, 1:3) = 2
+    exact = 1
+    REPRODUCED ranges-mod-congruence-int16
+    mod(0x0000000000000000, 0x0000000000000001:0x0000000000000003) = 0x0000000000000001
+    exact = 3
+    REPRODUCED ranges-mod-congruence-uint64
+    control mod(0, 1:3) = 3
   nightly: |
     mod(typemin(Int), 1:3) = 2
     expected = 1
     REPRODUCED ranges-mod-congruence
+    mod(0x00, 0x01:0x03) = 1
+    exact = 3
+    REPRODUCED ranges-mod-congruence-uint8
+    mod(-128, 1:3) = 2
+    exact = 1
+    REPRODUCED ranges-mod-congruence-int8
+    mod(-32768, 1:3) = 2
+    exact = 1
+    REPRODUCED ranges-mod-congruence-int16
+    mod(0x0000000000000000, 0x0000000000000001:0x0000000000000003) = 0x0000000000000001
+    exact = 3
+    REPRODUCED ranges-mod-congruence-uint64
+    control mod(0, 1:3) = 3
 reproduced: {release: true, nightly: true}
-expected: "1"
+expected: |
+  3 for the leading UInt8 witness and 1 for the signed boundary witnesses.
 promised_by: |
   mod docstring, base/range.jl:1529-1532: "Find `y` in the range `r` such that
   `x` ≡ `y` (mod `n`), where `n = length(r)`".
 cause: |
-  base/range.jl:1549: mod(i-first(r), length(r)) + first(r); i - first(r)
-  wraps from typemin(Int) - 1 to typemax(Int), whose residue mod 3 differs.
+  base/range.jl:1549 computes mod(i-first(r), length(r)) + first(r). For
+  UInt8, 0x00 - 0x01 wraps to 0xff, changing the residue modulo 3 from 2 to
+  0 and returning 1 instead of 3. Signed typemin values and UInt64 zero fail
+  through the same wrapping subtraction.
 possible_fix: |
-  Compute mod(i, n) and mod(first(r), n) separately and combine them, or widen
-  before subtracting.
+  As open PR #62286 does, reduce the exact unsigned distance from i to the
+  nearer range endpoint instead of subtracting in the input integer type.
 duplicates:
-  issues:
+  issues: []
+  prs:
     - {number: 62286, state: open, relation: duplicate}
   queries: ["mod range typemin", "mod AbstractUnitRange overflow"]
+  notes: |
+    PR #62286 covers both extensions. Its replacement dispatches on
+    BitInteger, which includes signed and unsigned fixed-width integers, and
+    its regression test checks the documented congruence exhaustively over
+    Int8 triples. The pull request describes the unsigned-distance
+    implementation as exact for every span, although it has no explicit UInt8
+    regression test.
+    Compiled reasonable-input refutation:
+    JuliaLean.Proofs.base.range.modCongruenceReasonable_refuted (witness mod(0x00, 0x01:0x03)).
 lean:
   property: JuliaLean.Ranges.ModRangeCongruence
   theorem: JuliaLean.Ranges.modRangeCongruence_refuted

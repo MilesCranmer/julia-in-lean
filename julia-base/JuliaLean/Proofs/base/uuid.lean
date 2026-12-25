@@ -1,7 +1,7 @@
 import JuliaLean.base.uuid
 import JuliaLean.Registry.Types
 
-namespace JuliaLean.Proofs.base.uuid.Round1
+namespace JuliaLean.Proofs.base.uuid.Layer1
 
 open JuliaLean JuliaLean.base.uuid
 
@@ -31,7 +31,7 @@ def UUIDStrictOrderCorrect : Prop :=
     (a ≠ b ∧ islessUUID a b = false ∧ islessUUID b a = true)) ∧
   (∀ a b : UUID, islessUUID a b = true ↔ a.value.val < b.value.val)
 
-end JuliaLean.Proofs.base.uuid.Round1
+end JuliaLean.Proofs.base.uuid.Layer1
 
 namespace JuliaLean.Proofs.base.uuid
 
@@ -39,7 +39,7 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.uuid
 
-namespace JuliaLean.ChatGPT.Batch4.Group22
+namespace JuliaLean.Derived.Topic4.Group22
 open JuliaLean JuliaLean.base.uuid
 
 theorem uuidUnsignedBitsValue (x : JInt .u128) :
@@ -69,7 +69,7 @@ theorem uuidPayloadExt {a b : UUID} (h : a.value.val = b.value.val) : a = b := b
       exact Subtype.ext h
 
 /-- uuid-total-order -/
-theorem UuidTotalOrder_proven : JuliaLean.Proofs.base.uuid.Round1.UUIDStrictOrderCorrect := by
+theorem UuidTotalOrder_proven : JuliaLean.Proofs.base.uuid.Layer1.UUIDStrictOrderCorrect := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro a
     simp only [uuidLessPayload, Int.lt_irrefl, decide_false]
@@ -102,7 +102,7 @@ theorem UuidTotalOrder_proven : JuliaLean.Proofs.base.uuid.Round1.UUIDStrictOrde
   · intro a b
     simp only [uuidLessPayload, decide_eq_true_iff]
 
-end JuliaLean.ChatGPT.Batch4.Group22
+end JuliaLean.Derived.Topic4.Group22
 
 namespace JuliaLean.Proofs.base.uuid
 
@@ -114,8 +114,8 @@ def entries : List Entry := [
     statement := "UUID isless is irreflexive and transitive, exactly one of equality, a<b and b<a holds for every pair, and the order agrees with unsigned 128-bit payload order.",
     source := "base/uuid.jl:121; base/operators.jl:151-170,206-225,343-350",
     status := .proven,
-    prop := ``Round1.UUIDStrictOrderCorrect,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group22.UuidTotalOrder_proven }
+    prop := ``Layer1.UUIDStrictOrderCorrect,
+    thm := some ``JuliaLean.Derived.Topic4.Group22.UuidTotalOrder_proven }
 ]
 
 end JuliaLean.Proofs.base.uuid

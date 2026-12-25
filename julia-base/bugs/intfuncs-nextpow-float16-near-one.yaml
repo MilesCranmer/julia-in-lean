@@ -1,0 +1,96 @@
+id: intfuncs-nextpow-float16-near-one
+title: "nextpow with a Float16 base near one returns less than its input"
+priority: P2
+kind: wrong-result
+area: IntArith
+files: [base/intfuncs.jl, base/math.jl, base/special/pow.jl]
+functions: ["nextpow(::Float16, ::Float16)"]
+summary: |
+  nextpow(nextfloat(Float16(1)), Float16(1024)) returns Float16(1023.5).
+  Both arguments are finite and satisfy the documented domain. The returned
+  value is below the input.
+likelihood: |
+  A Float16 base close to one makes the exponent large enough that rounding
+  the logarithm in Float16 can move the seed by more than one exponent.
+  This example uses two ordinary scalar values and no large allocation.
+maybe_intended: |
+  Floating-point rounding is expected, but nextpow explicitly corrects the
+  logarithm seed before returning a power. Here all three trial powers are
+  below the input, and the final trial is returned without a lower-bound check.
+reproducer: |
+  a = nextfloat(Float16(1))
+  x = Float16(1024)
+  logarithm = log(a, x)
+  seed = ceil(Integer, logarithm)
+  p = a^(seed - 1)
+  wp = a^seed
+  wwp = a^(seed + 1)
+  result = nextpow(a, x)
+  println("base = ", Float64(a))
+  println("input = ", Float64(x))
+  println("logarithm = ", Float64(logarithm))
+  println("seed = ", seed)
+  println("trial powers = ", (Float64(p), Float64(wp), Float64(wwp)))
+  println("result = ", Float64(result))
+  @assert isfinite(a) && a > 1 && isfinite(x) && x > 0
+  @assert reinterpret(UInt16, a) == 0x3c01 && reinterpret(UInt16, x) == 0x6400
+  @assert seed == 7100 && (p, wp, wwp) == (Float16(1021.5), Float16(1022.5), Float16(1023.5))
+  @assert result isa Float16 && reinterpret(UInt16, result) == 0x63ff
+  @assert isfinite(result) && result < x
+  println("REPRODUCED intfuncs-nextpow-float16-near-one")
+output:
+  release: |
+    base = 1.0009765625
+    input = 1024.0
+    logarithm = 7100.0
+    seed = 7100
+    trial powers = (1021.5, 1022.5, 1023.5)
+    result = 1023.5
+    REPRODUCED intfuncs-nextpow-float16-near-one
+  nightly: |
+    base = 1.0009765625
+    input = 1024.0
+    logarithm = 7100.0
+    seed = 7100
+    trial powers = (1021.5, 1022.5, 1023.5)
+    result = 1023.5
+    REPRODUCED intfuncs-nextpow-float16-near-one
+reproduced: {release: true, nightly: true}
+expected: |
+  A successful result must be at least Float16(1024). Returning 1023.5
+  contradicts the lower-bound part of the documented mathematical contract.
+promised_by: |
+  base/intfuncs.jl:629-630 at f755f49a9e41380d7da126b3c1db9fe7f83dd027:
+  "The smallest `a^n` not less than `x`, where `n` is a non-negative integer. `a` must be
+  greater than 1, and `x` must be greater than 0."
+cause: |
+  base/math.jl:259 divides separately rounded Float16 logarithms. The Float16
+  logarithm method at lines 1306-1312 computes in Float32 and narrows each
+  result. The quotient rounds to 7100. base/intfuncs.jl:659-668 tries
+  exponents 7099, 7100 and 7101.
+  Their Float16 powers increase but remain below 1024; the last branch checks
+  only that the last power increases and returns it without comparing to x.
+
+  The recorded output is from repro/intfuncs-nextpow-float16-near-one.jl on:
+  JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+  JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+possible_fix: |
+  Compute the seed at sufficient precision and correct until the result
+  satisfies the required comparison, rather than assuming three trials suffice.
+duplicates:
+  issues:
+    - {number: 45067, state: merged, relation: related}
+    - {number: 45880, state: open, relation: related}
+    - {number: 64624, state: open, relation: related}
+  queries:
+    - "repo:JuliaLang/julia nextpow in:title,body"
+    - "repo:JuliaLang/julia nextpow Float16"
+    - 'repo:JuliaLang/julia nextpow "1023.5"'
+    - 'repo:JuliaLang/julia nextpow "1.001"'
+  notes: |
+    No matching duplicate was found. PR #45067 introduced the three-trial roundoff correction.
+    Issue #45880 and PR #64624 discuss integer overflow, including nonbinary
+    increasing wrapped powers; this example has no integer power overflow.
+lean:
+  property: JuliaLean.Proofs.base.intfuncs.nextpow_float16.NextpowFloat16LowerBound
+  theorem: JuliaLean.Proofs.base.intfuncs.nextpow_float16.nextpowFloat16LowerBound_refuted

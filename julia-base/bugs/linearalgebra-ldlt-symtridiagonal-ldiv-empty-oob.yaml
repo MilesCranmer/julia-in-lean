@@ -1,0 +1,102 @@
+id: linearalgebra-ldlt-symtridiagonal-ldiv-empty-oob
+title: "ldiv!/rdiv!/\\ on a 0x0 SymTridiagonal or its LDLt factorization executes @inbounds out-of-bounds read d[0] and writes B[0, j], corrupting adjacent memory"
+priority: P0
+kind: crash
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/ldlt.jl, stdlib/LinearAlgebra/src/tridiag.jl]
+functions: ["ldiv!(S::LDLt{<:Any,<:SymTridiagonal}, B::AbstractVecOrMat)", "rdiv!(B::AbstractVecOrMat, S::LDLt{<:Any,<:SymTridiagonal})", "ldiv!(A::SymTridiagonal, B::AbstractVecOrMat)", "rdiv!(B::AbstractVecOrMat, A::SymTridiagonal)"]
+summary: |
+  In `stdlib/LinearAlgebra/src/ldlt.jl:175-207`, `ldiv!(S::LDLt{<:Any,<:SymTridiagonal}, B::AbstractVecOrMat)`
+  (called directly by `ldiv!(ldlt(A), B)`, `ldiv!(A::SymTridiagonal, B)`, `A \ B`,
+  `rdiv!(B, A::SymTridiagonal)`, and `rdiv!(B, ldlt(A))`) checks `size(S, 1) == n` and then
+  enters an `@inbounds` block without checking `n == 0`. When `S` is `0×0`, the forward
+  loop `for i = 2:n` is empty, so execution unconditionally executes `dn = d[0]` (out-of-bounds
+  read at index `0` of 0-element `S.data.dv`) followed by `@simd for j = 1:nrhs; B[0, j] /= dn`
+  (out-of-bounds reads and writes before `B`'s buffer). Under default bounds checking, both
+  `ldiv!(SymTridiagonal(Float64[], Float64[]), view(X, 2:1, 1:3))` and
+  `rdiv!(view(X, 1:3, 2:1), SymTridiagonal(Float64[], Float64[]))` silently corrupt live memory
+  outside the empty view (`X[1, :]` and `X[:, 1]` are overwritten with `[Inf, Inf, Inf]`).
+  Under `--check-bounds=yes`, `ldiv!`, `\`, `ldiv!(ldlt(...), ...)`, and `rdiv!` all throw
+  `BoundsError: attempt to access 0-element Vector{Float64} at index [0]`.
+likelihood: |
+  Any code solving symmetric tridiagonal linear systems via `\`, `ldiv!`, `rdiv!`, or `ldlt`
+  silently corrupts adjacent memory outside `B` (e.g. a neighboring row or column of a parent
+  array backing a `SubArray` view) whenever the system has dimension `0×0`.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  X = [10.0 20.0 30.0; 40.0 50.0 60.0]
+  ldiv!(SymTridiagonal(Float64[], Float64[]), view(X, 2:1, 1:3))
+  X[1, :]   # silently corrupted from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+
+  Xr = [10.0 20.0; 30.0 40.0; 50.0 60.0]
+  rdiv!(view(Xr, 1:3, 2:1), SymTridiagonal(Float64[], Float64[]))
+  Xr[:, 1]  # silently corrupted from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+
+  # Under --check-bounds=yes:
+  # SymTridiagonal(Float64[], Float64[]) \ zeros(0, 3)            -> BoundsError at index [0]
+  # ldiv!(ldlt(SymTridiagonal(Float64[], Float64[])), zeros(0, 3)) -> BoundsError at index [0]
+output:
+  release: |
+    ldiv!(SymTridiagonal(0x0), view(X, 2:1, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    rdiv!(view(X, 1:3, 2:1), SymTridiagonal(0x0)) corrupted X[:, 1] from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+    --check-bounds=yes ldiv!(SymTri): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes SymTri \ mat : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes ldiv!(ldlt)  : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes rdiv!(SymTri): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    REPRODUCED linearalgebra-ldlt-symtridiagonal-ldiv-empty-oob
+  nightly: |
+    ldiv!(SymTridiagonal(0x0), view(X, 2:1, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    rdiv!(view(X, 1:3, 2:1), SymTridiagonal(0x0)) corrupted X[:, 1] from [10.0, 30.0, 50.0] to [Inf, Inf, Inf]
+    --check-bounds=yes ldiv!(SymTri): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes SymTri \ mat : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes ldiv!(ldlt)  : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes rdiv!(SymTri): exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    REPRODUCED linearalgebra-ldlt-symtridiagonal-ldiv-empty-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `ldiv!(S, B)`, `S \ B`, `ldiv!(ldlt(S), B)`, and `rdiv!(B, S)` on a `0×0` `SymTridiagonal`
+  (or its `LDLt` factorization) with conforming empty `B` should return cleanly without
+  performing any out-of-bounds memory accesses.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  Memory safety of `@inbounds` in `LinearAlgebra`: every `@inbounds` access must be valid for
+  all conforming one-based inputs. `SymTridiagonal(Float64[], Float64[])` and
+  `ldlt(SymTridiagonal(Float64[], Float64[]))` are valid `0×0` objects.
+cause: |
+  `stdlib/LinearAlgebra/src/ldlt.jl:183-202`:
+      @inbounds begin
+          for i = 2:n
+              ...
+          end
+          dn = d[n]
+          @simd for j = 1:nrhs
+              B[n,j] /= dn
+          end
+          for i = n-1:-1:1
+              ...
+          end
+      end
+  Missing `iszero(n) && return B` guard before the `@inbounds` block causes `d[0]` to be read
+  out of bounds and `B[0, j]` to be read and written out of bounds for every `j in 1:nrhs`.
+possible_fix: |
+  Add `iszero(n) && return B` immediately after the dimension check in
+  `ldiv!(S::LDLt{<:Any,<:SymTridiagonal}, B::AbstractVecOrMat)` (`stdlib/LinearAlgebra/src/ldlt.jl:180`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Tridiagonal ldiv empty OR SymTridiagonal ldiv empty"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "ldlt empty OR ldiv LDLt empty OR Bidiagonal lmul"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "LU Tridiagonal ldiv OR ldiv! Tridiagonal OR ldiv! LDLt OR Bidiagonal _rdiv"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "LU Tridiagonal ldiv OR ldiv! Tridiagonal OR ldiv! LDLt OR _rdiv!"'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLdltSymTridiagonalLdivEmptyOob.LdltSymTridiagLdivAlwaysInbounds
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLdltSymTridiagonalLdivEmptyOob.ldltSymTridiagLdivAlwaysInbounds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLdltSymTridiagonalLdivEmptyOob.ldltSymTridiagLdivAlwaysInbounds_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraLdltSymTridiagonalLdivEmptyOob.ldltSymTridiagLdivAlwaysInbounds_reasonable_refuted
+    Witness theorem: ldlt_ldiv_0x0_0x3_oob in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

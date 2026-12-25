@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.array.LegacyRefutations.TupleVectorsReturnValues
   theorem: JuliaLean.Proofs.base.array.LegacyRefutations.tupleVectorsReturnValues_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.TupleVectorsReturnValuesReasonable_refuted (`JuliaLean/Proofs/base/array/legacy_refutations.lean`)

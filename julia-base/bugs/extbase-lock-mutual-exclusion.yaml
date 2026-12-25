@@ -1,0 +1,79 @@
+id: extbase-lock-mutual-exclusion
+title: "ReentrantLock recursion-count overflow releases a still-held lock"
+priority: P2
+kind: wrong-result
+area: Channels
+files: [base/lock.jl]
+functions: ["trylock(::ReentrantLock)", "lock(::ReentrantLock)", "unlock(::ReentrantLock)"]
+summary: |
+  ReentrantLock stores its recursion depth in a UInt32 and increments it with
+  wrapping arithmetic. After one task acquires the same lock 2^32 + 1 times,
+  the stored count is 1. One unlock then releases the lock although 2^32
+  acquisitions remain unmatched, allowing another task to acquire it.
+likelihood: |
+  More than four billion unmatched acquisitions by one task are unusual, but
+  a long-running loop that leaks one lock or trylock call per iteration can
+  reach the limit. The overflow silently removes mutual exclusion.
+maybe_intended: |
+  UInt32 keeps the lock within its cache-line-sized layout, and this nesting
+  depth is far outside normal use. The ReentrantLock documentation nevertheless
+  says the same task may acquire the lock as many times as required and that
+  each lock must be matched with an unlock.
+reproducer: |
+  function acquire_many(gate, n)
+      for _ in UInt64(1):n
+          lock(gate)
+      end
+  end
+
+  let gate = ReentrantLock()
+      acquire_many(gate, (UInt64(1) << 32) + UInt64(1))
+      unlock(gate)
+      another_task_acquired = fetch(@async begin
+          acquired = trylock(gate)
+          acquired && unlock(gate)
+          acquired
+      end)
+      @show another_task_acquired
+      @assert another_task_acquired
+      println("REPRODUCED extbase-lock-mutual-exclusion")
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    another_task_acquired = true
+    REPRODUCED extbase-lock-mutual-exclusion
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    another_task_acquired = true
+    REPRODUCED extbase-lock-mutual-exclusion
+reproduced: {release: true, nightly: true}
+expected: |
+  The lock remains owned until every acquisition is matched by an unlock, or
+  lock and trylock reject an acquisition before the recursion count overflows.
+promised_by: |
+  base/lock.jl:24-26 says a task can acquire a ReentrantLock as many times as
+  required and that each lock must be matched with an unlock.
+cause: |
+  base/lock.jl:52 stores reentrancy_cnt as UInt32. The reentrant trylock path
+  increments it with wrapping arithmetic at line 168. unlock decrements the
+  wrapped count and releases the lock when the result is zero at lines 319-321.
+possible_fix: |
+  Check for overflow before incrementing the recursion count, or use a wider
+  counter while preserving the lock layout requirements.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - "ReentrantLock reentrancy_cnt overflow"
+    - "ReentrantLock UInt32 overflow"
+    - "ReentrantLock recursion count overflow"
+    - "recursive lock overflow mutual exclusion"
+  notes: "GitHub issue and pull-request searches found no exact duplicate."
+lean:
+  property: JuliaLean.Interleave.ExtBase.Sync.LockMutualExclusion
+  theorem: JuliaLean.Interleave.ExtBase.Sync.LockMutualExclusion_refuted
+  notes: |
+    The compiled refutation is in `JuliaLean/Interleave/ExtBase/Sync.lean`.
+    Its witness requests 2^32 + 1 recursive acquisitions and leaves two tasks
+    with positive logical depths. Separate properties that exclude recursion-count overflow are proved.

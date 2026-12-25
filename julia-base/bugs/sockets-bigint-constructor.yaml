@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.Sockets.BigIntConstructors
   theorem: JuliaLean.Sockets.bigIntConstructors_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Sockets.BigIntConstructorsReasonable_refuted (`JuliaLean/Proofs/stdlib/Sockets/src/IPAddr.lean`)

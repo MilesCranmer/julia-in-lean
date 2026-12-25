@@ -1,0 +1,82 @@
+id: linearalgebra-upperhessenberg-dot-1x1-oob
+title: "dot(x, H::UpperHessenberg, y) crashes with BoundsError on any 1x1 matrix"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/hessenberg.jl]
+functions: ["dot(x::AbstractVector, H::UpperHessenberg, y::AbstractVector)"]
+summary: |
+  In `stdlib/LinearAlgebra/src/hessenberg.jl:379-408`, 3-argument `dot(x, H::UpperHessenberg, y)`
+  handles `m == 0` with an early return, then unconditionally accesses `x[2]` and `H[2, 1]`
+  at line 388 (`r += dot(x[2], H[2,1], y[1])`) without checking `m == 1`. Consequently,
+  evaluating `dot([1.0], UpperHessenberg(fill(3.0, 1, 1)), [2.0])` (or any `1×1`
+  `UpperHessenberg` matrix with any element type) throws
+  `BoundsError: attempt to access 1-element Vector{Float64} at index [2]` instead of
+  returning `6.0` like `dot(x, Matrix(H), y)`. Even if line 388 were guarded, lines 399-406
+  (`ym = y[m]`) would also double-count column `1` for `m == 1`.
+likelihood: |
+  Any generic Krylov, Arnoldi, or bilinear-form routine calling `dot(x, H, y)` on an
+  `UpperHessenberg` matrix fails immediately on the base `1×1` case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  H = UpperHessenberg(fill(3.0, 1, 1))
+  dot([1.0], Matrix(H), [2.0])  # 6.0
+  dot([1.0], H, [2.0])          # BoundsError: attempt to access 1-element Vector{Float64} at index [2]
+output:
+  release: |
+    dot(x, Matrix(H), y) = 6.0
+    dot(x, UpperHessenberg(fill(3.0, 1, 1)), y) = BoundsError: BoundsError: attempt to access 1-element Vector{Float64} at index [2]
+    dot([1], UpperHessenberg(fill(3, 1, 1)), [2]) = BoundsError: BoundsError: attempt to access 1-element Vector{Int64} at index [2]
+    REPRODUCED linearalgebra-upperhessenberg-dot-1x1-oob
+  nightly: |
+    dot(x, Matrix(H), y) = 6.0
+    dot(x, UpperHessenberg(fill(3.0, 1, 1)), y) = BoundsError: BoundsError: attempt to access 1-element Vector{Float64} at index [2]
+    dot([1], UpperHessenberg(fill(3, 1, 1)), [2]) = BoundsError: BoundsError: attempt to access 1-element Vector{Int64} at index [2]
+    REPRODUCED linearalgebra-upperhessenberg-dot-1x1-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `dot(x, H, y)` for a conforming `1×1` `UpperHessenberg` matrix `H` and 1-element vectors
+  `x`, `y` should return `dot(x[1], H[1, 1], y[1])`, matching `dot(x, Matrix(H), y)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `dot(x, A, y)` is documented to compute `dot(x, A * y)` for any conforming matrix `A` and
+  vectors `x`, `y`. Dense matrices as well as `1×1` `Tridiagonal`, `SymTridiagonal`, and
+  `Bidiagonal` matrices all succeed on `1×1` inputs, and `dot(Float64[], UpperHessenberg(zeros(0, 0)), Float64[])`
+  returns `0.0`.
+cause: |
+  `stdlib/LinearAlgebra/src/hessenberg.jl:383-388`:
+      if iszero(m)
+          return zero(dot(zero(eltype(x)), zero(eltype(H)), zero(eltype(y))))
+      end
+      x₁ = x[1]
+      r = dot(x₁, H[1,1], y[1])
+      r += dot(x[2], H[2,1], y[1])
+  There is no `m == 1 && return r` early return after computing `r = dot(x₁, H[1,1], y[1])`,
+  so `m == 1` immediately indexes `x[2]` and `H[2, 1]` out of bounds.
+possible_fix: |
+  Add `m == 1 && return r` immediately after `r = dot(x₁, H[1,1], y[1])` in
+  `dot(x::AbstractVector, H::UpperHessenberg, y::AbstractVector)` (which also avoids
+  double-counting column `m = 1` at lines 399-406).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "UpperHessenberg dot" --limit 10'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "UpperHessenberg dot" --limit 10'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "hessenberg" --limit 25'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "hessenberg" --limit 25'
+    - 'gh issue list -R JuliaLang/julia --state all --search "UpperHessenberg dot" --limit 10'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    LinearAlgebra.jl PR #1957 only added `iszero(m)` guards to `ldiv!` and `rdiv!` on
+    `UpperHessenberg` and did not touch `dot`.
+lean:
+  property: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraUpperHessenbergDot1x1Oob.UpperHessenbergDotMatchesDense
+  theorem: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraUpperHessenbergDot1x1Oob.upperHessenbergDotMatchesDense_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraUpperHessenbergDot1x1Oob.upperHessenbergDotMatchesDense_refuted
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraUpperHessenbergDot1x1Oob.upperHessenbergDotMatchesDense_reasonable_refuted
+    Sanity & witness theorems: upperHessenbergDot_0x0_ok, upperHessenbergDot_2x2_ok,
+    upperHessenbergDot_3x3_ok, upperHessenbergDot_1x1_oob in
+    JuliaLean/Proofs/Bugs/LinalgEmptyInputs.lean.

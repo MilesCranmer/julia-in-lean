@@ -1,0 +1,69 @@
+id: linearalgebra-empty-diagonal-opnorm
+title: "opnorm of an empty Diagonal throws while the dense matrix norm is zero"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/diagonal.jl]
+functions: ["opnorm(::Diagonal, ::Real)"]
+summary: |
+  opnorm(Diagonal(Float64[])) throws ArgumentError from maximum over an empty
+  generator. The equivalent dense 0-by-0 matrix has operator norm 0.0, and
+  norm of the same Diagonal also returns 0.0.
+likelihood: |
+  Empty matrices arise naturally from dimension-generic code, filtering, and
+  block algorithms. Diagonal is a standard structured representation, and its
+  operator norm should agree with the equivalent dense matrix.
+maybe_intended: |
+  LinearAlgebra already defines the norm and dense operator norm of the empty
+  matrix as zero. No mathematical or documented distinction makes an empty
+  Diagonal exceptional.
+reproducer: |
+  Stored at repro/linearalgebra-empty-diagonal-opnorm.jl. Run with
+  `julia repro/linearalgebra-empty-diagonal-opnorm.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    size(D) = (0, 0)
+    norm(D) = 0.0
+    opnorm(D) = throws ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    dense control = 0.0
+    REPRODUCED linearalgebra-empty-diagonal-opnorm
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    size(D) = (0, 0)
+    norm(D) = 0.0
+    opnorm(D) = throws ArgumentError: ArgumentError: reducing over an empty collection is not allowed; consider supplying `init` to the reducer
+    dense control = 0.0
+    REPRODUCED linearalgebra-empty-diagonal-opnorm
+reproduced: {release: true, nightly: true}
+expected: |
+  opnorm(Diagonal(Float64[]), p) returns 0.0 for p equal to 1, 2, or Inf,
+  matching opnorm of the equivalent dense matrix.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  generic.jl documents opnorm as the operator norm of a matrix, and the dense
+  implementation returns zero for the same 0-by-0 linear map.
+cause: |
+  diagonal.jl:1177-1185 implements all supported Diagonal operator norms as
+  maximum(norm(x) for x in A.diag). The reduction supplies no identity for an
+  empty diagonal, unlike the vector norm and dense matrix paths.
+possible_fix: |
+  Return norm(A.diag) when A.diag is empty before taking maximum. That gives a
+  correctly typed zero and leaves every nonempty path unchanged.
+duplicates:
+  issues:
+    - {number: 38327, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl opnorm empty Diagonal'
+    - 'repo:JuliaLang/LinearAlgebra.jl maximum empty opnorm'
+    - 'repo:JuliaLang/julia operator norm 0x0'
+    - 'repo:JuliaLang/julia norm empty Diagonal'
+  notes: |
+    No exact duplicate was identified. Julia issue 38327 concerned cond on an
+    empty dense matrix and established a zero result for null dimensions. It did
+    not cover the specialized Diagonal opnorm method.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

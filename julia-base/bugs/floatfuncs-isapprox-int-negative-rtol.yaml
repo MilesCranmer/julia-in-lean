@@ -15,6 +15,11 @@ summary: |
   returns false on master.
   With typemin(Int64), zero absolute tolerance and rtol=-1, release returns
   true instead of the exact formula's false, while master throws InexactError.
+  A separate master-only wrong-result witness is isapprox(Int8(2), Int8(-2);
+  atol=Int64(0), rtol=typemin(Int64)). Release returns the correct false, while
+  master returns true and the exact formula remains false. Its output is recorded in
+  bugs/floatfuncs-int-isapprox-exact-all-widths.yaml. The output and reproduction
+  flags below describe the other witnesses.
 likelihood: |
   Low: a negative relative tolerance is meaningless, but it is accepted by the rtol::Real
   signature and the docstring formula gives a well-defined answer (the bound is atol).
@@ -105,4 +110,7 @@ duplicates:
 lean:
   property: JuliaLean.FloatFuncs.IntIsapproxFormula
   theorem: JuliaLean.FloatFuncs.intIsapproxFormula_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.FloatFuncs.IntIsapproxFormulaReasonable_refuted (`JuliaLean/Proofs/base/floatfuncs/FloatFuncs.lean`)
 covers: [floatfuncs-isapprox-int-negative-rtol-v2]

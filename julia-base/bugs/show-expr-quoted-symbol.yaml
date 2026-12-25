@@ -60,3 +60,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.QuotedSymbolReparses
   theorem: JuliaLean.Show.quotedSymbolReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.QuotedSymbolReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

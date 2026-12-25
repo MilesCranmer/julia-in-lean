@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.SingleLineNoContinuation
   theorem: JuliaLean.Toml.singleLineNoContinuation_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.SingleLineNoContinuationReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

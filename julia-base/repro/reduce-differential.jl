@@ -1,4 +1,4 @@
-# Differential oracle for JuliaLean/Reduce/Validation.lean: prints the same
+# Differential oracle for JuliaLean/Proofs/base/reduce/Validation.lean: prints the same
 # cases in the same format as `JuliaLean.Reduce.Validation.differential`.
 fmt(x::Bool) = x ? "Bool:true" : "Bool:false"
 fmt(x::Integer) = string(typeof(x)) * ":" * string(x)

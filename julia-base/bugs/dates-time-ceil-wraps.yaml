@@ -1,0 +1,108 @@
+id: dates-time-ceil-wraps
+title: "round(::Time, Hour(7)) chooses the farther wrapped ceiling"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/rounding.jl, stdlib/Dates/src/types.jl]
+functions: ["floor(::Time, ::TimePeriod)", "ceil(::TimeType, ::Period)", "floorceil(::TimeType, ::Period)", "round(::TimeType, ::Period, ::RoundingMode)"]
+summary: |
+  Rounding Time(23) to a seven-hour precision returns 04:00, even though
+  21:00 is two hours away and 04:00 is five hours forward across midnight.
+  The same wrap makes ceil(Time(23, 30), Hour) return 00:00, which is less
+  than its input under Time's ordering despite ceil's documented guarantee.
+likelihood: |
+  Rounding a time of day near midnight is ordinary. Multi-hour bucket widths
+  are common in scheduling, aggregation, and time-series binning. Any width
+  that places the upper bucket boundary after midnight can trigger the wrong
+  nearest-bound comparison.
+maybe_intended: |
+  Time intentionally wraps arithmetic at 24 hours, so midnight is a natural
+  cyclic ceiling. The wrong nearest result is still unintended: round chooses
+  the five-hour-away upper boundary instead of the two-hour-away lower one.
+  The ceil docstring also states a linear greater-than-or-equal contract and
+  does not document a Time exception.
+reproducer: |
+  using Dates
+
+  t = Time(23, 30)
+  f = floor(t, Hour)
+  c = ceil(t, Hour)
+  dt = DateTime(2026, 1, 1, 23, 30)
+  dt_ceiling = ceil(dt, Hour)
+
+  rounded_input = Time(23)
+  rounded = round(rounded_input, Hour(7))
+  nearest_expected = Time(21)
+
+  println("time = ", t)
+  println("floor(time, Hour) = ", f, "; floor <= time = ", f <= t)
+  println("ceil(time, Hour) = ", c, "; ceil >= time = ", c >= t)
+  println("round(23:00, Hour(7)) = ", rounded, "; nearest expected = ", nearest_expected)
+  println("DateTime control = ", dt_ceiling, "; ceil >= input = ", dt_ceiling >= dt)
+  if f <= t && c < t && dt_ceiling == DateTime(2026, 1, 2) &&
+          rounded == Time(4) && rounded != nearest_expected
+      println("REPRODUCED dates-time-ceil-wraps")
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    time = 23:30:00
+    floor(time, Hour) = 23:00:00; floor <= time = true
+    ceil(time, Hour) = 00:00:00; ceil >= time = false
+    round(23:00, Hour(7)) = 04:00:00; nearest expected = 21:00:00
+    DateTime control = 2026-01-02T00:00:00; ceil >= input = true
+    REPRODUCED dates-time-ceil-wraps
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    time = 23:30:00
+    floor(time, Hour) = 23:00:00; floor <= time = true
+    ceil(time, Hour) = 00:00:00; ceil >= time = false
+    round(23:00, Hour(7)) = 04:00:00; nearest expected = 21:00:00
+    DateTime control = 2026-01-02T00:00:00; ceil >= input = true
+    REPRODUCED dates-time-ceil-wraps
+reproduced: {release: true, nightly: true}
+expected: |
+  round(Time(23), Hour(7)) should return Time(21), the nearest bucket boundary.
+  ceil must either return a value greater than or equal to its input or reject
+  an upper bound that Time cannot represent without losing the day.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  stdlib/Dates/src/rounding.jl:290-315 says round returns the nearest TimeType
+  at the requested resolution. Lines 214-235 say ceil returns a TimeType
+  greater than or equal to its input. stdlib/Dates/src/types.jl:185-191 says
+  Time represents a moment in a 24-hour day and wraps construction modulo one day.
+cause: |
+  stdlib/Dates/src/rounding.jl:273-275 obtains the ceiling as f + p. For Time,
+  construction at types.jl:189-191 wraps that upper boundary modulo 24 hours.
+  rounding.jl:312-314 then computes c - dt after the wrap. For 23:00 rounded
+  to seven hours, c is 04:00 and c - dt is negative, so the comparison always
+  selects c even though the unwrapped upper boundary is five hours away.
+possible_fix: |
+  Compute both distances in integer nanoseconds before converting either bound
+  back to Time. Compare the input against the unwrapped floor and ceiling, then
+  wrap only the selected nearest result. Define and document whether ceil on a
+  Time should wrap or throw when its upper bound crosses midnight.
+duplicates:
+  issues:
+    - {number: 37738, state: closed, relation: related}
+    - {number: 43284, state: closed, relation: related}
+  prs:
+    - {number: 52629, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "Time rounding midnight"'
+    - 'repo:JuliaLang/julia "ceil Time Hour"'
+    - 'repo:JuliaLang/julia "round Time 23:30"'
+    - 'repo:JuliaLang/julia "floorceil Time"'
+  notes: |
+    Issue #43284 and PR #52629 added Time rounding. Their tests use 09:25 and
+    do not cover a ceiling across midnight. Issue #37738 concerns rounding
+    epochs and later points to the same implementation. No exact report of the
+    wrapped nearest-bound comparison was found.
+covers:
+  - dates-rounding-time-ceil-bound
+lean:
+  property: JuliaLean.Proofs.Search.dates.RoundingFixed.TimeCeilBoundReasonable
+  theorem: JuliaLean.Proofs.Search.dates.RoundingFixed.TimeCeilBoundReasonable_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.Search.dates.RoundingFixed.TimeCeilBoundReasonable_refuted (`JuliaLean/Proofs/Search/dates/RoundingFixed.lean`)

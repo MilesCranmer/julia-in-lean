@@ -60,3 +60,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.TryparseNoArgumentError
   theorem: JuliaLean.Toml.tryparseNoArgumentError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.TryparseNoArgumentErrorReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

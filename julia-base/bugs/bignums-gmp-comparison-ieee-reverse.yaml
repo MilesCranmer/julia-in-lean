@@ -68,5 +68,8 @@ duplicates:
     - 'issues and PRs: BigInt negative zero'
     - 'issues and PRs: cmp isless'
 lean:
-  property: JuliaLean.Proofs.base.gmp.Round1.FloatIntegerTotalOrder
-  theorem: JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpComparisonIeeeReverse_refuted
+  property: JuliaLean.Proofs.base.gmp.Layer1.FloatIntegerTotalOrder
+  theorem: JuliaLean.Derived.Topic4.Group7.BignumsGmpComparisonIeeeReverse_refuted
+  notes: |
+    JuliaLean.Proofs.base.gmp.Layer1.FloatIntegerTotalOrderReasonable_refuted
+    (`JuliaLean/Proofs/base/gmp.lean`) compiles with the same witness.

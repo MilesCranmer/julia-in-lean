@@ -1,0 +1,69 @@
+id: complex-inverse-extreme-overflow
+title: "Complex inverse functions overflow finite results at extreme finite inputs"
+priority: P3
+kind: wrong-result
+area: Complex
+files: [base/complex.jl, base/math.jl]
+functions: ["asin(::Complex)", "acos(::Complex)", "acosh(::Complex)", "asinh(::Complex)"]
+summary: |
+  At z = complex(floatmax(Float64), floatmax(Float64)), asin and acos return
+  infinite imaginary components, while acosh and asinh return infinite real
+  components. All four exact results have logarithmic components near 710.822,
+  which are representable in Float64 and are recovered by BigFloat evaluation.
+likelihood: |
+  Requires both complex components near the largest finite Float64. Such values
+  are uncommon, but inverse functions are often used specifically to compress
+  large magnitudes, and the finite output is far below the overflow threshold.
+maybe_intended: |
+  No. The inputs are finite and every output component is representable.
+  Component-wise conversion of a 256-bit BigFloat result provides a finite
+  Float64 reference without requiring correct rounding.
+reproducer: |
+  M = floatmax(Float64)
+  z = complex(M, M)
+  asin(z), acos(z), acosh(z), asinh(z)
+  Compare each result with ComplexF64(f(Complex{BigFloat}(z))).
+output:
+  release: |
+    asin(complex(M, M)): 0.7853981633974483 + Inf*im    BigFloat: 0.7853981633974483 + 710.8224336642239im
+    acos(complex(M, M)): 0.7853981633974482 - Inf*im    BigFloat: 0.7853981633974483 - 710.8224336642239im
+    acosh(complex(M, M)): Inf + 0.7853981633974482im    BigFloat: 710.8224336642239 + 0.7853981633974483im
+    asinh(complex(M, M)): Inf + 0.7853981633974483im    BigFloat: 710.8224336642239 + 0.7853981633974483im
+    REPRODUCED complex-inverse-extreme-overflow
+  nightly: |
+    asin(complex(M, M)): 0.7853981633974483 + Inf*im    BigFloat: 0.7853981633974483 + 710.8224336642239im
+    acos(complex(M, M)): 0.7853981633974482 - Inf*im    BigFloat: 0.7853981633974483 - 710.8224336642239im
+    acosh(complex(M, M)): Inf + 0.7853981633974482im    BigFloat: 710.8224336642239 + 0.7853981633974483im
+    asinh(complex(M, M)): Inf + 0.7853981633974483im    BigFloat: 710.8224336642239 + 0.7853981633974483im
+    REPRODUCED complex-inverse-extreme-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Finite components matching the BigFloat references to normal Float64
+  accuracy, in particular magnitudes near 710.822 rather than infinity.
+promised_by: |
+  The docstrings at base/math.jl:387-389 and 457-495 define asinh, asin, acos,
+  and acosh as the corresponding inverse functions on Number inputs. Finite
+  representable mathematical results should not become infinite solely through
+  an implementation intermediate.
+cause: |
+  At base/complex.jl:956-960, asin multiplies sqrt(1-z) by sqrt(1+z),
+  and multiplies the oppositely rotated sqrt(conj(1-z)) by sqrt(1+z).
+  Individual product terms near half of floatmax are added before atan or
+  asinh compresses them, so a component overflows. acos repeats these products
+  at lines 980-983, and acosh does so at lines 1040-1045. asinh at lines
+  1024-1026 rotates the input through the same asin implementation.
+possible_fix: |
+  Use scaled complex products or stable hypot-based inverse-function formulas
+  so the square-root products do not overflow before atan and asinh reduce
+  their magnitudes.
+duplicates:
+  issues: []
+  prs: []
+  queries: ["complex asin overflow", "asin Complex floatmax", "complex acos overflow", "complex acosh overflow", "complex asinh overflow", "complex inverse functions overflow"]
+  notes: |
+    No direct issue or PR was found. bugs/complex-exp-intermediate-overflow.yaml
+    is related only by failure class: it uses exponential scaling code and needs
+    a different fix, while these inverse methods overflow square-root products.
+lean:
+  property: ""
+  theorem: ""

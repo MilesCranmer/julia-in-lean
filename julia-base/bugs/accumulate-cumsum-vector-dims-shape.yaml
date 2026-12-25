@@ -1,0 +1,91 @@
+id: accumulate-cumsum-vector-dims-shape
+title: "cumsum!(out, v::AbstractVector; dims=2) silently mutates mismatched-shape output arrays instead of throwing DimensionMismatch"
+priority: P2
+kind: wrong-result
+area: Accumulate
+files: [base/accumulate.jl]
+functions: ["cumsum!(out::AbstractArray, v::AbstractVector; dims::Integer=1)", "_cumsum!(out::AbstractArray{T}, v, dim, ::ArithmeticRounds)", "_cumsum!(out::AbstractArray{T}, v, dim, ::ArithmeticStyle)"]
+summary: |
+  Calling cumsum!(out, v; dims=d) with an AbstractVector v and d > 1 skips all
+  shape and axis validation on out and forwards directly to copyto!(out, v).
+  Whenever length(out) >= length(v), cumsum! silently overwrites the leading
+  linear entries of a mismatched-shape array: for v = [1, 2, 3],
+  cumsum!(zeros(Int, 2, 2), v; dims=2) returns [1 3; 2 0] and
+  cumsum!(zeros(Int, 5), v; dims=2) returns [1, 2, 3, 0, 0]. When
+  length(out) < length(v), cumsum!(zeros(Int, 2), v; dims=2) throws BoundsError
+  from copyto! instead of DimensionMismatch. By contrast,
+  accumulate!(Base.add_sum, out, v; dims=2), cumprod!(out, v; dims=2), and
+  cumsum!(out, v; dims=1) all reject mismatched shapes with DimensionMismatch.
+likelihood: |
+  Any generic dimension-parameterized code calling cumsum!(out, A; dims=d) with
+  a mis-sized or wrong-rank destination buffer silently corrupts out without
+  raising DimensionMismatch whenever A happens to be a vector and d > 1.
+maybe_intended: ""
+reproducer: |
+  v = [1, 2, 3]
+  cumsum!(zeros(Int, 2, 2), v; dims=2)                     # [1 3; 2 0] (silent wrong mutation)
+  cumsum!(zeros(Int, 5), v; dims=2)                        # [1, 2, 3, 0, 0] (silent partial overwrite)
+  cumsum!(zeros(Int, 2), v; dims=2)                        # BoundsError (instead of DimensionMismatch)
+  accumulate!(Base.add_sum, zeros(Int, 2, 2), v; dims=2)   # DimensionMismatch
+  cumsum!(zeros(Int, 2, 2), v; dims=1)                     # DimensionMismatch
+output:
+  release: |
+    cumsum!(zeros(Int, 2, 2), [1, 2, 3]; dims=2) = [1 3; 2 0]
+    cumsum!(zeros(Int, 5), [1, 2, 3]; dims=2)    = [1, 2, 3, 0, 0]
+    cumsum!(zeros(Int, 2), [1, 2, 3]; dims=2)    = BoundsError
+    accumulate!(add_sum, zeros(Int, 2, 2), [1, 2, 3]; dims=2) = DimensionMismatch
+    cumsum!(zeros(Int, 2, 2), [1, 2, 3]; dims=1) = DimensionMismatch
+    REPRODUCED accumulate-cumsum-vector-dims-shape
+  nightly: |
+    cumsum!(zeros(Int, 2, 2), [1, 2, 3]; dims=2) = [1 3; 2 0]
+    cumsum!(zeros(Int, 5), [1, 2, 3]; dims=2)    = [1, 2, 3, 0, 0]
+    cumsum!(zeros(Int, 2), [1, 2, 3]; dims=2)    = BoundsError
+    accumulate!(add_sum, zeros(Int, 2, 2), [1, 2, 3]; dims=2) = DimensionMismatch
+    cumsum!(zeros(Int, 2, 2), [1, 2, 3]; dims=1) = DimensionMismatch
+    REPRODUCED accumulate-cumsum-vector-dims-shape
+reproduced: {release: true, nightly: true}
+expected: |
+  cumsum!(out, v; dims=2) should throw DimensionMismatch whenever axes(out) !=
+  axes(v), matching cumsum!(out, v; dims=1), cumprod!(out, v; dims=2), and
+  accumulate!(Base.add_sum, out, v; dims=2).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/accumulate.jl:44-52 defines generic cumsum!(B, A; dims::Integer) as
+  accumulate!(add_sum, B, A, dims=dims), and base/accumulate.jl:376 enforces
+  `axes(B) == axes(A) || throw(DimensionMismatch("shape of B must match A"))`
+  for all positive dims (including dims > ndims(A)).
+cause: |
+  base/accumulate.jl:54-67 specializes cumsum!(out::AbstractArray,
+  v::AbstractVector; dims::Integer=1) through _cumsum!, which evaluates
+  `dim == 1 ? accumulate_pairwise!(add_sum, out, v) : copyto!(out, v)` (line 60)
+  and `dim == 1 ? accumulate!(add_sum, out, v) : copyto!(out, v)` (line 66).
+  Unlike the dim == 1 branch and _accumulate!, the dim != 1 branch calls
+  copyto!(out, v) directly without checking `axes(out) == axes(v)`. Because
+  copyto!(dest, src) only requires `length(dest) >= length(src)`, mismatched
+  shapes either silently mutate leading linear entries or throw BoundsError.
+possible_fix: |
+  Check `axes(out) == axes(v) || throw(DimensionMismatch("shape of B must match A"))`
+  in cumsum!(out::AbstractArray, v::AbstractVector; dims::Integer=1) (or before
+  calling copyto!(out, v) in _cumsum!), matching _accumulate! at
+  base/accumulate.jl:376.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "cumsum! DimensionMismatch OR copyto!"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "cumsum dims"'
+    - 'gh pr list -R JuliaLang/julia --state all --search "_cumsum! OR cumsum dims OR cumsum! copyto!"'
+  notes: |
+    No matching upstream issue or PR found. Related PR JuliaLang/julia#64350
+    (merged after pinned commit f755f49a) added `dims > 0` validation to
+    cumsum!(out, v::AbstractVector; dims), but left `_cumsum!` calling
+    `copyto!(out, v)` for `dims > 1` without checking `axes(out) == axes(v)`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArraysAndCollections.CumsumVectorDimsShape.CumsumVectorDimsMatchesAccumulate
+  theorem: JuliaLean.Proofs.Bugs.ArraysAndCollections.CumsumVectorDimsShape.cumsumVectorDimsMatchesAccumulate_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.CumsumVectorDimsShape.cumsumVectorDimsMatchesAccumulate_refuted
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.CumsumVectorDimsShape.cumsumVectorDimsMatchesAccumulate_reasonable_refuted
+    Witness theorems: cumsum_2x2_dims2_silent_mutation,
+    cumsum_vec5_dims2_silent_mutation, cumsum_vec2_dims2_boundserror in
+    JuliaLean/Proofs/Bugs/ArraysAndCollections.lean.

@@ -1,0 +1,57 @@
+id: logging-simplelogger-default-info-stderr
+title: "SimpleLogger() sends Info records to stderr although its contract says levels below Warn use stdout"
+priority: P2
+kind: wrong-result
+area: Logging
+files: [base/logging/logging.jl]
+functions: ["SimpleLogger(::LogLevel)", "handle_message(::SimpleLogger, ...)"]
+summary: |
+  A default SimpleLogger uses its closed sentinel stream, then redirects every record to
+  stderr. Its docstring promises stderr only for Warn and higher and stdout for lower
+  levels. An ordinary Info record therefore contaminates stderr while stdout stays empty.
+likelihood: |
+  SimpleLogger() is the default constructor shown by the API. Programs commonly separate
+  normal output from warnings and errors, or capture stderr to detect failures. Every Info
+  record through this constructor reaches the wrong stream.
+maybe_intended: |
+  Sending all fallback records to stderr may have been chosen to match the global logger,
+  but the SimpleLogger docstring explicitly distinguishes records below Warn.
+reproducer: |
+  using Logging
+  # capture(level) logs one record through SimpleLogger() with stdout and stderr
+  # redirected; it is defined in repro/logging-simplelogger-default-info-stderr.jl.
+  info_out, info_err = capture(Info)
+  warn_out, warn_err = capture(Warn)
+  println("Info message on stdout = ", occursin("message", info_out))
+  println("Info message on stderr = ", occursin("message", info_err))
+output:
+  release: |
+    Info message on stdout = false
+    Info message on stderr = true
+    Warn message on stdout = false
+    Warn message on stderr = true
+    REPRODUCED logging-simplelogger-default-info-stderr
+  nightly: |
+    Info message on stdout = false
+    Info message on stderr = true
+    Warn message on stdout = false
+    Warn message on stderr = true
+    REPRODUCED logging-simplelogger-default-info-stderr
+reproduced: {release: true, nightly: true}
+expected: |
+  With the default closed stream, Info records go to stdout and Warn records go to stderr.
+promised_by: |
+  base/logging/logging.jl:674-680: "If stream is closed then messages with log level greater
+  or equal to Warn will be logged to stderr and below to stdout."
+cause: |
+  base/logging/logging.jl:727-731 tests only whether the configured stream is closed, then
+  unconditionally assigns stderr. It never checks whether level is below Warn.
+possible_fix: |
+  In the closed-stream branch, choose level < Warn ? stdout : stderr.
+duplicates:
+  issues: []
+  queries: ["SimpleLogger closed stream stdout stderr", "Logging SimpleLogger below Warn stdout", "SimpleLogger Info stderr"]
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

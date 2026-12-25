@@ -1,53 +1,74 @@
 id: mathfuncs-hypot-correctly-rounded
-title: "hypot(x, y) is not correctly rounded when the result is subnormal, despite the source comment"
-priority: P3
+covers: [mathfuncs-hypot-correctly-rounded-v2]
+title: "hypot is one ulp from the correctly rounded result for ordinary Float64 inputs"
+priority: P2
 kind: wrong-result
 area: MathFuncs
 files: [base/math.jl]
 functions: ["hypot(::Float64, ::Float64)"]
 summary: |
-  The fma branch of the two-argument hypot is documented in the source as
-  correctly rounded. For subnormal results it is not: the algorithm rounds the
-  scaled-up result to 53 bits and then rounds again when multiplying back by the
-  scale factor, a double rounding. hypot(1.529780669165982e-308, 2.6715387816e-314)
-  is 0.509 subnormal ulps from the exact value. In a 200,000-input sample all 230
-  non-correctly-rounded results were in this subnormal regime (max 0.75 ulp).
+  The fma branch of two-argument hypot is documented in the source as correctly
+  rounded, but ordinary normal inputs refute that claim. For
+  x = 1.7347121179391762 and y = 1.962609148267858e-8, hypot returns x
+  (bits 0x3ffbc1617e6860e6), while the nearest Float64 is nextfloat(x)
+  (bits 0x3ffbc1617e6860e7). A separate subnormal witness is also one ulp high
+  because scaling introduces a second rounding.
 likelihood: |
-  Only subnormal results are affected, and the error stays below one ulp.
+  The first witness uses ordinary normal inputs and a normal result. It lies near
+  a rounding midpoint, so the visible error is one ulp, but it does not
+  require subnormal values.
 maybe_intended: |
-  The comment's claim is about the normal range; the docstring itself promises
-  only overflow/underflow avoidance.
+  No. The source explicitly calls the hardware-fma branch correctly rounded,
+  and the ordinary witness is in the normal range.
 reproducer: |
-  x = 1.529780669165982e-308
-  y = 2.6715387816e-314
-  hypot(x, y)                         # 1.529780669168315e-308
-  Float64(sqrt(big(x)^2 + big(y)^2))  # 1.5297806691683143e-308
+  x = reinterpret(Float64, 0x3ffbc1617e6860e6)
+  y = reinterpret(Float64, 0x3e5512c769270bb0)
+  reinterpret(UInt64, hypot(x, y))                         # ...60e6
+  reinterpret(UInt64, Float64(sqrt(big(x)^2 + big(y)^2))) # ...60e7
+  # A second witness exercises scale-back into the subnormal range:
+  hypot(1.529780669165982e-308, 2.6715387816e-314)
 output:
   release: |
+    ordinary x           = 1.7347121179391762
+    ordinary y           = 1.962609148267858e-8
+    ordinary hypot bits  = 3ffbc1617e6860e6
+    ordinary nearest bits= 3ffbc1617e6860e7
+    x bits              = b0013fa26efd2
+    y bits              = 1424c28a4
+    hypot bits          = b0013fa270244
     hypot(x, y)          = 1.529780669168315e-308
     correctly rounded    = 1.5297806691683143e-308
     error in ulps        = 0.5092324054263013
     REPRODUCED mathfuncs-hypot-correctly-rounded
   nightly: |
+    ordinary x           = 1.7347121179391762
+    ordinary y           = 1.962609148267858e-8
+    ordinary hypot bits  = 3ffbc1617e6860e6
+    ordinary nearest bits= 3ffbc1617e6860e7
+    x bits              = b0013fa26efd2
+    y bits              = 1424c28a4
+    hypot bits          = b0013fa270244
     hypot(x, y)          = 1.529780669168315e-308
     correctly rounded    = 1.5297806691683143e-308
     error in ulps        = 0.5092324054263013
     REPRODUCED mathfuncs-hypot-correctly-rounded
 reproduced: {release: true, nightly: true}
 expected: |
-  1.5297806691683143e-308 (nearest binary64 to the exact hypotenuse), or a
-  comment that restricts the claim to normal results.
+  The ordinary witness should return bits 0x3ffbc1617e6860e7. The subnormal
+  witness should return 1.5297806691683143e-308, or the source comment should
+  stop claiming correct rounding.
 promised_by: |
   base/math.jl:770: "# This branch is correctly rounded but requires a native
   hardware fma."
 cause: |
-  base/math.jl:763-765 scale small operands up by 1/scale (scale = 2^-563);
-  the corrected h at line 774 is correctly rounded in that scaled range, but
-  h*scale at line 785 rounds a second time into the subnormal range.
+  In the ordinary normal branch, the correction at base/math.jl:769-774 leaves
+  h equal to x although the exact result is closer to nextfloat(x). For the
+  subnormal witness, lines 763-765 scale the operands up; the corrected h is
+  rounded in that scaled range, then h*scale at line 785 rounds a second time.
 possible_fix: |
-  Weaken the comment to normal results, or for subnormal results compute the
-  final product with the correction term (e.g. fma-based scaling of h and its
-  residual) so the result is rounded once.
+  Correct the normal-range correction so values just above a midpoint round up.
+  For subnormal results, preserve the correction through scale-back so the
+  result is rounded only once.
 duplicates:
   issues: []
   queries: ["hypot correctly rounded", "hypot subnormal", "hypot accuracy", "hypot ulp", "hypot"]
@@ -57,6 +78,10 @@ current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
   reproduced: true
   output: |
+    ordinary x           = 1.7347121179391762
+    ordinary y           = 1.962609148267858e-8
+    ordinary hypot bits  = 3ffbc1617e6860e6
+    ordinary nearest bits= 3ffbc1617e6860e7
     x bits              = b0013fa26efd2
     y bits              = 1424c28a4
     hypot bits          = b0013fa270244
@@ -67,3 +92,7 @@ current:
 lean:
   property: JuliaLean.Proofs.base.math.HypotCorrectlyRounded64
   theorem: JuliaLean.Proofs.base.math.hypotCorrectlyRounded_refuted
+  notes: |
+    The ordinary witness refutes both reasonable-input statements:
+    JuliaLean.Proofs.base.math.HypotCorrectlyRounded64Reasonable_refuted and
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable_refuted.

@@ -77,4 +77,7 @@ duplicates:
     - countfrom true
 lean:
   property: JuliaLean.Proofs.base.iterators.CountfromEltype
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorscovCountfromEltype_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorscovCountfromEltype_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.CountfromEltypeReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)

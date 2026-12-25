@@ -311,6 +311,70 @@ inductive UnsignedOp where
   | add | sub | mul | mul2exp | fdivQ2exp | pow | bin
   deriving DecidableEq, Repr
 
+private def powTrailingZeros (n : Nat) : Nat → Nat
+  | 0 => 0
+  | fuel + 1 =>
+    if n ≠ 0 ∧ n % 2 = 0 then 1 + powTrailingZeros (n / 2) fuel else 0
+
+/-- Value of GMP 6.3.0 `mpz_n_pow_ui`, `mpz/n_pow_ui.c:197-218,523-531`.
+The partial-limb product is unsigned, while the accumulated limb count is
+stored as a signed native word. Allocation limitation: calls whose result or
+workspace cannot be allocated, including negative limb counts, are outside
+this value model. -/
+def powValue (a : Int) (e : Nat) : Int :=
+  let trailing := powTrailingZeros a.natAbs a.natAbs
+  let bits := (e * (trailing % 64)) % (2 ^ 64)
+  let limbs := wrapInt .i64 ((trailing / 64 * e + bits / 64 : Nat) : Int)
+  let shift := 64 * limbs.toNat + bits % 64
+  if shift = trailing * e then a ^ e
+  else (a / (2 : Int) ^ trailing) ^ e * (2 : Int) ^ shift
+
+private theorem powTrailingZeros_le_fuel (n fuel : Nat) : powTrailingZeros n fuel ≤ fuel := by
+  induction fuel generalizing n with
+  | zero => exact Nat.le_refl 0
+  | succ fuel ih =>
+    rw [powTrailingZeros]
+    split
+    · have := ih (n / 2)
+      omega
+    · omega
+
+theorem powValue_eq_of_small (a : Int) (e : Nat)
+    (ha : a.natAbs ≤ 2147483648) (he : e ≤ 2147483648) :
+    powValue a e = a ^ e := by
+  let k := powTrailingZeros a.natAbs a.natAbs
+  have hk : k ≤ 2147483648 := Nat.le_trans (powTrailingZeros_le_fuel _ _) ha
+  have hprod : k * e ≤ 4611686018427387904 := Nat.mul_le_mul hk he
+  have hsplit := Nat.mod_add_div k 64
+  have hsplit' : (k / 64 * e) * 64 + e * (k % 64) = k * e := by
+    calc
+      _ = (k % 64 + 64 * (k / 64)) * e := by
+        simp only [Nat.add_mul]
+        ac_rfl
+      _ = _ := congrArg (· * e) hsplit
+  have hbits : e * (k % 64) < 2 ^ 64 := by omega
+  have hlimbs : k / 64 * e + e * (k % 64) / 64 ≤ 4611686018427387904 := by omega
+  have hw : wrapInt .i64 ((k / 64 * e + e * (k % 64) / 64 : Nat) : Int) =
+      ((k / 64 * e + e * (k % 64) / 64 : Nat) : Int) :=
+    wrapInt_of_inRange .i64 _ (by change -(2 : Int)^63 ≤ _ ∧ _ ≤ (2 : Int)^63 - 1; omega)
+  unfold powValue
+  change (if 64 * (wrapInt .i64 ((k / 64 * e + (e * (k % 64) % 2 ^ 64) / 64 : Nat) : Int)).toNat +
+      (e * (k % 64) % 2 ^ 64) % 64 = k * e then _ else _) = _
+  rw [Nat.mod_eq_of_lt hbits, hw, Int.toNat_natCast, if_pos]
+  omega
+
+theorem powValue_four_of_wrapped_bits (e : Nat)
+    (hne : e ≠ 0) (hbits : (e * 2) % 2 ^ 64 = 0) : powValue 4 e = 1 := by
+  have hk : powTrailingZeros (4 : Int).natAbs (4 : Int).natAbs = 2 := by decide
+  have hdiv : (4 : Int) / 2 ^ (2 : Nat) = 1 := by decide
+  have hlimbs : (wrapInt .i64 0).toNat = 0 := by decide
+  have hshift : ¬ 0 = 2 * e := by omega
+  unfold powValue
+  dsimp only
+  simp only [hk, Nat.reduceDiv, Nat.reduceMod, Nat.zero_mul, Nat.zero_add, hbits,
+    Int.natCast_zero, hlimbs, Nat.mul_zero, hshift, if_neg, ite_false, hdiv, Int.one_pow,
+    Int.pow_zero, Int.mul_one]
+
 def unsignedValue (op : UnsignedOp) (a : Int) (b : Culong) : Int :=
   let n := b.val.toNat
   match op with
@@ -319,7 +383,7 @@ def unsignedValue (op : UnsignedOp) (a : Int) (b : Culong) : Int :=
   | .mul => a*b.val
   | .mul2exp => a*(2 : Int)^n
   | .fdivQ2exp => a.fdiv ((2 : Int)^n)
-  | .pow => a^n
+  | .pow => powValue a n
   | .bin => if a < 0 then (-1 : Int)^n * Int.ofNat (chooseNat (a.natAbs+n-1) n)
     else Int.ofNat (chooseNat a.toNat n)
 
@@ -4456,7 +4520,7 @@ namespace JuliaLean.base.gmp.Models2Group2
 open JuliaLean
 
 /-- A native object reference preserves the identity of the concrete mutable
-BigInt argument at base/gmp.jl:163. Addresses have the packet's UInt64 ABI. -/
+BigInt argument at base/gmp.jl:163. Addresses have the target's UInt64 ABI. -/
 -- Source: base/gmp.jl:68-78 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- mutable struct BigInt <: Signed
 --     alloc::Cint

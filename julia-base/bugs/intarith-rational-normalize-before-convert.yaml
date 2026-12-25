@@ -1,39 +1,54 @@
 id: intarith-rational-normalize-before-convert
-title: "Rational{Int8}(128, -1) fails although its normalized components fit"
+title: "Rational{Int8}(128, -1) throws before sign normalization although -128 fits"
 priority: P3
 kind: documentation
 area: IntArith
 files: [base/rational.jl]
 functions: ["Rational{T}(::Integer,::Integer)"]
 summary: |
-  Rational{Int8}(Int16(128), Int16(-1)) throws InexactError even though -128//1
-  fits the requested type. Both versions reproduce. This is a semantics candidate,
-  since the documentation does not explicitly specify conversion order.
+  Rational{Int8}(Int16(128), Int16(-1)) throws
+  InexactError(:trunc, (Int8, 128)) although its normalized value -128//1 fits
+  Int8. Rational{Int64}(Int128(2)^63, Int128(-1)) throws for the same reason,
+  although its normalized value typemin(Int64)//1 fits. Julia 1.13.2 and the
+  pinned nightly reproduce the Int8 case.
 likelihood: |
-  Requires a negative denominator and a value exactly at a signed type boundary.
-  Constructing smaller rationals from wider integer data can produce this pair.
+  Needs a negative denominator and a positive reduced numerator equal to the
+  magnitude of the target signed type's minimum. Wider integer inputs can trigger
+  it at the Int8 and Int64 boundaries.
 maybe_intended: |
   Reading normalization as preceding target conversion predicts success. Reading
   the typed constructor as requiring each gcd-reduced component to fit before
   sign normalization permits the exception. The Rational docstring specifies
   typed components and checked overflow, without promising conversion order.
 reproducer: |
-  expected = Int8(-128) // Int8(1)
-  observed = try Rational{Int8}(Int16(128), Int16(-1)) catch e; e end
-  @assert observed isa InexactError && expected == -128
-  println("actual: ", typeof(observed), "; expected: ", expected)
-  println("REPRODUCED intarith-rational-normalize-before-convert")
+  # Rational{T}(num, den) converts the reduced numerator to T before moving the
+  # denominator sign onto it, so a numerator of -typemin(T) throws even though
+  # the normalized value num//den fits T.
+  r = try
+      Rational{Int8}(Int16(128), Int16(-1))
+  catch e
+      e
+  end
+  println("Rational{Int8}(Int16(128), Int16(-1)) = ", repr(r), "  (expected -128//1)")
+  println("-128//1 fits Int8: ", Int16(-128) >= typemin(Int8))
+  if r isa InexactError
+      println("REPRODUCED intarith-rational-normalize-before-convert")
+  end
 output:
   release: |
-    actual: InexactError; expected: -128//1
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Rational{Int8}(Int16(128), Int16(-1)) = InexactError(:trunc, (Int8, 128))  (expected -128//1)
+    -128//1 fits Int8: true
     REPRODUCED intarith-rational-normalize-before-convert
   nightly: |
-    actual: InexactError; expected: -128//1
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Rational{Int8}(Int16(128), Int16(-1)) = InexactError(:trunc, (Int8, 128))  (expected -128//1)
+    -128//1 fits Int8: true
     REPRODUCED intarith-rational-normalize-before-convert
 reproduced: {release: true, nightly: true}
 expected: |
-  Under a normalize-then-convert interpretation, Int8(-128)//Int8(1).
-  The exception may be intended under the alternate typed-conversion interpretation.
+  Under a normalize-then-convert interpretation, construct -128//1 as
+  Rational{Int8}(-128, 1) and typemin(Int64)//1 as Rational{Int64}(typemin(Int64), 1).
 promised_by: |
   The Rational Numbers manual says ratios "are reduced to lowest terms such that
   the denominator is non-negative."
@@ -41,17 +56,35 @@ promised_by: |
   base/rational.jl:3-7 describes components of type T and checked overflow.
   Neither passage explicitly requires normalization before typed conversion.
 cause: |
-  base/rational.jl:43-44 reduces (128,-1), then converts both components to Int8.
-  Converting positive 128 fails before checked_den at lines 20-25 can move the
-  negative denominator sign into the numerator. The constructor is unchanged
-  between release and master.
+  base/rational.jl:43-44 runs divgcd(num, den), then converts both reduced
+  components to T in promote(T(r_num), T(r_den)) before calling checked_den.
+  checked_den at lines 20-26 moves a negative denominator's sign onto the
+  numerator only after those conversions. The positive reduced numerator 128
+  (or 2^63) therefore throws before normalization could make it typemin(T).
 possible_fix: |
-  If normalize-then-convert is intended, normalize the sign in the wider input
-  type before target conversion. Otherwise document the existing conversion order.
+  If normalize-then-convert is intended, apply the denominator sign to the
+  reduced numerator without overflow before converting the components to T.
+  Otherwise, document that the constructor converts reduced components first.
 duplicates:
   issues:
-    - {number: 31090, state: closed, relation: related}
-  queries: ["Rational typemin constructor InexactError", "Rational Int8 constructor", "rational normalization", "Rational typemin", "rational constructor negative"]
+    - {number: 32443, state: closed, relation: related}
+  queries:
+    - "Rational typemin InexactError"
+    - "Rational constructor negative denominator typemin"
+    - "rational -typemin numerator"
+    - "Rational{Int8} InexactError"
+    - "checked_den overflow Rational constructor"
+    - "Rational{T}(num, den) InexactError negative denominator"
+    - "Rational typemin"
+    - "Rational InexactError"
+    - "Rational constructor overflow"
+    - "Rational negative denominator"
+    - "rational typemin"
+    - "Rational overflow"
+    - "Rational Int8"
 lean:
-  property: JuliaLean.IntArith.Rational.NormalizeBeforeConvert
-  theorem: JuliaLean.IntArith.Rational.normalizeBeforeConvert_refuted
+  property: JuliaLean.Proofs.base.rational.Layer3.normalize_before_convert
+  theorem: JuliaLean.Proofs.base.rational.Layer3.normalize_before_convert_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Layer3.normalize_before_convertReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/ConversionTiers.lean`) compiles with the same witness.

@@ -51,3 +51,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.TiesAway
   theorem: JuliaLean.Printf.tiesAway_refuted
+  notes: |
+    JuliaLean.Printf.TiesAwayReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

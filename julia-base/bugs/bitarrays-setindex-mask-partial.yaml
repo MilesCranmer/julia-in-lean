@@ -50,5 +50,6 @@ duplicates:
   issues: []
   queries: ["issues: BitArray setindex! DimensionMismatch mask", "issues: logical indexing setindex", "issues: BitArray DimensionMismatch", "issues: setindex! partial mutation", "issues: BitArray setindex"]
 lean:
-  property: JuliaLean.BitArrays.SetindexMaskAgrees
-  theorem: JuliaLean.BitArrays.setindexMaskAgrees_refuted
+  property: JuliaLean.Proofs.base.bitarray.SetindexMaskAgrees
+  theorem: ''
+  notes: The masked-assignment property for the source-level model is still open in Lean.

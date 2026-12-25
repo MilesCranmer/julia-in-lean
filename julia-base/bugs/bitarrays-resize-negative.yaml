@@ -37,7 +37,13 @@ possible_fix: |
   Throw ArgumentError("new length must be ≥ 0") as Vector does.
 duplicates:
   issues: []
-  queries: ["issues: resize! negative", "issues: resize! BoundsError", "issues: BitArray resize!", "issues: resize! negative BitVector"]
+  queries: ["issues: resize! negative", "issues: resize! BoundsError", "issues: BitArray resize!", "issues: resize! negative BitVector", "BitVector resize negative", "resize BitArray"]
+  search_notes: "Of the last two queries, the first returned no results and the second returned #36374, an invalidation report rather than this negative-length exception discrepancy. No exact match found; search was not exhaustive."
 lean:
-  property: JuliaLean.BitArrays.ResizeAgrees
-  theorem: JuliaLean.BitArrays.resizeAgrees_refuted
+  property: JuliaLean.Proofs.base.bitarray.Layer5.ResizeAgrees
+  theorem: JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2.ResizeAgrees_refuted
+  notes: |
+    The theorem refutes the full property, which covers both the exception class and successful
+    resizes, with a negative length.
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.bitarray.Layer5.ResizeAgreesReasonable_refuted (`JuliaLean/Proofs/base/bitarray/resize.lean`)

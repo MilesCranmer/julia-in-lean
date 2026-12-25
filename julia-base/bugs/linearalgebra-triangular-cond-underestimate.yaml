@@ -1,0 +1,68 @@
+id: linearalgebra-triangular-cond-underestimate
+title: "cond underestimates triangular matrix condition numbers with p=1 and p=Inf"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/triangular.jl, stdlib/LinearAlgebra/src/dense.jl]
+functions: ["cond(::UpperTriangular{<:BlasFloat,<:StridedMatrix}, ::Real)", "cond(::LowerTriangular{<:BlasFloat,<:StridedMatrix}, ::Real)"]
+summary: |
+  For a small nonsingular UpperTriangular matrix, cond(A, 1) returns 2.75 while
+  the documented operator-norm condition number is 3.5749999999999993.
+  cond(A, Inf) similarly returns 1.8222222222222222 instead of
+  2.8666666666666667.
+likelihood: |
+  Triangular matrices are standard outputs of factorizations and solves, and
+  one- and infinity-norm condition numbers are common diagnostics. An
+  underestimate can make an ill-conditioned computation appear safer than it is.
+maybe_intended: |
+  The cond docstring says it computes the condition number using the operator
+  p-norm. The dense path implements opnorm(A,p)*opnorm(inv(A),p), while the
+  triangular specialization silently substitutes LAPACK's estimator.
+reproducer: |
+  Stored at repro/linearalgebra-triangular-cond-underestimate.jl. Run with
+  `julia repro/linearalgebra-triangular-cond-underestimate.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    cond(A, 1) = 2.75; dense reference = 3.5749999999999993
+    cond(A, Inf) = 1.8222222222222222; dense reference = 2.8666666666666667
+    REPRODUCED linearalgebra-triangular-cond-underestimate
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    cond(A, 1) = 2.75; dense reference = 3.5749999999999993
+    cond(A, Inf) = 1.8222222222222222; dense reference = 2.8666666666666667
+    REPRODUCED linearalgebra-triangular-cond-underestimate
+reproduced: {release: true, nightly: true}
+expected: |
+  cond(A, 1) returns 3.5749999999999993 and cond(A, Inf) returns
+  2.8666666666666667, matching the operator-norm definition and dense matrix.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  dense.jl:1922-1929 documents cond as the condition number computed with the
+  operator p-norm, and the generic p=1 or p=Inf path evaluates the exact product.
+cause: |
+  triangular.jl:1334-1341 specializes p=1 and p=Inf through LAPACK.trcon!.
+  LAPACK xTRCON estimates the reciprocal condition number rather than computing
+  the exact operator norm of the inverse, so the specialization can understate
+  the public cond result.
+possible_fix: |
+  Use the generic opnorm(A,p)*opnorm(inv(A),p) definition for cond on triangular
+  matrices. Keep the cheaper LAPACK estimate behind a separately documented
+  reciprocal-condition estimator if needed.
+duplicates:
+  issues:
+    - {number: 664, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl triangular cond wrong trcon'
+    - 'repo:JuliaLang/LinearAlgebra.jl UpperTriangular cond 1 inaccurate'
+    - 'repo:JuliaLang/LinearAlgebra.jl condition estimate triangular'
+    - 'repo:JuliaLang/julia triangular cond wrong trcon'
+  notes: |
+    No exact duplicate was identified. LinearAlgebra issue 664 concerned errors
+    for exactly singular matrices. It did not identify finite underestimation
+    from the triangular LAPACK specialization.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

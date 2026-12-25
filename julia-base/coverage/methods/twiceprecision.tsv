@@ -1,23 +1,23 @@
 file	line	endline	name	signature	status	entry	note
 base/twiceprecision.jl	22	26	splitprec	splitprec(::Type{F}, i::Integer) where {F<:AbstractFloat}	modelled	floatranges-splitprec-typemax	
 base/twiceprecision.jl	28	30	truncmask	truncmask(x::F, mask) where {F<:IEEEFloat}	modelled	rangescov-truncbits-identity	
-base/twiceprecision.jl	31	31	truncmask	truncmask(x, mask)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	31	31	truncmask	truncmask(x, mask)	modelled	twiceprecision-generic-mask-bits	Bit observations on non-IEEE integers.
 base/twiceprecision.jl	33	35	truncbits	truncbits(x::F, nb) where {F<:IEEEFloat}	modelled	rangescov-truncbits-identity	
-base/twiceprecision.jl	36	36	truncbits	truncbits(x, nb)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	36	36	truncbits	truncbits(x, nb)	modelled	twiceprecision-generic-trunc-sign	Integer sign and magnitude.
 base/twiceprecision.jl	48	51	canonicalize2	canonicalize2(big, little)	modelled	twiceprecision-canonicalize2-exact-sum	
 base/twiceprecision.jl	83	86	add12	add12(x::T, y::T) where {T}	modelled	twiceprecision-add12-exact-sum	
 base/twiceprecision.jl	87	87	add12	add12(x, y)	modelled	twiceprecision-add12-exact-sum	
 base/twiceprecision.jl	114	117	mul12	mul12(x::T, y::T) where {T<:AbstractFloat}	modelled	twiceprecision-mul12-exact-product	
 base/twiceprecision.jl	118	118	mul12	mul12(x::T, y::T) where {T}	modelled	rangescov-mul12-int	
-base/twiceprecision.jl	119	119	mul12	mul12(x, y)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	119	119	mul12	mul12(x, y)	modelled	twiceprecision-mixed-product-reconstruction	Non-floating promotion and product reconstruction.
 base/twiceprecision.jl	146	154	div12	div12(x::T, y::T) where {T<:AbstractFloat}	modelled	twiceprecision-div12-rounded	
-base/twiceprecision.jl	155	155	div12	div12(x::T, y::T) where {T}	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	156	156	div12	div12(x, y)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	155	155	div12	div12(x::T, y::T) where {T}	modelled	twiceprecision-generic-quotient-reconstruction	Observed generic quotient reconstruction.
+base/twiceprecision.jl	156	156	div12	div12(x, y)	modelled	twiceprecision-mixed-quotient-reconstruction	Non-floating promotion and quotient reconstruction.
 base/twiceprecision.jl	201	201	TwicePrecision{T}	TwicePrecision{T}(x::T) where {T}	modelled	twiceprecision-value-constructor	
 base/twiceprecision.jl	203	203	TwicePrecision{T}	TwicePrecision{T}(x::TwicePrecision{T}) where {T}	modelled	twiceprecision-number-conversions	
 base/twiceprecision.jl	205	209	TwicePrecision{T}	TwicePrecision{T}(x) where {T}	modelled	twiceprecision-constructor-value	
 base/twiceprecision.jl	211	212	TwicePrecision{T}	TwicePrecision{T}(i::Integer) where {T<:AbstractFloat}	modelled	floatranges-splitprec-typemax	
-base/twiceprecision.jl	214	214	TwicePrecision	TwicePrecision(x)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	214	214	TwicePrecision	TwicePrecision(x)	modelled	twiceprecision-outer-scalar-reconstruction	Scalar reconstruction via both parts.
 base/twiceprecision.jl	217	220	TwicePrecision{T}	TwicePrecision{T}(nd::Tuple{Integer,Integer}) where {T<:Union{Float16,Float32}}	modelled	twiceprecision-ratio-value	
 base/twiceprecision.jl	222	225	TwicePrecision{T}	TwicePrecision{T}(nd::Tuple{Any,Any}) where {T}	modelled	twiceprecision-ratio-value	
 base/twiceprecision.jl	227	229	TwicePrecision{T}	TwicePrecision{T}(nd::Tuple{I,I}, nb::Integer) where {T,I}	modelled	twiceprecision-truncation-preserves-value	
@@ -27,9 +27,9 @@ base/twiceprecision.jl	246	249	twiceprecision	twiceprecision(val::TwicePrecision
 base/twiceprecision.jl	251	251	nbitslen	nbitslen(r::StepRangeLen)	modelled	twiceprecision-nbitslen-offset-capacity	
 base/twiceprecision.jl	252	253	nbitslen	nbitslen(::Type{T}, len, offset) where {T<:IEEEFloat}	modelled	twiceprecision-nbitslen-offset-capacity	
 base/twiceprecision.jl	256	256	nbitslen	nbitslen(len, offset)	modelled	twiceprecision-nbitslen-offset-capacity	
-base/twiceprecision.jl	258	258	eltype	eltype(::Type{TwicePrecision{T}}) where {T}	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	260	261	promote_rule	promote_rule(::Type{TwicePrecision{R}}, ::Type{TwicePrecision{S}}) where {R,S}	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	262	263	promote_rule	promote_rule(::Type{TwicePrecision{R}}, ::Type{S}) where {R,S<:Number}	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	258	258	eltype	eltype(::Type{TwicePrecision{T}}) where {T}	modelled	twiceprecision-outer-scalar-reconstruction	Observations use the selected element type.
+base/twiceprecision.jl	260	261	promote_rule	promote_rule(::Type{TwicePrecision{R}}, ::Type{TwicePrecision{S}}) where {R,S}	modelled	twiceprecision-promotion-component-space	Common component space.
+base/twiceprecision.jl	262	263	promote_rule	promote_rule(::Type{TwicePrecision{R}}, ::Type{S}) where {R,S<:Number}	modelled	twiceprecision-promotion-component-space	Common component space.
 base/twiceprecision.jl	265	265	(::Type{T})	(::Type{T})(x::TwicePrecision) where {T<:Number}	modelled	twiceprecision-number-conversions	
 base/twiceprecision.jl	267	267	convert	convert(::Type{TwicePrecision{T}}, x::TwicePrecision{T}) where {T}	modelled	twiceprecision-number-conversions	
 base/twiceprecision.jl	268	269	convert	convert(::Type{TwicePrecision{T}}, x::TwicePrecision) where {T}	modelled	twiceprecision-number-conversions	
@@ -57,11 +57,11 @@ base/twiceprecision.jl	325	327	/	/(x::TwicePrecision, v::Number)	modelled	twicep
 base/twiceprecision.jl	329	335	/	/(x::TwicePrecision, y::TwicePrecision)	modelled	twiceprecision-arithmetic-values	
 base/twiceprecision.jl	342	347	steprangelen_hp	steprangelen_hp(::Type{Float64}, ref::Tuple{Integer,Integer}, step::Tuple{Integer,Integer}, nb::Integer, len::Integer, offset::Integer)	modelled	rangescov-hp-ratio-length	
 base/twiceprecision.jl	349	353	steprangelen_hp	steprangelen_hp(::Type{T}, ref::Tuple{Integer,Integer}, step::Tuple{Integer,Integer}, nb::Integer, len::Integer, offset::Integer) where {T<:IEEEFloat}	modelled	twiceprecision-hp-ratio-generic-length	
-base/twiceprecision.jl	357	357	asF64	asF64(x::AbstractFloat)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	358	358	asF64	asF64(x::Tuple{AbstractFloat,AbstractFloat})	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	357	357	asF64	asF64(x::AbstractFloat)	modelled	twiceprecision-asf64-scalar-bits	Binary64 scalar encoding preserved.
+base/twiceprecision.jl	358	358	asF64	asF64(x::Tuple{AbstractFloat,AbstractFloat})	modelled	twiceprecision-asf64-pair-widen-first	Widen both components before addition.
 base/twiceprecision.jl	360	365	steprangelen_hp	steprangelen_hp(::Type{Float64}, ref::F_or_FF, step::F_or_FF, nb::Integer, len::Integer, offset::Integer)	modelled	rangescov-hp-float-length	
 base/twiceprecision.jl	367	371	steprangelen_hp	steprangelen_hp(::Type{T}, ref::F_or_FF, step::F_or_FF, nb::Integer, len::Integer, offset::Integer) where {T<:IEEEFloat}	modelled	twiceprecision-hp-float-generic-length	
-base/twiceprecision.jl	375	377	StepRangeLen	StepRangeLen(ref::TwicePrecision{T}, step::TwicePrecision{T}, len::Integer, offset::Integer=1) where {T}	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	375	377	StepRangeLen	StepRangeLen(ref::TwicePrecision{T}, step::TwicePrecision{T}, len::Integer, offset::Integer=1) where {T}	modelled	twiceprecision-steprangelen-offset-bounds	Binary64 range dimensions and offset checks.
 base/twiceprecision.jl	380	392	floatrange	floatrange(::Type{T}, start_n::Integer, step_n::Integer, len::Integer, den::Integer) where T	modelled	rangescov-floatrange-length	
 base/twiceprecision.jl	394	436	:	(:)(start::T, step::T, stop::T) where T<:IEEEFloat	modelled	floatranges-colon-decimal-threshold,floatranges-colon-infinite-step,floatranges-colon-nonfinite-error,floatranges-colon-overshoot-stop,floatranges-colon-signed-zero,floatranges-colon-underflow-nonempty	
 base/twiceprecision.jl	438	438	step	step(r::StepRangeLen{T,TwicePrecision{T},TwicePrecision{T}}) where {T<:AbstractFloat}	modelled	twiceprecision-step-range-value	
@@ -101,14 +101,14 @@ base/twiceprecision.jl	718	734	_linspace	_linspace(::Type{T}, start_n::Integer, 
 base/twiceprecision.jl	737	750	_linspace1	_linspace1(::Type{T}, start, stop, len::Integer) where T<:IEEEFloat	modelled	rangescov-linspace1-method	
 base/twiceprecision.jl	757	772	rat	rat(x)	modelled	floatranges-colon-decimal-threshold	
 base/twiceprecision.jl	775	775	lcm_unchecked	lcm_unchecked(a::T, b::T) where T<:Integer	modelled	twiceprecision-lcm-unchecked-multiple	
-base/twiceprecision.jl	777	777	narrow	narrow(::Type{T}) where {T<:AbstractFloat}	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	778	778	narrow	narrow(::Type{Float64})	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	779	779	narrow	narrow(::Type{Float32})	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	780	780	narrow	narrow(::Type{Float16})	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	782	785	_tp_prod	_tp_prod(t::TwicePrecision, x, y...)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	786	786	_tp_prod	_tp_prod(t::TwicePrecision)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	777	777	narrow	narrow(::Type{T}) where {T<:AbstractFloat}	modelled	twiceprecision-narrow-format-precision	Default precision.
+base/twiceprecision.jl	778	778	narrow	narrow(::Type{Float64})	modelled	twiceprecision-narrow-format-precision	Precision reduction.
+base/twiceprecision.jl	779	779	narrow	narrow(::Type{Float32})	modelled	twiceprecision-narrow-format-precision	Precision reduction.
+base/twiceprecision.jl	780	780	narrow	narrow(::Type{Float16})	modelled	twiceprecision-narrow-format-precision	Precision floor.
+base/twiceprecision.jl	782	785	_tp_prod	_tp_prod(t::TwicePrecision, x, y...)	modelled	twiceprecision-product-fold-order	Left-fold order.
+base/twiceprecision.jl	786	786	_tp_prod	_tp_prod(t::TwicePrecision)	modelled	twiceprecision-product-fold-order	Empty tail preserves accumulator.
 base/twiceprecision.jl	787	788	<	<(x::TwicePrecision{T}, y::TwicePrecision{T}) where {T}	modelled	rangescov-tp-lt-irrefl	
 base/twiceprecision.jl	790	790	isbetween	isbetween(a, x, b)	modelled	rangescov-isbetween-symmetric	
-base/twiceprecision.jl	794	794	_exp_allowing_twice64	_exp_allowing_twice64(x::Number)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	795	795	_exp_allowing_twice64	_exp_allowing_twice64(x::TwicePrecision{Float64})	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
-base/twiceprecision.jl	798	806	_log_twice64_unchecked	_log_twice64_unchecked(x::Float64)	todo		trivial: the old statement only restated dispatch, type metadata, or an internal callback and had no separate promise here
+base/twiceprecision.jl	794	794	_exp_allowing_twice64	_exp_allowing_twice64(x::Number)	modelled	twiceprecision-exp-scalar-infinity	Binary64 infinite endpoints.
+base/twiceprecision.jl	795	795	_exp_allowing_twice64	_exp_allowing_twice64(x::TwicePrecision{Float64})	modelled	twiceprecision-exp-signed-zero-parts	All four signed-zero pairs return one. The separately verified equivalent-pair underflow discrepancy remains; BugDesk found no public failure.
+base/twiceprecision.jl	798	806	_log_twice64_unchecked	_log_twice64_unchecked(x::Float64)	modelled	twiceprecision-log-normal-encoding	Preserves both extended-log components on the non-normalizing route.

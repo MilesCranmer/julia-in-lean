@@ -76,3 +76,5 @@ lean:
   theorem: JuliaLean.Proofs.base.intfuncs.lcm_zero_absorption.lcmZeroAbsorption_refuted
   notes: |
     The source model and refutation pass the full Lean build and registry audit.
+    JuliaLean.Proofs.base.intfuncs.lcm_zero_absorption.LcmZeroAbsorptionReasonable_refuted
+    (`JuliaLean/Proofs/base/intfuncs/lcm_zero_absorption.lean`) compiles with the same witness.

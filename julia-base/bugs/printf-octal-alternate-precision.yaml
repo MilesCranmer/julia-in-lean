@@ -44,6 +44,13 @@ possible_fix: |
 duplicates:
   issues: []
   queries: ["issues: printf", "issues: Printf precision", "issues/prs: printf BigFloat", "issues/prs: sprintf BigFloat", "issues/prs: Printf mpfr", "issues/prs: printf precision negative", "issues/prs: printf negative width", "issues/prs: printf dynamic width", "issues/prs: printf %g exponent", "issues/prs: printf %g style", "issues/prs: printf %.0d", "issues/prs: printf zero precision", "issues/prs: printf #x", "issues/prs: printf alternate form", "issues/prs: printf octal", "issues/prs: printf %+x", "issues/prs: printf plus unsigned", "issues/prs: printf BoundsError", "issues/prs: Printf.Format BoundsError", "issues/prs: printf %D", "issues/prs: printf textwidth", "issues/prs: printf precision unicode", "issues/prs: printf round away from zero", "issues/prs: printf ties even", "issues/prs: printf %a zero", "issues/prs: printf hex float", "issues/prs: printf InvalidFormatStringError", "issues/prs: printf C compatible"]
+covers:
+  - search-printf-octal-precision-prefix
 lean:
   property: JuliaLean.Printf.OctalHashPrecision
   theorem: JuliaLean.Printf.octalHashPrecision_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Search.printf.octalPrecisionPrefix_refuted
+    - JuliaLean.Proofs.Search.printf.OctalPrecisionPrefixReasonable_refuted
+    - JuliaLean.Printf.OctalHashPrecisionReasonable_refuted (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`)

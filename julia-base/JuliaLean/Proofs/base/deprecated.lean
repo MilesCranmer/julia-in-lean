@@ -1,6 +1,7 @@
 import JuliaLean.base.strings.substring
 import JuliaLean.base.deprecated
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.deprecated
 
@@ -82,6 +83,27 @@ theorem deprecatedSubstringValid_refuted : ¬ DeprecatedSubstringValid := by
   have hn : ¬ 0 ≤ (i (-1)).val := by decide
   exact hn bad.1
 
+open JuliaLean.Reasonable
+
+def DeprecatedSubstringValidReasonable : Prop :=
+  ∀ (World Ip Frame Mod : Type) (ops : JuliaLean.base.deprecated.DepOps World Ip Frame Mod)
+    (s : StringData) (first count : JInt64) (before after : World) (view : SubString StringData),
+    ReasonableInt (s.bytes.length : Int) → ReasonableJInt first → ReasonableJInt count →
+    JuliaLean.base.deprecated.SubString_noshift ops (substringOps World) true s first count before =
+      some (.ok (view, after)) →
+    0 ≤ view.ncodeunits.val ∧ 0 ≤ view.offset.val ∧
+      view.offset.val + view.ncodeunits.val ≤ s.bytes.length
+
+theorem deprecatedSubstringValidReasonable_weaken :
+    DeprecatedSubstringValid → DeprecatedSubstringValidReasonable :=
+  fun h W I F M ops s i n b a v _ _ _ => h W I F M ops s i n b a v
+
+theorem deprecatedSubstringValidReasonable_refuted : ¬ DeprecatedSubstringValidReasonable := by
+  intro h
+  have bad := h Unit Unit Unit Unit silentRuntime abc (i 2) (i (-1)) () ()
+    ⟨abc, i 2, i (-1)⟩ (by decide) (by decide) (by decide) negative_count_result
+  exact (by decide : ¬ 0 ≤ (i (-1)).val) bad.1
+
 open JuliaLean.Registry
 
 def entries : List Entry := [
@@ -91,6 +113,8 @@ def entries : List Entry := [
     source := "base/deprecated.jl:704-724; SubString representation invariant"
     status := .refuted, prop := ``DeprecatedSubstringValid
     thm := some ``deprecatedSubstringValid_refuted
+    rprop := some ``DeprecatedSubstringValidReasonable, rweaken := some ``deprecatedSubstringValidReasonable_weaken
+    rstatus := .refuted, rthm := some ``deprecatedSubstringValidReasonable_refuted
     issue := "none found (queries: SubString negative ncodeunits, Val noshift negative SubString, raw_substring negative)"
     notes := "With s=\"abc\", i=2, and j=-1, the installed constructor validates both computed endpoints, then invokes the real raw substring constructor under @inbounds and stores ncodeunits=-1." }
 ]

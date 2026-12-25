@@ -13,6 +13,7 @@ import JuliaLean.base.char
 import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.checked
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/range.jl`
@@ -1802,6 +1803,27 @@ theorem modCongruence_refuted : ¬ ModCongruence := by
     (by decide) (by decide) (by decide)
   revert this; decide
 
+def ModCongruenceReasonable : Prop :=
+  ∀ (t : IntTy) (a b x : JInt t) (r : UnitRange (JInt t)),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt b →
+    JuliaLean.Reasonable.ReasonableJInt x → JuliaLean.Reasonable.ReasonableJInt r.start →
+    JuliaLean.Reasonable.ReasonableJInt r.stop →
+    colon_T_T_Real a b = .ok r → a.val ≤ b.val →
+    b.val - a.val + 1 ≤ (lenTy t).max →
+    (mod_Integer_AbstractUnitRange x r).map Subtype.val =
+      .ok (a.val + (x.val - a.val) % (b.val - a.val + 1))
+
+theorem modCongruenceReasonable_weaken : ModCongruence → ModCongruenceReasonable :=
+  fun h t a b x r _ _ _ _ _ => h t a b x r
+
+theorem modCongruenceReasonable_refuted : ¬ ModCongruenceReasonable := by
+  intro h
+  have hbad := h .u8 (lit .u8 1) (lit .u8 3) (lit .u8 0) ⟨lit .u8 1, lit .u8 3⟩
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
+  revert hbad
+  decide +kernel
+
 /-- The hint in the `ArgumentError` of `range(; step, length)` (no start, no stop) does not claim
 that `length`, which the caller supplied, is missing. -/
 def RangeErrorHint : Prop :=
@@ -2368,6 +2390,27 @@ theorem linRangeWithinEndpoints_refuted : ¬ LinRangeWithinEndpoints := by
     (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide +kernel)
   revert this; decide +kernel
 
+def LinRangeWithinEndpointsReasonable : Prop :=
+  ∀ [JPrint F64] (a b : F64) (n i : JInt64) (r : LinRange F64 JInt64) (x : F64),
+    JuliaLean.Reasonable.ReasonableFl a → JuliaLean.Reasonable.ReasonableFl b →
+    JuliaLean.Reasonable.ReasonableJInt n → JuliaLean.Reasonable.ReasonableJInt i →
+    JLe.le a b = true → LinRange_start_stop_len a b n = .ok r → 1 ≤ i.val → i.val ≤ n.val →
+    _getindex_AbstractRange r i = .ok x → JLe.le a x = true ∧ JLe.le x b = true
+
+theorem linRangeWithinEndpointsReasonable_weaken :
+    LinRangeWithinEndpoints → LinRangeWithinEndpointsReasonable :=
+  fun h [_] a b n i r x _ _ _ _ => h a b n i r x
+
+theorem linRangeWithinEndpointsReasonable_refuted : ¬ LinRangeWithinEndpointsReasonable := by
+  intro h
+  let a := f64 4591870180066957722
+  let r : LinRange F64 JInt64 := ⟨a, a, lit .i64 6, lit .i64 5⟩
+  have bad := @h somePrintF64 a a (lit .i64 6) (lit .i64 2) r (f64 4591870180066957723)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide +kernel)
+  revert bad
+  decide +kernel
+
 /-- Every element `r[i]` of a `LinRange(a, b, n)` with finite `Float64` endpoints is `in` it. -/
 def LinRangeElementsIn : Prop :=
   ∀ [JPrint F64] (a b : F64) (n i : JInt64) (r : LinRange F64 JInt64) (x : F64),
@@ -2382,6 +2425,28 @@ theorem linRangeElementsIn_refuted : ¬ LinRangeElementsIn := by
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide) (by decide)
     (by decide +kernel)
   revert this; decide +kernel
+
+def LinRangeElementsInReasonable : Prop :=
+  ∀ [JPrint F64] (a b : F64) (n i : JInt64) (r : LinRange F64 JInt64) (x : F64),
+    JuliaLean.Reasonable.ReasonableFl a → JuliaLean.Reasonable.ReasonableFl b →
+    JuliaLean.Reasonable.ReasonableJInt n → JuliaLean.Reasonable.ReasonableJInt i →
+    JuliaLean.base.float.isfinite_callee a = true → JuliaLean.base.float.isfinite_callee b = true →
+    LinRange_start_stop_len a b n = .ok r → 1 ≤ i.val → i.val ≤ n.val →
+    _getindex_AbstractRange r i = .ok x → _in_range x r = .ok true
+
+theorem linRangeElementsInReasonable_weaken : LinRangeElementsIn → LinRangeElementsInReasonable :=
+  fun h [_] a b n i r x _ _ _ _ => h a b n i r x
+
+theorem linRangeElementsInReasonable_refuted : ¬ LinRangeElementsInReasonable := by
+  intro h
+  let a := f64 4591870180066957722
+  let r : LinRange F64 JInt64 := ⟨a, a, lit .i64 6, lit .i64 5⟩
+  have hx := @h somePrintF64 a a (lit .i64 6) (lit .i64 2) r (f64 4591870180066957723)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel)
+  revert hx
+  decide +kernel
 
 /-- `x in r` for a `Float64` and a `LinRange(a, b, n)` of `Float64`s returns a `Bool`: it does
 not throw. -/
@@ -2399,6 +2464,25 @@ theorem linRangeInTotal_refuted : ¬ LinRangeInTotal := by
       = .error (.jl (.inexactError "Int64")) := by decide +kernel
   cases hv.symm.trans he
 
+def LinRangeInTotalReasonable : Prop :=
+  ∀ [JPrint F64] (a b x : F64) (n : JInt64) (r : LinRange F64 JInt64),
+    JuliaLean.Reasonable.ReasonableFl a → JuliaLean.Reasonable.ReasonableFl b →
+    JuliaLean.Reasonable.ReasonableFl x → JuliaLean.Reasonable.ReasonableJInt n →
+    LinRange_start_stop_len a b n = .ok r → ∃ v, _in_range x r = .ok v
+
+theorem linRangeInTotalReasonable_weaken : LinRangeInTotal → LinRangeInTotalReasonable :=
+  fun h [_] a b x n r _ _ _ _ => h a b x n r
+
+theorem linRangeInTotalReasonable_refuted : ¬ LinRangeInTotalReasonable := by
+  intro h
+  let a := f64 0
+  let b := f64 9218868437227405312
+  let r : LinRange F64 JInt64 := ⟨a, b, lit .i64 3, lit .i64 2⟩
+  obtain ⟨v, hv⟩ := @h somePrintF64 a b b (lit .i64 3) r
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel)
+  have he : _in_range b r = .error (.jl (.inexactError "Int64")) := by decide +kernel
+  cases hv.symm.trans he
+
 /-- `reverse(r)[i]` is bitwise identical to `r[length(r)+1-i]` for a `Float64` `LinRange`. -/
 def LinRangeReverse : Prop :=
   ∀ [JPrint F64] (a b : F64) (n i : JInt64) (r rr : LinRange F64 JInt64),
@@ -2412,6 +2496,27 @@ theorem linRangeReverse_refuted : ¬ LinRangeReverse := by
     ⟨f64 4607182418800017408, f64 0, lit .i64 4, lit .i64 3⟩
     (by decide +kernel) (by decide +kernel) (by decide) (by decide)
   revert this; decide +kernel
+
+def LinRangeReverseReasonable : Prop :=
+  ∀ [JPrint F64] (a b : F64) (n i : JInt64) (r rr : LinRange F64 JInt64),
+    JuliaLean.Reasonable.ReasonableFl a → JuliaLean.Reasonable.ReasonableFl b →
+    JuliaLean.Reasonable.ReasonableJInt n → JuliaLean.Reasonable.ReasonableJInt i →
+    LinRange_start_stop_len a b n = .ok r → _reverse_LinRange r ⟨⟩ = .ok rr →
+    1 ≤ i.val → i.val ≤ n.val →
+    _getindex_AbstractRange rr i = _getindex_AbstractRange r (lit .i64 (n.val + 1 - i.val))
+
+theorem linRangeReverseReasonable_weaken : LinRangeReverse → LinRangeReverseReasonable :=
+  fun h [_] a b n i r rr _ _ _ _ => h a b n i r rr
+
+theorem linRangeReverseReasonable_refuted : ¬ LinRangeReverseReasonable := by
+  intro h
+  have bad := @h somePrintF64 (f64 0) (f64 4607182418800017408) (lit .i64 4) (lit .i64 2)
+    ⟨f64 0, f64 4607182418800017408, lit .i64 4, lit .i64 3⟩
+    ⟨f64 4607182418800017408, f64 0, lit .i64 4, lit .i64 3⟩
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+  revert bad
+  decide +kernel
 
 /-- `LinRange(a, b, n)` of `Float64`s with `a < b` is nondecreasing: `r[i] <= r[i+1]`. -/
 def LinRangeMonotone : Prop :=
@@ -2427,6 +2532,29 @@ theorem linRangeMonotone_refuted : ¬ LinRangeMonotone := by
     (f64 4633942850007099406) (f64 4633942850007099405)
     (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide +kernel) (by decide +kernel)
   revert this; decide +kernel
+
+def LinRangeMonotoneReasonable : Prop :=
+  ∀ [JPrint F64] (a b : F64) (n i : JInt64) (r : LinRange F64 JInt64) (x y : F64),
+    JuliaLean.Reasonable.ReasonableFl a → JuliaLean.Reasonable.ReasonableFl b →
+    JuliaLean.Reasonable.ReasonableJInt n → JuliaLean.Reasonable.ReasonableJInt i →
+    JLt.lt a b = true → LinRange_start_stop_len a b n = .ok r → 1 ≤ i.val → i.val < n.val →
+    _getindex_AbstractRange r i = .ok x → _getindex_AbstractRange r (lit .i64 (i.val + 1)) = .ok y →
+    JLe.le x y = true
+
+theorem linRangeMonotoneReasonable_weaken : LinRangeMonotone → LinRangeMonotoneReasonable :=
+  fun h [_] a b n i r x y _ _ _ _ => h a b n i r x y
+
+theorem linRangeMonotoneReasonable_refuted : ¬ LinRangeMonotoneReasonable := by
+  intro h
+  have bad := @h somePrintF64 (f64 4633942850007099402) (f64 4633942850007099536)
+    (lit .i64 283) (lit .i64 8)
+    ⟨f64 4633942850007099402, f64 4633942850007099536, lit .i64 283, lit .i64 282⟩
+    (f64 4633942850007099406) (f64 4633942850007099405)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel)
+  revert bad
+  decide +kernel
 
 /-- For a `Float64` `LinRange(a, b, n)` with non-NaN endpoints and `n >= 2`, `r[1] == first(r)`
 and `r[n] == last(r)`. -/
@@ -2488,6 +2616,27 @@ theorem intLinRangeElements_refuted : ¬ IntLinRangeElements := by
       (lit .i64 2) = .error (.jl (.inexactError "Int64")) := by decide +kernel
   cases hx.symm.trans he
 
+def IntLinRangeElementsReasonable : Prop :=
+  ∀ (a s b : JInt64) (r : StepRange JInt64 JInt64) (lr : LinRange JInt64 JInt64) (i : JInt64),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt s →
+    JuliaLean.Reasonable.ReasonableJInt b → JuliaLean.Reasonable.ReasonableJInt i →
+    colon_T_T_T_Real a s b = .ok r → LinRange_AbstractRange r = .ok lr → 1 ≤ i.val → i.val ≤ lr.len.val →
+    ∃ x, _getindex_AbstractRange lr i = .ok x
+
+theorem intLinRangeElementsReasonable_weaken : IntLinRangeElements → IntLinRangeElementsReasonable :=
+  fun h a s b r lr i _ _ _ _ => h a s b r lr i
+
+theorem intLinRangeElementsReasonable_refuted : ¬ IntLinRangeElementsReasonable := by
+  intro h
+  let r : StepRange JInt64 JInt64 := ⟨lit .i64 (-90), lit .i64 60, lit .i64 90⟩
+  let lr : LinRange JInt64 JInt64 := ⟨lit .i64 (-90), lit .i64 90, lit .i64 4, lit .i64 3⟩
+  obtain ⟨x, hx⟩ := h (lit .i64 (-90)) (lit .i64 60) (lit .i64 90) r lr (lit .i64 2)
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide +kernel) (by decide) (by decide)
+  have he : _getindex_AbstractRange lr (lit .i64 2) = .error (.jl (.inexactError "Int64")) := by
+    decide +kernel
+  cases hx.symm.trans he
+
 /-- `show(io, r::LogRange)` writes text that starts with the qualified name `Base.LogRange{`
 (as `repr(Base.OneTo(3))` starts with `Base.OneTo(`), whatever the element printing. -/
 def LogRangeShowQualified : Prop :=
@@ -2501,6 +2650,24 @@ theorem logRangeShowQualified_refuted : ¬ LogRangeShowQualified := by
     ⟨f64 4607182418800017408, f64 4616189618054758400, lit .i64 5, ((), ())⟩
     "LogRange{Float64}(1.0, 1.0, 5)" (by decide +kernel)
   revert this; decide +kernel
+
+open JuliaLean.Reasonable in
+def LogRangeShowQualifiedReasonable : Prop :=
+  ∀ (X : Type) [JShowType F64] [JShowTypeinfo F64 F64] [JShow JInt64] (r : LogRange F64 X) (s : String),
+    ReasonableFl r.start → ReasonableFl r.stop → ReasonableJInt r.len →
+    show_LogRange ⟨⟩ r = .ok s → s.startsWith "Base.LogRange{" = true
+
+theorem logRangeShowQualifiedReasonable_weaken : LogRangeShowQualified → LogRangeShowQualifiedReasonable :=
+  fun h X [_] [_] [_] r s _ _ _ => h X r s
+
+theorem logRangeShowQualifiedReasonable_refuted : ¬ LogRangeShowQualifiedReasonable := by
+  intro h
+  unfold LogRangeShowQualifiedReasonable at h
+  have bad := @h Unit ⟨"Float64"⟩ ⟨fun _ => pure "1.0"⟩ ⟨fun n => pure (toString n.val)⟩
+    ⟨f64 4607182418800017408, f64 4616189618054758400, lit .i64 5, ((), ())⟩
+    "LogRange{Float64}(1.0, 1.0, 5)" (by decide) (by decide) (by decide) (by decide +kernel)
+  revert bad
+  decide +kernel
 
 
 open JuliaLean.Registry
@@ -4007,6 +4174,24 @@ theorem roundsColonEmpty_refuted : ¬ RoundsColonEmpty := by
   rw [hr] at this
   exact Bool.noConfusion this
 
+/-- The abstract BigFloat interface represents the integer conversion of each endpoint. -/
+def RoundsColonEmptyReasonable : Prop :=
+  ∀ (B : Type) (ops : RoundsFloatOps B) (a b : B),
+    JuliaLean.Reasonable.ReasonableInt (ops.toInteger a) →
+    JuliaLean.Reasonable.ReasonableInt (ops.toInteger b) → ops.lt b a = true →
+    ∃ r, roundsColon ops a b = .ok r ∧ r.len = 0
+
+theorem roundsColonEmptyReasonable_weaken : RoundsColonEmpty → RoundsColonEmptyReasonable :=
+  fun h B ops a b _ _ => h B ops a b
+
+theorem roundsColonEmptyReasonable_refuted : ¬ RoundsColonEmptyReasonable := by
+  intro h
+  obtain ⟨r, hr, -⟩ := h Int bigIntOps 3 1 (by decide) (by decide) (by decide)
+  have bad : (match roundsColon bigIntOps 3 1 with | .ok _ => true | .error _ => false) = false := by
+    decide +kernel
+  rw [hr] at bad
+  exact Bool.noConfusion bad
+
 end RoundsColon
 
 section LogRangeSpec
@@ -4428,6 +4613,32 @@ theorem sRLIterateEnds_refuted : ¬ SRLIterateEnds := by
     ⟨lit .i64 0, lit .i64 1, lit .i64 9223372036854775807, lit .i64 1⟩ (by decide +kernel)
   revert this; decide +kernel
 
+def SRLIterateEndsReasonable : Prop :=
+  ∀ (ref step len : JInt64) (r : StepRangeLen JInt64 JInt64 JInt64 JInt64),
+    JuliaLean.Reasonable.ReasonableJInt ref → JuliaLean.Reasonable.ReasonableJInt step →
+    JuliaLean.Reasonable.ReasonableJInt len →
+    StepRangeLen_ref_step ref step len (jint 1) = .ok r → JIterate2.iterate r len = .ok none
+
+theorem sRLIterateEndsReasonable_weaken : SRLIterateEnds → SRLIterateEndsReasonable :=
+  fun h ref step len r _ _ _ => h ref step len r
+
+theorem sRLIterateEndsReasonable_proven : SRLIterateEndsReasonable := by
+  intro ref step len r _ _ hlen hr
+  change len.val.natAbs ≤ 2147483648 at hlen
+  by_cases hn : len.val < 0
+  · obtain ⟨message, he⟩ := (sRLIntConstruct_proven .i64 ref step len (jint 1)).1 hn
+    rw [he] at hr
+    cases hr
+  · have h1 : (jint 1).val = 1 := by decide
+    obtain ⟨result, he, _, _, _, _, _, _, _, _, _, _, _, _, hfinish⟩ :=
+      (sRLIntConstruct_proven .i64 ref step len (jint 1)).2.2
+        (by omega) (by omega) (by omega)
+    rw [he] at hr
+    cases hr
+    apply hfinish
+    have hm : IntTy.i64.max = 9223372036854775807 := by decide
+    omega
+
 end SRLIntSpec
 
 section FloatIter
@@ -4802,6 +5013,54 @@ theorem lengthUnit_fits (a b : JInt t) (h : cnt a.val b.val ≤ (lenTy t).max) :
   cases hq : lengthUnit (⟨a, unitStop a b⟩ : UnitRange (JInt t)) with
   | error e => rw [hq] at hl; cases hl
   | ok n => rw [hq] at hl; simp [Except.map] at hl; exact ⟨n, rfl, hl⟩
+
+def UnitLengthCountReasonable : Prop :=
+  ∀ (t : IntTy) (a b : JInt t) (r : UnitRange (JInt t)) (n : JInt (lenTy t)),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt b →
+    colon_T_T_Real a b = .ok r → a.val ≤ b.val → lengthUnit r = .ok n → n.val = b.val - a.val + 1
+
+theorem unitLengthCountReasonable_weaken : UnitLengthCount → UnitLengthCountReasonable :=
+  fun h t a b r n _ _ => h t a b r n
+
+private theorem reasonableUnitCountFits (a b : JInt t)
+    (ha : JuliaLean.Reasonable.ReasonableJInt a) (hb : JuliaLean.Reasonable.ReasonableJInt b) :
+    cnt a.val b.val ≤ (lenTy t).max := by
+  change a.val.natAbs ≤ 2147483648 at ha
+  change b.val.natAbs ≤ 2147483648 at hb
+  have hm : (4294967297 : Int) ≤ (lenTy t).max := by cases t <;> decide
+  unfold cnt
+  split <;> omega
+
+theorem unitLengthCountReasonable_proven : UnitLengthCountReasonable := by
+  intro t a b r n ha hb hcolon hab hlength
+  rw [show colon_T_T_Real a b = .ok ⟨a, unitStop a b⟩ from colon_unit a b] at hcolon
+  cases hcolon
+  obtain ⟨result, hresult, hval⟩ := lengthUnit_fits a b (reasonableUnitCountFits a b ha hb)
+  rw [hresult] at hlength
+  cases hlength
+  simpa [cnt, hab] using hval
+
+def EqEmptinessReasonable : Prop :=
+  ∀ (t : IntTy) (a b : JInt t) (r : UnitRange (JInt t)) (c : JInt t) (n : JInt64) e (fuel : Nat),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt b →
+    JuliaLean.Reasonable.ReasonableJInt c → JuliaLean.Reasonable.ReasonableJInt n →
+    colon_T_T_Real a b = .ok r → a.val ≤ b.val → range_start_length c n = .ok (.inr e) →
+    eq_AbstractRange_AbstractRange r e fuel = .ok true → e.len.val ≠ 0
+
+theorem eqEmptinessReasonable_weaken : EqEmptiness → EqEmptinessReasonable :=
+  fun h t a b r c n e fuel _ _ _ _ => h t a b r c n e fuel
+
+theorem eqEmptinessReasonable_proven : EqEmptinessReasonable := by
+  intro t a b r c n e fuel ha hb _ _ hcolon hab _ heq hz
+  rw [show colon_T_T_Real a b = .ok ⟨a, unitStop a b⟩ from colon_unit a b] at hcolon
+  cases hcolon
+  obtain ⟨count, hcount, hval⟩ := lengthUnit_fits a b (reasonableUnitCountFits a b ha hb)
+  have hl : JLength.length (⟨a, unitStop a b⟩ : UnitRange (JInt t)) = .ok count := hcount
+  have hr : JLength.length e = .ok e.len := rfl
+  have hne : count.val ≠ e.len.val := by simp [cnt, hab] at hval; omega
+  simp only [eq_AbstractRange_AbstractRange, hl, hr, bind, Except.bind, eq_iv, hne,
+    decide_false, Bool.not_false, if_true, pure, Except.pure] at heq
+  cases heq
 
 /-- For a unit range `r = a:b` of BitIntegers whose element count `n` fits its length type:
 `argmin(r)` is `1` and `argmax(r)` is `n`, the indices of its smallest and largest elements
@@ -5306,6 +5565,167 @@ theorem stepRangeLength_proven : StepRangeLength := by
   · show (firstindexStep (⟨a, s, l⟩ : StepRange (JInt t) (JInt t))).map Subtype.val = _
     cases t <;> simp [firstindexStep, firstindex_StepRange_smallints, firstindex_StepRange_bigints,
       first_step, last_step, bind, Except.bind, pure, Except.pure, Except.map] <;> decide
+
+def CheckedLengthCountReasonable : Prop :=
+  ∀ (t : IntTy) (a s b : JInt t) (r : StepRange (JInt t) (JInt t)),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt s →
+    JuliaLean.Reasonable.ReasonableJInt b → JuliaLean.Reasonable.ReasonableJInt r.start →
+    JuliaLean.Reasonable.ReasonableJInt r.step → JuliaLean.Reasonable.ReasonableJInt r.stop →
+    colon_T_T_T_Real a s b = .ok r → 0 < stepCount a.val s.val b.val →
+    stepCount a.val s.val b.val ≤ (lenTy t).max →
+    (checkedLengthStep r).map Subtype.val = .ok (stepCount a.val s.val b.val)
+
+theorem checkedLengthCountReasonable_weaken : CheckedLengthCount → CheckedLengthCountReasonable :=
+  fun h t a s b r _ _ _ _ _ _ => h t a s b r
+
+private theorem checkedLengthLarge (a s b l : JInt t) (ht : 64 ≤ t.bits)
+    (ha : JuliaLean.Reasonable.ReasonableJInt a) (hs : JuliaLean.Reasonable.ReasonableJInt s)
+    (hl : JuliaLean.Reasonable.ReasonableJInt l) (hs0 : s.val ≠ 0)
+    (hlv : l.val = lastVal a.val s.val b.val)
+    (hpos : 0 < stepCount a.val s.val b.val)
+    (hfit : stepCount a.val s.val b.val ≤ t.max) :
+    (checked_length_OrdinalRange_bigints (⟨a, s, l⟩ : StepRange (JInt t) (JInt t))).map Subtype.val =
+      .ok (stepCount a.val s.val b.val) := by
+  change a.val.natAbs ≤ 2147483648 at ha
+  change s.val.natAbs ≤ 2147483648 at hs
+  change l.val.natAbs ≤ 2147483648 at hl
+  let k := stepCount a.val s.val b.val - 1
+  have hk : l.val - a.val = k * s.val := by
+    rw [hlv, lastVal_count _ _ _ hs0 hpos]
+    dsimp [k]; omega
+  have hk0 : 0 ≤ k := by dsimp [k]; omega
+  have hm : 4294967296 ≤ t.max := by cases t <;> simp_all [IntTy.bits] <;> decide
+  have hm0 := min_le_zero t
+  have hmaxU : t.max ≤ t.toUnsigned.max := by cases t <;> decide
+  have hminU : t.toUnsigned.min = 0 := by cases t <;> rfl
+  have hdiff (x y : JInt t) (h0 : 0 ≤ x.val - y.val) (h1 : x.val - y.val ≤ 4294967296) :
+      (JUnsigned.unsigned (JWrappingSub.wrappingSub x y : JInt t) : JInt t.toUnsigned).val =
+        x.val - y.val := by
+    show (JuliaLean.base.int.unsigned (JWrappingSub.wrappingSub x y : JInt t)).val = _
+    rw [IntVal.unsigned_val, wrappingSub'_iv, wrap_cross _ _ (toUnsigned_bits t)]
+    exact wrap_in _ (by omega) (by omega)
+  have hadd (q : JInt t) (hq : q.val = k) :
+      (JCheckedAdd.checkedAdd q (JOneunit.oneunit : JInt t)).map Subtype.val =
+        .ok (stepCount a.val s.val b.val) := by
+    rw [(checkedAdd_spec q (JOneunit.oneunit : JInt t)).1 (by
+      rw [hq, oneunit_iv]; dsimp [k] at *; omega)]
+    simp only [Except.map, Except.ok.injEq, hq, oneunit_iv]
+    dsimp [k]; omega
+  have hlarge (x y d : JInt t) (hd : 0 < d.val)
+      (h0 : 0 ≤ x.val - y.val) (h1 : x.val - y.val ≤ 4294967296)
+      (hp : x.val - y.val = k * d.val) :
+      ((do
+        let q : JInt t ← JConvert.convert (← JDiv.div
+          (JUnsigned.unsigned (JWrappingSub.wrappingSub x y : JInt t) : JInt t.toUnsigned) d)
+        JCheckedAdd.checkedAdd q (JOneunit.oneunit : JInt t)) : JlX (JInt t)).map Subtype.val =
+        .ok (stepCount a.val s.val b.val) := by
+    obtain ⟨q, hq, hqv⟩ := divUT_val
+      (JUnsigned.unsigned (JWrappingSub.wrappingSub x y : JInt t) : JInt t.toUnsigned) d (by omega)
+    rw [hdiff x y h0 h1, if_neg (by omega),
+      show (d.val.natAbs : Int) = d.val by omega, hp, Int.mul_ediv_cancel _ (by omega)] at hqv
+    rw [wrap_in _ (by omega) (by dsimp [k] at *; omega)] at hqv
+    have hc := convert_ok (t := t) (x := q) (by omega) (by dsimp [k] at *; omega)
+    simp only [hq, hc, bind, Except.bind]
+    exact hadd _ hqv
+  have hunit (x y d : JInt t) (hd : d.val = 1) (hk' : x.val - y.val = k)
+      (hk'1 : k ≤ 4294967296) :
+      ((do
+        let sub : JInt t ← JCheckedSub.checkedSub x y
+        let q : JInt t ← JConvert.convert (← (JDiv.div sub d : JlX (JInt t)))
+        JCheckedAdd.checkedAdd q (JOneunit.oneunit : JInt t)) : JlX (JInt t)).map Subtype.val =
+        .ok (stepCount a.val s.val b.val) := by
+    let z : JInt t := ⟨x.val - y.val, by omega, by omega⟩
+    have hz : JCheckedSub.checkedSub x y = .ok z := (checkedSub_spec x y).1 z.property
+    have hdiv : (JDiv.div z d : JlX (JInt t)) = .ok z := by
+      change liftJl (JuliaLean.base.int.divSame z d) = _
+      rw [JuliaLean.Proofs.base.int.divSame_eq, if_neg (by simp [hd]), hd, Int.tdiv_one]
+      change Except.ok (lit t z.val) = Except.ok z
+      congr 1
+      apply Subtype.ext
+      exact IntVal.wrapInt_val z
+    simp only [hz, hdiv, convert_self, bind, Except.bind]
+    exact hadd _ hk'
+  have he := isempty_lastVal a.val s.val b.val hs0
+  rw [← hlv] at he
+  have hm1 : (jint (-1)).val = -1 := by decide
+  simp only [checked_length_OrdinalRange_bigints, step_step, first_step, last_step, isempty_step, he,
+    show stepCount a.val s.val b.val ≠ 0 by omega, decide_false, if_false, lt_iv, jint0_val, jint1_val,
+    hm1, bind, Except.bind]
+  by_cases hp : 1 < s.val
+  · simp only [hp, decide_true, if_true]
+    exact hlarge l a s (by omega) (by rw [hk]; exact Int.mul_nonneg hk0 (by omega)) (by omega) hk
+  · simp only [hp, decide_false, if_false]
+    by_cases hn : s.val < -1
+    · simp only [hn, decide_true, if_true]
+      have hneg : (JNeg.neg s).val = -s.val := by rw [neg_iv, wrap_in _ (by omega) (by omega)]
+      have heq : a.val - l.val = k * (JNeg.neg s).val := by
+        rw [hneg, Int.mul_neg, ← hk]; omega
+      exact hlarge a l (JNeg.neg s) (by omega)
+        (by rw [heq]; exact Int.mul_nonneg hk0 (by omega)) (by omega) heq
+    · simp only [hn, decide_false, if_false]
+      by_cases hz : 0 < s.val
+      · simp only [hz, decide_true, if_true]
+        have hs1 : s.val = 1 := by omega
+        exact hunit l a s hs1 (by simpa [hs1] using hk) (by rw [hs1, Int.mul_one] at hk; omega)
+      · simp only [hz, decide_false, if_false]
+        have hneg : (JNeg.neg s).val = 1 := by rw [neg_iv, wrap_in _ (by omega) (by omega)]; omega
+        have heq : a.val - l.val = k := by rw [show s.val = -1 by omega, Int.mul_neg, Int.mul_one] at hk; omega
+        exact hunit a l (JNeg.neg s) hneg heq (by omega)
+
+theorem checkedLengthCountReasonable_proven : CheckedLengthCountReasonable := by
+  intro t a s b r ha hs _ _ _ hl hcol hp hm
+  change JColon3.colon a s b = .ok r at hcol
+  by_cases hs0 : s.val = 0
+  · rw [colon_step_zero a s b hs0] at hcol; cases hcol
+  obtain ⟨l, hc, _, hlv⟩ := colon_step a s b hs0
+  rw [hc] at hcol; cases hcol
+  by_cases ht : t.bits ≤ 32
+  · have h := (stepRangeLength_proven t a s b ⟨a, s, l⟩ hc).2.1 ht
+    rwa [stepInts_length] at h
+  · cases t <;> simp [IntTy.bits] at ht <;>
+      exact checkedLengthLarge a s b l (by decide) ha hs hl hs0 hlv hp hm
+
+def IssortedStepReasonable : Prop :=
+  ∀ (t : IntTy) (a st b : JInt t) (r : StepRange (JInt t) (JInt t)),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt st →
+    JuliaLean.Reasonable.ReasonableJInt b → JuliaLean.Reasonable.ReasonableJInt r.start →
+    JuliaLean.Reasonable.ReasonableJInt r.step → JuliaLean.Reasonable.ReasonableJInt r.stop →
+    colon_T_T_T_Real a st b = .ok r → 2 ≤ stepCount a.val st.val b.val →
+    issorted_AbstractRange r = .ok true → 0 ≤ st.val
+
+theorem issortedStepReasonable_weaken : IssortedStep → IssortedStepReasonable :=
+  fun h t a st b r _ _ _ _ _ _ => h t a st b r
+
+theorem issortedStepReasonable_proven : IssortedStepReasonable := by
+  intro t a st b r ha _ hb _ _ _ hcol hcount hsort
+  by_cases hsign : 0 ≤ st.val
+  · exact hsign
+  exfalso
+  change a.val.natAbs ≤ 2147483648 at ha
+  change b.val.natAbs ≤ 2147483648 at hb
+  let n := stepCount a.val st.val b.val
+  have hbound := stepCount_bound a.val st.val b.val (n - 1) (by dsimp [n]; omega)
+    (by dsimp [n]; omega)
+  have hmul := Int.mul_le_mul_of_nonneg_left (show st.val ≤ -1 by omega)
+    (show 0 ≤ n - 1 by dsimp [n]; omega)
+  have hmax : (4294967297 : Int) ≤ (lenTy t).max := by cases t <;> decide
+  have hfit : n ≤ (lenTy t).max := by omega
+  have hlen : (JLength.length r : JlX (JInt (lenTy t))).map Subtype.val = .ok n := by
+    have h := (stepRangeLength_proven t a st b r hcol).1
+    rw [stepInts_length] at h
+    exact h hfit
+  obtain ⟨l, hcanon, _, _⟩ := colon_step a st b (by omega)
+  change JColon3.colon a st b = .ok r at hcol
+  rw [hcanon] at hcol
+  cases hcol
+  cases he : (JLength.length (⟨a, st, l⟩ : StepRange (JInt t) (JInt t)) : JlX (JInt (lenTy t))) with
+  | error e => rw [he] at hlen; cases hlen
+  | ok len =>
+      rw [he] at hlen
+      have hv : len.val = n := Except.ok.inj hlen
+      have hn : ¬ len.val ≤ 1 := by dsimp [n] at hv; omega
+      simp [issorted_AbstractRange, he, bind, Except.bind, le_iv, jint1_val, hn,
+        step_step, zero_iv, hsign, pure, Except.pure] at hsort
 
 end StepLength
 
@@ -8666,6 +9086,86 @@ theorem vcatUnitRanges_proven : VcatUnitRanges := by
     refine ⟨msg, ?_⟩
     simp only [hm, errBind]
 
+def CollectInBoundsReasonable : Prop :=
+  ∀ (t : IntTy) (a b : JInt t) (r : UnitRange (JInt t)) (fuel : Nat),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt b →
+    JuliaLean.Reasonable.ReasonableJInt r.start → JuliaLean.Reasonable.ReasonableJInt r.stop →
+    colon_T_T_Real a b = .ok r → Array_T_1_AbstractRange r fuel ≠ .error .inboundsViolation
+
+theorem collectInBoundsReasonable_weaken : CollectInBounds → CollectInBoundsReasonable :=
+  fun h t a b r fuel _ _ _ _ => h t a b r fuel
+
+private abbrev collectBody {T : Type} (x : T) (p : List (Option T) × JInt64) :
+    JlX (List (Option T) × JInt64) := do
+  let a ← setindexInbounds p.1 x p.2
+  pure (a, addI p.2 (jint 1))
+
+private theorem collectBody_ok {T : Type} (x : T) (a : List (Option T)) (i : JInt64)
+    (hi : 1 ≤ i.val) (hfit : i.val ≤ a.length) (hmax : (a.length : Int) < IntTy.i64.max) :
+    ∃ z j, collectBody x (a, i) = .ok (z, j) ∧ z.length = a.length ∧ j.val = i.val + 1 := by
+  refine ⟨a.set (i.val.toNat - 1) (some x), addI i (jint 1), ?_, by simp, ?_⟩
+  · simp [collectBody, setindexInbounds, hi, hfit, bind, Except.bind, pure, Except.pure]
+  · rw [coreAdd_val, jint1_val]
+    have hmin : IntTy.i64.min = -9223372036854775808 := by decide
+    exact wrap_in .i64 (by omega) (by omega)
+
+private theorem collectGo_inBounds {t : IntTy} (r : UnitRange (JInt t)) (fuel : Nat)
+    (s : JInt t) (a : List (Option (JInt t))) (i : JInt64)
+    (hs : s.val ≤ r.stop.val) (hi : 1 ≤ i.val)
+    (hfit : i.val + (r.stop.val - s.val) ≤ (a.length : Int) + 1)
+    (hmax : (a.length : Int) < IntTy.i64.max) :
+    forIn.go r collectBody fuel s (a, i) ≠ .error .inboundsViolation := by
+  induction fuel generalizing s a i with
+  | zero => simp [forIn.go, throw, throwThe, MonadExceptOf.throw]
+  | succ fuel ih =>
+      by_cases hlast : s.val = r.stop.val
+      · simp [forIn.go, iterate2_unit_last r s hlast, bind, Except.bind, pure, Except.pure]
+      · obtain ⟨next, hn, hnv⟩ := iterate2_unit r s (by omega)
+        obtain ⟨z, j, hj, hz, hjv⟩ := collectBody_ok next a i hi (by omega) hmax
+        simp only [forIn.go, hn, okBind, hj]
+        exact ih next z j (by omega) (by omega) (by omega) (by omega)
+
+theorem collectInBoundsReasonable_proven : CollectInBoundsReasonable := by
+  intro t a b r fuel ha hb _ _ hr
+  change JColon2.colon a b = .ok r at hr
+  rw [colon_unit] at hr
+  cases hr
+  have hmax : cnt a.val b.val < IntTy.i64.max := by
+    change a.val.natAbs ≤ 2147483648 at ha
+    change b.val.natAbs ≤ 2147483648 at hb
+    rw [i64_max_val]; unfold cnt; split <;> omega
+  have hlo : 0 ≤ cnt a.val b.val := by unfold cnt; split <;> omega
+  obtain ⟨n, hn, hnv⟩ := lengthUnit_fits a b (reasonableUnitCountFits a b ha hb)
+  have hn' : JLength.length (⟨a, unitStop a b⟩ : UnitRange (JInt t)) = .ok n := hn
+  have hc := convert_ok (t := .i64) (x := n)
+    (by rw [hnv, i64_min_val]; omega) (by rw [hnv]; omega)
+  unfold Array_T_1_AbstractRange
+  simp only [hn', okBind, hc, JVectorUndef.vectorUndef, hnv,
+    if_neg (show ¬cnt a.val b.val < 0 by omega), pure, Except.pure]
+  change (JuliaLean.base.range.forIn (⟨a, unitStop a b⟩ : UnitRange (JInt t))
+    (_, jint 1) collectBody fuel >>= _) ≠ _
+  rw [JuliaLean.base.range.forIn, iterate1_unit]
+  by_cases hab : a.val ≤ b.val
+  · have hu : unitStop a b = b := dif_pos hab
+    have hs : 1 ≤ (jint 1).val := by simp
+    let storage := List.replicate (cnt a.val b.val).toNat (none : Option (JInt t))
+    have hsize : (storage.length : Int) = cnt a.val b.val := by simp [storage, Int.toNat_of_nonneg hlo]
+    obtain ⟨z, j, hj, hz, hjv⟩ := collectBody_ok a storage (jint 1) hs
+      (by rw [hsize, jint1_val]; simp [cnt, hab]; omega) (by rwa [hsize])
+    have hgo := collectGo_inBounds (⟨a, unitStop a b⟩ : UnitRange (JInt t)) fuel a z j
+      (by simpa [hu] using hab) (by rw [hjv, jint1_val]; decide)
+      (by rw [hjv, jint1_val, hz, hsize, hu]; simp [cnt, hab]; omega)
+      (by rwa [hz, hsize])
+    simp only [hu, show ¬ b.val < a.val by omega, if_false, okBind]
+    rw [hj, okBind]
+    cases hg : forIn.go (⟨a, b⟩ : UnitRange (JInt t)) collectBody fuel a (z, j) with
+    | ok e => simp [okBind]
+    | error e =>
+        have hne : e ≠ .inboundsViolation := by simpa [hu, hg] using hgo
+        simpa [errBind] using hne
+  · have hu : (unitStop a b).val = a.val - 1 := by simp [unitStop_val, hab]
+    simp [hu, show a.val - 1 < a.val by omega, bind, Except.bind, pure, Except.pure]
+
 end VcatRanges
 
 open JuliaLean JuliaLean.base.range
@@ -8949,6 +9449,31 @@ theorem linspaceIntGenericOrdinary_proven : LinspaceIntGenericOrdinary := by
     simp only [LinRange_TL_new, le_iv, jint0_val, eq_iv, h1v, hn1, h0, hld, hmod, hev, hz,
       JType.isInteger, bind, Except.bind, pure, Except.pure, decide_true, decide_false, ite_true, ite_false,
       Bool.not_true, Bool.and_false, Bool.false_eq_true]
+
+def LinspaceIntGenericReasonable : Prop :=
+  ∀ (a b n : JInt64),
+    JuliaLean.Reasonable.ReasonableJInt a → JuliaLean.Reasonable.ReasonableJInt b →
+    JuliaLean.Reasonable.ReasonableJInt n →
+    (n.val < 0 → ∃ m, (_linspace JInt64 a b n : JlX (LinRange JInt64 JInt64)) =
+      .error (.jl (.argumentError m))) ∧
+    (n.val = 1 → a.val ≠ b.val → ∃ m, (_linspace JInt64 a b n : JlX (LinRange JInt64 JInt64)) =
+      .error (.jl (.argumentError m))) ∧
+    (2 ≤ n.val → ¬ (n.val - 1 ∣ b.val - a.val) → ∃ m,
+      (_linspace JInt64 a b n : JlX (LinRange JInt64 JInt64)) = .error (.jl (.argumentError m))) ∧
+    (0 ≤ n.val → (n.val = 1 → a.val = b.val) → (2 ≤ n.val → n.val - 1 ∣ b.val - a.val) →
+      ∃ r : LinRange JInt64 JInt64, _linspace JInt64 a b n = .ok r ∧ JFirst.first r = .ok a ∧
+        JLast.last r = .ok b ∧ JLength.length r = .ok n)
+
+theorem linspaceIntGenericReasonable_weaken : LinspaceIntGeneric → LinspaceIntGenericReasonable :=
+  fun h a b n _ _ _ => h a b n
+
+theorem linspaceIntGenericReasonable_proven : LinspaceIntGenericReasonable := by
+  intro a b n ha hb _
+  change a.val.natAbs ≤ 2147483648 at ha
+  change b.val.natAbs ≤ 2147483648 at hb
+  apply linspaceIntGenericOrdinary_proven a b n
+  change -9223372036854775808 ≤ b.val - a.val ∧ b.val - a.val ≤ 9223372036854775807
+  omega
 
 /-- `range_start_stop_length(start::T, stop::T, len::Integer) where {T} = LinRange(start, stop, len)`
 (range.jl:627, the method for endpoint types that are neither `Integer` nor IEEE floats), called with
@@ -10107,13 +10632,2380 @@ theorem extremaMinimumError_proven : ExtremaMinimumError := by
   intro R A B _ _ r e h
   simp [extrema_AbstractRange, h, bind, Except.bind]
 
+theorem elSameContainerPreservation_proven : ElSameContainerPreservation := by
+  intro T _ contains hc target a b
+  exact ⟨rfl, rfl, rfl, (hc a b).1, (hc a b).2⟩
+
+theorem promoteIdenticalRangeTypes_proven : PromoteIdenticalRangeTypes := by
+  intro T _ _ _ hp he a s r l
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · simp only [promote_rule_UnitRange_UnitRange, hp, he]
+  · simp only [promote_rule_OneTo_OneTo, hp, he]
+  · simp only [promote_rule_StepRange_StepRange, hp, he]
+  · simp only [promote_rule_StepRangeLen_StepRangeLen, hp, he]
+  · simp only [promote_rule_LinRange_LinRange, hp, he]
+
+theorem mixedRangePromotionUpperBounds_proven : MixedRangePromotionUpperBounds := by
+  intro T _ _ _ contains hc a r s l other
+  exact ⟨(hc (JRangeTypeOf.unitRange a) other).1,
+    (hc (JRangeTypeOf.unitRange a) other).2,
+    (hc (JRangeTypeOf.unitRange a) (JRangeTypeOf.unitRange (JEltypeOf.eltypeOf other))).1,
+    (hc (JRangeTypeOf.unitRange a) (JRangeTypeOf.unitRange (JEltypeOf.eltypeOf other))).2,
+    (hc (JRangeTypeOf.stepRange a s)
+      (JRangeTypeOf.stepRange (JEltypeOf.eltypeOf other) (JEltypeOf.eltypeOf other))).1,
+    (hc (JRangeTypeOf.stepRange a s)
+      (JRangeTypeOf.stepRange (JEltypeOf.eltypeOf other) (JEltypeOf.eltypeOf other))).2,
+    (hc (JRangeTypeOf.stepRangeLen a r s l)
+      (JRangeTypeOf.stepRangeLen (JEltypeOf.eltypeOf other)
+        (JEltypeOf.eltypeOf other) (JEltypeOf.eltypeOf other) JRangeTypeOf.int)).1,
+    (hc (JRangeTypeOf.stepRangeLen a r s l)
+      (JRangeTypeOf.stepRangeLen (JEltypeOf.eltypeOf other)
+        (JEltypeOf.eltypeOf other) (JEltypeOf.eltypeOf other) JRangeTypeOf.int)).2,
+    (hc (JRangeTypeOf.linRange a l) (JRangeTypeOf.linRange (JEltypeOf.eltypeOf other) l)).1,
+    (hc (JRangeTypeOf.linRange a l) (JRangeTypeOf.linRange (JEltypeOf.eltypeOf other) l)).2,
+    (hc (JRangeTypeOf.stepRangeLen a a a l) (JRangeTypeOf.stepRangeLen other r s l)).1,
+    (hc (JRangeTypeOf.stepRangeLen a a a l) (JRangeTypeOf.stepRangeLen other r s l)).2⟩
+
+theorem worldRangeLookupError_proven : WorldRangeLookupError := by
+  intro T E F GR BP Out first toUIntFirst lookup maxWorld last less toUIntLast resolve
+    worlds gr f u e hfirst hconvert hlookup
+  simp only [resolveInWorldRange, hfirst, bind, Except.bind, hconvert, hlookup]
+
+theorem wrappingFallbackIdentities_proven : WrappingFallbackIdentities := by
+  intro T _ _ _ zero one hadd hsub hmul x
+  exact ⟨hadd x, hsub x, hmul x⟩
+
+theorem rangeStepStyleTags_proven : RangeStepStyleTags := by
+  intro R h
+  cases h
+
+theorem convertRangeSameTypeIdentity_proven : ConvertRangeSameTypeIdentity := by
+  intro T _ _ r h
+  simp only [convert_Type_AbstractRange, h]
+  rfl
+
+theorem stepRangePartialConstructorError_proven : StepRangePartialConstructorError := by
+  unfold StepRangePartialConstructorError
+  intros
+  assumption
+
+theorem convenienceRangeConstructorErrors_proven : ConvenienceRangeConstructorErrors := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> intros <;> assumption
+
+theorem colonIndexCopyError_proven : ColonIndexCopyError := by
+  unfold ColonIndexCopyError
+  intros
+  assumption
+
+theorem intersectIntegerForwardingError_proven : IntersectIntegerForwardingError := by
+  unfold IntersectIntegerForwardingError
+  intros
+  assumption
+
+theorem negateStepRangeLenConstructorError_proven : NegateStepRangeLenConstructorError := by
+  unfold NegateStepRangeLenConstructorError
+  intros
+  assumption
+
+theorem sameRangeConstructorIdentities_proven : SameRangeConstructorIdentities := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals intros
+  · rfl
+  · rfl
+  · rfl
+  · exact ⟨rfl, rfl, rfl⟩
+  · rfl
+  · rfl
+
+theorem unitRangeConversionErrors_proven : UnitRangeConversionErrors := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> intros <;> assumption
+
+theorem ordinalRangeConversionErrors_proven : OrdinalRangeConversionErrors := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> assumption
+
+theorem stepRangeLenInferredConversionError_proven : StepRangeLenInferredConversionError := by
+  unfold StepRangeLenInferredConversionError
+  intros
+  assumption
+
+theorem membershipAdapterErrors_proven : MembershipAdapterErrors := by
+  intro X R _ x r e h
+  exact ⟨h, h⟩
+
+theorem rangeMethodInstallationErrors_proven : RangeMethodInstallationErrors := by
+  intro F ops f e h
+  simp only [defineRangeOp, h, bind, Except.bind]
+
+theorem rangeArithmeticAdapterErrors_proven : RangeArithmeticAdapterErrors := by
+  constructor
+  · intro F R Q P Out _ _ r s e h
+    simp only [rangeop_promote, h, bind, Except.bind]
+  · intro R Q N Out _ _ r s e h
+    simp only [minus_StepRangeLen_StepRangeLen, h, bind, Except.bind]
+
+theorem logRangeAdapterErrors_proven : LogRangeAdapterErrors := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro A B L Out _ _ a b n e h
+    simp only [logrange, h, bind, Except.bind]
+  · intros
+    assumption
+  · intro T A B L Out _ _ _ _ a b n e h
+    simp only [LogRange_T_Real, h, bind, Except.bind]
+  · intro A B L P T Out _ _ _ _ _ _ a b n e h
+    simp only [LogRange_Real, h, bind, Except.bind]
+
+theorem logRangeSizeLength_proven : LogRangeSizeLength := by
+  intro T X r
+  rfl
+
+theorem logRangeExtraLogError_proven : LogRangeExtraLogError := by
+  intro A B F P Q X _ _ _ _ _ _ a b n e h
+  simp only [_logrange_extra_Real, h, bind, Except.bind]
+
+section
+
+open JuliaLean JuliaLean.base.range JuliaLean.Reasonable
+open JuliaLean.base.int (lit remT)
+
+private theorem kwFlipsignSigned {q t : IntTy} (hq : q.signed = true)
+    (x : JInt q) (y : JInt t) :
+    (JuliaLean.base.int.flipsign x y).val =
+      wrapInt q (if y.val < 0 then -x.val else x.val) := by
+  cases hts : t.signed
+  · have hy0 := IntVal.nonneg_of_unsigned hts y
+    rw [if_neg (by omega), IntVal.wrapInt_val]
+    simp only [JuliaLean.base.int.flipsign, hq, hts, Bool.false_eq_true,
+      Bool.true_eq_false, and_false, ↓reduceIte,
+      JuliaLean.base.int.flipsign_Real, JuliaLean.base.int.Generic.flipsign_Real,
+      JuliaLean.base.int.flipsign_same, JuliaLean.base.int.signbit_Unsigned,
+      JuliaLean.base.int.Generic.signbit_Unsigned]
+    have hz : (JuliaLean.base.int.neg (JuliaLean.base.int.ofBool q false)).val = 0 := by
+      rw [JuliaLean.base.int.neg, IntVal.neg_int_val, JuliaLean.base.int.ofBool,
+        IntVal.lit_val]
+      cases q <;> decide
+    generalize JuliaLean.base.int.neg (JuliaLean.base.int.ofBool q false) = z at hz
+    simp only [JuliaLean.base.int.flipsign_int, JuliaLean.C.jlFlipsignInt,
+      JuliaLean.C.fromJInt, hz]
+    rw [if_neg (by simp [BitVec.toInt_ofInt]), IntVal.toJInt_ofInt_val,
+      IntVal.wrapInt_val]
+  · exact JuliaLean.Proofs.base.int.flipsign_val hq hts x y
+
+private theorem kwDivUnsigned {u t : IntTy} (x : JInt u) (y : JInt t)
+    (hu : u.signed = false) (ht : t.bits ≤ u.bits) (hy : y.val ≠ 0) :
+    ∃ q : JInt (divTyR u t),
+      (JDiv.div x y : JlX (JInt (divTyR u t))) = .ok q ∧
+      q.val = wrapInt u
+        (if y.val < 0 then -(x.val / (y.val.natAbs : Int))
+          else x.val / (y.val.natAbs : Int)) := by
+  have hD : divTyR u t = u := by
+    cases u <;> cases t <;> simp [IntTy.bits, IntTy.signed] at hu ht <;> rfl
+  have hx0 := IntVal.nonneg_of_unsigned hu x
+  cases hts : t.signed
+  · have hP : u.promote t = u := by
+      cases u <;> cases t <;> simp [IntTy.bits, IntTy.signed] at hu ht hts <;> rfl
+    have hy0 := IntVal.nonneg_of_unsigned hts y
+    have hd := divPromoted_unsignedSpec u t hu hts x y
+    simp only [JDiv.div, hu, hts, Bool.false_eq_true, ↓reduceIte, hd, if_neg hy,
+      Except.map, liftJl]
+    refine ⟨_, rfl, ?_⟩
+    rw [IntVal.remT_val, IntVal.lit_val, hP, hD, IntVal.wrapInt_wrapInt,
+      if_neg (by omega), show (y.val.natAbs : Int) = y.val by omega]
+  · have hP : u.promote t.toUnsigned = u := by
+      cases u <;> cases t <;> simp [IntTy.bits, IntTy.signed] at hu ht hts <;> rfl
+    have hU : t.toUnsigned.signed = false := by cases t <;> rfl
+    have hyabs := IntVal.unsigned_abs_val y
+    have hd := divPromoted_unsignedSpec u t.toUnsigned hu hU x
+      (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs y))
+    simp only [JDiv.div, hu, hts, Bool.false_eq_true,
+      ↓reduceIte, JuliaLean.base.int.div_Unsigned_BitSigned,
+      JuliaLean.base.int.Generic.div_Unsigned_BitSigned]
+    simp only [hd, hyabs, show ((y.val.natAbs : Int) = 0) = False by simp [hy],
+      ↓reduceIte, bind, Except.bind, pure, Except.pure, Except.map, liftJl]
+    refine ⟨_, rfl, ?_⟩
+    have hPs : (u.promote t.toUnsigned).toSigned.signed = true := by
+      rw [hP]
+      cases u <;> rfl
+    rw [IntVal.remT_val, IntVal.unsigned_val,
+      JuliaLean.Proofs.base.int.flipsign_val hPs hts,
+      IntVal.signed_val, IntVal.lit_val, hD]
+    have hb1 : (u.promote t.toUnsigned).toSigned.toUnsigned.bits = u.bits := by
+      rw [hP, toUnsigned_bits, toSigned_bits]
+    have hb2 : (u.promote t.toUnsigned).toSigned.bits = u.bits := by
+      rw [hP, toSigned_bits]
+    have hb3 : (u.promote t.toUnsigned).bits = u.bits := by rw [hP]
+    rw [wrap_cross _ _ hb1.symm]
+    split
+    · rw [wrap_cross _ _ hb2.symm, wrap_cross_neg _ _ hb2.symm,
+        wrap_cross_neg _ _ hb3.symm]
+    · rw [wrap_cross _ _ hb2.symm, wrap_cross _ _ hb2.symm,
+        wrap_cross _ _ hb3.symm]
+
+private theorem kwLengthBigMixed {q t : IntTy} (a b l : JInt q) (s : JInt t)
+    (hq : q.signed = true) (ht : t.bits ≤ q.bits) (hs : s.val ≠ 0)
+    (hlv : l.val = lastVal a.val s.val b.val)
+    (hfit : stepCount a.val s.val b.val ≤ q.max) :
+    (length_OrdinalRange_bigints (⟨a, s, l⟩ : StepRange (JInt q) (JInt t))).map Subtype.val =
+      .ok (stepCount a.val s.val b.val) := by
+  have hemp := isempty_lastVal a.val s.val b.val hs
+  rw [← hlv] at hemp
+  have hc := stepCount_nonneg a.val s.val b.val
+  have ha := a.property
+  have hl := l.property
+  have hfirst : (JFirst.first (⟨a, s, l⟩ : StepRange (JInt q) (JInt t)) : JlX (JInt q)) =
+      .ok a := by
+    simp [JFirst.first, first_OrdinalRange, JFieldStart.start, convert_self]
+  have hlast : (JLast.last (⟨a, s, l⟩ : StepRange (JInt q) (JInt t)) : JlX (JInt q)) =
+      .ok l := by
+    simp [JLast.last, last_OrdinalRange, JFieldStop.stop, convert_self]
+  have hstep : (JStep.step (⟨a, s, l⟩ : StepRange (JInt q) (JInt t)) : JlX (JInt t)) =
+      .ok s := rfl
+  have hempty : JIsempty.isempty (⟨a, s, l⟩ : StepRange (JInt q) (JInt t)) =
+      .ok (decide (stepCount a.val s.val b.val = 0)) := by
+    change Except.ok (isempty_StepRange (⟨a, s, l⟩ : StepRange (JInt q) (JInt t))) = _
+    apply congrArg Except.ok
+    simpa [isempty_StepRange, eq_iv, lt_iv, zero_iv] using hemp
+  unfold length_OrdinalRange_bigints
+  simp only [hstep, hlast, hfirst, hempty, bind, Except.bind]
+  by_cases h0 : stepCount a.val s.val b.val = 0
+  · simp [h0, pure, Except.pure, Except.map]
+  have hpos : 0 < stepCount a.val s.val b.val := by omega
+  simp only [h0, decide_false, Bool.false_eq_true, ite_false]
+  have hK : l.val - a.val = (stepCount a.val s.val b.val - 1) * s.val := by
+    rw [hlv, lastVal_count _ _ _ hs hpos]
+    omega
+  have hK0 : 0 ≤ stepCount a.val s.val b.val - 1 := by omega
+  have hS : 0 < (s.val.natAbs : Int) := by omega
+  have hKS : (if s.val < 0 then -(l.val - a.val) else l.val - a.val) =
+      (stepCount a.val s.val b.val - 1) * (s.val.natAbs : Int) := by
+    rw [hK]
+    split
+    · rw [show (s.val.natAbs : Int) = -s.val by omega, Int.mul_neg]
+    · rw [show (s.val.natAbs : Int) = s.val by omega]
+  have hKSb : 0 ≤ (stepCount a.val s.val b.val - 1) * (s.val.natAbs : Int) ∧
+      (stepCount a.val s.val b.val - 1) * (s.val.natAbs : Int) ≤ q.toUnsigned.max := by
+    refine ⟨Int.mul_nonneg hK0 (by omega), ?_⟩
+    rw [← hKS]
+    have hm := max_sub_min q
+    split <;> omega
+  have hxv : (JUnsigned.unsigned
+      (JFlipsign.flipsign (JWrappingSub.wrappingSub l a : JInt q) s) : JInt q.toUnsigned).val =
+      (stepCount a.val s.val b.val - 1) * (s.val.natAbs : Int) := by
+    show (JuliaLean.base.int.unsigned
+      (JuliaLean.base.int.flipsign (JWrappingSub.wrappingSub l a : JInt q) s)).val = _
+    rw [IntVal.unsigned_val, kwFlipsignSigned hq, wrappingSub'_iv,
+      wrap_cross q.toUnsigned q (toUnsigned_bits q)]
+    have hdrop : wrapInt q.toUnsigned
+        (if s.val < 0 then -wrapInt q (l.val - a.val)
+          else wrapInt q (l.val - a.val)) =
+        wrapInt q.toUnsigned (if s.val < 0 then -(l.val - a.val) else l.val - a.val) := by
+      split
+      · exact wrap_cross_neg q.toUnsigned q (toUnsigned_bits q) _
+      · exact wrap_cross q.toUnsigned q (toUnsigned_bits q) _
+    rw [hdrop, hKS]
+    have hz : q.toUnsigned.min = 0 := by cases q <;> rfl
+    apply wrapInt_of_inRange
+    exact ⟨by rw [hz]; exact hKSb.1, hKSb.2⟩
+  obtain ⟨quotient, hquot, hquotval⟩ := kwDivUnsigned
+    (JUnsigned.unsigned (JFlipsign.flipsign (JWrappingSub.wrappingSub l a : JInt q) s))
+    s (by cases q <;> rfl) (by rw [toUnsigned_bits]; exact ht) hs
+  rw [hquot]
+  simp only [pure, Except.pure, Except.map, Except.ok.injEq]
+  rw [hxv, Int.mul_ediv_cancel _ (by omega)] at hquotval
+  rw [add_iv, oneunit_iv]
+  show wrapInt q ((JuliaLean.base.int.flipsign (JRemType.remType quotient : JInt q) s).val + 1) = _
+  rw [kwFlipsignSigned hq, remType_iv, hquotval, wrap_cross q q.toUnsigned (toUnsigned_bits q).symm]
+  have htwice : wrapInt q
+      (if s.val < 0 then -wrapInt q
+        (if s.val < 0 then -(stepCount a.val s.val b.val - 1)
+          else stepCount a.val s.val b.val - 1)
+       else wrapInt q
+        (if s.val < 0 then -(stepCount a.val s.val b.val - 1)
+          else stepCount a.val s.val b.val - 1)) =
+        wrapInt q (stepCount a.val s.val b.val - 1) := by
+    split
+    · rw [IntVal.wrapInt_neg, Int.neg_neg]
+    · exact IntVal.wrapInt_wrapInt _ _
+  rw [← IntVal.wrapInt_add_left, htwice, IntVal.wrapInt_wrapInt,
+    IntVal.wrapInt_add_left q (stepCount a.val s.val b.val - 1) 1,
+    show stepCount a.val s.val b.val - 1 + 1 = stepCount a.val s.val b.val by omega]
+  exact wrapInt_of_inRange _ _ ⟨by have hm := min_le_zero q; omega, hfit⟩
+
+end
+
+section
+
+open JuliaLean JuliaLean.base.range JuliaLean.Reasonable
+open JuliaLean.base.int (lit)
+
+/- Append within JuliaLean.Proofs.base.range, after the supplied range proofs.
+   Generic type parameters keep the mixed-dispatch instance fixed. -/
+
+private theorem kwRemMixed {q t : IntTy} (hq : q.signed = true)
+    (x : JInt q) (y : JInt t) (ht : t.bits ≤ q.bits)
+    (hx : 0 ≤ x.val) (hy : y.val ≠ 0) :
+    ∃ r : JInt (remTyR q t),
+      (JRem.rem x y : JlX (JInt (remTyR q t))) = .ok r ∧
+      r.val = x.val.tmod y.val := by
+  have hunsignedSigned : q.toUnsigned.toSigned = q := by
+    cases q <;> simp [IntTy.signed] at hq <;> rfl
+  have humin : q.toUnsigned.min = 0 := by cases q <;> rfl
+  have humax : q.max ≤ q.toUnsigned.max := by cases q <;> decide
+  have hmod := (IntVal.tmod_between x.val y.val).1 hx
+  have hmodQ : wrapInt q (x.val.tmod y.val) = x.val.tmod y.val := by
+    apply wrapInt_of_inRange
+    have h := x.property
+    have hm := min_le_zero q
+    constructor <;> omega
+  cases hs : t.signed with
+  | false =>
+    have hpromote : q.toUnsigned.promote t = q.toUnsigned := by
+      cases q <;> cases t <;> simp [IntTy.bits, IntTy.signed] at hq hs ht <;> rfl
+    have hresult : remTyR q t = q := by
+      rw [remTyR_eq]
+      simp only [remTy, hq, hs, Bool.true_eq_false, ite_false, ite_true,
+        hpromote, hunsignedSigned]
+    have hu : q.toUnsigned.signed = false := by cases q <;> rfl
+    have hsame : q.toUnsigned.signed = t.signed := by rw [hu, hs]
+    have hxabs : (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)).val = x.val := by
+      rw [IntVal.unsigned_abs_val]
+      omega
+    have hxp :
+        (JuliaLean.base.int.remT (q.toUnsigned.promote t)
+          (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x))).val = x.val := by
+      rw [IntVal.remT_val, IntVal.widen_promote_left hsame, hxabs]
+    have hyp : (JuliaLean.base.int.remT (q.toUnsigned.promote t) y).val = y.val := by
+      rw [IntVal.remT_val, IntVal.widen_promote_right hsame]
+    have hmodU : wrapInt q.toUnsigned (x.val.tmod y.val) = x.val.tmod y.val := by
+      apply wrapInt_of_inRange
+      have h := x.property
+      rw [humin]
+      constructor <;> omega
+    simp only [JRem.rem, hq, hs, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]
+    change ∃ r : JInt (remTyR q t),
+      liftJl ((do
+        let result ← remPromoted (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)) y
+        pure (JuliaLean.base.int.flipsign (JuliaLean.base.int.signed result) x)).map
+          (JuliaLean.base.int.remT (remTyR q t))) = .ok r ∧
+        r.val = x.val.tmod y.val
+    simp only [remPromoted]
+    rw [IntVal.remSame_eq, if_neg (by rw [hyp]; exact hy)]
+    refine ⟨_, rfl, ?_⟩
+    have hsign : (q.toUnsigned.promote t).toSigned.signed = true := by
+      rw [hpromote, hunsignedSigned]
+      exact hq
+    rw [IntVal.remT_val, JuliaLean.Proofs.base.int.flipsign_val hsign hq,
+      IntVal.signed_val, IntVal.lit_val, hxp, hyp]
+    simp only [if_neg (by omega : ¬ x.val < 0), hresult, hpromote,
+      hunsignedSigned, hmodU, hmodQ]
+  | true =>
+    have hpromote : q.promote t = q := by
+      cases q <;> cases t <;> simp [IntTy.bits, IntTy.signed] at hq hs ht <;> rfl
+    have hresult : remTyR q t = q := by
+      rw [remTyR_eq]
+      simp only [remTy, hq, hs, ite_true, hpromote]
+    have hsame : q.signed = t.signed := by rw [hq, hs]
+    have hxp : (JuliaLean.base.int.remT (q.promote t) x).val = x.val := by
+      rw [IntVal.remT_val, IntVal.widen_promote_left hsame]
+    have hyp : (JuliaLean.base.int.remT (q.promote t) y).val = y.val := by
+      rw [IntVal.remT_val, IntVal.widen_promote_right hsame]
+    simp only [JRem.rem, hq, hs, ↓reduceIte, remPromoted]
+    rw [IntVal.remSame_eq, if_neg (by rw [hyp]; exact hy)]
+    refine ⟨_, rfl, ?_⟩
+    rw [IntVal.remT_val, IntVal.lit_val, hxp, hyp, hresult, hpromote]
+    rw [hmodQ, hmodQ]
+
+end
+
+section
+
+open JuliaLean JuliaLean.base.range
+
+private theorem kwLastMixedSubVal {u t : IntTy} (x : JInt u) (y : JInt t) :
+    (JRangeWrappingSub.rangeWrappingSub x y : JInt (pTy u t)).val =
+      wrapInt (pTy u t) (x.val - y.val) := by
+  show (castJ (pTy_eq u t).symm
+    (JuliaLean.base.int.binop JuliaLean.base.int.subWrap x y)).val = _
+  rw [castJ_val, binop_val_sub JuliaLean.base.int.subWrap
+    (fun a b => IntVal.sub_int_val a b), pTy_eq]
+
+private theorem kwLastMixedAddVal {u t : IntTy} (x : JInt u) (y : JInt t) :
+    (JRangeWrappingAdd.rangeWrappingAdd x y : JInt (pTy u t)).val =
+      wrapInt (pTy u t) (x.val + y.val) := by
+  show (castJ (pTy_eq u t).symm
+    (JuliaLean.base.int.binop JuliaLean.base.int.addWrap x y)).val = _
+  rw [castJ_val, binop_val JuliaLean.base.int.addWrap
+    (fun a b => IntVal.add_int_val a b), pTy_eq]
+
+private theorem kwLastMixed {q t : IntTy}
+    (kwRemMixed : ∀ (x : JInt q) (y : JInt t), t.bits ≤ q.bits →
+      0 ≤ x.val → y.val ≠ 0 →
+      ∃ remain : JInt (remTyR q t),
+        (JRem.rem x y : JlX (JInt (remTyR q t))) = .ok remain ∧
+        remain.val = x.val.tmod y.val)
+    (a b : JInt q) (s : JInt t) (hq : q.signed = true)
+    (hP : pTy q t = q) (ht : t.bits ≤ q.bits) (hs : s.val ≠ 0)
+    (habBound : a.val - b.val ≤ q.max)
+    (hbaBound : b.val - a.val ≤ q.max) :
+    ∃ l : JInt q, (JSteprangeLast.steprangeLast a s b : JlX (JInt q)) = .ok l ∧
+      l.val = lastVal a.val s.val b.val := by
+  have ha := a.property
+  have hb := b.property
+  have hmin : q.min ≤ 0 := min_le_zero q
+  simp only [JSteprangeLast.steprangeLast, steprange_last,
+    JType.isAbstractFloat, JType.isInteger, JIsinteger.isinteger,
+    JuliaLean.base.number.isintegerInteger, Bool.or_false, Bool.not_true,
+    Bool.and_false, Bool.false_eq_true, ite_false, eq_iv, zero_iv, lt_iv,
+    hs, decide_false, JType.isSigned, hq]
+  by_cases hab : b.val = a.val
+  · refine ⟨b, ?_, ?_⟩
+    · simp [hab, pure, Except.pure, bind, Except.bind, convert_self]
+    · simp [lastVal, hab]
+  simp only [hab, decide_false, Bool.false_eq_true, ite_false]
+  by_cases hdir : (0 < s.val) ≠ (a.val < b.val)
+  · have hd : (decide (0 < s.val) != decide (a.val < b.val)) = true := by
+      by_cases h1 : 0 < s.val <;> by_cases h2 : a.val < b.val <;> simp_all
+    by_cases hs0 : 0 < s.val
+    · have hlt : b.val < a.val := by
+        by_cases h : a.val < b.val <;> simp_all <;> omega
+      let empty : JInt (pTy q t) :=
+        JRangeWrappingSub.rangeWrappingSub a (JOneunit.oneunit : JInt t)
+      have hqv : empty.val = a.val - 1 := by
+        dsimp only [empty]
+        rw [kwLastMixedSubVal, oneunit_iv, hP]
+        exact wrap_in q (by omega) (by omega)
+      have hqfit : q.min ≤ empty.val ∧ empty.val ≤ q.max := by
+        rw [hqv]
+        omega
+      have he : (JSteprangeLastEmpty.steprangeLastEmpty a s b : JlX (JInt q)) =
+          .ok ⟨empty.val, hqfit⟩ := by
+        simp only [JSteprangeLastEmpty.steprangeLastEmpty, steprange_last_empty_Integer,
+          zero_iv, lt_iv, hs0, decide_true, ite_true]
+        exact convert_ok hqfit.1 hqfit.2
+      refine ⟨⟨empty.val, hqfit⟩, ?_, ?_⟩
+      · simp only [hd, ite_true, he, Functor.map, Except.map,
+          bind, Except.bind, pure, Except.pure, convert_self]
+      · change empty.val = lastVal a.val s.val b.val
+        rw [hqv]
+        simp only [lastVal, show a.val ≠ b.val by omega, if_false,
+          if_pos hdir, if_pos hs0]
+    · have hlt : a.val < b.val := by
+        by_cases h : a.val < b.val <;> simp_all
+      let empty : JInt (pTy q t) :=
+        JRangeWrappingAdd.rangeWrappingAdd a (JOneunit.oneunit : JInt t)
+      have hqv : empty.val = a.val + 1 := by
+        dsimp only [empty]
+        rw [kwLastMixedAddVal, oneunit_iv, hP]
+        exact wrap_in q (by omega) (by omega)
+      have hqfit : q.min ≤ empty.val ∧ empty.val ≤ q.max := by
+        rw [hqv]
+        omega
+      have he : (JSteprangeLastEmpty.steprangeLastEmpty a s b : JlX (JInt q)) =
+          .ok ⟨empty.val, hqfit⟩ := by
+        simp only [JSteprangeLastEmpty.steprangeLastEmpty, steprange_last_empty_Integer,
+          zero_iv, lt_iv, hs0, decide_false, Bool.false_eq_true, ite_false]
+        exact convert_ok hqfit.1 hqfit.2
+      refine ⟨⟨empty.val, hqfit⟩, ?_, ?_⟩
+      · simp only [hd, ite_true, he, Functor.map, Except.map,
+          bind, Except.bind, pure, Except.pure, convert_self]
+      · change empty.val = lastVal a.val s.val b.val
+        rw [hqv]
+        simp only [lastVal, show a.val ≠ b.val by omega, if_false,
+          if_pos hdir, if_neg hs0]
+  · have hd : (decide (0 < s.val) != decide (a.val < b.val)) = false := by
+      by_cases h1 : 0 < s.val <;> by_cases h2 : a.val < b.val <;> simp_all <;> omega
+    simp only [hd, Bool.false_eq_true, ite_false]
+    have hlv : lastVal a.val s.val b.val =
+        if a.val < b.val then b.val - (b.val - a.val).tmod s.val
+        else b.val + (a.val - b.val).tmod (-s.val) := by
+      simp only [lastVal, show a.val ≠ b.val by omega, ite_false]
+      rw [if_neg (by simpa using hdir)]
+    by_cases hlt : a.val < b.val
+    · simp only [hlt, decide_true, ite_true]
+      have hdv : (JRangeWrappingSub.rangeWrappingSub b a : JInt q).val =
+          b.val - a.val := by
+        rw [wrappingSub_iv]
+        exact wrap_in q (by omega) hbaBound
+      have hdn : ¬ (b.val - a.val < 0) := by omega
+      simp only [hdv, hdn, decide_false, Bool.and_false, Bool.false_eq_true,
+        ite_false, rem_sum_inl, bind, Except.bind]
+      obtain ⟨remain, hrem, hremv⟩ := kwRemMixed
+        (JRangeWrappingSub.rangeWrappingSub b a : JInt q) s ht
+        (by rw [hdv]; omega) hs
+      rw [hrem]
+      simp only [bind, Except.bind]
+      have hqv' : remain.val = (b.val - a.val).tmod s.val := by rw [hremv, hdv]
+      have hqb := (IntVal.tmod_between (b.val - a.val) s.val).1 (by omega)
+      rw [convert_ok (t := q) (x := remain) (by omega) (by omega)]
+      refine ⟨_, by simp [convert_self, pure, Except.pure]; rfl, ?_⟩
+      simp only [sub_iv]
+      rw [wrap_in q (by omega) (by omega), hqv', hlv, if_pos hlt]
+    · have hs0 : s.val < 0 := by
+        by_cases h1 : 0 < s.val <;> simp_all <;> omega
+      simp only [hlt, decide_false, Bool.false_eq_true, ite_false]
+      have hdv : (JRangeWrappingSub.rangeWrappingSub a b : JInt q).val =
+          a.val - b.val := by
+        rw [wrappingSub_iv]
+        exact wrap_in q (by omega) habBound
+      have hdn : ¬ (a.val - b.val < 0) := by omega
+      have hns : (JNeg.neg s : JInt t).val = wrapInt t (-s.val) := neg_iv s
+      have hneg : (JNeg.neg s : JInt t).val ≠ 0 := by
+        rw [hns]
+        rcases wrap_neg_cases s hs0 with h | ⟨h, _⟩ <;> omega
+      simp only [hdv, hdn, decide_false, Bool.and_false, Bool.false_eq_true,
+        ite_false, rem_sum_inr, bind, Except.bind]
+      obtain ⟨remain, hrem, hremv⟩ := kwRemMixed
+        (JRangeWrappingSub.rangeWrappingSub a b : JInt q) (JNeg.neg s) ht
+        (by rw [hdv]; omega) hneg
+      rw [hrem]
+      simp only [bind, Except.bind]
+      have hqv' : remain.val = (a.val - b.val).tmod (-s.val) := by
+        rw [hremv, hdv, hns, tmod_wrap_neg _ s hs0]
+      have hqb := (IntVal.tmod_between (a.val - b.val) (-s.val)).1 (by omega)
+      rw [convert_ok (t := q) (x := remain) (by omega) (by omega)]
+      refine ⟨_, by simp [convert_self, pure, Except.pure]; rfl, ?_⟩
+      simp only [add_iv]
+      rw [wrap_in q (by omega) (by omega), hqv', hlv, if_neg hlt]
+
+end
+
+section
+
+open JuliaLean JuliaLean.base.range JuliaLean.Reasonable
+open JuliaLean.base.int (lit remT)
+
+private abbrev kwTy (t : IntTy) : IntTy := pTy t (pTy t .i64)
+
+private theorem kwInputBound {t : IntTy} (x : JInt t) (hx : ReasonableJInt x) :
+    -2147483648 ≤ x.val ∧ x.val ≤ 2147483648 := by
+  have h : x.val.natAbs ≤ 2147483648 := hx
+  omega
+
+private theorem kwProductBound (s n : Int)
+    (hs : -2147483648 ≤ s ∧ s ≤ 2147483648)
+    (hn : 0 ≤ n ∧ n ≤ 2147483648) :
+    -4611686016279904256 ≤ s * (n - 1) ∧
+      s * (n - 1) ≤ 4611686016279904256 := by
+  by_cases hz : n = 0
+  · rw [hz]
+    simp only [Int.zero_sub, Int.mul_neg, Int.mul_one]
+    omega
+  have hm : 0 ≤ n - 1 := by omega
+  have hu := Int.mul_le_mul_of_nonneg_right hs.2 hm
+  have hl := Int.mul_le_mul_of_nonneg_right (show -s ≤ 2147483648 by omega) hm
+  rw [Int.neg_mul] at hl
+  have hc := Int.mul_le_mul_of_nonneg_left
+    (show n - 1 ≤ 2147483647 by omega) (show (0 : Int) ≤ 2147483648 by decide)
+  omega
+
+private theorem kwPred (n : JInt64) (hn : ReasonableJInt n) (hn0 : 0 ≤ n.val) :
+    (n - (JOneunit.oneunit : JInt64)).val = n.val - 1 := by
+  have hb := kwInputBound n hn
+  rw [sub_iv, oneunit_iv]
+  exact wrap_in .i64 (by change -9223372036854775808 ≤ _; omega)
+    (by change _ ≤ 9223372036854775807; omega)
+
+private theorem kwSignedCaps (t : IntTy) (h : (kwTy t).signed = true) :
+    (kwTy t).min ≤ -4611686018427387904 ∧
+      4611686018427387904 ≤ (kwTy t).max ∧
+      (pTy t .i64).min ≤ -4611686016279904256 ∧
+      4611686016279904256 ≤ (pTy t .i64).max := by
+  revert h
+  cases t <;> decide
+
+private theorem kwLengthCap (t : IntTy) :
+    (lenTy (kwTy t)).min ≤ 0 ∧ 2147483648 ≤ (lenTy (kwTy t)).max := by
+  cases t <;> decide
+
+private theorem kwWrapAdd {s t : IntTy} (x : JInt s) (y : JInt t) :
+    (JRangeWrappingAdd.rangeWrappingAdd x y : JInt (pTy s t)).val =
+      wrapInt (pTy s t) (x.val + y.val) := by
+  show (castJ (pTy_eq s t).symm
+    (JuliaLean.base.int.binop JuliaLean.base.int.addWrap x y)).val = _
+  rw [castJ_val, binop_val JuliaLean.base.int.addWrap
+    (fun a b => IntVal.add_int_val a b), ← pTy_eq s t]
+
+private theorem kwWrapSub {s t : IntTy} (x : JInt s) (y : JInt t) :
+    (JRangeWrappingSub.rangeWrappingSub x y : JInt (pTy s t)).val =
+      wrapInt (pTy s t) (x.val - y.val) := by
+  show (castJ (pTy_eq s t).symm
+    (JuliaLean.base.int.binop JuliaLean.base.int.subWrap x y)).val = _
+  rw [castJ_val, binop_val_sub JuliaLean.base.int.subWrap
+    (fun a b => IntVal.sub_int_val a b), ← pTy_eq s t]
+
+private theorem kwBinopMulWrap {s t : IntTy} (x : JInt s) (y : JInt t) :
+    (JuliaLean.base.int.binop JuliaLean.base.int.mulWrap x y).val =
+      wrapInt (s.promote t) (x.val * y.val) := by
+  unfold JuliaLean.base.int.binop JuliaLean.base.int.op_Integer
+  simp only [JuliaLean.base.int.mulWrap]
+  split <;> rw [IntVal.mul_int_val, IntVal.remT_val, IntVal.remT_val,
+    IntVal.wrapInt_mul_left, IntVal.wrapInt_mul_right]
+
+private theorem kwWrapMul {s t : IntTy} (x : JInt s) (y : JInt t) :
+    (JRangeWrappingMul.rangeWrappingMul x y : JInt (pTy s t)).val =
+      wrapInt (pTy s t) (x.val * y.val) := by
+  show (castJ (pTy_eq s t).symm
+    (JuliaLean.base.int.binop JuliaLean.base.int.mulWrap x y)).val = _
+  rw [castJ_val, kwBinopMulWrap, ← pTy_eq s t]
+
+private theorem kwSRL_of_guards {T R S X L : Type} [JType T] [HAdd R S X] [JIsinteger X]
+    [JConvert L L] [JZero L] [JLe L L] [JPrint L] [JOneunit L] [JMax L L L]
+    (ref : R) (step : S) (n offset limit : L)
+    (kind : (JType.isInteger T && !JIsinteger.isinteger (ref + step : X)) = false)
+    (convertLength : (JConvert.convert n : JlX L) = .ok n)
+    (length : JLe.le (JZero.zero : L) n = true)
+    (convertOffset : (JConvert.convert offset : JlX L) = .ok offset)
+    (maxLen : JMax.max (JOneunit.oneunit : L) n = .ok limit)
+    (lower : JLe.le (JOneunit.oneunit : L) offset = true)
+    (upper : JLe.le offset limit = true) :
+    (StepRangeLen_TRSL_new T (X := X) ref step n offset :
+      JlX (StepRangeLen T R S L)) = .ok ⟨ref, step, n, offset⟩ := by
+  unfold StepRangeLen_TRSL_new
+  simp only [kind, Bool.false_eq_true, if_false, convertLength, convertOffset,
+    length, maxLen, lower, upper, bind, Except.bind, pure, Except.pure,
+    Bool.true_and, Bool.not_true, if_true]
+
+private theorem kwSRL (q r s : IntTy) {u : IntTy}
+    [HAdd (JInt r) (JInt s) (JInt u)] (ref : JInt r) (step : JInt s) (n : JInt64)
+    (hn : 0 ≤ n.val) :
+    (StepRangeLen_TRSL_new (JInt q) (X := JInt u) ref step n (jint 1) :
+      JlX (StepRangeLen (JInt q) (JInt r) (JInt s) JInt64)) =
+        .ok ⟨ref, step, n, jint 1⟩ := by
+  have hguard : (JType.isInteger (JInt q) && !JIsinteger.isinteger (ref + step : JInt u)) = false := rfl
+  have hone : (jint 1 : JInt64).val = 1 := rfl
+  have hlen : JLe.le (JZero.zero : JInt64) n = true := by
+    rw [le_iv, zero_iv, decide_eq_true_eq]
+    exact hn
+  have hmax : (JMax.max (JOneunit.oneunit : JInt64) n : JlX JInt64) =
+      .ok (if n.val < 1 then JOneunit.oneunit else n) := by
+    rw [max_same, oneunit_iv]
+  have hoffset : JLe.le (JOneunit.oneunit : JInt64) (jint 1 : JInt64) = true := by
+    simp only [le_iv, oneunit_iv, hone, decide_eq_true_eq, Int.le_refl]
+  have hupper : JLe.le (jint 1 : JInt64)
+      (if n.val < 1 then JOneunit.oneunit else n) = true := by
+    rw [le_iv, hone, decide_eq_true_eq]
+    split
+    · rw [oneunit_iv]
+      exact Int.le_refl _
+    · omega
+  exact kwSRL_of_guards (T := JInt q) ref step n (jint 1) _ hguard
+    (convert_self n) hlen (convert_self (jint 1)) hmax hoffset hupper
+
+private theorem kwLastCount (a s n : Int) (hs : s ≠ 0) (hn : 0 ≤ n) :
+    stepCount a s (a + s * (n - 1)) = n := by
+  by_cases hz : n = 0
+  · subst n
+    simp only [Int.zero_sub, Int.mul_neg, Int.mul_one]
+    unfold stepCount
+    rw [if_neg (by omega), if_neg (by omega)]
+  · rw [Int.mul_comm s (n - 1), stepCount_mul a s (n - 1) hs (by omega)]
+    omega
+
+private theorem kwFirstCount (b s n : Int) (hs : s ≠ 0) (hn : 0 ≤ n) :
+    stepCount (b - s * (n - 1)) s b = n := by
+  have h := kwLastCount (b - s * (n - 1)) s n hs hn
+  have he : b - s * (n - 1) + s * (n - 1) = b := by omega
+  rw [he] at h
+  exact h
+
+end
+
+section
+
+open JuliaLean JuliaLean.base.range JuliaLean.Reasonable
+open JuliaLean.base.int (lit)
+
+private theorem aaKwFirst :
+    ∀ (t : IntTy) (a : JInt t) (n : JInt64) res,
+      ReasonableJInt a → ReasonableJInt n →
+      0 ≤ n.val → range_start_length a n = .ok res →
+      (match res with
+       | .inl u => (lengthUnit u).map Subtype.val
+       | .inr g => pure g.len.val) = .ok n.val := by
+  intro t a n res ha hn hn0 hr
+  have hab : -2147483648 ≤ a.val ∧ a.val ≤ 2147483648 := by
+    have h : a.val.natAbs ≤ 2147483648 := ha
+    omega
+  have hnb : n.val ≤ 2147483648 := by
+    have h : n.val.natAbs ≤ 2147483648 := hn
+    omega
+  have hsub : (n - (JOneunit.oneunit : JInt64)).val = n.val - 1 := by
+    simp only [sub_iv, coreSub_val, oneunit_iv]
+    apply wrap_in
+    · change -9223372036854775808 ≤ n.val - 1
+      omega
+    · change n.val - 1 ≤ 9223372036854775807
+      omega
+  let step : JInt t := ⟨1, by
+    have hmin := min_le_zero t
+    have hmax := zero_lt_max t
+    omega⟩
+  have hstep : (JConvert.convert (jint 1) : JlX (JInt t)) = .ok step := by
+    have hp : t.min ≤ (jint 1).val ∧ (jint 1).val ≤ t.max := by
+      change t.min ≤ 1 ∧ 1 ≤ t.max
+      have hmin := min_le_zero t
+      have hmax := zero_lt_max t
+      omega
+    rw [convert_iv, dif_pos hp]
+    rfl
+  let stop : JInt (pTy t .i64) :=
+    JRangeWrappingAdd.rangeWrappingAdd a (n - (JOneunit.oneunit : JInt64))
+  have hstopRaw : stop.val = wrapInt (pTy t .i64) (a.val + n.val - 1) := by
+    show (castJ (pTy_eq t .i64).symm
+      (JuliaLean.base.int.binop JuliaLean.base.int.addWrap a
+        (n - (JOneunit.oneunit : JInt64)))).val = _
+    rw [castJ_val, binop_val JuliaLean.base.int.addWrap
+      (fun x y => IntVal.add_int_val x y), hsub, ← pTy_eq t .i64]
+    congr 1
+    omega
+  change
+    (do
+      let step ← (JConvert.convert (jint 1) : JlX (JInt t))
+      if (pTy t .i64).signed then
+        let first ← (JConvert.convert a : JlX (JInt (pTy t .i64)))
+        return Sum.inl (← JColon2.colon first stop)
+      return Sum.inr (← (StepRangeLen_TRSL_new (JInt (pTy t .i64)) a step n (jint 1) :
+        JlX (StepRangeLen (JInt (pTy t .i64)) (JInt t) (JInt t) JInt64)))) =
+      .ok res at hr
+  rw [hstep] at hr
+  simp only [bind, Except.bind] at hr
+  by_cases hs : (pTy t .i64).signed = true
+  · have hcap : (pTy t .i64).min ≤ -4294967296 ∧
+        4294967296 ≤ (pTy t .i64).max := by
+      revert hs
+      cases t <;> decide
+    have hstartFit : (pTy t .i64).min ≤ a.val ∧ a.val ≤ (pTy t .i64).max := by
+      omega
+    have hstopFit : (pTy t .i64).min ≤ a.val + n.val - 1 ∧
+        a.val + n.val - 1 ≤ (pTy t .i64).max := by
+      omega
+    have hstop : stop.val = a.val + n.val - 1 :=
+      hstopRaw.trans (wrapInt_of_inRange _ _ hstopFit)
+    let first : JInt (pTy t .i64) := ⟨a.val, hstartFit⟩
+    have hfirst : (JConvert.convert a : JlX (JInt (pTy t .i64))) = .ok first := by
+      rw [convert_iv, dif_pos hstartFit]
+    have hu : (JColon2.colon first stop : JlX (UnitRange (JInt (pTy t .i64)))) =
+        .ok ⟨first, unitStop first stop⟩ := colon_unit first stop
+    simp only [if_pos hs, hfirst, hu, bind, Except.bind, pure, Except.pure] at hr
+    cases hr
+    change (lengthUnit ⟨first, unitStop first stop⟩).map Subtype.val = .ok n.val
+    rw [lengthUnit_colon]
+    have hcount : cnt first.val stop.val = n.val := by
+      simp only [first, hstop, cnt]
+      split <;> omega
+    have hlenCap : (lenTy (pTy t .i64)).min ≤ 0 ∧
+        2147483648 ≤ (lenTy (pTy t .i64)).max := by
+      cases t <;> decide
+    have hlenFit : (lenTy (pTy t .i64)).min ≤ n.val ∧
+        n.val ≤ (lenTy (pTy t .i64)).max := by
+      omega
+    rw [hcount, wrapInt_of_inRange _ _ hlenFit]
+  · have hnew := kwSRL (pTy t .i64) t t a step n hn0
+    simp only [if_neg hs, bind, Except.bind, pure, Except.pure] at hr
+    rw [hnew] at hr
+    cases hr
+    rfl
+
+end
+
+section
+
+open JuliaLean JuliaLean.base.range JuliaLean.Reasonable
+open JuliaLean.base.int (lit)
+
+private theorem kwLengthBridge {q t : IntTy} (r : StepRange (JInt q) (JInt t))
+    (hq : 64 ≤ q.bits) :
+    (lengthStepMixed r).map Subtype.val =
+      (length_OrdinalRange_bigints r).map Subtype.val := by
+  cases q <;> simp [IntTy.bits] at hq <;> rfl
+
+private theorem kwStepZero {q t : IntTy} (a b : JInt q) (s : JInt t)
+    (hs : s.val = 0) :
+    (JStepRangeTS.stepRangeTS a s b : JlX (StepRange (JInt q) (JInt t))) =
+      .error (.jl (.argumentError "step cannot be zero")) := by
+  simp [JStepRangeTS.stepRangeTS, StepRange_TS_new, convert_self,
+    JSteprangeLast.steprangeLast, steprange_last, JType.isAbstractFloat,
+    JType.isInteger, JIsinteger.isinteger, JuliaLean.base.number.isintegerInteger,
+    eq_iv, zero_iv, hs, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+
+private theorem kwConstructCount {q t : IntTy} (a b : JInt q) (s : JInt t)
+    (hq : q.signed = true) (hP : pTy q t = q) (ht : t.bits ≤ q.bits)
+    (hlarge : 64 ≤ q.bits) (hs : s.val ≠ 0)
+    (habBound : a.val - b.val ≤ q.max) (hbaBound : b.val - a.val ≤ q.max)
+    (hfit : stepCount a.val s.val b.val ≤ q.max)
+    (r : StepRange (JInt q) (JInt t))
+    (hr : (JStepRangeTS.stepRangeTS a s b : JlX (StepRange (JInt q) (JInt t))) = .ok r) :
+    (lengthStepMixed r).map Subtype.val = .ok (stepCount a.val s.val b.val) := by
+  obtain ⟨l, hl, hlv⟩ := kwLastMixed
+    (kwRemMixed hq)
+    a b s hq hP ht hs habBound hbaBound
+  have hctor :
+      (JStepRangeTS.stepRangeTS a s b : JlX (StepRange (JInt q) (JInt t))) =
+        .ok ⟨a, s, l⟩ := by
+    simp only [JStepRangeTS.stepRangeTS, StepRange_TS_new, convert_self, hl,
+      bind, Except.bind, pure, Except.pure]
+  rw [hctor] at hr
+  cases hr
+  rw [kwLengthBridge _ hlarge]
+  exact kwLengthBigMixed a b l s hq ht hs hlv hfit
+
+private theorem kwStartStep :
+    ∀ (t : IntTy) (a st : JInt t) (n : JInt64) res,
+      ReasonableJInt a → ReasonableJInt st → ReasonableJInt n →
+      0 ≤ n.val → range_start_step_length a st n = .ok res →
+      (match res with
+       | .inl u => (lengthStepMixed u).map Subtype.val
+       | .inr g => pure g.len.val) = .ok n.val := by
+  intro t a st n res ha hs hn hn0 hr
+  let product : JInt (pTy t .i64) :=
+    JRangeWrappingMul.rangeWrappingMul st (n - (JOneunit.oneunit : JInt64))
+  let stop : JInt (kwTy t) := JRangeWrappingAdd.rangeWrappingAdd a product
+  change
+    (do
+      if (kwTy t).signed then
+        let first ← (JConvert.convert a : JlX (JInt (kwTy t)))
+        return Sum.inl (← (JStepRangeTS.stepRangeTS first st stop :
+          JlX (StepRange (JInt (kwTy t)) (JInt t))))
+      return Sum.inr (← (StepRangeLen_TRSL_new (JInt (kwTy t)) a st n (jint 1) :
+        JlX (StepRangeLen (JInt (kwTy t)) (JInt t) (JInt t) JInt64)))) =
+        .ok res at hr
+  by_cases hq : (kwTy t).signed = true
+  · have haB := kwInputBound a ha
+    have hsB := kwInputBound st hs
+    have hnB := kwInputBound n hn
+    have hpB := kwProductBound st.val n.val hsB ⟨hn0, hnB.2⟩
+    have hcap := kwSignedCaps t hq
+    have hprod : product.val = st.val * (n.val - 1) := by
+      dsimp only [product]
+      rw [kwWrapMul, kwPred n hn hn0]
+      exact wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+    have hstop : stop.val = a.val + st.val * (n.val - 1) := by
+      dsimp only [stop]
+      rw [kwWrapAdd, hprod]
+      have hty : pTy t (pTy t .i64) = kwTy t := by cases t <;> rfl
+      rw [hty]
+      exact wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+    have hfirstFit : (kwTy t).min ≤ a.val ∧ a.val ≤ (kwTy t).max := by omega
+    let first : JInt (kwTy t) := ⟨a.val, hfirstFit⟩
+    have hfirst : (JConvert.convert a : JlX (JInt (kwTy t))) = .ok first := by
+      rw [convert_iv, dif_pos hfirstFit]
+    simp only [if_pos hq, hfirst, bind, Except.bind] at hr
+    by_cases hz : st.val = 0
+    · rw [kwStepZero first stop st hz] at hr
+      cases hr
+    cases he : (JStepRangeTS.stepRangeTS first st stop :
+        JlX (StepRange (JInt (kwTy t)) (JInt t))) with
+    | error error =>
+        simp only [he, bind, Except.bind] at hr
+        cases hr
+    | ok value =>
+        simp only [he, bind, Except.bind, pure, Except.pure] at hr
+        cases hr
+        have hcount : stepCount first.val st.val stop.val = n.val := by
+          change stepCount a.val st.val stop.val = n.val
+          rw [hstop]
+          exact kwLastCount a.val st.val n.val hz hn0
+        have hP : pTy (kwTy t) t = kwTy t := by cases t <;> rfl
+        have ht : t.bits ≤ (kwTy t).bits := by cases t <;> decide
+        have hlarge : 64 ≤ (kwTy t).bits := by cases t <;> decide
+        have hlen := kwConstructCount first stop st hq hP ht hlarge hz
+          (by change a.val - stop.val ≤ _; rw [hstop]; omega)
+          (by change stop.val - a.val ≤ _; rw [hstop]; omega)
+          (by rw [hcount]; omega) value he
+        rw [hcount] at hlen
+        exact hlen
+  · have hnew := kwSRL (kwTy t) t t a st n hn0
+    simp only [if_neg hq, bind, Except.bind, pure, Except.pure] at hr
+    erw [hnew] at hr
+    cases hr
+    rfl
+
+private theorem kwStepStop :
+    ∀ (t : IntTy) (st b : JInt t) (n : JInt64) res,
+      ReasonableJInt st → ReasonableJInt b → ReasonableJInt n →
+      0 ≤ n.val → st.val ≠ 0 → range_step_stop_length st b n = .ok res →
+      (match res with
+       | .inl u => (lengthStepMixed u).map Subtype.val
+       | .inr g => pure g.len.val) = .ok n.val := by
+  intro t st b n res hs hb hn hn0 hnz hr
+  let product : JInt (pTy t .i64) :=
+    JRangeWrappingMul.rangeWrappingMul st (n - (JOneunit.oneunit : JInt64))
+  let first : JInt (kwTy t) := JRangeWrappingSub.rangeWrappingSub b product
+  change
+    (do
+      if (kwTy t).signed then
+        let stop ← (JConvert.convert b : JlX (JInt (kwTy t)))
+        return Sum.inl (← (JStepRangeTS.stepRangeTS first st stop :
+          JlX (StepRange (JInt (kwTy t)) (JInt t))))
+      return Sum.inr (← (StepRangeLen_TRSL_new (JInt (kwTy t)) first st n (jint 1) :
+        JlX (StepRangeLen (JInt (kwTy t)) (JInt (kwTy t)) (JInt t) JInt64)))) =
+        .ok res at hr
+  by_cases hq : (kwTy t).signed = true
+  · have hbB := kwInputBound b hb
+    have hsB := kwInputBound st hs
+    have hnB := kwInputBound n hn
+    have hpB := kwProductBound st.val n.val hsB ⟨hn0, hnB.2⟩
+    have hcap := kwSignedCaps t hq
+    have hprod : product.val = st.val * (n.val - 1) := by
+      dsimp only [product]
+      rw [kwWrapMul, kwPred n hn hn0]
+      exact wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+    have hfirst : first.val = b.val - st.val * (n.val - 1) := by
+      dsimp only [first]
+      rw [kwWrapSub, hprod]
+      have hty : pTy t (pTy t .i64) = kwTy t := by cases t <;> rfl
+      rw [hty]
+      exact wrapInt_of_inRange _ _ ⟨by omega, by omega⟩
+    have hstopFit : (kwTy t).min ≤ b.val ∧ b.val ≤ (kwTy t).max := by omega
+    let stop : JInt (kwTy t) := ⟨b.val, hstopFit⟩
+    have hstop : (JConvert.convert b : JlX (JInt (kwTy t))) = .ok stop := by
+      rw [convert_iv, dif_pos hstopFit]
+    simp only [if_pos hq, hstop, bind, Except.bind] at hr
+    cases he : (JStepRangeTS.stepRangeTS first st stop :
+        JlX (StepRange (JInt (kwTy t)) (JInt t))) with
+    | error error =>
+        simp only [he, bind, Except.bind] at hr
+        cases hr
+    | ok value =>
+        simp only [he, bind, Except.bind, pure, Except.pure] at hr
+        cases hr
+        have hcount : stepCount first.val st.val stop.val = n.val := by
+          change stepCount first.val st.val b.val = n.val
+          rw [hfirst]
+          exact kwFirstCount b.val st.val n.val hnz hn0
+        have hP : pTy (kwTy t) t = kwTy t := by cases t <;> rfl
+        have ht : t.bits ≤ (kwTy t).bits := by cases t <;> decide
+        have hlarge : 64 ≤ (kwTy t).bits := by cases t <;> decide
+        have hlen := kwConstructCount first stop st hq hP ht hlarge hnz
+          (by change first.val - b.val ≤ _; rw [hfirst]; omega)
+          (by change b.val - first.val ≤ _; rw [hfirst]; omega)
+          (by rw [hcount]; omega) value he
+        rw [hcount] at hlen
+        exact hlen
+  · have hnew := kwSRL (kwTy t) (kwTy t) t first st n hn0
+    simp only [if_neg hq, hnew, bind, Except.bind, pure, Except.pure] at hr
+    cases hr
+    rfl
+
+end
+
+
+section
+
+open JuliaLean JuliaLean.base.range JuliaLean.Reasonable
+open JuliaLean.base.int (lit)
+open JuliaLean.base.char (eq_Char)
+
+private theorem rangeTPWitnessStoredFloatsReasonable :
+    ReasonableFl (f64 tpRange1.ref.1) ∧ ReasonableFl (f64 tpRange1.ref.2) ∧
+    ReasonableFl (f64 tpRange1.step.1) ∧ ReasonableFl (f64 tpRange1.step.2) ∧
+    ReasonableFl (f64 tpRange2.ref.1) ∧ ReasonableFl (f64 tpRange2.ref.2) ∧
+    ReasonableFl (f64 tpRange2.step.1) ∧ ReasonableFl (f64 tpRange2.step.2) := by
+  decide +kernel
+
+def UnsignedIndexAgreementReasonable : Prop :=
+  ∀ (t s : IntTy) (a b : JInt t) (r : UnitRange (JInt t)) (i : JInt s),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt i → ReasonableJInt r.start → ReasonableJInt r.stop →
+    colon_T_T_Real a b = .ok r → 1 ≤ i.val → i.val ≤ b.val - a.val + 1 →
+    (_getindex_UnitRange_OverflowSafe r i).map Subtype.val = .ok (a.val + i.val - 1)
+
+theorem UnsignedIndexAgreementReasonable_weaken : UnsignedIndexAgreement → UnsignedIndexAgreementReasonable := by
+  intro h t s a b r i _ _ _ _ _ hc h1 h2
+  apply h t s a b r i hc h1 h2
+
+theorem UnsignedIndexAgreementReasonable_refuted : ¬ UnsignedIndexAgreementReasonable := by
+  intro h
+  have := h .i8 .u8 (lit .i8 (-1)) (lit .i8 1) ⟨lit .i8 (-1), lit .i8 1⟩ (lit .u8 1) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide)
+    (by decide) (by decide)
+  revert this; decide
+
+def StepRangeLastIndexReasonable : Prop :=
+  ∀ (t s : IntTy) (a b : JInt t) (st : JInt s) (r : StepRange (JInt t) (JInt s)) (n : JInt (lenTy t)),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt st → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop → ReasonableJInt n →
+    StepRange_T_S_T a st b = .ok r → JIsempty.isempty r = .ok false → lengthStepMixed r = .ok n →
+    _getindex_AbstractRange r n = JLast.last r
+
+theorem StepRangeLastIndexReasonable_weaken : StepRangeLastIndex → StepRangeLastIndexReasonable := by
+  intro h t s a b st r n _ _ _ _ _ _ _ hc he hn
+  apply h t s a b st r n hc he hn
+
+theorem StepRangeLastIndexReasonable_refuted : ¬ StepRangeLastIndexReasonable := by
+  intro h
+  have := h .i64 .u64 (lit .i64 (-2)) (lit .i64 (-1)) (lit .u64 1) ⟨lit .i64 (-2), lit .u64 1, lit .i64 (-1)⟩
+    (lit .i64 2) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
+  revert this; decide
+
+def KeywordNegativeLengthReasonable : Prop :=
+  ∀ (t : IntTy) (a : JInt t) (n : JInt64),
+    ReasonableJInt a → ReasonableJInt n → n.val < 0 → ∃ e, range_start_length a n = .error e
+
+theorem KeywordNegativeLengthReasonable_weaken : KeywordNegativeLength → KeywordNegativeLengthReasonable := by
+  intro h t a n _ _ hn
+  apply h t a n hn
+
+theorem KeywordNegativeLengthReasonable_refuted : ¬ KeywordNegativeLengthReasonable := by
+  intro h
+  obtain ⟨e, he⟩ := h .i64 (lit .i64 1) (lit .i64 (-1)) (by decide) (by decide)
+    (by decide)
+  have hv : range_start_length (lit .i64 1) (lit .i64 (-1)) =
+      .ok (.inl ⟨lit .i64 1, lit .i64 0⟩) := by decide
+  cases he.symm.trans hv
+
+def RangeErrorHintReasonable : Prop :=
+  ∀ (t u : IntTy) (st : JInt t) (n : JInt u) (msg : String),
+    ReasonableJInt st → ReasonableJInt n →
+    (range_error (ρ := Unit) Nothing.nothing st Nothing.nothing n = .error (.jl (.argumentError msg))) →
+    ¬ ∃ pre, msg = pre ++ "At least one of `length` or `stop` must be specified.\n"
+
+theorem RangeErrorHintReasonable_weaken : RangeErrorHint → RangeErrorHintReasonable := by
+  intro h t u st n msg _ _ he
+  apply h t u st n msg he
+
+theorem RangeErrorHintReasonable_refuted : ¬ RangeErrorHintReasonable := by
+  intro h
+  have := h .i64 .i64 (lit .i64 1) (lit .i64 3)
+    "Cannot construct range from arguments:\nstart = nothing\nstep = 1\nstop = nothing\nlength = 3\nAt least one of `length` or `stop` must be specified.\n"
+    (by decide) (by decide)
+    (by decide +kernel)
+  exact this ⟨"Cannot construct range from arguments:\nstart = nothing\nstep = 1\nstop = nothing\nlength = 3\n", by decide +kernel⟩
+
+def KeywordStopLengthUnitRangeReasonable : Prop :=
+  ∀ (t : IntTy) (b : JInt t) (n : JInt64) res,
+    ReasonableJInt b → ReasonableJInt n → range_stop_length b n = .ok res → res.isLeft = true
+
+theorem KeywordStopLengthUnitRangeReasonable_weaken : KeywordStopLengthUnitRange → KeywordStopLengthUnitRangeReasonable := by
+  intro h t b n res _ _ he
+  apply h t b n res he
+
+theorem KeywordStopLengthUnitRangeReasonable_refuted : ¬ KeywordStopLengthUnitRangeReasonable := by
+  intro h
+  have := h .u64 (lit .u64 10) (lit .i64 5) (.inr ⟨lit .u64 6, lit .u64 1, lit .i64 5, lit .i64 1⟩)
+    (by decide) (by decide)
+    (by decide)
+  revert this; decide
+
+def UnitStepIntersectCompleteReasonable : Prop :=
+  ∀ (t : IntTy) (a b c st d : JInt t) (r : UnitRange (JInt t)) (s : StepRange (JInt t) (JInt t))
+    (res : StepRange (JInt t) (JInt t)) (fuel : Nat) (xs : List Int),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt c → ReasonableJInt st → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableJInt s.start → ReasonableJInt s.step → ReasonableJInt s.stop → ReasonableInt (Int.ofNat fuel) →
+    colon_T_T_Real a b = .ok r → colon_T_T_T_Real c st d = .ok s →
+    intersect_AbstractUnitRange_StepRange r s = .ok res → iterVals res fuel = .ok xs →
+    ∀ x, ReasonableInt x → a.val ≤ x → x ≤ b.val → x ∈ stepInts c.val st.val d.val → x ∈ xs
+
+theorem UnitStepIntersectCompleteReasonable_weaken : UnitStepIntersectComplete → UnitStepIntersectCompleteReasonable := by
+  intro h t a b c st d r s res fuel xs _ _ _ _ _ _ _ _ _ _ _ hr hs he hi
+  intro x _ hx hy hz
+  apply h t a b c st d r s res fuel xs hr hs he hi x hx hy hz
+
+theorem UnitStepIntersectCompleteReasonable_refuted : ¬ UnitStepIntersectCompleteReasonable := by
+  intro h
+  have := h .i8 (lit .i8 (-100)) (lit .i8 100) (lit .i8 (-120)) (lit .i8 7) (lit .i8 125)
+    ⟨lit .i8 (-100), lit .i8 100⟩ ⟨lit .i8 (-120), lit .i8 7, lit .i8 125⟩
+    ⟨lit .i8 (-99), lit .i8 7, lit .i8 90⟩ 300 ((List.range 28).map fun (k : Nat) => -99 + 7 * k)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide +kernel) 97 (by decide) (by decide) (by decide)
+    (by decide +kernel)
+  revert this; decide +kernel
+
+def ReverseLengthReasonable : Prop :=
+  ∀ (t : IntTy) (a st b : JInt t) (r : StepRange (JInt t) (JInt t)) rr,
+    ReasonableJInt a → ReasonableJInt st → ReasonableJInt b → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop →
+    colon_T_T_T_Real a st b = .ok r → reverseStep r = .ok rr →
+    (lengthStepMixed rr).map Subtype.val = (lengthStep r).map Subtype.val
+
+theorem ReverseLengthReasonable_weaken : ReverseLength → ReverseLengthReasonable := by
+  intro h t a st b r rr _ _ _ _ _ _ hc hr
+  apply h t a st b r rr hc hr
+
+theorem ReverseLengthReasonable_refuted : ¬ ReverseLengthReasonable := by
+  intro h
+  have := h .i8 (lit .i8 0) (lit .i8 (-128)) (lit .i8 (-128)) ⟨lit .i8 0, lit .i8 (-128), lit .i8 (-128)⟩
+    ⟨lit .i8 (-128), lit .i8 (-128), lit .i8 (-127)⟩ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
+  revert this; decide
+
+def UnitSliceReasonable : Prop :=
+  ∀ (t : IntTy) (a b c d : JInt t) (r s : UnitRange (JInt t)),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt c → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableJInt s.start → ReasonableJInt s.stop →
+    colon_T_T_Real a b = .ok r → colon_T_T_Real c d = .ok s → 1 ≤ c.val → c.val ≤ d.val →
+    d.val ≤ b.val - a.val + 1 →
+    ∃ u, getindex_AbstractUnitRange_AbstractUnitRange r s = .ok (.inr u) ∧
+      iterVals u (d.val - c.val + 1).toNat = .ok (intsFromTo (a.val + c.val - 1) (a.val + d.val - 1))
+
+theorem UnitSliceReasonable_weaken : UnitSlice → UnitSliceReasonable := by
+  intro h t a b c d r s _ _ _ _ _ _ _ _ hr hs hc hcd hd
+  apply h t a b c d r s hr hs hc hcd hd
+
+theorem UnitSliceReasonable_refuted : ¬ UnitSliceReasonable := by
+  intro h
+  obtain ⟨u, hu, _⟩ := h .i8 (lit .i8 120) (lit .i8 127) (lit .i8 8) (lit .i8 8)
+    ⟨lit .i8 120, lit .i8 127⟩ ⟨lit .i8 8, lit .i8 8⟩ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide)
+  have hv : getindex_AbstractUnitRange_AbstractUnitRange (⟨lit .i8 120, lit .i8 127⟩ : UnitRange (JInt .i8))
+      (⟨lit .i8 8, lit .i8 8⟩ : UnitRange (JInt .i8)) = .error (.jl (.inexactError "trunc")) := by decide
+  cases hu.symm.trans hv
+
+def IntersectEmptyReasonable : Prop :=
+  ∀ (t : IntTy) (a st b c d : JInt t) (r : StepRange (JInt t) (JInt t)) (u : UnitRange (JInt t)) res,
+    ReasonableJInt a → ReasonableJInt st → ReasonableJInt b → ReasonableJInt c → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop → ReasonableJInt u.start → ReasonableJInt u.stop →
+    colon_T_T_T_Real a st b = .ok r → colon_T_T_Real c d = .ok u → d.val < c.val →
+    intersectStepUnit r u = .ok res →
+    (match res with | .inl x => isempty_StepRange x | .inr x => isempty_StepRange x) = true
+
+theorem IntersectEmptyReasonable_weaken : IntersectEmpty → IntersectEmptyReasonable := by
+  intro h t a st b c d r u res _ _ _ _ _ _ _ _ _ _ hr hu he hi
+  apply h t a st b c d r u res hr hu he hi
+
+theorem IntersectEmptyReasonable_refuted : ¬ IntersectEmptyReasonable := by
+  intro h
+  have := h .i8 (lit .i8 (-128)) (lit .i8 127) (lit .i8 126) (lit .i8 5) (lit .i8 4)
+    ⟨lit .i8 (-128), lit .i8 127, lit .i8 126⟩ ⟨lit .i8 5, lit .i8 4⟩
+    (.inr ⟨lit .i8 (-128), lit .i8 127, lit .i8 (-1)⟩) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  revert this; decide
+
+def UnitStepIntersectSoundReasonable : Prop :=
+  ∀ (t u : IntTy) (a b : JInt t) (c st d : JInt u) (r : UnitRange (JInt t))
+    (s : StepRange (JInt u) (JInt u)) res (fuel : Nat) (xs : List Int),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt c → ReasonableJInt st → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableJInt s.start → ReasonableJInt s.step → ReasonableJInt s.stop → ReasonableInt (Int.ofNat fuel) →
+    colon_T_T_Real a b = .ok r → colon_T_T_T_Real c st d = .ok s →
+    intersect_AbstractUnitRange_StepRange r s = .ok res → iterVals res fuel = .ok xs →
+    ∀ x ∈ xs, a.val ≤ x ∧ x ≤ b.val ∧ x ∈ stepInts c.val st.val d.val
+
+theorem UnitStepIntersectSoundReasonable_weaken : UnitStepIntersectSound → UnitStepIntersectSoundReasonable := by
+  intro h t u a b c st d r s res fuel xs _ _ _ _ _ _ _ _ _ _ _ hr hs he hi
+  apply h t u a b c st d r s res fuel xs hr hs he hi
+
+theorem UnitStepIntersectSoundReasonable_refuted : ¬ UnitStepIntersectSoundReasonable := by
+  intro h
+  have := h .u8 .i8 (lit .u8 0) (lit .u8 255) (lit .i8 (-100)) (lit .i8 7) (lit .i8 117)
+    ⟨lit .u8 0, lit .u8 255⟩ ⟨lit .i8 (-100), lit .i8 7, lit .i8 117⟩
+    ⟨lit .u8 2, lit .i8 7, lit .u8 114⟩ 20 ((List.range 17).map fun (k : Nat) => 2 + 7 * k)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide +kernel) 2 (by decide)
+  revert this; decide +kernel
+
+def StepSliceLengthReasonable : Prop :=
+  ∀ (t : IntTy) (a st b : JInt t) (r : StepRange (JInt t) (JInt t)) (c su d : JInt64)
+    (s : StepRange JInt64 JInt64) res,
+    ReasonableJInt a → ReasonableJInt st → ReasonableJInt b → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop → ReasonableJInt c → ReasonableJInt su → ReasonableJInt d → ReasonableJInt s.start → ReasonableJInt s.step → ReasonableJInt s.stop →
+    colon_T_T_T_Real a st b = .ok r → colon_T_T_T_Real c su d = .ok s →
+    0 < stepCount c.val su.val d.val → 1 ≤ c.val → c.val ≤ stepCount a.val st.val b.val →
+    1 ≤ d.val → d.val ≤ stepCount a.val st.val b.val →
+    getindex_StepRange_AbstractRange r s = .ok res →
+    (match res with
+     | .inl _ => (Except.error (Exc.errorException "Bool index") : JlX Int)
+     | .inr v => (lengthStepMixed v).map Subtype.val) = .ok (stepCount c.val su.val d.val)
+
+theorem StepSliceLengthReasonable_weaken : StepSliceLength → StepSliceLengthReasonable := by
+  intro h t a st b r c su d s res _ _ _ _ _ _ _ _ _ _ _ _ hr hs hpos hc hcl hd hdl he
+  apply h t a st b r c su d s res hr hs hpos hc hcl hd hdl he
+
+theorem StepSliceLengthReasonable_refuted : ¬ StepSliceLengthReasonable := by
+  intro h
+  have := h .u64 (lit .u64 1) (lit .u64 1) (lit .u64 4) ⟨lit .u64 1, lit .u64 1, lit .u64 4⟩
+    (lit .i64 4) (lit .i64 (-1)) (lit .i64 1) ⟨lit .i64 4, lit .i64 (-1), lit .i64 1⟩
+    (.inr ⟨lit .u64 4, lit .u64 18446744073709551615, lit .u64 3⟩)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide)
+    (by decide +kernel) (by decide +kernel)
+  revert this; decide +kernel
+
+def NegatePointwiseReasonable : Prop :=
+  ∀ (t : IntTy) (a st b : JInt t) (r : StepRange (JInt t) (JInt t)) res (fuel : Nat) (xs : List Int),
+    ReasonableJInt a → ReasonableJInt st → ReasonableJInt b → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop → ReasonableInt (Int.ofNat fuel) →
+    colon_T_T_T_Real a st b = .ok r → neg_OrdinalRange r = .ok res →
+    (match res with | .inl v => iterVals v fuel | .inr v => iterVals v fuel) = .ok xs →
+    xs = (stepInts a.val st.val b.val).map fun x => wrapInt t (-x)
+
+theorem NegatePointwiseReasonable_weaken : NegatePointwise → NegatePointwiseReasonable := by
+  intro h t a st b r res fuel xs _ _ _ _ _ _ _ hc hn hi
+  apply h t a st b r res fuel xs hc hn hi
+
+theorem NegatePointwiseReasonable_refuted : ¬ NegatePointwiseReasonable := by
+  intro h
+  have := h .i8 (lit .i8 (-128)) (lit .i8 1) (lit .i8 (-126)) ⟨lit .i8 (-128), lit .i8 1, lit .i8 (-126)⟩
+    (.inl ⟨lit .i64 (-128), lit .i8 (-1), lit .i64 (-130)⟩) 5 [-128, -129, -130]
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
+  revert this; decide +kernel
+
+def StepAwayEmptyReasonable : Prop :=
+  ∀ (t s : IntTy) (a b : JInt t) (st : JInt s),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt st → 0 < st.val → b.val < a.val →
+    ∃ r, StepRange_T_S_T a st b = .ok r ∧ JIsempty.isempty r = .ok true
+
+theorem StepAwayEmptyReasonable_weaken : StepAwayEmpty → StepAwayEmptyReasonable := by
+  intro h t s a b st _ _ _ hs hb
+  apply h t s a b st hs hb
+
+theorem StepAwayEmptyReasonable_refuted : ¬ StepAwayEmptyReasonable := by
+  intro h
+  obtain ⟨r, hr, _⟩ := h .i64 .u64 (lit .i64 (-5)) (lit .i64 (-10)) (lit .u64 1) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
+  have hv : (StepRange_T_S_T (lit .i64 (-5)) (lit .u64 1) (lit .i64 (-10)) :
+      JlX (StepRange (JInt .i64) (JInt .u64))) = .error (.jl (.inexactError "convert")) := by decide
+  cases hr.symm.trans hv
+
+def ConvertEmptyUnitReasonable : Prop :=
+  ∀ (t u : IntTy) (a b : JInt t) (r : UnitRange (JInt t)),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt r.start → ReasonableJInt r.stop → colon_T_T_Real a b = .ok r →
+    b.val < a.val → ∃ v, UnitRange_T_AbstractUnitRange (T := JInt u) r = .ok v ∧ v.stop.val < v.start.val
+
+theorem ConvertEmptyUnitReasonable_weaken : ConvertEmptyUnit → ConvertEmptyUnitReasonable := by
+  intro h t u a b r _ _ _ _ hr hab
+  apply h t u a b r hr hab
+
+theorem ConvertEmptyUnitReasonable_refuted : ¬ ConvertEmptyUnitReasonable := by
+  intro h
+  obtain ⟨v, hv, _⟩ := h .i64 .u8 (lit .i64 0) (lit .i64 (-1)) ⟨lit .i64 0, lit .i64 (-1)⟩ (by decide) (by decide) (by decide) (by decide)
+    (by decide)
+    (by decide)
+  have he : UnitRange_T_AbstractUnitRange (T := JInt .u8) (⟨lit .i64 0, lit .i64 (-1)⟩ : UnitRange (JInt .i64))
+      = .error (.jl (.inexactError "trunc")) := by decide
+  cases hv.symm.trans he
+
+def RangeAddPointwiseReasonable : Prop :=
+  ∀ (t : IntTy) (a b c d : JInt t) (r1 r2 : UnitRange (JInt t)) g,
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt c → ReasonableJInt d → ReasonableJInt r1.start → ReasonableJInt r1.stop → ReasonableJInt r2.start → ReasonableJInt r2.stop →
+    colon_T_T_Real a b = .ok r1 → colon_T_T_Real c d = .ok r2 → a.val ≤ b.val →
+    b.val - a.val = d.val - c.val →
+    rangeop_OrdinalRange_OrdinalRange PlusOp r1 r2 = .ok g →
+    iterVals g (b.val - a.val + 1).toNat =
+      .ok ((intsFromTo 0 (b.val - a.val)).map fun k => wrapInt t (a.val + k + (c.val + k)))
+
+theorem RangeAddPointwiseReasonable_weaken : RangeAddPointwise → RangeAddPointwiseReasonable := by
+  intro h t a b c d r1 r2 g _ _ _ _ _ _ _ _ hr hs hab he hsum
+  apply h t a b c d r1 r2 g hr hs hab he hsum
+
+theorem RangeAddPointwiseReasonable_refuted : ¬ RangeAddPointwiseReasonable := by
+  intro h
+  have := h .i8 (lit .i8 126) (lit .i8 127) (lit .i8 1) (lit .i8 2) ⟨lit .i8 126, lit .i8 127⟩
+    ⟨lit .i8 1, lit .i8 2⟩ ⟨lit .i8 127, lit .i8 2, lit .i64 2, lit .i64 1⟩
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  revert this; decide +kernel
+
+def TupleBoolRangeIndexReasonable : Prop :=
+  ∀ (t : List Int) (a b : Bool) (fuel : Nat),
+    ReasonableInt (Int.ofNat t.length) → (∀ x ∈ t, ReasonableInt x) → ReasonableInt (Int.ofNat fuel) → t.length = (boolsFromTo a b).length → 2 ≤ fuel →
+    getindex_Tuple_AbstractUnitRange t (⟨a, b⟩ : UnitRange Bool) fuel =
+      .ok ((t.zip (boolsFromTo a b)).filterMap fun p => if p.2 then some p.1 else none)
+
+theorem TupleBoolRangeIndexReasonable_weaken : TupleBoolRangeIndex → TupleBoolRangeIndexReasonable := by
+  intro h t a b fuel _ _ _ hlen hf
+  apply h t a b fuel hlen hf
+
+theorem TupleBoolRangeIndexReasonable_refuted : ¬ TupleBoolRangeIndexReasonable := by
+  intro h
+  have := h [10, 20] false true 2 (by decide)
+    (by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with rfl | rfl <;> decide) (by decide)
+    (by decide) (by decide)
+  revert this; decide
+
+def LinRangeEndpointsReasonable : Prop :=
+  ∀ [JPrint F64] (a b : F64) (n : JInt64) (r : LinRange F64 JInt64),
+    ReasonableFl a → ReasonableFl b → ReasonableJInt n → ReasonableFl r.start → ReasonableFl r.stop → ReasonableJInt r.len → ReasonableJInt r.lendiv →
+    JuliaLean.base.float.isnan_IEEEFloat a = false → JuliaLean.base.float.isnan_IEEEFloat b = false →
+    2 ≤ n.val → LinRange_start_stop_len a b n = .ok r →
+    ((_getindex_AbstractRange r (lit .i64 1)).map fun x => JEq.eq x (first_LinRange r)) = .ok true ∧
+    ((_getindex_AbstractRange r n).map fun x => JEq.eq x (last_LinRange r)) = .ok true
+
+theorem LinRangeEndpointsReasonable_weaken : LinRangeEndpoints → LinRangeEndpointsReasonable := by
+  intro h inst a b n r _ _ _ _ _ _ _ ha hb hn hc
+  apply @h inst a b n r ha hb hn hc
+
+theorem LinRangeEndpointsReasonable_refuted : ¬ LinRangeEndpointsReasonable := by
+  intro h
+  have := (@h somePrintF64 (f64 0) (f64 9218868437227405312) (lit .i64 3) ⟨f64 0, f64 9218868437227405312, lit .i64 3, lit .i64 2⟩
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel)).1
+  revert this; decide +kernel
+
+def StepRangeLenCmpReasonable : Prop :=
+  ∀ (a1 s1 a2 s2 : F64) (n : JInt64) (r1 r2 : StepRangeLen F64 F64 F64 JInt64) (fuel : Nat) (x1 x2 : List F64),
+    ReasonableFl a1 → ReasonableFl s1 → ReasonableFl a2 → ReasonableFl s2 → ReasonableJInt n → ReasonableFl r1.ref → ReasonableFl r1.step → ReasonableJInt r1.len → ReasonableJInt r1.offset → ReasonableFl r2.ref → ReasonableFl r2.step → ReasonableJInt r2.len → ReasonableJInt r2.offset → ReasonableInt (Int.ofNat fuel) →
+    JStepRangeLen3.stepRangeLen a1 s1 n = .ok r1 → JStepRangeLen3.stepRangeLen a2 s2 n = .ok r2 →
+    cmp_T_T_AbstractRange r1 r2 = .ok (lit .i64 0) → iterList r1 fuel = .ok x1 → iterList r2 fuel = .ok x2 →
+    x1 = x2
+
+theorem StepRangeLenCmpReasonable_weaken : StepRangeLenCmp → StepRangeLenCmpReasonable := by
+  intro h a1 s1 a2 s2 n r1 r2 fuel x1 x2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr hs he hi hj
+  apply h a1 s1 a2 s2 n r1 r2 fuel x1 x2 hr hs he hi hj
+
+theorem StepRangeLenCmpReasonable_refuted : ¬ StepRangeLenCmpReasonable := by
+  intro h
+  have := h (f64 0) (f64 4591870180066957722) (f64 0) (f64 4591870180066957723) (lit .i64 4)
+    ⟨f64 0, f64 4591870180066957722, lit .i64 4, lit .i64 1⟩ ⟨f64 0, f64 4591870180066957723, lit .i64 4, lit .i64 1⟩
+    5 ([f64 0, f64 4591870180066957722, f64 4596373779694328218, f64 4599075939470750516])
+    ([f64 0, f64 4591870180066957723, f64 4596373779694328219, f64 4599075939470750516])
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  revert this; decide +kernel
+
+def FloatUnitRangeLastReasonable : Prop :=
+  ∀ (a b : F64) (r : UnitRange F64) (l : F64),
+    ReasonableFl a → ReasonableFl b → ReasonableFl r.start → ReasonableFl r.stop → JLe.le a b = true → UnitRange_T_T a b = .ok r →
+    last_OrdinalRange r = .ok l → JLe.le l b = true
+
+theorem FloatUnitRangeLastReasonable_weaken : FloatUnitRangeLast → FloatUnitRangeLastReasonable := by
+  intro h a b r l _ _ _ _ hab hr hl
+  apply h a b r l hab hr hl
+
+theorem FloatUnitRangeLastReasonable_refuted : ¬ FloatUnitRangeLastReasonable := by
+  intro h
+  have := h (f64 4604480259023595110) (f64 4615514078110652825)
+    ⟨f64 4604480259023595110, JuliaLean.base.float.add_IEEEFloat (f64 4604480259023595110) (f64 4613937818241073152)⟩
+    (JuliaLean.base.float.add_IEEEFloat (f64 4604480259023595110) (f64 4613937818241073152))
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  revert this; decide +kernel
+
+local instance (priority := high) {t : IntTy} : HAdd (JInt (lenTy t)) JInt64 (JInt (lenTy t)) :=
+  ⟨fun x y => castJ (pTy_lenTy_i64 t) (x + y)⟩
+local instance {t : IntTy} : HSub (JInt (lenTy t)) (JInt t) (JInt (lenTy t)) :=
+  ⟨fun x y => castJ (pTy_lenTy_right t) (x - y)⟩
+local instance {t : IntTy} : HAdd (JInt t) JInt64 (JInt (lenTy t)) :=
+  ⟨fun x y => castJ (pTy_lenTy_left t) (x + y)⟩
+local instance {t : IntTy} : JIsAbstractUnitRange (UnitRange (JInt t)) := ⟨true⟩
+
+def FindinIndicesReasonable : Prop :=
+  ∀ (t : IntTy) (a b c d : JInt t) (r span : UnitRange (JInt t)),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt c → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableJInt span.start → ReasonableJInt span.stop →
+    JColon2.colon a b = .ok r → JColon2.colon c d = .ok span →
+    ∃ ρ : UnitRange (JInt (lenTy t)), _findin (I := JInt (lenTy t)) r span = .ok (.inl ρ) ∧
+      ∀ fuel, ReasonableInt (Int.ofNat fuel) → (findinSpec a.val b.val c.val d.val).length < fuel →
+        iterVals ρ fuel = .ok (findinSpec a.val b.val c.val d.val)
+
+theorem FindinIndicesReasonable_weaken : FindinIndices → FindinIndicesReasonable := by
+  intro h t a b c d r span _ _ _ _ _ _ _ _ hr hs
+  apply Exists.elim (h t a b c d r span hr hs)
+  intro rho hresult
+  apply Exists.intro rho
+  apply And.intro
+  · apply hresult.1
+  · intro fuel _ hf
+    apply hresult.2 fuel hf
+
+theorem FindinIndicesReasonable_refuted : ¬ FindinIndicesReasonable := by
+  intro h
+  have := h .i8 (lit .i8 (-100)) (lit .i8 (-90)) (lit .i8 50) (lit .i8 100)
+    ⟨lit .i8 (-100), lit .i8 (-90)⟩ ⟨lit .i8 50, lit .i8 100⟩ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
+  obtain ⟨ρ, hρ, hv⟩ := this
+  have h2 := hρ.symm.trans (show _ = (Except.ok (Sum.inl
+    (⟨lit .i64 (-105), lit .i64 11⟩ : UnitRange (JInt .i64))) : JlX (_ ⊕ _)) from by decide)
+  cases h2
+  have hv1 := hv 1 (by decide) (by decide)
+  revert hv1
+  decide
+
+def BoolStepRangeElementsReasonable : Prop :=
+  ∀ (a b : Bool) (s : JInt64) (r : StepRange Bool JInt64),
+    ReasonableJInt s → ReasonableJInt r.step →
+    s.val ≠ 0 → StepRange_T_S_T a s b = .ok r →
+    iterList r 2 = .ok ((stepInts (boolInt a) s.val (boolInt b)).map fun v => decide (v = 1))
+
+theorem BoolStepRangeElementsReasonable_weaken : BoolStepRangeElements → BoolStepRangeElementsReasonable := by
+  intro h a b s r _ _ hs hr
+  apply h a b s r hs hr
+
+theorem BoolStepRangeElementsReasonable_refuted : ¬ BoolStepRangeElementsReasonable := by
+  intro h
+  have := h false true (lit .i64 (-1)) ⟨false, lit .i64 (-1), false⟩ (by decide) (by decide)
+    (by decide) (by decide +kernel)
+  revert this; decide +kernel
+
+def SRLIntEqReasonable : Prop :=
+  ∀ (t : IntTy) (a s b u : JInt t) (n o m p : JInt64) (r q : StepRangeLen (JInt t) (JInt t) (JInt t) JInt64)
+    (fuel : Nat) (xs ys : List (JInt t)),
+    ReasonableJInt a → ReasonableJInt s → ReasonableJInt b → ReasonableJInt u → ReasonableJInt n → ReasonableJInt o → ReasonableJInt m → ReasonableJInt p → ReasonableJInt r.ref → ReasonableJInt r.step → ReasonableJInt r.len → ReasonableJInt r.offset → ReasonableJInt q.ref → ReasonableJInt q.step → ReasonableJInt q.len → ReasonableJInt q.offset → ReasonableInt (Int.ofNat fuel) →
+    StepRangeLen_ref_step a s n o = .ok r → StepRangeLen_ref_step b u m p = .ok q →
+    n.val < fuel → m.val < fuel → iterList r fuel = .ok xs → iterList q fuel = .ok ys →
+    eq_StepRange_StepRangeLen r q = .ok (decide (xs = ys))
+
+theorem SRLIntEqReasonable_weaken : SRLIntEq → SRLIntEqReasonable := by
+  intro h t a s b u n o m p r q fuel xs ys _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr hq hn hm hi hj
+  apply h t a s b u n o m p r q fuel xs ys hr hq hn hm hi hj
+
+theorem SRLIntEqReasonable_refuted : ¬ SRLIntEqReasonable := by
+  intro h
+  have := h .i64 (lit .i64 1) (lit .i64 0) (lit .i64 1) (lit .i64 0) (lit .i64 2) (lit .i64 1)
+    (lit .i64 3) (lit .i64 1) ⟨lit .i64 1, lit .i64 0, lit .i64 2, lit .i64 1⟩
+    ⟨lit .i64 1, lit .i64 0, lit .i64 3, lit .i64 1⟩ 4 [lit .i64 1, lit .i64 1]
+    [lit .i64 1, lit .i64 1, lit .i64 1]
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide +kernel) (by decide +kernel)
+  revert this; decide +kernel
+
+def SRLIntReverseReasonable : Prop :=
+  ∀ (t : IntTy) (ref step : JInt t) (len off : JInt64)
+    (r : StepRangeLen (JInt t) (JInt t) (JInt t) JInt64) (fuel : Nat) (xs : List (JInt t)),
+    ReasonableJInt ref → ReasonableJInt step → ReasonableJInt len → ReasonableJInt off → ReasonableJInt r.ref → ReasonableJInt r.step → ReasonableJInt r.len → ReasonableJInt r.offset → ReasonableInt (Int.ofNat fuel) →
+    StepRangeLen_ref_step ref step len off = .ok r → len.val < fuel → iterList r fuel = .ok xs →
+    (_reverse_StepRangeLen (Λ := JInt64) r ⟨⟩ >>= fun rr => iterList rr fuel) = .ok xs.reverse
+
+theorem SRLIntReverseReasonable_weaken : SRLIntReverse → SRLIntReverseReasonable := by
+  intro h t ref step len off r fuel xs _ _ _ _ _ _ _ _ _ hr hn hi
+  apply h t ref step len off r fuel xs hr hn hi
+
+theorem SRLIntReverseReasonable_refuted : ¬ SRLIntReverseReasonable := by
+  intro h
+  have := h .u8 (lit .u8 1) (lit .u8 2) (lit .i64 3) (lit .i64 1)
+    ⟨lit .u8 1, lit .u8 2, lit .i64 3, lit .i64 1⟩ 4 [lit .u8 1, lit .u8 3, lit .u8 5]
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide) (by decide +kernel)
+  revert this; decide +kernel
+
+def StepRangeSortReasonable : Prop :=
+  ∀ (t : IntTy) (a s b : JInt t) (r : StepRange (JInt t) (JInt t)) res (fuel : Nat) (xs : List Int),
+    ReasonableJInt a → ReasonableJInt s → ReasonableJInt b → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop → ReasonableInt (Int.ofNat fuel) →
+    colon_T_T_T_Real a s b = .ok r → stepCount a.val s.val b.val < fuel →
+    @sort_AbstractRange _ _ instJIssortedStepRangeJInt _ r = .ok res →
+    (match res with | .inl v => iterVals v fuel | .inr v => iterVals v fuel) = .ok xs →
+    xs = if 0 < s.val then stepInts a.val s.val b.val else (stepInts a.val s.val b.val).reverse
+
+theorem StepRangeSortReasonable_weaken : StepRangeSort → StepRangeSortReasonable := by
+  intro h t a s b r res fuel xs _ _ _ _ _ _ _ hr hn hs hi
+  exact h t a s b r res fuel xs hr hn (by exact hs) hi
+
+theorem StepRangeSortReasonable_refuted : ¬ StepRangeSortReasonable := by
+  intro h
+  have := h .i8 (lit .i8 0) (lit .i8 (-128)) (lit .i8 (-128)) ⟨lit .i8 0, lit .i8 (-128), lit .i8 (-128)⟩
+    (.inr ⟨lit .i8 (-128), lit .i8 (-128), lit .i8 (-127)⟩) 3 []
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel)
+  revert this; decide +kernel
+
+def SRLAddElementsReasonable : Prop :=
+  ∀ (t : IntTy) (a s b u : JInt t) (n o p : JInt64) (r q : StepRangeLen (JInt t) (JInt t) (JInt t) JInt64)
+    (i : JInt64) (x y : JInt t),
+    ReasonableJInt a → ReasonableJInt s → ReasonableJInt b → ReasonableJInt u → ReasonableJInt n → ReasonableJInt o → ReasonableJInt p → ReasonableJInt i → ReasonableJInt r.ref → ReasonableJInt r.step → ReasonableJInt r.len → ReasonableJInt r.offset → ReasonableJInt q.ref → ReasonableJInt q.step → ReasonableJInt q.len → ReasonableJInt q.offset →
+    StepRangeLen_ref_step a s n o = .ok r → StepRangeLen_ref_step b u n p = .ok q →
+    1 ≤ i.val → i.val ≤ n.val → JGetindex.getindex r i = .ok x → JGetindex.getindex q i = .ok y →
+    InT t (x.val + y.val) →
+    ((plus_StepRangeLen_StepRangeLen r q >>= fun w => (JGetindex.getindex w i : JlX (JInt (pTy t t))))).map
+      Subtype.val = .ok (x.val + y.val)
+
+theorem SRLAddElementsReasonable_weaken : SRLAddElements → SRLAddElementsReasonable := by
+  intro h t a s b u n o p r q i x y _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr hq hi hin hx hy hfit
+  apply h t a s b u n o p r q i x y hr hq hi hin hx hy hfit
+
+theorem SRLAddElementsReasonable_refuted : ¬ SRLAddElementsReasonable := by
+  intro h
+  have := h .i8 (lit .i8 (-60)) (lit .i8 100) (lit .i8 (-60)) (lit .i8 100) (lit .i64 2) (lit .i64 1)
+    (lit .i64 1) ⟨lit .i8 (-60), lit .i8 100, lit .i64 2, lit .i64 1⟩
+    ⟨lit .i8 (-60), lit .i8 100, lit .i64 2, lit .i64 1⟩ (lit .i64 2) (lit .i8 40) (lit .i8 40)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide +kernel) (by decide +kernel)
+    (by decide)
+  revert this; decide +kernel
+
+def SRLNegElementsReasonable : Prop :=
+  ∀ (t : IntTy) (a s : JInt t) (n o : JInt64) (r : StepRangeLen (JInt t) (JInt t) (JInt t) JInt64)
+    (i : JInt64) (x : JInt t),
+    ReasonableJInt a → ReasonableJInt s → ReasonableJInt n → ReasonableJInt o → ReasonableJInt i → ReasonableJInt r.ref → ReasonableJInt r.step → ReasonableJInt r.len → ReasonableJInt r.offset →
+    StepRangeLen_ref_step a s n o = .ok r → 1 ≤ i.val → i.val ≤ n.val →
+    JGetindex.getindex r i = .ok x →
+    (neg_StepRangeLen r >>= fun w => (JGetindex.getindex w i : JlX (JInt t))) = .ok (JNeg.neg x)
+
+theorem SRLNegElementsReasonable_weaken : SRLNegElements → SRLNegElementsReasonable := by
+  intro h t a s n o r i x _ _ _ _ _ _ _ _ _ hr hi hin hx
+  apply h t a s n o r i x hr hi hin hx
+
+theorem SRLNegElementsReasonable_refuted : ¬ SRLNegElementsReasonable := by
+  intro h
+  have := h .u8 (lit .u8 0) (lit .u8 1) (lit .i64 3) (lit .i64 1)
+    ⟨lit .u8 0, lit .u8 1, lit .i64 3, lit .i64 1⟩ (lit .i64 3) (lit .u8 2)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide) (by decide) (by decide +kernel)
+  revert this; decide +kernel
+
+def GetindexUnitStepReasonable : Prop :=
+  ∀ (t : IntTy) (a b c u d : JInt t) (r : UnitRange (JInt t)) (s : StepRange (JInt t) (JInt t))
+    (fuel : Nat),
+    ReasonableJInt a → ReasonableJInt b → ReasonableJInt c → ReasonableJInt u → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableJInt s.start → ReasonableJInt s.step → ReasonableJInt s.stop → ReasonableInt (Int.ofNat fuel) →
+    JColon2.colon a b = .ok r → JColon3.colon c u d = .ok s →
+    (∀ i ∈ stepInts c.val u.val d.val, 1 ≤ i ∧ i ≤ cnt a.val b.val) →
+    stepCount c.val u.val d.val ≤ fuel →
+    ∃ res, getindex_AbstractUnitRange_StepRange r s = .ok res ∧
+      (match res with
+       | .inl _ => (Except.error (Exc.errorException "Bool index") : JlX (List Int))
+       | .inr v => iterVals v fuel) = .ok ((stepInts c.val u.val d.val).map fun i => a.val + i - 1)
+
+theorem GetindexUnitStepReasonable_weaken : GetindexUnitStep → GetindexUnitStepReasonable := by
+  intro h t a b c u d r s fuel _ _ _ _ _ _ _ _ _ _ _ hr hs hi hf
+  apply h t a b c u d r s fuel hr hs hi hf
+
+theorem GetindexUnitStepReasonable_refuted : ¬ GetindexUnitStepReasonable := by
+  intro h
+  obtain ⟨res, hres, -⟩ := h .i8 (lit .i8 (-128)) (lit .i8 127) (lit .i8 1) (lit .i8 1) (lit .i8 0)
+    ⟨lit .i8 (-128), lit .i8 127⟩ ⟨lit .i8 1, lit .i8 1, lit .i8 0⟩ 1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
+  have hv : getindex_AbstractUnitRange_StepRange (⟨lit .i8 (-128), lit .i8 127⟩ : UnitRange (JInt .i8))
+      (⟨lit .i8 1, lit .i8 1, lit .i8 0⟩ : StepRange (JInt .i8) (JInt .i8)) =
+      .error (.jl (.overflowError "cannot represent an empty range starting at -128")) := by
+    decide +kernel
+  rw [hv] at hres; cases hres
+
+def CharRangeInEqReasonable : Prop :=
+  ∀ (a b x : VChar) (r : StepRange VChar JInt64) (fuel : Nat) (xs : List VChar),
+    ReasonableJInt a.cp → ReasonableJInt b.cp → ReasonableJInt x.cp → ReasonableJInt r.start.cp → ReasonableJInt r.step → ReasonableJInt r.stop.cp → ReasonableInt (Int.ofNat fuel) →
+    JColon2.colon a b = .ok r → iterList r fuel = .ok xs →
+    in_AbstractChar_AbstractRange x r = .ok (xs.any fun c => eq_Char x.bits c.bits)
+
+theorem CharRangeInEqReasonable_weaken : CharRangeInEq → CharRangeInEqReasonable := by
+  intro h a b x r fuel xs _ _ _ _ _ _ _ hr hi
+  apply h a b x r fuel xs hr hi
+
+theorem CharRangeInEqReasonable_refuted : ¬ CharRangeInEqReasonable := by
+  intro h
+  have := h (vasc 65 (by decide)) (vasc 66 (by decide)) malformedA
+    ⟨vasc 65 (by decide), jint 1, vasc 66 (by decide)⟩ 2
+    [vasc 65 (by decide), vasc 66 (by decide)]
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide +kernel) (by decide +kernel)
+  revert this
+  decide +kernel
+
+
+def LinRangeRangeIndexReasonable : Prop :=
+  ∀ [JPrint F64] (a b : F64) (n : JInt64) (r : LinRange F64 JInt64) (c d : JInt64),
+    ReasonableFl a → ReasonableFl b → ReasonableJInt n → ReasonableFl r.start → ReasonableFl r.stop → ReasonableJInt r.len → ReasonableJInt r.lendiv → ReasonableJInt c → ReasonableJInt d →
+    LinRange_start_stop_len a b n = .ok r → 1 ≤ c.val → c.val ≤ d.val → d.val ≤ n.val →
+    ∃ w : LinRange F64 JInt64,
+      getindex_LinRange_OrdinalRange r (⟨c, d⟩ : UnitRange JInt64) = .ok w ∧
+      (JLength.length w).map Subtype.val = .ok (d.val - c.val + 1) ∧
+      JFirst.first w = JGetindex.getindex r c ∧ JLast.last w = JGetindex.getindex r d
+
+theorem LinRangeRangeIndexReasonable_weaken : LinRangeRangeIndex → LinRangeRangeIndexReasonable := by
+  intro h inst a b n r c d _ _ _ _ _ _ _ _ _ hr hc hcd hd
+  apply @h inst a b n r c d hr hc hcd hd
+
+theorem LinRangeRangeIndexReasonable_refuted : ¬ LinRangeRangeIndexReasonable := by
+  intro h
+  letI : JPrint F64 := somePrintF64
+  obtain ⟨w, hw, -⟩ := h (f64 18442240474082181120) (f64 9218868437227405312) (lit .i64 3)
+    ⟨f64 18442240474082181120, f64 9218868437227405312, lit .i64 3, lit .i64 2⟩ (lit .i64 2) (lit .i64 2)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide) (by decide) (by decide)
+  have hne : (getindex_LinRange_OrdinalRange
+      (⟨f64 18442240474082181120, f64 9218868437227405312, lit .i64 3, lit .i64 2⟩ : LinRange F64 JInt64)
+      (⟨lit .i64 2, lit .i64 2⟩ : UnitRange JInt64)).isOk = false := by
+    decide +kernel
+  rw [hw] at hne
+  cases hne
+
+/-- Bounds on the exposed integer fields and index. The abstract TP carrier
+has no scalar classifier; the concrete witness's stored float fields are
+certified separately below. -/
+def TPEqElementwiseReasonable : Prop :=
+  ∀ (TP : Type) (ug : TPRange TP → JInt64 → F64) (r s : TPRange TP),
+    ReasonableJInt r.len → ReasonableJInt r.offset →
+    ReasonableJInt s.len → ReasonableJInt s.offset →
+    tpEq ug r s = .ok true → r.len.val = s.len.val →
+    ∀ i : JInt64, ReasonableJInt i →
+      1 ≤ i.val → i.val ≤ r.len.val → JEq.eq (ug r i) (ug s i) = true
+
+theorem TPEqElementwiseReasonable_weaken : TPEqElementwise → TPEqElementwiseReasonable := by
+  intro h TP ug r s _ _ _ _ he hn i _ hi hl
+  apply h TP ug r s he hn i hi hl
+
+theorem TPEqElementwiseReasonable_refuted : ¬ TPEqElementwiseReasonable := by
+  intro h
+  have := h (Nat × Nat) tpUg tpRange1 tpRange2
+    (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide) (lit .i64 2)
+    (by decide) (by decide) (by decide)
+  revert this
+  decide +kernel
+
+/-- Both keyword routes retain their original result alternatives. -/
+def KeywordLengthReasonable : Prop :=
+  (∀ (t : IntTy) (a : JInt t) (n : JInt64) res,
+    ReasonableJInt a → ReasonableJInt n →
+    0 ≤ n.val → range_start_length a n = .ok res →
+    (match res with
+     | .inl u => (lengthUnit u).map Subtype.val
+     | .inr g => pure g.len.val) = .ok n.val) ∧
+  (∀ (t : IntTy) (a st : JInt t) (n : JInt64) res,
+    ReasonableJInt a → ReasonableJInt st → ReasonableJInt n →
+    0 ≤ n.val → range_start_step_length a st n = .ok res →
+    (match res with
+     | .inl u => (lengthStepMixed u).map Subtype.val
+     | .inr g => pure g.len.val) = .ok n.val)
+
+theorem KeywordLengthReasonable_weaken : KeywordLength → KeywordLengthReasonable := by
+  intro h
+  apply And.intro
+  · intro t a n res _ _ hn hr
+    apply h.1 t a n res hn hr
+  · intro t a st n res _ _ _ hn hr
+    apply h.2 t a st n res hn hr
+
+theorem KeywordLengthReasonable_proven : KeywordLengthReasonable := by
+  constructor
+  · exact aaKwFirst
+  · exact kwStartStep
+
+def RangeStepStopLengthReasonable : Prop :=
+  ∀ (t : IntTy) (st b : JInt t) (n : JInt64) res,
+    ReasonableJInt st → ReasonableJInt b → ReasonableJInt n →
+    0 ≤ n.val → st.val ≠ 0 → range_step_stop_length st b n = .ok res →
+    (match res with
+     | .inl u => (lengthStepMixed u).map Subtype.val
+     | .inr g => pure g.len.val) = .ok n.val
+
+theorem RangeStepStopLengthReasonable_weaken : RangeStepStopLength → RangeStepStopLengthReasonable := by
+  intro h t st b n res _ _ _ hn hs hr
+  apply h t st b n res hn hs hr
+
+theorem RangeStepStopLengthReasonable_proven : RangeStepStopLengthReasonable := by
+  exact kwStepStop
+
+def SRLRangeIndexReasonable : Prop :=
+  ∀ (ref step len off : JInt64) (r : StepRangeLen JInt64 JInt64 JInt64 JInt64) (c d : JInt64),
+    ReasonableJInt ref → ReasonableJInt step → ReasonableJInt len → ReasonableJInt off →
+    ReasonableJInt r.ref → ReasonableJInt r.step → ReasonableJInt r.len → ReasonableJInt r.offset →
+    ReasonableJInt c → ReasonableJInt d →
+    StepRangeLen_ref_step ref step len off = .ok r → 1 ≤ c.val → c.val ≤ d.val → d.val ≤ len.val →
+    ∃ w : StepRangeLen JInt64 JInt64 JInt64 JInt64,
+      getindex_StepRangeLen_OrdinalRange r (⟨c, d⟩ : UnitRange JInt64) = .ok (.inr w) ∧
+      (JLength.length w).map Subtype.val = .ok (d.val - c.val + 1) ∧
+      ∀ k : JInt64, ReasonableJInt k →
+        1 ≤ k.val → k.val ≤ d.val - c.val + 1 →
+        (JGetindex.getindex w k : JlX JInt64) = JGetindex.getindex r (lit .i64 (c.val + k.val - 1))
+
+theorem SRLRangeIndexReasonable_weaken : SRLRangeIndex → SRLRangeIndexReasonable := by
+  intro h ref step len off r c d _ _ _ _ _ _ _ _ _ _ hr hc hcd hd
+  apply Exists.elim (h ref step len off r c d hr hc hcd hd)
+  intro w hw
+  apply Exists.intro w
+  apply And.intro
+  · apply hw.1
+  · apply And.intro
+    · apply hw.2.1
+    · intro k _ hk hkl
+      apply hw.2.2 k hk hkl
+
+set_option maxRecDepth 100000 in
+private theorem srl_div_one_zero :
+    (JRoundTo.roundTo (L := JInt64) ((jint 0 : JInt64) / (jint 1 : JInt64)) : JlX JInt64) =
+      .ok (jint 0) := by
+  change liftJl (JuliaLean.base.float.intOfFloat .i64
+    (round_Nearest_llvm ((jint 0 : JInt64) / (jint 1 : JInt64)))) = .ok (jint 0)
+  have hdiv0 : ((jint 0 : JInt64) / (jint 1 : JInt64) : F64) =
+      JuliaLean.Promotion.Fl.zero false := by decide +kernel
+  have hrnd0 : round_Nearest_llvm (JuliaLean.Promotion.Fl.zero false : F64) =
+      JuliaLean.Promotion.Fl.zero false := by decide +kernel
+  rw [hdiv0, hrnd0]
+  unfold liftJl JuliaLean.base.float.intOfFloat JuliaLean.base.float.intOfFloat_large
+  rw [show (!IntTy.i64.signed || decide (JuliaLean.base.int.sizeofT .i64 <
+      FTy.f64.bytes)) = false by decide +kernel]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [show ((JuliaLean.base.float.le_IEEEFloat
+        (JuliaLean.base.float.floatOfInt .f64 (JuliaLean.base.int.typemin .i64))
+        (JuliaLean.Promotion.Fl.zero false) &&
+      JuliaLean.base.float.lt_IEEEFloat (JuliaLean.Promotion.Fl.zero false)
+        (JuliaLean.base.float.floatOfInt .f64 (JuliaLean.base.int.typemax .i64))) &&
+      JuliaLean.base.float.isinteger_callee (JuliaLean.Promotion.Fl.zero false)) = true by
+        decide +kernel]
+  simp only [↓reduceIte]
+  apply congrArg Except.ok; apply Subtype.ext; decide +kernel
+
+private def srl_f64_one : F64 := JuliaLean.Promotion.Fl.ofBits (1023 * 2 ^ 52)
+private def srl_f64_lo : F64 := JuliaLean.Promotion.Fl.ofBits (2 ^ 63 + 1086 * 2 ^ 52)
+private def srl_f64_hi : F64 := JuliaLean.Promotion.Fl.ofBits (1086 * 2 ^ 52)
+private def srl_bits (neg : Bool) (e m : Nat) : Nat :=
+  (if neg then 2 ^ 63 else 0) + ((e + 1023) * 2 ^ 52 + (m - 2 ^ 52))
+private def srl_fv (neg : Bool) (e m : Nat) : F64 :=
+  JuliaLean.Promotion.Fl.ofBits (srl_bits neg e m)
+
+set_option maxRecDepth 100000 in
+private theorem srl_f64_one_eq :
+    JuliaLean.base.float.float_BitSigned64 .f64 (jint 1) = srl_f64_one := by decide +kernel
+private theorem srl_f64_one_nan : srl_f64_one.isnan = false := by decide +kernel
+private theorem srl_f64_one_inf : srl_f64_one.isinf = false := by decide +kernel
+private theorem srl_f64_one_zero : srl_f64_one.iszero = false := by decide +kernel
+private theorem srl_f64_one_sign : srl_f64_one.signbit = false := by decide +kernel
+private theorem srl_f64_one_rat : srl_f64_one.toRat = (((2 ^ 52 : Nat) : Int), 2 ^ 52) := by
+  decide +kernel
+
+set_option maxRecDepth 100000 in
+private theorem srl_f64_lo_eq :
+    JuliaLean.base.float.floatOfInt .f64 (JuliaLean.base.int.typemin .i64) = srl_f64_lo := by
+  decide +kernel
+set_option maxRecDepth 100000 in
+private theorem srl_f64_hi_eq :
+    JuliaLean.base.float.floatOfInt .f64 (JuliaLean.base.int.typemax .i64) = srl_f64_hi := by
+  decide +kernel
+private theorem srl_f64_lo_nan : srl_f64_lo.isnan = false := by decide +kernel
+private theorem srl_f64_lo_zero : srl_f64_lo.iszero = false := by decide +kernel
+private theorem srl_f64_lo_sign : srl_f64_lo.signbit = true := by decide +kernel
+private theorem srl_f64_lo_bits : srl_f64_lo.toBits = 2 ^ 63 + 1086 * 2 ^ 52 := by decide +kernel
+private theorem srl_f64_hi_nan : srl_f64_hi.isnan = false := by decide +kernel
+private theorem srl_f64_hi_zero : srl_f64_hi.iszero = false := by decide +kernel
+private theorem srl_f64_hi_sign : srl_f64_hi.signbit = false := by decide +kernel
+private theorem srl_f64_hi_bits : srl_f64_hi.toBits = 1086 * 2 ^ 52 := by decide +kernel
+
+private theorem srl_toBits_ofBits {f : JuliaLean.Promotion.Fmt} (v : Nat) :
+    (JuliaLean.Promotion.Fl.ofBits v : JuliaLean.Promotion.Fl f).toBits = v % 2 ^ f.width := rfl
+
+private theorem srl_fv_bits (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).toBits = srl_bits neg e m := by
+  have h53 : 2 ^ 53 = 2 ^ 52 + 2 ^ 52 := by rw [Nat.pow_succ, Nat.mul_two]
+  have hm_sub : m - 2 ^ 52 < 2 ^ 52 := Nat.sub_lt_left_of_lt_add hm_lo (by rw [← h53]; exact hm_hi)
+  have h1 : (e + 1023) * 2 ^ 52 + (m - 2 ^ 52) < 1056 * 2 ^ 52 := by
+    rw [show (1056 : Nat) * 2 ^ 52 = 1055 * 2 ^ 52 + 2 ^ 52 by
+      rw [show (1056 : Nat) = 1055 + 1 from rfl, Nat.add_mul, Nat.one_mul]]
+    exact Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) hm_sub
+  have h2 : 1056 * 2 ^ 52 ≤ 2 ^ 63 := by
+    have hle : 1056 * 2 ^ 52 ≤ 2 ^ 11 * 2 ^ 52 := Nat.mul_le_mul_right _ (by decide)
+    rw [← Nat.pow_add, show (11 : Nat) + 52 = 63 from rfl] at hle
+    exact hle
+  have hlt1 : (e + 1023) * 2 ^ 52 + (m - 2 ^ 52) < 2 ^ 63 := Nat.lt_of_lt_of_le h1 h2
+  have h64 : 2 ^ 64 = 2 ^ 63 + 2 ^ 63 := by rw [Nat.pow_succ, Nat.mul_two]
+  have hlt : srl_bits neg e m < 2 ^ 64 := by
+    unfold srl_bits
+    rw [h64]
+    cases neg
+    · simp only [Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
+      exact Nat.lt_of_lt_of_le hlt1 (Nat.le_add_left _ _)
+    · simp only [↓reduceIte]
+      exact Nat.add_lt_add_left hlt1 (2 ^ 63)
+  have hw : FTy.f64.fmt.width = 64 := rfl
+  unfold srl_fv
+  rw [srl_toBits_ofBits, hw]
+  exact Nat.mod_eq_of_lt hlt
+
+private theorem srl_fv_exp (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).expField = e + 1023 := by
+  unfold JuliaLean.Promotion.Fl.expField
+  rw [srl_fv_bits neg e m he hm_lo hm_hi]
+  change srl_bits neg e m / 2 ^ 52 % 2 ^ 11 = e + 1023
+  unfold srl_bits; cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+
+private theorem srl_fv_frac (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).frac = m - 2 ^ 52 := by
+  unfold JuliaLean.Promotion.Fl.frac
+  rw [srl_fv_bits neg e m he hm_lo hm_hi]
+  change srl_bits neg e m % 2 ^ 52 = m - 2 ^ 52
+  unfold srl_bits; cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+
+private theorem srl_fv_sign (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).signbit = neg := by
+  unfold JuliaLean.Promotion.Fl.signbit
+  rw [srl_fv_bits neg e m he hm_lo hm_hi]
+  change decide (srl_bits neg e m ≥ 2 ^ 63) = neg
+  cases neg
+  · apply decide_eq_false; unfold srl_bits; simp only [Bool.false_eq_true, ↓reduceIte]; omega
+  · apply decide_eq_true; unfold srl_bits; simp only [↓reduceIte]; omega
+
+private theorem srl_fv_mag (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).magnitude = (e + 1023) * 2 ^ 52 + (m - 2 ^ 52) := by
+  unfold JuliaLean.Promotion.Fl.magnitude
+  rw [srl_fv_bits neg e m he hm_lo hm_hi]
+  change srl_bits neg e m % 2 ^ 63 = (e + 1023) * 2 ^ 52 + (m - 2 ^ 52)
+  unfold srl_bits; cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+
+private theorem srl_fv_fin (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).isfinite = true := by
+  have hne : (e + 1023 == 2047) = false := by rw [beq_eq_false_iff_ne]; omega
+  unfold JuliaLean.Promotion.Fl.isfinite; rw [srl_fv_exp neg e m he hm_lo hm_hi]
+  change (e + 1023 != 2047) = true; simp [bne, hne]
+
+private theorem srl_fv_nan (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).isnan = false := by
+  have hne : (e + 1023 == 2047) = false := by rw [beq_eq_false_iff_ne]; omega
+  unfold JuliaLean.Promotion.Fl.isnan; rw [srl_fv_exp neg e m he hm_lo hm_hi]
+  change (e + 1023 == 2047 && _) = false; simp [hne]
+
+private theorem srl_fv_inf (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).isinf = false := by
+  have hne : (e + 1023 == 2047) = false := by rw [beq_eq_false_iff_ne]; omega
+  unfold JuliaLean.Promotion.Fl.isinf; rw [srl_fv_exp neg e m he hm_lo hm_hi]
+  change (e + 1023 == 2047 && _) = false; simp [hne]
+
+private theorem srl_fv_zero (neg : Bool) (e m : Nat)
+    (he : e ≤ 32) (hm_lo : 2 ^ 52 ≤ m) (hm_hi : m < 2 ^ 53) :
+    (srl_fv neg e m).iszero = false := by
+  unfold JuliaLean.Promotion.Fl.iszero
+  rw [srl_fv_mag neg e m he hm_lo hm_hi, beq_eq_false_iff_ne]
+  omega
+
+private theorem srl_fv_toRat (x : JInt64) (e : Nat) (he : e ≤ 32)
+    (hm_lo : 2 ^ 52 ≤ x.val.natAbs * 2 ^ (52 - e))
+    (hm_hi : x.val.natAbs * 2 ^ (52 - e) < 2 ^ 53) :
+    (srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e))).toRat =
+      (x.val * ((2 ^ (52 - e) : Nat) : Int), 2 ^ (52 - e)) := by
+  let s := 52 - e
+  let m := x.val.natAbs * 2 ^ s
+  let neg := decide (x.val < 0)
+  have hsign_m : (if neg then -(m : Int) else (m : Int)) = x.val * ((2 ^ s : Nat) : Int) := by
+    dsimp only [neg, m]
+    rw [Int.natCast_mul]
+    by_cases hxneg : x.val < 0
+    · simp only [hxneg, decide_true, ↓reduceIte, ← Int.neg_mul]
+      have hx_eq : -(x.val.natAbs : Int) = x.val := by omega
+      rw [hx_eq]
+    · simp only [hxneg, decide_false, Bool.false_eq_true, ↓reduceIte]
+      have hx_eq : (x.val.natAbs : Int) = x.val := by omega
+      rw [hx_eq]
+  unfold JuliaLean.Promotion.Fl.toRat
+  rw [srl_fv_fin neg e m he hm_lo hm_hi, srl_fv_exp neg e m he hm_lo hm_hi,
+      srl_fv_frac neg e m he hm_lo hm_hi, srl_fv_sign neg e m he hm_lo hm_hi]
+  have he0 : (e + 1023 == 0) = false := by rw [beq_eq_false_iff_ne]; omega
+  have hsb : FTy.f64.fmt.sb = 52 := rfl
+  have hbias : FTy.f64.fmt.bias = 1023 := rfl
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, he0, hsb, hbias]
+  have hm_eq : m - 2 ^ 52 + 2 ^ 52 = m := by dsimp only [m, s]; omega
+  have hp_neg : ¬ (((e + 1023 : Nat) : Int) - ((1023 : Nat) : Int) - ((52 : Nat) : Int) ≥ 0) := by omega
+  have hp_tn : (-(((e + 1023 : Nat) : Int) - ((1023 : Nat) : Int) - ((52 : Nat) : Int))).toNat = s := by
+    dsimp only [s]; omega
+  rw [hm_eq, hsign_m]
+  simp only [hp_neg, ↓reduceIte, hp_tn]
+  rfl
+
+private theorem srl_round_pow (x : JInt64) (h0 : x.val ≠ 0) (e : Nat) (he : e ≤ 32)
+    (hlo : 2 ^ e ≤ x.val.natAbs) (hhi : x.val.natAbs < 2 ^ (e + 1))
+    (hm_lo : 2 ^ 52 ≤ x.val.natAbs * 2 ^ (52 - e))
+    (hm_hi : x.val.natAbs * 2 ^ (52 - e) < 2 ^ 53)
+    (j : Nat) (zs : Bool) :
+    (JuliaLean.Promotion.Fl.roundRat (x.val * ((2 ^ j : Nat) : Int)) (2 ^ j) zs : F64) =
+      srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e)) := by
+  let a := x.val.natAbs
+  let s := 52 - e
+  let m := a * 2 ^ s
+  let neg := decide (x.val < 0)
+  have ha0 : a ≠ 0 := by dsimp only [a]; omega
+  have hsb : FTy.f64.fmt.sb = 52 := rfl
+  have hbias : FTy.f64.fmt.bias = 1023 := rfl
+  have hemax : FTy.f64.fmt.emax = 2047 := rfl
+  have heb : FTy.f64.fmt.eb = 11 := rfl
+  have h2j_pos : 0 < 2 ^ j := Nat.two_pow_pos j
+  have h2j_ne : (2 ^ j == 0) = false := by rw [beq_eq_false_iff_ne]; omega
+  have hmul_ne : (x.val * ((2 ^ j : Nat) : Int) == 0) = false := by
+    rw [beq_eq_false_iff_ne]
+    intro hmul
+    rcases Int.mul_eq_zero.mp hmul with h | h <;> omega
+  have hmul_neg : decide (x.val * ((2 ^ j : Nat) : Int) < 0) = neg := by
+    dsimp only [neg]
+    by_cases hxneg : x.val < 0
+    · have h1 : x.val * ((2 ^ j : Nat) : Int) < 0 := Int.mul_neg_of_neg_of_pos hxneg (by omega)
+      rw [decide_eq_true h1, decide_eq_true hxneg]
+    · have h1 : ¬ (x.val * ((2 ^ j : Nat) : Int) < 0) := by
+        have := Int.mul_nonneg (show 0 ≤ x.val by omega) (show (0 : Int) ≤ (2 ^ j : Nat) by omega)
+        omega
+      rw [decide_eq_false h1, decide_eq_false hxneg]
+  have hmul_abs : (x.val * ((2 ^ j : Nat) : Int)).natAbs = a * 2 ^ j := by
+    rw [Int.natAbs_mul, Int.natAbs_natCast]
+  have hlog : (a * 2 ^ j).log2 = e + j := by
+    have hne : a * 2 ^ j ≠ 0 := Nat.mul_ne_zero ha0 (by omega)
+    apply Nat.le_antisymm
+    · have hlt : a * 2 ^ j < 2 ^ (e + j + 1) := by
+        rw [show e + j + 1 = (e + 1) + j by omega, Nat.pow_add]
+        exact (Nat.mul_lt_mul_right h2j_pos).2 hhi
+      have := (Nat.log2_lt hne).2 hlt; omega
+    · apply (Nat.le_log2 hne).2
+      rw [Nat.pow_add]; exact Nat.mul_le_mul_right _ hlo
+  have hfl : JuliaLean.Promotion.Fl.floorLog2Rat (a * 2 ^ j) (2 ^ j) = (e : Int) := by
+    unfold JuliaLean.Promotion.Fl.floorLog2Rat
+    rw [hlog, Nat.log2_two_pow]
+    have hnb : ¬ a * 2 ^ j < 2 ^ j * 2 ^ e := by
+      rw [Nat.mul_comm (2 ^ j) (2 ^ e)]
+      exact Nat.not_lt.mpr (Nat.mul_le_mul_right _ hlo)
+    simp [hnb]
+  unfold JuliaLean.Promotion.Fl.roundRat
+  rw [h2j_ne, hmul_ne, hmul_neg, hmul_abs]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [hfl]
+  have hge_ovf : ¬ ((e : Int) ≥ ((2047 : Nat) : Int) - ((1023 : Nat) : Int)) := by omega
+  have hlt_udf : ¬ ((e : Int) < -(((1023 : Nat) : Int) + ((52 : Nat) : Int)) - 1) := by omega
+  have hk_eq : max ((e : Int) - ((52 : Nat) : Int))
+      (1 - ((1023 : Nat) : Int) - ((52 : Nat) : Int)) = (e : Int) - 52 := by omega
+  have hk_neg : ¬ ((e : Int) - 52 ≥ 0) := by omega
+  have hk_tn : (-((e : Int) - 52)).toNat = s := by dsimp only [s]; omega
+  have hsc : a * 2 ^ j * 2 ^ s = m * 2 ^ j := by
+    dsimp only [m]; rw [Nat.mul_right_comm]
+  have hrq : JuliaLean.Promotion.Fl.roundQuotient (m * 2 ^ j) (2 ^ j) = m := by
+    unfold JuliaLean.Promotion.Fl.roundQuotient
+    rw [Nat.mul_div_cancel _ h2j_pos, Nat.mul_mod_left]
+    have h1 : ¬ (2 * 0 > 2 ^ j) := by omega
+    have h2 : (2 * 0 == 2 ^ j) = false := by rw [beq_eq_false_iff_ne]; omega
+    simp [h1, h2]
+  simp only [hsb, hbias, hemax, hge_ovf, hlt_udf, ↓reduceIte]
+  rw [hk_eq]
+  simp only [hk_neg, ↓reduceIte, hk_tn]
+  rw [hsc, hrq]
+  unfold JuliaLean.Promotion.Fl.packRounded
+  dsimp only
+  have hm0 : (m == 0) = false := by rw [beq_eq_false_iff_ne]; dsimp only [m, a, s]; omega
+  have hnc : ¬ (m ≥ 2 ^ (52 + 1)) := by dsimp only [m, a, s]; omega
+  have hexp : ¬ (((e : Int) - 52) + ((1023 : Nat) : Int) + ((52 : Nat) : Int) ≥
+      ((2047 : Nat) : Int)) := by omega
+  have hmge : ¬ (m < 2 ^ 52) := by dsimp only [m, a, s]; omega
+  have hetn : (((e : Int) - 52) + ((1023 : Nat) : Int) + ((52 : Nat) : Int)).toNat =
+      e + 1023 := by omega
+  simp only [hm0, hsb, hbias, hemax, heb, Bool.false_eq_true, ↓reduceIte, hnc, hexp, hmge, hetn]
+  rw [show (11 : Nat) + 52 = 63 from rfl]
+  rfl
+
+private theorem srl_div_one_fv (x : JInt64) (h0 : x.val ≠ 0) (e : Nat) (he : e ≤ 32)
+    (hlo : 2 ^ e ≤ x.val.natAbs) (hhi : x.val.natAbs < 2 ^ (e + 1))
+    (hm_lo : 2 ^ 52 ≤ x.val.natAbs * 2 ^ (52 - e))
+    (hm_hi : x.val.natAbs * 2 ^ (52 - e) < 2 ^ 53) :
+    (x / (jint 1 : JInt64) : F64) =
+      srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e)) := by
+  let s := 52 - e
+  let m := x.val.natAbs * 2 ^ s
+  let neg := decide (x.val < 0)
+  have hrat : (srl_fv neg e m).toRat = (x.val * ((2 ^ s : Nat) : Int), 2 ^ s) :=
+    srl_fv_toRat x e he hm_lo hm_hi
+  have hfv_eq : JuliaLean.base.float.float_BitSigned64 .f64 x = srl_fv neg e m := by
+    change JuliaLean.Promotion.Fl.roundRat (JuliaLean.C.fromJInt x).toInt 1 false = srl_fv neg e m
+    rw [IntVal.fromJInt_toInt x rfl]
+    simpa [Nat.pow_zero, Int.mul_one] using srl_round_pow x h0 e he hlo hhi hm_lo hm_hi 0 false
+  change JuliaLean.base.float.div_IEEEFloat
+    (JuliaLean.base.float.float_BitSigned64 .f64 x)
+    (JuliaLean.base.float.float_BitSigned64 .f64 (jint 1)) = srl_fv neg e m
+  rw [hfv_eq, srl_f64_one_eq]
+  unfold JuliaLean.base.float.div_IEEEFloat JuliaLean.base.float.div_float
+    JuliaLean.C.jlDivFloat JuliaLean.C.finishFloat JuliaLean.C.floatDiv
+  have hnb : (FTy.f64.fmt == JuliaLean.C.bfloat) = false := rfl
+  simp only [hnb, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    srl_fv_nan neg e m he hm_lo hm_hi, srl_f64_one_nan,
+    srl_fv_inf neg e m he hm_lo hm_hi, srl_f64_one_inf,
+    srl_fv_zero neg e m he hm_lo hm_hi, srl_f64_one_zero,
+    srl_f64_one_sign, srl_fv_sign neg e m he hm_lo hm_hi,
+    Bool.bne_false, Bool.and_false, Bool.or_false,
+    hrat, srl_f64_one_rat]
+  have hpos52 : ¬ (((2 ^ 52 : Nat) : Int) < 0) := by omega
+  simp only [hpos52, ↓reduceIte, Int.natAbs_natCast, Int.mul_assoc, ← Int.natCast_mul, ← Nat.pow_add]
+  exact srl_round_pow x h0 e he hlo hhi hm_lo hm_hi (s + 52) neg
+
+private theorem srl_rnd_step1 (x : F64)
+    (hnan : x.isnan = false) (hfin : x.isfinite = true) (hzero : x.iszero = false) :
+    round_Nearest_llvm x =
+      JuliaLean.Promotion.Fl.roundRat
+        (let r := JuliaLean.Promotion.Fl.roundQuotient x.toRat.1.natAbs x.toRat.2
+         if x.toRat.1 < 0 then -(r : Int) else (r : Int))
+        1 x.signbit := by
+  unfold round_Nearest_llvm JuliaLean.base.float.rint_llvm JuliaLean.C.jlRintLlvm
+    JuliaLean.C.unaryFloat JuliaLean.C.finishFloat
+  rw [show (FTy.f64.fmt == JuliaLean.C.bfloat) = false from rfl,
+      show (FTy.f64.fmt == JuliaLean.Promotion.half) = false from rfl]
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  unfold JuliaLean.C.roundFloat
+  rw [hnan, hfin, hzero]
+  simp only [Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  rw [show (3 == 0) = false from rfl, show (3 == 1) = false from rfl, show (3 == 2) = false from rfl]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+
+private theorem srl_rnd_step2 (x : JInt64) (s : Nat) :
+    (let r := JuliaLean.Promotion.Fl.roundQuotient (x.val * ((2 ^ s : Nat) : Int)).natAbs (2 ^ s)
+     if x.val * ((2 ^ s : Nat) : Int) < 0 then -(r : Int) else (r : Int)) = x.val := by
+  have h2s_pos : 0 < 2 ^ s := Nat.two_pow_pos s
+  have hrq : JuliaLean.Promotion.Fl.roundQuotient
+      (x.val * ((2 ^ s : Nat) : Int)).natAbs (2 ^ s) = x.val.natAbs := by
+    rw [Int.natAbs_mul, Int.natAbs_natCast]
+    unfold JuliaLean.Promotion.Fl.roundQuotient
+    rw [Nat.mul_div_cancel _ h2s_pos, Nat.mul_mod_left]
+    have h1 : ¬ (2 * 0 > 2 ^ s) := by omega
+    have h2 : (2 * 0 == 2 ^ s) = false := by rw [beq_eq_false_iff_ne]; omega
+    simp only [h1, h2, decide_false, Bool.false_and, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  dsimp only
+  rw [hrq]
+  by_cases hxneg : x.val < 0
+  · have h1 : x.val * ((2 ^ s : Nat) : Int) < 0 := Int.mul_neg_of_neg_of_pos hxneg (by omega)
+    rw [ite_eq_left h1]; omega
+  · have h1 : ¬ (x.val * ((2 ^ s : Nat) : Int) < 0) := by
+      have := Int.mul_nonneg (show 0 ≤ x.val by omega) (show (0 : Int) ≤ (2 ^ s : Nat) by omega)
+      omega
+    rw [ite_eq_right h1]; omega
+
+private theorem srl_rnd_wrap (x : JInt64) (e : Nat) (fv : F64)
+    (hnan : fv.isnan = false) (hfin : fv.isfinite = true) (hzero : fv.iszero = false)
+    (hsign : fv.signbit = decide (x.val < 0))
+    (hrat : fv.toRat = (x.val * ((2 ^ (52 - e) : Nat) : Int), 2 ^ (52 - e)))
+    (hpow : (JuliaLean.Promotion.Fl.roundRat (x.val * ((2 ^ 0 : Nat) : Int)) (2 ^ 0) (decide (x.val < 0)) : F64) = fv) :
+    round_Nearest_llvm fv = fv := by
+  rw [srl_rnd_step1 fv hnan hfin hzero, hrat, hsign]
+  dsimp only
+  rw [srl_rnd_step2 x (52 - e)]
+  have h1 : (JuliaLean.Promotion.Fl.roundRat x.val 1 (decide (x.val < 0)) : F64) = fv := by
+    rw [show (2 ^ 0 : Nat) = 1 from rfl, show ((1 : Nat) : Int) = 1 from rfl, Int.mul_one] at hpow
+    exact hpow
+  exact h1
+
+private theorem srl_round_nearest_fv (x : JInt64) (h0 : x.val ≠ 0) (e : Nat) (he : e ≤ 32)
+    (hlo : 2 ^ e ≤ x.val.natAbs) (hhi : x.val.natAbs < 2 ^ (e + 1))
+    (hm_lo : 2 ^ 52 ≤ x.val.natAbs * 2 ^ (52 - e))
+    (hm_hi : x.val.natAbs * 2 ^ (52 - e) < 2 ^ 53) :
+    round_Nearest_llvm (srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e))) =
+      srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e)) :=
+  srl_rnd_wrap x e (srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e)))
+    (srl_fv_nan _ e _ he hm_lo hm_hi)
+    (srl_fv_fin _ e _ he hm_lo hm_hi)
+    (srl_fv_zero _ e _ he hm_lo hm_hi)
+    (srl_fv_sign _ e _ he hm_lo hm_hi)
+    (srl_fv_toRat x e he hm_lo hm_hi)
+    (srl_round_pow x h0 e he hlo hhi hm_lo hm_hi 0 (decide (x.val < 0)))
+
+private theorem srl_int_of_float_fv (x : JInt64) (e : Nat) (he : e ≤ 32)
+    (hm_lo : 2 ^ 52 ≤ x.val.natAbs * 2 ^ (52 - e))
+    (hm_hi : x.val.natAbs * 2 ^ (52 - e) < 2 ^ 53) :
+    JuliaLean.base.float.intOfFloat .i64
+      (srl_fv (decide (x.val < 0)) e (x.val.natAbs * 2 ^ (52 - e))) = .ok x := by
+  let s := 52 - e
+  let m := x.val.natAbs * 2 ^ s
+  let neg := decide (x.val < 0)
+  have hrat : (srl_fv neg e m).toRat = (x.val * ((2 ^ s : Nat) : Int), 2 ^ s) :=
+    srl_fv_toRat x e he hm_lo hm_hi
+  unfold JuliaLean.base.float.intOfFloat JuliaLean.base.float.intOfFloat_large
+  rw [show (!IntTy.i64.signed || decide (JuliaLean.base.int.sizeofT .i64 <
+      FTy.f64.bytes)) = false by decide +kernel]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  have hle_lo : JuliaLean.base.float.le_IEEEFloat srl_f64_lo (srl_fv neg e m) = true := by
+    change JuliaLean.Promotion.Fl.le srl_f64_lo (srl_fv neg e m) = true
+    unfold JuliaLean.Promotion.Fl.le
+    have hlt_lo : JuliaLean.Promotion.Fl.lt srl_f64_lo (srl_fv neg e m) = true := by
+      unfold JuliaLean.Promotion.Fl.lt
+      simp only [srl_f64_lo_nan, srl_fv_nan neg e m he hm_lo hm_hi,
+        srl_f64_lo_zero, srl_fv_zero neg e m he hm_lo hm_hi,
+        srl_f64_lo_sign, srl_fv_sign neg e m he hm_lo hm_hi,
+        srl_f64_lo_bits, srl_fv_bits neg e m he hm_lo hm_hi,
+        Bool.or_self, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
+      by_cases hneg : neg = true
+      · rw [hneg, show (true != true) = false from rfl]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        apply decide_eq_true; unfold srl_bits; simp only [↓reduceIte]; dsimp only [m, s]; omega
+      · have hneg' : neg = false := Bool.eq_false_iff.mpr hneg
+        rw [hneg']; rfl
+    rw [hlt_lo]; rfl
+  have hlt_hi : JuliaLean.base.float.lt_IEEEFloat (srl_fv neg e m) srl_f64_hi = true := by
+    change JuliaLean.Promotion.Fl.lt (srl_fv neg e m) srl_f64_hi = true
+    unfold JuliaLean.Promotion.Fl.lt
+    simp only [srl_f64_hi_nan, srl_fv_nan neg e m he hm_lo hm_hi,
+      srl_f64_hi_zero, srl_fv_zero neg e m he hm_lo hm_hi,
+      srl_f64_hi_sign, srl_fv_sign neg e m he hm_lo hm_hi,
+      srl_f64_hi_bits, srl_fv_bits neg e m he hm_lo hm_hi,
+      Bool.or_self, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
+    by_cases hneg : neg = true
+    · rw [hneg]; rfl
+    · have hneg' : neg = false := Bool.eq_false_iff.mpr hneg
+      rw [hneg', show (false != false) = false from rfl]
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      apply decide_eq_true; unfold srl_bits; simp only [Bool.false_eq_true, ↓reduceIte]; dsimp only [m, s]; omega
+  have hisint : JuliaLean.base.float.isinteger_callee (srl_fv neg e m) = true := by
+    unfold JuliaLean.base.float.isinteger_callee JuliaLean.Promotion.Fl.isinteger
+    rw [srl_fv_fin neg e m he hm_lo hm_hi, hrat]
+    dsimp only
+    rw [Int.mul_emod_left]
+    rfl
+  rw [srl_f64_lo_eq, srl_f64_hi_eq, hle_lo, hlt_hi, hisint]
+  simp only [Bool.and_self, ↓reduceIte]
+  apply congrArg Except.ok
+  apply Subtype.ext
+  change (JuliaLean.C.toJInt .i64 (JuliaLean.C.jlFptosi IntTy.i64.bits (srl_fv neg e m))).val = x.val
+  unfold JuliaLean.C.jlFptosi
+  dsimp only
+  rw [srl_fv_fin neg e m he hm_lo hm_hi]
+  simp only [↓reduceIte, IntVal.toJInt_ofInt_val]
+  have htr : (srl_fv neg e m).truncVal = x.val := by
+    unfold JuliaLean.Promotion.Fl.truncVal
+    rw [hrat]
+    have h2s_pos : 0 < 2 ^ s := Nat.two_pow_pos s
+    exact Int.mul_tdiv_cancel x.val (by omega)
+  rw [htr, IntVal.wrapInt_val]
+
+private theorem srl_div_one_exact (x : JInt64) (hx : x.val.natAbs ≤ 2 ^ 32) :
+    (JRoundTo.roundTo (L := JInt64) (x / (jint 1 : JInt64)) : JlX JInt64) = .ok x := by
+  by_cases h0 : x.val = 0
+  · have hx0 : x = jint 0 := Subtype.ext (by rw [h0]; rfl)
+    subst hx0
+    exact srl_div_one_zero
+  · have ha0 : x.val.natAbs ≠ 0 := by omega
+    obtain ⟨e, he_eq⟩ : ∃ e : Nat, e = x.val.natAbs.log2 := ⟨x.val.natAbs.log2, rfl⟩
+    have he_le : e ≤ 32 := by
+      rw [he_eq]
+      have : x.val.natAbs.log2 < 33 := (Nat.log2_lt ha0).2 (by omega)
+      omega
+    have hlo : 2 ^ e ≤ x.val.natAbs := by rw [he_eq]; exact Nat.log2_self_le ha0
+    have hhi : x.val.natAbs < 2 ^ (e + 1) := by rw [he_eq]; exact Nat.lt_log2_self
+    have hm_lo : 2 ^ 52 ≤ x.val.natAbs * 2 ^ (52 - e) := by
+      calc 2 ^ 52 = 2 ^ e * 2 ^ (52 - e) := by rw [← Nat.pow_add]; congr 1; omega
+        _ ≤ x.val.natAbs * 2 ^ (52 - e) := Nat.mul_le_mul_right _ hlo
+    have hm_hi : x.val.natAbs * 2 ^ (52 - e) < 2 ^ 53 := by
+      calc x.val.natAbs * 2 ^ (52 - e) < 2 ^ (e + 1) * 2 ^ (52 - e) :=
+            (Nat.mul_lt_mul_right (Nat.two_pow_pos (52 - e))).2 hhi
+        _ = 2 ^ 53 := by rw [← Nat.pow_add]; congr 1; omega
+    change liftJl (JuliaLean.base.float.intOfFloat .i64
+      (round_Nearest_llvm (x / (jint 1 : JInt64)))) = .ok x
+    rw [srl_div_one_fv x h0 e he_le hlo hhi hm_lo hm_hi,
+        srl_round_nearest_fv x h0 e he_le hlo hhi hm_lo hm_hi,
+        srl_int_of_float_fv x e he_le hm_lo hm_hi]
+    rfl
+
+private theorem srl_index_val_eq (ref step off c k offset : JInt64) :
+    let ref' : JInt64 := ref + ((c + (offset - (jint 1 : JInt64)) * (jint 1 : JInt64)) - off) * step
+    (ref' + (k - offset) * (step * (jint 1 : JInt64)) : JInt64) =
+      ref + (lit .i64 (c.val + k.val - 1) - off) * step := by
+  intro ref'
+  apply Subtype.ext
+  have hj1 : (jint 1 : JInt64).val = 1 := jint1_val
+  have href' : ref'.val = wrapInt .i64 (ref.val + (c.val + offset.val - 1 - off.val) * step.val) := by
+    dsimp only [ref']
+    rw [add_iv, mul_iv, sub_iv, add_iv, mul_iv, sub_iv, hj1]
+    simp only [IntVal.wrapInt_add_left, IntVal.wrapInt_add_right, IntVal.wrapInt_sub_left,
+      IntVal.wrapInt_sub_right, IntVal.wrapInt_mul_left, IntVal.wrapInt_mul_right]
+    congr 1
+    rw [Int.mul_one]
+    congr 1
+    congr 1
+    omega
+  rw [add_iv, mul_iv, sub_iv, mul_iv, hj1, href']
+  rw [add_iv, mul_iv, sub_iv, IntVal.lit_val]
+  simp only [IntVal.wrapInt_add_left, IntVal.wrapInt_add_right, IntVal.wrapInt_sub_left,
+    IntVal.wrapInt_sub_right, IntVal.wrapInt_mul_left, IntVal.wrapInt_mul_right]
+  congr 1
+  rw [Int.mul_one]
+  have halg : (c.val + offset.val - 1 - off.val) * step.val + (k.val - offset.val) * step.val =
+      (c.val + k.val - 1 - off.val) * step.val := by
+    rw [← Int.add_mul]
+    congr 1
+    omega
+  omega
+
+set_option maxRecDepth 8192 in
+private theorem srl_getindex_unit_eq
+    (r : StepRangeLen JInt64 JInt64 JInt64 JInt64) (c d m : JInt64)
+    (hcb : JCheckbounds.checkbounds r (⟨c, d⟩ : UnitRange JInt64) = .ok ())
+    (hl' : (JLength.length (⟨c, d⟩ : UnitRange JInt64) : JlX JInt64) = .ok m)
+    (hsstep : (JStepHp.stepHp (⟨c, d⟩ : UnitRange JInt64) : JlX JInt64) = .ok (jint 1))
+    (hind : (JLinearIndices.linearIndices (⟨c, d⟩ : UnitRange JInt64) : JlX (OneTo JInt64)) = .ok (OneTo.mk m))
+    (hround : (JRoundTo.roundTo (L := JInt64) ((r.offset - c) / (jint 1 : JInt64)) : JlX JInt64) = .ok (r.offset - c))
+    (lo offset ref' : JInt64)
+    (hlo : lo = if m.val < (jint 1 + (r.offset - c)).val then m else jint 1 + (r.offset - c))
+    (hoff : offset = if (JOneunit.oneunit : JInt64).val < lo.val then lo else (JOneunit.oneunit : JInt64))
+    (hhiprec : (JGetindexHiprec.getindexHiprec r
+      (c + (offset - (JOneunit.oneunit : JInt64)) * (jint 1 : JInt64)) : JlX JInt64) = .ok ref')
+    (w : StepRangeLen JInt64 JInt64 JInt64 JInt64)
+    (hctor : (JStepRangeLenT.stepRangeLenT (T := JInt64) ref' (r.step * (jint 1 : JInt64)) m offset :
+      JlX (StepRangeLen JInt64 JInt64 JInt64 JInt64)) = .ok w) :
+    getindex_StepRangeLen_OrdinalRange r (⟨c, d⟩ : UnitRange JInt64) = .ok (.inr w) := by
+  unfold getindex_StepRangeLen_OrdinalRange
+  have hrstep : (JStepHp.stepHp r : JlX JInt64) = .ok r.step := rfl
+  have hnb : JType.isBool JInt64 = false := rfl
+  have hctor_off : (JCtor.ctor (T := JInt64) offset : JlX JInt64) = .ok offset := convert_self offset
+  rw [hcb]; dsimp only [bind, Except.bind]
+  rw [hl']; dsimp only [bind, Except.bind]
+  rw [hsstep]; dsimp only [bind, Except.bind]
+  rw [hrstep]; dsimp only [bind, Except.bind]
+  rw [dif_neg (by rw [hnb]; decide)]
+  rw [hind]; dsimp only [bind, Except.bind]
+  rw [first_unit]; dsimp only [bind, Except.bind]
+  rw [hround]; dsimp only [bind, Except.bind]
+  rw [last_oneTo]; dsimp only [bind, Except.bind]
+  rw [min_same]; dsimp only [bind, Except.bind]
+  rw [← hlo]
+  rw [first_oneTo]; dsimp only [bind, Except.bind]
+  rw [max_same]; dsimp only [bind, Except.bind]
+  rw [← hoff]
+  rw [hctor_off]; dsimp only [bind, Except.bind]
+  rw [hhiprec]; dsimp only [bind, Except.bind]
+  rw [hctor]; rfl
+
+set_option maxRecDepth 8192 in
+theorem SRLRangeIndexReasonable_proven : SRLRangeIndexReasonable := by
+  intro ref step len off r c d _ _ _ _ _ _ _ hroff hcR hdR hr hc hcd hd
+  obtain ⟨hrr, hrs, hrl, hro, hlen0, hoff1, hoff2⟩ := srl_success_fields ref step len off r hr
+  have hmx := i64_max_val
+  have hmn := i64_min_val
+  have hlt : (lenTy IntTy.i64).max = IntTy.i64.max := rfl
+  have hro_b : -(2 ^ 31 : Int) ≤ r.offset.val ∧ r.offset.val ≤ 2 ^ 31 := by
+    unfold ReasonableJInt ReasonableInt at hroff; omega
+  have hc_b : -(2 ^ 31 : Int) ≤ c.val ∧ c.val ≤ 2 ^ 31 := by
+    unfold ReasonableJInt ReasonableInt at hcR; omega
+  have hd_b : -(2 ^ 31 : Int) ≤ d.val ∧ d.val ≤ 2 ^ 31 := by
+    unfold ReasonableJInt ReasonableInt at hdR; omega
+  have hus : unitStop c d = d := by simp [unitStop, hcd]
+  obtain ⟨m, hm, hmv⟩ := lengthUnit_fits c d (by unfold cnt; rw [if_pos hcd]; have := len.property; omega)
+  rw [hus] at hm
+  have hl' : (JLength.length (⟨c, d⟩ : UnitRange JInt64) : JlX JInt64) = .ok m := hm
+  have hmv' : m.val = d.val - c.val + 1 := by
+    show m.val = _; rw [hmv]; unfold cnt; rw [if_pos hcd]
+  have hm1 : 1 ≤ m.val := by omega
+  have hrlen : (JLength.length r : JlX JInt64) = .ok len := by
+    simp [JLength.length, length_StepRangeLen, hrl, pure, Except.pure]
+  have hcb : JCheckbounds.checkbounds r (⟨c, d⟩ : UnitRange JInt64) = .ok () := by
+    show checkboundsVectorRange r _ = _
+    rw [checkboundsVectorRange_eq r _ len hrlen hlen0 false c d
+      (by rw [isempty_unit_i64]; simp; omega) (first_unit_i64 _) (last_unit_i64 _)]
+    simp [show 1 ≤ c.val ∧ c.val ≤ len.val by omega, show 1 ≤ d.val ∧ d.val ≤ len.val by omega]
+  have hsstep : (JStepHp.stepHp (⟨c, d⟩ : UnitRange JInt64) : JlX JInt64) = .ok (jint 1) := by
+    change step_hp_AbstractRange (⟨c, d⟩ : UnitRange JInt64) = .ok (jint 1)
+    unfold step_hp_AbstractRange
+    rw [step_unit_i64]
+    rfl
+  have hind : (JLinearIndices.linearIndices (⟨c, d⟩ : UnitRange JInt64) : JlX (OneTo JInt64)) = .ok (OneTo.mk m) := by
+    show (do return OneTo.mk (← JLength.length (⟨c, d⟩ : UnitRange JInt64))) = _
+    rw [hl']; rfl
+  let diff : JInt64 := r.offset - c
+  have hdiff_val : diff.val = r.offset.val - c.val := by
+    dsimp only [diff]; rw [sub_iv]; exact wrap_in .i64 (by omega) (by omega)
+  have hdiff_small : diff.val.natAbs ≤ 2 ^ 32 := by omega
+  have hround := srl_div_one_exact diff hdiff_small
+  let lo : JInt64 := if m.val < (jint 1 + diff).val then m else jint 1 + diff
+  let offset : JInt64 := if (JOneunit.oneunit : JInt64).val < lo.val then lo else (JOneunit.oneunit : JInt64)
+  have hoff_bounds : 1 ≤ offset.val ∧ offset.val ≤ m.val := by
+    have h1 : (JOneunit.oneunit : JInt64).val = 1 := oneunit_iv
+    dsimp only [offset, lo]
+    split <;> split <;> omega
+  let ref' : JInt64 := r.ref + ((c + (offset - (jint 1 : JInt64)) * (jint 1 : JInt64)) - r.offset) * r.step
+  let w : StepRangeLen JInt64 JInt64 JInt64 JInt64 := ⟨ref', r.step * (jint 1 : JInt64), m, offset⟩
+  have hctor : (JStepRangeLenT.stepRangeLenT (T := JInt64) ref' (r.step * (jint 1 : JInt64)) m offset :
+      JlX (StepRangeLen JInt64 JInt64 JInt64 JInt64)) = .ok w := by
+    change StepRangeLen_T ref' (r.step * (jint 1 : JInt64)) m offset = .ok w
+    have hsame : StepRangeLen_T ref' (r.step * (jint 1 : JInt64)) m offset =
+        StepRangeLen_ref_step ref' (r.step * (jint 1 : JInt64)) m offset := rfl
+    rw [hsame, srl_ctor, if_pos (by omega), if_pos (by omega)]
+  have hhiprec : (JGetindexHiprec.getindexHiprec r
+      (c + (offset - (JOneunit.oneunit : JInt64)) * (jint 1 : JInt64)) : JlX JInt64) = .ok ref' := by
+    change _getindex_hiprec r (c + (offset - (JOneunit.oneunit : JInt64)) * (jint 1 : JInt64)) = .ok ref'
+    simp only [_getindex_hiprec, oftype, convert_self, bind, Except.bind, pure, Except.pure]
+    have ho1 : (JOneunit.oneunit : JInt64) = jint 1 := Subtype.ext (by rw [oneunit_iv, jint1_val])
+    rw [ho1]
+  refine ⟨w, ?_, ?_, ?_⟩
+  · exact srl_getindex_unit_eq r c d m hcb hl' hsstep hind hround lo offset ref' rfl rfl hhiprec w hctor
+  · simp [JLength.length, length_StepRangeLen, w, Except.map, hmv', pure, Except.pure]
+  · intro k _ hk1 hkm
+    have hck_val : (lit .i64 (c.val + k.val - 1)).val = c.val + k.val - 1 := by
+      rw [IntVal.lit_val]; exact wrap_in .i64 (by omega) (by omega)
+    rw [srl_getindex w k (by dsimp only [w]; omega),
+        if_pos (by dsimp only [w]; omega),
+        srl_getindex r (lit .i64 (c.val + k.val - 1)) (by rw [hrl]; omega),
+        if_pos (by rw [hrl, hck_val]; omega)]
+    have hgi_w : (JUnsafeGetindex.unsafeGetindex w k : JlX JInt64) =
+        .ok (ref' + (k - offset) * (r.step * (jint 1 : JInt64))) := by
+      change unsafe_getindex_StepRangeLen w k = _
+      unfold unsafe_getindex_StepRangeLen oftype
+      simp only [convert_self, bind, Except.bind]
+      rfl
+    have hgi_r : (JUnsafeGetindex.unsafeGetindex r (lit .i64 (c.val + k.val - 1)) : JlX JInt64) =
+        .ok (r.ref + (lit .i64 (c.val + k.val - 1) - r.offset) * r.step) := by
+      change unsafe_getindex_StepRangeLen r (lit .i64 (c.val + k.val - 1)) = _
+      unfold unsafe_getindex_StepRangeLen oftype
+      simp only [convert_self, bind, Except.bind]
+    rw [hgi_w, hgi_r]
+    congr 1
+    exact srl_index_val_eq r.ref r.step r.offset c k offset
+
+def StepStepIntersectCompleteReasonable : Prop :=
+  ∀ (t : IntTy) [JGcdx (JInt t) (JInt t) (JInt t)] [JLcm (JInt t) (JInt t) (JInt t)],
+    GcdxLaw t → LcmLaw t →
+    ∀ (a st b c su d : JInt t) (r s res : StepRange (JInt t) (JInt t)) (fuel : Nat) (xs : List Int),
+      ReasonableJInt a → ReasonableJInt st → ReasonableJInt b → ReasonableJInt c → ReasonableJInt su → ReasonableJInt d → ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop → ReasonableJInt s.start → ReasonableJInt s.step → ReasonableJInt s.stop → ReasonableInt (Int.ofNat fuel) →
+      colon_T_T_T_Real a st b = .ok r → colon_T_T_T_Real c su d = .ok s →
+      intersect_StepRange_StepRange r s = .ok res → iterVals res fuel = .ok xs →
+      ∀ x, ReasonableInt x → x ∈ stepInts a.val st.val b.val → x ∈ stepInts c.val su.val d.val → x ∈ xs
+
+theorem StepStepIntersectCompleteReasonable_weaken :
+    StepStepIntersectComplete → StepStepIntersectCompleteReasonable := by
+  intro h t ig il hg hl a st b c su d r s res fuel xs
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ hr hs he hi x _ hx hy
+  apply @h t ig il hg hl a st b c su d r s res fuel xs hr hs he hi x hx hy
+
+theorem StepStepIntersectCompleteReasonable_refuted : ¬ StepStepIntersectCompleteReasonable := by
+  intro h
+  unfold StepStepIntersectCompleteReasonable at h
+  have hg : @GcdxLaw .i8 ⟨gcdx8⟩ := by
+    intro a b d u v hv
+    simp only [JGcdx.gcdx, gcdx8] at hv
+    split at hv
+    · rename_i hab
+      obtain ⟨ha, hb⟩ := hab
+      cases hv
+      simp only [ha, hb]
+      decide
+    · cases hv
+  have hl : @LcmLaw .i8 ⟨lcm8⟩ := by
+    intro a b l hv
+    simp only [JLcm.lcm, lcm8] at hv
+    split at hv
+    · rename_i hab
+      obtain ⟨ha, hb⟩ := hab
+      cases hv
+      simp only [ha, hb]
+      decide
+    · cases hv
+  have := @h .i8 ⟨gcdx8⟩ ⟨lcm8⟩ hg hl (lit .i8 (-100)) (lit .i8 2) (lit .i8 120) (lit .i8 (-100))
+    (lit .i8 3) (lit .i8 120) ⟨lit .i8 (-100), lit .i8 2, lit .i8 120⟩
+    ⟨lit .i8 (-100), lit .i8 3, lit .i8 119⟩ ⟨lit .i8 (-100), lit .i8 6, lit .i8 110⟩ 50
+    ((List.range 36).map fun (k : Nat) => -100 + 6 * k)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide +kernel) (by decide +kernel) 116 (by decide) (by decide +kernel)
+    (by decide +kernel)
+  revert this; decide +kernel
+
+def ShowReprElementsReasonable : Prop :=
+  ∀ (reprF : F64 → String) (parseF : String → Option F64) (reprI : JInt64 → String)
+    (colonF : F64 → F64 → F64 → JlX (List F64)),
+    (∀ x, parseF (reprF x) = some x) → (∀ x, ':' ∉ (reprF x).toList) →
+    (∀ a s b xs, colonF a s b = .ok xs → xs.head? = some a) →
+    ∀ (ref step : F64) (len : JInt64) (r : StepRangeLen F64 F64 F64 JInt64),
+      ReasonableFl ref → ReasonableFl step → ReasonableJInt len → ReasonableFl r.ref → ReasonableFl r.step → ReasonableJInt r.len → ReasonableJInt r.offset →
+      JStepRangeLen3.stepRangeLen ref step len = .ok r →
+      ∀ text, showSRL reprF reprI r = .ok text →
+      ∀ (ta ts tb : String) (a s b : F64), text = ta ++ ":" ++ ts ++ ":" ++ tb →
+        parseF ta = some a → parseF ts = some s → parseF tb = some b →
+        ∀ xs, colonF a s b = .ok xs →
+          xs.length = len.val.toNat ∧ ∀ i : JInt64, ReasonableJInt i → 1 ≤ i.val → i.val ≤ len.val →
+            _getindex_AbstractRange r i = .ok (xs.getD (i.val.toNat - 1) (f64 0))
+
+theorem ShowReprElementsReasonable_weaken : ShowReprElements → ShowReprElementsReasonable := by
+  intro h reprF parseF reprI colonF hparse hcolon hhead ref step len r _ _ _ _ _ _ _ hr
+  intro text ht ta ts tb a s b he ha hs hb xs hx
+  apply And.intro
+  · apply (h reprF parseF reprI colonF hparse hcolon hhead ref step len r hr
+      text ht ta ts tb a s b he ha hs hb xs hx).1
+  · intro i _ hi hn
+    apply (h reprF parseF reprI colonF hparse hcolon hhead ref step len r hr
+      text ht ta ts tb a s b he ha hs hb xs hx).2 i hi hn
+
+theorem ShowReprElementsReasonable_refuted : ¬ ShowReprElementsReasonable := by
+  intro h
+  have := (h bitsRepr bitsParse (fun _ => "") colonJ bitsParse_repr bitsRepr_noColon colonJ_head
+    (f64 4599075939470750515) (f64 4591870180066957722) (lit .i64 6)
+    ⟨f64 4599075939470750515, f64 4591870180066957722, lit .i64 6, lit .i64 1⟩
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel)
+    (bitsRepr (f64 4599075939470750515) ++ ":" ++ bitsRepr (f64 4591870180066957722) ++ ":" ++
+      bitsRepr (f64 4605380978949069210)) (by decide +kernel)
+    _ _ _ _ _ _ rfl (bitsParse_repr _) (bitsParse_repr _) (bitsParse_repr _) juliaColon038
+    (by decide +kernel)).2 (lit .i64 4) (by decide) (by decide) (by decide)
+  revert this; decide +kernel
+
+end
 /-- The registry entries of `base/range.jl`. -/
 def entries : List Entry := [
   { id := "range-world-range-lookup-error", juliaFile := "base/range.jl"
     juliaFns := ["_resolve_in_world(worlds::UnitRange, gr::GlobalRef)"]
     statement := "Range-based world resolution preserves a binding lookup failure before inspecting the partition."
     source := "base/range.jl:1739 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``WorldRangeLookupError },
+    status := .proven, prop := ``WorldRangeLookupError,
+    thm := some ``worldRangeLookupError_proven },
 
   { id := "range-colon-endpoint-conversion-error", juliaFile := "base/range.jl"
     juliaFns := ["(:)(start::A, step, stop::C) where {A<:Real, C<:Real}"]
@@ -10137,17 +13029,20 @@ def entries : List Entry := [
     juliaFns := ["_range_wrapping_add(x, y)", "_range_wrapping_sub(x, y)", "_range_wrapping_mul(x, y)"]
     statement := "Generic range arithmetic preserves additive, subtractive and multiplicative identities of the selected methods."
     source := "base/range.jl:35,37,39 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``WrappingFallbackIdentities },
+    status := .proven, prop := ``WrappingFallbackIdentities,
+    thm := some ``wrappingFallbackIdentities_proven },
   { id := "range-step-style-tags", juliaFile := "base/range.jl"
     juliaFns := ["RangeStepStyle(::Type{<:AbstractRange})", "RangeStepStyle(::Type{<:AbstractRange{<:Integer}})"]
     statement := "Integer and unrestricted range step styles produce distinct dispatch tags."
     source := "base/range.jl:285,286 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``RangeStepStyleTags },
+    status := .proven, prop := ``RangeStepStyleTags,
+    thm := some ``rangeStepStyleTags_proven },
   { id := "range-convert-same-type-identity", juliaFile := "base/range.jl"
     juliaFns := ["convert(::Type{T}, r::AbstractRange) where {T<:AbstractRange}"]
     statement := "A range already of the target type is preserved without calling a constructor."
     source := "base/range.jl:288 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``ConvertRangeSameTypeIdentity },
+    status := .proven, prop := ``ConvertRangeSameTypeIdentity,
+    thm := some ``convertRangeSameTypeIdentity_proven },
   { id := "range-stop-unit-conversion-error", juliaFile := "base/range.jl"
     juliaFns := ["range_stop(stop)"]
     statement := "Defaulting a range start propagates errors converting positive one."
@@ -10158,12 +13053,14 @@ def entries : List Entry := [
     juliaFns := ["StepRange{T}(start, step::S, stop) where {T,S}"]
     statement := "A partially specified step-range constructor preserves inner constructor failures."
     source := "base/range.jl:403 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``StepRangePartialConstructorError },
+    status := .proven, prop := ``StepRangePartialConstructorError,
+    thm := some ``stepRangePartialConstructorError_proven },
   { id := "range-convenience-constructor-errors", juliaFile := "base/range.jl"
     juliaFns := ["unitrange(x::AbstractUnitRange)", "OneTo(r::AbstractRange{T}) where {T<:Integer}", "oneto(r)", "range_start_stop_length(start::T, stop::T, len::Integer) where {T}"]
     statement := "Convenience range constructors preserve failures of the selected constructor."
     source := "base/range.jl:447,506,507,627 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``ConvenienceRangeConstructorErrors },
+    status := .proven, prop := ``ConvenienceRangeConstructorErrors,
+    thm := some ``convenienceRangeConstructorErrors_proven },
   { id := "range-abstract-length-error", juliaFile := "base/range.jl"
     juliaFns := ["length(r::AbstractRange)"]
     statement := "A missing abstract length implementation raises its error for every requested result type."
@@ -10192,82 +13089,98 @@ def entries : List Entry := [
     juliaFns := ["getindex(r::AbstractRange, ::Colon)"]
     statement := "Whole-range indexing preserves the immutable-copy failure."
     source := "base/range.jl:1000 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``ColonIndexCopyError },
+    status := .proven, prop := ``ColonIndexCopyError,
+    thm := some ``colonIndexCopyError_proven },
   { id := "range-intersect-integer-forwarding-error", juliaFile := "base/range.jl"
     juliaFns := ["intersect(r::AbstractUnitRange{<:Integer}, i::Integer)"]
     statement := "Argument swapping for integer intersection preserves the selected method failure."
     source := "base/range.jl:1213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``IntersectIntegerForwardingError },
+    status := .proven, prop := ``IntersectIntegerForwardingError,
+    thm := some ``intersectIntegerForwardingError_proven },
   { id := "range-negate-srl-constructor-error", juliaFile := "base/range.jl"
     juliaFns := ["-(r::StepRangeLen{T,R,S,L}) where {T,R,S,L}"]
     statement := "Negating a reference-based range preserves constructor errors."
     source := "base/range.jl:1323 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``NegateStepRangeLenConstructorError },
+    status := .proven, prop := ``NegateStepRangeLenConstructorError,
+    thm := some ``negateStepRangeLenConstructorError_proven },
   { id := "range-element-type-container-preservation", juliaFile := "base/range.jl"
     juliaFns := ["el_same(::Type{T}, a::Type{<:AbstractArray{T,n}}, b::Type{<:AbstractArray{T,n}}) where {T,n}", "el_same(::Type{T}, a::Type{<:AbstractArray{T,n}}, b::Type{<:AbstractArray{S,n}}) where {T,S,n}", "el_same(::Type{T}, a::Type{<:AbstractArray{S,n}}, b::Type{<:AbstractArray{T,n}}) where {T,S,n}", "el_same(::Type, a, b)"]
     statement := "Element-type selection preserves an unchanged container and otherwise contains both input container types."
     source := "base/range.jl:1331,1332,1333,1334 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``ElSameContainerPreservation },
+    status := .proven, prop := ``ElSameContainerPreservation,
+    thm := some ``elSameContainerPreservation_proven },
   { id := "range-promote-identical-types", juliaFile := "base/range.jl"
     juliaFns := ["promote_rule(a::Type{UnitRange{T1}}, b::Type{UnitRange{T2}}) where {T1,T2}", "promote_rule(a::Type{OneTo{T1}}, b::Type{OneTo{T2}}) where {T1,T2}", "promote_rule(::Type{StepRange{T1a,T1b}}, ::Type{StepRange{T2a,T2b}}) where {T1a,T1b,T2a,T2b}", "promote_rule(::Type{StepRangeLen{T1,R1,S1,L1}},::Type{StepRangeLen{T2,R2,S2,L2}}) where {T1,T2,R1,R2,S1,S2,L1,L2}", "promote_rule(a::Type{LinRange{T1,L1}}, b::Type{LinRange{T2,L2}}) where {T1,T2,L1,L2}"]
     statement := "Idempotent element and storage promotion retains the family and parameters of identical range types."
     source := "base/range.jl:1336,1341,1361,1380,1398 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``PromoteIdenticalRangeTypes },
+    status := .proven, prop := ``PromoteIdenticalRangeTypes,
+    thm := some ``promoteIdenticalRangeTypes_proven },
   { id := "range-same-type-constructor-identities", juliaFile := "base/range.jl"
     juliaFns := ["UnitRange{T}(r::UnitRange{T}) where {T<:Real}", "OneTo{T}(r::OneTo{T}) where {T<:Integer}", "AbstractUnitRange{T}(r::AbstractUnitRange{T}) where {T}", "StepRange{T1,T2}(r::StepRange{T1,T2}) where {T1,T2}", "StepRange{T}(r::StepRange{T}) where {T}", "StepRange(r::StepRange)", "StepRangeLen{T,R,S,L}(r::StepRangeLen{T,R,S,L}) where {T,R,S,L}", "LinRange{T,L}(r::LinRange{T,L}) where {T,L}"]
     statement := "Converting to the same range type preserves all fields unchanged."
     source := "base/range.jl:1338,1343,1354,1366,1367,1368,1384,1402 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``SameRangeConstructorIdentities },
+    status := .proven, prop := ``SameRangeConstructorIdentities,
+    thm := some ``sameRangeConstructorIdentities_proven },
   { id := "range-unit-conversion-errors", juliaFile := "base/range.jl"
     juliaFns := ["UnitRange{T}(r::UnitRange) where {T<:Real}", "OneTo{T}(r::OneTo) where {T<:Integer}", "AbstractUnitRange{T}(r::UnitRange) where {T}", "AbstractUnitRange{T}(r::OneTo) where {T}"]
     statement := "Unit-range conversion adapters preserve the underlying constructor failures."
     source := "base/range.jl:1339,1344,1355,1356 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``UnitRangeConversionErrors },
+    status := .proven, prop := ``UnitRangeConversionErrors,
+    thm := some ``unitRangeConversionErrors_proven },
   { id := "range-ordinal-conversion-errors", juliaFile := "base/range.jl"
     juliaFns := ["OrdinalRange{T, S}(r::OrdinalRange) where {T, S}", "OrdinalRange{T, T}(r::AbstractUnitRange) where {T}", "(StepRange{T1,T2} where T1)(r::AbstractRange) where {T2}", "StepRange(r::StepRangeLen)", "StepRange{T}(r::StepRangeLen{<:Any,<:Any,S}) where {T,S}"]
     statement := "Ordinal and step-range conversion adapters preserve the underlying constructor failures."
     source := "base/range.jl:1358,1359,1376,1377,1378 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``OrdinalRangeConversionErrors },
+    status := .proven, prop := ``OrdinalRangeConversionErrors,
+    thm := some ``ordinalRangeConversionErrors_proven },
   { id := "range-mixed-promotion-upper-bounds", juliaFile := "base/range.jl"
     juliaFns := ["promote_rule(a::Type{OneTo{T1}}, ::Type{UR}) where {T1,UR<:AbstractUnitRange}", "promote_rule(a::Type{UnitRange{T1}}, ::Type{UR}) where {T1,UR<:AbstractUnitRange}", "promote_rule(a::Type{StepRange{T1a,T1b}}, ::Type{UR}) where {T1a,T1b,UR<:AbstractUnitRange}", "promote_rule(a::Type{StepRangeLen{T,R,S,L}}, ::Type{OR}) where {T,R,S,L,OR<:AbstractRange}", "promote_rule(a::Type{LinRange{T,L}}, ::Type{OR}) where {T,L,OR<:OrdinalRange}", "promote_rule(::Type{LinRange{A,L}}, b::Type{StepRangeLen{T2,R2,S2,L2}}) where {A,L,T2,R2,S2,L2}"]
     statement := "Mixed-container promotion contains both concrete container descriptors selected by the source dispatch."
     source := "base/range.jl:1346,1349,1370,1390,1407,1410 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``MixedRangePromotionUpperBounds },
+    status := .proven, prop := ``MixedRangePromotionUpperBounds,
+    thm := some ``mixedRangePromotionUpperBounds_proven },
   { id := "range-srl-inferred-conversion-error", juliaFile := "base/range.jl"
     juliaFns := ["StepRangeLen(r::AbstractRange)"]
     statement := "Inferring the element type of a reference-based range preserves constructor failure."
     source := "base/range.jl:1396 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``StepRangeLenInferredConversionError },
+    status := .proven, prop := ``StepRangeLenInferredConversionError,
+    thm := some ``stepRangeLenInferredConversionError_proven },
   { id := "range-membership-adapter-errors", juliaFile := "base/range.jl"
     juliaFns := ["in(x::Real, r::AbstractRange{<:Real})", "in(x::T, r::AbstractRange{T}) where {T}"]
     statement := "Both membership entry points preserve the membership computation failure."
     source := "base/range.jl:1484,1487 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``MembershipAdapterErrors },
+    status := .proven, prop := ``MembershipAdapterErrors,
+    thm := some ``membershipAdapterErrors_proven },
   { id := "range-method-installation-error", juliaFile := "base/range.jl"
     juliaFns := ["_define_range_op(@nospecialize f)"]
     statement := "A failed first method installation prevents subsequent range-method registrations."
     source := "base/range.jl:1502 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``RangeMethodInstallationErrors },
+    status := .proven, prop := ``RangeMethodInstallationErrors,
+    thm := some ``rangeMethodInstallationErrors_proven },
   { id := "range-arithmetic-adapter-errors", juliaFile := "base/range.jl"
     juliaFns := ["$f(r1::Union{StepRangeLen, OrdinalRange, LinRange}, r2::Union{StepRangeLen, OrdinalRange, LinRange})", "-(r1::StepRangeLen, r2::StepRangeLen)"]
     statement := "Promotion and negation failures precede arithmetic on reference-based ranges."
     source := "base/range.jl:1519,1534 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``RangeArithmeticAdapterErrors },
+    status := .proven, prop := ``RangeArithmeticAdapterErrors,
+    thm := some ``rangeArithmeticAdapterErrors_proven },
   { id := "range-log-adapter-errors", juliaFile := "base/range.jl"
     juliaFns := ["logrange(start::Real, stop::Real, length::Integer)", "logrange(start::Real, stop::Real; length::Integer)", "LogRange{T}(start::Real, stop::Real, len::Integer) where {T}", "LogRange(start::Real, stop::Real, len::Integer)"]
     statement := "Logarithmic range adapters preserve conversion errors before later construction calls."
     source := "base/range.jl:1602,1603,1687,1690 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``LogRangeAdapterErrors },
+    status := .proven, prop := ``LogRangeAdapterErrors,
+    thm := some ``logRangeAdapterErrors_proven },
   { id := "range-log-size-length", juliaFile := "base/range.jl"
     juliaFns := ["size(r::LogRange)"]
     statement := "The one-dimensional size of a LogRange agrees with its stored element count."
     source := "base/range.jl:1695 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``LogRangeSizeLength },
+    status := .proven, prop := ``LogRangeSizeLength,
+    thm := some ``logRangeSizeLength_proven },
   { id := "range-log-extra-log-error", juliaFile := "base/range.jl"
     juliaFns := ["_logrange_extra(a::Real, b::Real, len::Int)"]
     statement := "General logarithmic precomputation propagates a failing first logarithm."
     source := "base/range.jl:1701 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .todo, prop := ``LogRangeExtraLogError },
+    status := .proven, prop := ``LogRangeExtraLogError,
+    thm := some ``logRangeExtraLogError_proven },
 
   { id := "rangescov-logrange-endpoints"
     juliaFile := "base/range.jl"
@@ -10293,6 +13206,10 @@ def entries : List Entry := [
     statement := "Two Float64 StepRangeLens with TwicePrecision reference and step (range(start; step, length)) that are == have equal elements."
     source := "invariant: == on AbstractArrays compares elements"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.TPEqElementwiseReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.TPEqElementwiseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.TPEqElementwiseReasonable_refuted,
     prop := ``TPEqElementwise
     thm := some ``tpEqElementwise_refuted
     issue := "repro/rangescov-eq-twiceprecision.jl"
@@ -10305,6 +13222,8 @@ def entries : List Entry := [
     status := .refuted
     prop := ``RoundsColonEmpty
     thm := some ``roundsColonEmpty_refuted
+    rprop := some ``RoundsColonEmptyReasonable, rweaken := some ``roundsColonEmptyReasonable_weaken
+    rstatus := .refuted, rthm := some ``roundsColonEmptyReasonable_refuted
     issue := "repro/rangescov-bigfloat-colon-empty.jl"
     notes := "BigFloat arithmetic (mpfr.jl) is a typed parameter with the floored-division law; big(3.0):big(1.0) computes length fld(-2, 1) + 1 = -1 and the StepRangeLen constructor throws ArgumentError." },
   { id := "rangescov-range-length"
@@ -10521,6 +13440,10 @@ def entries : List Entry := [
     statement := "r[i] of a unit range a:b at an in-bounds BitInteger index i of any signedness is a + (i - 1)."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.UnsignedIndexAgreementReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.UnsignedIndexAgreementReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.UnsignedIndexAgreementReasonable_refuted,
     prop := ``UnsignedIndexAgreement
     thm := some ``unsignedIndexAgreement_refuted
     issue := "repro/ranges-ordinal-unsigned-index.jl" },
@@ -10532,6 +13455,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``CheckedLengthCount
     thm := some ``checkedLengthCount_refuted
+    rprop := some ``CheckedLengthCountReasonable
+    rweaken := some ``checkedLengthCountReasonable_weaken
+    rstatus := .proven
+    rthm := some ``checkedLengthCountReasonable_proven
     issue := "repro/ranges-ordinal-typemin-checked-length.jl" },
   { id := "ranges-ordinal-unsigned-step-last"
     juliaFile := "base/range.jl"
@@ -10539,6 +13466,10 @@ def entries : List Entry := [
     statement := "In a nonempty StepRange(start::T, step::S, stop::T) of BitIntegers, r[length(r)] is last(r)."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.StepRangeLastIndexReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.StepRangeLastIndexReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.StepRangeLastIndexReasonable_refuted,
     prop := ``StepRangeLastIndex
     thm := some ``stepRangeLastIndex_refuted
     issue := "repro/ranges-ordinal-unsigned-step-last.jl" },
@@ -10548,6 +13479,10 @@ def entries : List Entry := [
     statement := "range(start; length=n) and range(start; step, length=n) with n >= 0 return n elements when they return."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.KeywordLengthReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.KeywordLengthReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.range.KeywordLengthReasonable_proven,
     prop := ``KeywordLength
     thm := some ``keywordLength_refuted
     issue := "repro/ranges-keyword-length.jl" },
@@ -10557,6 +13492,10 @@ def entries : List Entry := [
     statement := "range(start; length=n) with a negative n throws."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.KeywordNegativeLengthReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.KeywordNegativeLengthReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.KeywordNegativeLengthReasonable_refuted,
     prop := ``KeywordNegativeLength
     thm := some ``keywordNegativeLength_refuted
     issue := "repro/ranges-keyword-negative-length.jl" },
@@ -10568,6 +13507,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``ModCongruence
     thm := some ``modCongruence_refuted
+    rprop := some ``ModCongruenceReasonable
+    rweaken := some ``modCongruenceReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``modCongruenceReasonable_refuted
     issue := "repro/ranges-mod-congruence.jl" },
   { id := "ranges-range-error-hint"
     juliaFile := "base/range.jl"
@@ -10575,6 +13518,10 @@ def entries : List Entry := [
     statement := "The ArgumentError hint of range(; step, length) does not claim that the supplied length is missing."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.RangeErrorHintReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.RangeErrorHintReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.RangeErrorHintReasonable_refuted,
     prop := ``RangeErrorHint
     thm := some ``rangeErrorHint_refuted
     issue := "repro/ranges-range-error-hint.jl" },
@@ -10584,6 +13531,10 @@ def entries : List Entry := [
     statement := "range(; stop, length) with BitInteger arguments returns a UnitRange."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.KeywordStopLengthUnitRangeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.KeywordStopLengthUnitRangeReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.KeywordStopLengthUnitRangeReasonable_refuted,
     prop := ``KeywordStopLengthUnitRange
     thm := some ``keywordStopLengthUnitRange_refuted
     issue := "repro/ranges-keyword-stop-length-unitrange.jl" },
@@ -10593,6 +13544,10 @@ def entries : List Entry := [
     statement := "intersect(a:b, c:s:d) of one BitInteger type contains every integer both ranges contain."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.UnitStepIntersectCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.UnitStepIntersectCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.UnitStepIntersectCompleteReasonable_refuted,
     prop := ``UnitStepIntersectComplete
     thm := some ``unitStepIntersectComplete_refuted
     issue := "repro/ranges-operations-unit-intersect-overflow.jl" },
@@ -10602,6 +13557,10 @@ def entries : List Entry := [
     statement := "intersect(r::StepRange, s::StepRange) of one BitInteger type contains every integer both ranges contain, for any gcdx and lcm meeting their documented contracts."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.StepStepIntersectCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.StepStepIntersectCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.StepStepIntersectCompleteReasonable_refuted,
     prop := ``StepStepIntersectComplete
     thm := some ``stepStepIntersectComplete_refuted
     issue := "repro/ranges-operations-step-intersect-overflow.jl" },
@@ -10611,6 +13570,10 @@ def entries : List Entry := [
     statement := "Reversing an integer step range keeps its number of elements."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.ReverseLengthReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.ReverseLengthReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.ReverseLengthReasonable_refuted,
     prop := ``ReverseLength
     thm := some ``reverseLength_refuted
     issue := "repro/ranges-operations-reverse-typemin.jl" },
@@ -10620,6 +13583,10 @@ def entries : List Entry := [
     statement := "Slicing a unit range a:b by an in-bounds nonempty c:d gives the elements a+c-1, ..., a+d-1."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.UnitSliceReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.UnitSliceReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.UnitSliceReasonable_refuted,
     prop := ``UnitSlice
     thm := some ``unitSlice_refuted
     issue := "repro/ranges-operations-slice-overflow.jl" },
@@ -10629,6 +13596,10 @@ def entries : List Entry := [
     statement := "Intersecting an integer step range with an empty unit range gives an empty range."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.IntersectEmptyReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.IntersectEmptyReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.IntersectEmptyReasonable_refuted,
     prop := ``IntersectEmpty
     thm := some ``intersectEmpty_refuted
     issue := "repro/ranges-operations-intersect-empty.jl" },
@@ -10638,6 +13609,10 @@ def entries : List Entry := [
     statement := "intersect(a:b, c:s:d) of BitInteger ranges contains only integers both ranges contain."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.UnitStepIntersectSoundReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.UnitStepIntersectSoundReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.UnitStepIntersectSoundReasonable_refuted,
     prop := ``UnitStepIntersectSound
     thm := some ``unitStepIntersectSound_refuted
     issue := "repro/ranges-operations-intersect-mixed-regression.jl" },
@@ -10647,6 +13622,10 @@ def entries : List Entry := [
     statement := "Slicing an integer step range by a nonempty in-bounds Int step range gives length(index) elements."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.StepSliceLengthReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.StepSliceLengthReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.StepSliceLengthReasonable_refuted,
     prop := ``StepSliceLength
     thm := some ``stepSliceLength_refuted
     issue := "repro/ranges-operations-slice-unsigned-step.jl" },
@@ -10656,6 +13635,10 @@ def entries : List Entry := [
     statement := "-r of an integer step range agrees elementwise with scalar -x in the element type."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.NegatePointwiseReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.NegatePointwiseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.NegatePointwiseReasonable_refuted,
     prop := ``NegatePointwise
     thm := some ``negatePointwise_refuted
     issue := "repro/ranges-operations-negate-typemin.jl" },
@@ -10667,6 +13650,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``UnitLengthCount
     thm := some ``unitLengthCount_refuted
+    rprop := some ``UnitLengthCountReasonable
+    rweaken := some ``unitLengthCountReasonable_weaken
+    rstatus := .proven
+    rthm := some ``unitLengthCountReasonable_proven
     issue := "repro/ranges-length-overflow-silent.jl" },
   { id := "ranges-collect-full-width-crash"
     juliaFile := "base/range.jl"
@@ -10676,6 +13663,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``CollectInBounds
     thm := some ``collectInBounds_refuted
+    rprop := some ``CollectInBoundsReasonable
+    rweaken := some ``collectInBoundsReasonable_weaken
+    rstatus := .proven
+    rthm := some ``collectInBoundsReasonable_proven
     issue := "repro/ranges-collect-full-width-crash.jl" },
   { id := "ranges-eq-wrapped-length"
     juliaFile := "base/range.jl"
@@ -10685,6 +13676,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``EqEmptiness
     thm := some ``eqEmptiness_refuted
+    rprop := some ``EqEmptinessReasonable
+    rweaken := some ``eqEmptinessReasonable_weaken
+    rstatus := .proven
+    rthm := some ``eqEmptinessReasonable_proven
     issue := "repro/ranges-eq-wrapped-length.jl" },
   { id := "rangescov-steprange-unsigned-step-empty"
     juliaFile := "base/range.jl"
@@ -10692,6 +13687,10 @@ def entries : List Entry := [
     statement := "StepRange(start::T, step::S, stop::T) whose step points away from stop is constructed and empty."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.StepAwayEmptyReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.StepAwayEmptyReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.StepAwayEmptyReasonable_refuted,
     prop := ``StepAwayEmpty
     thm := some ``stepAwayEmpty_refuted
     issue := "repro/rangescov-steprange-unsigned-step-empty.jl" },
@@ -10701,6 +13700,10 @@ def entries : List Entry := [
     statement := "Converting an empty integer unit range to UnitRange{T} of another BitInteger type gives an empty range."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.ConvertEmptyUnitReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.ConvertEmptyUnitReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.ConvertEmptyUnitReasonable_refuted,
     prop := ``ConvertEmptyUnit
     thm := some ``convertEmptyUnit_refuted
     issue := "repro/rangescov-unitrange-convert-empty.jl" },
@@ -10710,6 +13713,10 @@ def entries : List Entry := [
     statement := "r1 + r2 of equal-length integer unit ranges has elements r1[i] + r2[i], all readable."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.RangeAddPointwiseReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.RangeAddPointwiseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.RangeAddPointwiseReasonable_refuted,
     prop := ``RangeAddPointwise
     thm := some ``rangeAddPointwise_refuted
     issue := "repro/rangescov-ordinal-add-small-int.jl" },
@@ -10721,6 +13728,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``IssortedStep
     thm := some ``issortedStep_refuted
+    rprop := some ``IssortedStepReasonable
+    rweaken := some ``issortedStepReasonable_weaken
+    rstatus := .proven
+    rthm := some ``issortedStepReasonable_proven
     issue := "repro/rangescov-issorted-full-width.jl" },
   { id := "tuples-getindex-bool-range"
     juliaFile := "base/range.jl"
@@ -10728,6 +13739,10 @@ def entries : List Entry := [
     statement := "Indexing a tuple by a UnitRange{Bool} agrees with logical indexing by the same Bool values."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.TupleBoolRangeIndexReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.TupleBoolRangeIndexReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.TupleBoolRangeIndexReasonable_refuted,
     prop := ``TupleBoolRangeIndex
     thm := some ``tupleBoolRangeIndex_refuted
     issue := "repro/tuples-getindex-bool-range.jl" },
@@ -10739,6 +13754,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LinRangeInTotal
     thm := some ``linRangeInTotal_refuted
+    rprop := some ``LinRangeInTotalReasonable
+    rweaken := some ``linRangeInTotalReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``linRangeInTotalReasonable_refuted
     issue := "repro/floatranges-in-overflow-throws.jl" },
   { id := "floatranges-linrange-step-overflow"
     juliaFile := "base/range.jl"
@@ -10748,6 +13767,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LinRangeElementsIn
     thm := some ``linRangeElementsIn_refuted
+    rprop := some ``LinRangeElementsInReasonable
+    rweaken := some ``linRangeElementsInReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``linRangeElementsInReasonable_refuted
     issue := "repro/floatranges-linrange-step-overflow.jl" },
   { id := "floatranges-linrange-outside-endpoints"
     juliaFile := "base/range.jl"
@@ -10757,6 +13780,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LinRangeWithinEndpoints
     thm := some ``linRangeWithinEndpoints_refuted
+    rprop := some ``LinRangeWithinEndpointsReasonable
+    rweaken := some ``linRangeWithinEndpointsReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``linRangeWithinEndpointsReasonable_refuted
     issue := "repro/floatranges-linrange-outside-endpoints.jl" },
   { id := "floatranges-linrange-reverse"
     juliaFile := "base/range.jl"
@@ -10766,6 +13793,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LinRangeReverse
     thm := some ``linRangeReverse_refuted
+    rprop := some ``LinRangeReverseReasonable
+    rweaken := some ``linRangeReverseReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``linRangeReverseReasonable_refuted
     issue := "repro/floatranges-linrange-reverse.jl" },
   { id := "floatranges-linrange-nonmonotone"
     juliaFile := "base/range.jl"
@@ -10775,6 +13806,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LinRangeMonotone
     thm := some ``linRangeMonotone_refuted
+    rprop := some ``LinRangeMonotoneReasonable
+    rweaken := some ``linRangeMonotoneReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``linRangeMonotoneReasonable_refuted
     issue := "repro/floatranges-linrange-nonmonotone.jl" },
   { id := "floatranges-linrange-infinite-endpoint"
     juliaFile := "base/range.jl"
@@ -10782,6 +13817,10 @@ def entries : List Entry := [
     statement := "r[1] == first(r) and r[n] == last(r) for a LinRange with non-NaN endpoints."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.LinRangeEndpointsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.LinRangeEndpointsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.LinRangeEndpointsReasonable_refuted,
     prop := ``LinRangeEndpoints
     thm := some ``linRangeEndpoints_refuted
     issue := "repro/floatranges-linrange-infinite-endpoint.jl" },
@@ -10791,6 +13830,10 @@ def entries : List Entry := [
     statement := "cmp(r1, r2) of two Float64 StepRangeLens is 0 only when their elements are equal."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.StepRangeLenCmpReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.StepRangeLenCmpReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.StepRangeLenCmpReasonable_refuted,
     prop := ``StepRangeLenCmp
     thm := some ``stepRangeLenCmp_refuted
     issue := "repro/rangescov-cmp-float-ranges.jl" },
@@ -10800,6 +13843,10 @@ def entries : List Entry := [
     statement := "UnitRange(a, b) of Float64s with a <= b has last(r) <= b."
     source := "invariant"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.FloatUnitRangeLastReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.FloatUnitRangeLastReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.FloatUnitRangeLastReasonable_refuted,
     prop := ``FloatUnitRangeLast
     thm := some ``floatUnitRangeLast_refuted
     issue := "repro/rangescov-unitrange-float-last.jl" },
@@ -10811,6 +13858,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``IntLinRangeElements
     thm := some ``intLinRangeElements_refuted
+    rprop := some ``IntLinRangeElementsReasonable
+    rweaken := some ``intLinRangeElementsReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``intLinRangeElementsReasonable_refuted
     issue := "repro/rangescov-linrange-integer-elements.jl" },
   { id := "rangescov-logrange-show-unparseable"
     juliaFile := "base/range.jl"
@@ -10820,6 +13871,8 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LogRangeShowQualified
     thm := some ``logRangeShowQualified_refuted
+    rprop := some ``LogRangeShowQualifiedReasonable, rweaken := some ``logRangeShowQualifiedReasonable_weaken
+    rstatus := .refuted, rthm := some ``logRangeShowQualifiedReasonable_refuted
     issue := "repro/rangescov-logrange-show-unparseable.jl" },
   { id := "show-range-repr-elements"
     juliaFile := "base/range.jl"
@@ -10827,6 +13880,10 @@ def entries : List Entry := [
     statement := "For every Float64 StepRangeLen(ref, step, len) that show prints in colon form a:s:b, evaluating that text gives a range with the same length and bitwise-identical elements, for every Float64 repr that parse inverts and every Float64 colon whose result starts at a."
     source := "show/repr docstrings (2-argument show writes parseable code that reproduces the value); base/range.jl:1142-1150"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.ShowReprElementsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.ShowReprElementsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.ShowReprElementsReasonable_refuted,
     prop := ``ShowReprElements
     thm := some ``showReprElements_refuted
     issue := "repro/show-range-repr-elements.jl"
@@ -10912,6 +13969,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``SRLIterateEnds
     thm := some ``sRLIterateEnds_refuted
+    rprop := some ``SRLIterateEndsReasonable
+    rweaken := some ``sRLIterateEndsReasonable_weaken
+    rstatus := .proven
+    rthm := some ``sRLIterateEndsReasonable_proven
     issue := "repro/range-srl-iterate-typemax.jl"
     notes := "iterate computes i += 1 in Int; for n == typemax(Int) the state wraps to typemin(Int), length(r) < i is false and iterate(r, typemax(Int)) returns (typemax(Int), typemin(Int)). The ordinary-input entry range-srl-iterate-typemax-ordinary (SRLIntConstruct) proves iterate(r, n) === nothing for n < typemax(Int)." },
   { id := "rangescov-range-keyword-errors"
@@ -11094,6 +14155,10 @@ def entries : List Entry := [
     statement := "findall(in(c:d), a:b) for unit ranges of one BitInteger type is the unit range of the indices k of a:b whose element a+k-1 lies in c:d."
     source := "findall docstring: \"Return a vector I of the indices or keys of A where f(A[I]) is true\"; base/range.jl:1295-1320 (\"the index of intersection\")"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.FindinIndicesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.FindinIndicesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.FindinIndicesReasonable_refuted,
     prop := ``FindinIndices
     thm := some ``findinIndices_refuted
     issue := "repro/range-findin-overflow.jl"
@@ -11128,6 +14193,10 @@ def entries : List Entry := [
     statement := "For Bool endpoints and a nonzero Int step, StepRange(a, s, b) iterates exactly the values a, a+s, a+2s, ... that do not pass b; refuted: StepRange(false, -1, true) has the single element false instead of being empty."
     source := "StepRange docstring, base/range.jl:293-303 (constant step between start and stop); base/range.jl:399"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.BoolStepRangeElementsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.BoolStepRangeElementsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.BoolStepRangeElementsReasonable_refuted,
     prop := ``BoolStepRangeElements
     thm := some ``boolStepRangeElements_refuted
     issue := "none found"
@@ -11138,6 +14207,10 @@ def entries : List Entry := [
     statement := "For integer StepRangeLens r and q, r == q holds exactly when iterating them yields the same element lists; refuted: StepRangeLen(1, 0, 2) == StepRangeLen(1, 0, 3) is true."
     source := "== docstring (collections are equal when their elements are equal, in order); base/range.jl:1171-1178"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.SRLIntEqReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.SRLIntEqReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.SRLIntEqReasonable_refuted,
     prop := ``SRLIntEq
     thm := some ``sRLIntEq_refuted
     issue := "none found"
@@ -11148,6 +14221,10 @@ def entries : List Entry := [
     statement := "reverse(r) of an integer StepRangeLen(ref, step, len, offset) iterates the elements of r in reverse order; refuted: reverse(StepRangeLen(UInt8(1), UInt8(2), 3)) throws MethodError."
     source := "reverse docstring (a copy of v reversed from start to stop); base/range.jl:1446-1452"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.SRLIntReverseReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.SRLIntReverseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.SRLIntReverseReasonable_refuted,
     prop := ``SRLIntReverse
     thm := some ``sRLIntReverse_refuted
     issue := "none found"
@@ -11158,6 +14235,10 @@ def entries : List Entry := [
     statement := "For an integer step range a:s:b, iterating sort(a:s:b) yields its elements in ascending order (the elements themselves for s > 0, reversed for s < 0); refuted: sort(Int8(0):Int8(-128):Int8(-128)) is empty."
     source := "sort docstring (a sorted copy); base/range.jl:1463"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.StepRangeSortReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.StepRangeSortReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.StepRangeSortReasonable_refuted,
     prop := ``StepRangeSort
     thm := some ``stepRangeSort_refuted
     issue := "none found"
@@ -11226,6 +14307,10 @@ def entries : List Entry := [
     statement := "For integer StepRangeLens r1, r2 of equal length, (r1 + r2)[i] == r1[i] + r2[i] whenever both elements can be read and their sum is representable; refuted: for r = StepRangeLen(Int8(-60), Int8(100), 2), (r + r)[2] throws InexactError although r[2] + r[2] == 80."
     source := "manual, Arithmetic operators (elementwise on arrays); base/range.jl:1527-1532"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.SRLAddElementsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.SRLAddElementsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.SRLAddElementsReasonable_refuted,
     prop := ``SRLAddElements
     thm := some ``sRLAddElements_refuted
     issue := "none found"
@@ -11236,6 +14321,10 @@ def entries : List Entry := [
     statement := "For an integer StepRangeLen r, (-r)[i] == -r[i] (scalar negation in T) for every readable element; refuted: element 3 of -StepRangeLen(UInt8(0), UInt8(1), 3) throws InexactError instead of being 0xfe."
     source := "manual, Arithmetic operators (unary minus is elementwise on arrays); base/range.jl:1323-1324"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.SRLNegElementsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.SRLNegElementsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.SRLNegElementsReasonable_refuted,
     prop := ``SRLNegElements
     thm := some ``sRLNegElements_refuted
     issue := "none found"
@@ -11243,7 +14332,7 @@ def entries : List Entry := [
   { id := "rangescov-lin-op"
     juliaFile := "base/range.jl"
     juliaFns := ["+(r1::LinRange{T}, r2::LinRange{T}) where T", "-(r1::LinRange{T}, r2::LinRange{T}) where T"]
-    statement := "For Float64 LinRanges built by LinRange(a, b, n): r1 + r2 and r1 - r2 throw DimensionMismatch when the lengths differ; with equal lengths n != 1 the result has first element f(a1, a2), last element f(b1, b2) and length n, for every Float64 printer in the error messages."
+    statement := "For Float64 LinRanges built by LinRange(a, b, n): r1 + r2 and r1 - r2 throw DimensionMismatch when the lengths differ. With equal lengths n != 1, first(r) and last(r) of the result r return its stored start f(a1, a2) and stored stop f(b1, b2), and its length is n, for every Float64 printer in the error messages."
     source := "manual, Arithmetic operators on arrays; base/range.jl:1511-1518"
     status := .proven
     prop := ``LinRangeOp
@@ -11318,6 +14407,10 @@ def entries : List Entry := [
     statement := "For an integer unit range a:b and an in-bounds integer step range index c:u:d of the same BitInteger type, r[s] returns the range whose elements are a + i - 1 for the indices i of s, in order, including an empty s; refuted: (Int8(-128):Int8(127))[Int8(1):Int8(1):Int8(0)] throws OverflowError."
     source := "getindex docstring and the manual's indexing rules (A[I] is the vector of A[i] for i in I); base/range.jl:1034"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.GetindexUnitStepReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.GetindexUnitStepReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.GetindexUnitStepReasonable_refuted,
     prop := ``GetindexUnitStep
     thm := some ``getindexUnitStep_refuted
     issue := "none found"
@@ -11328,6 +14421,10 @@ def entries : List Entry := [
     statement := "range(; stop, step, length=n) with BitInteger stop and nonzero step and n >= 0 returns a range of n elements when it returns; refuted: range(stop=typemin(Int)+1, step=2, length=3) is empty."
     source := "range docstring (length is the number of elements); base/range.jl:199"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.RangeStepStopLengthReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.RangeStepStopLengthReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.range.RangeStepStopLengthReasonable_proven,
     prop := ``RangeStepStopLength
     thm := some ``rangeStepStopLength_refuted
     issue := "none found"
@@ -11343,7 +14440,7 @@ def entries : List Entry := [
   { id := "rangescov-linrange-from-range"
     juliaFile := "base/range.jl"
     juliaFns := ["LinRange{T,L}(r::AbstractRange) where {T,L}", "LinRange{T,L}(start, stop, len::Integer) where {T,L}"]
-    statement := "LinRange{Float64,Int}(a:s:b) of an Int step range of length n returns, for n >= 0 other than 1, and whenever it returns has length n, first element Float64(first(r)) and last element Float64(last(r))."
+    statement := "LinRange{Float64,Int}(r) for an Int step range r of length n succeeds for n >= 0 other than 1. Whenever it succeeds with w, length(w) == n and first(w) and last(w) return the stored start Float64(first(r)) and stored stop Float64(last(r))."
     source := "convert docstring; LinRange docstring (len linearly spaced elements between start and stop); base/range.jl:612, 1403"
     status := .proven
     prop := ``LinRangeFromIntRange
@@ -11378,6 +14475,10 @@ def entries : List Entry := [
     statement := "For a Char x and the Char range a:b, x in a:b holds exactly when x == c for an element c that iterating a:b yields."
     source := "in docstring (in the sense that it is == to one of the values generated by iterating over the collection): base/range.jl:1495"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.CharRangeInEqReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.CharRangeInEqReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.CharRangeInEqReasonable_refuted,
     prop := ``CharRangeInEq
     thm := some ``charRangeInEq_refuted
     issue := "none found"
@@ -11396,6 +14497,10 @@ def entries : List Entry := [
     statement := "For an Int StepRangeLen r = StepRangeLen(ref, step, len, offset) and an in-bounds nonempty Int unit range s = c:d, r[s] returns a range w with length(w) == length(s) and w[k] == r[c + k - 1] for every 1 <= k <= length(s)."
     source := "getindex docstring (Return a subset of array A as selected by the indices inds), base/abstractarray.jl; StepRangeLen docstring, base/range.jl:512-531"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.SRLRangeIndexReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.SRLRangeIndexReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.range.SRLRangeIndexReasonable_proven,
     prop := ``SRLRangeIndex
     thm := some ``srlRangeIndex_refuted
     issue := "none found (queries: StepRangeLen getindex InexactError; StepRangeLen offset round)"
@@ -11406,6 +14511,10 @@ def entries : List Entry := [
     statement := "For a Float64 LinRange r = LinRange(a, b, n) and an in-bounds nonempty Int unit range s = c:d, r[s] returns a LinRange w with length(w) == length(s), first(w) == r[c] and last(w) == r[d]."
     source := "getindex docstring (Return a subset of array A as selected by the indices inds), base/abstractarray.jl; LinRange docstring, base/range.jl:555"
     status := .refuted
+    rprop := some ``JuliaLean.Proofs.base.range.LinRangeRangeIndexReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.range.LinRangeRangeIndexReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.range.LinRangeRangeIndexReasonable_refuted,
     prop := ``LinRangeRangeIndex
     thm := some ``linRangeRangeIndex_refuted
     issue := "none found (queries: LinRange NaN endpoints differ; LinRange getindex range NaN)"
@@ -11426,6 +14535,10 @@ def entries : List Entry := [
     status := .refuted
     prop := ``LinspaceIntGeneric
     thm := some ``linspaceIntGeneric_refuted
+    rprop := some ``LinspaceIntGenericReasonable
+    rweaken := some ``linspaceIntGenericReasonable_weaken
+    rstatus := .proven
+    rthm := some ``linspaceIntGenericReasonable_proven
     issue := "none found (queries: LinRange Int typemin typemax non-integer step; LinRange integer step overflow)"
     notes := "LinRange{Int}(typemin(Int), typemax(Int), 4) throws: the step (2^64 - 1)/3 is an integer, but mod(stop - start, len - 1) sees stop - start wrapped to -1. Exotic endpoints; see range-linrange-int-step-overflow-ordinary." },
   { id := "range-linrange-int-step-overflow-ordinary"
@@ -11644,7 +14757,7 @@ def EmptyBoolEndpointDirection : Prop :=
 
 end JuliaLean.Proofs.base.range.Models1Group7
 
-namespace JuliaLean.ChatGPT.Batch9.Group16
+namespace JuliaLean.Derived.Topic9.Group16
 
 set_option linter.unusedSimpArgs false
 
@@ -11870,7 +14983,7 @@ theorem Models1G7LinrangeBoolLength_proven : JuliaLean.Proofs.base.range.Models1
         throw, throwThe, MonadExceptOf.throw,
         Bool.false_eq_true, ite_true, ite_false, true_and, ne_eq, he, not_false_eq_true]
 
-end JuliaLean.ChatGPT.Batch9.Group16
+end JuliaLean.Derived.Topic9.Group16
 
 namespace JuliaLean.Proofs.base.range
 
@@ -11883,56 +14996,56 @@ def entriesModels1Group7 : List Entry := [
     statement := "For all Int64 starts, steps and stops, the empty endpoint is adjacent to the start opposite positive traversal, modulo the machine word, independent of the ignored stop.",
     source := "base/range.jl:389-398 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.EmptyIntegerEndpointAdjacent,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7EmptyIntegerEndpoint_proven, notes := "Independent helper invariant for the complete closed Int64 argument domain, including zero step and wrapping endpoints." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7EmptyIntegerEndpoint_proven, notes := "Independent helper invariant for the complete closed Int64 argument domain, including zero step and wrapping endpoints." },
   { id := "range-empty-bool-endpoint", juliaFile := "base/range.jl",
     juliaFns := ["steprange_last_empty(start::Bool, step, stop)"],
     statement := "For both Bool starts, every Int64 step and every ignored stop type and value, the empty sentinel differs from start exactly when the step is positive.",
     source := "base/range.jl:399-399 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.EmptyBoolEndpointDirection,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7EmptyBoolEndpoint_proven, notes := "Independent helper invariant with closed Int64 comparison semantics and no supplied correctness premise." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7EmptyBoolEndpoint_proven, notes := "Independent helper invariant with closed Int64 comparison semantics and no supplied correctness premise." },
 
   { id := "range-oneto-bitinteger-scalar", juliaFile := "base/range.jl",
     juliaFns := ["OneTo{T}(stop) where {T<:Integer}"],
     statement := "For every BitInteger target and source type and every source value, OneTo stores max(0, stop) exactly when it is representable in the target; otherwise it throws InexactError.",
     source := "base/range.jl:487-491; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.OneToBitIntegerScalarContract,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7OnetoBitintegerScalar_proven, notes := "Closed domain: all ten target/source machine-integer types. BigInt, floating/rational stops and custom scalar domains remain outside this property." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7OnetoBitintegerScalar_proven, notes := "Closed domain: all ten target/source machine-integer types. BigInt, floating/rational stops and custom scalar domains remain outside this property." },
   { id := "range-oneto-bool-target-scalar", juliaFile := "base/range.jl",
     juliaFns := ["OneTo{T}(stop) where {T<:Integer}"],
     statement := "OneTo with Bool target rejects every BitInteger stop with ArgumentError, including values that would otherwise fail conversion to Bool.",
     source := "base/range.jl:487-491; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.OneToBoolTargetRejectsBitInteger,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7OnetoBoolTargetScalar_proven, notes := "Closed Bool target and all ten source machine-integer types; error text distinguishes the validation path." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7OnetoBoolTargetScalar_proven, notes := "Closed Bool target and all ten source machine-integer types; error text distinguishes the validation path." },
   { id := "range-oneto-int64-range", juliaFile := "base/range.jl",
     juliaFns := ["OneTo{T}(r::AbstractRange) where {T<:Integer}"],
     statement := "For every constructible Int64 StepRange and every BitInteger target, OneTo validates first equal to one before step equal to one, then stores the clamped last value if representable or throws InexactError.",
     source := "base/range.jl:493-501; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.OneToI64RangeContract,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7OnetoInt64Range_proven, notes := "The mathematical representation invariant includes nonzero positive/negative steps, aligned endpoints and representable empty sentinels. It assumes no constructor success." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7OnetoInt64Range_proven, notes := "The mathematical representation invariant includes nonzero positive/negative steps, aligned endpoints and representable empty sentinels. It assumes no constructor success." },
   { id := "range-oneto-bool-target-range", juliaFile := "base/range.jl",
     juliaFns := ["OneTo{T}(r::AbstractRange) where {T<:Integer}"],
     statement := "For every constructible Int64 StepRange, the Bool-target OneTo constructor reports a wrong first value first, a wrong step second, and Bool rejection after both range checks pass.",
     source := "base/range.jl:493-501; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.OneToI64RangeBoolErrorOrder,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7OnetoBoolTargetRange_proven, notes := "Full constructible Int64 StepRange domain; does not cover other range families or mutable printing effects." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7OnetoBoolTargetRange_proven, notes := "Full constructible Int64 StepRange domain; does not cover other range families or mutable printing effects." },
   { id := "range-steprangelen-bitinteger", juliaFile := "base/range.jl",
     juliaFns := ["StepRangeLen{T,R,S,L}(ref::R, step::S, len::Integer, offset::Integer = 1) where {T,R,S,L}"],
     statement := "For all machine element, reference, step, stored-length, input-length and offset types and values, StepRangeLen preserves its reference and step and accepts exactly representable nonnegative lengths and valid offsets; conversion and validation errors have the source priority.",
     source := "base/range.jl:533-543; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.StepRangeLenBitIntegerContract,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7SteprangelenBitinteger_proven, notes := "Closed BitInteger domain with no no-overflow or successful-run premise. No correctness laws for supplied operations are assumed." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7SteprangelenBitinteger_proven, notes := "Closed BitInteger domain with no no-overflow or successful-run premise. No correctness laws for supplied operations are assumed." },
   { id := "range-steprangelen-default-offset", juliaFile := "base/range.jl",
     juliaFns := ["StepRangeLen{T,R,S,L}(ref::R, step::S, len::Integer, offset::Integer = 1) where {T,R,S,L}"],
     statement := "The omitted-offset StepRangeLen constructor requests position one and satisfies the independent admissibility and error classification for every machine-integer input length, including zero and negative lengths.",
     source := "base/range.jl:533-543; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.StepRangeLenBitIntegerDefaultContract,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7SteprangelenDefaultOffset_proven, notes := "Expected behavior is expressed by numerical field and error conditions, not equality to another constructor." },
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7SteprangelenDefaultOffset_proven, notes := "Expected behavior is expressed by numerical field and error conditions, not equality to another constructor." },
   { id := "range-linrange-bool-length", juliaFile := "base/range.jl",
     juliaFns := ["LinRange{T,L}(start::T, stop::T, len::L) where {T,L<:Integer}"],
     statement := "For all Int64 endpoints and both Bool lengths, false constructs an empty LinRange; true requires equal endpoints. Success preserves endpoints and requested length with positive Bool denominator; inconsistent singleton endpoints throw ArgumentError.",
     source := "base/range.jl:597-609; range/constructor docstrings and doc/src/manual/conversion-and-promotion.md:99-107 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group7.LinRangeBoolLengthContract,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G7LinrangeBoolLength_proven, notes := "Includes overflowing endpoint differences. Complete only for Int64 endpoints and Bool length; other endpoint/length types remain explicitly partial." }
+    thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G7LinrangeBoolLength_proven, notes := "Includes overflowing endpoint differences. Complete only for Int64 endpoints and Bool length; other endpoint/length types remain explicitly partial." }
 ]
 
 end JuliaLean.Proofs.base.range
@@ -12283,7 +15396,7 @@ end Models1Group8
 
 end JuliaLean.Proofs.base.range
 
-namespace JuliaLean.ChatGPT.Batch9.Group16
+namespace JuliaLean.Derived.Topic9.Group16
 open JuliaLean JuliaLean.base.range JuliaLean.base.range.Models1Group8
 open JuliaLean.Proofs.base.range
 
@@ -12449,7 +15562,107 @@ theorem Models1G8IterateBoolProgression_proven : JuliaLean.Proofs.base.range.Mod
       jint (if b then 2 else 1), rfl, ?_, rfl⟩
     cases b <;> rfl
 
-end JuliaLean.ChatGPT.Batch9.Group16
+theorem G8_iseven_i64 (n : JInt64) (hn : 0 ≤ n.val) :
+    isevenInt64 n = decide (n.val % 2 = 0) := by
+  have hrem : remainderTwoInt64 n = JInt.wrap .i64 (n.val % 2) := by
+    unfold remainderTwoInt64
+    apply IntVal.okOf_eq
+    change (if (2 : Int) = 0 then Except.error JlError.divideError
+      else Except.ok (JInt.wrap .i64 (n.val.tmod 2))) = Except.ok _
+    simp [Int.tmod_eq_emod_of_nonneg hn]
+  have hwrap : wrapInt .i64 (n.val % 2) = n.val % 2 := by
+    apply wrapInt_of_inRange
+    have h0 := Int.emod_nonneg n.val (by decide : (2 : Int) ≠ 0)
+    have h1 := Int.emod_lt_of_pos n.val (by decide : (0 : Int) < 2)
+    constructor <;> simp only [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] <;> omega
+  simp only [isevenInt64, JuliaLean.base.int.iseven_Real, id_eq, Bool.true_and,
+    hrem, JuliaLean.Proofs.base.int.eq_eq, JuliaLean.Proofs.base.int.zero_val,
+    JInt.wrap, hwrap]
+
+theorem G8_sum_i64_eval (r : StepRangeLen JInt64 JInt64 JInt64 JInt64)
+    (hn : 0 ≤ r.len.val) :
+    sumInt64StepRangeLen r = .ok (jint
+      (r.len.val * (r.ref.val + (1 - r.offset.val) * r.step.val) +
+        if r.len.val % 2 = 0 then
+          r.step.val * (r.len.val - 1) * (r.len.val / 2)
+        else r.step.val * r.len.val * ((r.len.val - 1) / 2))) := by
+  have hminus : wrapInt .i64 (r.len.val - 1) = r.len.val - 1 := by
+    apply wrapInt_of_inRange
+    have hmax : r.len.val ≤ (9223372036854775807 : Int) := r.len.property.2
+    change (-9223372036854775808 : Int) ≤ r.len.val - 1 ∧
+      r.len.val - 1 ≤ (9223372036854775807 : Int)
+    omega
+  have hshift (x : JInt64) :
+      (JuliaLean.base.int.shr_Int x (jint 1)).val = x.val / 2 := by
+    have h := (JuliaLean.Proofs.base.int.shiftIntCount_proven .i64 x (jint 1)).1
+    simp only [jint1_val] at h
+    exact h
+  simp only [sumInt64StepRangeLen, sumAbstractRange, JLength.length, length_StepRangeLen,
+    JFirst.first, first_StepRangeLen, JUnsafeGetindex.unsafeGetindex, G8_i64_read_eval,
+    JIseven.iseven, G8_iseven_i64 r.len hn, JStep.step, step_StepRangeLen,
+    bind, Except.bind, pure, Except.pure, jint1_val]
+  by_cases he : r.len.val % 2 = 0
+  · simp only [he, decide_true, ite_true, Except.map]
+    congr 1
+    apply Subtype.ext
+    change wrapInt .i64
+      (wrapInt .i64 (r.len.val *
+        wrapInt .i64 (r.ref.val + (1 - r.offset.val) * r.step.val)) +
+        wrapInt .i64 (wrapInt .i64 (r.step.val * wrapInt .i64 (r.len.val - 1)) *
+          (JuliaLean.base.int.shr_Int r.len (jint 1)).val)) = _
+    rw [hshift]
+    simp only [IntVal.wrapInt_add_left, IntVal.wrapInt_add_right,
+      IntVal.wrapInt_mul_left, IntVal.wrapInt_mul_right]
+    rfl
+  · simp only [he, decide_false, Bool.false_eq_true, ite_false, Except.map]
+    congr 1
+    apply Subtype.ext
+    change wrapInt .i64
+      (wrapInt .i64 (r.len.val *
+        wrapInt .i64 (r.ref.val + (1 - r.offset.val) * r.step.val)) +
+        wrapInt .i64 (wrapInt .i64 (r.step.val * r.len.val) *
+          (JuliaLean.base.int.shr_Int (JInt.wrap .i64 (r.len.val - 1)) (jint 1)).val)) = _
+    rw [hshift]
+    simp only [JInt.wrap, hminus, IntVal.wrapInt_add_left, IntVal.wrapInt_add_right,
+      IntVal.wrapInt_mul_left, IntVal.wrapInt_mul_right]
+    rfl
+
+theorem G8_sum_progression_two (a s o : Int) (n : Nat) :
+    2 * ((List.range n).map fun k : Nat => a + ((k : Int) + 1 - o) * s).sum =
+      (n : Int) * (2 * (a + (1 - o) * s) + ((n : Int) - 1) * s) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.sum_append]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero]
+    push_cast
+    grind
+
+theorem Models1G8Int64StepRangeLenFiniteSum_proven :
+    JuliaLean.Proofs.base.range.Models1Group8.Int64StepRangeLenFiniteSum := by
+  intro r hn _ _
+  rw [G8_sum_i64_eval r hn]
+  refine ⟨_, rfl, ?_⟩
+  change wrapInt .i64
+    (r.len.val * (r.ref.val + (1 - r.offset.val) * r.step.val) +
+      if r.len.val % 2 = 0 then r.step.val * (r.len.val - 1) * (r.len.val / 2)
+      else r.step.val * r.len.val * ((r.len.val - 1) / 2)) = _
+  apply congrArg (wrapInt .i64)
+  have hsum := G8_sum_progression_two r.ref.val r.step.val r.offset.val r.len.val.toNat
+  rw [Int.toNat_of_nonneg hn] at hsum
+  by_cases he : r.len.val % 2 = 0
+  · simp only [he, ite_true]
+    obtain ⟨q, hq⟩ : ∃ q : Int, r.len.val = 2 * q := ⟨r.len.val / 2, by omega⟩
+    rw [hq] at hsum ⊢
+    rw [show 2 * q / 2 = q by omega]
+    grind
+  · simp only [he, ite_false]
+    obtain ⟨q, hq⟩ : ∃ q : Int, r.len.val = 2 * q + 1 := ⟨r.len.val / 2, by omega⟩
+    rw [hq] at hsum ⊢
+    rw [show (2 * q + 1 - 1) / 2 = q by omega]
+    grind
+
+end JuliaLean.Derived.Topic9.Group16
 
 namespace JuliaLean.Proofs.base.range
 
@@ -12466,43 +15679,43 @@ def entriesModels1Group8 : List Entry := [
     juliaFns := ["iterate(r::Union{StepRangeLen,LinRange})"],
     statement := "The default iteration overload propagates failure of its initial length query before calling the explicit-state body, including when incrementing the default state changes its type.",
     source := "base/range.jl:928-933 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.DefaultIterationLengthErrors, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8IterateDefaultLengthErrors_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.DefaultIterationLengthErrors, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8IterateDefaultLengthErrors_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-iterate-bool-progression", juliaFile := "base/range.jl",
     juliaFns := ["iterate(r::Union{StepRangeLen,LinRange}, i::Integer)"],
     statement := "For every constructible Int64-field StepRangeLen, Bool state false/true advances to Int64 index 1/2, stops exactly beyond length, and otherwise yields the independently specified modular arithmetic-progression value at that index.",
     source := "base/range.jl:928-933 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.BoolIterationProgression, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8IterateBoolProgression_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.BoolIterationProgression, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8IterateBoolProgression_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-subset-empty-error-order", juliaFile := "base/range.jl",
     juliaFns := ["issubset(r::AbstractUnitRange{<:Integer}, s::AbstractUnitRange{<:Integer})"],
     statement := "For all admitted unit-range interfaces, an empty left input is a subset, emptiness errors propagate, and a failing left first-element query precedes any failure in the right first-element query.",
     source := "base/range.jl:1317-1318 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.SubsetEmptyAndErrorOrder, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8SubsetEmptyErrorOrder_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.SubsetEmptyAndErrorOrder, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8SubsetEmptyErrorOrder_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-subset-integer-set-inclusion", juliaFile := "base/range.jl",
     juliaFns := ["issubset(r::AbstractUnitRange{<:Integer}, s::AbstractUnitRange{<:Integer})"],
     statement := "For every pair of constructible BitInteger UnitRanges, including mixed widths and signedness and empty inputs, issubset terminates successfully and is true exactly for mathematical inclusion of the represented integer sets.",
     source := "base/range.jl:1317-1318 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.IntegerUnitRangeSetContainment, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8SubsetIntegerSetInclusion_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.IntegerUnitRangeSetContainment, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8SubsetIntegerSetInclusion_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-sum-length-errors", juliaFile := "base/range.jl",
     juliaFns := ["sum(r::AbstractRange{<:Real})"],
     statement := "For all admitted range and arithmetic-result types, failure to obtain the range length is propagated before evaluating its first element or step.",
     source := "base/range.jl:1468-1473 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.SumLengthErrors, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8SumLengthErrors_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.SumLengthErrors, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8SumLengthErrors_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-sum-int64-finite-progression", juliaFile := "base/range.jl",
     juliaFns := ["sum(r::AbstractRange{<:Real})"],
     statement := "For every constructible Int64-field StepRangeLen, sum returns the finite mathematical sum of its indexed progression values modulo Int64, including empty ranges and machine overflow; this covers the complete concrete specialization.",
-    source := "base/range.jl:1468-1473 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .todo,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.Int64StepRangeLenFiniteSum, thm := none,
+    source := "base/range.jl:1468-1473 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.Int64StepRangeLenFiniteSum, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8Int64StepRangeLenFiniteSum_proven,
     notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-linrange-dimension-mismatch", juliaFile := "base/range.jl",
     juliaFns := ["+(r1::LinRange{T}, r2::LinRange{T}) where T", "-(r1::LinRange{T}, r2::LinRange{T}) where T"],
     statement := "Generated LinRange addition and subtraction reject mismatched lengths with DimensionMismatch before inspecting endpoints, even when the two length types differ; the invariant quantifies over every existing scalar/constructor interface.",
     source := "base/range.jl:1502-1526 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.LinRangeDimensionMismatch, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8LinrangeDimensionMismatch_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.LinRangeDimensionMismatch, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8LinrangeDimensionMismatch_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-steprangelen-add-dimensions-errors", juliaFile := "base/range.jl",
     juliaFns := ["+(r1::StepRangeLen{T,S}, r2::StepRangeLen{T,S}) where {T,S}"],
     statement := "For every admitted pair sharing only element and reference types, addition propagates the left length error first and the right length error second, and unequal successful lengths cause DimensionMismatch before element/step work.",
     source := "base/range.jl:1527-1532 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; documented operation or independent caller invariant; see property docstring", status := .proven,
-    prop := ``JuliaLean.Proofs.base.range.Models1Group8.StepRangeLenAdditionDimensionsAndErrors, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8SteprangelenAddDimensionsErrors_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
+    prop := ``JuliaLean.Proofs.base.range.Models1Group8.StepRangeLenAdditionDimensionsAndErrors, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8SteprangelenAddDimensionsErrors_proven, notes := "Interface contracts assume no callee correctness; concrete contracts identify their exact represented domain." },
   { id := "range-unsafe-index-conversion-error", juliaFile := "base/range.jl",
     juliaFns := ["unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T"],
     statement := "Unsafe indexing propagates an index-to-offset conversion error before element conversion.",
@@ -12513,22 +15726,22 @@ def entriesModels1Group8 : List Entry := [
     juliaFns := ["_getindex_hiprec(r::StepRangeLen, i::Integer)"],
     statement := "High-precision indexing propagates an index-to-offset conversion error.",
     source := "base/range.jl:1105-1108 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.HiprecIndexConversionError, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8HiprecIndexConversionError_proven, notes := "Independent error-order invariant over the complete existing interface domain." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.HiprecIndexConversionError, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8HiprecIndexConversionError_proven, notes := "Independent error-order invariant over the complete existing interface domain." },
   { id := "range-ascending-initial-step-error", juliaFile := "base/range.jl",
     juliaFns := ["first_step_last_ascending(r::StepRange)"],
     statement := "Ascending-endpoint normalization propagates the first step-query error before querying endpoints.",
     source := "base/range.jl:1229-1235 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.AscendingInitialStepError, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8AscendingInitialStepError_proven, notes := "Independent error-order invariant over the complete existing interface domain." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.AscendingInitialStepError, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8AscendingInitialStepError_proven, notes := "Independent error-order invariant over the complete existing interface domain." },
   { id := "range-findin-span-first-error", juliaFile := "base/range.jl",
     juliaFns := ["_findin(r::AbstractRange{<:Integer}, span::AbstractUnitRange{<:Integer})"],
     statement := "Index-of-intersection calculation propagates the first span-endpoint error before querying the input range.",
     source := "base/range.jl:1296-1313 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.FindinSpanFirstError, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8FindinSpanFirstError_proven, notes := "Independent error-order invariant over the complete existing interface domain." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.FindinSpanFirstError, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8FindinSpanFirstError_proven, notes := "Independent error-order invariant over the complete existing interface domain." },
   { id := "range-reverse-emptiness-error", juliaFile := "base/range.jl",
     juliaFns := ["_reverse(r::StepRangeLen, ::Colon)"],
     statement := "StepRangeLen reversal propagates an emptiness-query error before negating the step or constructing a result.",
     source := "base/range.jl:1446-1452 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.ReverseEmptinessError, thm := some ``JuliaLean.ChatGPT.Batch9.Group16.Models1G8ReverseEmptinessError_proven, notes := "Independent error-order invariant over the complete existing interface domain." }
+    status := .proven, prop := ``JuliaLean.Proofs.base.range.Models1Group8.ReverseEmptinessError, thm := some ``JuliaLean.Derived.Topic9.Group16.Models1G8ReverseEmptinessError_proven, notes := "Independent error-order invariant over the complete existing interface domain." }
 ]
 
 end JuliaLean.Proofs.base.range
@@ -12703,6 +15916,92 @@ def LinRangeShowFailurePreservesState : Prop :=
       Stream Context T L PrintResult TypeResult ValueResult LengthResult Result)
     (io : Stream) (r : LinRange T L) (world : World),
     LinShowFailureObservation (showLinRange (linShowTraceOps ops) io r (world, []))
+
+section LinShowExecutionProof
+
+variable {Stream Context T L Error World Result : Type}
+local notation "Ev" => LinShowEvent Stream Context T L Error World Result
+local notation "State" => World × List Ev
+local notation "Outcome" => Option (Except (Error × State) (Result × State))
+
+private theorem linShowObserveCall_bind_post {A : Type}
+    (before : List Ev) (after : A → List Ev)
+    (action : LinShowEffect Error World A)
+    (next : A → LinShowEffect Error State Result) (world : World) (trace : List Ev)
+    (postcondition : Outcome → Prop)
+    (hnone : postcondition none)
+    (herror : ∀ error nextWorld,
+      postcondition (some (.error
+        (error, (nextWorld, (trace ++ before) ++ [.failed error nextWorld])))))
+    (hok : ∀ value nextWorld,
+      postcondition (next value (nextWorld, (trace ++ before) ++ after value))) :
+    postcondition ((linShowObserveCall before after action >>= next) (world, trace)) := by
+  cases observed : action world with
+  | none =>
+      simpa only [linShowObserveCall, bind, linShowEffectMonad, Option.bind, observed]
+        using hnone
+  | some outcome =>
+      cases outcome with
+      | error failure =>
+          rcases failure with ⟨error, nextWorld⟩
+          simpa only [linShowObserveCall, bind, linShowEffectMonad, Option.bind, pure,
+            observed] using herror error nextWorld
+      | ok success =>
+          rcases success with ⟨value, nextWorld⟩
+          simpa only [linShowObserveCall, bind, linShowEffectMonad, Option.bind, observed]
+            using hok value nextWorld
+
+private theorem linShowObserveCall_post
+    (before : List Ev) (after : Result → List Ev)
+    (action : LinShowEffect Error World Result) (world : World) (trace : List Ev)
+    (postcondition : Outcome → Prop)
+    (hnone : postcondition none)
+    (herror : ∀ error nextWorld,
+      postcondition (some (.error
+        (error, (nextWorld, (trace ++ before) ++ [.failed error nextWorld])))))
+    (hok : ∀ value nextWorld,
+      postcondition (some (.ok (value, (nextWorld, (trace ++ before) ++ after value))))) :
+    postcondition (linShowObserveCall before after action (world, trace)) := by
+  cases observed : action world with
+  | none => simpa only [linShowObserveCall, observed] using hnone
+  | some outcome =>
+      cases outcome with
+      | error failure =>
+          simpa only [linShowObserveCall, observed] using herror failure.1 failure.2
+      | ok success =>
+          simpa only [linShowObserveCall, observed] using hok success.1 success.2
+
+private theorem linShow_observations
+    {PrintResult TypeResult ValueResult LengthResult : Type}
+    (ops : LinShowOps (LinShowEffect Error World)
+      Stream Context T L PrintResult TypeResult ValueResult LengthResult Result)
+    (io : Stream) (r : LinRange T L) (world : World) :
+    LinShowRoutingObservation io r (showLinRange (linShowTraceOps ops) io r (world, [])) ∧
+      LinShowFailureObservation (showLinRange (linShowTraceOps ops) io r (world, [])) := by
+  let postcondition (outcome : Outcome) : Prop :=
+    LinShowRoutingObservation io r outcome ∧ LinShowFailureObservation outcome
+  change postcondition (showLinRange (linShowTraceOps ops) io r (world, []))
+  unfold showLinRange
+  repeat' first
+    | apply linShowObserveCall_bind_post (postcondition := postcondition) <;> intros
+    | apply linShowObserveCall_post (postcondition := postcondition) <;> intros
+    | solve
+      | simp [postcondition, LinShowRoutingObservation, LinShowFieldRouting,
+          LinShowCompleteFieldRouting, linShowTypes, linShowContexts, linShowEndpoints,
+          linShowCounts, linShowClosingResults, LinShowFailureObservation,
+          linShowFailures, first_LinRange, last_LinRange, length_LinRange, List.IsPrefix]
+
+end LinShowExecutionProof
+
+theorem linRangeShowFieldRouting_proven : LinRangeShowFieldRouting := by
+  intro Error World Stream Context T L PrintResult TypeResult ValueResult LengthResult Result
+    ops io r world
+  exact (linShow_observations ops io r world).1
+
+theorem linRangeShowFailurePreservesState_proven : LinRangeShowFailurePreservesState := by
+  intro Error World Stream Context T L PrintResult TypeResult ValueResult LengthResult Result
+    ops io r world
+  exact (linShow_observations ops io r world).2
 
 
 open JuliaLean.base.range
@@ -12907,6 +16206,548 @@ def PrintRangeFailurePreservesState : Prop :=
     PrintRangeFailureObservation
       (printRange (printRangeTraceOps ops) io r pre sep post hdots (world, []))
 
+section PrintRangeExecutionProof
+
+variable {Stream Str Bad Foreign World Result : Type}
+local notation "Err" => PrintRangeTestError Bad Foreign
+local notation "Ev" => PrintRangeEvent Stream Str Bad Foreign World Result
+local notation "State" => World × List Ev
+local notation "Outcome" => Option (Except (Err × State) (Result × State))
+
+private theorem printRangeObserve_bind_post {A : Type}
+    (before : List Ev) (after : A → World → List Ev)
+    (action : LinShowEffect Err World A)
+    (next : A → LinShowEffect Err State Result) (world : World) (trace : List Ev)
+    (postcondition : Outcome → Prop)
+    (hnone : postcondition none)
+    (herror : ∀ error nextWorld,
+      postcondition (some (.error
+        (error, (nextWorld, (trace ++ before) ++ [.failed error nextWorld])))))
+    (hok : ∀ value nextWorld,
+      postcondition (next value (nextWorld, (trace ++ before) ++ after value nextWorld))) :
+    postcondition ((printRangeObserve before after action >>= next) (world, trace)) := by
+  cases observed : action world with
+  | none =>
+      simpa only [printRangeObserve, bind, linShowEffectMonad, Option.bind, observed]
+        using hnone
+  | some outcome =>
+      cases outcome with
+      | error failure =>
+          rcases failure with ⟨error, nextWorld⟩
+          simpa only [printRangeObserve, bind, linShowEffectMonad, Option.bind, pure,
+            observed] using herror error nextWorld
+      | ok success =>
+          rcases success with ⟨value, nextWorld⟩
+          simpa only [printRangeObserve, bind, linShowEffectMonad, Option.bind, observed]
+            using hok value nextWorld
+
+private theorem printRangeObserve_post
+    (before : List Ev) (after : Result → World → List Ev)
+    (action : LinShowEffect Err World Result) (world : World) (trace : List Ev)
+    (postcondition : Outcome → Prop)
+    (hnone : postcondition none)
+    (herror : ∀ error nextWorld,
+      postcondition (some (.error
+        (error, (nextWorld, (trace ++ before) ++ [.failed error nextWorld])))))
+    (hok : ∀ value nextWorld,
+      postcondition (some (.ok
+        (value, (nextWorld, (trace ++ before) ++ after value nextWorld))))) :
+    postcondition (printRangeObserve before after action (world, trace)) := by
+  rcases h : action world with _ | (⟨error, nextWorld⟩ | ⟨value, nextWorld⟩)
+  · simpa only [printRangeObserve, h] using hnone
+  · simpa only [printRangeObserve, h] using herror error nextWorld
+  · simpa only [printRangeObserve, h] using hok value nextWorld
+
+private theorem printRange_pure_bind {A : Type} (value : A)
+    (next : A → LinShowEffect Err State Result) (state : State) :
+    ((pure value : LinShowEffect Err State A) >>= next) state = next value state := rfl
+
+private theorem printRange_throw_bind {A : Type} (error : PrintRangeError Bad)
+    (next : A → LinShowEffect Err State Result) (state : State) :
+    ((throw error : LinShowEffect Err State A) >>= next) state =
+      some (.error (.caller error, state)) := rfl
+
+private structure PrintRangeReady (original : Stream) (selected : Option Stream)
+    (frames : List (Stream × PrintRangeFrame Str)) (trace : List Ev) : Prop where
+  contexts : printRangeContexts trace =
+    match selected with
+    | none => []
+    | some io => [(original, .compact, true, io)]
+  outputs : printRangeOutputs trace = frames
+  failures : printRangeFailures trace = []
+  conditions : printRangeBadConditions trace = []
+
+private def PrintRangeAllowed (original : Stream) (selected : Option Stream)
+    (pre sep post hdots : Str) (frames : List (Stream × PrintRangeFrame Str)) : Prop :=
+  frames.IsPrefix (printRangeFrames (selected.getD original) pre sep post hdots).1 ∨
+    frames.IsPrefix (printRangeFrames (selected.getD original) pre sep post hdots).2
+
+private def PrintRangePost (original : Stream) (pre sep post hdots : Str)
+    (outcome : Outcome) : Prop :=
+  PrintRangeFramingObservation original pre sep post hdots outcome ∧
+    PrintRangeFailureObservation outcome
+
+private def PrintRangeSafe (original : Stream) (selected : Option Stream)
+    (pre sep post hdots : Str) (frames : List (Stream × PrintRangeFrame Str))
+    (action : LinShowEffect Err State Result) : Prop :=
+  ∀ world trace, PrintRangeReady original selected frames trace →
+    PrintRangeAllowed original selected pre sep post hdots frames →
+    PrintRangePost original pre sep post hdots (action (world, trace))
+
+private def PrintRangeQuiet (events : List Ev) : Prop :=
+  printRangeContexts events = [] ∧ printRangeOutputs events = [] ∧
+    printRangeFailures events = [] ∧ printRangeBadConditions events = []
+
+private theorem printRangeReady_append
+    {original : Stream} {selected : Option Stream}
+    {frames : List (Stream × PrintRangeFrame Str)} {trace : List Ev}
+    (ready : PrintRangeReady original selected frames trace) (events : List Ev)
+    (contexts : printRangeContexts events = [])
+    (failures : printRangeFailures events = [])
+    (conditions : printRangeBadConditions events = []) :
+    PrintRangeReady original selected (frames ++ printRangeOutputs events) (trace ++ events) := by
+  simp only [printRangeContexts] at contexts
+  simp only [printRangeFailures] at failures
+  simp only [printRangeBadConditions] at conditions
+  constructor
+  · simpa only [printRangeContexts, List.filterMap_append, contexts, List.append_nil]
+      using ready.contexts
+  · simpa only [printRangeOutputs, List.filterMap_append] using
+      congrArg (fun xs => xs ++ printRangeOutputs events) ready.outputs
+  · simpa only [printRangeFailures, List.filterMap_append, failures, List.append_nil]
+      using ready.failures
+  · simpa only [printRangeBadConditions, List.filterMap_append, conditions, List.append_nil]
+      using ready.conditions
+
+private theorem printRangeReady_quiet
+    {original : Stream} {selected : Option Stream}
+    {frames : List (Stream × PrintRangeFrame Str)} {trace events : List Ev}
+    (ready : PrintRangeReady original selected frames trace) (quiet : PrintRangeQuiet events) :
+    PrintRangeReady original selected frames (trace ++ events) := by
+  have extended := printRangeReady_append ready events quiet.1 quiet.2.2.1 quiet.2.2.2
+  simpa only [quiet.2.1, List.append_nil] using extended
+
+private theorem printRangeQuiet_call : PrintRangeQuiet ([.call] : List Ev) :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem printRangeQuiet_nil : PrintRangeQuiet ([] : List Ev) :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem printRangeQuiet_bool (value : Bool) (world : World) :
+    PrintRangeQuiet ([.condition (.bool value) world] : List Ev) :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem printRangeQuiet_printed (io : Stream) (text : Str) (value : Result) :
+    PrintRangeQuiet ([.printed io text value] : List Ev) :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem printRangeAllowed_nil (original : Stream) (selected : Option Stream)
+    (pre sep post hdots : Str) :
+    PrintRangeAllowed original selected pre sep post hdots [] :=
+  Or.inl ⟨_, rfl⟩
+
+private theorem printRangeSelected_of_contexts
+    (original : Stream) (selected : Option Stream) (trace : List Ev)
+    (contexts : printRangeContexts trace =
+      match selected with
+      | none => []
+      | some io => [(original, .compact, true, io)]) :
+    PrintRangeSelectedStream original (selected.getD original) trace := by
+  cases selected with
+  | none => exact Or.inl ⟨contexts, rfl⟩
+  | some io => exact Or.inr contexts
+
+private theorem printRange_failed
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)} {trace : List Ev}
+    (ready : PrintRangeReady original selected frames trace)
+    (allowed : PrintRangeAllowed original selected pre sep post hdots frames)
+    (error : Err) (world : World) :
+    PrintRangePost original pre sep post hdots
+      (some (.error (error, (world, trace ++ [.failed error world])))) := by
+  have contexts : printRangeContexts (trace ++ [.failed error world]) =
+      match selected with
+      | none => []
+      | some io => [(original, .compact, true, io)] := by
+    simpa [printRangeContexts, List.filterMap_append] using ready.contexts
+  have outputs : printRangeOutputs (trace ++ [.failed error world]) = frames := by
+    simpa [printRangeOutputs, List.filterMap_append] using ready.outputs
+  have failures : printRangeFailures (trace ++ [.failed error world]) = [(error, world)] := by
+    simpa [printRangeFailures, List.filterMap_append] using
+      congrArg (fun xs => xs ++ [(error, world)]) ready.failures
+  have conditions : printRangeBadConditions (trace ++ [.failed error world]) = [] := by
+    simpa [printRangeBadConditions, List.filterMap_append] using ready.conditions
+  have last : (trace ++ [(.failed error world : Ev)]).getLast? =
+      some (.failed error world) := by simp
+  constructor
+  · refine ⟨selected.getD original,
+      printRangeSelected_of_contexts original selected _ contexts, ?_⟩
+    simpa only [PrintRangeAllowed, outputs] using allowed
+  · dsimp only [PrintRangeFailureObservation]
+    rw [last]
+    exact ⟨rfl, rfl, failures, conditions⟩
+
+private theorem printRange_badCondition
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)} {trace : List Ev}
+    (ready : PrintRangeReady original selected frames trace)
+    (allowed : PrintRangeAllowed original selected pre sep post hdots frames)
+    (bad : Bad) (world : World) :
+    PrintRangePost original pre sep post hdots
+      (some (.error (.caller (.typeError bad),
+        (world, trace ++ [.condition (.other bad) world])))) := by
+  have contexts : printRangeContexts (trace ++ [.condition (.other bad) world]) =
+      match selected with
+      | none => []
+      | some io => [(original, .compact, true, io)] := by
+    simpa [printRangeContexts, List.filterMap_append] using ready.contexts
+  have outputs : printRangeOutputs (trace ++ [.condition (.other bad) world]) = frames := by
+    simpa [printRangeOutputs, List.filterMap_append] using ready.outputs
+  have failures : printRangeFailures (trace ++ [.condition (.other bad) world]) = [] := by
+    simpa [printRangeFailures, List.filterMap_append] using ready.failures
+  have conditions :
+      printRangeBadConditions (trace ++ [.condition (.other bad) world]) = [(bad, world)] := by
+    simpa [printRangeBadConditions, List.filterMap_append] using
+      congrArg (fun xs => xs ++ [(bad, world)]) ready.conditions
+  have last : (trace ++ [(.condition (.other bad) world : Ev)]).getLast? =
+      some (.condition (.other bad) world) := by simp
+  constructor
+  · refine ⟨selected.getD original,
+      printRangeSelected_of_contexts original selected _ contexts, ?_⟩
+    simpa only [PrintRangeAllowed, outputs] using allowed
+  · dsimp only [PrintRangeFailureObservation]
+    rw [last]
+    exact ⟨rfl, rfl, failures, conditions⟩
+
+private theorem printRange_silent_bind {A : Type}
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)}
+    (action : LinShowEffect Err World A) (next : A → LinShowEffect Err State Result)
+    (following : ∀ value,
+      PrintRangeSafe original selected pre sep post hdots frames (next value)) :
+    PrintRangeSafe original selected pre sep post hdots frames
+      (printRangeObserve [.call] (fun _ _ => []) action >>= next) := by
+  intro world trace ready allowed
+  apply printRangeObserve_bind_post
+    (postcondition := PrintRangePost original pre sep post hdots)
+  case hnone => exact ⟨True.intro, True.intro⟩
+  case herror =>
+    intro error nextWorld
+    exact printRange_failed (printRangeReady_quiet ready printRangeQuiet_call)
+      allowed error nextWorld
+  intro value nextWorld
+  exact following value nextWorld _
+    (printRangeReady_quiet (printRangeReady_quiet ready printRangeQuiet_call)
+      printRangeQuiet_nil) allowed
+
+private theorem printRange_condition_bind
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)}
+    (action : LinShowEffect Err World (Condition Bad))
+    (next : Bool → LinShowEffect Err State Result)
+    (following : ∀ value,
+      PrintRangeSafe original selected pre sep post hdots frames (next value)) :
+    PrintRangeSafe original selected pre sep post hdots frames
+      (printRangeObserve [.call] (fun value world => [.condition value world]) action >>= fun value =>
+        (match value with
+          | .bool flag => pure flag
+          | .other bad => throw (PrintRangeError.typeError bad)) >>= next) := by
+  intro world trace ready allowed
+  apply printRangeObserve_bind_post
+    (postcondition := PrintRangePost original pre sep post hdots)
+  case hnone => exact ⟨True.intro, True.intro⟩
+  case herror =>
+    intro error nextWorld
+    exact printRange_failed (printRangeReady_quiet ready printRangeQuiet_call)
+      allowed error nextWorld
+  intro value nextWorld
+  cases value with
+  | bool flag =>
+      rw [printRange_pure_bind]
+      exact following flag nextWorld _
+        (printRangeReady_quiet (printRangeReady_quiet ready printRangeQuiet_call)
+          (printRangeQuiet_bool flag nextWorld)) allowed
+  | other bad =>
+      rw [printRange_throw_bind]
+      exact printRange_badCondition (printRangeReady_quiet ready printRangeQuiet_call)
+        allowed bad nextWorld
+
+private theorem printRange_context_choice
+    {original : Stream} {pre sep post hdots : Str}
+    (flag : Bool) (action : LinShowEffect Err World Stream)
+    (next : Stream → LinShowEffect Err State Result)
+    (following : ∀ selected,
+      PrintRangeSafe original selected pre sep post hdots [] (next (selected.getD original))) :
+    PrintRangeSafe original none pre sep post hdots []
+      (if flag then
+        printRangeObserve [.call] (fun io _ => [.context original .compact true io]) action >>= next
+       else next original) := by
+  cases flag with
+  | false => exact following none
+  | true =>
+      intro world trace ready allowed
+      apply printRangeObserve_bind_post
+        (postcondition := PrintRangePost original pre sep post hdots)
+      case hnone => exact ⟨True.intro, True.intro⟩
+      case herror =>
+        intro error nextWorld
+        exact printRange_failed (printRangeReady_quiet ready printRangeQuiet_call)
+          allowed error nextWorld
+      intro io nextWorld
+      have prepared := printRangeReady_quiet ready printRangeQuiet_call
+      apply following (some io) nextWorld _
+      · constructor
+        · simpa [printRangeContexts, List.filterMap_append] using
+            congrArg (fun xs => xs ++ [(original, ContextKey.compact, true, io)])
+              prepared.contexts
+        · simpa [printRangeOutputs, List.filterMap_append] using prepared.outputs
+        · simpa [printRangeFailures, List.filterMap_append] using prepared.failures
+        · simpa [printRangeBadConditions, List.filterMap_append] using prepared.conditions
+      · exact printRangeAllowed_nil original (some io) pre sep post hdots
+
+private theorem printRange_output_bind {A : Type}
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)}
+    (frame : PrintRangeFrame Str) (after : A → World → List Ev)
+    (action : LinShowEffect Err World A) (next : A → LinShowEffect Err State Result)
+    (quiet : ∀ value world, PrintRangeQuiet (after value world))
+    (permitted : PrintRangeAllowed original selected pre sep post hdots
+      (frames ++ [(selected.getD original, frame)]))
+    (following : ∀ value,
+      PrintRangeSafe original selected pre sep post hdots
+        (frames ++ [(selected.getD original, frame)]) (next value)) :
+    PrintRangeSafe original selected pre sep post hdots frames
+      (printRangeObserve [.output (selected.getD original) frame] after action >>= next) := by
+  intro world trace ready allowed
+  have prepared : PrintRangeReady original selected
+      (frames ++ [(selected.getD original, frame)])
+      (trace ++ [.output (selected.getD original) frame]) :=
+    printRangeReady_append ready [.output (selected.getD original) frame] rfl rfl rfl
+  apply printRangeObserve_bind_post
+    (postcondition := PrintRangePost original pre sep post hdots)
+  case hnone => exact ⟨True.intro, True.intro⟩
+  case herror =>
+    intro error nextWorld
+    exact printRange_failed prepared permitted error nextWorld
+  intro value nextWorld
+  exact following value nextWorld _ (printRangeReady_quiet prepared (quiet value nextWorld)) permitted
+
+private theorem printRange_finish
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)}
+    (action : LinShowEffect Err World Result)
+    (complete :
+      frames ++ [(selected.getD original, .text post)] =
+        (printRangeFrames (selected.getD original) pre sep post hdots).1 ∨
+      frames ++ [(selected.getD original, .text post)] =
+        (printRangeFrames (selected.getD original) pre sep post hdots).2) :
+    PrintRangeSafe original selected pre sep post hdots frames
+      (printRangeObserve [.output (selected.getD original) (.text post)]
+        (fun value _ => [.printed (selected.getD original) post value]) action) := by
+  intro world trace ready allowed
+  have prepared : PrintRangeReady original selected
+      (frames ++ [(selected.getD original, .text post)])
+      (trace ++ [.output (selected.getD original) (.text post)]) :=
+    printRangeReady_append ready [.output (selected.getD original) (.text post)] rfl rfl rfl
+  have permitted : PrintRangeAllowed original selected pre sep post hdots
+      (frames ++ [(selected.getD original, .text post)]) := by
+    rcases complete with same | same
+    · exact Or.inl ⟨[], by simpa only [List.append_nil] using same⟩
+    · exact Or.inr ⟨[], by simpa only [List.append_nil] using same⟩
+  apply printRangeObserve_post
+    (postcondition := PrintRangePost original pre sep post hdots)
+  case hnone => exact ⟨True.intro, True.intro⟩
+  case herror =>
+    intro error nextWorld
+    exact printRange_failed prepared permitted error nextWorld
+  intro value nextWorld
+  have finished := printRangeReady_quiet prepared
+    (printRangeQuiet_printed (selected.getD original) post value)
+  constructor
+  · refine ⟨selected.getD original,
+      printRangeSelected_of_contexts original selected _ finished.contexts, ?_, ?_⟩
+    · simpa only [finished.outputs] using complete
+    · simp
+  · exact ⟨finished.failures, finished.conditions⟩
+
+private theorem printRange_pure_bind_fn {A B : Type} (value : A)
+    (next : A → LinShowEffect Err State B) :
+    ((pure value : LinShowEffect Err State A) >>= next) = next value := rfl
+
+private theorem printRange_columns_choice
+    {R Size V Cols Cat Slice Matrix Axis Index Align Mapped HasKey RowResult : Type}
+    {original : Stream} {selected : Option Stream} {pre sep post hdots : Str}
+    {frames : List (Stream × PrintRangeFrame Str)}
+    (ops : PrintRangeOps (LinShowEffect Err World)
+      Stream R Str Size V Cols Cat Slice Matrix Axis Index Align Mapped HasKey Bad Result RowResult)
+    (flag : Bool) (n maximum : V) (next : Sum Cols Cat → LinShowEffect Err State Result)
+    (following : ∀ columns,
+      PrintRangeSafe original selected pre sep post hdots frames (next columns)) :
+    PrintRangeSafe original selected pre sep post hdots frames
+      (if flag then do
+        let columns ← (printRangeTraceOps ops).colon2 (.native (jint 1)) (.dynamic n)
+        next (.inl columns)
+       else do
+        let half ← (printRangeTraceOps ops).div (.dynamic maximum) (.native (jint 2))
+        let leftEnd ← (printRangeTraceOps ops).add (.dynamic half) (.native (jint 1))
+        let left ← (printRangeTraceOps ops).colon2 (.native (jint 1)) (.dynamic leftEnd)
+        let half ← (printRangeTraceOps ops).div (.dynamic maximum) (.native (jint 2))
+        let rightStart ← (printRangeTraceOps ops).sub (.dynamic n) (.dynamic half)
+        let right ← (printRangeTraceOps ops).colon2 (.dynamic rightStart) (.dynamic n)
+        let columns ← (printRangeTraceOps ops).vcat left right
+        next (.inr columns)) := by
+  cases flag <;> simp only [Bool.false_eq_true, ite_false, ite_true, printRangeTraceOps]
+  all_goals
+    repeat' first
+      | (apply printRange_silent_bind; intro value)
+      | exact following _
+
+set_option maxHeartbeats 3000000 in
+set_option maxRecDepth 2048 in
+private theorem printRange_observations
+    {R Size V Cols Cat Slice Matrix Axis Index Align Mapped HasKey RowResult : Type}
+    (ops : PrintRangeOps (LinShowEffect Err World)
+      Stream R Str Size V Cols Cat Slice Matrix Axis Index Align Mapped HasKey Bad Result RowResult)
+    (io : Stream) (r : R) (pre sep post hdots : Str) (world : World) :
+    PrintRangeFramingObservation io pre sep post hdots
+        (printRange (printRangeTraceOps ops) io r pre sep post hdots (world, [])) ∧
+      PrintRangeFailureObservation
+        (printRange (printRangeTraceOps ops) io r pre sep post hdots (world, [])) := by
+  have hrows : colon_T_T_Real (jint 1) (jint 1) =
+      (.ok ⟨jint 1, jint 1⟩ : JlX (UnitRange JInt64)) := by
+    decide +kernel
+  have safe : PrintRangeSafe io none pre sep post hdots []
+      (printRange (printRangeTraceOps ops) io r pre sep post hdots) := by
+    unfold printRange
+    simp (config := { zetaHave := false }) only [hrows, printRangeTraceOps, printRange_pure_bind_fn]
+    apply printRange_silent_bind; intro size
+    apply printRange_silent_bind; intro hasCompact
+    apply printRange_condition_bind; intro addCompact
+    apply printRange_context_choice (flag := addCompact)
+      (action := ops.context io .compact true)
+    intro selected
+    apply printRange_silent_bind; intro height
+    apply printRange_silent_bind; intro ignoredHeight
+    apply printRange_silent_bind; intro screenWidth
+    apply printRange_silent_bind; intro prefixLength
+    apply printRange_silent_bind; intro suffixLength
+    apply printRange_silent_bind; intro margins
+    apply printRange_silent_bind; intro availableWidth
+    apply printRange_silent_bind; intro separatorSize
+    apply printRange_silent_bind; intro count
+    apply printRange_silent_bind; intro minimumColumn
+    apply printRange_silent_bind; intro maximumColumns
+    apply printRange_condition_bind; intro estimateFits
+    extract_lets (config := { onlyGivenNames := true, underBinder := false }) nextColumns
+    apply printRange_columns_choice (ops := ops) (flag := estimateFits)
+      (n := count) (maximum := maximumColumns) (next := nextColumns)
+    intro columns
+    dsimp only [nextColumns]
+    apply printRange_silent_bind; intro slice
+    apply printRange_silent_bind; intro selectedLength
+    apply printRange_silent_bind; intro matrix
+    apply printRange_silent_bind; intro rowLength
+    apply printRange_silent_bind; intro axis
+    apply printRange_silent_bind; intro lastIndex
+    apply printRange_silent_bind; intro matrixLength
+    apply printRange_silent_bind; intro allColumns
+    apply printRange_silent_bind; intro alignment
+    apply printRange_silent_bind; intro alignmentLength
+    apply printRange_condition_bind; intro fits
+    cases fits with
+    | true =>
+        apply printRange_output_bind
+        case quiet =>
+          intro value after
+          exact printRangeQuiet_printed _ _ _
+        case permitted =>
+          simp [PrintRangeAllowed, printRangeFrames, List.IsPrefix]
+        intro prefixResult
+        apply printRange_silent_bind; intro printedColumns
+        apply printRange_output_bind
+        case quiet =>
+          intro value after
+          exact printRangeQuiet_nil
+        case permitted =>
+          simp [PrintRangeAllowed, printRangeFrames, List.IsPrefix]
+        intro rowResult
+        apply printRange_finish
+        simp [printRangeFrames]
+    | false =>
+        apply printRange_silent_bind; intro dotsLength
+        apply printRange_silent_bind; intro withoutDots
+        apply printRange_silent_bind; intro roundedWidth
+        apply printRange_silent_bind; intro halfWidth
+        apply printRange_silent_bind; intro sideWidth
+        apply printRange_silent_bind; intro matrixLength
+        apply printRange_silent_bind; intro reverseColumns
+        apply printRange_silent_bind; intro reverseAlignment
+        apply printRange_silent_bind; intro rightAlignment
+        apply printRange_silent_bind; intro widths
+        apply printRange_silent_bind; intro totalWidth
+        apply printRange_silent_bind; intro remainingWidth
+        apply printRange_silent_bind; intro rightLength
+        apply printRange_silent_bind; intro separatorCount
+        apply printRange_silent_bind; intro separatorsWidth
+        apply printRange_silent_bind; intro withoutSeparators
+        apply printRange_silent_bind; intro dotsLength
+        apply printRange_silent_bind; intro leftWidth
+        apply printRange_silent_bind; intro matrixLength
+        apply printRange_silent_bind; intro forwardColumns
+        apply printRange_silent_bind; intro leftAlignment
+        apply printRange_output_bind
+        case quiet =>
+          intro value after
+          exact printRangeQuiet_printed _ _ _
+        case permitted =>
+          simp [PrintRangeAllowed, printRangeFrames, List.IsPrefix]
+        intro prefixResult
+        apply printRange_silent_bind; intro leftLength
+        apply printRange_silent_bind; intro leftColumns
+        apply printRange_output_bind
+        case quiet =>
+          intro value after
+          exact printRangeQuiet_nil
+        case permitted =>
+          simp [PrintRangeAllowed, printRangeFrames, List.IsPrefix]
+        intro leftResult
+        apply printRange_output_bind
+        case quiet =>
+          intro value after
+          exact printRangeQuiet_printed _ _ _
+        case permitted =>
+          simp [PrintRangeAllowed, printRangeFrames, List.IsPrefix]
+        intro dotsResult
+        apply printRange_silent_bind; intro matrixLength
+        apply printRange_silent_bind; intro rightLength
+        apply printRange_silent_bind; intro rightOffset
+        apply printRange_silent_bind; intro rightStart
+        apply printRange_silent_bind; intro matrixLength
+        apply printRange_silent_bind; intro rightColumns
+        apply printRange_output_bind
+        case quiet =>
+          intro value after
+          exact printRangeQuiet_nil
+        case permitted =>
+          simp [PrintRangeAllowed, printRangeFrames, List.IsPrefix]
+        intro rightResult
+        apply printRange_finish
+        simp [printRangeFrames]
+  exact safe world [] ⟨rfl, rfl, rfl, rfl⟩
+    (printRangeAllowed_nil io none pre sep post hdots)
+
+end PrintRangeExecutionProof
+
+theorem printRangeFramingProtocol_proven : PrintRangeFramingProtocol := by
+  intro Stream R Str Size V Cols Cat Slice Matrix Axis Index Align Mapped HasKey Bad Result
+    RowResult Foreign World ops io r pre sep post hdots world
+  exact (printRange_observations ops io r pre sep post hdots world).1
+
+theorem printRangeFailurePreservesState_proven : PrintRangeFailurePreservesState := by
+  intro Stream R Str Size V Cols Cat Slice Matrix Axis Index Align Mapped HasKey Bad Result
+    RowResult Foreign World ops io r pre sep post hdots world
+  exact (printRange_observations ops io r pre sep post hdots world).2
+
 
 open JuliaLean JuliaLean.base.range
 open JuliaLean.base.range.Models2Group20
@@ -13064,6 +16905,84 @@ def StepRangeEmptyEagerEffects : Prop :=
     let observed := isemptyStepRange (stepEmptyTraceOps ops) r (world, [])
     StepEmptyEagerObservation r observed ∧ ScalarFailureObservation observed
 
+section ScalarExecutionProof
+
+variable {Event Error World Result : Type}
+local notation "Trace" => List (ScalarAudit Event Error World)
+local notation "State" => World × Trace
+local notation "Outcome" => Option (Except (Error × State) (Result × State))
+
+private theorem scalarObserve_bind_post {A : Type}
+    (before : List Event) (after : A → World → List Event)
+    (action : LinShowEffect Error World A)
+    (next : A → LinShowEffect Error State Result) (world : World) (trace : Trace)
+    (postcondition : Outcome → Prop)
+    (hnone : postcondition none)
+    (herror : ∀ error nextWorld,
+      postcondition (some (.error (error, (nextWorld,
+        ((trace ++ [.call]) ++ before.map ScalarAudit.note) ++ [.failed error nextWorld])))))
+    (hok : ∀ value nextWorld,
+      postcondition (next value (nextWorld,
+        ((trace ++ [.call]) ++ before.map ScalarAudit.note) ++
+          (after value nextWorld).map ScalarAudit.note))) :
+    postcondition ((scalarObserve before after action >>= next) (world, trace)) := by
+  cases observed : action world with
+  | none =>
+      simpa only [scalarObserve, bind, linShowEffectMonad, Option.bind, observed]
+        using hnone
+  | some outcome =>
+      cases outcome with
+      | error failure =>
+          rcases failure with ⟨error, nextWorld⟩
+          simpa only [scalarObserve, bind, linShowEffectMonad, Option.bind, pure,
+            observed] using herror error nextWorld
+      | ok success =>
+          rcases success with ⟨value, nextWorld⟩
+          simpa only [scalarObserve, bind, linShowEffectMonad, Option.bind, observed]
+            using hok value nextWorld
+
+private theorem scalarObserve_post
+    (before : List Event) (after : Result → World → List Event)
+    (action : LinShowEffect Error World Result) (world : World) (trace : Trace)
+    (postcondition : Outcome → Prop)
+    (hnone : postcondition none)
+    (herror : ∀ error nextWorld,
+      postcondition (some (.error (error, (nextWorld,
+        ((trace ++ [.call]) ++ before.map ScalarAudit.note) ++ [.failed error nextWorld])))))
+    (hok : ∀ value nextWorld,
+      postcondition (some (.ok (value, (nextWorld,
+        ((trace ++ [.call]) ++ before.map ScalarAudit.note) ++
+          (after value nextWorld).map ScalarAudit.note))))) :
+    postcondition (scalarObserve before after action (world, trace)) := by
+  cases observed : action world with
+  | none => simpa only [scalarObserve, observed] using hnone
+  | some outcome =>
+      cases outcome with
+      | error failure =>
+          simpa only [scalarObserve, observed] using herror failure.1 failure.2
+      | ok success =>
+          simpa only [scalarObserve, observed] using hok success.1 success.2
+
+end ScalarExecutionProof
+
+theorem stepRangeEmptyEagerEffects_proven : StepRangeEmptyEagerEffects := by
+  intro T S Z E G H D Result Error World ops r world
+  let Trace := List (ScalarAudit (StepEmptyEvent T S Z E D Result) Error World)
+  let postcondition (observed :
+      Option (Except (Error × (World × Trace)) (Result × (World × Trace)))) : Prop :=
+    StepEmptyEagerObservation r observed ∧ ScalarFailureObservation observed
+  change postcondition (isemptyStepRange (stepEmptyTraceOps ops) r (world, []))
+  unfold isemptyStepRange
+  repeat' first
+    | apply scalarObserve_bind_post (postcondition := postcondition) <;> intros
+    | apply scalarObserve_post (postcondition := postcondition) <;> intros
+    | solve
+      | simp [postcondition, StepEmptyEagerObservation, StepEmptyComplete,
+          StepEmptyEagerPrefix, stepEmptyEndpointArgs, stepEmptyLeftResults,
+          stepEmptyZeroRequests, stepEmptyZeroResults, stepEmptyStepArgs,
+          stepEmptyDirectionArgs, stepEmptyRightResults, stepEmptyConjunctionArgs,
+          scalarSelect, ScalarFailureObservation, scalarFailures, List.IsPrefix]
+
 inductive LinStepEvent (T L Difference Result : Type) where
   | subtraction (stop start : T)
   | difference (value : Difference)
@@ -13143,6 +17062,27 @@ def LinRangeStepCountIndependent : Prop :=
     (start stop : T) (count₁ count₂ divisor : L) (world : World),
     stepLinRange ops ⟨start, stop, count₁, divisor⟩ world =
       stepLinRange ops ⟨start, stop, count₂, divisor⟩ world
+
+theorem linRangeStepArithmeticEffects_proven : LinRangeStepArithmeticEffects := by
+  intro T L Difference Result Error World ops r world
+  let Trace := List (ScalarAudit (LinStepEvent T L Difference Result) Error World)
+  let postcondition (observed :
+      Option (Except (Error × (World × Trace)) (Result × (World × Trace)))) : Prop :=
+    LinStepObservation r observed ∧ ScalarFailureObservation observed
+  change postcondition (stepLinRange (linStepTraceOps ops) r (world, []))
+  unfold stepLinRange
+  repeat' first
+    | apply scalarObserve_bind_post (postcondition := postcondition) <;> intros
+    | apply scalarObserve_post (postcondition := postcondition) <;> intros
+    | solve
+      | simp [postcondition, LinStepObservation, LinStepFieldRouting,
+          linStepSubtractions, linStepDifferences, linStepDivisions, scalarSelect,
+          ScalarFailureObservation, scalarFailures, first_LinRange, last_LinRange]
+
+theorem linRangeStepCountIndependent_proven : LinRangeStepCountIndependent := by
+  unfold LinRangeStepCountIndependent
+  intros
+  rfl
 
 /-- Caller errors and arbitrary dispatch exceptions remain distinguishable.
 A callee may itself throw an exception of the caller's class. -/
@@ -13353,6 +17293,81 @@ def UnitRangeLengthFailurePreservesState : Prop :=
       R First Last ZeroLast ZeroFirst ZeroDiff Signed Other Diff Updated Empty Result Bad)
     (r : R) (world : World),
     UnitLengthFailureObservation (lengthAbstractUnitRange (unitLengthTraceOps ops) r (world, []))
+
+section UnitLengthExecutionProof
+
+variable {First Last Signed Other Bad Result Foreign World : Type}
+local notation "Err" => UnitLengthTestError Bad Foreign
+local notation "Ev" => UnitLengthEvent First Last Signed Other Bad Result World
+local notation "Trace" => List (ScalarAudit Ev Err World)
+local notation "Outcome" => Option (Except (Err × (World × Trace)) (Result × (World × Trace)))
+
+private def unitLengthPost (outcome : Outcome) : Prop :=
+  UnitLengthBranchObservation outcome ∧ UnitLengthFailureObservation outcome
+
+local macro "unit_length_terminal" : tactic =>
+  `(tactic| simp [unitLengthPost, UnitLengthBranchObservation, UnitLengthFailureObservation,
+      UnitLengthBranchIsolation, UnitLengthComplete, unitLengthFirsts, unitLengthLasts,
+      unitLengthFirstZeros, unitLengthLastZeros, unitLengthZeroDifferences, unitLengthUnits,
+      unitLengthComparisons, unitLengthConditions, unitLengthSubtractions, unitLengthAdditions,
+      unitLengthEmptyUnits, unitLengthUpdateConversions, unitLengthEmptyConversions,
+      scalarSelect, scalarFailures, List.IsPrefix, throw, throwThe, MonadExceptOf.throw])
+
+local macro "unit_length_bind" : tactic =>
+  `(tactic| (refine scalarObserve_bind_post _ _ _ _ _ _ unitLengthPost
+               ⟨True.intro, True.intro⟩ ?_ ?nextCall
+             · intro error world; unit_length_terminal
+             case' nextCall => intros))
+
+local macro "unit_length_last" : tactic =>
+  `(tactic| (refine scalarObserve_post _ _ _ _ _ unitLengthPost ?_ ?_ ?_
+             · exact ⟨True.intro, True.intro⟩
+             · intro error world; unit_length_terminal
+             · intro value world; unit_length_terminal))
+
+private theorem unitLength_observations
+    {R ZeroLast ZeroFirst ZeroDiff Diff Updated Empty : Type}
+    (ops : UnitLengthOps (LinShowEffect Err World)
+      R First Last ZeroLast ZeroFirst ZeroDiff Signed Other Diff Updated Empty Result Bad)
+    (r : R) (world : World) :
+    unitLengthPost (lengthAbstractUnitRange (unitLengthTraceOps ops) r (world, [])) := by
+  simp only [lengthAbstractUnitRange, unitLengthTraceOps]
+  unit_length_bind
+  unit_length_bind
+  unit_length_bind
+  unit_length_bind
+  unit_length_bind
+  unit_length_bind
+  rename_i unit world
+  cases unit with
+  | inl signed =>
+    unit_length_bind
+    unit_length_bind
+    unit_length_last
+  | inr other =>
+    unit_length_bind
+    rename_i condition after
+    cases condition with
+    | other bad => unit_length_terminal
+    | bool bit =>
+      cases bit with
+      | true =>
+        unit_length_bind
+        unit_length_bind
+        unit_length_last
+      | false =>
+        unit_length_bind
+        unit_length_last
+
+end UnitLengthExecutionProof
+
+theorem unitRangeLengthSignedBranch_proven : UnitRangeLengthSignedBranch := by
+  intro R First Last ZeroLast ZeroFirst ZeroDiff Signed Other Diff Updated Empty Result Bad Foreign World ops r world
+  exact (unitLength_observations ops r world).1
+
+theorem unitRangeLengthFailurePreservesState_proven : UnitRangeLengthFailurePreservesState := by
+  intro R First Last ZeroLast ZeroFirst ZeroDiff Signed Other Diff Updated Empty Result Bad Foreign World ops r world
+  exact (unitLength_observations ops r world).2
 
 
 open JuliaLean.base.range
@@ -13610,6 +17625,55 @@ def OneToShowStoredStopEffects : Prop :=
     (io : Stream) (r : OneTo T) (world : World),
     let observed := showOneTo (oneToShowTraceOps ops) io r (world, [])
     OneToShowObservation io r observed ∧ ScalarFailureObservation observed
+
+theorem abstractRangeShowDataflowEffects_proven : AbstractRangeShowDataflowEffects := by
+  intro Stream R First Step Last FirstText StepText LastText Result Error World ops io r world
+  let Trace := List (ScalarAudit
+    (AbstractShowEvent Stream R First Step Last FirstText StepText LastText Result) Error World)
+  let postcondition (observed :
+      Option (Except (Error × (World × Trace)) (Result × (World × Trace)))) : Prop :=
+    AbstractShowObservation io r observed ∧ ScalarFailureObservation observed
+  change postcondition (showAbstractRange (abstractShowTraceOps ops) io r (world, []))
+  unfold showAbstractRange
+  repeat' first
+    | apply scalarObserve_bind_post (postcondition := postcondition) <;> intros
+    | apply scalarObserve_post (postcondition := postcondition) <;> intros
+    | solve
+      | simp [postcondition, AbstractShowObservation, AbstractShowDataflow,
+          abstractShowFirstRequests, abstractShowStepRequests, abstractShowLastRequests,
+          abstractShowFirstValues, abstractShowStepValues, abstractShowLastValues,
+          abstractShowFirstReprs, abstractShowStepReprs, abstractShowLastReprs,
+          abstractShowFirstTexts, abstractShowStepTexts, abstractShowLastTexts,
+          abstractShowPrintArgs, scalarSelect, ScalarFailureObservation, scalarFailures, List.IsPrefix]
+
+theorem unitRangeShowConvertedEndpoints_proven : UnitRangeShowConvertedEndpoints := by
+  intro Stream T Converted ColonResult Result Error World ops io r world
+  let Trace := List (ScalarAudit (UnitShowEvent Stream T Converted Result) Error World)
+  let postcondition (observed :
+      Option (Except (Error × (World × Trace)) (Result × (World × Trace)))) : Prop :=
+    UnitShowObservation io r observed ∧ ScalarFailureObservation observed
+  change postcondition (showUnitRange (unitShowTraceOps ops) io r (world, []))
+  unfold showUnitRange unitRangeFirstEffectful unitRangeLastEffectful
+  repeat' first
+    | apply scalarObserve_bind_post (postcondition := postcondition) <;> intros
+    | apply scalarObserve_post (postcondition := postcondition) <;> intros
+    | solve
+      | simp [postcondition, UnitShowObservation, UnitShowDataflow, unitShowConversionArgs,
+          unitShowConverted, unitShowArgs, unitShowResults, unitShowSeparators,
+          unitShowCompletedSeparators, scalarSelect, ScalarFailureObservation,
+          scalarFailures, List.IsPrefix]
+
+theorem oneToShowStoredStopEffects_proven : OneToShowStoredStopEffects := by
+  intro Stream T Result Error World ops io r world
+  let Trace := List (ScalarAudit (OneToShowEvent Stream T Result) Error World)
+  let postcondition (observed :
+      Option (Except (Error × (World × Trace)) (Result × (World × Trace)))) : Prop :=
+    OneToShowObservation io r observed ∧ ScalarFailureObservation observed
+  change postcondition (showOneTo (oneToShowTraceOps ops) io r (world, []))
+  unfold showOneTo
+  apply scalarObserve_post (postcondition := postcondition) <;> intros <;>
+    simp [postcondition, OneToShowObservation, oneToShowArgs, scalarSelect,
+      ScalarFailureObservation, scalarFailures]
 
 
 open JuliaLean JuliaLean.base.range
@@ -13998,6 +18062,45 @@ def StepRangeLenShowFailurePreservesState : Prop :=
       T R S L F G V A Z Bad P Stream Output)
     (io : Stream) (r : StepLenArgument T R S L F G) (world : World),
     StepLenFailureObservation (showStepRangeLen (stepLenTraceOps ops) io r (world, []))
+
+section StepLenProjectionProof
+variable {V Bad Foreign W : Type}
+
+private theorem stepLenProjection_outcome (object : StepLenIndexedObject V)
+    (position : StepLenProjection) (world : W) :
+    match (stepLenIndexedField (m := LinShowEffect (StepLenTestError Bad Foreign) W)
+        (Bad := Bad) object position) world with
+    | some (.ok (_, after)) => after = world ∧
+        (position = .first → StepLenFirstFieldDefined object)
+    | some (.error (.caller error, after)) => after = world ∧
+        StepLenProjectionFailure object position error
+    | _ => False := by
+  have one : (JInt.wrap .u32 1).val = 1 := by decide
+  have two : (JInt.wrap .u32 2).val = 2 := by decide
+  cases object with
+  | moduleValue =>
+    cases position <;>
+      simp [stepLenIndexedField, StepLenProjectionFailure, throw, throwThe,
+        MonadExceptOf.throw, stepLenTestExcept]
+  | fields count first second =>
+    cases position with
+    | first =>
+      by_cases h : count.val < 1
+      · simp [stepLenIndexedField, one, h, StepLenProjectionFailure, bind, pure,
+          linShowEffectMonad, Option.bind, throw, throwThe, MonadExceptOf.throw, stepLenTestExcept]
+      · cases first <;>
+          simp [stepLenIndexedField, one, h, StepLenProjectionFailure, StepLenFirstFieldDefined,
+            bind, pure, linShowEffectMonad, Option.bind, throw, throwThe, MonadExceptOf.throw,
+            stepLenTestExcept, show (1 : Int) ≤ count.val by omega]
+    | second =>
+      by_cases h : count.val < 2
+      · simp [stepLenIndexedField, two, h, StepLenProjectionFailure, bind, pure,
+          linShowEffectMonad, Option.bind, throw, throwThe, MonadExceptOf.throw, stepLenTestExcept]
+      · cases second <;>
+          simp [stepLenIndexedField, two, h, StepLenProjectionFailure, bind, pure,
+            linShowEffectMonad, Option.bind, throw, throwThe, MonadExceptOf.throw, stepLenTestExcept]
+
+end StepLenProjectionProof
 
 
 open JuliaLean JuliaLean.base.range
@@ -14408,8 +18511,2369 @@ def LogRangeShowStoredFieldsAndEffects : Prop :=
     let observed := showLogRange (logShowTraceOps ops) io r (world, [])
     LinShowRoutingObservation io fieldView observed ∧ LinShowFailureObservation observed
 
+theorem logRangeShowStoredFieldsAndEffects_proven : LogRangeShowStoredFieldsAndEffects := by
+  intro Stream Context T X OpeningResult PrintResult ValueResult LengthResult Result Error World
+    ops io r world
+  let fieldView : LinRange T JInt64 := ⟨r.start, r.stop, r.len, jint 0⟩
+  let Trace := List (LinShowEvent Stream Context T JInt64 Error World Result)
+  let postcondition (outcome :
+      Option (Except (Error × (World × Trace)) (Result × (World × Trace)))) : Prop :=
+    LinShowRoutingObservation io fieldView outcome ∧ LinShowFailureObservation outcome
+  change postcondition (showLogRange (logShowTraceOps ops) io r (world, []))
+  unfold showLogRange
+  repeat' first
+    | apply linShowObserveCall_bind_post (postcondition := postcondition) <;> intros
+    | apply linShowObserveCall_post (postcondition := postcondition) <;> intros
+    | solve
+      | simp [postcondition, LinShowRoutingObservation, LinShowFieldRouting,
+          LinShowCompleteFieldRouting, linShowTypes, linShowContexts, linShowEndpoints,
+          linShowCounts, linShowClosingResults, LinShowFailureObservation,
+          linShowFailures, fieldView, first_LogRange, last_LogRange, length_LogRange, List.IsPrefix]
+
 end JuliaLean.Proofs.base.range.Models2Group20
 
+namespace JuliaLean.Proofs.base.range.Models2Group20
+
+open JuliaLean JuliaLean.base.range JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.base.range.Models2Group20
+
+private theorem rangeBatch_whileInvariant {Error World State : Type}
+    (step : State → RangeEffect Error World (Sum Bool State))
+    (Inv : State → World → Prop)
+    (Post : Except (Error × World) (Bool × World) → Prop)
+    (hstep : ∀ state world, Inv state world →
+      match step state world with
+      | none => True
+      | some (.error failure) => Post (.error failure)
+      | some (.ok (.inl answer, after)) => Post (.ok (answer, after))
+      | some (.ok (.inr next, after)) => Inv next after) :
+    ∀ state world result, equalityWhile step state world = some result →
+      Inv state world → Post result := by
+  apply equalityWhile.fixpoint_induct step
+    (fun loop => ∀ state world result,
+      loop state world = some result → Inv state world → Post result)
+  · refine Lean.Order.admissible_pi_apply
+      (fun (state : State) (f : RangeEffect Error World Bool) =>
+        ∀ world result, f world = some result → Inv state world → Post result) ?_
+    intro state
+    refine Lean.Order.admissible_pi_apply
+      (fun (world : World) (r : Option (Except (Error × World) (Bool × World))) =>
+        ∀ result, r = some result → Inv state world → Post result) ?_
+    intro world
+    refine Lean.Order.admissible_pi
+      (fun (r : Option (Except (Error × World) (Bool × World)))
+           (result : Except (Error × World) (Bool × World)) =>
+        r = some result → Inv state world → Post result) ?_
+    intro result
+    exact Lean.Order.Option.admissible_eq_some (Inv state world → Post result) result
+  · intro loop ih state world result hrun hinv
+    have hs := hstep state world hinv
+    cases hst : step state world with
+    | none => simp [hst] at hrun
+    | some outcome =>
+      rw [hst] at hs
+      cases outcome with
+      | error failure =>
+        simp [hst] at hrun
+        subst hrun
+        exact hs
+      | ok success =>
+        rcases success with ⟨choice, after⟩
+        cases choice with
+        | inl answer =>
+          simp [hst] at hrun
+          subst hrun
+          exact hs
+        | inr next =>
+          simp [hst] at hrun
+          exact ih next after result hrun hs
+
+private theorem rangeBatch_index12 : (jint 1 : JInt64) ≠ jint 2 := by
+  intro equal
+  have values := congrArg (fun x : JInt64 => x.val) equal
+  have two : (jint 2 : JInt64).val = 2 := by
+    change wrapInt .i64 2 = 2
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ 2 ∧ (2 : Int) ≤ 9223372036854775807
+    omega
+  rw [JuliaLean.Proofs.base.range.jint1_val, two] at values
+  omega
+
+private theorem rangeBatch_index21 : (jint 2 : JInt64) ≠ jint 1 := by
+  intro equal
+  exact rangeBatch_index12 equal.symm
+
+section RangeBatchEquality
+variable {R S V Foreign World : Type}
+local notation "BatchError" => EqualityError V Foreign
+local notation "BatchEvent" => EqualityEvent R S V World
+local notation "BatchTrace" => List (ScalarAudit BatchEvent BatchError World)
+local notation "BatchState" => Option V × Option V
+
+private def rangeBatch_failureReady (state : BatchState) (trace : BatchTrace) : Prop :=
+  scalarFailures trace = [] ∧ equalityBadConditions trace = [] ∧
+  (equalityLeftYields trace).getLast? = some state.1 ∧
+  (equalityRightYields trace).getLast? = some state.2
+
+private def rangeBatch_failureStep
+    (result : Option (Except (BatchError × (World × BatchTrace))
+      (Sum Bool BatchState × (World × BatchTrace)))) : Prop :=
+  match result with
+  | none => True
+  | some (.error failure) => EqualityFailureObservation (some (.error failure))
+  | some (.ok (.inl answer, after)) =>
+      EqualityFailureObservation (some (.ok (answer, after)))
+  | some (.ok (.inr state, (_, trace))) => rangeBatch_failureReady state trace
+
+local macro "range_batch_failure_terminal" : tactic =>
+  `(tactic| simp_all [rangeBatch_failureStep, rangeBatch_failureReady,
+    EqualityFailureObservation, equalityBadConditions, equalityLeftYields,
+    equalityRightYields, scalarFailures, scalarSelect, pure, bind, Option.bind, rangeEffectMonad,
+    linShowEffectMonad, throw, throwThe, MonadExceptOf.throw, rangeEffectExcept,
+    List.filterMap_append])
+
+local macro "range_batch_failure_bind" post:term : tactic =>
+  `(tactic| (
+    apply scalarObserve_bind_post (postcondition := $post)
+    case hnone => range_batch_failure_terminal
+    case herror => intro error nextWorld; range_batch_failure_terminal
+    intro value nextWorld))
+
+private theorem rangeBatch_failureIteration
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (state : BatchState) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_failureReady state trace) :
+    rangeBatch_failureStep
+      (equalityIteration (equalityTraceOps ops) r s state (world, trace)) := by
+  rcases state with ⟨yr, ys⟩
+  rcases ready with ⟨hfailures, hbad, hleft, hright⟩
+  cases yr with
+  | none =>
+    simp only [equalityIteration]
+    range_batch_failure_terminal
+  | some yr =>
+    simp only [equalityIteration, equalityTraceOps]
+    range_batch_failure_bind rangeBatch_failureStep
+    cases ys with
+    | none => range_batch_failure_terminal
+    | some ys =>
+      range_batch_failure_bind rangeBatch_failureStep
+      range_batch_failure_bind rangeBatch_failureStep
+      rename_i condition after
+      cases condition with
+      | other bad => range_batch_failure_terminal
+      | bool bit =>
+        cases bit with
+        | false => range_batch_failure_terminal
+        | true =>
+          range_batch_failure_bind rangeBatch_failureStep
+          range_batch_failure_bind rangeBatch_failureStep
+          range_batch_failure_bind rangeBatch_failureStep
+          range_batch_failure_bind rangeBatch_failureStep
+          range_batch_failure_terminal
+
+private theorem rangeBatch_failureLoop
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (state : BatchState) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_failureReady state trace) :
+    EqualityFailureObservation
+      (equalityWhile (equalityIteration (equalityTraceOps ops) r s) state (world, trace)) := by
+  cases hrun : equalityWhile (equalityIteration (equalityTraceOps ops) r s)
+      state (world, trace) with
+  | none => trivial
+  | some result =>
+    apply rangeBatch_whileInvariant
+      (equalityIteration (equalityTraceOps ops) r s)
+      (fun state wt => rangeBatch_failureReady state wt.2)
+      (fun result => EqualityFailureObservation (some result)) ?_
+      state (world, trace) result hrun ready
+    intro state wt hinv
+    rcases wt with ⟨w, t⟩
+    cases hstep : equalityIteration (equalityTraceOps ops) r s state (w, t) with
+    | none => trivial
+    | some result =>
+      rcases result with failure | ⟨choice, after, audit⟩
+      · simpa only [rangeBatch_failureStep, hstep] using
+          rangeBatch_failureIteration ops r s state w t hinv
+      · cases choice <;> simpa only [rangeBatch_failureStep, hstep] using
+          rangeBatch_failureIteration ops r s state w t hinv
+
+private theorem rangeBatch_failureWhole
+    {Code : Type} {Value : Code → Type}
+    (ops : RangeEqualityOps
+      (RangeEffect (EqualityError (Dynamic Code Value) Foreign) World)
+      R S (Dynamic Code Value)) (r : R) (s : S) (world : World) :
+    EqualityFailureObservation (eqAbstractRange (equalityTraceOps ops) r s (world, [])) := by
+  simp only [eqAbstractRange, equalityTraceOps]
+  range_batch_failure_bind EqualityFailureObservation
+  range_batch_failure_bind EqualityFailureObservation
+  range_batch_failure_bind EqualityFailureObservation
+  rename_i condition after
+  cases condition with
+  | other bad => range_batch_failure_terminal
+  | bool bit =>
+    cases bit with
+    | true => range_batch_failure_terminal
+    | false =>
+      range_batch_failure_bind EqualityFailureObservation
+      rename_i zero after
+      cases zero with
+      | other bad => range_batch_failure_terminal
+      | bool bit =>
+        cases bit with
+        | true => range_batch_failure_terminal
+        | false =>
+          range_batch_failure_bind EqualityFailureObservation
+          range_batch_failure_bind EqualityFailureObservation
+          apply rangeBatch_failureLoop
+          range_batch_failure_terminal
+
+private def rangeBatch_flowReady (r : R) (s : S) (trace : BatchTrace) : Prop :=
+  equalityAdvanceArguments trace = equalityIndexedStates trace ∧
+  equalityComparedElements trace = equalityIndexedElements trace ∧
+  (∀ value ∈ equalityLeftRequests trace, value = r) ∧
+  (∀ value ∈ equalityRightRequests trace, value = s)
+
+private def rangeBatch_flowStep (r : R) (s : S)
+    (result : Option (Except (BatchError × (World × BatchTrace))
+      (Sum Bool BatchState × (World × BatchTrace)))) : Prop :=
+  match result with
+  | none => True
+  | some (.error failure) => EqualityDataflowObservation r s (some (.error failure))
+  | some (.ok (.inl answer, after)) =>
+      EqualityDataflowObservation r s (some (.ok (answer, after)))
+  | some (.ok (.inr _, (_, trace))) => rangeBatch_flowReady r s trace
+
+local macro "range_batch_flow_terminal" : tactic =>
+  `(tactic| (
+    simp_all [rangeBatch_flowStep, rangeBatch_flowReady,
+      EqualityDataflowObservation, EqualityIterationDataflow,
+      equalityAdvanceArguments, equalityIndexedStates, equalityComparedElements,
+      equalityIndexedElements, equalityLeftRequests, equalityRightRequests,
+      scalarSelect, rangeBatch_index12, rangeBatch_index21, List.filterMap_append,
+      List.IsPrefix, pure, bind, Option.bind, rangeEffectMonad, linShowEffectMonad,
+      throw, throwThe, MonadExceptOf.throw, rangeEffectExcept]
+    all_goals try simp_all [or_imp, forall_and, and_imp]
+    all_goals exact ⟨by assumption, by assumption⟩))
+
+local macro "range_batch_flow_bind" post:term : tactic =>
+  `(tactic| (
+    apply scalarObserve_bind_post (postcondition := $post)
+    case hnone => range_batch_flow_terminal
+    case herror => intro error nextWorld; range_batch_flow_terminal
+    intro value nextWorld))
+
+private theorem rangeBatch_flowAdvance
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (yr ys : V) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_flowReady r s trace) :
+    rangeBatch_flowStep r s
+      ((do
+        let rstate ← (equalityTraceOps ops).getindex yr (jint 2)
+        let yr ← (equalityTraceOps ops).nextR r rstate
+        let sstate ← (equalityTraceOps ops).getindex ys (jint 2)
+        let ys ← (equalityTraceOps ops).nextS s sstate
+        pure (Sum.inr (yr, ys))) (world, trace)) := by
+  rcases ready with ⟨hstates, helements, hleft, hright⟩
+  simp only [equalityTraceOps]
+  range_batch_flow_bind (rangeBatch_flowStep r s)
+  range_batch_flow_bind (rangeBatch_flowStep r s)
+  range_batch_flow_bind (rangeBatch_flowStep r s)
+  range_batch_flow_bind (rangeBatch_flowStep r s)
+  range_batch_flow_terminal
+
+private theorem rangeBatch_flowObserveTrue (r : R) (s : S) (trace : BatchTrace)
+    (yr ys left right : V) (w₁ w₂ w₃ : World) (ready : rangeBatch_flowReady r s trace) :
+    rangeBatch_flowReady r s
+      (trace ++ [.call, .note (.indexCall yr (jint 1)), .note (.indexed yr (jint 1) left w₁),
+        .call, .note (.indexCall ys (jint 1)), .note (.indexed ys (jint 1) right w₂),
+        .call, .note (.elementOperands left right), .note (.condition .elements (.bool true) w₃)]) := by
+  rcases ready with ⟨hstates, helements, hleft, hright⟩
+  range_batch_flow_terminal
+
+private theorem rangeBatch_flowIteration
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (state : BatchState) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_flowReady r s trace) :
+    rangeBatch_flowStep r s
+      (equalityIteration (equalityTraceOps ops) r s state (world, trace)) := by
+  rcases state with ⟨yr, ys⟩
+  rcases ready with ⟨hstates, helements, hleft, hright⟩
+  cases yr with
+  | none =>
+    simp only [equalityIteration]
+    range_batch_flow_terminal
+  | some yr =>
+    simp only [equalityIteration, equalityTraceOps]
+    range_batch_flow_bind (rangeBatch_flowStep r s)
+    cases ys with
+    | none => range_batch_flow_terminal
+    | some ys =>
+      range_batch_flow_bind (rangeBatch_flowStep r s)
+      range_batch_flow_bind (rangeBatch_flowStep r s)
+      rename_i condition after
+      cases condition with
+      | other bad => range_batch_flow_terminal
+      | bool bit =>
+        cases bit with
+        | false => range_batch_flow_terminal
+        | true =>
+          apply rangeBatch_flowAdvance
+          simp only [List.append_assoc, List.map_cons, List.map_nil, List.cons_append, List.nil_append]
+          apply rangeBatch_flowObserveTrue
+          exact ⟨hstates, helements, hleft, hright⟩
+
+private theorem rangeBatch_flowLoop
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (state : BatchState) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_flowReady r s trace) :
+    EqualityDataflowObservation r s
+      (equalityWhile (equalityIteration (equalityTraceOps ops) r s) state (world, trace)) := by
+  cases hrun : equalityWhile (equalityIteration (equalityTraceOps ops) r s)
+      state (world, trace) with
+  | none => trivial
+  | some result =>
+    apply rangeBatch_whileInvariant
+      (equalityIteration (equalityTraceOps ops) r s)
+      (fun _ wt => rangeBatch_flowReady r s wt.2)
+      (fun result => EqualityDataflowObservation r s (some result)) ?_
+      state (world, trace) result hrun ready
+    intro state wt hinv
+    rcases wt with ⟨w, t⟩
+    cases hstep : equalityIteration (equalityTraceOps ops) r s state (w, t) with
+    | none => trivial
+    | some result =>
+      rcases result with failure | ⟨choice, after, audit⟩
+      · simpa only [rangeBatch_flowStep, hstep] using
+          rangeBatch_flowIteration ops r s state w t hinv
+      · cases choice <;> simpa only [rangeBatch_flowStep, hstep] using
+          rangeBatch_flowIteration ops r s state w t hinv
+
+private theorem rangeBatch_flowWhole
+    {Code : Type} {Value : Code → Type}
+    (ops : RangeEqualityOps
+      (RangeEffect (EqualityError (Dynamic Code Value) Foreign) World)
+      R S (Dynamic Code Value)) (r : R) (s : S) (world : World) :
+    EqualityDataflowObservation r s
+      (eqAbstractRange (equalityTraceOps ops) r s (world, [])) := by
+  simp only [eqAbstractRange, equalityTraceOps]
+  range_batch_flow_bind (EqualityDataflowObservation r s)
+  range_batch_flow_bind (EqualityDataflowObservation r s)
+  range_batch_flow_bind (EqualityDataflowObservation r s)
+  rename_i condition after
+  cases condition with
+  | other bad => range_batch_flow_terminal
+  | bool bit =>
+    cases bit with
+    | true => range_batch_flow_terminal
+    | false =>
+      range_batch_flow_bind (EqualityDataflowObservation r s)
+      rename_i zero after
+      cases zero with
+      | other bad => range_batch_flow_terminal
+      | bool bit =>
+        cases bit with
+        | true => range_batch_flow_terminal
+        | false =>
+          range_batch_flow_bind (EqualityDataflowObservation r s)
+          range_batch_flow_bind (EqualityDataflowObservation r s)
+          apply rangeBatch_flowLoop
+          range_batch_flow_terminal
+
+private def rangeBatch_noSignal (trace : BatchTrace) : Prop :=
+  ∀ kind value world,
+    ScalarAudit.note (EqualityEvent.condition kind value world) ∈ trace →
+    ¬ EqualityStopSignal kind value
+
+private def rangeBatch_decisionReady (state : BatchState) (world : World)
+    (trace : BatchTrace) : Prop :=
+  equalityConditions .lengthDifferent trace = [.bool false] ∧
+  equalityConditions .lengthZero trace = [.bool false] ∧
+  rangeBatch_noSignal trace ∧
+  (equalityLeftYields trace).getLast? = some state.1 ∧
+  (equalityRightYields trace).length = (equalityLeftYields trace).length ∧
+  (∀ value ∈ equalityConditions .elements trace, value = .bool true) ∧
+  ∃ yielded, trace.getLast? = some (.note (.rightYield yielded world))
+
+private def rangeBatch_decisionStep
+    (result : Option (Except (BatchError × (World × BatchTrace))
+      (Sum Bool BatchState × (World × BatchTrace)))) : Prop :=
+  match result with
+  | none => True
+  | some (.error failure) => EqualityDecisionObservation (some (.error failure))
+  | some (.ok (.inl answer, after)) =>
+      EqualityDecisionObservation (some (.ok (answer, after)))
+  | some (.ok (.inr state, (world, trace))) => rangeBatch_decisionReady state world trace
+
+private theorem rangeBatch_quietTerminal (trace : BatchTrace)
+    (quiet : rangeBatch_noSignal trace) : EqualityTerminalSignals trace := by
+  intro kind value world hmem hstop
+  exact False.elim (quiet kind value world hmem hstop)
+
+private theorem rangeBatch_quietAppend (trace tail : BatchTrace)
+    (htrace : rangeBatch_noSignal trace) (htail : rangeBatch_noSignal tail) :
+    rangeBatch_noSignal (trace ++ tail) := by
+  intro kind value world hmem
+  rcases List.mem_append.mp hmem with h | h
+  · exact htrace kind value world h
+  · exact htail kind value world h
+
+private theorem rangeBatch_terminalAppend (trace tail : BatchTrace)
+    (htrace : rangeBatch_noSignal trace) (htail : EqualityTerminalSignals tail) :
+    EqualityTerminalSignals (trace ++ tail) := by
+  intro kind value world hmem hstop
+  rcases List.mem_append.mp hmem with h | h
+  · exact False.elim (htrace kind value world h hstop)
+  · have ht := htail kind value world h hstop
+    cases tail with
+    | nil => simp at h
+    | cons e es => simpa [List.getLast?_append, ht]
+
+local macro "range_batch_signals" : tactic =>
+  `(tactic| (
+    first
+    | (exact rangeBatch_quietTerminal _ (by assumption))
+    | (apply rangeBatch_terminalAppend _ _ (by assumption))
+    | (apply rangeBatch_quietAppend _ _ (by assumption))
+    | skip
+    all_goals (first | unfold EqualityTerminalSignals | unfold rangeBatch_noSignal)
+    all_goals intro kind value world hmem
+    all_goals simp at hmem
+    all_goals solve
+    | exact False.elim hmem
+    | (rcases hmem with ⟨hk, hv, hw⟩; simp [hk, hv, hw, EqualityStopSignal])
+    | (rcases hmem with hm | hm <;> rcases hm with ⟨hk, hv, hw⟩ <;>
+        simp [hk, hv, hw, EqualityStopSignal])))
+
+local macro "range_batch_decision_terminal" : tactic =>
+  `(tactic| (
+    simp [rangeBatch_decisionStep, rangeBatch_decisionReady, EqualityDecisionObservation,
+      EqualityDecisionWitness, equalityConditions, equalityIterationWork, equalityLeftYields,
+      equalityRightYields, scalarSelect, List.filterMap_append, pure, bind, Option.bind,
+      rangeEffectMonad, linShowEffectMonad, throw, throwThe, MonadExceptOf.throw, rangeEffectExcept]
+    all_goals repeat' apply And.intro
+    all_goals try simp_all [or_imp, forall_and, and_imp]
+    all_goals first
+    | assumption
+    | range_batch_signals
+    | (intro value event hmem observed
+       apply_assumption
+       exact List.mem_filterMap.mpr ⟨event, hmem, observed⟩)))
+
+local macro "range_batch_decision_bind" post:term : tactic =>
+  `(tactic| (
+    apply scalarObserve_bind_post (postcondition := $post)
+    case hnone => trivial
+    case herror => intro error nextWorld; range_batch_decision_terminal
+    intro value nextWorld))
+
+private theorem rangeBatch_decisionIteration
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (state : BatchState) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_decisionReady state world trace) :
+    rangeBatch_decisionStep
+      (equalityIteration (equalityTraceOps ops) r s state (world, trace)) := by
+  rcases state with ⟨yr, ys⟩
+  rcases ready with ⟨hdiff, hzero, hquiet, hleft, hcount, helements, yielded, hlast⟩
+  cases yr with
+  | none =>
+    have hterminal := rangeBatch_quietTerminal trace hquiet
+    simp only [equalityIteration]
+    change EqualityDecisionObservation (some (.ok (true, (world, trace))))
+    refine ⟨hterminal, Or.inr ⟨hdiff, hzero, hleft, hcount, helements, yielded, hlast⟩⟩
+  | some yr =>
+    simp only [equalityIteration, equalityTraceOps]
+    range_batch_decision_bind rangeBatch_decisionStep
+    cases ys with
+    | none => range_batch_decision_terminal
+    | some ys =>
+      range_batch_decision_bind rangeBatch_decisionStep
+      range_batch_decision_bind rangeBatch_decisionStep
+      rename_i condition after
+      cases condition with
+      | other bad => range_batch_decision_terminal
+      | bool bit =>
+        cases bit with
+        | false => range_batch_decision_terminal
+        | true =>
+          range_batch_decision_bind rangeBatch_decisionStep
+          range_batch_decision_bind rangeBatch_decisionStep
+          range_batch_decision_bind rangeBatch_decisionStep
+          range_batch_decision_bind rangeBatch_decisionStep
+          range_batch_decision_terminal
+
+private theorem rangeBatch_decisionLoop
+    (ops : RangeEqualityOps (RangeEffect BatchError World) R S V)
+    (r : R) (s : S) (state : BatchState) (world : World) (trace : BatchTrace)
+    (ready : rangeBatch_decisionReady state world trace) :
+    EqualityDecisionObservation
+      (equalityWhile (equalityIteration (equalityTraceOps ops) r s) state (world, trace)) := by
+  cases hrun : equalityWhile (equalityIteration (equalityTraceOps ops) r s)
+      state (world, trace) with
+  | none => trivial
+  | some result =>
+    apply rangeBatch_whileInvariant
+      (equalityIteration (equalityTraceOps ops) r s)
+      (fun state wt => rangeBatch_decisionReady state wt.1 wt.2)
+      (fun result => EqualityDecisionObservation (some result)) ?_
+      state (world, trace) result hrun ready
+    intro state wt hinv
+    rcases wt with ⟨w, t⟩
+    cases hstep : equalityIteration (equalityTraceOps ops) r s state (w, t) with
+    | none => trivial
+    | some result =>
+      rcases result with failure | ⟨choice, after, audit⟩
+      · simpa only [rangeBatch_decisionStep, hstep] using
+          rangeBatch_decisionIteration ops r s state w t hinv
+      · cases choice <;> simpa only [rangeBatch_decisionStep, hstep] using
+          rangeBatch_decisionIteration ops r s state w t hinv
+
+private theorem rangeBatch_decisionWhole
+    {Code : Type} {Value : Code → Type}
+    (ops : RangeEqualityOps
+      (RangeEffect (EqualityError (Dynamic Code Value) Foreign) World)
+      R S (Dynamic Code Value)) (r : R) (s : S) (world : World) :
+    EqualityDecisionObservation (eqAbstractRange (equalityTraceOps ops) r s (world, [])) := by
+  simp only [eqAbstractRange, equalityTraceOps]
+  range_batch_decision_bind EqualityDecisionObservation
+  range_batch_decision_bind EqualityDecisionObservation
+  range_batch_decision_bind EqualityDecisionObservation
+  rename_i condition after
+  cases condition with
+  | other bad => range_batch_decision_terminal
+  | bool bit =>
+    cases bit with
+    | true => range_batch_decision_terminal
+    | false =>
+      range_batch_decision_bind EqualityDecisionObservation
+      rename_i zero after
+      cases zero with
+      | other bad => range_batch_decision_terminal
+      | bool bit =>
+        cases bit with
+        | true => range_batch_decision_terminal
+        | false =>
+          range_batch_decision_bind EqualityDecisionObservation
+          range_batch_decision_bind EqualityDecisionObservation
+          apply rangeBatch_decisionLoop
+          range_batch_decision_terminal
+
+end RangeBatchEquality
+
+section RangeBatchMany
+variable {R1 R2 R3 RangeCode AccCode Error World : Type}
+variable {RangeValue : RangeCode → Type} {AccValue : AccCode → Type}
+local notation "RV" => Dynamic RangeCode RangeValue
+local notation "AV" => Dynamic AccCode AccValue
+local notation "MEv" => ManyIntersectEvent R1 R2 R3 RV AV
+local notation "MTrace" => List (ScalarAudit MEv Error World)
+
+private theorem rangeBatch_prefixElement {A : Type}
+    (consumed : List A) (head : A) (tail : List A)
+    (h : consumed.length < (consumed ++ head :: tail).length) :
+    (consumed ++ head :: tail)[consumed.length]'h = head := by
+  induction consumed with
+  | nil => rfl
+  | cons value consumed ih => simpa using ih (by simpa using h)
+
+private theorem rangeBatch_argumentIndex (args : RangeArguments RangeCode RangeValue)
+    (consumed : List RV) (h : consumed.length ≤ args.values.length) :
+    (jint ((consumed.length : Int) + 1) : JInt64).val = (consumed.length : Int) + 1 := by
+  have bound := args.fieldCountFits
+  change args.values.length ≤ 4294967295 at bound
+  change wrapInt .i64 ((consumed.length : Int) + 1) = _
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ (consumed.length : Int) + 1 ∧
+    (consumed.length : Int) + 1 ≤ 9223372036854775807
+  omega
+
+private theorem rangeBatch_argumentsDone (args : RangeArguments RangeCode RangeValue)
+    (consumed : List RV) (h : args.values = consumed) :
+    rangeArgumentsIterate args (jint ((consumed.length : Int) + 1)) = none := by
+  have hi := rangeBatch_argumentIndex args consumed
+    (by simpa only [h] using Nat.le_refl consumed.length)
+  have outside : ¬ (1 ≤ (consumed.length : Int) + 1 ∧
+      (consumed.length : Int) + 1 ≤ (args.values.length : Int)) := by
+    rw [h]
+    omega
+  simp only [rangeArgumentsIterate, rangeArgumentsLength, hi, dif_neg outside]
+
+private theorem rangeBatch_argumentsNext (args : RangeArguments RangeCode RangeValue)
+    (consumed : List RV) (head : RV) (tail : List RV)
+    (h : args.values = consumed ++ head :: tail) :
+    rangeArgumentsIterate args (jint ((consumed.length : Int) + 1)) =
+      some (head, jint (((consumed ++ [head]).length : Int) + 1)) := by
+  have hi := rangeBatch_argumentIndex args consumed (by rw [h]; simp)
+  generalize hidx : (jint ((consumed.length : Int) + 1) : JInt64) = index at hi ⊢
+  have inside : 1 ≤ index.val ∧ index.val ≤ (rangeArgumentsLength args).val := by
+    change 1 ≤ index.val ∧ index.val ≤ (args.values.length : Int)
+    rw [hi, h]
+    simp only [List.length_append, List.length_cons]
+    omega
+  unfold rangeArgumentsIterate
+  rw [dif_pos inside]
+  apply congrArg some
+  have getAt (xs : List RV) (idx : Nat) (valid : idx < xs.length)
+      (hxs : xs = consumed ++ head :: tail) (hidx : idx = consumed.length) :
+      xs[idx] = head := by
+    subst xs
+    subst idx
+    exact rangeBatch_prefixElement consumed head tail valid
+  apply Prod.ext
+  · have hp := congrArg (fun n : Int => (n - 1).toNat) hi
+    have hp' : (((consumed.length : Int) + 1) - 1).toNat = consumed.length := by simp
+    exact getAt args.values _ _ h (hp.trans hp')
+  · have hs : Add.add index (jint 1) =
+        (jint (((consumed ++ [head]).length : Int) + 1) : JInt64) := by
+      apply Subtype.ext
+      change wrapInt .i64 (index.val + (jint 1 : JInt64).val) =
+        wrapInt .i64 (((consumed ++ [head]).length : Int) + 1)
+      rw [hi, JuliaLean.Proofs.base.range.jint1_val]
+      apply congrArg (wrapInt .i64)
+      simp [Int.add_assoc]
+    with_unfolding_all exact hs
+
+private def rangeBatch_manyReady (r1 : R1) (r2 : R2) (r3 : R3)
+    (consumed : List RV) (acc : AV) (trace : MTrace) : Prop :=
+  manyFirstArgs trace = [(r1, r2)] ∧ manyThirdArgs trace = [r3] ∧
+  manyTailArgs trace = consumed ∧
+  manyResults trace = manyAccumulatorArgs trace ++ [acc] ∧
+  (manyResults trace).length = consumed.length + 2 ∧
+  trace.getLast? = some (.note (.result acc)) ∧ scalarFailures trace = []
+
+private def rangeBatch_manyPost (r1 : R1) (r2 : R2) (r3 : R3) (rest : List RV)
+    (result : Option (Except (Error × (World × MTrace)) (AV × (World × MTrace)))) : Prop :=
+  ManyIntersectionObservation r1 r2 r3 rest result ∧ ScalarFailureObservation result
+
+local macro "range_batch_many_terminal" : tactic =>
+  `(tactic| (simp_all [rangeBatch_manyPost, rangeBatch_manyReady,
+    ManyIntersectionObservation, ManyIntersectionPrefix, ScalarFailureObservation,
+    manyFirstArgs, manyThirdArgs, manyTailArgs, manyAccumulatorArgs, manyResults,
+    scalarSelect, scalarFailures, List.filterMap_append, List.IsPrefix,
+    List.append_assoc, pure, bind, Option.bind, rangeEffectMonad, linShowEffectMonad]
+    <;> omega))
+
+private theorem rangeBatch_manyTail
+    (ops : IntersectManyOps (LinShowEffect Error World) R1 R2 R3 RV AV)
+    (r1 : R1) (r2 : R2) (r3 : R3) (args : RangeArguments RangeCode RangeValue)
+    (remaining : List RV) :
+    ∀ (consumed : List RV), args.values = consumed ++ remaining →
+    ∀ (acc : AV) (world : World) (trace : MTrace),
+    rangeBatch_manyReady r1 r2 r3 consumed acc trace →
+    rangeBatch_manyPost r1 r2 r3 args.values
+      (intersectManyTail (manyIntersectTraceOps ops) args acc
+        (jint ((consumed.length : Int) + 1)) (world, trace)) := by
+  induction remaining with
+  | nil =>
+    intro consumed h acc world trace ready
+    have done : args.values = consumed := by simpa using h
+    rcases ready with ⟨hfirst, hthird, htail, hresults, hlength, hlast, hfailures⟩
+    rw [intersectManyTail.eq_def, rangeBatch_argumentsDone args consumed done]
+    range_batch_many_terminal
+  | cons head remaining ih =>
+    intro consumed h acc world trace ready
+    rcases ready with ⟨hfirst, hthird, htail, hresults, hlength, hlast, hfailures⟩
+    rw [intersectManyTail.eq_def, rangeBatch_argumentsNext args consumed head remaining h]
+    cases hcall : ops.next acc head world with
+    | none => simp [manyIntersectTraceOps, scalarObserve, hcall, rangeBatch_manyPost,
+        ManyIntersectionObservation, ScalarFailureObservation]
+    | some result =>
+      rcases result with ⟨error, after⟩ | ⟨next, after⟩
+      · simp only [manyIntersectTraceOps, scalarObserve, hcall]
+        range_batch_many_terminal
+      · simp only [manyIntersectTraceOps, scalarObserve, hcall]
+        apply ih (consumed ++ [head])
+        · simpa [List.append_assoc] using h
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+            simp_all only [manyFirstArgs, manyThirdArgs, manyTailArgs, manyAccumulatorArgs,
+              manyResults, scalarSelect, scalarFailures, List.filterMap_append, List.map_cons,
+              List.map_nil, List.append_assoc, List.getLast?_append, List.length_append,
+              List.length_cons, List.length_nil, List.append_nil, List.nil_append,
+              List.filterMap_cons, List.filterMap_nil, Option.or_some,
+              Option.some_or, Option.getD_some, Option.some.injEq, List.getLast?_singleton,
+              Nat.add_assoc, Nat.reduceAdd] <;> omega
+
+private theorem rangeBatch_manyWhole
+    (ops : IntersectManyOps (LinShowEffect Error World) R1 R2 R3 RV AV)
+    (r1 : R1) (r2 : R2) (r3 : R3) (rest : RangeArguments RangeCode RangeValue)
+    (world : World) :
+    rangeBatch_manyPost r1 r2 r3 rest.values
+      (intersectRangesMany (manyIntersectTraceOps ops) r1 r2 r3 rest (world, [])) := by
+  simp only [intersectRangesMany, manyIntersectTraceOps]
+  apply scalarObserve_bind_post (postcondition := rangeBatch_manyPost r1 r2 r3 rest.values)
+  · range_batch_many_terminal
+  · intro error after
+    range_batch_many_terminal
+  · intro first after
+    apply scalarObserve_bind_post (postcondition := rangeBatch_manyPost r1 r2 r3 rest.values)
+    · range_batch_many_terminal
+    · intro error after
+      range_batch_many_terminal
+    · intro initial after
+      apply rangeBatch_manyTail ops r1 r2 r3 rest rest.values [] (by simp)
+      range_batch_many_terminal
+
+end RangeBatchMany
+
+
+/-- No numerical input is exposed by this dispatch-parametric statement. -/
+def RangeEqualityDecisionEvidenceReasonable : Prop :=
+  ∀ (R S Code Foreign World : Type) (Value : Code → Type)
+    (ops : RangeEqualityOps
+      (RangeEffect (EqualityError (Dynamic Code Value) Foreign) World)
+      R S (Dynamic Code Value)) (r : R) (s : S) (world : World),
+    EqualityDecisionObservation (eqAbstractRange (equalityTraceOps ops) r s (world, []))
+
+theorem RangeEqualityDecisionEvidenceReasonable_weaken :
+    RangeEqualityDecisionEvidence → RangeEqualityDecisionEvidenceReasonable := by
+  intro h R S Code Foreign World Value ops r s world
+  apply h R S Code Foreign World Value ops r s world
+
+theorem RangeEqualityDecisionEvidenceReasonable_proven :
+    RangeEqualityDecisionEvidenceReasonable := by
+  intro R S Code Foreign World Value ops r s world
+  exact rangeBatch_decisionWhole ops r s world
+
+theorem RangeEqualityDecisionEvidence_proven : RangeEqualityDecisionEvidence := by
+  intro R S Code Foreign World Value ops r s world
+  exact rangeBatch_decisionWhole ops r s world
+
+/-- No numerical input is exposed by this dispatch-parametric statement. -/
+def RangeEqualityFailurePreservesStateReasonable : Prop :=
+  ∀ (R S Code Foreign World : Type) (Value : Code → Type)
+    (ops : RangeEqualityOps
+      (RangeEffect (EqualityError (Dynamic Code Value) Foreign) World)
+      R S (Dynamic Code Value)) (r : R) (s : S) (world : World),
+    EqualityFailureObservation (eqAbstractRange (equalityTraceOps ops) r s (world, []))
+
+theorem RangeEqualityFailurePreservesStateReasonable_weaken :
+    RangeEqualityFailurePreservesState → RangeEqualityFailurePreservesStateReasonable := by
+  intro h R S Code Foreign World Value ops r s world
+  apply h R S Code Foreign World Value ops r s world
+
+theorem RangeEqualityFailurePreservesStateReasonable_proven :
+    RangeEqualityFailurePreservesStateReasonable := by
+  intro R S Code Foreign World Value ops r s world
+  exact rangeBatch_failureWhole ops r s world
+
+theorem RangeEqualityFailurePreservesState_proven : RangeEqualityFailurePreservesState := by
+  intro R S Code Foreign World Value ops r s world
+  exact rangeBatch_failureWhole ops r s world
+
+/-- No numerical input is exposed by this dispatch-parametric statement. -/
+def RangeEqualityIterationDataflowReasonable : Prop :=
+  ∀ (R S Code Foreign World : Type) (Value : Code → Type)
+    (ops : RangeEqualityOps
+      (RangeEffect (EqualityError (Dynamic Code Value) Foreign) World)
+      R S (Dynamic Code Value)) (r : R) (s : S) (world : World),
+    EqualityDataflowObservation r s (eqAbstractRange (equalityTraceOps ops) r s (world, []))
+
+theorem RangeEqualityIterationDataflowReasonable_weaken :
+    RangeEqualityIterationDataflow → RangeEqualityIterationDataflowReasonable := by
+  intro h R S Code Foreign World Value ops r s world
+  apply h R S Code Foreign World Value ops r s world
+
+theorem RangeEqualityIterationDataflowReasonable_proven :
+    RangeEqualityIterationDataflowReasonable := by
+  intro R S Code Foreign World Value ops r s world
+  exact rangeBatch_flowWhole ops r s world
+
+theorem RangeEqualityIterationDataflow_proven : RangeEqualityIterationDataflow := by
+  intro R S Code Foreign World Value ops r s world
+  exact rangeBatch_flowWhole ops r s world
+
+def ManyRangeIntersectionArgumentContinuityReasonable : Prop :=
+  ∀ (R1 R2 R3 RangeCode AccCode Error World : Type)
+    (RangeValue : RangeCode → Type) (AccValue : AccCode → Type)
+    (ops : IntersectManyOps (LinShowEffect Error World) R1 R2 R3
+      (Dynamic RangeCode RangeValue) (Dynamic AccCode AccValue))
+    (r1 : R1) (r2 : R2) (r3 : R3) (rest : RangeArguments RangeCode RangeValue) (world : World),
+    JuliaLean.Reasonable.ReasonableInt (Int.ofNat rest.values.length) →
+    let observed := intersectRangesMany (manyIntersectTraceOps ops) r1 r2 r3 rest (world, [])
+    ManyIntersectionObservation r1 r2 r3 rest.values observed ∧ ScalarFailureObservation observed
+
+theorem ManyRangeIntersectionArgumentContinuityReasonable_weaken :
+    ManyRangeIntersectionArgumentContinuity → ManyRangeIntersectionArgumentContinuityReasonable := by
+  intro h R1 R2 R3 RangeCode AccCode Error World RangeValue AccValue ops r1 r2 r3 rest world _
+  apply h R1 R2 R3 RangeCode AccCode Error World RangeValue AccValue ops r1 r2 r3 rest world
+
+theorem ManyRangeIntersectionArgumentContinuityReasonable_proven :
+    ManyRangeIntersectionArgumentContinuityReasonable := by
+  intro R1 R2 R3 RangeCode AccCode Error World RangeValue AccValue ops r1 r2 r3 rest world _
+  exact rangeBatch_manyWhole ops r1 r2 r3 rest world
+
+theorem ManyRangeIntersectionArgumentContinuity_proven : ManyRangeIntersectionArgumentContinuity := by
+  intro R1 R2 R3 RangeCode AccCode Error World RangeValue AccValue ops r1 r2 r3 rest world
+  exact rangeBatch_manyWhole ops r1 r2 r3 rest world
+
+end JuliaLean.Proofs.base.range.Models2Group20
+
+namespace JuliaLean.Proofs.base.range.Models2Group20
+
+open JuliaLean JuliaLean.base.range JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.Proofs.base.range.Models2Group20
+
+section RangeStepLenFailureComposition
+variable {T R S L F G V A Z Bad P Stream Output Foreign World : Type}
+local notation "Err" => StepLenTestError Bad Foreign
+local notation "Ev" => StepLenShowEvent R S L F G V A Bad P Stream Output World
+local notation "Trace" => List (ScalarAudit Ev Err World)
+local notation "State" => World × Trace
+
+private def rangeSL_safeOutcome {α : Type}
+    (result : Option (Except (Err × State) (α × State))) : Prop :=
+  match result with
+  | none => True
+  | some (.ok (_, (_, trace))) => scalarFailures trace = []
+  | some (.error (error, (world, trace))) =>
+      (scalarFailures trace = [(error, world)] ∧ trace.getLast? = some (.failed error world)) ∨
+      (scalarFailures trace = [] ∧ ∃ native,
+        error = .caller native ∧ StepLenCallerFailureAtEnd native world trace)
+
+private def rangeSL_safe {α : Type} (action : LinShowEffect Err State α) : Prop :=
+  ∀ world trace, scalarFailures trace = [] → rangeSL_safeOutcome (action (world, trace))
+
+private theorem rangeSL_failuresAppend (xs ys : Trace) :
+    scalarFailures (xs ++ ys) = scalarFailures xs ++ scalarFailures ys := by
+  simp [scalarFailures]
+
+private theorem rangeSL_failuresNotes (events : List Ev) :
+    scalarFailures (events.map ScalarAudit.note : Trace) = [] := by
+  induction events with
+  | nil => rfl
+  | cons event events ih => simpa [scalarFailures] using ih
+
+private theorem rangeSL_failuresCall : scalarFailures ([.call] : Trace) = [] := rfl
+private theorem rangeSL_failuresNote (event : Ev) : scalarFailures ([.note event] : Trace) = [] := rfl
+private theorem rangeSL_failuresFailed (error : Err) (world : World) :
+    scalarFailures ([.failed error world] : Trace) = [(error, world)] := rfl
+private theorem rangeSL_failuresConsCall (trace : Trace) :
+    scalarFailures (.call :: trace) = scalarFailures trace := rfl
+
+private theorem rangeSL_failuresConsNote (event : Ev) (trace : Trace) :
+    scalarFailures (.note event :: trace) = scalarFailures trace := rfl
+
+private theorem rangeSL_failuresNil : scalarFailures ([] : Trace) = [] := rfl
+
+attribute [local simp] rangeSL_failuresConsCall rangeSL_failuresConsNote rangeSL_failuresNil
+  rangeSL_failuresAppend rangeSL_failuresNotes rangeSL_failuresCall rangeSL_failuresNote
+  rangeSL_failuresFailed
+
+private theorem rangeSL_pureSafe {α : Type} (value : α) :
+    rangeSL_safe (pure value : LinShowEffect Err State α) := by
+  intro world trace hquiet
+  apply hquiet
+
+private theorem rangeSL_pureBindFn {α β : Type} (value : α)
+    (next : α → LinShowEffect Err State β) :
+    ((pure value : LinShowEffect Err State α) >>= next) = next value := rfl
+
+private theorem rangeSL_bindSafe {α β : Type}
+    (action : LinShowEffect Err State α) (next : α → LinShowEffect Err State β)
+    (haction : rangeSL_safe action) (hnext : ∀ value, rangeSL_safe (next value)) :
+    rangeSL_safe (action >>= next) := by
+  intro world trace hquiet
+  have ha := haction world trace hquiet
+  cases observed : action (world, trace) with
+  | none =>
+      simp [bind, linShowEffectMonad, rangeEffectMonad, Option.bind, observed, rangeSL_safeOutcome]
+  | some result =>
+      cases result with
+      | error failure =>
+          simpa only [bind, linShowEffectMonad, rangeEffectMonad, Option.bind, observed, pure,
+            Pure.pure, rangeSL_safeOutcome] using ha
+      | ok success =>
+          rcases success with ⟨value, after, tail⟩
+          have htail : scalarFailures tail = [] := by
+            simpa only [observed, rangeSL_safeOutcome] using ha
+          simpa only [bind, linShowEffectMonad, rangeEffectMonad, Option.bind, observed] using
+            hnext value after tail htail
+
+private theorem rangeSL_observeSafe {α : Type}
+    (before : List Ev) (after : α → World → List Ev) (action : LinShowEffect Err World α) :
+    rangeSL_safe (scalarObserve before after action) := by
+  intro world trace hquiet
+  cases observed : action world with
+  | none => simp [scalarObserve, observed, rangeSL_safeOutcome]
+  | some result =>
+      cases result with
+      | error failure =>
+          rcases failure with ⟨error, afterWorld⟩
+          simp only [scalarObserve, observed, rangeSL_safeOutcome,
+            rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+            rangeSL_failuresFailed, hquiet, List.nil_append, List.getLast?_append]
+          exact Or.inl ⟨trivial, rfl⟩
+      | ok success =>
+          rcases success with ⟨value, afterWorld⟩
+          simp [scalarObserve, observed, rangeSL_safeOutcome,
+            rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall, hquiet]
+
+private theorem rangeSL_destructureSafe
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (decomposition : A) : rangeSL_safe (stepLenDestructure (stepLenTraceOps ops) decomposition) := by
+  intro world trace hquiet
+  have one : (JInt.wrap .u32 1).val = 1 := by decide
+  have two : (JInt.wrap .u32 2).val = 2 := by decide
+  unfold stepLenDestructure
+  apply scalarObserve_bind_post (postcondition := rangeSL_safeOutcome)
+  · trivial
+  · intro error afterWorld
+    simp [rangeSL_safeOutcome, rangeSL_failuresAppend, rangeSL_failuresNotes,
+      rangeSL_failuresCall, rangeSL_failuresFailed, hquiet, List.getLast?_append]
+  · intro object afterWorld
+    cases object with
+    | moduleValue =>
+        simp [stepLenIndexedField, rangeSL_safeOutcome, StepLenCallerFailureAtEnd,
+          StepLenProjectionFailure, bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+          throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+          rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+          rangeSL_failuresNote, hquiet, List.getLast?_append]
+    | fields count first second =>
+        by_cases hfirst : count.val < 1
+        · simp [stepLenIndexedField, one, hfirst, rangeSL_safeOutcome,
+            StepLenCallerFailureAtEnd, StepLenProjectionFailure,
+            bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+            throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+            rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+            rangeSL_failuresNote, hquiet, List.getLast?_append]
+        · have hfirstDefined : 1 ≤ count.val := by omega
+          cases first with
+          | none =>
+              simp [stepLenIndexedField, one, hfirst, rangeSL_safeOutcome,
+                StepLenCallerFailureAtEnd, StepLenProjectionFailure,
+                bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+                throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+                rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+                rangeSL_failuresNote, hquiet, List.getLast?_append]
+          | some high =>
+              by_cases hsecond : count.val < 2
+              · simp [stepLenIndexedField, one, two, hfirst, hsecond, rangeSL_safeOutcome,
+                  StepLenCallerFailureAtEnd, StepLenProjectionFailure, StepLenFirstFieldDefined,
+                  hfirstDefined, bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+                  throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+                  rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+                  rangeSL_failuresNote, hquiet, List.getLast?_append]
+              · cases second with
+                | none =>
+                    simp [stepLenIndexedField, one, two, hfirst, hsecond, rangeSL_safeOutcome,
+                      StepLenCallerFailureAtEnd, StepLenProjectionFailure, StepLenFirstFieldDefined,
+                      hfirstDefined, bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+                      throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+                      rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+                      rangeSL_failuresNote, hquiet, List.getLast?_append]
+                | some state =>
+                    simp only [stepLenIndexedField, one, two, hfirst, hsecond, if_false,
+                      rangeSL_pureBindFn]
+                    apply scalarObserve_bind_post (postcondition := rangeSL_safeOutcome)
+                    · trivial
+                    · intro error nextWorld
+                      simp [rangeSL_safeOutcome, rangeSL_failuresAppend,
+                        rangeSL_failuresNotes, rangeSL_failuresCall,
+                        rangeSL_failuresFailed, rangeSL_failuresNote,
+                        hquiet, List.getLast?_append]
+                    · intro nextObject nextWorld
+                      cases nextObject with
+                      | moduleValue =>
+                          simp [stepLenIndexedField, rangeSL_safeOutcome,
+                            StepLenCallerFailureAtEnd, StepLenProjectionFailure,
+                            bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+                            throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+                            rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+                            rangeSL_failuresNote, hquiet, List.getLast?_append]
+                      | fields nextCount low unused =>
+                          by_cases hlow : nextCount.val < 1
+                          · simp [stepLenIndexedField, one, hlow, rangeSL_safeOutcome,
+                              StepLenCallerFailureAtEnd, StepLenProjectionFailure,
+                              bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+                              throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+                              rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+                              rangeSL_failuresNote, hquiet, List.getLast?_append]
+                          · cases low <;>
+                              simp [stepLenIndexedField, one, hlow, rangeSL_safeOutcome,
+                                StepLenCallerFailureAtEnd, StepLenProjectionFailure,
+                                bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+                                throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+                                rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+                                rangeSL_failuresNote, hquiet, List.getLast?_append]
+
+private theorem rangeSL_stepSafe
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (r : StepLenArgument T R S L F G) : rangeSL_safe (stepLenStep (stepLenTraceOps ops) r) := by
+  cases r <;> simp only [stepLenStep, stepLenTraceOps]
+  all_goals first
+    | apply rangeSL_pureSafe
+    | (apply rangeSL_bindSafe
+       · apply rangeSL_observeSafe
+       · intro value; apply rangeSL_pureSafe)
+
+private theorem rangeSL_ordinarySafe
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (r : StepRangeLen T R S L) (i : Sum JInt64 L) :
+    rangeSL_safe (stepLenUnsafeOrdinary (stepLenTraceOps ops) r i) := by
+  simp only [stepLenUnsafeOrdinary, stepLenTraceOps]
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro converted
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro displacement
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro shift
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro value
+  apply rangeSL_observeSafe
+
+private theorem rangeSL_twiceSafe
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (r : StepRangeLen T (F × F) (G × G) L) (i : Sum JInt64 L) :
+    rangeSL_safe (stepLenUnsafeTwice (stepLenTraceOps ops) r i) := by
+  unfold stepLenUnsafeTwice
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro converted
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro displacement
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro shiftHigh
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro shiftLow
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro decomposition
+  apply rangeSL_bindSafe
+  · apply rangeSL_destructureSafe
+  rintro ⟨high, low⟩
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro lowTail
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro lowTotal
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro value
+  apply rangeSL_observeSafe
+
+private theorem rangeSL_indexSafe
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (r : StepLenArgument T R S L F G) (i : Sum JInt64 L) :
+    rangeSL_safe (stepLenUnsafeIndex (stepLenTraceOps ops) r i) := by
+  cases r <;> first
+    | apply rangeSL_ordinarySafe
+    | apply rangeSL_twiceSafe
+
+private theorem rangeSL_conditionSafe {α : Type}
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (zero : Z) (next : Bool → LinShowEffect Err State α)
+    (hnext : ∀ flag, rangeSL_safe (next flag)) :
+    rangeSL_safe (do
+      let condition ← (stepLenTraceOps ops).not zero
+      let flag ← match condition with
+        | .bool value => pure value
+        | .other value => throw (StepLenError.conditionTypeError value)
+      next flag) := by
+  intro world trace hquiet
+  apply scalarObserve_bind_post (postcondition := rangeSL_safeOutcome)
+  · trivial
+  · intro error nextWorld
+    simp [rangeSL_safeOutcome, rangeSL_failuresAppend, rangeSL_failuresNotes,
+      rangeSL_failuresCall, rangeSL_failuresFailed, hquiet, List.getLast?_append]
+  · intro condition nextWorld
+    cases condition with
+    | other bad =>
+        simp [rangeSL_safeOutcome, StepLenCallerFailureAtEnd,
+          bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+          throw, throwThe, MonadExceptOf.throw, stepLenTestExcept,
+          rangeSL_failuresAppend, rangeSL_failuresNotes, rangeSL_failuresCall,
+          rangeSL_failuresNote, hquiet, List.getLast?_append]
+    | bool flag =>
+        apply hnext flag
+        simp [rangeSL_failuresAppend, rangeSL_failuresNotes,
+          rangeSL_failuresCall, rangeSL_failuresNote, hquiet]
+
+private theorem rangeSL_showSafe
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepLenArgument T R S L F G) :
+    rangeSL_safe (showStepRangeLen (stepLenTraceOps ops) io r) := by
+  unfold showStepRangeLen
+  apply rangeSL_bindSafe
+  · apply rangeSL_stepSafe
+  intro initialStep
+  apply rangeSL_bindSafe
+  · apply rangeSL_observeSafe
+  intro zero
+  apply rangeSL_conditionSafe
+  intro flag
+  cases flag <;> simp only [Bool.false_eq_true, if_false, if_true]
+  all_goals
+    apply rangeSL_bindSafe
+    · exact rangeSL_indexSafe ops r (.inl (jint 1))
+    intro first
+    apply rangeSL_bindSafe
+    · apply rangeSL_observeSafe
+    intro renderedFirst
+    apply rangeSL_bindSafe
+    · exact rangeSL_stepSafe ops r
+    intro step
+    apply rangeSL_bindSafe
+    · apply rangeSL_observeSafe
+    intro renderedStep
+  · apply rangeSL_bindSafe
+    · apply rangeSL_observeSafe
+    intro renderedLength
+    apply rangeSL_observeSafe
+  · apply rangeSL_bindSafe
+    · exact rangeSL_indexSafe ops r (.inr (stepLenLength r))
+    intro last
+    apply rangeSL_bindSafe
+    · apply rangeSL_observeSafe
+    intro renderedLast
+    apply rangeSL_observeSafe
+
+private theorem rangeSL_failureWhole
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepLenArgument T R S L F G) (world : World) :
+    StepLenFailureObservation (showStepRangeLen (stepLenTraceOps ops) io r (world, [])) := by
+  have safe := rangeSL_showSafe ops io r world [] rfl
+  cases observed : showStepRangeLen (stepLenTraceOps ops) io r (world, []) with
+  | none => trivial
+  | some outcome =>
+      cases outcome <;> simpa only [observed, rangeSL_safeOutcome, StepLenFailureObservation] using safe
+
+end RangeStepLenFailureComposition
+end JuliaLean.Proofs.base.range.Models2Group20
+
+namespace JuliaLean.Proofs.base.range.Models2Group20
+
+open JuliaLean JuliaLean.base.range JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.Proofs.base.range.Models2Group20
+
+section RangeStepLenRoutingComposition
+variable {T R S L F G V A Z Bad P Stream Output Foreign World : Type}
+local notation "Err" => StepLenTestError Bad Foreign
+local notation "Ev" => StepLenShowEvent R S L F G V A Bad P Stream Output World
+local notation "Trace" => List (ScalarAudit Ev Err World)
+local notation "State" => World × Trace
+
+private theorem rangeSL_u32one : (JInt.wrap .u32 1).val = 1 := by decide
+private theorem rangeSL_u32two : (JInt.wrap .u32 2).val = 2 := by decide
+
+private theorem rangeSL_route_bind_assoc {α β γ : Type}
+    (x : LinShowEffect Err State α) (f : α → LinShowEffect Err State β)
+    (g : β → LinShowEffect Err State γ) :
+    (x >>= f) >>= g = x >>= fun a => f a >>= g := by
+  funext state
+  cases h : x state with
+  | none => simp [bind, linShowEffectMonad, rangeEffectMonad, Option.bind, h]
+  | some result =>
+    cases result with
+    | error e => simp [bind, linShowEffectMonad, rangeEffectMonad, Option.bind, h]
+    | ok v =>
+      rcases v with ⟨a, state'⟩
+      simp [bind, linShowEffectMonad, rangeEffectMonad, Option.bind, h]
+
+private def rangeSL_routePost (io : Stream) (r : StepLenArgument T R S L F G)
+    (observed : Option (Except (Err × State) (Output × State))) : Prop :=
+  StepLenRoutingObservation io r observed
+
+private inductive RangeSLPart where
+  | fields | display | arithmetic | arithmeticPrefixes | arithmeticAdditions | success
+
+private def rangeSL_fields (r : StepLenArgument T R S L F G) (trace : Trace) : Prop :=
+  let offset := stepLenExpectedOffset r
+  let length := stepLenExpectedLength r
+  let stored := stepLenExpectedStep r
+  let constructions := stepLenStepConstructions trace
+  let steps := if stepLenConstructsStep r then
+    constructions.map (fun entry => (StepLenScalar.dynamic entry.2 : StepLenScalar R S L F G V))
+    else [stored, stored]
+  (stepLenOffsetCalls trace).IsPrefix [(offset, .inl (jint 1)), (offset, .inr length)] ∧
+  (stepLenSubtractions trace).IsPrefix
+    ((stepLenOffsetResults trace).map fun value => (.dynamic value, .length offset)) ∧
+  (stepLenMultiplications trace).IsPrefix
+    (stepLenExpectedMultiplications r (stepLenSubtractionResults trace)) ∧
+  (stepLenNextCalls trace).IsPrefix (stepLenExpectedNextCalls trace) ∧
+  (constructions.map Prod.fst).IsPrefix [stored, stored] ∧
+  (stepLenConstructsStep r = false → constructions = []) ∧
+  (stepLenZeroCalls trace).IsPrefix (steps.take 1)
+
+private def rangeSL_display (io : Stream) (r : StepLenArgument T R S L F G) (trace : Trace) : Prop :=
+  let offset := stepLenExpectedOffset r
+  let length := stepLenExpectedLength r
+  let stored := stepLenExpectedStep r
+  let steps := if stepLenConstructsStep r then (stepLenStepConstructions trace).map
+    (fun entry => (StepLenScalar.dynamic entry.2 : StepLenScalar R S L F G V)) else [stored, stored]
+  (stepLenReprCalls trace).length ≤ 3 ∧
+  ((stepLenReprCalls trace).take 1).IsPrefix
+    ((stepLenEndpointResults trace).take 1 |>.map (fun value => (StepLenScalar.dynamic value : StepLenScalar R S L F G V))) ∧
+  ((stepLenReprCalls trace).drop 1 |>.take 1).IsPrefix (steps.drop 1 |>.take 1) ∧
+  (stepLenConditions trace = [.bool true] →
+    ((stepLenReprCalls trace).drop 2).IsPrefix
+      ((stepLenEndpointResults trace).drop 1 |>.map (fun value => (StepLenScalar.dynamic value : StepLenScalar R S L F G V)))) ∧
+  (stepLenConditions trace = [.bool false] →
+    (stepLenOffsetCalls trace).IsPrefix [(offset, .inl (jint 1))] ∧
+    ((stepLenReprCalls trace).drop 2).IsPrefix [.length length]) ∧
+  (stepLenPrintCalls trace).length ≤ 1 ∧
+  StepLenPrintUsesRepresentations io trace
+
+private def rangeSL_success (io : Stream) (r : StepLenArgument T R S L F G)
+    (value : Output) (trace : Trace) : Prop :=
+  (stepLenReprCalls trace).length = 3 ∧
+  ∃ nonzero arguments,
+    stepLenConditions trace = [.bool nonzero] ∧
+    stepLenOffsetCalls trace =
+      (if nonzero then
+        [(stepLenExpectedOffset r, .inl (jint 1)), (stepLenExpectedOffset r, .inr (stepLenExpectedLength r))]
+      else [(stepLenExpectedOffset r, .inl (jint 1))]) ∧
+    (stepLenConstructsStep r = true → (stepLenStepConstructions trace).length = 2) ∧
+    stepLenPrintCalls trace = [(io, arguments)] ∧
+    stepLenFinished trace = [(io, arguments, value)] ∧
+    trace.getLast? = some (.note (.done io arguments value))
+
+private def rangeSL_arithmeticPrefixes (r : StepLenArgument T R S L F G) (trace : Trace) : Prop :=
+  match r with
+  | .ordinaryStored _ | .ordinaryConverted _ => StepLenArithmeticRouting r trace
+  | .twiceStored r | .twiceConverted r =>
+      (stepLenAdd12Calls trace).IsPrefix
+        ((stepLenMultiplicationResults trace).zipIdx |>.filterMap fun (value, index) =>
+          if index % 2 = 0 then some (r.ref.1, value) else none) ∧
+      (stepLenFirstIterationCalls trace).IsPrefix
+        ((stepLenAdd12Results trace).map fun value => (value, jint 1)) ∧
+      (stepLenEndpointConversionCalls trace).IsPrefix
+        ((stepLenAdditionResults trace).zipIdx |>.filterMap fun (value, index) =>
+          if index % 3 = 2 then some value else none)
+
+private def rangeSL_arithmeticAdditions (r : StepLenArgument T R S L F G) (trace : Trace) : Prop :=
+  match r with
+  | .ordinaryStored _ | .ordinaryConverted _ => True
+  | .twiceStored r | .twiceConverted r =>
+      ∀ index left right, (stepLenAdditionCalls trace)[index]? = some (left, right) →
+        if index % 3 = 0 then
+          ∃ shift, (stepLenMultiplicationResults trace)[2 * (index / 3) + 1]? = some shift ∧
+            left = .dynamic shift ∧ right = .referencePart r.ref.2
+        else if index % 3 = 1 then
+          ∃ low sum, (stepLenLowFields trace)[index / 3]? = some low ∧
+            (stepLenAdditionResults trace)[index - 1]? = some sum ∧ left = .dynamic low ∧ right = .dynamic sum
+        else
+          ∃ high sum, (stepLenHighFields trace)[index / 3]? = some high ∧
+            (stepLenAdditionResults trace)[index - 1]? = some sum ∧ left = .dynamic high ∧ right = .dynamic sum
+
+private def rangeSL_partPost (part : RangeSLPart) (io : Stream) (r : StepLenArgument T R S L F G)
+    (observed : Option (Except (Err × State) (Output × State))) : Prop :=
+  let prefixCheck := fun trace => match part with
+    | .fields => rangeSL_fields r trace
+    | .display => rangeSL_display io r trace
+    | .arithmetic => StepLenArithmeticRouting r trace
+    | .arithmeticPrefixes => rangeSL_arithmeticPrefixes r trace
+    | .arithmeticAdditions => rangeSL_arithmeticAdditions r trace
+    | .success => True
+  match observed with
+  | none => True
+  | some (.error (_, (_, trace))) => prefixCheck trace
+  | some (.ok (value, (_, trace))) =>
+    match part with
+    | .success => rangeSL_success io r value trace
+    | _ => prefixCheck trace
+
+private theorem rangeSL_arithmetic_parts (io : Stream) (r : StepLenArgument T R S L F G)
+    (observed : Option (Except (Err × State) (Output × State)))
+    (prefixes : rangeSL_partPost .arithmeticPrefixes io r observed)
+    (additions : rangeSL_partPost .arithmeticAdditions io r observed) :
+    rangeSL_partPost .arithmetic io r observed := by
+  have combine (trace : Trace) (hp : rangeSL_arithmeticPrefixes r trace)
+      (ha : rangeSL_arithmeticAdditions r trace) : StepLenArithmeticRouting r trace := by
+    cases r with
+    | ordinaryStored _ | ordinaryConverted _ => exact hp
+    | twiceStored _ | twiceConverted _ => exact ⟨hp.1, hp.2.1, hp.2.2, ha⟩
+  rcases observed with _ | outcome
+  · trivial
+  rcases outcome with ⟨error, world, trace⟩ | ⟨value, world, trace⟩ <;> exact combine trace prefixes additions
+
+private theorem rangeSL_routePost_parts (io : Stream) (r : StepLenArgument T R S L F G)
+    (observed : Option (Except (Err × State) (Output × State)))
+    (fields : rangeSL_partPost .fields io r observed)
+    (display : rangeSL_partPost .display io r observed)
+    (arithmetic : rangeSL_partPost .arithmetic io r observed)
+    (success : rangeSL_partPost .success io r observed) : rangeSL_routePost io r observed := by
+  cases observed with
+  | none => trivial
+  | some outcome =>
+    cases outcome with
+    | error failed =>
+      rcases failed with ⟨err, world, trace⟩
+      simp only [rangeSL_partPost, rangeSL_fields, rangeSL_display] at fields display arithmetic
+      change StepLenPrefixRouting io r trace
+      rcases fields with ⟨a, b, c, d, e, f, g⟩
+      rcases display with ⟨h, i, j, k, l, m, n⟩
+      exact ⟨a, b, c, d, e, f, g, h, i, j, k, l, m, n, arithmetic⟩
+    | ok done =>
+      rcases done with ⟨value, world, trace⟩
+      simp only [rangeSL_partPost, rangeSL_fields, rangeSL_display, rangeSL_success] at fields display arithmetic success
+      rcases fields with ⟨a, b, c, d, e, f, g⟩
+      rcases display with ⟨h, i, j, k, l, m, n⟩
+      exact ⟨⟨a, b, c, d, e, f, g, h, i, j, k, l, m, n, arithmetic⟩, success⟩
+
+local macro "range_sl_route_terminal" : tactic =>
+  `(tactic| (
+    dsimp only [rangeSL_routePost, StepLenRoutingObservation, StepLenPrefixRouting,
+      rangeSL_partPost, rangeSL_fields, rangeSL_display, rangeSL_success,
+      StepLenPrintUsesRepresentations, StepLenArithmeticRouting,
+      rangeSL_arithmeticPrefixes, rangeSL_arithmeticAdditions,
+      stepLenExpectedOffset, stepLenExpectedLength, stepLenExpectedStep,
+      stepLenConstructsStep, stepLenExpectedMultiplications,
+      stepLenOffsetCalls, stepLenOffsetResults, stepLenSubtractions, stepLenSubtractionResults,
+      stepLenMultiplications, stepLenMultiplicationResults, stepLenStepConstructions,
+      stepLenEndpointResults, stepLenZeroCalls, stepLenConditions, stepLenReprCalls,
+      stepLenReprResults, stepLenPrintCalls, stepLenFinished, stepLenNextCalls,
+      stepLenExpectedNextCalls, stepLenAdditionCalls, stepLenAdditionResults,
+      stepLenEndpointConversionCalls, stepLenAdd12Calls, stepLenAdd12Results,
+      stepLenFirstIterationCalls, stepLenHighFields, stepLenLowFields,
+      scalarSelect, List.filterMap, List.zipIdx, List.flatMap, List.append, List.map,
+      List.take, List.drop, List.length, step_StepRangeLen, length_StepRangeLen,
+      stepLenIndexedField, bind, pure, linShowEffectMonad, rangeEffectMonad, Option.bind,
+      throw, throwThe, MonadExceptOf.throw, stepLenTestExcept]
+    all_goals simp only [*, List.filterMap_cons, List.filterMap_nil, List.zipIdx_cons, List.zipIdx_nil,
+      List.flatMap_cons, List.flatMap_nil, List.nil_append, List.append_nil, List.cons_append,
+      List.map_cons, List.map_nil, List.take_succ_cons, List.take_zero, List.drop_succ_cons,
+      List.drop_zero, List.drop_nil, List.take_nil, List.length_cons, List.length_nil,
+      List.nil_prefix, List.cons_prefix_cons, List.mem_cons, List.not_mem_nil,
+      Nat.reduceAdd, Nat.reduceMod, Nat.reduceEqDiff, Prod.fst, Prod.snd, and_imp, or_imp, forall_and,
+      rangeSL_u32one, rangeSL_u32two, if_pos, if_neg, if_true, if_false, ↓reduceIte]
+    all_goals first
+      | (intro index left right hindex
+         rcases index with _ | (_ | (_ | (_ | (_ | (_ | index)))))
+         all_goals simp only [List.getElem?_cons_zero, List.getElem?_cons_succ,
+           List.getElem?_nil, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hindex
+         all_goals rcases hindex with ⟨rfl, rfl⟩
+         all_goals first
+           | exact ⟨_, rfl, rfl, rfl⟩
+           | exact ⟨_, _, rfl, rfl, rfl, rfl⟩)
+      | (try solve | simp [*]
+         repeat' apply And.intro
+         all_goals first
+           | trivial
+           | (intro index left right hindex
+              rcases index with _ | (_ | (_ | (_ | (_ | (_ | index)))))
+              all_goals simp_all))))
+
+local macro "range_sl_route_bind" post:term : tactic =>
+  `(tactic| (
+    first
+    | refine scalarObserve_bind_post _ _ _ _ _ _ $post ?_ ?_ ?nextCall
+    | (repeat rw [rangeSL_route_bind_assoc]
+       first | simp only [rangeSL_pureBindFn] | skip
+       refine scalarObserve_bind_post _ _ _ _ _ _ $post ?_ ?_ ?nextCall)
+    · exact True.intro
+    · intro error nextWorld
+      first | exact True.intro | range_sl_route_terminal
+    case' nextCall =>
+      intros
+      try
+        conv =>
+          arg -1
+          arg -1
+          arg 2
+          simp only [List.nil_append, List.append_nil, List.cons_append, List.map_cons, List.map_nil]))
+
+local macro "range_sl_route_last" post:term : tactic =>
+  `(tactic| (
+    refine scalarObserve_post _ _ _ _ _ $post ?_ ?_ ?_
+    · trivial
+    · intro error nextWorld; range_sl_route_terminal
+    · intro value nextWorld; range_sl_route_terminal))
+
+local macro "range_sl_route_destructure" post:term " => " next:tacticSeq : tactic =>
+  `(tactic| (
+    range_sl_route_bind $post
+    rename_i object observedWorld
+    cases object with
+    | moduleValue => range_sl_route_terminal
+    | fields count first second =>
+        by_cases hfirst : count.val < 1
+        · range_sl_route_terminal
+        · have hfirstDefined : 1 ≤ count.val := by omega
+          cases first with
+          | none => range_sl_route_terminal
+          | some high =>
+              by_cases hsecond : count.val < 2
+              · range_sl_route_terminal
+              · have hsecondDefined : 2 ≤ count.val := by omega
+                cases second with
+                | none => range_sl_route_terminal
+                | some state =>
+                    simp only [stepLenIndexedField, rangeSL_u32one, rangeSL_u32two,
+                      hfirst, hsecond, if_false, rangeSL_pureBindFn]
+                    range_sl_route_bind $post
+                    rename_i nextObject nextWorld
+                    cases nextObject with
+                    | moduleValue => range_sl_route_terminal
+                    | fields nextCount low unused =>
+                        by_cases hlow : nextCount.val < 1
+                        · range_sl_route_terminal
+                        · have hlowDefined : 1 ≤ nextCount.val := by omega
+                          cases low with
+                          | none => range_sl_route_terminal
+                          | some low =>
+                              simp only [stepLenIndexedField, rangeSL_u32one,
+                                hlow, if_false, rangeSL_pureBindFn]
+                              focus $next:tacticSeq))
+
+private def rangeSL_routeTail
+    (ops : StepLenShowOps (LinShowEffect Err State) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepLenArgument T R S L F G) (nonzero : Bool) :
+    LinShowEffect Err State Output := do
+  if nonzero then
+    let first ← ops.repr (.dynamic (← stepLenFirst ops r))
+    let step ← ops.repr (← stepLenStep ops r)
+    let last ← ops.repr (.dynamic (← stepLenLast ops r))
+    ops.print io [.rendered first, .char ':', .rendered step, .char ':', .rendered last]
+  else
+    let first ← ops.repr (.dynamic (← stepLenFirst ops r))
+    let step ← ops.repr (← stepLenStep ops r)
+    let length ← ops.repr (.length (stepLenLength r))
+    ops.print io [.text "StepRangeLen(", .rendered first, .text ", ", .rendered step,
+      .text ", ", .rendered length, .text ")"]
+
+private def rangeSL_storedPrefix (step : StepLenScalar R S L F G V) (flag : Bool)
+    (world : World) : Trace :=
+  [.call, .note (.zero step), .call, .note (.condition (.bool flag) world)]
+
+private def rangeSL_convertedPrefix (step : StepLenScalar R S L F G V) (built : V)
+    (flag : Bool) (world : World) : Trace :=
+  [.call, .note (.constructRequest step), .note (.constructed step built)] ++
+    rangeSL_storedPrefix (.dynamic built) flag world
+
+private theorem rangeSL_route_ordinaryStored_zero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T R S L) (world : World) :
+    rangeSL_routePost io (.ordinaryStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.ordinaryStored r) false
+        (world, rangeSL_storedPrefix (.step r.step) false world)) := by
+  simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+    Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+    stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+    stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_last (rangeSL_routePost io (.ordinaryStored r))
+
+private theorem rangeSL_route_ordinaryStored_nonzero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T R S L) (world : World) :
+    rangeSL_routePost io (.ordinaryStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.ordinaryStored r) true
+        (world, rangeSL_storedPrefix (.step r.step) true world)) := by
+  simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+    Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+    stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+    stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_last (rangeSL_routePost io (.ordinaryStored r))
+
+private theorem rangeSL_routing_ordinaryStored
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T R S L) (world : World) :
+    rangeSL_routePost io (.ordinaryStored r)
+      (showStepRangeLen (stepLenTraceOps ops) io (.ordinaryStored r) (world, [])) := by
+  simp only [showStepRangeLen, stepLenStep, stepLenFirst, stepLenLast, stepLenLength,
+    stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice, stepLenDestructure,
+    stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryStored r))
+  rename_i condition afterCondition
+  cases condition with
+  | other bad => range_sl_route_terminal
+  | bool flag =>
+      cases flag with
+      | false =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        exact rangeSL_route_ordinaryStored_zero ops io r afterCondition
+      | true =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        exact rangeSL_route_ordinaryStored_nonzero ops io r afterCondition
+
+private theorem rangeSL_route_ordinaryConverted_zero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T R S L) (built : V) (world : World) :
+    rangeSL_routePost io (.ordinaryConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.ordinaryConverted r) false
+        (world, rangeSL_convertedPrefix (.step r.step) built false world)) := by
+  simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+    Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+    stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+    stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_last (rangeSL_routePost io (.ordinaryConverted r))
+
+private theorem rangeSL_route_ordinaryConverted_nonzero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T R S L) (built : V) (world : World) :
+    rangeSL_routePost io (.ordinaryConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.ordinaryConverted r) true
+        (world, rangeSL_convertedPrefix (.step r.step) built true world)) := by
+  simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+    Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+    stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+    stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_last (rangeSL_routePost io (.ordinaryConverted r))
+
+private theorem rangeSL_routing_ordinaryConverted
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T R S L) (world : World) :
+    rangeSL_routePost io (.ordinaryConverted r)
+      (showStepRangeLen (stepLenTraceOps ops) io (.ordinaryConverted r) (world, [])) := by
+  simp only [showStepRangeLen, stepLenStep, stepLenFirst, stepLenLast, stepLenLength,
+    stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice, stepLenDestructure,
+    stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  rename_i initialStep afterStep
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.ordinaryConverted r))
+  rename_i condition afterCondition
+  cases condition with
+  | other bad => range_sl_route_terminal
+  | bool flag =>
+      cases flag with
+      | false =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        simpa only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+          Bool.false_eq_true, if_false, stepLenStep, stepLenFirst, stepLenLength,
+          stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenTraceOps, rangeSL_pureBindFn,
+          rangeSL_route_bind_assoc, step_StepRangeLen, length_StepRangeLen,
+          List.cons_append, List.nil_append] using
+          rangeSL_route_ordinaryConverted_zero ops io r initialStep afterCondition
+      | true =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        simpa only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+          if_true, stepLenStep, stepLenFirst, stepLenLast,
+          stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenTraceOps, rangeSL_pureBindFn,
+          rangeSL_route_bind_assoc, stepLenLength, step_StepRangeLen, length_StepRangeLen,
+          List.cons_append, List.nil_append] using
+          rangeSL_route_ordinaryConverted_nonzero ops io r initialStep afterCondition
+
+local macro "range_sl_twiceStored_zero" post:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+      Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+      stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+      stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_last $post))
+
+private theorem rangeSL_route_twiceStored_zero_fields
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .fields io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) false
+        (world, rangeSL_storedPrefix (.twiceStep r.step) false world)) := by
+  range_sl_twiceStored_zero (rangeSL_partPost .fields io (.twiceStored r))
+
+private theorem rangeSL_route_twiceStored_zero_display
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .display io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) false
+        (world, rangeSL_storedPrefix (.twiceStep r.step) false world)) := by
+  range_sl_twiceStored_zero (rangeSL_partPost .display io (.twiceStored r))
+
+private theorem rangeSL_route_twiceStored_zero_arithmetic
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .arithmetic io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) false
+        (world, rangeSL_storedPrefix (.twiceStep r.step) false world)) := by
+  range_sl_twiceStored_zero (rangeSL_partPost .arithmetic io (.twiceStored r))
+
+private theorem rangeSL_route_twiceStored_zero_success
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .success io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) false
+        (world, rangeSL_storedPrefix (.twiceStep r.step) false world)) := by
+  range_sl_twiceStored_zero (rangeSL_partPost .success io (.twiceStored r))
+
+private theorem rangeSL_route_twiceStored_zero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_routePost io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) false
+        (world, rangeSL_storedPrefix (.twiceStep r.step) false world)) := by
+  exact rangeSL_routePost_parts io (.twiceStored r) _
+    (rangeSL_route_twiceStored_zero_fields ops io r world)
+    (rangeSL_route_twiceStored_zero_display ops io r world)
+    (rangeSL_route_twiceStored_zero_arithmetic ops io r world)
+    (rangeSL_route_twiceStored_zero_success ops io r world)
+
+private def rangeSL_endpointProjectionEvents (r : StepRangeLen T (F × F) (G × G) L)
+    (i : Sum JInt64 L) (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (firstWorld nextWorld : World) : Trace :=
+  [.call, .note (.offset r.offset i), .note (.offsetResult offset),
+    .call, .note (.subtraction (.dynamic offset) (.length r.offset)), .note (.subtractionResult moved),
+    .call, .note (.multiplication (.dynamic moved) (.stepPart r.step.1)), .note (.multiplicationResult shiftHigh),
+    .call, .note (.multiplication (.dynamic moved) (.stepPart r.step.2)), .note (.multiplicationResult shiftLow),
+    .call, .note (.add12 r.ref.1 shiftHigh), .note (.add12Result decomposition),
+    .call, .note (.indexedFirst decomposition (jint 1)),
+    .note (.indexedFirstResult decomposition (.fields count (some high) (some state)) firstWorld),
+    .call, .note (.indexedNext decomposition (jint 2) state),
+    .note (.indexedNextResult (.fields nextCount (some low) unused) nextWorld)]
+
+private def rangeSL_firstEndpointEvents (r : StepRangeLen T (F × F) (G × G) L)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (firstWorld nextWorld : World) (lowTail lowTotal value endpoint : V) (first : P) : Trace :=
+  rangeSL_endpointProjectionEvents r (.inl (jint 1)) offset moved shiftHigh shiftLow decomposition
+    count nextCount high state low unused firstWorld nextWorld ++
+  [.call, .note (.addition (.dynamic shiftLow) (.referencePart r.ref.2)), .note (.additionResult lowTail),
+    .call, .note (.addition (.dynamic low) (.dynamic lowTail)), .note (.additionResult lowTotal),
+    .call, .note (.addition (.dynamic high) (.dynamic lowTotal)), .note (.additionResult value),
+    .call, .note (.constructRequest (.dynamic value)), .note (.constructed (.dynamic value) endpoint),
+    .call, .note (.repr (.dynamic endpoint)), .note (.reprResult first)]
+
+private def rangeSL_lastEndpoint
+    (ops : StepLenShowOps (LinShowEffect Err State) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (first step : P) :
+    LinShowEffect Err State Output := do
+  let last ← ops.repr (.dynamic (← stepLenUnsafeTwice ops r (.inr r.len)))
+  ops.print io [.rendered first, .char ':', .rendered step, .char ':', .rendered last]
+
+local macro "range_sl_last_endpoint" post:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_lastEndpoint, rangeSL_firstEndpointEvents, rangeSL_storedPrefix,
+      rangeSL_endpointProjectionEvents,
+      rangeSL_convertedPrefix, stepLenUnsafeTwice, stepLenDestructure, stepLenTraceOps,
+      List.nil_append, List.cons_append]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_last $post))
+
+private def rangeSL_lastArithmeticTail
+    (ops : StepLenShowOps (LinShowEffect Err State) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (shiftLow high low : V) (first step : P) : LinShowEffect Err State Output := do
+  let lowTail ← ops.add (.dynamic shiftLow) (.referencePart r.ref.2)
+  let lowTotal ← ops.add (.dynamic low) (.dynamic lowTail)
+  let value ← ops.add (.dynamic high) (.dynamic lowTotal)
+  let endpoint ← ops.constructElement ⟨⟩ (.dynamic value)
+  let last ← ops.repr (.dynamic endpoint)
+  ops.print io [.rendered first, .char ':', .rendered step, .char ':', .rendered last]
+
+local macro "range_sl_last_additions" post:term " using " finish:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_lastEndpoint, rangeSL_firstEndpointEvents, rangeSL_endpointProjectionEvents,
+      rangeSL_storedPrefix, rangeSL_convertedPrefix, stepLenUnsafeTwice, stepLenDestructure,
+      stepLenTraceOps, List.nil_append, List.cons_append]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      rename_i lastOffset _ lastMoved _ lastShiftHigh _ lastShiftLow _ lastDecomposition _
+        lastFirstWorld lastCount _ lastFirst lastHigh _ lastSecond lastState lastNextWorld
+        lastNextCount lastUnused _ lastLowDefined lastLow
+      simpa only [rangeSL_lastArithmeticTail, stepLenTraceOps, rangeSL_route_bind_assoc,
+        rangeSL_storedPrefix, rangeSL_convertedPrefix, rangeSL_firstEndpointEvents,
+        rangeSL_endpointProjectionEvents, List.nil_append, List.cons_append] using
+        $finish lastFirstWorld lastNextWorld lastOffset lastMoved lastShiftHigh lastShiftLow
+          lastDecomposition lastCount lastNextCount lastHigh lastState lastLow lastUnused
+          lastSecond lastFirst lastLowDefined))
+
+local macro "range_sl_last_arithmetic_tail" post:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_lastArithmeticTail, rangeSL_firstEndpointEvents, rangeSL_endpointProjectionEvents,
+      rangeSL_storedPrefix, rangeSL_convertedPrefix, stepLenTraceOps, List.nil_append, List.cons_append]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_last $post))
+
+private theorem rangeSL_last_twiceStored_fields
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .fields io (.twiceStored r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.repr (.twiceStep r.step)), .note (.reprResult step)])) := by
+  range_sl_last_endpoint (rangeSL_partPost .fields io (.twiceStored r))
+
+private theorem rangeSL_last_twiceStored_display
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .display io (.twiceStored r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.repr (.twiceStep r.step)), .note (.reprResult step)])) := by
+  range_sl_last_endpoint (rangeSL_partPost .display io (.twiceStored r))
+
+private theorem rangeSL_last_twiceStored_arithmeticPrefixes
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmeticPrefixes io (.twiceStored r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.repr (.twiceStep r.step)), .note (.reprResult step)])) := by
+  range_sl_last_endpoint (rangeSL_partPost .arithmeticPrefixes io (.twiceStored r))
+
+private theorem rangeSL_last_twiceStored_arithmeticTail
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld lastFirstWorld lastNextWorld : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (first step : P)
+    (lastOffset lastMoved lastShiftHigh lastShiftLow : V) (lastDecomposition : A)
+    (lastCount lastNextCount : JInt .u32) (lastHigh lastState lastLow : V) (lastUnused : Option V)
+    (lastSecond : 2 ≤ lastCount.val) (lastFirst : 1 ≤ lastCount.val) (lastLowDefined : 1 ≤ lastNextCount.val)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmeticAdditions io (.twiceStored r)
+      (rangeSL_lastArithmeticTail (stepLenTraceOps ops) io r lastShiftLow lastHigh lastLow first step
+        (lastNextWorld, rangeSL_storedPrefix (.twiceStep r.step) true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.repr (.twiceStep r.step)), .note (.reprResult step)] ++
+          rangeSL_endpointProjectionEvents r (.inr r.len) lastOffset lastMoved lastShiftHigh lastShiftLow
+            lastDecomposition lastCount lastNextCount lastHigh lastState lastLow lastUnused
+            lastFirstWorld lastNextWorld)) := by
+  range_sl_last_arithmetic_tail (rangeSL_partPost .arithmeticAdditions io (.twiceStored r))
+
+private theorem rangeSL_last_twiceStored_arithmeticAdditions
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmeticAdditions io (.twiceStored r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.repr (.twiceStep r.step)), .note (.reprResult step)])) := by
+  range_sl_last_additions (rangeSL_partPost .arithmeticAdditions io (.twiceStored r))
+    using (fun fw nw o m sh sl d c nc hi st lo u h2 h1 hl =>
+      rangeSL_last_twiceStored_arithmeticTail ops io r conditionWorld firstWorld nextWorld fw nw
+        offset moved shiftHigh shiftLow decomposition count nextCount high state low unused
+        lowTail lowTotal value endpoint first step o m sh sl d c nc hi st lo u h2 h1 hl
+        hsecond hfirst hlow)
+
+private theorem rangeSL_last_twiceStored_arithmetic
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmetic io (.twiceStored r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.repr (.twiceStep r.step)), .note (.reprResult step)])) := by
+  exact rangeSL_arithmetic_parts io (.twiceStored r) _
+    (rangeSL_last_twiceStored_arithmeticPrefixes
+      ops io r conditionWorld firstWorld nextWorld world offset moved shiftHigh shiftLow decomposition count nextCount high state low unused lowTail lowTotal value endpoint first step hsecond hfirst hlow)
+    (rangeSL_last_twiceStored_arithmeticAdditions
+      ops io r conditionWorld firstWorld nextWorld world offset moved shiftHigh shiftLow decomposition count nextCount high state low unused lowTail lowTotal value endpoint first step hsecond hfirst hlow)
+
+local macro "range_sl_twiceStored_nonzero_part" post:term " using " finish:ident : tactic =>
+  `(tactic| (
+    simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+      Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+      stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+      stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      apply $finish <;> assumption))
+
+local macro "range_sl_twiceStored_nonzero" post:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+      Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+      stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+      stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_destructure $post =>
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_last $post))
+
+private theorem rangeSL_route_twiceStored_nonzero_fields
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .fields io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) true
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true world)) := by
+  range_sl_twiceStored_nonzero_part (rangeSL_partPost .fields io (.twiceStored r)) using rangeSL_last_twiceStored_fields
+
+private theorem rangeSL_route_twiceStored_nonzero_display
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .display io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) true
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true world)) := by
+  range_sl_twiceStored_nonzero_part (rangeSL_partPost .display io (.twiceStored r)) using rangeSL_last_twiceStored_display
+
+private theorem rangeSL_route_twiceStored_nonzero_arithmetic
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .arithmetic io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) true
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true world)) := by
+  range_sl_twiceStored_nonzero_part (rangeSL_partPost .arithmetic io (.twiceStored r)) using rangeSL_last_twiceStored_arithmetic
+
+private theorem rangeSL_route_twiceStored_nonzero_success
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_partPost .success io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) true
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true world)) := by
+  range_sl_twiceStored_nonzero (rangeSL_partPost .success io (.twiceStored r))
+
+private theorem rangeSL_route_twiceStored_nonzero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_routePost io (.twiceStored r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceStored r) true
+        (world, rangeSL_storedPrefix (.twiceStep r.step) true world)) := by
+  exact rangeSL_routePost_parts io (.twiceStored r) _
+    (rangeSL_route_twiceStored_nonzero_fields ops io r world)
+    (rangeSL_route_twiceStored_nonzero_display ops io r world)
+    (rangeSL_route_twiceStored_nonzero_arithmetic ops io r world)
+    (rangeSL_route_twiceStored_nonzero_success ops io r world)
+
+private theorem rangeSL_routing_twiceStored
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_routePost io (.twiceStored r)
+      (showStepRangeLen (stepLenTraceOps ops) io (.twiceStored r) (world, [])) := by
+  simp only [showStepRangeLen, stepLenStep, stepLenFirst, stepLenLast, stepLenLength,
+    stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice, stepLenDestructure,
+    stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.twiceStored r))
+  range_sl_route_bind (rangeSL_routePost io (.twiceStored r))
+  rename_i condition afterCondition
+  cases condition with
+  | other bad => range_sl_route_terminal
+  | bool flag =>
+      cases flag with
+      | false =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        exact rangeSL_route_twiceStored_zero ops io r afterCondition
+      | true =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        exact rangeSL_route_twiceStored_nonzero ops io r afterCondition
+
+local macro "range_sl_twiceConverted_zero" post:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+      Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+      stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+      stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_last $post))
+
+private theorem rangeSL_route_twiceConverted_zero_fields
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .fields io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) false
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built false world)) := by
+  range_sl_twiceConverted_zero (rangeSL_partPost .fields io (.twiceConverted r))
+
+private theorem rangeSL_route_twiceConverted_zero_display
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .display io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) false
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built false world)) := by
+  range_sl_twiceConverted_zero (rangeSL_partPost .display io (.twiceConverted r))
+
+private theorem rangeSL_route_twiceConverted_zero_arithmetic
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .arithmetic io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) false
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built false world)) := by
+  range_sl_twiceConverted_zero (rangeSL_partPost .arithmetic io (.twiceConverted r))
+
+private theorem rangeSL_route_twiceConverted_zero_success
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .success io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) false
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built false world)) := by
+  range_sl_twiceConverted_zero (rangeSL_partPost .success io (.twiceConverted r))
+
+private theorem rangeSL_route_twiceConverted_zero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_routePost io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) false
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built false world)) := by
+  exact rangeSL_routePost_parts io (.twiceConverted r) _
+    (rangeSL_route_twiceConverted_zero_fields ops io r built world)
+    (rangeSL_route_twiceConverted_zero_display ops io r built world)
+    (rangeSL_route_twiceConverted_zero_arithmetic ops io r built world)
+    (rangeSL_route_twiceConverted_zero_success ops io r built world)
+
+private theorem rangeSL_last_twiceConverted_fields
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (built renderedStep : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .fields io (.twiceConverted r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.constructRequest (.twiceStep r.step)),
+            .note (.constructed (.twiceStep r.step) renderedStep),
+            .call, .note (.repr (.dynamic renderedStep)), .note (.reprResult step)])) := by
+  range_sl_last_endpoint (rangeSL_partPost .fields io (.twiceConverted r))
+
+private theorem rangeSL_last_twiceConverted_display
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (built renderedStep : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .display io (.twiceConverted r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.constructRequest (.twiceStep r.step)),
+            .note (.constructed (.twiceStep r.step) renderedStep),
+            .call, .note (.repr (.dynamic renderedStep)), .note (.reprResult step)])) := by
+  range_sl_last_endpoint (rangeSL_partPost .display io (.twiceConverted r))
+
+private theorem rangeSL_last_twiceConverted_arithmeticPrefixes
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (built renderedStep : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmeticPrefixes io (.twiceConverted r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.constructRequest (.twiceStep r.step)),
+            .note (.constructed (.twiceStep r.step) renderedStep),
+            .call, .note (.repr (.dynamic renderedStep)), .note (.reprResult step)])) := by
+  range_sl_last_endpoint (rangeSL_partPost .arithmeticPrefixes io (.twiceConverted r))
+
+private theorem rangeSL_last_twiceConverted_arithmeticTail
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld lastFirstWorld lastNextWorld : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (built renderedStep : V) (first step : P)
+    (lastOffset lastMoved lastShiftHigh lastShiftLow : V) (lastDecomposition : A)
+    (lastCount lastNextCount : JInt .u32) (lastHigh lastState lastLow : V) (lastUnused : Option V)
+    (lastSecond : 2 ≤ lastCount.val) (lastFirst : 1 ≤ lastCount.val) (lastLowDefined : 1 ≤ lastNextCount.val)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmeticAdditions io (.twiceConverted r)
+      (rangeSL_lastArithmeticTail (stepLenTraceOps ops) io r lastShiftLow lastHigh lastLow first step
+        (lastNextWorld, rangeSL_convertedPrefix (.twiceStep r.step) built true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.constructRequest (.twiceStep r.step)),
+            .note (.constructed (.twiceStep r.step) renderedStep),
+            .call, .note (.repr (.dynamic renderedStep)), .note (.reprResult step)] ++
+          rangeSL_endpointProjectionEvents r (.inr r.len) lastOffset lastMoved lastShiftHigh lastShiftLow
+            lastDecomposition lastCount lastNextCount lastHigh lastState lastLow lastUnused
+            lastFirstWorld lastNextWorld)) := by
+  range_sl_last_arithmetic_tail (rangeSL_partPost .arithmeticAdditions io (.twiceConverted r))
+
+private theorem rangeSL_last_twiceConverted_arithmeticAdditions
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (built renderedStep : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmeticAdditions io (.twiceConverted r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.constructRequest (.twiceStep r.step)),
+            .note (.constructed (.twiceStep r.step) renderedStep),
+            .call, .note (.repr (.dynamic renderedStep)), .note (.reprResult step)])) := by
+  range_sl_last_additions (rangeSL_partPost .arithmeticAdditions io (.twiceConverted r))
+    using (fun fw nw o m sh sl d c nc hi st lo u h2 h1 hl =>
+      rangeSL_last_twiceConverted_arithmeticTail ops io r conditionWorld firstWorld nextWorld fw nw
+        offset moved shiftHigh shiftLow decomposition count nextCount high state low unused
+        lowTail lowTotal value endpoint built renderedStep first step o m sh sl d c nc hi st lo u
+        h2 h1 hl hsecond hfirst hlow)
+
+private theorem rangeSL_last_twiceConverted_arithmetic
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L)
+    (conditionWorld firstWorld nextWorld world : World)
+    (offset moved shiftHigh shiftLow : V) (decomposition : A)
+    (count nextCount : JInt .u32) (high state low : V) (unused : Option V)
+    (lowTail lowTotal value endpoint : V) (built renderedStep : V) (first step : P)
+    (hsecond : 2 ≤ count.val) (hfirst : 1 ≤ count.val) (hlow : 1 ≤ nextCount.val) :
+    rangeSL_partPost .arithmetic io (.twiceConverted r)
+      (rangeSL_lastEndpoint (stepLenTraceOps ops) io r first step
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true conditionWorld ++
+          rangeSL_firstEndpointEvents r offset moved shiftHigh shiftLow decomposition
+            count nextCount high state low unused firstWorld nextWorld lowTail lowTotal value endpoint first ++
+          [.call, .note (.constructRequest (.twiceStep r.step)),
+            .note (.constructed (.twiceStep r.step) renderedStep),
+            .call, .note (.repr (.dynamic renderedStep)), .note (.reprResult step)])) := by
+  exact rangeSL_arithmetic_parts io (.twiceConverted r) _
+    (rangeSL_last_twiceConverted_arithmeticPrefixes
+      ops io r conditionWorld firstWorld nextWorld world offset moved shiftHigh shiftLow decomposition count nextCount high state low unused lowTail lowTotal value endpoint built renderedStep first step hsecond hfirst hlow)
+    (rangeSL_last_twiceConverted_arithmeticAdditions
+      ops io r conditionWorld firstWorld nextWorld world offset moved shiftHigh shiftLow decomposition count nextCount high state low unused lowTail lowTotal value endpoint built renderedStep first step hsecond hfirst hlow)
+
+local macro "range_sl_twiceConverted_nonzero_part" post:term " using " finish:ident : tactic =>
+  `(tactic| (
+    simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+      Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+      stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+      stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      apply $finish <;> assumption))
+
+local macro "range_sl_twiceConverted_nonzero" post:term : tactic =>
+  `(tactic| (
+    simp only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+      Bool.false_eq_true, if_false, if_true, stepLenStep, stepLenFirst, stepLenLast,
+      stepLenLength, stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice,
+      stepLenDestructure, stepLenTraceOps, rangeSL_pureBindFn]
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_bind $post
+    range_sl_route_destructure $post =>
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_bind $post
+      range_sl_route_destructure $post =>
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_bind $post
+        range_sl_route_last $post))
+
+private theorem rangeSL_route_twiceConverted_nonzero_fields
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .fields io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) true
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true world)) := by
+  range_sl_twiceConverted_nonzero_part (rangeSL_partPost .fields io (.twiceConverted r)) using rangeSL_last_twiceConverted_fields
+
+private theorem rangeSL_route_twiceConverted_nonzero_display
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .display io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) true
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true world)) := by
+  range_sl_twiceConverted_nonzero_part (rangeSL_partPost .display io (.twiceConverted r)) using rangeSL_last_twiceConverted_display
+
+private theorem rangeSL_route_twiceConverted_nonzero_arithmetic
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .arithmetic io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) true
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true world)) := by
+  range_sl_twiceConverted_nonzero_part (rangeSL_partPost .arithmetic io (.twiceConverted r)) using rangeSL_last_twiceConverted_arithmetic
+
+private theorem rangeSL_route_twiceConverted_nonzero_success
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_partPost .success io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) true
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true world)) := by
+  range_sl_twiceConverted_nonzero (rangeSL_partPost .success io (.twiceConverted r))
+
+private theorem rangeSL_route_twiceConverted_nonzero
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (built : V) (world : World) :
+    rangeSL_routePost io (.twiceConverted r)
+      (rangeSL_routeTail (stepLenTraceOps ops) io (.twiceConverted r) true
+        (world, rangeSL_convertedPrefix (.twiceStep r.step) built true world)) := by
+  exact rangeSL_routePost_parts io (.twiceConverted r) _
+    (rangeSL_route_twiceConverted_nonzero_fields ops io r built world)
+    (rangeSL_route_twiceConverted_nonzero_display ops io r built world)
+    (rangeSL_route_twiceConverted_nonzero_arithmetic ops io r built world)
+    (rangeSL_route_twiceConverted_nonzero_success ops io r built world)
+
+private theorem rangeSL_routing_twiceConverted
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepRangeLen T (F × F) (G × G) L) (world : World) :
+    rangeSL_routePost io (.twiceConverted r)
+      (showStepRangeLen (stepLenTraceOps ops) io (.twiceConverted r) (world, [])) := by
+  simp only [showStepRangeLen, stepLenStep, stepLenFirst, stepLenLast, stepLenLength,
+    stepLenUnsafeIndex, stepLenUnsafeOrdinary, stepLenUnsafeTwice, stepLenDestructure,
+    stepLenTraceOps, rangeSL_pureBindFn]
+  range_sl_route_bind (rangeSL_routePost io (.twiceConverted r))
+  rename_i initialStep afterStep
+  range_sl_route_bind (rangeSL_routePost io (.twiceConverted r))
+  range_sl_route_bind (rangeSL_routePost io (.twiceConverted r))
+  rename_i condition afterCondition
+  cases condition with
+  | other bad => range_sl_route_terminal
+  | bool flag =>
+      cases flag with
+      | false =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        simpa only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+          Bool.false_eq_true, if_false, stepLenStep, stepLenFirst, stepLenLength,
+          stepLenUnsafeIndex, stepLenUnsafeTwice, stepLenDestructure, stepLenTraceOps,
+          rangeSL_pureBindFn, rangeSL_route_bind_assoc, step_StepRangeLen, length_StepRangeLen,
+          List.cons_append, List.nil_append] using
+          rangeSL_route_twiceConverted_zero ops io r initialStep afterCondition
+      | true =>
+        simp only [Bool.false_eq_true, if_false, if_true, rangeSL_pureBindFn]
+        simpa only [rangeSL_routeTail, rangeSL_convertedPrefix, rangeSL_storedPrefix,
+          if_true, stepLenStep, stepLenFirst, stepLenLast,
+          stepLenUnsafeIndex, stepLenUnsafeTwice, stepLenDestructure, stepLenTraceOps,
+          rangeSL_pureBindFn, rangeSL_route_bind_assoc, stepLenLength, step_StepRangeLen, length_StepRangeLen,
+          List.cons_append, List.nil_append] using
+          rangeSL_route_twiceConverted_nonzero ops io r initialStep afterCondition
+
+private theorem rangeSL_routingWhole
+    (ops : StepLenShowOps (LinShowEffect Err World) T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepLenArgument T R S L F G) (world : World) :
+    StepLenRoutingObservation io r (showStepRangeLen (stepLenTraceOps ops) io r (world, [])) := by
+  cases r with
+  | ordinaryStored r => exact rangeSL_routing_ordinaryStored ops io r world
+  | ordinaryConverted r => exact rangeSL_routing_ordinaryConverted ops io r world
+  | twiceStored r => exact rangeSL_routing_twiceStored ops io r world
+  | twiceConverted r => exact rangeSL_routing_twiceConverted ops io r world
+
+end RangeStepLenRoutingComposition
+end JuliaLean.Proofs.base.range.Models2Group20
+
+namespace JuliaLean.Proofs.base.range.Models2Group20
+
+open JuliaLean JuliaLean.base.range JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.base.range.Models2Group20
+open scoped JuliaLean.Proofs.base.range.Models2Group20
+
+/-- This dispatch-parametric statement exposes no numeric input classifier.
+The stored carriers remain arbitrary, so the proof covers every numeric
+instantiation as well as all reasonable ones. Callback outputs, including
+native field-count metadata, remain unrestricted. -/
+def StepRangeLenShowAccessorRoutingReasonable : Prop :=
+  ∀ (T R S L F G V A Z Bad P Stream Output Foreign World : Type)
+    (ops : StepLenShowOps (LinShowEffect (StepLenTestError Bad Foreign) World)
+      T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepLenArgument T R S L F G) (world : World),
+    StepLenRoutingObservation io r (showStepRangeLen (stepLenTraceOps ops) io r (world, []))
+
+theorem StepRangeLenShowAccessorRoutingReasonable_weaken :
+    StepRangeLenShowAccessorRouting → StepRangeLenShowAccessorRoutingReasonable := by
+  intro h T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+  apply h T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+
+theorem StepRangeLenShowAccessorRoutingReasonable_proven :
+    StepRangeLenShowAccessorRoutingReasonable := by
+  intro T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+  exact rangeSL_routingWhole ops io r world
+
+theorem StepRangeLenShowAccessorRouting_proven : StepRangeLenShowAccessorRouting := by
+  intro T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+  exact rangeSL_routingWhole ops io r world
+
+/-- As for the routing tier, all opaque payload types remain unrestricted.
+The proof therefore retains the stronger uniform failure-state guarantee. -/
+def StepRangeLenShowFailurePreservesStateReasonable : Prop :=
+  ∀ (T R S L F G V A Z Bad P Stream Output Foreign World : Type)
+    (ops : StepLenShowOps (LinShowEffect (StepLenTestError Bad Foreign) World)
+      T R S L F G V A Z Bad P Stream Output)
+    (io : Stream) (r : StepLenArgument T R S L F G) (world : World),
+    StepLenFailureObservation (showStepRangeLen (stepLenTraceOps ops) io r (world, []))
+
+theorem StepRangeLenShowFailurePreservesStateReasonable_weaken :
+    StepRangeLenShowFailurePreservesState → StepRangeLenShowFailurePreservesStateReasonable := by
+  intro h T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+  apply h T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+
+theorem StepRangeLenShowFailurePreservesStateReasonable_proven :
+    StepRangeLenShowFailurePreservesStateReasonable := by
+  intro T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+  exact rangeSL_failureWhole ops io r world
+
+theorem StepRangeLenShowFailurePreservesState_proven : StepRangeLenShowFailurePreservesState := by
+  intro T R S L F G V A Z Bad P Stream Output Foreign World ops io r world
+  exact rangeSL_failureWhole ops io r world
+
+end JuliaLean.Proofs.base.range.Models2Group20
 namespace JuliaLean.Proofs.base.range
 open JuliaLean.Registry
 
@@ -14418,156 +20882,176 @@ def entriesModels2Group20 : List Entry := [
   juliaFns := ["show(io::IO, r::LinRange{T}) where {T}"],
   statement := "LinRange display routes stored endpoints through the actual returned typeinfo context, shows stored length on the original stream, visits each represented field once on success, and returns the closing printer's result unchanged; partial failures preserve field and context routing.",
   source := "base/range.jl:634-645,808,870,879; doc/src/manual/networking-and-streams.md:102-119; base/show.jl:384-397 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.LinRangeShowFieldRouting,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.linRangeShowFieldRouting_proven,
   notes := "Independent dataflow invariant over arbitrary effectful dispatch operations, errors and mutable worlds; no renderer correctness assumptions or proof." },
 { id := "range-linrange-show-failure-state", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::LinRange{T}) where {T}"],
   statement := "A failing LinRange display preserves the first failed callee's exact exception and mutated state, including partial writes, and performs no subsequent operation. A successful display has no hidden caught failure.",
   source := "base/range.jl:634-645; doc/src/manual/control-flow.md:830-854 (exception propagation); doc/src/manual/networking-and-streams.md:102-119 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.LinRangeShowFailurePreservesState,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.linRangeShowFailurePreservesState_proven,
   notes := "Every dispatch target, error class and mutable state is quantified without correctness assumptions. All calls are observed so absence of calls after failure is checked; no proof." },
 { id := "range-print-range-framing", juliaFile := "base/range.jl",
   juliaFns := ["print_range(io::IO, r::AbstractArray, pre::AbstractString, sep::AbstractString, post::AbstractString, hdots::AbstractString)"],
   statement := "Direct range-display framing calls are prefix,row,suffix or prefix,row,ellipsis,row,suffix, with failure prefixes, the supplied separator and row one. They all use the original stream or its single returned compact context, and success returns the final suffix printer's result unchanged.",
   source := "base/range.jl:647-701; base/arrayshow.jl:93-98 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.PrintRangeFramingProtocol,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.printRangeFramingProtocol_proven,
   notes := "Independent framing protocol over all effectful dispatch targets, including arbitrary array/IO/string types, errors and states. No width, indexing or renderer-correctness law; no proof." },
 { id := "range-print-range-failure-state", juliaFile := "base/range.jl",
   juliaFns := ["print_range(io::IO, r::AbstractArray, pre::AbstractString, sep::AbstractString, post::AbstractString, hdots::AbstractString)"],
   statement := "A terminating print_range failure propagates the exact first callee exception with its mutated world, or raises TypeError immediately after a non-Bool condition with that evaluation's state intact. No later operation occurs; successful execution has no ignored failure.",
   source := "base/range.jl:660-701; doc/src/manual/control-flow.md:176-192,830-854 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.PrintRangeFailurePreservesState,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.printRangeFailurePreservesState_proven,
   notes := "Callee errors, condition values and mutable states are arbitrary. The observer records every operation and state without correctness assumptions. Divergence is distinct from exceptions; no proof." },
 { id := "range-steprange-isempty-eager-effects", juliaFile := "base/range.jl",
   juliaFns := ["isempty(r::StepRange)"],
   statement := "StepRange emptiness eagerly begins the right operand after a successful left operand, irrespective of its value. Successful calls preserve the observed zero and conjunction operands, perform both directional comparisons once, and return the dispatched conjunction result unchanged. Failures retain the exact first callee exception and mutated state with no later call.",
   source := "base/range.jl:708-710; doc/src/manual/control-flow.md:262-280,361-378,769-859 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeEmptyEagerEffects,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.stepRangeEmptyEagerEffects_proven,
   notes := "Independent eager-evaluation, data-routing and failure invariants. All comparison/conjunction result types and effectful callees are arbitrary, including non-Bool values, exceptions and mutation. No callee laws or proof." },
 { id := "range-linrange-step-arithmetic-effects", juliaFile := "base/range.jl",
   juliaFns := ["step(r::LinRange)"],
   statement := "LinRange spacing passes the stored stop and start to subtraction, and its observed result to division with stored lendiv. A failed subtraction prevents division; any failure preserves the first exact exception and mutated state. Successful return preserves the dispatched division result.",
   source := "base/range.jl:715-740,870,879; doc/src/manual/control-flow.md:769-859 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.LinRangeStepArithmeticEffects,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.linRangeStepArithmeticEffects_proven,
   notes := "Independent stored-field routing and exception-state invariant over every effectful subtraction/division target and intermediate/result type. Concrete range accessors reuse installed models; no arithmetic correctness assumptions or proof." },
 { id := "range-linrange-step-count-independent", juliaFile := "base/range.jl",
   juliaFns := ["step(r::LinRange)"],
   statement := "For fixed endpoints and spacing divisor, changing the stored count cannot change LinRange step's result, failure state or divergence.",
   source := "base/range.jl:740,870,879 (stored-field read independence) @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.LinRangeStepCountIndependent,
-  thm := none,
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.linRangeStepCountIndependent_proven,
   notes := "Independent noninterference property over all fields, arbitrary arithmetic effects and states. In particular it detects using len instead of lendiv. Stronger than the constructible subset; no premises or proof." },
 { id := "range-unitrange-length-signed-branch", juliaFile := "base/range.jl",
   juliaFns := ["length(r::AbstractUnitRange{T}) where T"],
   statement := "Generic unit-range length evaluates zero at both actual endpoints and invokes zero subtraction before selecting the Signed/non-Signed branch. Signed units skip endpoint comparison; a false non-Signed comparison skips endpoint subtraction and addition. Successful execution selects exactly one Integer-conversion route and returns its observed result, with the branch exclusions preserved on interrupted runs.",
   source := "base/range.jl:794-804; doc/src/manual/control-flow.md:262-280 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.UnitRangeLengthSignedBranch,
-  thm := none,
-  notes := "Independent scale/effect and branch-isolation invariant, not an unconditional cardinality law for arbitrary user-defined arithmetic. All callback values and result carriers are quantified without laws. Signed is runtime value metadata; no proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.unitRangeLengthSignedBranch_proven,
+  notes := "Independent scale/effect and branch-isolation invariant for arbitrary callback values and result carriers. Signed is runtime value metadata." },
 { id := "range-unitrange-length-failure-state", juliaFile := "base/range.jl",
   juliaFns := ["length(r::AbstractUnitRange{T}) where T"],
   statement := "Generic unit-range length propagates the first callee's exact exception and changed state, or raises TypeError immediately after a non-Bool ordering condition with that condition evaluation's state intact. No subsequent operation follows either failure and success contains no hidden failure.",
   source := "base/range.jl:794-804; doc/src/manual/control-flow.md:183-192,769-859 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.UnitRangeLengthFailurePreservesState,
-  thm := none,
-  notes := "All input types, custom dispatch targets, arbitrary exception classes and mutable states are quantified. The observer records every call and its failure point; divergence is separate from exceptions. No callee assumptions or proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.unitRangeLengthFailurePreservesState_proven,
+  notes := "All input types, custom dispatch targets, arbitrary exception classes and mutable states are quantified. The observer records every call and its failure point; divergence is separate from exceptions." },
 { id := "range-abstract-range-show-effects", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::AbstractRange)"],
   statement := "AbstractRange display routes the actually obtained first, step and last values through their repr calls, waits for all representations before one variadic print with colon separators on the requested stream, preserves its result, and preserves every failed callee's exact exception and mutated state without later calls.",
   source := "base/range.jl:1135; doc/src/manual/types.md:1510-1548; doc/src/manual/networking-and-streams.md:102-119; doc/src/manual/control-flow.md:830-854 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.AbstractRangeShowDataflowEffects,
-  thm := none,
-  notes := "All accessor/repr result types, effects, errors and mutable worlds are quantified independently. No repr/printer correctness law and no proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.abstractRangeShowDataflowEffects_proven,
+  notes := "All accessor/repr result types, effects, errors and mutable worlds are quantified independently. No repr/printer correctness law." },
 { id := "range-unit-range-show-effects", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::UnitRange)", "first(r::OrdinalRange{T}) where {T}", "last(r::OrdinalRange{T}) where {T}"],
   statement := "UnitRange display converts only its stored endpoints, shows the actual conversion results on the original stream, and defers stop conversion until the first show and colon print succeed. It preserves the final show result and every partial-write error/state, with no later calls.",
   source := "base/range.jl:1136-1140,867,877; doc/src/manual/types.md:1510-1548; doc/src/manual/control-flow.md:830-854 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.UnitRangeShowConvertedEndpoints,
-  thm := none,
-  notes := "Registered dependency coverage for unitRangeFirstEffectful and unitRangeLastEffectful, the necessary UnitRange specializations of the ordinal accessors. Conversion outcomes may have arbitrary runtime types; no correctness law or proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.unitRangeShowConvertedEndpoints_proven,
+  notes := "Covers unitRangeFirstEffectful and unitRangeLastEffectful. Conversion outcomes may have arbitrary runtime types." },
 { id := "range-oneto-show-effects", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::OneTo)"],
   statement := "OneTo display supplies its stored stop exactly once to a single variadic print framed as Base.OneTo on the original stream, preserves the printer's result, and retains arbitrary partial-write errors and their final mutable states without later calls.",
   source := "base/range.jl:1141; doc/src/manual/types.md:1510-1548; doc/src/manual/networking-and-streams.md:102-119; doc/src/manual/control-flow.md:830-854 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.OneToShowStoredStopEffects,
-  thm := none,
-  notes := "All streams, stored stop values, effectful printer results, errors and worlds are quantified. No pre-rendering, conversion assumption, printer correctness law or proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.oneToShowStoredStopEffects_proven,
+  notes := "All streams, stored stop values, effectful printer results, errors and worlds are quantified." },
 { id := "range-steprangelen-show-accessor-routing", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::StepRangeLen)", "step(r::StepRangeLen)", "step(r::StepRangeLen{T}) where {T<:AbstractFloat}", "length(r::StepRangeLen)", "first(r::StepRangeLen)", "last(r::StepRangeLen)", "unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T"],
   statement := "StepRangeLen display routes native one and the stored length through the actual ordinary or TwicePrecision indexing body, preserves stored offset/step/high/low fields and all intermediate arithmetic/iterator-state dataflow, independently evaluates the rendering step, and passes the three actual repr results to one variadic print with the selected syntax and original stream, returning its result. Routing invariants also hold on partial failure.",
   source := "base/range.jl:738-739,807,869,878,986-989,1142-1149; base/twiceprecision.jl:438-439,480-486; doc/src/manual/functions.md:399-470 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
+  rprop := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowAccessorRoutingReasonable,
+  rweaken := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowAccessorRoutingReasonable_weaken,
+  rstatus := .proven,
+  rthm := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowAccessorRoutingReasonable_proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowAccessorRouting,
-  thm := none,
-  notes := "Registered dependency coverage for stepLenLength, stepLenStep, stepLenUnsafeOrdinary, stepLenUnsafeTwice, stepLenUnsafeIndex, stepLenFirst, stepLenLast, stepLenDestructure and stepLenIndexedField. Includes independent reference/step TwicePrecision scalar types and matched nonfloating T step construction. All open callees, arbitrary result types, mutable worlds and errors are quantified without laws; no proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowAccessorRouting_proven,
+  notes := "Covers ordinary and TwicePrecision indexing, including independent reference and step scalar types and nonfloating step construction. Calls may fail or change state without any assumed callee laws." },
 { id := "range-steprangelen-show-failure-state", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::StepRangeLen)", "unsafe_getindex(r::StepRangeLen{T,<:TwicePrecision,<:TwicePrecision}, i::Integer) where T"],
   statement := "Every failing selected operation in StepRangeLen display preserves its exact exception and mutated state and stops later calls. Non-Bool conditions and malformed indexed_iterate results fail at their native check with the TypeError, BoundsError or UndefRefError independently justified by observed runtime metadata, without changing the state after that observation.",
   source := "base/range.jl:1142-1149; base/twiceprecision.jl:480-486; base/tuple.jl:159-172; base/docs/basedocs.jl:2609-2620; doc/src/manual/control-flow.md:183-192,769-859 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
+  rprop := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowFailurePreservesStateReasonable,
+  rweaken := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowFailurePreservesStateReasonable_weaken,
+  rstatus := .proven,
+  rthm := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowFailurePreservesStateReasonable_proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowFailurePreservesState,
-  thm := none,
-  notes := "Registered error coverage includes concrete add12-result destructuring: arbitrary indexed_iterate dispatch, bounded field-count/defined-slot metadata, Module positional-field rejection, and immediate failure before any later selected call. No tuple-return assumption or callee-correctness law; no proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.StepRangeLenShowFailurePreservesState_proven,
+  notes := "Composes native field-read error classification with arbitrary indexed_iterate dispatch and the display caller." },
 { id := "range-equality-decision-evidence", juliaFile := "base/range.jl",
   juliaFns := ["==(r::AbstractRange, s::AbstractRange)"],
   statement := "Every terminating false result has an observed length or element mismatch. Every true result has an observed zero length or actual left-iterator exhaustion after only true element comparisons. A deciding or non-Bool condition prevents every later call, and successful return retains the deciding observation's world.",
   source := "base/range.jl:1180-1193; doc/src/manual/interfaces.md:29-53; doc/src/manual/control-flow.md:262-280,378-390 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityDecisionEvidence,
-  thm := none,
-  notes := "Independent decision-evidence invariant over arbitrary dynamic type families and effectful dispatch operations; no iteration/equality/length-consistency or termination law. Public property executes and covers Models2Group20.equalityIteration and equalityWhile through eqAbstractRange. No proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityDecisionEvidence_proven,
+  rprop := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityDecisionEvidenceReasonable,
+  rweaken := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityDecisionEvidenceReasonable_weaken,
+  rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityDecisionEvidenceReasonable_proven,
+  notes := "Loop induction records observed mismatches, zero length and left exhaustion." },
 { id := "range-equality-failure-state", juliaFile := "base/range.jl",
   juliaFns := ["==(r::AbstractRange, s::AbstractRange)"],
   statement := "Generic range equality retains the first callee's exact exception and mutated world, raises TypeError at a non-Bool condition, or raises getindex MethodError for premature right exhaustion only after reading the current left element and preserving that read's state. No later call follows failure and no synthetic fuel error is introduced.",
   source := "base/range.jl:1180-1193; doc/src/manual/control-flow.md:183-192,769-859 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityFailurePreservesState,
-  thm := none,
-  notes := "All dynamic values, selected calls, foreign errors and worlds are quantified without correctness laws. Divergence is represented separately. Covers equalityIteration and equalityWhile as actual public-call dependencies; no proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityFailurePreservesState_proven,
+  rprop := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityFailurePreservesStateReasonable,
+  rweaken := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityFailurePreservesStateReasonable_weaken,
+  rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityFailurePreservesStateReasonable_proven,
+  notes := "Loop induction preserves the exact first failure, including a missing right iterator result." },
 { id := "range-equality-iteration-dataflow", juliaFile := "base/range.jl",
   juliaFns := ["==(r::AbstractRange, s::AbstractRange)"],
   statement := "Subsequent iterate calls receive exactly the runtime-tagged state values returned by index two, and element comparisons receive the values returned by index one. The original ranges are retained. Interrupted comparison consumes a prefix of indexed elements; successful completion leaves none unconsumed.",
   source := "base/range.jl:1187-1192; doc/src/manual/interfaces.md:29-53 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityIterationDataflow,
-  thm := none,
-  notes := "Independent data-routing invariant allows changing state types and arbitrary non-tuple iterate results; actual indexing remains observable. All effects and callees are arbitrary. Covers equalityIteration and equalityWhile through eqAbstractRange; no proof." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityIterationDataflow_proven,
+  rprop := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityIterationDataflowReasonable,
+  rweaken := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityIterationDataflowReasonable_weaken,
+  rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.range.Models2Group20.RangeEqualityIterationDataflowReasonable_proven,
+  notes := "Loop induction preserves iterator state and element routing." },
 { id := "range-intersect-many-argument-continuity", juliaFile := "base/range.jl",
   juliaFns := ["intersect(r1::AbstractRange, r2::AbstractRange, r3::AbstractRange, r::AbstractRange...)"],
   statement := "Multi-range intersection consumes the heterogeneous range arguments once in order, threads each actual possibly type-changing result into the next call, and returns the final result. Failure consumes a prefix and retains the exact exception and mutated state without later calls.",
   source := "base/range.jl:1287-1293; doc/src/manual/interfaces.md:7-51; doc/src/manual/control-flow.md:830-854 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.ManyRangeIntersectionArgumentContinuity,
-  thm := none,
-  notes := "All selected binary intersections are arbitrary and no correctness law is assumed. The bounded tuple representation has machine-sized length and terminal iteration state. Covers the faithful intersectManyTail helper through this public property; unproved." },
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.ManyRangeIntersectionArgumentContinuity_proven,
+  rprop := some ``JuliaLean.Proofs.base.range.Models2Group20.ManyRangeIntersectionArgumentContinuityReasonable,
+  rweaken := some ``JuliaLean.Proofs.base.range.Models2Group20.ManyRangeIntersectionArgumentContinuityReasonable_weaken,
+  rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.range.Models2Group20.ManyRangeIntersectionArgumentContinuityReasonable_proven,
+  notes := "Induction on the remaining arguments preserves result continuity and the first failure." },
 
 
 { id := "range-logrange-show-stored-fields-effects", juliaFile := "base/range.jl",
   juliaFns := ["show(io::IO, r::LogRange{T}) where {T}"],
   statement := "LogRange display sends the stored endpoints to the actual returned typeinfo context and the stored count to the original stream, visits them once on success and returns the closing printer's result. Interrupted displays preserve field routing, the exact first exception and post-call state, and issue no later call.",
   source := "base/range.jl:1726-1735,1696,1698-1699; doc/src/manual/networking-and-streams.md:102-119; doc/src/manual/control-flow.md:830-854 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-  status := .todo,
+  status := .proven,
   prop := ``JuliaLean.Proofs.base.range.Models2Group20.LogRangeShowStoredFieldsAndEffects,
-  thm := none,
-  notes := "Arbitrary effectful IO/context/renderer targets, errors and worlds; no callee laws. Uses installed LogRange accessors and does not repurpose the frozen qualified-name property. No proof." }
+  thm := some ``JuliaLean.Proofs.base.range.Models2Group20.logRangeShowStoredFieldsAndEffects_proven,
+  notes := "All selected IO, context and renderer targets, errors and worlds are arbitrary." }
 ]
 
 end JuliaLean.Proofs.base.range

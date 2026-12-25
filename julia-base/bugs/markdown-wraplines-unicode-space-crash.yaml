@@ -1,0 +1,88 @@
+id: markdown-wraplines-unicode-space-crash
+title: "Markdown.wraplines computes byte offset as lastwrap + nextbreak, crashing with StringIndexError after multi-byte Unicode whitespace"
+priority: P1
+kind: crash
+area: Markdown
+files: [stdlib/Markdown/src/render/terminal/formatting.jl]
+functions:
+  - "Markdown.wraplines"
+  - "Markdown.term(::IO, ::Markdown.Paragraph, ::Any)"
+  - "Base.show(::IO, ::MIME\"text/plain\", ::Markdown.MD)"
+summary: |
+  In `Markdown.wraplines` (`stdlib/Markdown/src/render/terminal/formatting.jl:47-54`), when a word
+  exceeds `width` after a previous break at `lastwrap`, line 48 searches for the next whitespace
+  inside the slice `@view s[nextind(s, lastwrap):end]` and line 52 maps the returned 1-based
+  substring offset back to `s` via `most_recent_break_opportunity = lastwrap + nextbreak`.
+  This assumes `s[lastwrap]` is 1 byte (`nextind(s, lastwrap) == lastwrap + 1`). Whenever
+  `s[lastwrap]` is a multi-byte Unicode whitespace character (such as `U+00A0` NO-BREAK SPACE,
+  2 bytes, or `U+3000` IDEOGRAPHIC SPACE, 3 bytes), `lastwrap + nextbreak` under-shoots the true
+  index `nextind(s, lastwrap) + nextbreak - 1` by `ncodeunits(s[lastwrap]) - 1` bytes. When the
+  preceding over-wide word ends in a multi-byte UTF-8 character (e.g. `'α'`, `'é'`), `i` lands on
+  a UTF-8 continuation byte and `s[i]` at line 62 crashes with `StringIndexError`:
+  - On both Julia 1.13.2 and nightly `f755f49a`,
+    `Markdown.wraplines(Base.AnnotatedString("a\u00a0" * "x"^10 * "α y"), 8)` throws
+    `StringIndexError: invalid index [15], valid nearby indices [14]=>'α', [16]=>' '`.
+  - On nightly `f755f49a` (where `terminline` preserves non-ASCII whitespace), rendering an
+    ordinary parsed Markdown paragraph via `repr("text/plain", Markdown.parse("a\u00a0" * "x"^80 * "α y"))`
+    directly crashes with `StringIndexError: invalid index [85], valid nearby indices [84]=>'α', [86]=>' '`.
+likelihood: |
+  Occurs whenever Markdown text rendered in the terminal (e.g. REPL docstrings or `md"..."`
+  display) contains a non-breaking space (`U+00A0`, common in French/German typography and
+  copy-pasted documentation) or CJK ideographic space (`U+3000`) before a long token/URL ending
+  in a non-ASCII character: REPL display crashes with `StringIndexError`.
+maybe_intended: ""
+reproducer: |
+  using Markdown
+  Markdown.wraplines(Base.AnnotatedString("a\u00a0" * "x"^10 * "α y"), 8)
+  # StringIndexError: invalid index [15], valid nearby indices [14]=>'α', [16]=>' '
+
+  # On nightly f755f49a, also crashes directly via public Markdown.parse + text/plain show:
+  repr("text/plain", Markdown.parse("a\u00a0" * "x"^80 * "α y"))
+  # StringIndexError: invalid index [85], valid nearby indices [84]=>'α', [86]=>' '
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Markdown.wraplines(AnnotatedString("a\u00a0" * "x"^10 * "α y"), 8) => StringIndexError: StringIndexError: invalid index [15], valid nearby indices [14]=>'α', [16]=>' '
+    repr("text/plain", Markdown.parse("a\u00a0" * "x"^80 * "α y")) => OK (1.13 terminline replaced NBSP before wraplines)
+    REPRODUCED markdown-wraplines-unicode-space-crash
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Markdown.wraplines(AnnotatedString("a\u00a0" * "x"^10 * "α y"), 8) => StringIndexError: StringIndexError: invalid index [15], valid nearby indices [14]=>'α', [16]=>' '
+    repr("text/plain", Markdown.parse("a\u00a0" * "x"^80 * "α y")) => StringIndexError: StringIndexError: invalid index [85], valid nearby indices [84]=>'α', [86]=>' '
+    REPRODUCED markdown-wraplines-unicode-space-crash
+reproduced: {release: true, nightly: true}
+expected: |
+  `Markdown.wraplines` and `show(io, MIME("text/plain"), md)` wrap valid UTF-8 text without
+  throwing `StringIndexError`, breaking at the actual whitespace index
+  `nextind(s, lastwrap) + nextbreak - 1` (or using `findnext(isspace, s, nextind(s, lastwrap))`).
+promised_by: |
+  `Markdown.wraplines` docstring (`stdlib/Markdown/src/render/terminal/formatting.jl:30-33`) and
+  UTF-8 string-safety invariant of `show(::IO, ::MIME"text/plain", ::Markdown.MD)`.
+cause: |
+  `stdlib/Markdown/src/render/terminal/formatting.jl:48-52` computes
+  `nextbreak = findfirst(isspace, @view s[nextind(s, lastwrap):end])` and then sets
+  `most_recent_break_opportunity = lastwrap + nextbreak` instead of
+  `nextind(s, lastwrap) + nextbreak - 1` (or directly `findnext(isspace, s, nextind(s, lastwrap))`).
+  For any multi-byte whitespace at `lastwrap`, `lastwrap + nextbreak` is strictly smaller than the
+  true character index in `s` and can land on a UTF-8 continuation byte.
+possible_fix: |
+  Replace lines 48-53 of `stdlib/Markdown/src/render/terminal/formatting.jl` with
+  `nextbreak = findnext(isspace, s, nextind(s, lastwrap))` and
+  `most_recent_break_opportunity = nextbreak` (no substring offset arithmetic needed).
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia wraplines StringIndexError OR Markdown wraplines"
+    - "JuliaLang/julia prs: wraplines"
+  notes: |
+    No duplicate found in JuliaLang/julia (0 issues, 0 PRs).
+lean:
+  property: JuliaLean.Proofs.Bugs.UnicodePathsReflection.MarkdownWraplinesUnicodeSpace.WraplinesNoStringIndexError
+  theorem: JuliaLean.Proofs.Bugs.UnicodePathsReflection.MarkdownWraplinesUnicodeSpace.WraplinesNoStringIndexError_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.MarkdownWraplinesUnicodeSpace.WraplinesNoStringIndexError_refuted
+    - JuliaLean.Proofs.Bugs.UnicodePathsReflection.MarkdownWraplinesUnicodeSpace.WraplinesNoStringIndexErrorReasonable_refuted
+    Also proved the exact byte-index witness `witness_wraplines_crash_at_15`
+    (`juliaWraplines witnessNbspAlpha 8 = .stringIndexError 15`, matching Julia's exact
+    `StringIndexError: invalid index [15]`) in JuliaLean/Proofs/Bugs/UnicodePathsReflection.lean.

@@ -4,9 +4,9 @@ import JuliaLean.Registry.Types
 /-!
 # Per-method entries for the original DictsCov families
 
-The first DictsCov pass grouped related source methods into conjunctions. This
-file projects those proofs into one closed proposition per source method so a
-coverage reviewer can inspect the exact mirrored function used by each row.
+`DictsCov` groups related source methods into conjunctions. This file projects
+those proofs into one closed proposition per source method, so each coverage row
+names the exact mirrored function it uses.
 -/
 
 namespace JuliaLean.DictsCov.DictSplitRows

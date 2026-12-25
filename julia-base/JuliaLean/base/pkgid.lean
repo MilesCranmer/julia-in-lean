@@ -100,14 +100,19 @@ end
 ```
 -/
 -- `hash(::Nothing, h)` and `hash(::String, h)` are given; `hash(::UUID, h)` is `base/uuid.jl`'s.
-def hash (hashAny : {T : Type} → T → U64 → U64) (hash_nothing : U64 → U64) (hash_string : Bytes → U64 → U64)
+def hashWithUUID (hash_uuid : JuliaLean.base.uuid.UUID → U64 → U64)
+    (hash_nothing : U64 → U64) (hash_string : Bytes → U64 → U64)
     (pkg : PkgId) (h : U64) : U64 :=
   let h := JuliaLean.base.int.bxor h (JInt.lit .u64 0xc9f248583a0ca36c)
   let h := match pkg.uuid with
     | none => hash_nothing h
-    | some u => JuliaLean.base.uuid.hashUUID hashAny u h
+    | some u => hash_uuid u h
   let h := hash_string pkg.name h
   h
+
+def hash (hashAny : {T : Type} → T → U64 → U64) (hash_nothing : U64 → U64)
+    (hash_string : Bytes → U64 → U64) (pkg : PkgId) (h : U64) : U64 :=
+  hashWithUUID (JuliaLean.base.uuid.hashUUID hashAny) hash_nothing hash_string pkg h
 
 /-- An argument of `print(io, xs...)`. -/
 inductive PrintArg where

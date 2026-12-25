@@ -3,6 +3,7 @@ import JuliaLean.base.array
 import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.promotion
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable.Array
 
 /-!
 # Properties of `base/indices.jl`
@@ -1955,7 +1956,7 @@ _drop_zerodim@315: copies the tuple element by element; see `_drop_zerodim@314`.
 end JuliaLean.Proofs.base.indices
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 
 open JuliaLean JuliaLean.base.indices JuliaLean.Proofs.base.indices
 
@@ -1979,7 +1980,7 @@ theorem toIndexBitIntegerRepresentable {t : IntTy} (i : JInt t) (fits : fitsInt 
   unfold convert_Int_BitInteger JuliaLean.base.int.convert JInt.convert
   simp only [dif_pos fits64, Except.mapError]
 
-/-- The frozen model records the converting function in the error payload. -/
+/-- The model records the converting function in the error payload. -/
 theorem toIndexBitIntegerExceeds {t : IntTy} (i : JInt t) (exceeds : ¬ fitsInt i.val) :
     convert_Int_BitInteger i = .error (.core (.inexactError
       (if IntTy.bits .i64 = IntTy.bits t then "convert" else "trunc"))) := by
@@ -2023,13 +2024,13 @@ theorem toIndexNestedArrayRejection {M O : Type} (limitrepr : M → String)
   · simp only [List.mem_cons, List.not_mem_nil, or_false, or_true, true_or]
   · simp only [List.mem_cons, List.not_mem_nil, or_false, or_true, true_or]
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 
 namespace JuliaLean.Proofs.base.indices
-open JuliaLean JuliaLean.base.indices JuliaLean.base.promotion JuliaLean.Registry
+open JuliaLean JuliaLean.base.indices JuliaLean.base.promotion JuliaLean.Registry JuliaLean.Reasonable
 
 theorem toIndexConversion_proven : ToIndexConversion := by
-  open JuliaLean.ChatGPT.Batch4.Group11 in
+  open JuliaLean.Derived.Topic4.Group11 in
     refine ⟨?_, ?_, ?_, toIndexBoolRejection, toIndexColonRejection,
       toIndexOtherRejection, toIndexNestedArrayRejection⟩
     · intro I val conv law i
@@ -2046,10 +2047,476 @@ theorem toIndexConversion_proven : ToIndexConversion := by
     · intro A I val conv law a i
       rfl
 
+/-! ## Reasonable-input tier -/
+
+private theorem reasonableInt_fits {z : Int} (h : ReasonableInt z) : fitsInt z := by
+  unfold ReasonableInt at h
+  simp [fitsInt, IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]
+  omega
+
+private theorem axis_reasonable_first_last (R : RangeCallees) (hR : RangeLaws R) (r : AxisRange)
+    (hr : ReasonableAxis (r.first R).val (r.last R).val) :
+    r.firstindex R = r.first R ∧ r.lastindex R = r.last R := by
+  cases r with
+  | base br =>
+    cases br with
+    | oneTo n =>
+      simp [AxisRange.firstindex, AxisRange.lastindex, AxisRange.axes1, AxisRange.first,
+        AxisRange.last, hR.axes1_oneTo, hR.first_oneTo, hR.last_oneTo]
+    | unitRange f l =>
+      simp only [AxisRange.first, AxisRange.last, hR.first_unitRange, hR.last_unitRange,
+        ReasonableAxis] at hr
+      have hfeq : f = int 1 := Subtype.ext hr.1
+      have h1val : (int 1).val = 1 := rfl
+      have hlen : int (l.val - (int 1).val + 1) = l := by
+        rw [h1val]
+        simpa [show l.val - 1 + 1 = l.val by omega] using int_val l
+      simp [AxisRange.firstindex, AxisRange.lastindex, AxisRange.axes1, AxisRange.first,
+        AxisRange.last, hR.axes1_unitRange, hR.first_oneTo, hR.last_oneTo, hR.first_unitRange,
+        hR.last_unitRange, hfeq, hlen]
+  | slice S => exact slice_axes R hR S
+  | identity S => exact identity_axes R hR S
+
+def OutOfRangeBoundsErrorReasonable : Prop :=
+  ∀ {α R J : Type} (v : List α) (L : LinearIndices R)
+    (checkbounds : LinearIndices R → I64 → IndexResult Unit)
+    (eachindex : IndexStyle → LinearIndices R → J) (safe_tail : List J → List J)
+    (t : IntTy) (i : JInt t),
+    ReasonableArray [(1, (v.length : Int))] v.length →
+    ReasonableJInt i →
+    (∀ k, checkbounds L k =
+      if 1 ≤ k.val ∧ k.val ≤ v.length then .ok () else .error .boundsError) →
+    ¬ (1 ≤ i.val ∧ i.val ≤ v.length) →
+    ((∃ k, to_index_Array t v i = .ok k ∧ JuliaLean.base.array.vectorGet v k = .error .bounds) ∧
+        linearGetindexInteger checkbounds eachindex safe_tail L i = .error .boundsError) ∨
+      (∃ s, to_index_Array t v i = .error (.core (.inexactError s)) ∧
+        linearGetindexInteger checkbounds eachindex safe_tail L i =
+          .error (.core (.inexactError s)))
+
+theorem outOfRangeBoundsErrorReasonable_weaken :
+    OutOfRangeBoundsError → OutOfRangeBoundsErrorReasonable := by
+  intro h α R J v L cb ei st t i _ _
+  exact h v L cb ei st t i
+
+theorem outOfRangeBoundsErrorReasonable_proven : OutOfRangeBoundsErrorReasonable := by
+  intro α R J v L cb ei st t i _ hi hcb hout
+  have hfit : fitsInt i.val := reasonableInt_fits hi
+  left
+  constructor
+  · rcases (Classical.em (t = .u64)).symm with ht | ht
+    · have hrw : to_index_Array t v i = to_index i := by
+        cases t <;> first | rfl | exact absurd rfl ht
+      refine ⟨⟨i.val, hfit⟩, by rw [hrw, to_index_ok i hfit], ?_⟩
+      have spec := vectorGet_spec v ⟨i.val, hfit⟩
+      simpa [hout] using spec
+    · cases ht
+      refine ⟨to_index_Array_UInt i, rfl, ?_⟩
+      have hv : (to_index_Array_UInt i).val = i.val := by
+        rw [to_index_Array_UInt_val]
+        exact wrapInt_of_inRange .i64 i.val hfit
+      have spec := vectorGet_spec v (to_index_Array_UInt i)
+      rw [hv, if_neg hout] at spec
+      exact spec
+  · unfold linearGetindexInteger to_indices_A_Tuple1 to_indices_A_inds_Tuple to_index_A_i
+    simp only [to_index_ok i hfit, to_indices_A_inds_Tuple, to_indices_A_inds_Tuple0,
+      bind, Except.bind, pure, Except.pure,
+      getindex_LinearIndices_Int, hcb ⟨i.val, hfit⟩, hout, if_false]
+
+def PromoteShapeMessageReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R → ∀ (colon : I64 → I64 → AxisRange),
+    (∀ a b, (colon a b).first R = a ∧ (colon a b).last R = b) →
+    ∀ {B : Type} (io : B) (printString : B → String → B)
+      (printTuple : B → List (IntegerOrRange I64 AxisRange) → B) (printInt : B → I64 → B)
+      (takestring : B → String) (text : List (IntegerOrRange I64 AxisRange) → String),
+      PrintLaws (axisShapeCallees R colon io printString printTuple printInt takestring) text →
+    ∀ (a b : List AxisRange) (k : I64),
+      ReasonableAxes (axisInts R a) → ReasonableAxes (axisInts R b) → ReasonableJInt k →
+      ¬ (a.all isOneToAxis ∧ b.all isOneToAxis) →
+      ∃ a' b', axisValues R a' = axisValues R a ∧ axisValues R b' = axisValues R b ∧
+        throw_promote_shape_mismatch
+            (axisShapeCallees R colon io printString printTuple printInt takestring)
+            (a.map .range) (some (b.map .range)) (some k) =
+          .error (.dimensionMismatch ("a has axes " ++ text (a'.map .range) ++ ", b has axes " ++
+            text (b'.map .range) ++ ", mismatch at dim " ++ toString k.val))
+
+theorem promoteShapeMessageReasonable_weaken :
+    PromoteShapeMessage → PromoteShapeMessageReasonable := by
+  intro h R hR colon hcolon B io pS pT pI ts text hP a b k _ _ _
+  exact h R hR colon hcolon io pS pT pI ts text hP a b k
+
+theorem promoteShapeMessageReasonable_proven : PromoteShapeMessageReasonable := by
+  intro R hR colon hcolon B io pS pT pI ts text hP a b k ha hb _ hnot
+  let C := axisShapeCallees R colon io pS pT pI ts
+  have hP' : PrintLaws C text := hP
+  let a' := a.map fun r => colon (r.firstindex R) (r.lastindex R)
+  let b' := b.map fun r => colon (r.firstindex R) (r.lastindex R)
+  refine ⟨a', b', ?_, ?_, ?_⟩
+  · simp only [a', axisValues, List.map_map]
+    apply List.map_congr_left
+    intro r hr
+    have hra : ReasonableAxis (r.first R).val (r.last R).val :=
+      ha.2.1 ((r.first R).val, (r.last R).val) (List.mem_map.mpr ⟨r, hr, rfl⟩)
+    have hfl := axis_reasonable_first_last R hR r hra
+    simp only [Function.comp_def, (hcolon _ _).1, (hcolon _ _).2, hfl.1, hfl.2]
+  · simp only [b', axisValues, List.map_map]
+    apply List.map_congr_left
+    intro r hr
+    have hrb : ReasonableAxis (r.first R).val (r.last R).val :=
+      hb.2.1 ((r.first R).val, (r.last R).val) (List.mem_map.mpr ⟨r, hr, rfl⟩)
+    have hfl := axis_reasonable_first_last R hR r hrb
+    simp only [Function.comp_def, (hcolon _ _).1, (hcolon _ _).2, hfl.1, hfl.2]
+  · have hallOneTo : ∀ xs : List AxisRange,
+        (xs.map (IntegerOrRange.range (I := I64))).all C.isOneTo = xs.all isOneToAxis := by
+      intro xs
+      induction xs with
+      | nil => rfl
+      | cons x xs ih =>
+        simp only [List.map_cons, List.all_cons, ih]
+        cases x with
+        | base br => cases br <;> rfl
+        | slice _ => rfl
+        | identity _ => rfl
+    have hcond1 : ((a.map (IntegerOrRange.range (I := I64))).all C.isOneTo &&
+        (Option.isNone (some (b.map (IntegerOrRange.range (I := I64)))) ||
+          ((some (b.map (IntegerOrRange.range (I := I64)))).getD []).all C.isOneTo)) = false := by
+      simp only [hallOneTo, Option.isNone_some, Option.getD_some, Bool.false_or]
+      cases ha1 : a.all isOneToAxis <;> cases hb1 : b.all isOneToAxis <;> simp_all
+    have hcond2 : (!((a.map (IntegerOrRange.range (I := I64))).all C.isInt &&
+        (Option.isNone (some (b.map (IntegerOrRange.range (I := I64)))) ||
+          ((some (b.map (IntegerOrRange.range (I := I64)))).getD []).all C.isInt))) = true := by
+      cases a <;> cases b <;> simp [C, axisShapeCallees] at hnot ⊢
+    have hnorm : ∀ (xs : List AxisRange),
+        (xs.map (IntegerOrRange.range (I := I64))).mapM
+          (fun x => do C.colon (← C.firstindex x) (← C.lastindex x)) =
+        .ok ((xs.map fun (r : AxisRange) => colon (r.firstindex R) (r.lastindex R)).map .range) := by
+      intro xs
+      induction xs with
+      | nil => rfl
+      | cons r rs ih =>
+        simp only [List.map_cons, List.mapM_cons, ih]
+        simp [C, axisShapeCallees, bind, Except.bind, pure, Except.pure]
+    change throw_promote_shape_mismatch C (a.map .range) (some (b.map .range)) (some k) = _
+    unfold throw_promote_shape_mismatch
+    simp only [hcond1, Bool.false_eq_true, ↓reduceIte, pure_bind, hcond2]
+    rw [hnorm a, hnorm b]
+    simp only [bind, Except.bind, pure, Except.pure, hP'.int, hP'.string, hP'.tuple, hP'.empty,
+      String.append_assoc]
+    rfl
+
+def SliceIntegerIndexReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R →
+    ∀ (checkbounds : Slice BaseRange → I64 → IndexResult Unit),
+      ScalarCheckbounds R .slice (·.val) checkbounds →
+    ∀ {I : Type} (val : I → Int) (checkboundsI : Slice BaseRange → I → IndexResult Unit),
+      ScalarCheckbounds R .slice val checkboundsI →
+    ∀ (getindex_AbstractRange : Slice BaseRange → I → IndexResult I64),
+      (∀ S i, getindex_AbstractRange S i = (do
+        checkboundsI S i
+        pure (int (((AxisRange.slice S).first R).val + val i - 1)))) →
+    ∀ (S : Slice BaseRange) (i : IntegerIndex I),
+      ReasonableAxis ((AxisRange.slice S).firstindex R).val ((AxisRange.slice S).lastindex R).val →
+      ReasonableInt (integerIndexVal val i) →
+      InAxes R (.slice S) (integerIndexVal val i) →
+      ∃ k, getindex_Slice_Integer checkbounds getindex_AbstractRange S i = .ok k ∧
+        k.val = integerIndexVal val i
+
+theorem sliceIntegerIndexReasonable_weaken :
+    SliceIntegerIndex → SliceIntegerIndexReasonable := by
+  intro h R hR cb hcb I val cbI hcbI g hg S i _ _
+  exact h R hR cb hcb val cbI hcbI g hg S i
+
+theorem sliceIntegerIndexReasonable_proven : SliceIntegerIndexReasonable := by
+  intro R hR cb hcb I val cbI hcbI g hg S i hax hi hin
+  have hfl := slice_axes R hR S
+  have hfirst1 : ((AxisRange.slice S).first R).val = 1 := by
+    rw [← hfl.1]; exact hax.1
+  cases i with
+  | int x =>
+    refine ⟨x, ?_, rfl⟩
+    simp only [getindex_Slice_Integer, getindex_Slice_Int, hcb S x,
+      show InAxes R (.slice S) x.val from hin, ↓reduceIte, bind, Except.bind, pure, Except.pure]
+  | other x =>
+    have hfit : fitsInt (val x) := reasonableInt_fits hi
+    refine ⟨int (val x), ?_, int_val_of_fits hfit⟩
+    simp only [getindex_Slice_Integer, hg S x, hcbI S x,
+      show InAxes R (.slice S) (val x) from hin, ↓reduceIte, bind, Except.bind, pure, Except.pure,
+      hfirst1, show 1 + val x - 1 = val x by omega]
+
+def SliceBoolRangeReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R →
+    ∀ (checkbounds : Slice BaseRange → Bool × Bool → IndexResult Unit) (S : Slice BaseRange)
+      (m : Bool × Bool),
+      ReasonableAxis ((AxisRange.slice S).firstindex R).val ((AxisRange.slice S).lastindex R).val →
+      (boolRangeMask m).length = (axisRangeValues R (.slice S)).length →
+      checkbounds S m = .ok () →
+      ∃ out, getindex_Slice_AbstractUnitRange checkbounds S m = .ok out ∧
+        boolRangeInts out = logicalSelection (axisRangeValues R (.slice S)) (boolRangeMask m)
+
+theorem sliceBoolRangeReasonable_weaken : SliceBoolRange → SliceBoolRangeReasonable :=
+  fun h R hR cb S m _ => h R hR cb S m
+
+theorem sliceBoolRangeReasonable_refuted : ¬ SliceBoolRangeReasonable := by
+  intro h
+  obtain ⟨out, hout, hv⟩ := h lawfulRange lawfulRange_laws (fun _ _ => .ok ())
+    ⟨.oneTo (int 2)⟩ (false, true) (by decide +kernel) (by decide +kernel) rfl
+  simp only [getindex_Slice_AbstractUnitRange, bind, Except.bind, pure, Except.pure,
+    Except.ok.injEq] at hout
+  subst hout
+  revert hv
+  decide +kernel
+
+def IdentityBoolStepRangeReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R →
+    ∀ (range_length_step : I64 → Bool → I64 → IndexResult (List Int)),
+      (∀ s n st, range_length_step s n st =
+        .ok ((List.range (if n then 1 else 0)).map fun k : Nat => s.val + (k : Int) * st.val)) →
+    ∀ {S : Type} (sval : S → Int) (Int' : S → IndexResult I64), ConvertIntLaw sval Int' →
+    ∀ (checkbounds : IdentityUnitRange BaseRange → Bool × S × Bool → IndexResult Unit)
+      (S' : IdentityUnitRange BaseRange) (m : Bool × S × Bool),
+      ReasonableAxis ((AxisRange.identity S').firstindex R).val
+        ((AxisRange.identity S').lastindex R).val →
+      ReasonableInt (sval m.2.1) →
+      (stepMask (m.1, sval m.2.1, m.2.2)).length = (axisRangeValues R (.identity S')).length →
+      checkbounds S' m = .ok () →
+      getindex_IdentityUnitRange_StepRange_Bool checkbounds R.first R.last (·.1) (·.2.2)
+          (·.2.1) Int' range_length_step S' m =
+        .ok (logicalSelection (axisRangeValues R (.identity S'))
+          (stepMask (m.1, sval m.2.1, m.2.2)))
+
+theorem identityBoolStepRangeReasonable_weaken :
+    IdentityBoolStepRange → IdentityBoolStepRangeReasonable := by
+  intro h R hR rls hrls S sval Int' hc cb S' m _ _
+  exact h R hR rls hrls sval Int' hc cb S' m
+
+theorem identityBoolStepRangeReasonable_refuted : ¬ IdentityBoolStepRangeReasonable := by
+  intro h
+  have := h lawfulRange lawfulRange_laws _ (fun _ _ _ => rfl) (·.val) convert_Int_BitInteger
+    convert_Int64_law (fun _ _ => .ok ())
+    ⟨.unitRange (int 1) (int 2)⟩ (true, int (-1), false)
+    (by decide +kernel) (by decide) (by decide +kernel) rfl
+  rw [getindex_IdentityUnitRange_StepRange_Bool,
+    convert_ok convert_Int64_law _ (fits_val _)] at this
+  simp only [bind, Except.bind, Except.ok.injEq] at this
+  revert this
+  decide +kernel
+
+private theorem mixed_axes_reasonable {I S : Type} {val : I → Int} {oneto : I → S}
+    {colon : I64 → I64 → S} {LS : List S → IndexResult (LinearIndices AxisRange)}
+    {toAxis : S → IndexResult AxisRange} (hC : ConvertLaws val oneto colon LS toAxis)
+    (R : RangeCallees) (hR : RangeLaws R) :
+    ∀ inds : List (IntegerOrRange I AxisRange),
+      (∀ p ∈ inds.map (expectedAxis R val), ReasonableAxis p.1 p.2) →
+      (∀ n, IntegerOrRange.integer n ∈ inds → fitsInt (val n)) →
+      ∃ axs, (inds.map (_convert2ind oneto (AxisRange.first R) (AxisRange.last R) colon)).mapM
+          toAxis = .ok axs ∧
+        axisInts R (axs.map (AxisRange.axes1 R)) = inds.map (expectedAxis R val)
+  | [], _, _ => ⟨[], rfl, rfl⟩
+  | x :: xs, hax, hfit => by
+    obtain ⟨axs, hm, hv⟩ := mixed_axes_reasonable hC R hR xs
+      (fun p hp => hax p (by simp [hp])) (fun n hn => hfit n (by simp [hn]))
+    have hxax : ReasonableAxis (expectedAxis R val x).1 (expectedAxis R val x).2 :=
+      hax _ (by simp)
+    cases x with
+    | integer n =>
+      have hn := hfit n (by simp)
+      refine ⟨.base (.oneTo ⟨val n, hn⟩) :: axs, ?_, ?_⟩
+      · simp only [List.map_cons, List.mapM_cons, _convert2ind, _convert2ind_Integer,
+          hC.oneto_fits n hn, hm, bind, Except.bind, pure, Except.pure]
+      · simp only [List.map_cons, axisInts, List.cons.injEq] at hv ⊢
+        refine ⟨?_, hv⟩
+        simp [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last, hR.axes1_oneTo,
+          hR.first_oneTo, hR.last_oneTo, int_val_of_fits (show fitsInt 1 by decide)]
+    | range r =>
+      refine ⟨.base (.unitRange (r.first R) (r.last R)) :: axs, ?_, ?_⟩
+      · simp only [List.map_cons, List.mapM_cons, _convert2ind, _convert2ind_AbstractUnitRange,
+          hC.colon, hm, bind, Except.bind, pure, Except.pure]
+      · simp only [List.map_cons, axisInts, List.cons.injEq] at hv ⊢
+        refine ⟨?_, hv⟩
+        have h1val : (int 1).val = 1 := rfl
+        cases r with
+        | base br =>
+          cases br with
+          | oneTo n =>
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              hR.axes1_oneTo, hR.axes1_unitRange, hR.first_oneTo, hR.last_oneTo, h1val,
+              show n.val - 1 + 1 = n.val by omega, int_val]
+          | unitRange a b =>
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              hR.axes1_unitRange, hR.first_unitRange, hR.last_unitRange, hR.first_oneTo,
+              hR.last_oneTo]
+        | slice S' =>
+          obtain ⟨br⟩ := S'
+          cases br with
+          | oneTo n =>
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              axes1_Slice_OneTo, first_Slice, last_Slice, hR.axes1_unitRange, hR.first_oneTo,
+              hR.last_oneTo, h1val, show n.val - 1 + 1 = n.val by omega, int_val]
+          | unitRange a b =>
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              axes1_Slice, first_IdentityUnitRange, last_IdentityUnitRange, hR.first_unitRange,
+              hR.last_unitRange, ReasonableAxis] at hxax
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              axes1_Slice, first_Slice, last_Slice, first_IdentityUnitRange, last_IdentityUnitRange,
+              hR.axes1_unitRange, hR.first_unitRange, hR.last_unitRange, hR.first_oneTo,
+              hR.last_oneTo, h1val, hxax.1, show b.val - 1 + 1 = b.val by omega, int_val]
+        | identity S' =>
+          obtain ⟨br⟩ := S'
+          cases br with
+          | oneTo n =>
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              axes1_IdentityUnitRange_OneTo, first_IdentityUnitRange, last_IdentityUnitRange,
+              hR.axes1_unitRange, hR.first_oneTo, hR.last_oneTo, h1val,
+              show n.val - 1 + 1 = n.val by omega, int_val]
+          | unitRange a b =>
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              axes1_IdentityUnitRange, first_IdentityUnitRange, last_IdentityUnitRange,
+              hR.first_unitRange, hR.last_unitRange, ReasonableAxis] at hxax
+            simp only [expectedAxis, AxisRange.axes1, AxisRange.first, AxisRange.last,
+              axes1_IdentityUnitRange, first_IdentityUnitRange, last_IdentityUnitRange,
+              hR.axes1_unitRange, hR.first_unitRange, hR.last_unitRange, hR.first_oneTo,
+              hR.last_oneTo, h1val, hxax.1, show b.val - 1 + 1 = b.val by omega, int_val]
+
+def LinearIndicesMixedAxesReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R →
+    ∀ {I S : Type} (val : I → Int) (oneto : I → S) (colon : I64 → I64 → S)
+      (LinearIndices_S : List S → IndexResult (LinearIndices AxisRange))
+      (toAxis : S → IndexResult AxisRange), ConvertLaws val oneto colon LinearIndices_S toAxis →
+    ∀ inds : List (IntegerOrRange I AxisRange),
+      ReasonableAxes (inds.map (expectedAxis R val)) →
+      (∀ n, IntegerOrRange.integer n ∈ inds → fitsInt (val n)) →
+      ∃ L, LinearIndices_IntegerOrRanges
+          (_convert2ind oneto (AxisRange.first R) (AxisRange.last R) colon) LinearIndices_S
+          inds = .ok L ∧
+        axisInts R (axes_LinearIndices (AxisRange.axes1 R) L) = inds.map (expectedAxis R val)
+
+theorem linearIndicesMixedAxesReasonable_weaken :
+    LinearIndicesMixedAxes → LinearIndicesMixedAxesReasonable := by
+  intro h R hR I S val oneto colon LS toAxis hC inds _
+  exact h R hR val oneto colon LS toAxis hC inds
+
+theorem linearIndicesMixedAxesReasonable_proven : LinearIndicesMixedAxesReasonable := by
+  intro R hR I S val oneto colon LS toAxis hC inds hax hfit
+  obtain ⟨axs, hm, hv⟩ := mixed_axes_reasonable hC R hR inds hax.2.1 hfit
+  refine ⟨⟨axs⟩, ?_, ?_⟩
+  · simp only [LinearIndices_IntegerOrRanges, hC.construct, hm]; rfl
+  · simpa [axes_LinearIndices] using hv
+
+private theorem axesTotalLength_foldl_eq (acc : Nat) :
+    ∀ (axs : List (Int × Int)), (∀ p ∈ axs, 0 ≤ p.2 - p.1 + 1) →
+      ((axs.foldl (fun a p => a * (p.2 - p.1 + 1).toNat) acc : Nat) : Int) =
+        (acc : Int) * (axs.map fun p => p.2 - p.1 + 1).prod
+  | [], _ => by simp
+  | p :: ps, h => by
+    simp only [List.foldl_cons, List.map_cons, List.prod_cons]
+    rw [axesTotalLength_foldl_eq (acc * (p.2 - p.1 + 1).toNat) ps (fun q hq => h q (by simp [hq]))]
+    have hp : 0 ≤ p.2 - p.1 + 1 := h p (by simp)
+    have hto : ((p.2 - p.1 + 1).toNat : Int) = p.2 - p.1 + 1 := Int.toNat_of_nonneg hp
+    push_cast
+    rw [hto, Int.mul_assoc]
+
+def LinearIndicesIterateEndsReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R → ∀ (lengthL : LinearIndices AxisRange → I64),
+    (∀ L, fitsInt (axisLengths R (axes_LinearIndices (AxisRange.axes1 R) L)).prod →
+      (lengthL L).val = (axisLengths R (axes_LinearIndices (AxisRange.axes1 R) L)).prod) →
+    ∀ (L : LinearIndices AxisRange) (s : I64),
+      ReasonableAxes (axisInts R (axes_LinearIndices (AxisRange.axes1 R) L)) →
+      1 ≤ (lengthL L).val →
+      iterate_LinearIndices lengthL L (lengthL L) = some (lengthL L, s) →
+      iterate_LinearIndices lengthL L s = none
+
+theorem linearIndicesIterateEndsReasonable_weaken :
+    LinearIndicesIterateEnds → LinearIndicesIterateEndsReasonable :=
+  fun h R hR lengthL hlen L s _ => h R hR lengthL hlen L s
+
+theorem linearIndicesIterateEndsReasonable_proven : LinearIndicesIterateEndsReasonable := by
+  intro R hR lengthL hlen L s hax hpos hstep
+  have hnonneg : ∀ p ∈ axisInts R (axes_LinearIndices (AxisRange.axes1 R) L), 0 ≤ p.2 - p.1 + 1 := by
+    intro p hp
+    have hpa := hax.2.1 p hp
+    unfold ReasonableAxis at hpa
+    omega
+  have hprod : (axisLengths R (axes_LinearIndices (AxisRange.axes1 R) L)).prod =
+      (axesTotalLength (axisInts R (axes_LinearIndices (AxisRange.axes1 R) L)) : Int) := by
+    have hf := axesTotalLength_foldl_eq 1 (axisInts R (axes_LinearIndices (AxisRange.axes1 R) L)) hnonneg
+    simp only [Int.natCast_one, Int.one_mul] at hf
+    have hmap : ((axisInts R (axes_LinearIndices (AxisRange.axes1 R) L)).map fun p => p.2 - p.1 + 1) =
+        axisLengths R (axes_LinearIndices (AxisRange.axes1 R) L) := by
+      simp [axisInts, axisLengths, List.map_map, Function.comp_def]
+    rw [← hmap, ← hf]
+    rfl
+  have hbound : (axesTotalLength (axisInts R (axes_LinearIndices (AxisRange.axes1 R) L)) : Int) ≤ 2 ^ 31 := by
+    exact_mod_cast hax.2.2
+  have hfitProd : fitsInt (axisLengths R (axes_LinearIndices (AxisRange.axes1 R) L)).prod := by
+    rw [hprod]
+    simp [fitsInt, IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]
+    omega
+  have hLval : (lengthL L).val ≤ 2 ^ 31 := by
+    rw [hlen L hfitProd, hprod]
+    exact hbound
+  rw [iterate_LinearIndices_eq] at hstep ⊢
+  have hnotlt : ¬ (lengthL L).val < (lengthL L).val := by omega
+  rw [if_neg hnotlt] at hstep
+  have hs : s = int ((lengthL L).val + 1) := (Prod.mk.inj (Option.some.inj hstep)).2.symm
+  have hfitS : fitsInt ((lengthL L).val + 1) := by
+    simp [fitsInt, IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]
+    omega
+  have hsval : s.val = (lengthL L).val + 1 := by
+    rw [hs]
+    exact int_val_of_fits hfitS
+  rw [if_pos (by omega)]
+
+def LinearIndicesRangeIndexReasonable : Prop :=
+  ∀ (R : RangeCallees), RangeLaws R →
+    ∀ (getindex_R : AxisRange → BaseRange → IndexResult BaseRange), RangeGetindexLaw R getindex_R →
+    ∀ (lengthL : LinearIndices AxisRange → I64) (colon : I64 → I64 → AxisRange),
+      (∀ a b, colon a b = .base (.unitRange a b)) →
+    ∀ (checkbounds : LinearIndices AxisRange → BaseRange → IndexResult Unit)
+      (L : LinearIndices AxisRange) (a b : I64),
+      ReasonableAxes (axisInts R (axes_LinearIndices (AxisRange.axes1 R) L)) →
+      (∀ r ∈ L.indices, ReasonableJInt (r.first R) ∧ ReasonableJInt (r.last R)) →
+      ReasonableJInt a → ReasonableJInt b →
+      a.val ≤ b.val →
+      (first_LinearIndices_dispatch R L).val ≤ a.val →
+      b.val ≤ (last_LinearIndices_dispatch R lengthL L).val →
+      checkbounds L (.unitRange a b) = .ok () →
+      ∃ out, getindex_LinearIndices_AbstractRange checkbounds getindex_R
+          (first_LinearIndices_dispatch R) (last_LinearIndices_dispatch R lengthL) colon L
+          (.unitRange a b) = .ok out ∧ R.first out = a ∧ R.last out = b
+
+theorem linearIndicesRangeIndexReasonable_weaken :
+    LinearIndicesRangeIndex → LinearIndicesRangeIndexReasonable :=
+  fun h R hR gR hg lengthL colon hc cb L a b _ _ _ _ =>
+    h R hR gR hg lengthL colon hc cb L a b
+
+theorem linearIndicesRangeIndexReasonable_refuted : ¬ LinearIndicesRangeIndexReasonable := by
+  intro h
+  obtain ⟨out, hout, h1, _⟩ := h lawfulRange lawfulRange_laws
+    (fun r i => match i with
+      | .unitRange a b => .ok (.unitRange (int ((r.first lawfulRange).val + a.val - 1))
+          (int ((r.first lawfulRange).val + b.val - 1)))
+      | x => .ok x) (fun _ _ _ => rfl) (fun _ => int 0)
+    (fun a b => .base (.unitRange a b)) (fun _ _ => rfl) (fun _ _ => .ok ())
+    ⟨[.base (.unitRange (int 3) (int 5))]⟩ (int 2) (int 3)
+    (by decide +kernel) (by decide +kernel) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+  simp only [getindex_LinearIndices_AbstractRange, bind, Except.bind] at hout
+  rw [if_pos (by rfl), Except.ok.injEq] at hout
+  subst hout
+  revert h1
+  decide +kernel
+
+def SlicePromoteRuleReasonable : Prop := SlicePromoteRule
+
+theorem slicePromoteRuleReasonable_weaken : SlicePromoteRule → SlicePromoteRuleReasonable := id
+
+theorem slicePromoteRuleReasonable_refuted : ¬ SlicePromoteRuleReasonable :=
+  slicePromoteRule_refuted
+
 private def entry (id : String) (fns : List String) (statement source : String)
-    (status : Status) (prop thm : Lean.Name) (issue notes : String := "") : Entry :=
+    (status : Status) (prop thm : Lean.Name) (issue notes : String := "")
+    (rprop rweaken rthm : Option Lean.Name := none) (rstatus : Status := .todo) : Entry :=
   { id, juliaFile := "base/indices.jl", juliaFns := fns, statement, source, status, prop,
-    thm := some thm, issue, notes }
+    thm := some thm, issue, notes, rprop, rweaken, rstatus, rthm }
 
 def entries : List Entry := [
   entry "multidimcov-indices-repair-indexstyle"
@@ -2090,7 +2557,9 @@ def entries : List Entry := [
     "comment at base/indices.jl:110-111; promote_shape docstring" .refuted
     ``PromoteShapeMessage ``promoteShapeMessage_refuted
     "none found"
-    "promote_shape((Base.OneTo(3),), (2:4,)) reports `a has axes (1:3,), b has axes (1:3,)`: _normalize uses firstindex(x):lastindex(x), which for 2:4 is 1:3.",
+    "promote_shape((Base.OneTo(3),), (2:4,)) reports `a has axes (1:3,), b has axes (1:3,)`: _normalize uses firstindex(x):lastindex(x), which for 2:4 is 1:3."
+    (some ``PromoteShapeMessageReasonable) (some ``promoteShapeMessageReasonable_weaken)
+    (some ``promoteShapeMessageReasonable_proven) .proven,
   entry "indices-setindex-shape"
     ["throw_setindex_mismatch", "setindex_shape_check(X::AbstractArray, i::Integer)",
      "_shapes_match", "setindex_shape_check(X::AbstractArray, shape::Tuple{Vararg{Integer}})",
@@ -2117,7 +2586,9 @@ def entries : List Entry := [
     "checkbounds, BoundsError and to_index docstrings; base/indices.jl:247,258" .refuted
     ``OutOfRangeBoundsError ``outOfRangeBoundsError_refuted
     "none found (related: #35038 closed, to_index returning UInt; queries: to_index, to_index Int128, InexactError index, BoundsError reinterpret UInt, checkbounds)"
-    "to_index(A::Array, i::UInt) reinterprets (indices.jl:247), so v[UInt(2)^63] throws BoundsError, but LinearIndices(v)[UInt(2)^63] goes through convert(Int, i) (indices.jl:258) and throws InexactError; v[Int128(2)^64] also throws InexactError. maybe_intended: to_index is documented to convert to Int.",
+    "to_index(A::Array, i::UInt) reinterprets (indices.jl:247), so v[UInt(2)^63] throws BoundsError, but LinearIndices(v)[UInt(2)^63] goes through convert(Int, i) (indices.jl:258) and throws InexactError; v[Int128(2)^64] also throws InexactError. maybe_intended: to_index is documented to convert to Int."
+    (some ``OutOfRangeBoundsErrorReasonable) (some ``outOfRangeBoundsErrorReasonable_weaken)
+    (some ``outOfRangeBoundsErrorReasonable_proven) .proven,
   entry "indices-to-indices"
     ["to_indices(A, I::Tuple{Vararg{Integer}})", "to_indices(A, I::Tuple{Vararg{Int}})",
      "to_indices(A, I::Tuple{})", "to_indices(A, inds, ::Tuple{})",
@@ -2138,14 +2609,18 @@ def entries : List Entry := [
     "Slice docstring; base/indices.jl:350" .refuted
     ``SliceIntegerIndex ``sliceIntegerIndex_refuted
     "none found"
-    "Base.Slice(3:5)[Int8(3)] is 5, and so is Base.Slice(3:5)[big(3)]: only getindex(::Slice, ::Int) exists, and other integers reach the generic AbstractRange method first(r) + (i - 1).",
+    "Base.Slice(3:5)[Int8(3)] is 5, and so is Base.Slice(3:5)[big(3)]: only getindex(::Slice, ::Int) exists, and other integers reach the generic AbstractRange method first(r) + (i - 1)."
+    (some ``SliceIntegerIndexReasonable) (some ``sliceIntegerIndexReasonable_weaken)
+    (some ``sliceIntegerIndexReasonable_proven) .proven,
   entry "reducecov-slice-bool-range"
     ["getindex(S::Slice, i::AbstractUnitRange{<:Integer})"]
     "Logical indexing of a Slice with a Bool unit range of matching length selects the values at the true positions."
     "manual (logical indexing); base/indices.jl:351" .refuted
     ``SliceBoolRange ``sliceBoolRange_refuted
     "none found"
-    "Base.Slice(Base.OneTo(2))[false:true] returns false:true instead of [2]: AbstractUnitRange{<:Integer} includes Bool.",
+    "Base.Slice(Base.OneTo(2))[false:true] returns false:true instead of [2]: AbstractUnitRange{<:Integer} includes Bool."
+    (some ``SliceBoolRangeReasonable) (some ``sliceBoolRangeReasonable_weaken)
+    (some ``sliceBoolRangeReasonable_refuted) .refuted,
   entry "indices-identity-contract"
     ["axes(S::IdentityUnitRange)", "axes1(S::IdentityUnitRange)", "axes1(S::IdentityUnitRange{<:AbstractOneTo})",
      "first(S::IdentityUnitRange)", "last(S::IdentityUnitRange)", "getindex(S::IdentityUnitRange, i::Integer)",
@@ -2166,7 +2641,9 @@ def entries : List Entry := [
     "manual (logical indexing); base/indices.jl:395-399" .refuted
     ``IdentityBoolStepRange ``identityBoolStepRange_refuted
     "none found"
-    "Base.IdentityUnitRange(1:2)[StepRange(true, -1, false)] is empty instead of [1]: the length is last(i) = false.",
+    "Base.IdentityUnitRange(1:2)[StepRange(true, -1, false)] is empty instead of [1]: the length is last(i) = false."
+    (some ``IdentityBoolStepRangeReasonable) (some ``identityBoolStepRangeReasonable_weaken)
+    (some ``identityBoolStepRangeReasonable_refuted) .refuted,
   entry "reducecov-linearindices-mixed-axes"
     ["LinearIndices(inds::NTuple{N,Union{<:Integer,AbstractUnitRange{<:Integer}}})", "_convert2ind",
      "axes(iter::LinearIndices)"]
@@ -2174,7 +2651,9 @@ def entries : List Entry := [
     "LinearIndices docstring; base/indices.jl:485-490" .refuted
     ``LinearIndicesMixedAxes ``linearIndicesMixedAxes_refuted
     "none found"
-    "axes(LinearIndices((Base.IdentityUnitRange(3:5), 2)))[1] is Base.OneTo(3): _convert2ind(ind) = first(ind):last(ind) drops the offset axis.",
+    "axes(LinearIndices((Base.IdentityUnitRange(3:5), 2)))[1] is Base.OneTo(3): _convert2ind(ind) = first(ind):last(ind) drops the offset axis."
+    (some ``LinearIndicesMixedAxesReasonable) (some ``linearIndicesMixedAxesReasonable_weaken)
+    (some ``linearIndicesMixedAxesReasonable_proven) .proven,
   entry "indices-linear-constructors"
     ["LinearIndices(inds::NTuple{N,Union{<:Integer,AbstractUnitRange{<:Integer}}})",
      "LinearIndices(inds::NTuple{N,AbstractUnitRange{<:Integer}})", "LinearIndices(A::AbstractArray)",
@@ -2200,14 +2679,18 @@ def entries : List Entry := [
     "iteration protocol (manual); base/indices.jl:523" .refuted
     ``LinearIndicesIterateEnds ``linearIndicesIterateEnds_refuted
     "none found"
-    "For LinearIndices((typemax(Int), 1)) the state after typemax(Int) wraps to typemin(Int), which is not > length(iter), so iteration yields typemin(Int).",
+    "For LinearIndices((typemax(Int), 1)) the state after typemax(Int) wraps to typemin(Int), which is not > length(iter), so iteration yields typemin(Int)."
+    (some ``LinearIndicesIterateEndsReasonable) (some ``linearIndicesIterateEndsReasonable_weaken)
+    (some ``linearIndicesIterateEndsReasonable_proven) .proven,
   entry "reducecov-linearindices-range-index"
     ["getindex(iter::LinearIndices, i::AbstractRange{<:Integer})"]
     "Indexing LinearIndices with an in-bounds unit range a:b returns the linear indices a:b."
     "LinearIndices docstring; base/indices.jl:514-518" .refuted
     ``LinearIndicesRangeIndex ``linearIndicesRangeIndex_refuted
     "none found"
-    "LinearIndices((3:5,))[2:3] is 4:5: the vector branch indexes iter.indices[1] = 3:5 instead of its axis.",
+    "LinearIndices((3:5,))[2:3] is 4:5: the vector branch indexes iter.indices[1] = 3:5 instead of its axis."
+    (some ``LinearIndicesRangeIndexReasonable) (some ``linearIndicesRangeIndexReasonable_weaken)
+    (some ``linearIndicesRangeIndexReasonable_refuted) .refuted,
   entry "indices-linearindices-range-index-nd"
     ["getindex(iter::LinearIndices, i::AbstractRange{<:Integer})", "first(iter::LinearIndices)"]
     "For LinearIndices of rank other than 1, indexing with an in-bounds unit range a:b returns a:b."
@@ -2226,7 +2709,9 @@ def entries : List Entry := [
     "manual (Conversion and Promotion: promotion has nothing to do with the type hierarchy); base/indices.jl:499-502" .refuted
     ``SlicePromoteRule ``slicePromoteRule_refuted
     "none found"
-    "el_same(promote_type(T1, T2), a, b) compares range types with the element type Int, so it always falls back to promote_typejoin: promote_type(Slice{OneTo{Int}}, Slice{UnitRange{Int}}) is the UnionAll Base.Slice.",
+    "el_same(promote_type(T1, T2), a, b) compares range types with the element type Int, so it always falls back to promote_typejoin: promote_type(Slice{OneTo{Int}}, Slice{UnitRange{Int}}) is the UnionAll Base.Slice."
+    (some ``SlicePromoteRuleReasonable) (some ``slicePromoteRuleReasonable_weaken)
+    (some ``slicePromoteRuleReasonable_refuted) .refuted,
   entry "indices-linearindices-promotion"
     ["promote_rule(::Type{LinearIndices{N,R1}}, ::Type{LinearIndices{N,R2}})",
      "indices_promote_type", "convert(::Type{LinearIndices{N,R}}, inds::LinearIndices{N})"]
@@ -2237,7 +2722,7 @@ def entries : List Entry := [
 
 end JuliaLean.Proofs.base.indices
 
-namespace JuliaLean.ChatGPT.Batch8.Group1
+namespace JuliaLean.Derived.Topic8.Group1
 
 open JuliaLean JuliaLean.base.indices JuliaLean.Proofs.base.indices
 
@@ -2249,9 +2734,9 @@ theorem toIndexBitIntegerExact {t : IntTy} (i : JInt t) :
           (if IntTy.bits .i64 = IntTy.bits t then "convert" else "trunc"))) := by
   by_cases h : fitsInt i.val
   · rw [dite_eq_left h]
-    exact JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerRepresentable i h
+    exact JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerRepresentable i h
   · rw [dite_eq_right h]
-    exact JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerExceeds i h
+    exact JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerExceeds i h
 
 /-- The integer wrapper preserves any error from its conversion callback exactly. -/
 theorem toIndexIntegerErrorIff {I : Type} (convertInt : I → IndexResult I64)
@@ -2267,13 +2752,13 @@ theorem toIndexBitIntegerSuccessIff {t : IntTy} (i : JInt t) (k : I64) :
   constructor
   · intro success
     by_cases h : fitsInt i.val
-    · rw [JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerRepresentable i h] at success
+    · rw [JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerRepresentable i h] at success
       cases success
       exact ⟨h, rfl⟩
-    · rw [JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerExceeds i h] at success
+    · rw [JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerExceeds i h] at success
       cases success
   · rintro ⟨h, hk⟩
-    rw [JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerRepresentable i h]
+    rw [JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerRepresentable i h]
     congr 1
     apply Subtype.ext
     exact hk.symm
@@ -2283,7 +2768,7 @@ theorem toIndexBitIntegerClassDichotomy {t : IntTy} (i : JInt t) :
     (∃ k, convert_Int_BitInteger i = .ok k ∧ k.val = i.val) ∨
     (∃ fn, convert_Int_BitInteger i = .error (.core (.inexactError fn))) := by
   by_cases h : fitsInt i.val
-  · exact Or.inl ⟨⟨i.val, h⟩, JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerRepresentable i h, rfl⟩
-  · exact Or.inr ⟨_, JuliaLean.ChatGPT.Batch4.Group11.toIndexBitIntegerExceeds i h⟩
+  · exact Or.inl ⟨⟨i.val, h⟩, JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerRepresentable i h, rfl⟩
+  · exact Or.inr ⟨_, JuliaLean.Derived.Topic4.Group11.toIndexBitIntegerExceeds i h⟩
 
-end JuliaLean.ChatGPT.Batch8.Group1
+end JuliaLean.Derived.Topic8.Group1

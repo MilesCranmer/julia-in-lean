@@ -69,7 +69,13 @@ duplicates:
     It does not report the single-byte relative-index error reproduced here.
 lean:
   property: JuliaLean.Proofs.base.strings.search.BytePatternForwardSpec
-  theorem: JuliaLean.ChatGPT.Batch9.Group15.StringsSearchBytePatternFirst_refuted
+  theorem: JuliaLean.Derived.Topic9.Group15.StringsSearchBytePatternFirst_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.search.BytePatternForwardSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.BytePatternReverseSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.BytePatternFirstLastSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.ByteFindallSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
 covers: [strings-search-byte-pattern-first, strings-search-byte-pattern-last, strings-search-first-last-byte-pattern, strings-search-byte-pattern-all]
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027

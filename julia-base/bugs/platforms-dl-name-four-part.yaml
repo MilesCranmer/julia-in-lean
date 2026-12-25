@@ -65,3 +65,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.DlNameNoThrow
   theorem: JuliaLean.Platforms.dlNameNoThrow_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.DlNameNoThrowReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

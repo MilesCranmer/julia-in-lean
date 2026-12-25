@@ -1,23 +1,37 @@
 id: dates-constructor-overflow
-title: "DateTime accepts an out-of-range year and silently constructs a different year"
+covers: [dates-arithmetic-calendar-clock, dates-datetime-midnight-roundtrip]
+title: "DateTime construction and Year addition silently wrap to a different date and clock"
 priority: P2
 kind: missing-error
 area: Dates
-files: [stdlib/Dates/src/types.jl]
-functions: ["DateTime(::Int64, ...)", "validargs(::Type{DateTime}, ...)"]
+files: [stdlib/Dates/src/types.jl, stdlib/Dates/src/arithmetic.jl]
+functions: ["DateTime(::Int64, ...)", "validargs(::Type{DateTime}, ...)", "+(::DateTime, ::Year)"]
 summary: |
-  DateTime(300000000, 1, 1) passes validargs but becomes
-  -284554050-09-30T09:34:08.384. No error reports the loss of the supplied year.
+  Adding Year(300_000_000) to DateTime(1, 1, 1) silently returns
+  -284554049-10-01T09:34:08.384 instead of preserving the midnight clock and
+  requested year 300000001. Constructing DateTime(300000001, 1, 1) gives the
+  same wrapped result, while Date(1, 1, 1) + Year(300_000_000) correctly
+  returns 300000001-01-01. The direct DateTime(300000000, 1, 1) constructor
+  also passes validargs but becomes -284554050-09-30T09:34:08.384.
 likelihood: |
-  The input is far outside ordinary civil dates, but can result from untrusted
-  input or a unit mistake. The constructor validates the other fields.
+  The Year addition starts from the ordinary instant DateTime(1, 1, 1) and uses
+  a Year count well below typemax(Int). Such a count can arise from parsed
+  duration data or a unit error, and the corresponding Date arithmetic works.
+  DateTime validates the other fields but neither rejects the unrepresentable
+  year nor reports the changed clock.
 maybe_intended: |
-  The DateTime type docstring warns that its fixed-point arithmetic can overflow.
-  Issue #50930 discusses whether wrapping arithmetic is a correctness bug.
-  Issue #50981 specifically requests that constructors reject unstorable years.
+  The DateTime type docstring warns that fixed-point arithmetic can overflow.
+  Issue #50930 discusses whether wrapping arithmetic is a correctness bug, and
+  issue #50981 specifically requests that constructors reject unstorable years.
+  Even if endpoint arithmetic wraps, calendar addition should not silently
+  change the hour, minute, second, and millisecond supplied to the constructor.
 reproducer: |
   using Dates
-  DateTime(300000000, 1, 1)
+  a = DateTime(1, 1, 1)
+  a + Year(300_000_000)
+  DateTime(300_000_001, 1, 1)
+  Date(1, 1, 1) + Year(300_000_000)
+  DateTime(300_000_000, 1, 1)
 output:
   release: |
     requested year = 300000000
@@ -25,24 +39,41 @@ output:
     constructed = -284554050-09-30T09:34:08.384
     year = -284554050
     REPRODUCED dates-constructor-overflow
+    a + Year(300_000_000): DateTime("-284554049-10-01T09:34:08.384")
+    (value(a), value(b), hour, minute, second, millisecond): (86400000, -8979658473623151616, 9, 34, 8, 384)
+    year(a + Year(300_000_000)): -284554049
+    DateTime(300_000_001, 1, 1): DateTime("-284554049-10-01T09:34:08.384")
+    Date(1, 1, 1) + Year(300_000_000): Date("300000001-01-01")
   nightly: |
     requested year = 300000000
     validargs = nothing
     constructed = -284554050-09-30T09:34:08.384
     year = -284554050
     REPRODUCED dates-constructor-overflow
+    a + Year(300_000_000): DateTime("-284554049-10-01T09:34:08.384")
+    (value(a), value(b), hour, minute, second, millisecond): (86400000, -8979658473623151616, 9, 34, 8, 384)
+    year(a + Year(300_000_000)): -284554049
+    DateTime(300_000_001, 1, 1): DateTime("-284554049-10-01T09:34:08.384")
+    Date(1, 1, 1) + Year(300_000_000): Date("300000001-01-01")
 reproduced: {release: true, nightly: true}
 expected: |
-  Reject the year when the requested DateTime cannot be represented without
-  losing its parts, rather than return a different year, month, day and time.
+  Reject the requested DateTime when it cannot be represented without losing
+  its date or clock fields. DateTime(1, 1, 1) + Year(300_000_000) must either
+  return year 300000001 at midnight, matching Date arithmetic, or throw before
+  constructing a different date and time.
 promised_by: |
-  stdlib/Dates/src/types.jl:369-374: "Construct a DateTime type by parts."
-  The constructor invariant is that supplied valid parts are retained, with
-  the documented 24:00 normalization. Issue #50981 states this expectation.
+  stdlib/Dates/src/types.jl:369-374 says DateTime is constructed by parts.
+  stdlib/Dates/src/arithmetic.jl:25-27 computes the new calendar date and
+  explicitly passes the original hour, minute, second, and millisecond to that
+  constructor. Issue #50981 states the expectation that unstorable years are
+  rejected.
 cause: |
-  stdlib/Dates/src/types.jl:379 performs the day-to-millisecond multiplication
-  with wrapping Int64 arithmetic. validargs at lines 383-399 checks month,
-  day and time fields, but never checks the representable year or final count.
+  stdlib/Dates/src/arithmetic.jl:25-27 correctly computes year 300000001 and
+  forwards the original midnight clock to DateTime. stdlib/Dates/src/types.jl
+  then multiplies the day count into milliseconds with wrapping Int64
+  arithmetic. validargs checks month, day, and time fields, but never checks the
+  representable year or final millisecond count, so both direct construction and
+  Year addition return a different date and clock.
 possible_fix: |
   Check the requested day and time using a wider intermediate and reject a
   result outside the Int64 millisecond range before constructing the instant.
@@ -55,3 +86,9 @@ duplicates:
 lean:
   property: JuliaLean.Dates.DateTimeParts
   theorem: JuliaLean.Dates.dateTimeParts_refuted
+  notes: |
+    Compiled reasonable-input refutations (the midnight round trip uses the
+    DateTime(300_000_000, 1, 1) witness):
+    - JuliaLean.Proofs.Search.dates.ArithmeticPeriods.DateTimeCalendarPreservesClockReasonable_refuted
+    - JuliaLean.Proofs.Search.dates.DateTimeMidnightRoundTripReasonable_refuted
+    - JuliaLean.Dates.DateTimePartsReasonable_refuted (`JuliaLean/Proofs/stdlib/Dates/src/Dates.lean`)

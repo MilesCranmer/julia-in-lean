@@ -15,6 +15,7 @@ def scanDigits : Bytes → I → Nat → Option (I × Nat × Bytes)
     else scanDigits cs (acc*i 10 + i ((c : Int)-48)) (count+1)
 
 def parseNumber (s : Bytes) (width : Nat) (fixed : Bool) : Option (I × Bytes) := do
+  let fixed := fixed && width != 0
   let part := if fixed then s.take width else s
   let (n,count,rest) ← scanDigits part (i 0) 0
   if count < (if fixed then width else 1) then none
@@ -32,6 +33,7 @@ def parseYear (s : Bytes) (width : Nat) (fixed : Bool) : Option (I × Bytes) := 
 
 /-- stdlib/Dates/src/parse.jl:219-233, restricted to ASCII letter locale names. -/
 def parseMonthName (s : Bytes) (loc : Locale) (full : Bool) (width : Nat) (fixed : Bool) : Option (I × Bytes) := do
+  let fixed := fixed && width != 0
   let part := if fixed then s.take width else s
   let word := part.takeWhile (fun c => (65 ≤ c ∧ c ≤ 90) || (97 ≤ c ∧ c ≤ 122))
   if word = [] then none
@@ -62,6 +64,7 @@ def parseParts (loc : Locale) : List Token → Bytes → Civil → Option Civil
       if s.take text.length = text then parseParts loc ts (s.drop text.length) c else none
 
 def parseDate (s : Bytes) (tokens : List Token) (loc : Locale := english) : Jl I :=
+  if s.isEmpty then .error (.argumentError "Cannot parse an empty string as a Date or Time") else
   match parseParts loc tokens s ⟨i 1,i 1,i 1⟩ with
   | none => .error (.argumentError "parse")
   | some c => date c

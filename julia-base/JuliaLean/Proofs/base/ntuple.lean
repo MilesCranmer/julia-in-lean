@@ -406,7 +406,7 @@ theorem fillToLength_spec_proven : FillToLengthSpec := by
 end JuliaLean.Proofs.base.ntuple
 
 /-! Registry entries. -/
-namespace JuliaLean.ChatGPT.Batch6.Group2
+namespace JuliaLean.Derived.Topic6.Group2
 open JuliaLean.Proofs.base.ntuple
 
 theorem ntupleIntSpec_local : JuliaLean.Proofs.base.ntuple.NtupleIntSpec := by
@@ -510,7 +510,7 @@ theorem SorttuplescovNtupleAny_proven : JuliaLean.Proofs.base.ntuple.NtupleAnySp
   exact ⟨JuliaLean.Proofs.base.ntuple.ntupleAnyGeneric_spec_proven, ntupleIntSpec_local,
     ntupleAnyIntAgreementSpec_local⟩
 
-end JuliaLean.ChatGPT.Batch6.Group2
+end JuliaLean.Derived.Topic6.Group2
 
 namespace JuliaLean.Proofs.base.ntuple
 
@@ -522,13 +522,13 @@ def entries : List Entry := [
     statement := "Integer-length and Val forms call f on every one-based position in order; negative lengths throw ArgumentError, Integer conversion throws InexactError when n does not fit Int, and Val requires an Int length."
     source := "base/ntuple.jl:5-16,36-40,48-72"
     status := .proven, prop := ``NtupleSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.TuplesNtuple_proven },
+    thm := some ``JuliaLean.Derived.Topic6.Group2.TuplesNtuple_proven },
   { id := "sorttuplescov-ntuple-any", juliaFile := "base/ntuple.jl"
     juliaFns := ["ntupleany(f, n)", "ntuple(f, n::Int)"]
     statement := "ntupleany applies f to the values in 1:n in order, rejects negative lengths, and agrees with ntuple(f,n::Int) for every Int length."
     source := "base/ntuple.jl:17-46"
     status := .proven, prop := ``NtupleAnySpec,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.SorttuplescovNtupleAny_proven },
+    thm := some ``JuliaLean.Derived.Topic6.Group2.SorttuplescovNtupleAny_proven },
   { id := "sorttuplescov-ntuple-reverse", juliaFile := "base/ntuple.jl"
     juliaFns := ["reverse(t::NTuple{N})"]
     statement := "For every homogeneous tuple, reverse returns the elements in reverse order and preserves the NTuple element type."

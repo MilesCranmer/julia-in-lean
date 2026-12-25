@@ -53,4 +53,4 @@ duplicates:
     Open issue 64137 is a duplicate. Merged PR 64432 fixes related allunique/allequal assumptions, not dictionary equality.
 lean:
   property: JuliaLean.Proofs.base.abstractdict.DictBothEqualitySymmetricSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group15.DictsImmutabledictIsequal_refuted
+  theorem: JuliaLean.Derived.Topic4.Group15.DictsImmutabledictIsequal_refuted

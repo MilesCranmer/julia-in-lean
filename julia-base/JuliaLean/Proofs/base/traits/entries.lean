@@ -1,10 +1,23 @@
 import JuliaLean.Proofs.base.traits.type_categories
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.ReduceCov.TraitsEntries
 
 open JuliaLean.Registry
 open JuliaLean.ReduceCov
+
+/-- Reasonable-input tier for `RangeStepStyleTerminates`: type/instance query domain has no
+extreme integer, float, or offset-array parameters and already diverges on ordinary `Int64`. -/
+def RangeStepStyleTerminatesReasonable : Prop := RangeStepStyleTerminates
+
+theorem RangeStepStyleTerminatesReasonable_weaken :
+    RangeStepStyleTerminates → RangeStepStyleTerminatesReasonable :=
+  id
+
+theorem RangeStepStyleTerminatesReasonable_refuted :
+    ¬ RangeStepStyleTerminatesReasonable :=
+  rangeStepStyleTerminates_refuted
 
 def m9 (t : JT) := orderStyleTy t
 abbrev P9 : Prop := ∀ t, m9 t = orderStyleTy t
@@ -106,6 +119,10 @@ def entries : List Entry := [
     statement := "RangeStepStyle returns after finitely many dispatch steps for every argument."
     source := "RangeStepStyle trait query invariant; base/traits.jl:72", status := .refuted
     prop := ``RangeStepStyleTerminates, thm := some ``rangeStepStyleTerminates_refuted
+    rprop := some ``RangeStepStyleTerminatesReasonable
+    rweaken := some ``RangeStepStyleTerminatesReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``RangeStepStyleTerminatesReasonable_refuted
     issue := "none found (queries: RangeStepStyle hang, RangeStepStyle recursion, RangeStepStyle DataType)" }
 ]
 

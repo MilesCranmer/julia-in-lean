@@ -1,0 +1,83 @@
+id: linearalgebra-normalize-finite-overflow
+title: "normalize maps a finite Float16 vector to the zero vector when its norm overflows"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/generic.jl]
+functions: ["normalize(::Vector{Float16})", "normalize!(::Vector{Float16})"]
+summary: |
+  normalize(Float16[60000,60000]) returns Float16[0,0], whose norm is zero.
+  Both input components are finite, and the normalized vector has representable
+  components near 0.707. Computing in Float32 and converting back to Float16
+  agrees with the analytic 1/sqrt(2) reference.
+likelihood: |
+  Float16 vectors commonly contain finite values near 60000 after scaling or
+  reduced-precision conversion. Normalization is specifically used to remove
+  overall magnitude, so a magnitude outside the result type should not erase
+  the direction when the normalized components fit.
+maybe_intended: |
+  The true Float16 norm cannot be represented and correctly returns Inf, but
+  normalization itself has a finite representable answer. The docstring promises
+  a result with unit norm and does not restrict finite vectors whose norm exceeds
+  floatmax of the element type.
+reproducer: |
+  using LinearAlgebra
+  x = Float16[60000,60000]
+  result = normalize(x)
+  result_inplace = normalize!(copy(x))
+  control = Float16.(normalize(Float32.(x)))
+  reference = fill(Float16(inv(sqrt(2.0))), 2)
+  println(result, " ", result_inplace, " ", control, " ", reference)
+  # The full reproducer is repro/linearalgebra-normalize-finite-overflow.jl.
+output:
+  release: |
+    VERSION 1.13.2
+    x = Float16[6.0e4, 6.0e4]
+    norm(x) = Inf
+    normalize(x) = Float16[0.0, 0.0]; norm(result) = 0.0
+    normalize!(copy(x)) = Float16[0.0, 0.0]; norm(result) = 0.0
+    Float32 control rounded to Float16 = Float16[0.707, 0.707]
+    analytic reference = Float16[0.707, 0.707]
+    REPRODUCED linearalgebra-normalize-finite-overflow
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    x = Float16[6.0e4, 6.0e4]
+    norm(x) = Inf
+    normalize(x) = Float16[0.0, 0.0]; norm(result) = 0.0
+    normalize!(copy(x)) = Float16[0.0, 0.0]; norm(result) = 0.0
+    Float32 control rounded to Float16 = Float16[0.707, 0.707]
+    analytic reference = Float16[0.707, 0.707]
+    REPRODUCED linearalgebra-normalize-finite-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  normalize(x) and normalize!(copy(x)) return Float16[0.707,0.707], up to normal
+  Float16 rounding, and the returned vector has norm approximately one.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  generic.jl:2152-2229 states that normalize and normalize! scale an array so
+  that its p-norm equals unity. The finite analytic result is [1/sqrt(2),1/sqrt(2)].
+cause: |
+  generic.jl:2158-2165 and 2221-2228 handle subnormal norms specially but route
+  an infinite norm through the ordinary path. inv(Inf) is zero, so multiplication
+  by that scale discards every finite component.
+possible_fix: |
+  When the norm is infinite but all components are finite, first divide the array
+  by its largest absolute component and normalize that scaled array. Apply the
+  same logic in place for normalize! without allocating a replacement vector.
+duplicates:
+  issues:
+    - {number: 574, state: closed, relation: related}
+    - {number: 1650, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl normalize Float16 overflow'
+    - 'repo:JuliaLang/LinearAlgebra.jl normalize returns zero'
+    - 'repo:JuliaLang/julia normalize large vector zero'
+  notes: |
+    No exact duplicate was identified. LinearAlgebra issue 574 concerns vectors
+    that already contain Inf, whereas every input here is finite. Issue 1650
+    concerns norm performance and robust norm evaluation; the true norm in this
+    case exceeds Float16 range, while the normalized vector remains representable.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

@@ -15,19 +15,6 @@ JuliaLean/base/errorshow.lean	let isRow := r.isArray arg && (← r.ndims arg).va
 JuliaLean/base/errorshow.lean	warned := warned || (← undefVarErrorWarnfor p o (filteredModuleNext (o.iterateModules modules) accept) io var)
 JuliaLean/base/io.lean	if jnewline.val = 0 && !(← co.chunksIsempty chunks) then do
 JuliaLean/base/iobuffer.lean	if !io.writable || io.reinit then return (← source_ensureroom_reallocate a s ref count)
-JuliaLean/base/loading.lean	!(currentRequest && (← plain_coverage_cache_accepted o ops.coverage requiredBuildId)) then
-JuliaLean/base/loading.lean	else if project_names.contains (← basename o env) && (← isfile_casesensitive o env) then
-JuliaLean/base/loading.lean	if !compiled && (← ops.warningsEnabled) then ops.warnInactive argtype
-JuliaLean/base/loading.lean	if !invalid && !(← state.generatingOutput) then state.rememberChecksum key
-JuliaLean/base/loading.lean	if !isprecompilable && (← ops.generatingOutput false) then
-JuliaLean/base/loading.lean	if !pathMayBeDir && !(← liftL o (o.fs.isfile path)) then
-JuliaLean/base/loading.lean	if (← tget o entry (lit "path")).isNone && (← tget o entry (lit "git-tree-sha1")).isNone then
-JuliaLean/base/loading.lean	if (← thaskey o ex pkg.name) && some (uuid5 o (← UUIDof o u) pkg.name) == pkg.uuid then
-JuliaLean/base/loading.lean	if finished && loaded.isNone && (← ops.incremental).val != 0 then
-JuliaLean/base/loading.lean	if hookAvailable && (← maybe_fetch_cache o ops.cacheFetch pkg path) then
-JuliaLean/base/loading.lean	if pathMayBeDir && !(← ops.isReadable path) then
-JuliaLean/base/loading.lean	if staleCheck && (← register_reused_module o
-JuliaLean/base/loading.lean	if started_in_home && !(← startswith o parent_dir home_dir) then return some none
 JuliaLean/base/lock.lean	if !(len.val ≤ currentLength.val && currentLength.val ≤ (← p.states.length newStates).val) then
 JuliaLean/base/meta.lean	if raise && (← _is_parse_error o ex) then
 JuliaLean/base/methodshow.lean	if file.take root.length == root || (← g.realpath file).take root.length == root then
@@ -35,19 +22,7 @@ JuliaLean/base/multidimensional.lean	else if !S && ninds != ndims a then isassig
 JuliaLean/base/multidimensional.lean	if S && ninds != 1 then isassignedLinear a (← toLinear a inds)
 JuliaLean/base/park.lean	if sameOptEntry t (← t.cachedWaitEntry ct) w || sameOptEntry t (← t.cachedCancelEntry ct) w then
 JuliaLean/base/park.lean	let was_cancel := !was_plain && sameOptEntry t (← t.cachedCancelEntry ct) w
-JuliaLean/base/precompilation.lean	else if is_started job && (← o.sget s).interrupted_or_done then
-JuliaLean/base/precompilation.lean	if !(← e.isfile envpath) || (← e.project_file_manifest_path envpath).isNone then
-JuliaLean/base/precompilation.lean	if !(← o.sget s).fancyprint && (← o.sget s).pkg_queue.isEmpty then
-JuliaLean/base/precompilation.lean	if !liveprinting && !(← o.sget s).fancyprint then
-JuliaLean/base/precompilation.lean	if !loaded && (← o.sget s).interrupted_or_done then return none
-JuliaLean/base/precompilation.lean	if (← l.getActive).val ≥ w.max.val || !l.keyEq (← l.maximum (← l.getWaiting)) key then
 JuliaLean/base/precompilation.lean	if is_failed job && had_pid job then return some (← full_name o.D (← o.sget s).ext_to_parent dep)
-JuliaLean/base/precompilation.lean	if r.val == -1 || (← cancel) then
-JuliaLean/base/precompilation.lean	if request._from_loading && (← o.sget s).header_printed then
-JuliaLean/base/precompilation.lean	if setIn D pkg_uuids trigger_uuid || (← g.in_sysimage trigger_name) then
-JuliaLean/base/precompilation.lean	let busy ← st.tasks.anyM fun t => do return !(← o.istaskdone t) || (← o.istaskfailed t)
-JuliaLean/base/precompilation.lean	let key_controls := key_controls && (← o.stdinIsTTY)
-JuliaLean/base/precompilation.lean	| none => return .inr ((← unwrappedIsTTY io) && (← getENV (lit "CI")) != some (lit "true"))
 JuliaLean/base/process.lean	acc := acc && (← success f r q cancel)
 JuliaLean/base/process.lean	if !(← test_success f r p) && !(← f.cmd p).ignorestatus then
 JuliaLean/base/process.lean	if (← r.statusIsInit (← r.pipeIn stdio)) && (← r.statusIsInit (← r.pipeOut stdio)) then

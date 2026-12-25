@@ -6508,7 +6508,7 @@ def isPackedDispatched {World V D N Mod P Sym Input Other : Type}
     | .selected value => ops.haspadding value
   match padding with
   | .boolean value =>
-    pure (.boolean (JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool value))
+    pure (.boolean (JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool value))
   | .other value => ops.negate value
 
 end JuliaLean.base.reinterpretarray.Models2Group12
@@ -6554,7 +6554,7 @@ def packedNegate {m : Type → Type} [Monad m] {O : Type}
     (negate : O → m (PackedValue O)) (value : PackedValue O) : m (PackedValue O) :=
   match value with
   | .boolean value =>
-      pure (.boolean (JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool value))
+      pure (.boolean (JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool value))
   | .other value => negate value
 
 /-- The source if consumes a Bool after unary negation has finished. A non-Bool result becomes TypeError at this point, preserving every preceding effect.
@@ -7049,7 +7049,7 @@ Source reference: base/reinterpretarray.jl:237-242. -/
 def checkReadable {m : Type → Type} [Monad m] [MonadExceptOf Error m]
     {A O V E : Type} [MonadExceptOf E m]
     (ops : PermissionOps m O E) (view : View V A) : m Unit := do
-  if JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool view.readable then
+  if JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool view.readable then
     let padding ← ops.subpadding view.target view.source
     let negated ← packedNegate ops.negate padding
     if ← requirePackedBool negated then
@@ -7075,7 +7075,7 @@ Source reference: base/reinterpretarray.jl:244-254. -/
 def checkWritable {m : Type → Type} [Monad m] [MonadExceptOf Error m]
     {A O V E : Type} [MonadExceptOf E m]
     (ops : PermissionOps m O E) (view : View V A) : m Unit := do
-  if JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool view.writable then
+  if JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool view.writable then
     let padding ← ops.subpadding view.source view.target
     let negated ← packedNegate ops.negate padding
     if ← requirePackedBool negated then

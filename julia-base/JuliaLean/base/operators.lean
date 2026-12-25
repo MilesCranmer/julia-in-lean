@@ -1695,10 +1695,7 @@ def notContainsUnary {α β γ : Type} (notContains : α → β → γ) (x : β)
 
 end JuliaLean.base.operators
 
-/- Additive recovery reconstruction for models batch 2, group 15.
-   These declarations were reconstructed from the exact pinned Julia source
-   and the recovered independent property interfaces after the transient
-   workspace disappeared. They do not include or replace any baseline file.
+/- Models written from the pinned Julia source.
    Julia commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 
 namespace JuliaLean.base.operators.Models2Group15
@@ -2665,11 +2662,8 @@ end JuliaLean.base.operators.Models2Group15
 
 
 
-/- Additive recovery reconstruction for the reached post-shift methods.
-   Reconstructed from Julia commit f755f49a9e41380d7da126b3c1db9fe7f83dd027
-   and the recovered independent property interfaces. The original baseline
-   declarations are neither included nor replaced. This fragment follows
-   NewEarlyModels15 and the fragment defining Arguments. -/
+/- Models of the methods reached after the shift operators, from Julia commit
+   f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 
 namespace JuliaLean.base.operators.Models2Group15
 

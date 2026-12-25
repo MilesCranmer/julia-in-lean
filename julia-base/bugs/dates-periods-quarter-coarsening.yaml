@@ -1,0 +1,53 @@
+id: dates-periods-quarter-coarsening
+title: "canonicalize leaves four quarters uncoarsened and does not combine Year with Quarter"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/periods.jl]
+functions: ["canonicalize(::Period)", "canonicalize(::CompoundPeriod)", "coarserperiod(::Type{Quarter})"]
+summary: |
+  canonicalize(Quarter(4)) remains Quarter(4), although converting the same value
+  gives Year(1). Likewise, canonicalize(Year(1) + Quarter(-4)) keeps both
+  opposite-signed periods instead of reducing them to an empty period.
+likelihood: |
+  Moderate: Quarter is a public Dates period type, and canonicalize is the
+  documented operation for coarsening and combining CompoundPeriod values.
+maybe_intended: |
+  Dates may intend Year and Quarter to remain separate because their durations
+  depend on a calendar, but direct Quarter-to-Year conversion already defines
+  the exact factor four and the canonicalize docstring gives no exception.
+reproducer: |
+  using Dates
+  println(canonicalize(Quarter(4)), " ", Year(Quarter(4)))
+  println(canonicalize(Dates.CompoundPeriod(Year(1), Quarter(-4))))
+output:
+  release: |
+    input=4 quarters; canonical=4 quarters; Year_conversion=1 year
+    REPRODUCED dates-periods-quarter-coarsening
+    input=1 year, -4 quarters; canonical=1 year, -4 quarters
+    REPRODUCED dates-periods-quarter-signs
+  nightly: |
+    input=4 quarters; canonical=4 quarters; Year_conversion=1 year
+    REPRODUCED dates-periods-quarter-coarsening
+    input=1 year, -4 quarters; canonical=1 year, -4 quarters
+    REPRODUCED dates-periods-quarter-signs
+reproduced: {release: true, nightly: true}
+expected: |
+  Quarter(4) canonicalizes to Year(1), and Year(1) plus Quarter(-4)
+  canonicalizes to the empty CompoundPeriod.
+promised_by: |
+  stdlib/Dates/src/periods.jl:207-215 says canonicalize breaks any sufficiently
+  large Period into coarser Periods and combines opposite signs when possible.
+cause: |
+  The generic coarserperiod(::Type{P}) returns (P, 1). There is no Quarter
+  specialization returning (Year, 4), so both passes treat Year and Quarter as
+  separate factor-one groups even though their conversion factor is defined.
+possible_fix: |
+  Define coarserperiod(::Type{Quarter}) = (Year, 4), then cover both coarsening
+  and mixed-sign normalization in the Dates tests.
+duplicates:
+  issues: []
+  queries: ["issues: Dates Quarter", "issues: coarserperiod Quarter", "issues: canonicalize Quarter", "prs: coarserperiod Quarter"]
+lean:
+  property: JuliaLean.Proofs.Search.dates.PeriodsQuarter.QuarterCanonicalRemainderSmall
+  theorem: JuliaLean.Proofs.Search.dates.PeriodsQuarter.quarterCanonicalRemainderSmall_refuted

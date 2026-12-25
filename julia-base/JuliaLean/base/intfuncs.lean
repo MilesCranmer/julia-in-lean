@@ -2036,6 +2036,22 @@ def bitstring {A : Type} (primitive : Bool) (bits : Nat) (bitcastByte zextByte t
     let (str, x, i) := binLoop4 lowByte lshr (bits / 4 + 1) str x bits
     pure (binLoop1 lowByte lshr false (i.toNat + 1) str x i)
 
+/-- The runtime datatype flag and the layout fields used by `Core.bitsizeof`. -/
+structure BitstringLayout where
+  typename : String
+  primitive : Bool
+  bytes : UInt32
+  unusedBits : UInt32
+
+def BitstringLayout.bits (layout : BitstringLayout) : Nat :=
+  (layout.bytes * 8 - layout.unusedBits).toNat
+
+/-- The generic `bitstring` obtains the width from the primitive datatype's layout. -/
+def bitstringFromLayout {A : Type} (layout : BitstringLayout)
+    (bitcastByte zextByte truncByte : A → Nat) (lshr : A → Nat → A) (x : A) : Jl Buffer :=
+  if layout.primitive then bitstring true layout.bits bitcastByte zextByte truncByte lshr x
+  else .error (.argumentError (layout.typename ++ " not a primitive type"))
+
 /--
 Julia source: base/intfuncs.jl:1219-1219 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
@@ -2985,7 +3001,7 @@ namespace JuliaLean.base.intfuncs.Models2Group16
 open JuliaLean
 
 /-!
-Additive, effect-preserving models for the group-16 queue. The installed
+Effect-preserving models. The installed
 `base.io.M` keeps the mutable world on success and failure, and represents
 nontermination by outer `none`. Its installed `whileLoop` supplies the actual
 recursive language loop; no source algorithm is delegated to an ops field.
@@ -3696,7 +3712,7 @@ def gcdxLogicalNot {World Other : Type}
     (notOther : Other → JuliaLean.base.io.M World (Bool ⊕ Other)) :
     Bool ⊕ Other → JuliaLean.base.io.M World (Bool ⊕ Other)
   | .inl value => pure (.inl
-      (JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool value))
+      (JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool value))
   | .inr value => notOther value
 
 /-- Operations selected by the generic Integer method. V contains every
@@ -4262,7 +4278,7 @@ def invmodLogicalNot {World Other : Type}
     (notOther : Other → JuliaLean.base.io.M World (Bool ⊕ Other)) :
     Bool ⊕ Other → JuliaLean.base.io.M World (Bool ⊕ Other)
   | .inl value => pure (.inl
-      (JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool value))
+      (JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool value))
   | .inr value => notOther value
 
 /-- Full dynamic Integer/type interfaces for base/intfuncs.jl:308-335.
@@ -4981,7 +4997,7 @@ def powerBoolInteger {World P Other F N : Type}
     (ops : BoolPowerOps World P Other F N) (x : Bool) (p : P) :
     JuliaLean.base.io.M World (BoolPowerValue Other) := do
   if ← ops.less p (JuliaLean.base.int.lit .i64 0) then
-    if JuliaLean.base.essentials.Archive20261101PrimitiveNot.notBool x then
+    if JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool x then
       match ops.selectDiagnostic x p with
       | .integer =>
           let _ ← throwPowerDomainInteger (R := Unit) ops.diagnostic x p

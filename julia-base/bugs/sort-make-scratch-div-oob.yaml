@@ -1,0 +1,112 @@
+id: sort-make-scratch-div-oob
+title: "Base.Sort.make_scratch uses floor division div instead of cld, causing @inbounds out-of-bounds heap writes in partialsort!"
+priority: P0
+kind: crash
+area: Sort
+files: [base/sort.jl]
+functions:
+  - "Base.Sort.make_scratch(scratch::Vector, T::Type, len::Integer)"
+  - "partialsort!(v::AbstractVector, k::Union{Integer,OrdinalRange}, o::Ordering; scratch::Union{Nothing, Vector} = nothing)"
+  - "Base.Sort.partition!(t::AbstractVector, lo::Integer, hi::Integer, offset::Integer, o::Ordering, v::AbstractVector, rev::Bool, pivot_dest::AbstractVector, pivot_index_offset::Integer)"
+summary: |
+  `Base.Sort.make_scratch(scratch::Vector, T::Type, len::Integer)` resizes a mismatched-eltype
+  scratch vector using floor division `len_scratch = div(len * sizeof(T), sizeof(eltype(scratch)))`
+  instead of ceiling division `cld(...)`. Whenever `len * sizeof(T)` is not a multiple of
+  `sizeof(eltype(scratch))` (for example `make_scratch(Int64[], Float32, 25)` or
+  `make_scratch(Int64[], Int8, 31)`), `scratch` is resized to too few elements (`12` `Int64`s = 96
+  bytes = `24` `Float32`s, or `3` `Int64`s = 24 bytes = `24` `Int8`s), so the returned reinterpreted
+  buffer `t` has length strictly less than `len` (`24 < 25` and `24 < 31`). Calling
+  `partialsort!(Float32.(25:-1:1), 10; scratch=Int64[])` or
+  `partialsort!(Int8.(31:-1:1), 10; scratch=Int64[])` passes that undersized buffer to
+  `ScratchQuickSort`'s `partition!`, which executes `@inbounds t[(fx ? hi : lo) - offset] = x` past
+  the end of the backing heap allocation (up to 7 bytes past the end for `Int8` with `Int64[]`
+  scratch). Under `--check-bounds=yes`, both calls crash with `BoundsError` at index `[25]` and
+  `[31]` on a 24-element `ReinterpretArray`.
+likelihood: |
+  High memory-safety impact: `partialsort!` accepts `scratch::Union{Nothing, Vector}` explicitly
+  designed for scratch-buffer reuse across calls with different element types, and `make_scratch`
+  explicitly attempts to resize and reinterpret `scratch`. Any caller reusing a wider-eltype
+  scratch vector (e.g. `Vector{Int64}` or `Vector{Float64}`) for a narrower-eltype vector
+  (`Float32`, `Float16`, `Int32`, `Int16`, `Int8`, `UInt8`) of non-multiple length silently writes
+  out of bounds into heap memory under Julia's default bounds-checking mode.
+maybe_intended: ""
+reproducer: |
+  # make_scratch returns a buffer shorter than requested:
+  _, t = Base.Sort.make_scratch(Int64[], Float32, 25)  # length(t) == 24 < 25
+  _, t2 = Base.Sort.make_scratch(Int64[], Int8, 31)    # length(t2) == 24 < 31
+
+  # Run with --check-bounds=yes to observe the @inbounds out-of-bounds write directly:
+  # julia --check-bounds=yes -e 'partialsort!(Float32.(25:-1:1), 10; scratch=Int64[])'
+  # julia --check-bounds=yes -e 'partialsort!(Int8.(25:-1:1), 10; scratch=Int64[])'
+  # julia --check-bounds=yes -e 'partialsort!(Int8.(31:-1:1), 10; scratch=Int64[])'
+output:
+  release: |
+    make_scratch(Int64[], Float32, 25) => length(s)=12, length(t)=24
+    make_scratch(Int64[], Int8, 31) => length(s)=3, length(t)=24
+    --check-bounds=yes partialsort!(Float32.(25:-1:1), 10; scratch=Int64[]): exit=1 | ERROR: BoundsError: attempt to access 24-element reinterpret(UInt32, ::Vector{Int64}) at index [25]
+    --check-bounds=yes partialsort!(Int8.(25:-1:1), 10; scratch=Int64[]): exit=1 | ERROR: BoundsError: attempt to access 24-element reinterpret(Int8, ::Vector{Int64}) at index [25]
+    --check-bounds=yes partialsort!(Int8.(31:-1:1), 10; scratch=Int64[]): exit=1 | ERROR: BoundsError: attempt to access 24-element reinterpret(Int8, ::Vector{Int64}) at index [31]
+    REPRODUCED sort-make-scratch-div-oob
+  nightly: |
+    make_scratch(Int64[], Float32, 25) => length(s)=12, length(t)=24
+    make_scratch(Int64[], Int8, 31) => length(s)=3, length(t)=24
+    --check-bounds=yes partialsort!(Float32.(25:-1:1), 10; scratch=Int64[]): exit=1 | ERROR: BoundsError: attempt to access 24-element reinterpret(UInt32, ::Vector{Int64}) at index [25]
+    --check-bounds=yes partialsort!(Int8.(25:-1:1), 10; scratch=Int64[]): exit=1 | ERROR: BoundsError: attempt to access 24-element reinterpret(Int8, ::Vector{Int64}) at index [25]
+    --check-bounds=yes partialsort!(Int8.(31:-1:1), 10; scratch=Int64[]): exit=1 | ERROR: BoundsError: attempt to access 24-element reinterpret(Int8, ::Vector{Int64}) at index [31]
+    REPRODUCED sort-make-scratch-div-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `Base.Sort.make_scratch(scratch, T, len)` must always return `(s, t)` with `length(t) >= len`
+  (or allocate a fresh `Vector{T}(undef, len)` when `scratch` cannot be safely reinterpreted to `T`),
+  and `partialsort!(v, k; scratch=...)` must never perform `@inbounds` writes outside `t`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/sort.jl:497-501` explicitly documents:
+  `Return (s, t) where t is an AbstractVector of type T with length at least len that is backed by
+  the Vector s.` Every `@inbounds` store in `Base.Sort.partition!` (`base/sort.jl:1098, 1105`) and
+  `Base.Sort.radix_sort_pass!` (`base/sort.jl:1425`) relies on `length(t) >= hi - lo + 1`.
+cause: |
+  `base/sort.jl:511-516`:
+      function make_scratch(scratch::Vector, T::Type, len::Integer)
+          len_bytes = len * sizeof(T)
+          len_scratch = div(len_bytes, sizeof(eltype(scratch)))
+          len_scratch > length(scratch) && resize!(scratch, len_scratch)
+          scratch, reinterpret(T, scratch)
+      end
+  Using `div` (truncating division) instead of `cld` (ceiling division) rounds `len_scratch` down
+  when `len_bytes` is not divisible by `sizeof(eltype(scratch))`. The resulting `ReinterpretArray`
+  has fewer than `len` elements, so `ScratchQuickSort`'s `@inbounds` writes in `partition!`
+  (`base/sort.jl:1098, 1105`) write past the end of `scratch`'s backing buffer.
+possible_fix: |
+  Use `cld` (and ensure byte-size compatibility with `reinterpret`, falling back to allocating a
+  fresh `Vector{T}` if `sizeof(eltype(scratch))` is incompatible or `scratch` is not `isbits`):
+      function make_scratch(scratch::Vector, T::Type, len::Integer)
+          S = eltype(scratch)
+          if isbitstype(S) && isbitstype(T) && sizeof(S) > 0 && sizeof(T) > 0
+              step = div(sizeof(T), gcd(sizeof(S), sizeof(T)))
+              len_scratch = cld(len * sizeof(T), sizeof(S) * step) * step
+              len_scratch > length(scratch) && resize!(scratch, len_scratch)
+              return scratch, reinterpret(T, scratch)
+          end
+          s = Vector{T}(undef, len)
+          return s, s
+      end
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "make_scratch OR \"partialsort!\" scratch"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "make_scratch"'
+  notes: |
+    No matching upstream issue or PR found. The report `sorttuplescov-sort-missing-scratch`
+    covers `ArgumentError` when reinterpreting non-isbits `Vector{Union{Missing, Int32}}`, whereas
+    this bug is a P0 `@inbounds` heap buffer overflow caused by floor division `div` on valid
+    concrete `isbits` types (`Float32`/`Int8` with `Int64[]` scratch).
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.SortMakeScratchDivOob.MakeScratchSufficientAndInbounds
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.SortMakeScratchDivOob.makeScratchSufficientAndInbounds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.SortMakeScratchDivOob.makeScratchSufficientAndInbounds_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.SortMakeScratchDivOob.makeScratchSufficientAndInbounds_reasonable_refuted
+    Witness theorems: make_scratch_float32_int64_25_oob, make_scratch_int8_int64_25_oob,
+    make_scratch_int8_int64_31_oob in JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

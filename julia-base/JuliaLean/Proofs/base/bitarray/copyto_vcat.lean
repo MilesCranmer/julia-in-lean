@@ -18,23 +18,23 @@ import JuliaLean.Proofs.base.bitarray.common.shift
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Combining zero with a word leaves the word unchanged. -/
 theorem reverseCoreOrZeroLeft (word : U64) : or_int (u64 0) word = word := by
   rw [reverseOrComm, dequePackedOrZero]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -53,15 +53,15 @@ theorem growthCopyLoopFresh (s : State) (mem : Nat) (values : List (Option U64))
   simp only [List.length_nil, List.nil_append] at hslots
   rw [hslots] at hr
   exact hr
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -101,15 +101,15 @@ theorem rangeSingleDeleteWord (xs : List Bool) (first last : Nat)
     · rfl
     · rw [rangeSingleLogicalLength xs first last hf hl]
       omega
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -338,13 +338,13 @@ theorem frontCopyChunksNative (chunks : Nat) (posD posS : I64) (count : Nat)
     simp only [copyChunks, fillPositiveLength count hp hn, Bool.false_eq_true, ite_false,
       show (chunks = chunks ∧ posD > posS) from ⟨rfl, horder⟩, dite_true]
     exact ht
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
 set_option maxRecDepth 8192
@@ -354,10 +354,10 @@ def concatWitness : List Bool := List.replicate 64 false ++ [true]
 
 def concatWitnessRun :=
   (bitArrayVcatVectors [vectorBits concatWitness]
-    (fun n => Round5.Round2.allocateBitArrayModel [n])).run
+    (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run
     (MutableMemory.initialMany [(encodeBits concatWitness).map some])
 
-/-- The frozen model reads an unassigned destination chunk during vector vcat. -/
+/-- The model reads an unassigned destination chunk during vector vcat. -/
 theorem concat_model_error : concatWitnessRun.1 = .error .undefinedReference := by
   unfold concatWitnessRun bitArrayVcatVectors
   simp only [copyChunks]
@@ -368,23 +368,23 @@ theorem matrixVcat_model_error :
     ((bitArrayVcatMatrices
       [(⟨0, int 65, [int 65, int 1]⟩ : BitMatrix)]
       (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-      Round5.Round2.allocateMatrixModel).run
+      Layer5.Layer2.allocateMatrixModel).run
       (MutableMemory.initialMany [(encodeBits concatWitness).map some])).1 =
         .error .undefinedReference := by
   unfold bitArrayVcatMatrices
   simp only [copyChunks]
   rfl
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 
 /-- Ceiling division is additive across a whole-word boundary. -/
@@ -544,7 +544,7 @@ theorem concat_slice_map (xs : List Bool) (start count : Nat)
     congr 1
     omega
 
-/-- Each source matrix contributes its contiguous column block in the frozen column-major specification. -/
+/-- Each source matrix contributes its contiguous column block in the column-major specification. -/
 theorem concat_column_slice (columns : Nat) (input : Nat × List Bool) (column : Nat)
     (hshape : input.2.length = input.1 * columns) (hcolumn : column < columns) :
     (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false) =
@@ -578,7 +578,7 @@ theorem concat_flatMap_congr {α β : Type} (items : List α) (f g : α → List
     simp only [List.flatMap_cons, h item List.mem_cons_self,
       ih (fun x hx => h x (List.mem_cons_of_mem item hx))]
 
-/-- The complete frozen matrix-vcat specification decomposes into contiguous source-column slices. -/
+/-- The complete matrix-vcat specification decomposes into contiguous source-column slices. -/
 theorem concat_matrix_slices (columns : Nat) (inputs : List (Nat × List Bool))
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns) :
     ((List.range columns).flatMap fun column => inputs.flatMap fun input =>
@@ -620,17 +620,17 @@ theorem concat_matrix_encode (columns : Nat) (inputs : List (Nat × List Bool))
   intro input hinput
   exact concat_column_encode columns input column (hshape input hinput) (List.mem_range.mp hcolumn)
     (halign input hinput)
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -678,7 +678,7 @@ theorem concat_slice_copy_bit (destination sourceWord : U64) (dest source count 
     simp only [hi, hout, decide_true, Bool.not_true, Bool.and_false, Bool.and_true,
       Bool.or_false, ite_false]
 
-/-- The frozen forward copier executes its exact one-word formula between independent source and destination handles. -/
+/-- The forward copier executes its exact one-word formula between independent source and destination handles. -/
 theorem concat_slice_copy_run (destinationHandle sourceHandle dest source count : Nat) (s out : State)
     (destination sourceWord : U64) (hsep : destinationHandle ≠ sourceHandle)
     (hp : 0 < count) (hd : dest + count ≤ 64) (hs : source + count ≤ 64)
@@ -962,15 +962,15 @@ theorem concat_matrix_single_ready (A : BitMatrix) (xs : List Bool) (rows cols :
   exact concat_matrix_single_from_runs copyChunks A (int rows) (int cols) concat_allocate_matrix_fn
     s _ _ _ _ halloc hloop
 
-/-- A singleton frozen matrix-vcat input of any positive shape up to 64 bits preserves all data and padding. -/
+/-- A singleton matrix-vcat input of any positive shape up to 64 bits preserves all data and padding. -/
 theorem concat_matrix_single_correct (xs : List Bool) (rows cols : Nat)
     (hshape : xs.length = rows * cols) (hpos : 0 < xs.length) (hbound : xs.length ≤ 64) :
     ∃ (out : BitMatrix) (finished : State),
       (bitArrayVcatMatrices [(⟨0, int xs.length, [int rows, int cols]⟩ : BitMatrix)]
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run (concat_initial [xs]) = (.ok out, finished) ∧
+        Layer5.Layer2.allocateMatrixModel).run (concat_initial [xs]) = (.ok out, finished) ∧
       out.dims = [int rows, int cols] ∧ bitValues finished out = xs ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   let s := concat_initial [xs]
   let A : BitMatrix := ⟨0, int xs.length, [int rows, int cols]⟩
   let out : BitMatrix := ⟨s.arrays.length, int xs.length, [int rows, int cols]⟩
@@ -988,7 +988,7 @@ theorem concat_matrix_single_correct (xs : List Bool) (rows cols : Nat)
   · exact concat_word_invariant s xs _ hpos hbound
 
 
-/-- The frozen column-major expected list for a single matrix is exactly its logical input. -/
+/-- The column-major expected list for a single matrix is exactly its logical input. -/
 theorem concat_matrix_single_expected (xs : List Bool) (rows cols : Nat)
     (hshape : xs.length = rows * cols) :
     ((List.range cols).flatMap fun column =>
@@ -1425,7 +1425,7 @@ theorem concat_matrix_copies_factor (copy : Nat → I64 → Nat → I64 → I64 
   rw [concat_native_index_loop arrays.length registers
     (concat_matrix_raw_step copy out.chunks arrays heights fallback) hbound]
 
-/-- Successful frozen matrix phases compose into the exact final output and heap. -/
+/-- Successful matrix phases compose into the exact final output and heap. -/
 theorem concat_matrix_from_runs (copy : Nat → I64 → Nat → I64 → I64 → BitMutationM Unit)
     (arrays : List BitMatrix) (first : BitMatrix) (sizeDim : BitMatrix → I64 → I64)
     (allocate : I64 → I64 → BitMutationM BitMatrix) (rows : I64) (heights : List I64)
@@ -1538,7 +1538,7 @@ theorem concat_matrix_multi_correct (first : Nat × List Bool × Nat)
         concat_allocate_matrix_fn).run s = (.ok out, finished) ∧
       out.dims = [int ((first :: rest).map Prod.fst).sum, int columns] ∧
       bitValues finished out = concat_matrix_bits (first :: rest) columns ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   let bits := concat_matrix_bits (first :: rest) columns
   have hl : bits.length = columns * ((first :: rest).map Prod.fst).sum :=
     concat_matrix_bits_length (first :: rest) columns columns hshape (Nat.le_refl _)
@@ -1549,7 +1549,7 @@ theorem concat_matrix_multi_correct (first : Nat × List Bool × Nat)
   · exact concat_word_invariant s bits _ (by omega) (by omega)
 
 
-/-- Add the frozen consecutive source handles to the logical matrix inputs. -/
+/-- Add the consecutive source handles to the logical matrix inputs. -/
 def concat_matrix_indexed (inputs : List (Nat × List Bool)) : List (Nat × List Bool × Nat) :=
   inputs.zipIdx.map fun entry => (entry.1.1, entry.1.2, entry.2)
 
@@ -1584,7 +1584,7 @@ theorem concat_matrix_indexed_mem (inputs : List (Nat × List Bool)) (entry : Na
   rw [concat_matrix_indexed_inputs] at h
   exact h
 
-/-- Matrix input headers use exactly the frozen zip-with-range handle convention. -/
+/-- Matrix input headers use exactly the zip-with-range handle convention. -/
 theorem concat_matrix_indexed_headers (inputs : List (Nat × List Bool)) (columns : Nat) :
     (concat_matrix_indexed inputs).map (concat_matrix_entry columns) =
       (inputs.zip (List.range inputs.length)).map (fun entry =>
@@ -1605,7 +1605,7 @@ theorem concat_member_le_sum (values : List Nat) (value : Nat) (hv : value ∈ v
     · have h := ih ht
       omega
 
-/-- The natural row sum is exactly the frozen left-fold row total. -/
+/-- The natural row sum is exactly the left-fold row total. -/
 theorem concat_matrix_rows_sum (inputs : List (Nat × List Bool)) :
     (inputs.map Prod.fst).sum = inputs.foldl (fun rows input => rows + input.1) 0 := by
   rw [List.sum_eq_foldl, List.foldl_map]
@@ -1620,7 +1620,7 @@ theorem concat_matrix_input_size (inputs : List (Nat × List Bool)) (columns : N
   rw [hshape input hi, Nat.mul_comm input.1 columns]
   omega
 
-/-- The frozen initialMany heap supplies every indexed matrix source to the one-word copying invariant. -/
+/-- The initialMany heap supplies every indexed matrix source to the one-word copying invariant. -/
 theorem concat_matrix_indexed_ready (inputs : List (Nat × List Bool)) (columns : Nat)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
     (hbound : columns * (inputs.map Prod.fst).sum ≤ 64)
@@ -1641,7 +1641,7 @@ theorem concat_matrix_flatMap_ext {α β : Type} (items : List α) (left right :
     simp only [List.flatMap_cons, he item List.mem_cons_self,
       ih (fun i hi => he i (List.mem_cons_of_mem item hi))]
 
-/-- A source slice is exactly the frozen column-major row enumeration for that source. -/
+/-- A source slice is exactly the column-major row enumeration for that source. -/
 theorem concat_matrix_slice_spec (entry : Nat × List Bool × Nat) (column columns : Nat)
     (hshape : entry.2.1.length = entry.1 * columns) (hc : column < columns) :
     concat_matrix_slice column entry =
@@ -1661,7 +1661,7 @@ theorem concat_matrix_slice_spec (entry : Nat × List Bool × Nat) (column colum
     congr 1
     omega
 
-/-- Indexed source slices recover the frozen matrix-vcat expected logical output exactly. -/
+/-- Indexed source slices recover the matrix-vcat expected logical output exactly. -/
 theorem concat_matrix_indexed_expected (inputs : List (Nat × List Bool)) (columns : Nat)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns) :
     concat_matrix_bits (concat_matrix_indexed inputs) columns =
@@ -1686,7 +1686,7 @@ theorem concat_matrix_indexed_expected (inputs : List (Nat × List Bool)) (colum
         (concat_matrix_indexed_inputs inputs)
       simpa only [List.flatMap_map] using h
 
-/-- The concrete matrix source heap is the same initialMany heap used by the frozen statement. -/
+/-- The concrete matrix source heap is the same initialMany heap used by the statement. -/
 theorem concat_matrix_initial_heap (inputs : List (Nat × List Bool)) :
     concat_initial (inputs.map Prod.snd) = MutableMemory.initialMany
       (inputs.map fun input => (encodeBits input.2).map some) := by
@@ -1707,12 +1707,12 @@ theorem concat_matrix_nonempty_correct (entries : List (Nat × List Bool × Nat)
         concat_allocate_matrix_fn).run s = (.ok out, finished) ∧
       out.dims = [int (entries.map Prod.fst).sum, int columns] ∧
       bitValues finished out = concat_matrix_bits entries columns ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   cases entries with
   | nil => exact False.elim (hne rfl)
   | cons first rest => exact concat_matrix_multi_correct first rest columns s hcount hshape hsize hready hpos hbound
 
-/-- Every frozen variadic matrix-vcat instance with 1–64 output bits satisfies its full promised observations. -/
+/-- Every variadic matrix-vcat instance with 1–64 output bits satisfies its full promised observations. -/
 theorem concat_matrix_vcat_single_word_correct (columns : Nat) (inputs : List (Nat × List Bool))
     (hne : inputs ≠ []) (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -1723,12 +1723,12 @@ theorem concat_matrix_vcat_single_word_correct (columns : Nat) (inputs : List (N
         ((inputs.zip (List.range inputs.length)).map (fun entry =>
           (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run
+        Layer5.Layer2.allocateMatrixModel).run
         (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some)) = (.ok out, finished) ∧
       out.dims = [int ((inputs.foldl (fun rows input => rows + input.1) 0 : Nat) : Int), int columns] ∧
       bitValues finished out = (List.range columns).flatMap (fun column => inputs.flatMap (fun input =>
         (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false))) ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   rw [← concat_matrix_rows_sum] at hpos hbound
   have hne' : concat_matrix_indexed inputs ≠ [] := by
     intro he
@@ -1910,7 +1910,7 @@ theorem concat_matrix_empty_expected (inputs : List (Nat × List Bool)) (columns
     (fun entry he => hshape (entry.1, entry.2.1) (concat_matrix_indexed_mem inputs entry he)) (Nat.le_refl _),
     concat_matrix_indexed_rows, Nat.mul_comm, hz]
 
-/-- Frozen zero-output matrix-vcat preserves every representable zero-row or zero-column shape. -/
+/-- Zero-output matrix-vcat preserves every representable zero-row or zero-column shape. -/
 theorem concat_matrix_vcat_empty_correct (columns : Nat) (inputs : List (Nat × List Bool))
     (hne : inputs ≠ [])
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -1922,12 +1922,12 @@ theorem concat_matrix_vcat_empty_correct (columns : Nat) (inputs : List (Nat × 
         ((inputs.zip (List.range inputs.length)).map (fun entry =>
           (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run
+        Layer5.Layer2.allocateMatrixModel).run
         (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some)) = (.ok out, finished) ∧
       out.dims = [int ((inputs.foldl (fun rows input => rows + input.1) 0 : Nat) : Int), int columns] ∧
       bitValues finished out = (List.range columns).flatMap (fun column => inputs.flatMap (fun input =>
         (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false))) ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   let s := concat_initial (inputs.map Prod.snd)
   have hne' : concat_matrix_indexed inputs ≠ [] := by
     intro he
@@ -1948,7 +1948,7 @@ theorem concat_matrix_vcat_empty_correct (columns : Nat) (inputs : List (Nat × 
   · rw [concat_matrix_indexed_rows, concat_matrix_rows_sum]
   · rw [concat_empty_bitValues, he]
 
-/-- All nonempty frozen matrix-vcat inputs with representable dimensions and at most 64 output bits satisfy the full contract. -/
+/-- All nonempty matrix-vcat inputs with representable dimensions and at most 64 output bits satisfy the full contract. -/
 theorem concat_matrix_vcat_small_correct (columns : Nat) (inputs : List (Nat × List Bool))
     (hne : inputs ≠ []) (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -1960,12 +1960,12 @@ theorem concat_matrix_vcat_small_correct (columns : Nat) (inputs : List (Nat × 
         ((inputs.zip (List.range inputs.length)).map (fun entry =>
           (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run
+        Layer5.Layer2.allocateMatrixModel).run
         (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some)) = (.ok out, finished) ∧
       out.dims = [int ((inputs.foldl (fun rows input => rows + input.1) 0 : Nat) : Int), int columns] ∧
       bitValues finished out = (List.range columns).flatMap (fun column => inputs.flatMap (fun input =>
         (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false))) ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   by_cases hz : inputs.foldl (fun rows input => rows + input.1) 0 * columns = 0
   · exact concat_matrix_vcat_empty_correct columns inputs hne hshape hrows hcols hz
   · have hp : 0 < columns * inputs.foldl (fun rows input => rows + input.1) 0 := by
@@ -1975,7 +1975,7 @@ theorem concat_matrix_vcat_small_correct (columns : Nat) (inputs : List (Nat × 
       (by rw [Nat.mul_comm]; exact hbound)
 
 
-/-- A successful run transports any output/heap observation to the frozen match-on-result formulation. -/
+/-- A successful run transports any output/heap observation to the match-on-result formulation. -/
 theorem concat_success_observation {α : Type} (result : Except JuliaLean.base.array.Error α × State)
     (out : α) (finished : State) (observation : State → α → Prop)
     (hrun : result = (.ok out, finished)) (hobs : observation finished out) :
@@ -1983,7 +1983,7 @@ theorem concat_success_observation {α : Type} (result : Except JuliaLean.base.a
   rw [hrun]
   exact hobs
 
-/-- The exact frozen matrix-vcat observations hold throughout the supported total-size range 0–64. -/
+/-- The exact matrix-vcat observations hold throughout the supported total-size range 0–64. -/
 theorem concat_frozen_matrix_contract_small (columns : Nat) (inputs : List (Nat × List Bool))
     (hne : inputs ≠ []) (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -1995,13 +1995,13 @@ theorem concat_frozen_matrix_contract_small (columns : Nat) (inputs : List (Nat 
     let state := MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some)
     let result := (bitArrayVcatMatrices arrays
       (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-      Round5.Round2.allocateMatrixModel).run state
+      Layer5.Layer2.allocateMatrixModel).run state
     match result.1 with
     | .ok output =>
       output.dims = [int ((inputs.foldl (fun rows input => rows + input.1) 0 : Nat) : Int), int columns] ∧
       bitValues result.2 output = (List.range columns).flatMap (fun column => inputs.flatMap (fun input =>
         (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false))) ∧
-      Round5.Round2.PackedInvariant result.2 output
+      Layer5.Layer2.PackedInvariant result.2 output
     | .error _ => False := by
   dsimp only
   obtain ⟨out, finished, hrun, hdims, hbits, hinv⟩ :=
@@ -2112,7 +2112,7 @@ theorem concat_read_first_known (s : State) (handle mem : Nat) (length : I64)
   rw [haddress, hfirst]
   rfl
 
-/-- Every nonempty frozen source retains its initialized first word after arbitrary independent chunk allocation. -/
+/-- Every nonempty source retains its initialized first word after arbitrary independent chunk allocation. -/
 theorem concat_initial_first_after_new (vectors : List (List Bool)) (entry : List Bool × Nat)
     (he : entry ∈ vectors.zipIdx) (count : Nat) (slots : List (Option U64))
     (hp : 0 < entry.1.length) (hb : entry.1.length ≤ 9223372036854775807) :
@@ -2205,13 +2205,13 @@ theorem concat_positive_component (vectors : List (List Bool)) (hp : 0 < vectors
   rw [he, List.length_nil] at hp
   omega
 
-/-- Every frozen vector-vcat input with more than one word of output fails at the fresh first destination chunk. -/
+/-- Every vector-vcat input with more than one word of output fails at the fresh first destination chunk. -/
 theorem concat_vcat_large_model_error (vectors : List (List Bool))
     (hlarge : 64 < vectors.flatten.length) (hbound : vectors.flatten.length ≤ 9223372036854775807) :
     (bitArrayVcatVectors
       ((vectors.zip (List.range vectors.length)).map (fun entry =>
         (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-      (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors) =
+      (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors) =
       (.error .undefinedReference,
         concat_new_chunks (concat_initial vectors) (wordCount vectors.flatten.length)
           ((List.replicate (wordCount vectors.flatten.length) none).set
@@ -2307,14 +2307,14 @@ theorem concat_hcat_error_from_runs (vectors : List BitVector) (first : BitVecto
     (allocate first.len (int vectors.length)) (concat_hcat_copy copyChunks vectors first)
     s allocated out hvalidation hallocate hcopy
 
-/-- Every rectangular frozen hcat input with more than 64 output bits fails at its fresh first destination chunk. -/
+/-- Every rectangular hcat input with more than 64 output bits fails at its fresh first destination chunk. -/
 theorem concat_hcat_large_model_error (vectors : List (List Bool))
     (hlarge : 64 < vectors.flatten.length) (hbound : vectors.flatten.length ≤ 9223372036854775807)
     (hall : ∀ xs ∈ vectors, xs.length = (vectors.headD []).length) :
     ((bitArrayHcatVectors
       ((vectors.zip (List.range vectors.length)).map (fun entry =>
         (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-      (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)).1 =
+      (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)).1 =
       .error .undefinedReference := by
   cases vectors with
   | nil => simp only [List.flatten_nil, List.length_nil] at hlarge; omega
@@ -2536,7 +2536,7 @@ theorem concat_matrix_error_from_runs (arrays : List BitMatrix) (first : BitMatr
     (concat_matrix_copies copyChunks arrays first heights (sizeDim first (int 2)))
     s allocated out hvalidation hallocate hcopy
 
-/-- Every frozen matrix-vcat input with more than 64 output bits fails at the first positive-row source copy. -/
+/-- Every matrix-vcat input with more than 64 output bits fails at the first positive-row source copy. -/
 theorem concat_matrix_vcat_large_model_error (columns : Nat) (inputs : List (Nat × List Bool))
     (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -2546,7 +2546,7 @@ theorem concat_matrix_vcat_large_model_error (columns : Nat) (inputs : List (Nat
       ((inputs.zip (List.range inputs.length)).map (fun entry =>
         (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
       (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-      Round5.Round2.allocateMatrixModel).run
+      Layer5.Layer2.allocateMatrixModel).run
       (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some))).1 =
       .error .undefinedReference := by
   cases inputs with
@@ -2663,14 +2663,14 @@ theorem concat_result_supported_iff {α : Type} (result : Except JuliaLean.base.
     obtain ⟨out, finished, hr⟩ := hsmall hb
     exact ⟨out, congrArg Prod.fst hr⟩
 
-/-- With a representable total bit count, the frozen vcat execution succeeds exactly for outputs of at most 64 bits. -/
+/-- With a representable total bit count, the vcat execution succeeds exactly for outputs of at most 64 bits. -/
 theorem concat_vcat_success_iff (vectors : List (List Bool))
     (hbound : vectors.flatten.length ≤ 9223372036854775807) :
     (∃ out : BitVector,
       ((bitArrayVcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors)).1 = .ok out) ↔
+        (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors)).1 = .ok out) ↔
       vectors.flatten.length ≤ 64 := by
   apply concat_result_supported_iff
   · intro hb
@@ -2679,7 +2679,7 @@ theorem concat_vcat_success_iff (vectors : List (List Bool))
   · intro hl
     exact congrArg Prod.fst (concat_vcat_large_model_error vectors hl hbound)
 
-/-- Rectangular, nonempty frozen hcat succeeds exactly for outputs of at most 64 bits, with representable source count and total size. -/
+/-- Rectangular, nonempty hcat succeeds exactly for outputs of at most 64 bits, with representable source count and total size. -/
 theorem concat_hcat_success_iff (vectors : List (List Bool))
     (hne : vectors ≠ []) (hcount : vectors.length ≤ 9223372036854775807)
     (hall : ∀ xs ∈ vectors, xs.length = (vectors.headD []).length)
@@ -2688,7 +2688,7 @@ theorem concat_hcat_success_iff (vectors : List (List Bool))
       ((bitArrayHcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)).1 = .ok out) ↔
+        (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)).1 = .ok out) ↔
       vectors.flatten.length ≤ 64 := by
   apply concat_result_supported_iff
   · intro hb
@@ -2697,7 +2697,7 @@ theorem concat_hcat_success_iff (vectors : List (List Bool))
   · intro hl
     exact concat_hcat_large_model_error vectors hl hbound hall
 
-/-- Well-shaped, nonempty frozen matrix-vcat succeeds exactly for outputs of at most 64 bits within native bounds. -/
+/-- Well-shaped, nonempty matrix-vcat succeeds exactly for outputs of at most 64 bits within native bounds. -/
 theorem concat_matrix_vcat_success_iff (columns : Nat) (inputs : List (Nat × List Bool))
     (hne : inputs ≠ []) (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -2709,7 +2709,7 @@ theorem concat_matrix_vcat_success_iff (columns : Nat) (inputs : List (Nat × Li
         ((inputs.zip (List.range inputs.length)).map (fun entry =>
           (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run
+        Layer5.Layer2.allocateMatrixModel).run
         (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some))).1 = .ok out) ↔
       inputs.foldl (fun rows input => rows + input.1) 0 * columns ≤ 64 := by
   apply concat_result_supported_iff
@@ -2780,7 +2780,7 @@ theorem concat_hcat_bad_shape_run (first : BitVector) (rest : List BitVector)
       pure out) s s (.dimensionMismatch "dimensions must match")
     (concat_hcat_validation_bad first rest s hcount hbad)
 
-/-- The frozen hcat entry point rejects a missing source list before inspecting the heap. -/
+/-- The hcat entry point rejects a missing source list before inspecting the heap. -/
 theorem concat_hcat_no_sources (allocate : I64 → I64 → BitMutationM BitMatrix) (s : State) :
     (bitArrayHcatVectors [] allocate).run s = (.error .bounds, s) := rfl
 
@@ -2800,7 +2800,7 @@ theorem concat_hcat_nonrectangular_error (vectors : List (List Bool))
     (bitArrayHcatVectors
       ((vectors.zip (List.range vectors.length)).map (fun entry =>
         (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-      (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
+      (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
       (.error (.dimensionMismatch "dimensions must match"), concat_initial vectors) := by
   cases vectors with
   | nil => exact False.elim (hbad (by intro xs hx; cases hx))
@@ -2837,14 +2837,14 @@ theorem concat_hcat_nonrectangular_error (vectors : List (List Bool))
       exact concat_native_sizes_ne xs.length first.length
         (hb xs (List.mem_cons_of_mem first hx)) (hb first List.mem_cons_self) he
     have hrun := concat_hcat_bad_shape_run head tail
-      (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols]) (concat_initial vectors)
+      (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols]) (concat_initial vectors)
       (by simpa only [tail, List.length_cons, List.length_map, List.length_zipIdx] using hcount) hwrong
     change (bitArrayHcatVectors headers _).run _ = _ at hrun
     dsimp only [headers] at hrun
     rw [concat_indexed_handles] at hrun
     exact hrun
 
-/-- The frozen horizontal-concatenation model succeeds exactly on nonempty, rectangular inputs of at most 64 total bits. -/
+/-- The horizontal-concatenation model succeeds exactly on nonempty, rectangular inputs of at most 64 total bits. -/
 theorem concat_hcat_full_success_iff (vectors : List (List Bool))
     (hcount : vectors.length ≤ 9223372036854775807)
     (hbound : vectors.flatten.length ≤ 9223372036854775807) :
@@ -2852,7 +2852,7 @@ theorem concat_hcat_full_success_iff (vectors : List (List Bool))
       ((bitArrayHcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)).1 = .ok out) ↔
+        (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors)).1 = .ok out) ↔
       vectors ≠ [] ∧ (∀ xs ∈ vectors, xs.length = (vectors.headD []).length) ∧ vectors.flatten.length ≤ 64 := by
   constructor
   · rintro ⟨out, hout⟩
@@ -2876,7 +2876,7 @@ theorem concat_matrix_no_sources (sizeDim : BitMatrix → I64 → I64)
     (allocate : I64 → I64 → BitMutationM BitMatrix) (s : State) :
     (bitArrayVcatMatrices [] sizeDim allocate).run s = (.error .bounds, s) := rfl
 
-/-- The frozen matrix-vcat model succeeds exactly on nonempty well-shaped inputs with at most 64 total bits. -/
+/-- The matrix-vcat model succeeds exactly on nonempty well-shaped inputs with at most 64 total bits. -/
 theorem concat_matrix_vcat_full_success_iff (columns : Nat) (inputs : List (Nat × List Bool))
     (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -2888,7 +2888,7 @@ theorem concat_matrix_vcat_full_success_iff (columns : Nat) (inputs : List (Nat 
         ((inputs.zip (List.range inputs.length)).map (fun entry =>
           (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run
+        Layer5.Layer2.allocateMatrixModel).run
         (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some))).1 = .ok out) ↔
       inputs ≠ [] ∧ inputs.foldl (fun rows input => rows + input.1) 0 * columns ≤ 64 := by
   constructor
@@ -2902,15 +2902,15 @@ theorem concat_matrix_vcat_full_success_iff (columns : Nat) (inputs : List (Nat 
   · rintro ⟨hne, hsize⟩
     exact (concat_matrix_vcat_success_iff columns inputs hne hcount hshape hrows hcols hbound).mpr hsize
 
-/-- Every successful frozen vcat run within the native total-size bound satisfies all logical and packing observations. -/
+/-- Every successful vcat run within the native total-size bound satisfies all logical and packing observations. -/
 theorem concat_vcat_success_correct (vectors : List (List Bool))
     (hbound : vectors.flatten.length ≤ 9223372036854775807) (out : BitVector) (finished : State)
     (hrun : (bitArrayVcatVectors
       ((vectors.zip (List.range vectors.length)).map (fun entry =>
         (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-      (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors) = (.ok out, finished)) :
+      (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors) = (.ok out, finished)) :
     out.dims = [int vectors.flatten.length] ∧ bitValues finished out = vectors.flatten ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   have hsmall := (concat_vcat_success_iff vectors hbound).mp ⟨out, congrArg Prod.fst hrun⟩
   obtain ⟨expected, verified, he, hobs⟩ := concat_vcat_small_correct vectors hsmall
   have hs := hrun.symm.trans he
@@ -2919,17 +2919,17 @@ theorem concat_vcat_success_correct (vectors : List (List Bool))
   rw [hv, hm]
   exact hobs
 
-/-- Every successful frozen hcat run has the expected column-major contents, dimensions, and packed padding. -/
+/-- Every successful hcat run has the expected column-major contents, dimensions, and packed padding. -/
 theorem concat_hcat_success_correct (vectors : List (List Bool))
     (hcount : vectors.length ≤ 9223372036854775807)
     (hbound : vectors.flatten.length ≤ 9223372036854775807) (out : BitMatrix) (finished : State)
     (hrun : (bitArrayHcatVectors
       ((vectors.zip (List.range vectors.length)).map (fun entry =>
         (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-      (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
+      (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
         (.ok out, finished)) :
     out.dims = [int (vectors.headD []).length, int vectors.length] ∧ bitValues finished out = vectors.flatten ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   obtain ⟨hne, hrect, hsmall⟩ := (concat_hcat_full_success_iff vectors hcount hbound).mp
     ⟨out, congrArg Prod.fst hrun⟩
   obtain ⟨expected, verified, he, hobs⟩ := concat_hcat_small_correct vectors hne hcount hsmall hrect
@@ -2939,7 +2939,7 @@ theorem concat_hcat_success_correct (vectors : List (List Bool))
   rw [hv, hm]
   exact hobs
 
-/-- Every successful well-shaped frozen matrix-vcat run within native bounds satisfies its full columnwise contract. -/
+/-- Every successful well-shaped matrix-vcat run within native bounds satisfies its full columnwise contract. -/
 theorem concat_matrix_vcat_success_correct (columns : Nat) (inputs : List (Nat × List Bool))
     (hcount : inputs.length ≤ 9223372036854775807)
     (hshape : ∀ input ∈ inputs, input.2.length = input.1 * columns)
@@ -2951,12 +2951,12 @@ theorem concat_matrix_vcat_success_correct (columns : Nat) (inputs : List (Nat �
       ((inputs.zip (List.range inputs.length)).map (fun entry =>
         (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
       (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-      Round5.Round2.allocateMatrixModel).run
+      Layer5.Layer2.allocateMatrixModel).run
       (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some)) = (.ok out, finished)) :
     out.dims = [int ((inputs.foldl (fun rows input => rows + input.1) 0 : Nat) : Int), int columns] ∧
       bitValues finished out = (List.range columns).flatMap (fun column => inputs.flatMap (fun input =>
         (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false))) ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   obtain ⟨hne, hsmall⟩ := (concat_matrix_vcat_full_success_iff columns inputs hcount hshape hrows hcols hbound).mp
     ⟨out, congrArg Prod.fst hrun⟩
   obtain ⟨expected, verified, he, hobs⟩ := concat_matrix_vcat_small_correct columns inputs hne hcount hshape hrows hcols hsmall
@@ -2965,17 +2965,17 @@ theorem concat_matrix_vcat_success_correct (columns : Nat) (inputs : List (Nat �
   have hm : finished = verified := congrArg Prod.snd hs
   rw [hv, hm]
   exact hobs
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -3113,7 +3113,7 @@ theorem abs_output_encode (xs dest : List Bool) (hp : 0 < xs.length)
         rw [if_neg hi, abs_encoded_get dest chunk hdest,
           packedWord_bit dest chunk bit hb, if_neg hpast]
 
-/-- The full-chunk loop body of the frozen abstract-array copy. -/
+/-- The full-chunk loop body of the abstract-array copy. -/
 def abs_full_step (xs : List Bool) (index : I64) (cursor : I64) :
     BitMutationM (ForInStep I64) := do
   let result ← forIn (intRange (int 0) (int 63)) (cursor, u64 0) (abs_pack_step xs)
@@ -3371,33 +3371,34 @@ theorem abs_abstract_copy_run (xs dest : List Bool)
     simp only [copytoBitArrayFromAbstract, List.length_nil, Int.natCast_zero, beq_self_eq_true,
       ite_true, shape_run_pure, List.nil_append, List.drop_zero]
 
-/-- The frozen abstract-array observations hold for every representable destination length. -/
+/-- The abstract-array observations hold for every representable destination length. -/
 theorem abs_abstractArrayCopy_bounded (xs destValues : List Bool)
     (hcopy : xs.length ≤ destValues.length) (hn : destValues.length ≤ 9223372036854775807) :
-    let B : BitArray 1 := ⟨0, int destValues.length, [int destValues.length]⟩
-    let state := initWords (encodeBits destValues)
-    let result := (copytoBitArrayFromAbstract (fun values : List Bool => int values.length)
-      (fun _ i => i + int 1) (fun _ => int 1)
-      (fun values i => pure (values.getD (i.val.toNat - 1) false)) B xs).run state
-    match result.1 with
-    | .ok output => bitValues result.2 output = xs ++ destValues.drop xs.length
-    | .error _ => False := by
-  dsimp only
-  rw [abs_abstract_copy_run xs destValues hcopy hn]
+    AbstractArrayCopyAgreesAt xs destValues := by
+  have hr : (abstractArrayCopyProgram xs destValues).run (initWords (encodeBits destValues)) =
+      (.ok ⟨0, int destValues.length, [int destValues.length]⟩,
+        initWords (encodeBits (xs ++ destValues.drop xs.length))) := by
+    unfold abstractArrayCopyProgram
+    exact abs_abstract_copy_run xs destValues hcopy hn
+  unfold AbstractArrayCopyAgreesAt
+  refine Eq.mpr (congrArg (abstractArrayCopyResult xs destValues) hr) ?_
+  change bitValues (initWords (encodeBits (xs ++ destValues.drop xs.length)))
+    (⟨0, int destValues.length, [int destValues.length]⟩ : BitVector) =
+      xs ++ destValues.drop xs.length
   have hlength := abs_expected_length xs destValues hcopy
   have hbits := scalar_bits_initial (N := 1) (xs ++ destValues.drop xs.length)
     [int destValues.length] (by rw [hlength]; exact hn)
   simpa only [hlength] using hbits
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -3635,16 +3636,16 @@ theorem copy_words_run (destination source : List U64) (destinationLength source
   · exact hrd
   · exact hrs
   · exact hw
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -3847,19 +3848,12 @@ theorem copy_native_run (destination source : List Bool)
       ((Except.ok d : Except Error (BitArray 1)), cmpInitialState words (encodeBits source)))
       (copy_output_encoding destination source hp hsize hd))
 
-/-- The exact frozen copyto observation holds whenever both Boolean lists have native lengths. -/
+/-- The exact copyto observation holds whenever both Boolean lists have native lengths. -/
 theorem copyto_native_bounded (destination source : List Bool)
     (hd : destination.length ≤ 9223372036854775807)
     (hs : source.length ≤ 9223372036854775807) :
-    let d : BitArray 1 := ⟨0, int destination.length, [int destination.length]⟩
-    let s : BitArray 1 := ⟨1, int source.length, [int source.length]⟩
-    let state := MutableMemory.initialMany [(encodeBits destination).map some, (encodeBits source).map some]
-    let result := (bitArrayCopyto d s).run state
-    if source.length ≤ destination.length then
-      match result.1 with
-      | .ok output => bitValues result.2 output = source ++ destination.drop source.length
-      | .error _ => False
-    else (match result.1 with | .error .bounds => True | _ => False) := by
+    BitArrayCopytoAgreesAt destination source := by
+  unfold BitArrayCopytoAgreesAt
   dsimp only
   by_cases hsize : source.length ≤ destination.length
   · rw [if_pos hsize]
@@ -3889,15 +3883,15 @@ theorem copyto_native_bounded (destination source : List Bool)
       (⟨1, int source.length, [int source.length]⟩ : BitArray 1)
       (MutableMemory.initialMany [(encodeBits destination).map some, (encodeBits source).map some]) hgt]
     trivial
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3921,7 +3915,7 @@ theorem copy_delete_mask_none {I : Type} (length : I → I64)
   simp only [bitVectorDeleteAtBoolMask, hsize, bne_self_eq_false, Bool.false_eq_true,
     ite_false, shape_run_bind, hfirst, Option.isNone_none, ite_true, shape_run_pure]
 
-/-- The frozen sorted-index deletion observation holds for every bounded vector and an empty index list. -/
+/-- The sorted-index deletion observation holds for every bounded vector and an empty index list. -/
 theorem copy_delete_empty_indices_observation (xs : List Bool)
     (hn : xs.length ≤ 9223372036854775807) :
     let B := vectorBits xs
@@ -3947,7 +3941,7 @@ theorem copy_false_mask_indices (n : Nat) :
     (List.range n).filter (fun i => (List.replicate n false).getD i false) = [] := by
   apply List.filter_eq_nil_iff.mpr
   intro i _
-  rw [JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2.concat_getD_replicate_same]
+  rw [JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2.concat_getD_replicate_same]
   decide
 
 /-- The all-false mask action is the pure return of its input header. -/
@@ -3969,7 +3963,7 @@ theorem copy_delete_observation_from_run (action : BitMutationM BitVector)
   rw [hrun]
   exact hout
 
-/-- All-false deletion has the exact successful output requested by the frozen mask target. -/
+/-- All-false deletion has the exact successful output requested by the mask target. -/
 theorem copy_delete_false_mask_success (xs : List Bool)
     (hn : xs.length ≤ 9223372036854775807) :
     ∃ output outState,
@@ -3980,7 +3974,7 @@ theorem copy_delete_false_mask_success (xs : List Bool)
   let expected := (List.range xs.length).filterMap fun i =>
     if (List.replicate xs.length false).getD i false then none else some (xs.getD i false)
   have he : xs = expected := by
-    simp only [expected, JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2.concat_getD_replicate_same,
+    simp only [expected, JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2.concat_getD_replicate_same,
       Bool.false_eq_true, ite_false, List.filterMap_eq_map']
     simpa only [Nat.sub_self, List.replicate_zero, List.append_nil] using
       (packedGrouping_getDPadded xs false xs.length (Nat.le_refl _)).symm
@@ -3991,17 +3985,17 @@ theorem copy_delete_false_mask_success (xs : List Bool)
   have hbits : bitValues (initWords (encodeBits xs)) (vectorBits xs) = expected :=
     (scalar_bits_initial xs [int xs.length] hn).trans he
   exact ⟨vectorBits xs, initWords (encodeBits xs), hrun, hbits⟩
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
-/-- The full pair of successful concatenation contracts in the frozen one-word domain. -/
+/-- The full pair of successful concatenation contracts in the one-word domain. -/
 theorem copy_concatenation_single_chunk (vectors : List (List Bool))
     (hne : vectors ≠ []) (hcount : vectors.length ≤ 9223372036854775807)
     (hbound : vectors.flatten.length ≤ 64) :
@@ -4009,23 +4003,23 @@ theorem copy_concatenation_single_chunk (vectors : List (List Bool))
       (bitArrayVcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun n => Round5.Round2.allocateBitArrayModel [n])).run
+        (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run
         (MutableMemory.initialMany (vectors.map fun xs => (encodeBits xs).map some)) =
           (.ok vertical, verticalState) ∧
       vertical.dims = [int vectors.flatten.length] ∧
       bitValues verticalState vertical = vectors.flatten ∧
-      Round5.Round2.PackedInvariant verticalState vertical ∧
+      Layer5.Layer2.PackedInvariant verticalState vertical ∧
       ((∀ xs ∈ vectors, xs.length = (vectors.headD []).length) →
         ∃ (horizontal : BitMatrix) (horizontalState : State),
           (bitArrayHcatVectors
             ((vectors.zip (List.range vectors.length)).map (fun entry =>
               (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-            (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run
+            (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run
             (MutableMemory.initialMany (vectors.map fun xs => (encodeBits xs).map some)) =
               (.ok horizontal, horizontalState) ∧
           horizontal.dims = [int (vectors.headD []).length, int vectors.length] ∧
           bitValues horizontalState horizontal = vectors.flatten ∧
-          Round5.Round2.PackedInvariant horizontalState horizontal) := by
+          Layer5.Layer2.PackedInvariant horizontalState horizontal) := by
   obtain ⟨v, sv, hv, hd, hb, hi⟩ := concat_vcat_small_correct vectors hbound
   refine ⟨v, sv, hv, hd, hb, hi, ?_⟩
   intro hrect
@@ -4043,29 +4037,29 @@ theorem copy_matrix_vcat_single_chunk (columns : Nat) (inputs : List (Nat × Lis
         ((inputs.zip (List.range inputs.length)).map (fun entry =>
           (⟨entry.2, int entry.1.2.length, [int entry.1.1, int columns]⟩ : BitMatrix)))
         (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-        Round5.Round2.allocateMatrixModel).run
+        Layer5.Layer2.allocateMatrixModel).run
         (MutableMemory.initialMany (inputs.map fun input => (encodeBits input.2).map some)) = (.ok out, finished) ∧
       out.dims = [int ((inputs.foldl (fun rows input => rows + input.1) 0 : Nat) : Int), int columns] ∧
       bitValues finished out = (List.range columns).flatMap (fun column => inputs.flatMap (fun input =>
         (List.range input.1).map (fun row => input.2.getD (row + column * input.1) false))) ∧
-      Round5.Round2.PackedInvariant finished out := by
+      Layer5.Layer2.PackedInvariant finished out := by
   exact concat_matrix_vcat_small_correct columns inputs hne hcount hshape hrows hcols hbound
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
 
-/-- The exact frozen sorted-index deletion action, with its input-dependent public bounds check. -/
+/-- The exact sorted-index deletion action, with its input-dependent public bounds check. -/
 @[irreducible] def copy_delete_indices_action (xs : List Bool) (indices : List I64) : BitMutationM BitVector :=
   let iterate : List I64 → Option (I64 × Nat) := fun values => values.head?.map fun value => (value, 0)
   let next : List I64 → Nat → Option (I64 × Nat) := fun values index =>
@@ -4265,7 +4259,7 @@ theorem copy_filterMap_congr {α β : Type} (items : List α) (f g : α → Opti
     simp only [List.filterMap_cons, h head List.mem_cons_self]
     rw [ih (fun item hi => h item (List.mem_cons_of_mem head hi))]
 
-/-- The exact expected list in the frozen target specializes to singleton deletion. -/
+/-- The exact expected list in the target specializes to singleton deletion. -/
 theorem copy_singleton_expected (xs : List Bool) (p : Nat)
     (hp : p < xs.length) (hn : xs.length ≤ 9223372036854775807) :
     (List.range xs.length).filterMap (fun i =>
@@ -4282,7 +4276,7 @@ theorem copy_singleton_expected (xs : List Bool) (p : Nat)
       exact copy_filterMap_congr _ _ _ hfun
     _ = _ := copy_filterMap_remove_index xs false p hp
 
-/-- Singleton deletion satisfies the frozen expected-list contract and preserves the packed invariant in the one-word domain. -/
+/-- Singleton deletion satisfies the expected-list contract and preserves the packed invariant in the one-word domain. -/
 theorem copy_delete_singleton_single_chunk_correct (xs : List Bool) (p : Nat)
     (hpos : 2 ≤ xs.length) (hp : p < xs.length) (hn : xs.length ≤ 64) :
     ∃ output outState,
@@ -4291,7 +4285,7 @@ theorem copy_delete_singleton_single_chunk_correct (xs : List Bool) (p : Nat)
       bitValues outState output = (List.range xs.length).filterMap (fun i =>
         if ([int ((p + 1 : Nat) : Int)] : List I64).contains (int (Int.ofNat (i+1))) then none
         else some (xs.getD i false)) ∧
-      Round5.Round2.PackedInvariant outState output := by
+      Layer5.Layer2.PackedInvariant outState output := by
   let ys := xs.take p ++ xs.drop (p + 1)
   let output : BitVector := {vectorBits xs with len := int ((xs.length - 1 : Nat) : Int)}
   let outState := initWords (encodeBits ys)
@@ -4306,15 +4300,15 @@ theorem copy_delete_singleton_single_chunk_correct (xs : List Bool) (p : Nat)
   · rw [copy_singleton_expected xs p hp (by omega)]
     exact scalar_bitValues_contents outState output ys hbound hheader hcontents
   · exact scalar_invariant_of_contents outState output ys hbound hheader hcontents
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4373,7 +4367,7 @@ theorem ctor_mask_decode_roundtrip (indices : List I64) (n : Nat) (hn : n ≤ 64
       exact (ctor_mask_decode_index n hn i (hvalid i hi)).2
     _ = indices := List.map_id indices
 
-/-- The frozen list iterator advances from the current selected index to the remaining head. -/
+/-- The list iterator advances from the current selected index to the remaining head. -/
 theorem ctor_mask_iterator_next (selected before after : List Nat) (i : Nat)
     (hdecomp : selected = before ++ i :: after) :
     Option.map (fun value : I64 => (value, before.length + 1))
@@ -4414,17 +4408,17 @@ theorem ctor_mask_decode_contains (indices : List I64) (n : Nat) (hn : n ≤ 64)
       congrArg (fun values : List I64 => values.contains (int ((j + 1 : Nat) : Int))) hr.symm
     _ = _ := ctor_mask_native_contains (ctor_mask_decode_indices indices) j
       (by intro i hi; have hb := ctor_mask_decode_bounds indices n hn hvalid i hi; omega) (by omega)
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4471,7 +4465,7 @@ def copy_indices_after (B : BitVector) (indices : List I64) (registers : copy_in
   let result ← forIn ({} : Lean.Loop) registers (copy_indices_step B.len B.chunks indices)
   copy_indices_finish B result
 
-/-- The frozen nonempty iterator initializes exactly the exposed loop registers. -/
+/-- The nonempty iterator initializes exactly the exposed loop registers. -/
 theorem copy_indices_action_nonempty (xs : List Bool) (i : I64) (rest : List I64)
     (hi : int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length)) :
     copy_delete_indices_action xs (i :: rest) =
@@ -4506,6 +4500,6 @@ theorem copy_indices_step_from (n : I64) (chunks : Nat) (indices : List I64)
     simp only [copy_indices_step, Option.isSome_some, ite_true, hv, true_and,
       decide_true, Bool.not_true, Bool.false_eq_true, ite_false,
       hi, ite_false, shape_run_bind, shape_run_pure, hnext]
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 

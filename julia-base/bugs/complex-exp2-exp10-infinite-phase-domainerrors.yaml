@@ -1,0 +1,68 @@
+id: complex-exp2-exp10-infinite-phase-domainerrors
+title: "Complex exp2 and exp10 throw on infinite phase unlike exp"
+priority: P3
+kind: wrong-exception
+area: Complex
+files: [base/complex.jl, base/special/exp.jl]
+functions: ["exp2(::Complex)", "exp10(::Complex)"]
+summary: |
+  exp(complex(0.0, Inf)) follows Julia's complex special-value convention and
+  returns NaN + NaN*im. exp2 and exp10 instead pass an infinite phase to real
+  sincos and throw DomainError. These three exponential functions disagree on
+  whether the same nonfinite phase produces a Complex special value or escapes
+  as a real-domain exception.
+likelihood: |
+  Requires a complex input with an infinite imaginary component. Such values
+  arise when overflowed data reaches later numerical code. The inconsistency
+  prevents generic complex pipelines from propagating NaNs as exp and expm1 do.
+maybe_intended: |
+  No upstream test pins the exp2 or exp10 exceptions. exp and expm1 have
+  explicit nonfinite-imaginary handling at base/complex.jl:704-715 and 727-739,
+  and test/complex.jl:335-376 requires NaN-valued Complex results for the same
+  inputs.
+reproducer: |
+  exp(complex(0.0, Inf))   # NaN + NaN*im
+  exp2(complex(0.0, Inf))  # DomainError
+  exp10(complex(0.0, Inf)) # DomainError
+output:
+  release: |
+    exp(complex(0.0, Inf)): NaN + NaN*im
+    exp2(complex(0.0, Inf)): DomainError: sincos(x) is only defined for finite x.
+    exp10(complex(0.0, Inf)): DomainError: sincos(x) is only defined for finite x.
+    REPRODUCED complex-exp2-exp10-infinite-phase-domainerrors
+  nightly: |
+    exp(complex(0.0, Inf)): NaN + NaN*im
+    exp2(complex(0.0, Inf)): DomainError: sincos(x) is only defined for finite x.
+    exp10(complex(0.0, Inf)): DomainError: sincos(x) is only defined for finite x.
+    REPRODUCED complex-exp2-exp10-infinite-phase-domainerrors
+reproduced: {release: true, nightly: true}
+expected: |
+  NaN + NaN*im without a DomainError, matching exp and expm1 for a finite real
+  component and nonfinite imaginary component.
+promised_by: |
+  The exp2 and exp10 docstrings at base/special/exp.jl:351-388 define base-2
+  and base-10 exponentials without documenting DomainError for complex
+  infinities. The explicit exp and expm1 branches at base/complex.jl:704-739,
+  backed by test/complex.jl:335-376, establish Julia's nonthrowing Complex
+  special-value convention for the same input.
+cause: |
+  base/complex.jl:775-788 unconditionally computes imag(z)*log(base) and sends
+  the result to real sincos. With an infinite imaginary component, the phase
+  remains infinite and real sincos throws instead of returning a Complex
+  special value.
+possible_fix: |
+  Add a nonfinite-imaginary branch before the real sincos call, matching the
+  corresponding exp special-value branch.
+duplicates:
+  issues:
+    - {number: 21200, state: closed, relation: related}
+  prs:
+    - {number: 24497, state: merged, relation: introduced}
+  queries: ["exp2 exp10 complex Inf", "complex exponential infinite imaginary", "complex transcendental special values", "sincos(x) is only defined for finite x", "exp10(complex", "exp2(complex"]
+  notes: |
+    No direct report was found. Issue #21200 covered Complex{Bool} dispatch, not
+    nonfinite inputs. PR #24497 introduced the current complex exp2 and exp10
+    methods, including the unconditional real sincos call.
+lean:
+  property: ""
+  theorem: ""

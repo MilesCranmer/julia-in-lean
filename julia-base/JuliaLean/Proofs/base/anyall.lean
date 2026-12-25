@@ -116,7 +116,7 @@ def AnyAllSpec : Prop := AnyAllThreeValued ∧ AnyAllShortCircuit
 
 end JuliaLean.Proofs.base.anyall
 
-namespace JuliaLean.ChatGPT.Batch4.Group23
+namespace JuliaLean.Derived.Topic4.Group23
 open JuliaLean.Proofs.base.anyall JuliaLean.base.anyall
 
 def anyAllTrue : PredicateValue → Bool
@@ -432,7 +432,7 @@ theorem anyAllShortCircuitProof : AnyAllShortCircuit := by
 theorem ReduceAnyall3vl_proven : JuliaLean.Proofs.base.anyall.AnyAllSpec := by
   exact ⟨anyAllThreeValuedProof, anyAllShortCircuitProof⟩
 
-end JuliaLean.ChatGPT.Batch4.Group23
+end JuliaLean.Derived.Topic4.Group23
 
 namespace JuliaLean.Proofs.base.anyall
 open JuliaLean.Registry
@@ -447,7 +447,7 @@ def entries : List Entry := [
       "_all_tuple(_, anymissing::Bool)"],
     statement := "any and all implement documented three-valued Bool/missing results, propagate errors, and stop after the first decisive true or false without evaluating later elements.",
     source := "base/anyall.jl:6-14, 44-52, 83-91, 171-179 (docstrings); non-Bool TypeError at base/anyall.jl:249",
-    status := .proven, prop := ``AnyAllSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group23.ReduceAnyall3vl_proven }
+    status := .proven, prop := ``AnyAllSpec, thm := some ``JuliaLean.Derived.Topic4.Group23.ReduceAnyall3vl_proven }
 ]
 
 end JuliaLean.Proofs.base.anyall

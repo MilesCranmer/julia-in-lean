@@ -1,0 +1,86 @@
+id: abstractarraymath-dropdims-insertdims-0d-empty-dims
+title: "dropdims(fill(42); dims=()) and insertdims(fill(42); dims=()) crash with AssertionError: N must be positive"
+priority: P1
+kind: crash
+area: AbstractArrayMath
+files: [base/abstractarraymath.jl, base/combinatorics.jl]
+functions:
+  - "dropdims(A; dims)"
+  - "Base._dropdims(A::AbstractArray, dims::Dims)"
+  - "insertdims(A; dims)"
+  - "Base._insertdims(A::AbstractArray{T, N}, dims::NTuple{M, Int})"
+  - "Base._foldoneto(op, acc, ::Val{N})"
+summary: |
+  Both `dropdims(A; dims=())` and `insertdims(A; dims=())` succeed as no-ops for every array `A`
+  with `ndims(A) >= 1` (e.g. `dropdims([1, 2]; dims=()) == [1, 2]`,
+  `insertdims([1, 2]; dims=()) == [1, 2]`), and an empty `dims=()` trivially satisfies every
+  documented precondition for a 0-dimensional array `A = fill(42)` (`ndims(A) == 0`). However,
+  calling `dropdims(fill(42); dims=())` or `insertdims(fill(42); dims=())` crashes with an
+  internal `AssertionError: N must be positive` inside `Base._foldoneto` (`base/combinatorics.jl:47`)
+  because `_dropdims` passes `Val(ndims(A)) = Val(0)` and `_insertdims` passes `Val(N + M) = Val(0)`.
+likelihood: |
+  Occurs naturally in generic N-dimensional array / broadcasting / reduction pipelines that
+  compute a tuple of singleton dimensions to drop or insert (which may be empty `()`) and apply
+  `dropdims(A; dims)` or `insertdims(A; dims)` uniformly to arrays of any dimensionality, including
+  0-dimensional arrays produced by full reductions or `fill(x)`.
+maybe_intended: ""
+reproducer: |
+  dropdims([1, 2]; dims=())     # [1, 2]
+  insertdims([1, 2]; dims=())   # [1, 2]
+  dropdims(fill(42); dims=())   # AssertionError: N must be positive
+  insertdims(fill(42); dims=()) # AssertionError: N must be positive
+output:
+  release: |
+    control dropdims([1, 2]; dims=())   => [1, 2]
+    control insertdims([1, 2]; dims=()) => [1, 2]
+    dropdims(fill(42); dims=())   => AssertionError: AssertionError("N must be positive")
+    insertdims(fill(42); dims=()) => AssertionError: AssertionError("N must be positive")
+    REPRODUCED abstractarraymath-dropdims-insertdims-0d-empty-dims
+  nightly: |
+    control dropdims([1, 2]; dims=())   => [1, 2]
+    control insertdims([1, 2]; dims=()) => [1, 2]
+    dropdims(fill(42); dims=())   => AssertionError: AssertionError("N must be positive")
+    insertdims(fill(42); dims=()) => AssertionError: AssertionError("N must be positive")
+    REPRODUCED abstractarraymath-dropdims-insertdims-0d-empty-dims
+reproduced: {release: true, nightly: true}
+expected: |
+  Both `dropdims(fill(42); dims=())` and `insertdims(fill(42); dims=())` should return `fill(42)`
+  (a 0-dimensional array sharing data with `A`, matching `reshape(A, ())`), consistent with
+  `dims=()` for all `ndims(A) >= 1`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `dropdims` (`base/abstractarraymath.jl:53-84`) removes dimensions listed in `dims`, requiring
+  only that each selected dimension is in `1:ndims(A)`, unique, and of size 1.
+  `insertdims` (`base/abstractarraymath.jl:106-145`) inserts singleton dimensions at every entry
+  in `dims`, requiring only uniqueness and entries in `1:(ndims(A) + length(dims))`. Both
+  conditions hold vacuously for `dims = ()` on a 0-dimensional array, and public Base functions
+  must not crash with an internal `@assert`.
+cause: |
+  `base/abstractarraymath.jl:95`:
+      ax = _foldoneto((ds, d) -> d in dims ? ds : (ds..., axes(A,d)), (), Val(ndims(A)))
+  `base/abstractarraymath.jl:158-162`:
+      inds = Base._foldoneto(..., ((), 1), Val(N+M))
+  `base/combinatorics.jl:46-47`:
+      @inline function _foldoneto(op, acc, ::Val{N}) where N
+          @assert N::Integer > 0 "N must be positive"
+  When `ndims(A) == 0` and `dims == ()`, both `Val(ndims(A))` and `Val(N + M)` are `Val(0)`,
+  tripping `@assert N > 0`.
+possible_fix: |
+  Handle `isempty(dims)` early (returning `reshape(A, axes(A))`) or relax `_foldoneto` to allow
+  `N == 0` (returning `acc` immediately when `N == 0`, with `@assert N >= 0`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 15 --search "dropdims dims=() OR insertdims dims=() OR _foldoneto"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 15 --search "dropdims OR insertdims _foldoneto"'
+  notes: |
+    No matching upstream issue or PR found.
+lean:
+  property: JuliaLean.Proofs.Bugs.RangesAndDims.DropdimsInsertdims0dEmptyDims.DropdimsInsertdimsValidSucceed
+  theorem: JuliaLean.Proofs.Bugs.RangesAndDims.DropdimsInsertdims0dEmptyDims.dropdimsInsertdimsValidSucceed_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.RangesAndDims.DropdimsInsertdims0dEmptyDims.dropdimsInsertdimsValidSucceed_refuted
+    - JuliaLean.Proofs.Bugs.RangesAndDims.DropdimsInsertdims0dEmptyDims.dropdimsInsertdimsValidSucceedReasonable_refuted
+    Witnesses: witness_dropdims_0d_empty_dims, witness_insertdims_0d_empty_dims;
+    Control: control_1d_empty_dims in JuliaLean/Proofs/Bugs/RangesAndDims.lean.

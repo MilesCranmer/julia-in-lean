@@ -90,4 +90,7 @@ duplicates:
     No targeted documentation fix or separate signed-zero duplicate was found.
 lean:
   property: JuliaLean.Proofs.base.array.IntersectRangeVectorOrder
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.MultidimcovIntersectRangeVector_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.MultidimcovIntersectRangeVector_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.IntersectRangeVectorOrderReasonable_refuted (`JuliaLean/Proofs/base/array/union.lean`)

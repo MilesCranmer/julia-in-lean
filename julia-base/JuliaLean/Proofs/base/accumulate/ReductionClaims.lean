@@ -14,10 +14,35 @@ import JuliaLean.Proofs.base.reducedim.IntegerSums
 import JuliaLean.Proofs.base.reduce.Flatten
 import JuliaLean.Proofs.base.reducedim.Matrix
 import JuliaLean.Proofs.base.reduce.Validation
+import JuliaLean.Reasonable.Array
 
 namespace JuliaLean.Reduce
 
 open JuliaLean.Registry
+open JuliaLean.Reasonable
+
+def CumsumAccumulateReasonable : Prop :=
+  ∀ (v : List (JInt .i64)) (d : Int),
+    ReasonableArray [(1, (v.length : Int))] v.length →
+    (∀ x ∈ v, ReasonableJInt x) →
+    ReasonableInt d →
+    cumsumVecDims id (fun a b => a + b) id v d = accumulateVecDims (fun a b => a + b) id id none v d
+
+theorem CumsumAccumulateReasonable_weaken : CumsumAccumulate → CumsumAccumulateReasonable :=
+  fun h v d _ _ _ => h v d
+
+theorem CumsumAccumulateReasonable_refuted : ¬ CumsumAccumulateReasonable := by
+  intro h
+  have h1 : ReasonableArray [(1, ([JInt.lit .i64 1].length : Int))] [JInt.lit .i64 1].length := by
+    decide
+  have h2 : ∀ x ∈ ([JInt.lit .i64 1] : List (JInt .i64)), ReasonableJInt x := by
+    intro x hx
+    simp only [List.mem_singleton] at hx
+    subst hx
+    decide
+  have := h [JInt.lit .i64 1] 0 h1 h2 (by decide)
+  revert this
+  decide
 
 def entries : List Entry := [
   -- proven
@@ -44,6 +69,8 @@ def entries : List Entry := [
     statement := "cumsum(v; dims) equals accumulate(+, v; dims) for every dims, so dims <= 0 throws ArgumentError."
     source := "base/accumulate.jl:70-119 (cumsum docstring), 374-375 (dims must be a positive integer)"
     status := .refuted, prop := ``CumsumAccumulate, thm := some ``cumsumAccumulate_refuted
+    rprop := some ``CumsumAccumulateReasonable, rweaken := some ``CumsumAccumulateReasonable_weaken,
+    rstatus := .refuted, rthm := some ``CumsumAccumulateReasonable_refuted,
     issue := "none found (queries: cumsum dims=0, cumsum dims positive, cumsum dims negative, cumsum dims vector, _cumsum! dims)"
     notes := "_cumsum! does dim == 1 ? accumulate : copyto! without checking dims: cumsum([1,2,3]; dims=0) == [1,2,3] while accumulate, cumprod and cumsum of a matrix throw ArgumentError." }
 ]

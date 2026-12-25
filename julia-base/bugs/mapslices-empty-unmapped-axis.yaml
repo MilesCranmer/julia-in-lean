@@ -1,0 +1,58 @@
+id: mapslices-empty-unmapped-axis
+title: "mapslices throws BoundsError when an unmapped axis is empty"
+priority: P2
+kind: wrong-result
+area: Base
+files: [base/abstractarray.jl]
+functions: ["mapslices(f, A::AbstractArray; dims)"]
+summary: |
+  `mapslices(sum, A; dims=2)` throws BoundsError for a valid 0×3 matrix, even
+  though there are no slices to evaluate and the corresponding dimensional
+  reduction produces an empty 0×1 result.
+likelihood: |
+  Empty arrays are common intermediate results in generic numerical code.
+  Calling mapslices on an empty array should preserve the non-transformed empty
+  axes instead of failing before any slice function runs.
+maybe_intended: ""
+reproducer: |
+  Stored at repro/mapslices-empty-unmapped-axis.jl. Run with
+  `julia repro/mapslices-empty-unmapped-axis.jl`.
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    mapslices result: BoundsError BoundsError(Matrix{Int64}(undef, 0, 3), (1, Base.Slice(Base.OneTo(3))))
+    reduction shape: (0, 1) Matrix{Int64}(undef, 0, 1)
+    REPRODUCED mapslices-empty-unmapped-axis
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    mapslices result: BoundsError BoundsError(Matrix{Int64}(undef, 0, 3), (1, Base.Slice(Base.OneTo(3))))
+    reduction shape: (0, 1) Matrix{Int64}(undef, 0, 1)
+    REPRODUCED mapslices-empty-unmapped-axis
+reproduced: {release: true, nightly: true}
+expected: |
+  For `A = Matrix{Int}(undef, 0, 3)`, `mapslices(sum, A; dims=2)` should
+  return an empty 0×1 array, matching `sum(A; dims=2)`'s shape.
+promised_by: |
+  The mapslices documentation says it applies `f` to each slice and
+  concatenates results along remaining dimensions. With no remaining-axis
+  positions, there are no slices, and the result keeps the empty first axis.
+cause: |
+  `mapslices` unconditionally constructs and evaluates a first slice to infer
+  its result shape. For dims=2, it indexes row 1 of the empty first axis, so
+  indexing throws BoundsError before mapslices can return an empty result.
+possible_fix: |
+  Handle an empty iteration space before selecting the first slice and
+  construct an appropriately shaped empty result using the inferred result
+  type of `f` where available.
+duplicates:
+  issues: []
+  queries:
+    - 'repo:JuliaLang/julia mapslices empty dimension BoundsError'
+  notes: No matching upstream issue was returned by the search.
+lean:
+  property: JuliaLean.Proofs.Bugs.SparseAndMapslices.MapslicesEmptyUnmappedShape
+  theorem: JuliaLean.Proofs.Bugs.SparseAndMapslices.mapslicesEmptyUnmappedShape_refuted
+  notes: |
+    Both the full and reasonable-input refutations compile:
+    `mapslicesEmptyUnmappedShape_refuted` and
+    `mapslicesEmptyUnmappedShapeReasonable_refuted`.

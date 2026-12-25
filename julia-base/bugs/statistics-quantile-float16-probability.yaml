@@ -1,0 +1,70 @@
+id: statistics-quantile-float16-probability
+title: "quantile rounds its index in Float16 and selects the wrong location"
+priority: P2
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions: ["quantile(::Vector{Float64}, ::Float16)", "Statistics._quantile"]
+summary: |
+  For values = Float64.(1:50000) and p = Float16(1/3), quantile returns
+  16656.0. Treating the exact represented Float16 probability as a Float64 gives
+  16663.264404296875, which is also the analytic quantile of this linear data.
+likelihood: |
+  Quantiles of tens of thousands of values are routine. The public API accepts
+  any Real probability, including Float16. The result array is Float64, so an
+  index error of more than seven data positions is not a result-type limitation.
+maybe_intended: |
+  Preserving the supplied probability value does not require carrying out the
+  rank multiplication at Float16 precision. Float64(p) has exactly the same
+  probability value and produces the expected interpolation location.
+reproducer: |
+  Run `julia repro/statistics-quantile-float16-probability.jl` with each pinned Julia version.
+output:
+  release: |
+    VERSION 1.13.2
+    n = 50000, p = Float16(0.3333), exact p = 0.333251953125
+    quantile(values, p) = 16656.0
+    Float64-p control = 16663.264404296875
+    linear-data expected = 16663.264404296875
+    REPRODUCED statistics-quantile-float16-probability
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    n = 50000, p = Float16(0.3333), exact p = 0.333251953125
+    quantile(values, p) = 16656.0
+    Float64-p control = 16663.264404296875
+    linear-data expected = 16663.264404296875
+    REPRODUCED statistics-quantile-float16-probability
+reproduced: {release: true, nightly: true}
+expected: |
+  quantile returns 16663.264404296875, matching both the Float64-p control and
+  the exact type-7 interpolation formula 1 + (n-1)*Float64(p).
+promised_by: |
+  Statistics master 59c5fece0f641364caf14f91e7d18afc3b33403d.
+  Statistics.jl:923-946 documents quantile for p::Real and defines the default
+  estimator by linear interpolation between adjacent sorted values.
+cause: |
+  Statistics.jl:1045-1050 converts the offset m to typeof(p) and evaluates
+  fma(n, p, oftype(p, m)). With p::Float16, the rank near 16663 is rounded at
+  Float16 spacing before truncation and interpolation, selecting index 16656.
+possible_fix: |
+  Compute the rank and interpolation fraction in a widened floating type for
+  Float16 and Float32 probabilities while preserving the exact represented
+  probability value. Keep Rational and BigFloat probabilities in their native
+  arithmetic.
+duplicates:
+  issues:
+    - {number: 144, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaStats/Statistics.jl quantile Float16 probability index'
+    - 'repo:JuliaStats/Statistics.jl quantile Float16 p fma'
+    - 'repo:JuliaStats/Statistics.jl quantile probability precision n p'
+    - 'repo:JuliaLang/julia quantile Float16 probability'
+  notes: |
+    No exact duplicate was identified. Statistics issue 144 concerned overflow
+    and cancellation in interpolating the selected values. This report concerns
+    earlier loss of precision while computing the array index from n and p.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

@@ -81,5 +81,8 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia "BitArray tail bits"'
     - 'gh search prs --repo JuliaLang/julia "BitArray alias"'
 lean:
-  property: JuliaLean.Proofs.base.bitarray.Archive20261102Round6.ScalarExtremaValues
-  theorem: JuliaLean.ChatGPT.Batch4.Group8.BitarrayScalarExtremaValues_refuted
+  property: JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.ScalarExtremaValues
+  theorem: JuliaLean.Derived.Topic4.Group8.BitarrayScalarExtremaValues_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.ScalarExtremaValuesReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)

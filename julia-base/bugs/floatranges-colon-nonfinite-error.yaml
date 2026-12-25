@@ -77,3 +77,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatRanges.ColonNonfiniteArgument
   theorem: JuliaLean.FloatRanges.colonNonfiniteArgument_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.ColonNonfiniteReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

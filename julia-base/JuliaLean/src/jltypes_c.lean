@@ -3024,7 +3024,10 @@ def normalizeUnionalls (n : Nat) (T : Types) (ops : Ops) (t : Val) : CM Val :=
         -- (may happen for bounds inconsistent with the wrapper's bounds)
         try
           return ← instantiateUnionall n T ops u ub
-        catch _ =>
+        catch e =>
+          if e == "recursion budget exhausted" ||
+              e.startsWith "no recorded layout for concrete type " then
+            throw e
           return u
       return u
     | _ => return t

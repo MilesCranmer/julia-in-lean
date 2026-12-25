@@ -10,6 +10,7 @@ import JuliaLean.base.hashing
 import JuliaLean.base.int
 import JuliaLean.base.reduce
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/dict.jl`
@@ -6560,13 +6561,11 @@ private def refuted (id : String) (juliaFns : List String) (statement source : S
     source := source, status := .refuted, prop := prop, thm := some thm,
     issue := "none found (retained reproducer)", notes := notes }
 
-namespace round2
+namespace layer2
 
 open JuliaLean.src.genericmemory_c (DictLayout runtimeAccessOps dictMemoryrefUnset dictUnsetEffects interpretSlots interpretSlotEffect boxedDictLayout)
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Registry JuliaLean.Proofs.base.dict
-
-/-! ## Callee instances and approved second-round statements -/
 
 /-! ## Callee instances -/
 
@@ -7903,7 +7902,7 @@ theorem persistentKeyGet_emptyLike {K V : Type} (egal : K → K → Bool)
       (persistentEmptyLike (hamtOps egal runtime) d) q = none := rfl
 
 
-end round2
+end layer2
 
 
 private def openEntry (id : String) (juliaFns : List String) (statement source : String)
@@ -8176,76 +8175,76 @@ private def oldEntries : List Entry := [
 ]
 
 
-private def round2Entries : List Entry := [
+private def layer2Entries : List Entry := [
   openEntry "dicts-delete-lookup" ["delete!@681", "_delete!@631"]
     "After delete!(d, k), keys isequal to k miss and every other lookup is unchanged."
-    "delete! docstring base/dict.jl:658-679" ``JuliaLean.Proofs.base.dict.round2.DictDeleteLookup,
+    "delete! docstring base/dict.jl:658-679" ``JuliaLean.Proofs.base.dict.layer2.DictDeleteLookup,
   openEntry "dicts-pop-key" ["pop!@586", "pop!@615", "_pop!@580"]
     "pop!(d, k) returns and deletes the stored value or throws KeyError; pop!(d, k, default) returns default and leaves d unchanged when k is absent."
-    "pop! docstring base/dict.jl:591-612" ``JuliaLean.Proofs.base.dict.round2.DictPopKeyContract,
+    "pop! docstring base/dict.jl:591-612" ``JuliaLean.Proofs.base.dict.layer2.DictPopKeyContract,
   openEntry "dicts-filter" ["filter!@725"]
     "filter!(pred, d) keeps exactly the pairs satisfying pred, for every hash including full collisions."
-    "filter! docstring base/array.jl; base/dict.jl:725-733" ``JuliaLean.Proofs.base.dict.round2.DictFilterContract,
+    "filter! docstring base/array.jl; base/dict.jl:725-733" ``JuliaLean.Proofs.base.dict.layer2.DictFilterContract,
   openEntry "dicts-pop-any" ["pop!@620"]
     "pop!(d) on a non-empty Dict removes and returns one stored pair; on an empty Dict it throws ArgumentError."
-    "pop! docstring base/array.jl; base/dict.jl:620-629" ``JuliaLean.Proofs.base.dict.round2.DictPopAnyContract,
+    "pop! docstring base/array.jl; base/dict.jl:620-629" ``JuliaLean.Proofs.base.dict.layer2.DictPopAnyContract,
   refuted "dicts-immutabledict-lossy-key" ["ImmutableDict@782", "ImmutableDict@812", "setindex@886", "getindex@836"]
     "After d2 = ImmutableDict(d, key => value) or setindex(d, value, key), d2[key] is value."
-    "ImmutableDict docstring base/dict.jl:785-797; setindex docstring base/dict.jl:868-885" ``JuliaLean.Proofs.base.dict.round2.ImmutableDictSetGet
-    ``JuliaLean.Proofs.base.dict.round2.ImmutableDictSetGet_refuted
+    "ImmutableDict docstring base/dict.jl:785-797; setindex docstring base/dict.jl:868-885" ``JuliaLean.Proofs.base.dict.layer2.ImmutableDictSetGet
+    ``JuliaLean.Proofs.base.dict.layer2.ImmutableDictSetGet_refuted
     "new(parent, key, value) converts the key without an isequal check: setindex(ImmutableDict{Float32,Int}(), 1, 0.1) stores Float32(0.1) and d2[0.1] throws KeyError.",
   openEntry "dicts-persistentdict-nothrow" ["KeyValue.set@911", "_keyvalueset@913"]
     "KeyValue.set(dict::PersistentDict{K,V}, key::K, val::V), annotated @assume_effects :nothrow, returns for every key and value."
-    "effect annotation base/dict.jl:911-912" ``JuliaLean.Proofs.base.dict.round2.PersistentSetNothrow,
+    "effect annotation base/dict.jl:911-912" ``JuliaLean.Proofs.base.dict.layer2.PersistentSetNothrow,
   openEntry "memsafety-dict-persistent-path" ["KeyValue.get@1033"]
     "KeyValue.get reads the leaf trie.data[i] only at the end of a path HAMT.path reports found and present, for a stored key, and returns its value."
-    "base/dict.jl:1033-1045; base/hamt.jl:158-187" ``JuliaLean.Proofs.base.dict.round2.PersistentPathSafe,
+    "base/dict.jl:1033-1045; base/hamt.jl:158-187" ``JuliaLean.Proofs.base.dict.layer2.PersistentPathSafe,
   openEntry "dictscov-dict-pop" ["_pop!@580", "pop!@586", "pop!@615", "_delete!@631"]
     "pop!(h, key) returns the stored value and removes the key or throws KeyError; pop!(h, key, default) returns default instead; _pop!/_delete! remove exactly the found pair."
-    "pop! docstring base/dict.jl:591-687" ``JuliaLean.Proofs.base.dict.round2.DictPopKeyContract,
+    "pop! docstring base/dict.jl:591-687" ``JuliaLean.Proofs.base.dict.layer2.DictPopKeyContract,
   proven "dictscov-dict-l99" ["Dict@99"]
     "Dict{K,V}(p::Pair) holds the converted pair or throws its conversion error."
-    "Dict docstring; base/dict.jl:99" ``JuliaLean.Proofs.base.dict.round2.DictSinglePairConstructorSemantics
-    ``JuliaLean.Proofs.base.dict.round2.DictSinglePairConstructorSemantics_proven,
+    "Dict docstring; base/dict.jl:99" ``JuliaLean.Proofs.base.dict.layer2.DictSinglePairConstructorSemantics
+    ``JuliaLean.Proofs.base.dict.layer2.DictSinglePairConstructorSemantics_proven,
   proven "dictscov-dict-l128" ["hashindex@128"]
     "hashindex propagates Integer-to-Int conversion errors and, for positive Int sizes, returns the short hash and the one-based slot from Julia's Int arithmetic."
-    "base/dict.jl:128-133" ``JuliaLean.Proofs.base.dict.round2.DictHashindexSemantics
-    ``JuliaLean.Proofs.base.dict.round2.DictHashindexSemantics_proven,
+    "base/dict.jl:128-133" ``JuliaLean.Proofs.base.dict.layer2.DictHashindexSemantics
+    ``JuliaLean.Proofs.base.dict.layer2.DictHashindexSemantics_proven,
   openEntry "dictscov-dict-l631" ["_delete!@631"]
     "Deleting a filled slot removes its mapping and repairs tombstones without changing other mappings."
-    "base/dict.jl:631-656" ``JuliaLean.Proofs.base.dict.round2.DictDeleteLookup,
+    "base/dict.jl:631-656" ``JuliaLean.Proofs.base.dict.layer2.DictDeleteLookup,
   openEntry "dictscov-dict-l615" ["pop!@615"]
     "The default pop! removes and returns a found value and otherwise returns default."
-    "base/dict.jl:615-618" ``JuliaLean.Proofs.base.dict.round2.DictPopKeyContract,
+    "base/dict.jl:615-618" ``JuliaLean.Proofs.base.dict.layer2.DictPopKeyContract,
   openEntry "dictscov-dict-l586" ["pop!@586"]
     "pop! returns and removes a stored key's value, or throws KeyError when absent."
-    "base/dict.jl:586-589" ``JuliaLean.Proofs.base.dict.round2.DictPopKeyContract,
+    "base/dict.jl:586-589" ``JuliaLean.Proofs.base.dict.layer2.DictPopKeyContract,
   openEntry "dictscov-dict-l580" ["_pop!@580"]
     "_pop! returns the value of the indexed pair and deletes it."
-    "base/dict.jl:580-584" ``JuliaLean.Proofs.base.dict.round2.DictPopKeyContract,
+    "base/dict.jl:580-584" ``JuliaLean.Proofs.base.dict.layer2.DictPopKeyContract,
   proven "dictscov-dict-l529" ["get@529"]
     "get(f, d, key) returns the stored value without calling f when present, or returns f's result and propagates its error when absent."
-    "base/dict.jl:529-532" ``JuliaLean.Proofs.base.dict.round2.DictGetCallableDefault
-    ``JuliaLean.Proofs.base.dict.round2.DictGetCallableDefault_proven,
+    "base/dict.jl:529-532" ``JuliaLean.Proofs.base.dict.layer2.DictGetCallableDefault
+    ``JuliaLean.Proofs.base.dict.layer2.DictGetCallableDefault_proven,
   openEntry "dictscov-dict-immutable-iteration" ["iterate@860", "length@864", "isempty@865", "empty@866"]
     "ImmutableDict length and isempty agree with iteration, which shows every pair including duplicates; empty has no pairs."
-    "ImmutableDict docstring base/dict.jl:785-799; base/dict.jl:860-866" ``JuliaLean.Proofs.base.dict.round2.ImmutableDictCollectionSemantics,
+    "ImmutableDict docstring base/dict.jl:785-799; base/dict.jl:860-866" ``JuliaLean.Proofs.base.dict.layer2.ImmutableDictCollectionSemantics,
   openEntry "dictscov-dict-persistent-lookup" ["KeyValue.get@1033", "KeyValue.get@1047", "haskey@1017", "getindex@1021", "get@1027", "get@1053"]
     "PersistentDict lookups return the stored value of a === key, throw KeyError when required, and use defaults only for absent keys."
-    "PersistentDict docstring; base/dict.jl:1017-1057" ``JuliaLean.Proofs.base.dict.round2.PersistentLookupSemantics,
+    "PersistentDict docstring; base/dict.jl:1017-1057" ``JuliaLean.Proofs.base.dict.layer2.PersistentLookupSemantics,
   openEntry "dictscov-dict-persistent-membership" ["in@1010"]
     "Pair membership is false for an absent key and otherwise compares the stored value with valcmp."
-    "base/dict.jl:1010-1015" ``JuliaLean.Proofs.base.dict.round2.PersistentPairMembershipSemantics,
+    "base/dict.jl:1010-1015" ``JuliaLean.Proofs.base.dict.layer2.PersistentPairMembershipSemantics,
   openEntry "dictscov-dict-persistent-collection" ["iterate@1063", "length@1065", "isempty@1066", "empty@1067", "Iterators.only@1069"]
     "PersistentDict iteration visits every pair once, length returns the wrapping native count, isempty tests whether there are pairs, empty has no pairs, and Iterators.only checks the native length before returning the first pair."
-    "PersistentDict docstring; base/dict.jl:1063-1069" ``JuliaLean.Proofs.base.dict.round2.PersistentCollectionSemantics,
+    "PersistentDict docstring; base/dict.jl:1063-1069" ``JuliaLean.Proofs.base.dict.layer2.PersistentCollectionSemantics,
   proven "dictscov-dict-immutable-setindex" ["ImmutableDict@782", "ImmutableDict@812", "setindex@886"]
     "ImmutableDict constructors and setindex store the converted pair so it shadows equal keys, preserves other lookups, and propagates conversion errors."
-    "setindex docstring base/dict.jl:868-885; ImmutableDict docstring base/dict.jl:785-808" ``JuliaLean.Proofs.base.dict.round2.ImmutableDictSetindexShadows
-    ``JuliaLean.Proofs.base.dict.round2.ImmutableDictSetindexShadows_proven
+    "setindex docstring base/dict.jl:868-885; ImmutableDict docstring base/dict.jl:785-808" ``JuliaLean.Proofs.base.dict.layer2.ImmutableDictSetindexShadows
+    ``JuliaLean.Proofs.base.dict.layer2.ImmutableDictSetindexShadows_proven
 ]
 
-private def round1ApprovedIds : List String := [
+private def layer1ApprovedIds : List String := [
   "dicts-immutabledict-in-missing",
   "dictscov-dict-lookup",
   "dictscov-dict-iterate",
@@ -8266,17 +8265,16 @@ private def round1ApprovedIds : List String := [
 
 end JuliaLean.Proofs.base.dict
 
-namespace JuliaLean.Proofs.base.dict.Round3
+namespace JuliaLean.Proofs.base.dict.Layer3
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
-/- Public plumbing dispositions required by review check 2:
+/- Public forwarding methods without a property of their own:
 * Dict{K,V}@87 merely installs the supplied raw fields, with no documented
   consistency guarantee for arbitrary raw input; no independent Prop is added.
 * eltype(::PersistentDict{K,V})@1008 returns Pair{K,V}. Its model persistentEltype
   is the corresponding type identity. A field/type identity would only unfold,
   so this method has nothing independent to promise beyond type plumbing.
-These comments are new candidate Proofs text, not edits to frozen input files.
 -/
 
 /-- Dict emptiness and length agree with independently executed source iteration.
@@ -8303,12 +8301,12 @@ def DictReadOnlyObservations : Prop :=
           iterCollect h (h.size + 1) next >>= fun rest => .ok (pair :: rest)) = .ok pairs ∧
       JuliaLean.base.dict.length h = pairs.length
 
-end JuliaLean.Proofs.base.dict.Round3
+end JuliaLean.Proofs.base.dict.Layer3
 
 section
 -- Source section: PersistentWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -8317,7 +8315,7 @@ implementation used for the underlying trie. -/
 theorem persistentPRepDistinct {K V H HS S : Type}
     {ops : PersistentOps K V K V H HS S} {egal : K → K → Bool}
     {d : PersistentDict K V H} {m : List (K × V)}
-    (h : round2.PRep ops egal d m) : Distinct egal m := by
+    (h : layer2.PRep ops egal d m) : Distinct egal m := by
   induction h with
   | empty => exact List.Pairwise.nil
   | singleton _ => exact List.Pairwise.cons (by intro e he; cases he) List.Pairwise.nil
@@ -8327,18 +8325,18 @@ theorem persistentPRepDistinct {K V H HS S : Type}
 /-- Once the concrete key-get theorem is proved, the exact pair-membership
 contract follows with no additional HAMT invariant. -/
 theorem persistentMembershipOfLookup
-    (h : round2.PersistentLookupSemantics) :
-    round2.PersistentPairMembershipSemantics := by
+    (h : layer2.PersistentLookupSemantics) :
+    layer2.PersistentPairMembershipSemantics := by
   intro K V R egal runtime hl d m hr pair valcmp
   have hk := (h K V Unit egal runtime hl d m hr pair.1 () (fun _ => .ok ())).1
-  exact round2.PersistentPairMembershipSemantics_of_keyGet pair valcmp hk
+  exact layer2.PersistentPairMembershipSemantics_of_keyGet pair valcmp hk
 
 /-- All empty-like dictionaries give the same empty reference lookup. -/
 theorem persistentEmptyLikeKeyGet {K V : Type} (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K)
-    (d : PersistentDict K V (round2.PTrie K V)) (key : K) :
-    persistentKeyGet (round2.hamtOps egal runtime)
-      (persistentEmptyLike (round2.hamtOps egal runtime) d) key =
+    (d : PersistentDict K V (layer2.PTrie K V)) (key : K) :
+    persistentKeyGet (layer2.hamtOps egal runtime)
+      (persistentEmptyLike (layer2.hamtOps egal runtime) d) key =
         rlookup egal ([] : List (K × V)) key := rfl
 
 /-- The first pair of a positive-fuel collection is the initial iterator's pair. -/
@@ -8384,19 +8382,19 @@ def persistentEmptyHeap (K V : Type) : JuliaLean.base.hamt.HamtHeap K V :=
 
 theorem persistentEmptyTrie {K V : Type} (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K) :
-    (persistentEmpty (round2.hamtOps (V := V) egal runtime)).trie =
+    (persistentEmpty (layer2.hamtOps (V := V) egal runtime)).trie =
       .ok (persistentEmptyHeap K V, 0) := rfl
 
 /-- Empty-state read correctness for all key types, value types and query keys. -/
 theorem persistentEmptyKeyGet {K V : Type} (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K) (key : K) :
-    persistentKeyGet (round2.hamtOps egal runtime)
-      (persistentEmpty (round2.hamtOps (V := V) egal runtime)) key = none := rfl
+    persistentKeyGet (layer2.hamtOps egal runtime)
+      (persistentEmpty (layer2.hamtOps (V := V) egal runtime)) key = none := rfl
 
 theorem persistentEmptyLength {K V : Type} (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K) :
-    persistentLength (round2.hamtOps egal runtime)
-      (persistentEmpty (round2.hamtOps (V := V) egal runtime)) =
+    persistentLength (layer2.hamtOps egal runtime)
+      (persistentEmpty (layer2.hamtOps (V := V) egal runtime)) =
         some (.ok (JInt.lit .i64 0)) := by
   have hcore : JuliaLean.base.hamt.lengthHAMT JuliaLean.base.hamt.heapVectorOps 0
       (persistentEmptyHeap K V) = some (.ok (JInt.lit .i64 0), persistentEmptyHeap K V) := by
@@ -8405,28 +8403,28 @@ theorem persistentEmptyLength {K V : Type} (egal : K → K → Bool)
       (JInt.lit .i64 0) (persistentEmptyHeap K V) = _
     rw [JuliaLean.base.hamt.lengthEntries]
     rfl
-  change ((round2.runPartialTrie (.ok (persistentEmptyHeap K V, 0))
+  change ((layer2.runPartialTrie (.ok (persistentEmptyHeap K V, 0))
     (JuliaLean.base.hamt.lengthHAMT JuliaLean.base.hamt.heapVectorOps)).map fun
       | .ok (n, _) => (Except.ok n : DictResult (JInt .i64))
-      | .error e => .error (round2.hamtThrow e)) = _
-  unfold round2.runPartialTrie JuliaLean.base.hamt.runPartialHamt
+      | .error e => .error (layer2.hamtThrow e)) = _
+  unfold layer2.runPartialTrie JuliaLean.base.hamt.runPartialHamt
   dsimp only
   rw [hcore]
   rfl
 
 theorem persistentEmptyIsEmpty {K V : Type} (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K) :
-    persistentIsEmpty (round2.hamtOps egal runtime)
-      (persistentEmpty (round2.hamtOps (V := V) egal runtime)) = some (.ok true) := by
+    persistentIsEmpty (layer2.hamtOps egal runtime)
+      (persistentEmpty (layer2.hamtOps (V := V) egal runtime)) = some (.ok true) := by
   have hcore : JuliaLean.base.hamt.isemptyHAMT JuliaLean.base.hamt.heapVectorOps 0
       (persistentEmptyHeap K V) = some (.ok true, persistentEmptyHeap K V) := by
     rw [JuliaLean.base.hamt.isemptyHAMT]
     rfl
-  change ((round2.runPartialTrie (.ok (persistentEmptyHeap K V, 0))
+  change ((layer2.runPartialTrie (.ok (persistentEmptyHeap K V, 0))
     (JuliaLean.base.hamt.isemptyHAMT JuliaLean.base.hamt.heapVectorOps)).map fun
       | .ok (b, _) => (Except.ok b : DictResult Bool)
-      | .error e => .error (round2.hamtThrow e)) = _
-  unfold round2.runPartialTrie JuliaLean.base.hamt.runPartialHamt
+      | .error e => .error (layer2.hamtThrow e)) = _
+  unfold layer2.runPartialTrie JuliaLean.base.hamt.runPartialHamt
   dsimp only
   rw [hcore]
   rfl
@@ -8435,23 +8433,23 @@ theorem persistentEmptyIsEmpty {K V : Type} (egal : K → K → Bool)
 native length and emptiness; the remaining clauses are discharged uniformly. -/
 theorem persistentCollectionOfCore {K V : Type} (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K)
-    (d : PersistentDict K V (round2.PTrie K V)) (m : List (K × V))
+    (d : PersistentDict K V (layer2.PTrie K V)) (m : List (K × V))
     (hiter : List.Perm
-      (persistentCollectFuel (round2.hamtOps egal runtime) d (m.length + 1) none) m)
-    (hlen : persistentLength (round2.hamtOps egal runtime) d =
+      (persistentCollectFuel (layer2.hamtOps egal runtime) d (m.length + 1) none) m)
+    (hlen : persistentLength (layer2.hamtOps egal runtime) d =
       some (.ok (JInt.lit .i64 (Int.ofNat m.length))))
-    (hempty : persistentIsEmpty (round2.hamtOps egal runtime) d = some (.ok m.isEmpty)) :
-    List.Perm (persistentCollectFuel (round2.hamtOps egal runtime) d (m.length + 1) none) m ∧
-    persistentLength (round2.hamtOps egal runtime) d =
+    (hempty : persistentIsEmpty (layer2.hamtOps egal runtime) d = some (.ok m.isEmpty)) :
+    List.Perm (persistentCollectFuel (layer2.hamtOps egal runtime) d (m.length + 1) none) m ∧
+    persistentLength (layer2.hamtOps egal runtime) d =
       some (.ok (JInt.lit .i64 (Int.ofNat m.length))) ∧
-    persistentIsEmpty (round2.hamtOps egal runtime) d = some (.ok m.isEmpty) ∧
-    (∀ q : K, persistentKeyGet (round2.hamtOps egal runtime)
-      (persistentEmptyLike (round2.hamtOps egal runtime) d) q = none) ∧
-    persistentLength (round2.hamtOps egal runtime)
-      (persistentEmptyLike (round2.hamtOps egal runtime) d) = some (.ok (JInt.lit .i64 0)) ∧
-    persistentOnly (round2.hamtOps egal runtime) d = some
+    persistentIsEmpty (layer2.hamtOps egal runtime) d = some (.ok m.isEmpty) ∧
+    (∀ q : K, persistentKeyGet (layer2.hamtOps egal runtime)
+      (persistentEmptyLike (layer2.hamtOps egal runtime) d) q = none) ∧
+    persistentLength (layer2.hamtOps egal runtime)
+      (persistentEmptyLike (layer2.hamtOps egal runtime) d) = some (.ok (JInt.lit .i64 0)) ∧
+    persistentOnly (layer2.hamtOps egal runtime) d = some
       (if (JInt.lit .i64 (Int.ofNat m.length)).val = 1 then
-        match (persistentCollectFuel (round2.hamtOps egal runtime) d (m.length + 1) none).head? with
+        match (persistentCollectFuel (layer2.hamtOps egal runtime) d (m.length + 1) none).head? with
         | some e => .ok e
         | none => .error (.inr (.argumentError "PersistentDict must be non-empty"))
       else .error (.inr (.argumentError "Collection must contain exactly 1 element"))) := by
@@ -8497,7 +8495,7 @@ theorem persistentHamtLoopRun {K V B : Type} (state : B)
     | ok result => cases result <;> rfl
 
 /-- An explicit form of one non-copying path step. It is used only to reason
-about the frozen traversal, and does not replace or alter that traversal. -/
+about the traversal, and does not replace or alter that traversal. -/
 def persistentPathReadStep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (top : Nat) :
     Unit → (Nat × HashState K × Option (PathResult K V)) →
@@ -8577,17 +8575,17 @@ def persistentCollisionHeap : HamtHeap PersistentCollisionKey Unit :=
   ⟨[[some (.leaf ⟨.unsignedWord, ()⟩)]], [⟨0, 1⟩]⟩
 
 def persistentCollisionDict :
-    PersistentDict PersistentCollisionKey Unit (round2.PTrie PersistentCollisionKey Unit) :=
+    PersistentDict PersistentCollisionKey Unit (layer2.PTrie PersistentCollisionKey Unit) :=
   ⟨.ok (persistentCollisionHeap, 0)⟩
 
 theorem persistentCollisionSingleton :
-    persistentSingleton (round2.hamtOps persistentCollisionEq persistentCollisionRuntime)
+    persistentSingleton (layer2.hamtOps persistentCollisionEq persistentCollisionRuntime)
       .unsignedWord () = .ok persistentCollisionDict := rfl
 
 theorem persistentCollisionRep :
-    round2.PRep (round2.hamtOps persistentCollisionEq persistentCollisionRuntime)
+    layer2.PRep (layer2.hamtOps persistentCollisionEq persistentCollisionRuntime)
       persistentCollisionEq persistentCollisionDict [(.unsignedWord, ())] :=
-  round2.PRep.singleton persistentCollisionSingleton
+  layer2.PRep.singleton persistentCollisionSingleton
 
 def persistentPathCopyStep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (top : Nat) :
@@ -8703,46 +8701,46 @@ theorem persistentCollisionInsertAction :
   rfl
 
 theorem persistentCollisionWrappedPath :
-    (round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+    (layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
       persistentCollisionDict.trie persistentCollisionQueryHash true =
     ⟨false, true, .ok (persistentCollisionCopiedHeap, 1), 1, 0,
       .ok (persistentCollisionCopiedHeap, 1), persistentCollisionQueryHash⟩ := by
-  have hrun : round2.runTrie persistentCollisionDict.trie
+  have hrun : layer2.runTrie persistentCollisionDict.trie
       (fun root => path heapVectorOps persistentCollisionEq persistentCollisionRuntime root
         persistentCollisionQueryHash true) =
       .ok (persistentCollisionPathResult, persistentCollisionCopiedHeap) := by
-    simp only [persistentCollisionDict, round2.runTrie]
+    simp only [persistentCollisionDict, layer2.runTrie]
     rw [persistentCollisionCopyPath]
-  simp only [round2.hamtOps]
+  simp only [layer2.hamtOps]
   rw [hrun]
   rfl
 
 theorem persistentCollisionWrappedInsert :
-    (round2.hamtOps persistentCollisionEq persistentCollisionRuntime).insert
+    (layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).insert
       (.ok (persistentCollisionCopiedHeap, 1)) (.ok (persistentCollisionCopiedHeap, 1))
       false true 1 0 persistentCollisionQueryHash () = some (.error .thrownDict) := by
-  simp only [round2.hamtOps, round2.runPartialAt, runPartialHamt]
+  simp only [layer2.hamtOps, layer2.runPartialAt, runPartialHamt]
   rw [persistentCollisionInsertAction]
   rfl
 
 theorem persistentCollisionSetError :
-    persistentSetTyped (round2.hamtOps persistentCollisionEq persistentCollisionRuntime)
+    persistentSetTyped (layer2.hamtOps persistentCollisionEq persistentCollisionRuntime)
       persistentCollisionDict .signedWord () = some (.error .thrownDict) := by
   unfold persistentSetTyped JuliaLean.base.dict.persistentInsert
-  change ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).insert
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+  change ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).insert
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).top
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).trie
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).found
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).present
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).index
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).bitmapIndex
-      ((round2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
+      ((layer2.hamtOps persistentCollisionEq persistentCollisionRuntime).path
         persistentCollisionDict.trie persistentCollisionQueryHash true).state ()).map
         (Except.map PersistentDict.mk) = _
   rw [persistentCollisionWrappedPath]
@@ -8750,10 +8748,10 @@ theorem persistentCollisionSetError :
   rw [persistentCollisionWrappedInsert]
   rfl
 
-/-- The exact frozen concrete-HAMT target is false on two constructible scalar
+/-- The exact concrete-HAMT target is false on two constructible scalar
 keys with the same identity word; the accompanying Julia script checks both. -/
 theorem DictsPersistentdictNothrow_refuted :
-    ¬ JuliaLean.Proofs.base.dict.round2.PersistentSetNothrow := by
+    ¬ JuliaLean.Proofs.base.dict.layer2.PersistentSetNothrow := by
   intro h
   obtain ⟨d', hd⟩ := h PersistentCollisionKey Unit persistentCollisionEq
     persistentCollisionRuntime persistentCollisionKeyLaws persistentCollisionDict
@@ -8761,15 +8759,15 @@ theorem DictsPersistentdictNothrow_refuted :
   rw [persistentCollisionSetError] at hd
   cases hd
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: SharedHamt.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt
 
-/-! An independently specified finite tree in the frozen HAMT heap. The pair
+/-! An independently specified finite tree in the HAMT heap. The pair
 list is obtained structurally from the leaves, including each subtree in vector
 order. Bitmap and vector-size agreement support checked slot-rank reasoning.
 The relation places no requirement on the result of a subject operation. -/
@@ -8799,11 +8797,11 @@ mutual
         EntriesRep heap (some (.trie child) :: rest) (childPairs ++ restPairs)
 end
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: PathSafetyWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict JuliaLean.base.hamt
 
@@ -9114,7 +9112,7 @@ theorem trieRep_pathRun {K V : Type} (same : K → K → Bool)
   rw [persistentHamtBindRun, hloop]
   rfl
 
-/-- The entire frozen path-safety conclusion follows from a structural finite
+/-- The entire path-safety conclusion follows from a structural finite
 heap representation and independently stated uniqueness of the reference map. -/
 theorem persistentPathSafe_of_trieRep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
@@ -9122,18 +9120,18 @@ theorem persistentPathSafe_of_trieRep {K V : Type} (same : K → K → Bool)
     (hr : TrieRep heap root pairs) (hd : Distinct same reference)
     (hperm : List.Perm pairs reference) (key : K) :
     ∃ (pr : PathResult K V) (after : HamtHeap K V),
-      round2.runTrie (.ok (heap, root)) (fun root =>
+      layer2.runTrie (.ok (heap, root)) (fun root =>
         path heapVectorOps same runtime root (HashState.fromKey runtime key) false) =
           .ok (pr, after) ∧
       ((pr.found && pr.present) = true →
         ∃ leaf : Leaf K V,
-          round2.runTrie (.ok (after, pr.trie)) (fun t => do
+          layer2.runTrie (.ok (after, pr.trie)) (fun t => do
             let node ← readNode t
             heapVectorOps.get node.data pr.index) = .ok (.leaf leaf, after) ∧
           same leaf.key key = true ∧ rlookup same reference key = some leaf.val) := by
   obtain ⟨result, hrun, ht⟩ := trieRep_pathRun same runtime heap hr (HashState.fromKey runtime key)
   refine ⟨result, heap, ?_, ?_⟩
-  · unfold round2.runTrie
+  · unfold layer2.runTrie
     dsimp only
     rw [hrun]
   · intro hfp
@@ -9147,18 +9145,18 @@ theorem persistentPathSafe_of_trieRep {K V : Type} (same : K → K → Bool)
           heapVectorOps.get node.data result.index) heap = (.ok (.leaf leaf), heap) := by
         rw [persistentHamtBindRun, pathReadNodeRun heap result.trie node hn]
         exact pathVectorGetRun heap node.data slots result.index (.leaf leaf) hs hi he
-      unfold round2.runTrie
+      unfold layer2.runTrie
       dsimp only
       rw [hread]
     · unfold rlookup
       rw [hfind]
       rfl
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: SingletonWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict JuliaLean.base.hamt
 
@@ -9172,7 +9170,7 @@ def singletonHeap {K V : Type} (runtime : HamtObjectIdRuntime K) (key : K) (valu
   ⟨[[some (.leaf ⟨key, value⟩)]], [⟨0, u32 (2 ^ singletonHashSlot runtime key)⟩]⟩
 
 def singletonDict {K V : Type} (runtime : HamtObjectIdRuntime K) (key : K) (value : V) :
-    PersistentDict K V (round2.PTrie K V) :=
+    PersistentDict K V (layer2.PTrie K V) :=
   ⟨.ok (singletonHeap runtime key value, 0)⟩
 
 theorem singletonConstructorRun {K V : Type} (runtime : HamtObjectIdRuntime K)
@@ -9189,20 +9187,20 @@ theorem singletonConstructorRun {K V : Type} (runtime : HamtObjectIdRuntime K)
 
 theorem singletonConstructor {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V) :
-    persistentSingleton (round2.hamtOps same runtime) key value =
+    persistentSingleton (layer2.hamtOps same runtime) key value =
       .ok (singletonDict runtime key value) := by
   unfold persistentSingleton
   change ((match runHamt (HAMT.typedPairConstructor heapVectorOps runtime (key, value))
       HamtHeap.empty with
-    | (.ok root, heap) => (Except.ok (Except.ok (heap, root)) : DictResult (round2.PTrie K V))
-    | (.error e, _) => .error (round2.hamtThrow e)) >>= fun trie =>
+    | (.ok root, heap) => (Except.ok (Except.ok (heap, root)) : DictResult (layer2.PTrie K V))
+    | (.error e, _) => .error (layer2.hamtThrow e)) >>= fun trie =>
       Except.ok (PersistentDict.mk trie)) = _
   rw [singletonConstructorRun]
   rfl
 
 theorem singletonRepresentation {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V) :
-    round2.PRep (round2.hamtOps same runtime) same (singletonDict runtime key value)
+    layer2.PRep (layer2.hamtOps same runtime) same (singletonDict runtime key value)
       [(key, value)] :=
   .singleton (singletonConstructor same runtime key value)
 
@@ -9223,7 +9221,7 @@ theorem singletonBitmap_ne_zero {K : Type} (runtime : HamtObjectIdRuntime K) (ke
 
 theorem singletonLevelNotEmpty {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V) :
-    (round2.hamtOps same runtime).isLevelEmpty (singletonDict runtime key value).trie = false := by
+    (layer2.hamtOps same runtime).isLevelEmpty (singletonDict runtime key value).trie = false := by
   change (u32 (2 ^ singletonHashSlot runtime key) == 0) = false
   exact beq_eq_false_iff_ne.mpr (singletonBitmap_ne_zero runtime key)
 
@@ -9336,44 +9334,44 @@ theorem singletonPathRun {K V : Type} (same : K → K → Bool)
 
 theorem singletonRunTriePath {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V) (query : K) :
-    round2.runTrie (singletonDict runtime key value).trie (fun root =>
+    layer2.runTrie (singletonDict runtime key value).trie (fun root =>
       path heapVectorOps same runtime root (HashState.fromKey runtime query) false) =
       .ok (singletonQueryResult same runtime key query, singletonHeap runtime key value) := by
-  dsimp only [round2.runTrie, singletonDict]
+  dsimp only [layer2.runTrie, singletonDict]
   rw [singletonPathRun]
 
 theorem singletonWrappedPath {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V) (query : K) :
-    (round2.hamtOps same runtime).path (singletonDict runtime key value).trie
+    (layer2.hamtOps same runtime).path (singletonDict runtime key value).trie
       (HashState.fromKey runtime query) false =
       let pr := singletonQueryResult (V := V) same runtime key query
       ⟨pr.found, pr.present, .ok (singletonHeap runtime key value, pr.trie), pr.index,
         pr.bi.x, .ok (singletonHeap runtime key value, pr.top), pr.hash⟩ := by
-  change (match round2.runTrie (singletonDict runtime key value).trie
+  change (match layer2.runTrie (singletonDict runtime key value).trie
       (fun root => path heapVectorOps same runtime root (HashState.fromKey runtime query) false) with
     | .ok (pr, heap) =>
-        TriePath.mk (H := round2.PTrie K V) pr.found pr.present (.ok (heap, pr.trie)) pr.index pr.bi.x
+        TriePath.mk (H := layer2.PTrie K V) pr.found pr.present (.ok (heap, pr.trie)) pr.index pr.bi.x
           (.ok (heap, pr.top)) pr.hash
-    | .error e => TriePath.mk (H := round2.PTrie K V) false false (.error e) 0 0 (.error e)
+    | .error e => TriePath.mk (H := layer2.PTrie K V) false false (.error e) 0 0 (.error e)
         (HashState.fromKey runtime query)) = _
   rw [singletonRunTriePath]
 
 theorem singletonKeyGet {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
     (key : K) (value : V) (query : K) :
-    persistentKeyGet (round2.hamtOps same runtime) (singletonDict runtime key value) query =
+    persistentKeyGet (layer2.hamtOps same runtime) (singletonDict runtime key value) query =
       rlookup same [(key, value)] query := by
   have hf := singletonLevelNotEmpty same runtime key value
-  change (if (round2.hamtOps same runtime).isLevelEmpty (singletonDict runtime key value).trie then
+  change (if (layer2.hamtOps same runtime).isLevelEmpty (singletonDict runtime key value).trie then
       none
-    else if ((round2.hamtOps same runtime).path (singletonDict runtime key value).trie
+    else if ((layer2.hamtOps same runtime).path (singletonDict runtime key value).trie
         (HashState.fromKey runtime query) false).found &&
-      ((round2.hamtOps same runtime).path (singletonDict runtime key value).trie
+      ((layer2.hamtOps same runtime).path (singletonDict runtime key value).trie
         (HashState.fromKey runtime query) false).present then
-      (round2.hamtOps same runtime).leafValue
-        ((round2.hamtOps same runtime).path (singletonDict runtime key value).trie
+      (layer2.hamtOps same runtime).leafValue
+        ((layer2.hamtOps same runtime).path (singletonDict runtime key value).trie
           (HashState.fromKey runtime query) false).trie
-        ((round2.hamtOps same runtime).path (singletonDict runtime key value).trie
+        ((layer2.hamtOps same runtime).path (singletonDict runtime key value).trie
           (HashState.fromKey runtime query) false).index
     else none) = _
   simp only [hf, Bool.false_eq_true, ite_false, singletonWrappedPath]
@@ -9408,17 +9406,17 @@ theorem singletonKeyGet {K V : Type} (same : K → K → Bool)
       List.find?_nil, Option.map_none]
 
 
-/-- The full frozen path-safety conclusion for an arbitrary one-pair constructor. -/
+/-- The full path-safety conclusion for an arbitrary one-pair constructor. -/
 theorem singletonPathSafety {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
     (key : K) (value : V) (query : K) :
     ∃ (pr : PathResult K V) (heap : HamtHeap K V),
-      round2.runTrie (singletonDict runtime key value).trie (fun root =>
+      layer2.runTrie (singletonDict runtime key value).trie (fun root =>
         path heapVectorOps same runtime root (HashState.fromKey runtime query) false) =
         .ok (pr, heap) ∧
       ((pr.found && pr.present) = true →
         ∃ leaf : Leaf K V,
-          round2.runTrie (.ok (heap, pr.trie)) (fun t => do
+          layer2.runTrie (.ok (heap, pr.trie)) (fun t => do
             let node ← readNode t
             heapVectorOps.get node.data pr.index) = .ok (.leaf leaf, heap) ∧
           same leaf.key query = true ∧ rlookup same [(key, value)] query = some leaf.val) := by
@@ -9437,30 +9435,30 @@ theorem singletonPathSafety {K V : Type} (same : K → K → Bool)
 theorem singletonPairMembership {K V R : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
     (key : K) (value : V) (pair : K × V) (valcmp : V → V → DictResult R) :
-    persistentIn (round2.hamtOps same runtime) valcmp (singletonDict runtime key value) pair =
+    persistentIn (layer2.hamtOps same runtime) valcmp (singletonDict runtime key value) pair =
       (match rlookup same [(key, value)] pair.1 with
         | none => .ok (.inl false)
         | some stored => .inr <$> valcmp pair.2 stored) :=
-  round2.PersistentPairMembershipSemantics_of_keyGet pair valcmp
+  layer2.PersistentPairMembershipSemantics_of_keyGet pair valcmp
     (singletonKeyGet same runtime hl key value pair.1)
 
 /-- All six lookup operations agree with the singleton reference map. -/
 theorem singletonLookupSemantics {K V D : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
     (key : K) (value : V) (query : K) (default : D) (fallback : Unit → DictResult D) :
-    persistentKeyGet (round2.hamtOps same runtime) (singletonDict runtime key value) query =
+    persistentKeyGet (layer2.hamtOps same runtime) (singletonDict runtime key value) query =
       rlookup same [(key, value)] query ∧
-    persistentGetindex (round2.hamtOps same runtime) (singletonDict runtime key value) query =
+    persistentGetindex (layer2.hamtOps same runtime) (singletonDict runtime key value) query =
       (match rlookup same [(key, value)] query with | some v => .ok v | none => .error .keyError) ∧
-    persistentHasKey (round2.hamtOps same runtime) (singletonDict runtime key value) query =
+    persistentHasKey (layer2.hamtOps same runtime) (singletonDict runtime key value) query =
       (rlookup same [(key, value)] query).isSome ∧
-    persistentGet (round2.hamtOps same runtime) (singletonDict runtime key value) query default =
+    persistentGet (layer2.hamtOps same runtime) (singletonDict runtime key value) query default =
       (match rlookup same [(key, value)] query with | some v => .inl v | none => .inr default) ∧
-    persistentGetDefault (round2.hamtOps same runtime) (singletonDict runtime key value) query fallback =
+    persistentGetDefault (layer2.hamtOps same runtime) (singletonDict runtime key value) query fallback =
       (match rlookup same [(key, value)] query with | some v => .ok (.inl v) | none => .inr <$> fallback ()) ∧
-    persistentGetTypedDefault (round2.hamtOps same runtime) (singletonDict runtime key value) query fallback =
+    persistentGetTypedDefault (layer2.hamtOps same runtime) (singletonDict runtime key value) query fallback =
       (match rlookup same [(key, value)] query with | some v => .ok (.inl v) | none => .inr <$> fallback ()) :=
-  round2.PersistentLookupSemantics_of_keyGet default fallback
+  layer2.PersistentLookupSemantics_of_keyGet default fallback
     (singletonKeyGet same runtime hl key value query)
 
 
@@ -9491,11 +9489,11 @@ theorem singletonTrieRep {K V : Type} (runtime : HamtObjectIdRuntime K)
   · rw [singletonBitmap]
     exact singletonCountOnesPow 32 _ (singletonHashSlot_lt runtime key)
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: PersistentBridge.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -9851,11 +9849,11 @@ theorem persistentFreshFocusRep {K V : Type} {base heap : HamtHeap K V}
   · exact List.getElem?_set_self hroot
   · exact List.getElem?_set_self hdata
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CopyContextWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -10037,7 +10035,7 @@ theorem contextInnerRun {K V : Type} (heap : HamtHeap K V) (data bitmap : Nat) :
     runHamt (HAMT.inner data bitmap) heap =
       (.ok heap.nodes.length, {heap with nodes := heap.nodes ++ [⟨data, bitmap⟩]}) := rfl
 
-/-- The frozen initial copying action has the structural heap shape above. -/
+/-- The initial copying action has the structural heap shape above. -/
 theorem contextCopyNodeRun {K V : Type} (heap : HamtHeap K V) (root : Nat)
     (node : HAMTNode K V) (slots : List (Option (Entry K V)))
     (hn : heap.nodes[root]? = some node) (hs : heap.vectors[node.data]? = some slots) :
@@ -10051,11 +10049,11 @@ theorem contextCopyNodeRun {K V : Type} (heap : HamtHeap K V) (root : Nat)
   rw [persistentHamtBindRun, contextVectorCopyRun heap node.data slots hs]
   rfl
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: HashRoutingWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -10228,8 +10226,8 @@ theorem routingLevelRun {K V : Type} (heap : HamtHeap K V) (root : Nat)
 theorem routingOpsLevel {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (heap : HamtHeap K V) (root : Nat)
     (node : HAMTNode K V) (hn : heap.nodes[root]? = some node) :
-    (round2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) = (node.bitmap == 0) := by
-  unfold round2.hamtOps round2.runTrie
+    (layer2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) = (node.bitmap == 0) := by
+  unfold layer2.hamtOps layer2.runTrie
   dsimp only
   rw [routingLevelRun heap root node hn]
 
@@ -10237,7 +10235,7 @@ theorem routedLeaf_opsNonempty {K V : Type} (same : K → K → Bool)
     {runtime : HamtObjectIdRuntime K} {heap : HamtHeap K V}
     {root : Nat} {hash : HashState K} {leaf : Leaf K V}
     (hr : RoutedLeaf runtime heap root hash leaf) :
-    (round2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) = false := by
+    (layer2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) = false := by
   obtain ⟨node, hn, hb⟩ := routedLeaf_rootNonempty hr
   rw [routingOpsLevel same runtime heap root node hn]
   exact beq_eq_false_iff_ne.mpr hb
@@ -10248,10 +10246,10 @@ theorem routingOpsPathGeneral {K V : Type} (same : K → K → Bool)
     (hash : HashState K) (copy : Bool) (result : PathResult K V)
     (hrun : runHamt (path heapVectorOps same runtime root hash copy) heap =
       (.ok result, after)) :
-    (round2.hamtOps same runtime).path (.ok (heap, root)) hash copy =
+    (layer2.hamtOps same runtime).path (.ok (heap, root)) hash copy =
       ⟨result.found, result.present, .ok (after, result.trie), result.index,
         result.bi.x, .ok (after, result.top), result.hash⟩ := by
-  unfold round2.hamtOps round2.runTrie
+  unfold layer2.hamtOps layer2.runTrie
   dsimp only
   rw [hrun]
 
@@ -10260,7 +10258,7 @@ theorem routingOpsPath {K V : Type} (same : K → K → Bool)
     (hash : HashState K) (result : PathResult K V)
     (hrun : runHamt (path heapVectorOps same runtime root hash false) heap =
       (.ok result, heap)) :
-    (round2.hamtOps same runtime).path (.ok (heap, root)) hash false =
+    (layer2.hamtOps same runtime).path (.ok (heap, root)) hash false =
       ⟨result.found, result.present, .ok (heap, result.trie), result.index,
         result.bi.x, .ok (heap, result.top), result.hash⟩ :=
   routingOpsPathGeneral same runtime heap heap root hash false result hrun
@@ -10271,21 +10269,21 @@ theorem routingKeyGetEquation {K V : Type} (same : K → K → Bool)
     (query : K) (result : PathResult K V)
     (hpath : runHamt (path heapVectorOps same runtime root
       (HashState.fromKey runtime query) false) heap = (.ok result, heap)) :
-    persistentKeyGet (round2.hamtOps same runtime)
-      (⟨.ok (heap, root)⟩ : PersistentDict K V (round2.PTrie K V)) query =
-      (if (round2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) then none
+    persistentKeyGet (layer2.hamtOps same runtime)
+      (⟨.ok (heap, root)⟩ : PersistentDict K V (layer2.PTrie K V)) query =
+      (if (layer2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) then none
       else if result.found && result.present then
-        (round2.hamtOps same runtime).leafValue (.ok (heap, result.trie)) result.index
+        (layer2.hamtOps same runtime).leafValue (.ok (heap, result.trie)) result.index
       else none) := by
-  change (if (round2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) then none
-    else if ((round2.hamtOps same runtime).path (.ok (heap, root))
+  change (if (layer2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) then none
+    else if ((layer2.hamtOps same runtime).path (.ok (heap, root))
         (HashState.fromKey runtime query) false).found &&
-      ((round2.hamtOps same runtime).path (.ok (heap, root))
+      ((layer2.hamtOps same runtime).path (.ok (heap, root))
         (HashState.fromKey runtime query) false).present then
-      (round2.hamtOps same runtime).leafValue
-        ((round2.hamtOps same runtime).path (.ok (heap, root))
+      (layer2.hamtOps same runtime).leafValue
+        ((layer2.hamtOps same runtime).path (.ok (heap, root))
           (HashState.fromKey runtime query) false).trie
-        ((round2.hamtOps same runtime).path (.ok (heap, root))
+        ((layer2.hamtOps same runtime).path (.ok (heap, root))
           (HashState.fromKey runtime query) false).index
     else none) = _
   simp only [routingOpsPath same runtime heap root (HashState.fromKey runtime query) result hpath]
@@ -10296,8 +10294,8 @@ theorem routingKeyGetAbsent {K V : Type} (same : K → K → Bool)
     (heap : HamtHeap K V) {root : Nat} {pairs reference : List (K × V)}
     (hr : TrieRep heap root pairs) (hperm : List.Perm pairs reference) (query : K)
     (habsent : rfind same reference query = none) :
-    persistentKeyGet (round2.hamtOps same runtime)
-      (⟨.ok (heap, root)⟩ : PersistentDict K V (round2.PTrie K V)) query = none := by
+    persistentKeyGet (layer2.hamtOps same runtime)
+      (⟨.ok (heap, root)⟩ : PersistentDict K V (layer2.PTrie K V)) query = none := by
   obtain ⟨result, hpath, hterminal⟩ :=
     trieRep_pathRun same runtime heap hr (HashState.fromKey runtime query)
   have hmiss : (result.found && result.present) = false := by
@@ -10312,7 +10310,7 @@ theorem routingKeyGetAbsent {K V : Type} (same : K → K → Bool)
       rw [htrue] at hfalse
       cases hfalse
   rw [routingKeyGetEquation same runtime heap root query result hpath, hmiss]
-  cases (round2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) <;> rfl
+  cases (layer2.hamtOps same runtime).isLevelEmpty (.ok (heap, root)) <;> rfl
 
 /-- A clear selected root bit excludes every leaf route at that hash state. -/
 theorem routedLeaf_absentAt {K V : Type} {runtime : HamtObjectIdRuntime K}
@@ -10349,11 +10347,11 @@ theorem routedLeaf_leafAt {K V : Type} {runtime : HamtObjectIdRuntime K}
     have he := hg'.symm.trans hg
     cases he
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CopyRoutingPrelude.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -10467,11 +10465,11 @@ theorem copyRouting_stored {K V : Type} {runtime : HamtObjectIdRuntime K}
     (hr : StoredRouting runtime base root pairs) : StoredRouting runtime after copy pairs :=
   fun key value hmem => ht _ _ (hr key value hmem)
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CopyRoutingContext.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -10644,11 +10642,11 @@ theorem copyRouting_liftFocus {K V : Type} {runtime : HamtObjectIdRuntime K}
             (copyRouting_frame ha (copyRouting_pullback hb hrep hroute))
   exact hrec hfocus
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: HashDepthWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -10755,15 +10753,15 @@ theorem routingContext_advance {K V : Type} {runtime : HamtObjectIdRuntime K}
     obtain ⟨n, h⟩ := ih
     exact ⟨n + 1, h⟩
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CopyPathWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
-/-- The frozen copying traversal step, exposed for local state equations. -/
+/-- The copying traversal step, exposed for local state equations. -/
 def copyPathStep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (top : Nat) :
     Unit → (Nat × HashState K × Option (PathResult K V)) →
@@ -10792,7 +10790,7 @@ def copyPathStep {K V : Type} (same : K → K → Bool)
     else pure (.done (current, hash, result))
 
 /-- The generated loop body retains the final pure child-copy binding exactly
-as in the frozen source. Its equality to the exposed step uses monad laws. -/
+as in the source. Its equality to the exposed step uses monad laws. -/
 def copyPathForInBody {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (top : Nat) :
     Unit → (Nat × HashState K × Option (PathResult K V)) →
@@ -11218,7 +11216,7 @@ theorem trieRep_copyPathLoop {K V : Type} (same : K → K → Bool)
           simp only [List.append_assoc]
   exact @hrec
 
-/-- The actual frozen copying path returns a preserved ancestor context and
+/-- The actual copying path returns a preserved ancestor context and
 a fresh terminal focus. The reference leaf list is decomposed independently of
 the path implementation. -/
 theorem trieRep_copyPathFocus {K V : Type} (same : K → K → Bool)
@@ -11305,11 +11303,11 @@ theorem trieRep_copyPathRouted {K V : Type} (same : K → K → Bool)
   rw [hpairs]
   exact contextReplace hfinal hcontext hfocus
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CopyPathClassification.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -11408,11 +11406,11 @@ theorem copyFocus_missingReference {K V : Type} (same : K → K → Bool)
   intro pair hm
   exact copyFocus_missing same runtime hl hf ht hc hs hmiss pair (hp.mem_iff.2 hm)
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: PersistentLocalEdits.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -11624,11 +11622,11 @@ theorem persistentFocusEraseLeaf {K V : Type} {base heap : HamtHeap K V}
     hfreshRoot hfreshData hnewBound _ he
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: PersistentBitmapRanks.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -11824,11 +11822,11 @@ theorem persistentReplaceRankEntry {A : Type} (slots : List A) (entry : A)
       omega
   exact List.getElem?_set_ne hneq
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: PersistentReferenceEdits.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -11921,11 +11919,11 @@ theorem persistentReferenceGrowPerm {K V : Type} (same : K → K → Bool)
   simpa only [List.append_assoc, List.cons_append] using
     (List.perm_middle (a := (key, value)) (l₁ := before) (l₂ := oldPairs ++ after))
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: LocalRoutingWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -12191,11 +12189,11 @@ theorem localRoutingEraseFocus {K V : Type} (runtime : HamtObjectIdRuntime K)
     (localRoutingEraseCells oldNode newData bit slots removed hbound hbi hselected hremoved)
     hash leaf hne hr
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: UpdateActionsWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -12273,10 +12271,10 @@ theorem updateFoundInsertRun {K V : Type} (runtime : HamtObjectIdRuntime K)
 theorem updateVectorDeleteRun {K V : Type} (heap : HamtHeap K V) (data index : Nat)
     (slots : List (Option (Entry K V)))
     (hs : heap.vectors[data]? = some slots) (hlo : 1 ≤ index) (hhi : index ≤ slots.length) :
-    runHamt (round2.heapVectorDeleteAt data index) heap =
+    runHamt (layer2.heapVectorDeleteAt data index) heap =
       (.ok (), {heap with vectors := heap.vectors.set data (slots.eraseIdx (index - 1))}) := by
   have hget : runHamt (get : HamtM K V (HamtHeap K V)) heap = (.ok heap, heap) := rfl
-  unfold round2.heapVectorDeleteAt
+  unfold layer2.heapVectorDeleteAt
   rw [persistentHamtBindRun, hget]
   dsimp only
   rw [hs]
@@ -12292,7 +12290,7 @@ theorem updateDeleteAndClearRun {K V : Type} (heap : HamtHeap K V)
     (hlo : 1 ≤ index) (hhi : index ≤ slots.length) :
     runHamt (do
       let data ← nodeData root
-      round2.heapVectorDeleteAt data index
+      layer2.heapVectorDeleteAt data index
       unset! root ⟨bit⟩) heap =
       let bitmap := node.bitmap &&& (MASK32 ^^^ shiftLeftNat 1 bit)
       (.ok bitmap,
@@ -12355,18 +12353,18 @@ theorem successfulLoopInvariant {S A E : Type} (step : S → Except E (Sum A S))
   | done h => exact hs _ hi _ h
   | next h rest ih => exact ih (hs _ hi _ h)
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: GrowthWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
 abbrev GrowthState (K : Type) := HashState K × HashState K × Nat × BitmapIndex × Bool × Bool
 
-/-- A named copy of the frozen insertion loop body, used to expose a finite
-execution derivation. No operation in the frozen model is replaced. -/
+/-- A named copy of the insertion loop body, used to expose a finite
+execution derivation. No operation in the model is replaced. -/
 def growthStep {K V : Type} (runtime : HamtObjectIdRuntime K)
     (initialIndex : Nat) (value : V) (leaf : Leaf K V) :
     GrowthState K → HamtM K V (ForInStep (GrowthState K)) :=
@@ -12527,11 +12525,11 @@ theorem growthStepFinished {K V : Type} (runtime : HamtObjectIdRuntime K)
     runHamt (growthStep runtime index value leaf (hash, oldHash, root, bi, present, true)) heap =
       (.ok (.done (hash, oldHash, root, bi, present, true)), heap) := rfl
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: GrowthStructureWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -12828,11 +12826,11 @@ theorem growthOpenComplete {K V : Type} {initial heap : HamtHeap K V}
     (List.getElem?_eq_some_iff.mp hn).1 (List.getElem?_eq_some_iff.mp hslots).1
     hrootFresh hdataFresh hnewBit holdBit hne
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: GrowthStepStructureWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -12940,7 +12938,7 @@ theorem growthFillRun {K V A : Type} (heap : HamtHeap K V)
       root oldBit ⟨data, 2 ^ newBit⟩ hnodeOnce]
   simp only [Nat.add_sub_cancel, once, growthTwoLeafHeap, List.set_set] <;> rfl
 
-/-- The shared remainder of the frozen growth step after linking a new empty
+/-- The shared remainder of the growth step after linking a new empty
 child; the two next hash chunks decide whether that child stays open. -/
 def growthTail {K V : Type} (runtime : HamtObjectIdRuntime K)
     (hash oldHash : HashState K) (current : Nat) (bi : BitmapIndex) (present : Bool)
@@ -13169,7 +13167,7 @@ theorem growthOpenStepInvariant {K V : Type} (runtime : HamtObjectIdRuntime K)
   rw [growthStepOpenPrefix runtime index value old heap hash oldHash current data bi hn hs hb]
   exact htail
 
-/-- Induction over a successful frozen loop trace: no loop-totality premise
+/-- Induction over a successful loop trace: no loop-totality premise
 is required, and the final heap contains exactly the old pairs plus the new
 pair. Every induction step uses the actual source-mirrored loop action. -/
 theorem growthSuccessfulInvariantTrace {K V : Type} (runtime : HamtObjectIdRuntime K)
@@ -13273,11 +13271,11 @@ theorem growthSuccessfulStructure {K V : Type} (runtime : HamtObjectIdRuntime K)
     cases heq
     exact growthSuccessfulInvariantTrace runtime index base root pairs old hash.key value rest hinv
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: RouteLocationWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -13525,7 +13523,7 @@ theorem locatedRoute_align {K V : Type} {runtime : HamtObjectIdRuntime K}
           by simpa only [pathNextKey] using hfinalKey, hfinalBit⟩
 
 /-- A leaf's own stored route reaches the selected terminal at exactly the state
-computed by the frozen HashState-from-other-depth constructor. -/
+computed by the HashState-from-other-depth constructor. -/
 theorem locatedRoute_oldHash {K V : Type} {runtime : HamtObjectIdRuntime K}
     {same : K → K → Bool} (hl : KeyLaws runtime.objectid same)
     {heap : HamtHeap K V} {root terminal : Nat} {query : K} {terminalHash : HashState K}
@@ -13678,11 +13676,11 @@ theorem copyFocus_oldHashContextOfSelected {K V : Type} (same : K → K → Bool
   rw [heq] at hprefix
   exact hprefix
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: GrowthRoutingWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -14030,7 +14028,7 @@ theorem growthRoutingTail {K V : Type} (runtime : HamtObjectIdRuntime K)
     · exact hcomplete
 
 /-- One unfinished growth step extends both prefixes and then examines the
-next pair of slots, following the exact frozen step normal form. -/
+next pair of slots, following the exact step normal form. -/
 theorem growthRoutingOpenStep {K V : Type} (runtime : HamtObjectIdRuntime K)
     (index : Nat) (initial source heap : HamtHeap K V) (root current : Nat)
     (original : List (K × V)) (old : Leaf K V)
@@ -14165,13 +14163,13 @@ theorem growthSuccessfulRouting {K V : Type} (runtime : HamtObjectIdRuntime K)
     cases heq
     exact growthRoutingSuccessfulTrace runtime index base heap root pairs old hash oldHash value rest hinv
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CollectionWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
-open JuliaLean.Proofs.base.dict.round2
+open JuliaLean.Proofs.base.dict.layer2
 open JuliaLean.base.hamt
 
 variable {K V : Type}
@@ -14393,11 +14391,11 @@ theorem collectionEmptyCollect (same : K → K → Bool)
   unfold persistentCollectFuel
   rw [collectionEmptyPersistentIterate]
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CollectionTreeWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.dict JuliaLean.Proofs.base.dict JuliaLean.base.hamt
 
 variable {K V : Type}
@@ -14917,14 +14915,14 @@ theorem collectionIterateInitial (heap : HamtHeap K V) {root : Nat} {pairs : Lis
   exact heq.trans hrun
 
 def collectionTreeDict (heap : HamtHeap K V) (root : Nat) :
-    PersistentDict K V (round2.PTrie K V) := ⟨.ok (heap, root)⟩
+    PersistentDict K V (layer2.PTrie K V) := ⟨.ok (heap, root)⟩
 
 theorem collectionOpsIterateOfRun (same : K → K → Bool) (runtime : HamtObjectIdRuntime K)
     (heap : HamtHeap K V) (root : Nat) (state : Option (IterState K V))
     (result : Option ((K × V) × IterState K V))
     (hrun : runHamt (iterate heapVectorOps root state) heap = (.ok result, heap)) :
-    persistentIterate (round2.hamtOps same runtime) (collectionTreeDict heap root) state = result := by
-  unfold persistentIterate round2.hamtOps round2.runTrie collectionTreeDict
+    persistentIterate (layer2.hamtOps same runtime) (collectionTreeDict heap root) state = result := by
+  unfold persistentIterate layer2.hamtOps layer2.runTrie collectionTreeDict
   dsimp only
   rw [hrun]
 
@@ -14933,7 +14931,7 @@ theorem collectionCollectState (same : K → K → Bool) (runtime : HamtObjectId
     (heap : HamtHeap K V) (root : Nat) (node : HAMTNode K V)
     (hnode : heap.nodes[root]? = some node) {frames : List (Nat × Nat)} {pairs : List (K × V)}
     (hframes : CollectionFramesRep heap frames pairs) (fuel : Nat) (hlen : pairs.length < fuel) :
-    persistentCollectFuel (round2.hamtOps same runtime) (collectionTreeDict heap root)
+    persistentCollectFuel (layer2.hamtOps same runtime) (collectionTreeDict heap root)
       fuel (some ⟨frames⟩) = pairs := by
   induction fuel generalizing frames pairs with
   | zero => omega
@@ -14950,11 +14948,11 @@ theorem collectionCollectState (same : K → K → Bool) (runtime : HamtObjectId
         omega
       exact congrArg (List.cons pair) (ih hrest hrestlen)
 
-/-- Independent finite-tree traversal agrees exactly with the frozen public collector. -/
+/-- Independent finite-tree traversal agrees exactly with the public collector. -/
 theorem collectionTreeCollect (same : K → K → Bool) (runtime : HamtObjectIdRuntime K)
     (heap : HamtHeap K V) {root : Nat} {pairs : List (K × V)}
     (hrep : TrieRep heap root pairs) :
-    persistentCollectFuel (round2.hamtOps same runtime) (collectionTreeDict heap root)
+    persistentCollectFuel (layer2.hamtOps same runtime) (collectionTreeDict heap root)
       (pairs.length + 1) none = pairs := by
   obtain ⟨node, hnode⟩ : ∃ node, heap.nodes[root]? = some node := by
     cases hrep with
@@ -14973,9 +14971,9 @@ theorem collectionTreeCollect (same : K → K → Bool) (runtime : HamtObjectIdR
 theorem collectionTreeNativeLength (same : K → K → Bool) (runtime : HamtObjectIdRuntime K)
     (heap : HamtHeap K V) {root : Nat} {pairs : List (K × V)}
     (hrep : TrieRep heap root pairs) :
-    persistentLength (round2.hamtOps same runtime) (collectionTreeDict heap root) =
+    persistentLength (layer2.hamtOps same runtime) (collectionTreeDict heap root) =
       some (.ok (JInt.lit .i64 pairs.length)) := by
-  unfold persistentLength round2.hamtOps round2.runPartialTrie runPartialHamt collectionTreeDict
+  unfold persistentLength layer2.hamtOps layer2.runPartialTrie runPartialHamt collectionTreeDict
   dsimp only
   rw [collectionTreeLength heap hrep]
   rfl
@@ -14983,9 +14981,9 @@ theorem collectionTreeNativeLength (same : K → K → Bool) (runtime : HamtObje
 theorem collectionTreeEmptyTest (same : K → K → Bool) (runtime : HamtObjectIdRuntime K)
     (heap : HamtHeap K V) {root : Nat} {pairs : List (K × V)}
     (hrep : TrieRep heap root pairs) :
-    persistentIsEmpty (round2.hamtOps same runtime) (collectionTreeDict heap root) =
+    persistentIsEmpty (layer2.hamtOps same runtime) (collectionTreeDict heap root) =
       some (.ok pairs.isEmpty) := by
-  unfold persistentIsEmpty round2.hamtOps round2.runPartialTrie runPartialHamt collectionTreeDict
+  unfold persistentIsEmpty layer2.hamtOps layer2.runPartialTrie runPartialHamt collectionTreeDict
   dsimp only
   rw [collectionTreeIsEmpty heap hrep]
   rfl
@@ -14995,11 +14993,11 @@ theorem collectionTreeEmptyTest (same : K → K → Bool) (runtime : HamtObjectI
 theorem collectionTreeCoreOfPerm (same : K → K → Bool) (runtime : HamtObjectIdRuntime K)
     (heap : HamtHeap K V) {root : Nat} {pairs modelPairs : List (K × V)}
     (hrep : TrieRep heap root pairs) (hperm : pairs.Perm modelPairs) :
-    List.Perm (persistentCollectFuel (round2.hamtOps same runtime) (collectionTreeDict heap root)
+    List.Perm (persistentCollectFuel (layer2.hamtOps same runtime) (collectionTreeDict heap root)
       (modelPairs.length + 1) none) modelPairs ∧
-    persistentLength (round2.hamtOps same runtime) (collectionTreeDict heap root) =
+    persistentLength (layer2.hamtOps same runtime) (collectionTreeDict heap root) =
       some (.ok (JInt.lit .i64 modelPairs.length)) ∧
-    persistentIsEmpty (round2.hamtOps same runtime) (collectionTreeDict heap root) =
+    persistentIsEmpty (layer2.hamtOps same runtime) (collectionTreeDict heap root) =
       some (.ok modelPairs.isEmpty) := by
   have hlength := hperm.length_eq
   refine ⟨?_, ?_, ?_⟩
@@ -15008,11 +15006,11 @@ theorem collectionTreeCoreOfPerm (same : K → K → Bool) (runtime : HamtObject
   · rw [collectionTreeNativeLength same runtime heap hrep, hlength]
   · rw [collectionTreeEmptyTest same runtime heap hrep, hperm.isEmpty_eq]
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: CollectionUniquenessWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 open JuliaLean JuliaLean.base.hamt
 
 variable {K V : Type}
@@ -15064,32 +15062,32 @@ theorem collectionTrieRepUnique (heap : HamtHeap K V)
       cases hvecs
       exact collectionEntriesRepUnique heap hentries hentries'
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: ReachabilityWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
 /-- A public persistent dictionary has an independently described finite heap
 whose structural leaf sequence is a permutation of its reference map. -/
 def PersistentTreeRep {K V : Type}
-    (dict : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V)) : Prop :=
+    (dict : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V)) : Prop :=
   ∃ (heap : HamtHeap K V) (root : Nat) (pairs : List (K × V)),
     dict.trie = .ok (heap, root) ∧ TrieRep heap root pairs ∧ List.Perm pairs reference
 
 theorem persistentTreeRep_empty {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) :
-    PersistentTreeRep (persistentEmpty (round2.hamtOps (V := V) same runtime)) [] := by
+    PersistentTreeRep (persistentEmpty (layer2.hamtOps (V := V) same runtime)) [] := by
   refine ⟨persistentEmptyHeap K V, 0, [], persistentEmptyTrie same runtime,
     ?_, List.Perm.refl []⟩
   exact .node (node := ⟨0, 0⟩) (slots := []) rfl rfl (Nat.two_pow_pos 32) (pathCountOnesZero 32) .nil
 
 theorem persistentTreeRep_singleton {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V)
-    (dict : PersistentDict K V (round2.PTrie K V))
-    (hc : persistentSingleton (round2.hamtOps same runtime) key value = .ok dict) :
+    (dict : PersistentDict K V (layer2.PTrie K V))
+    (hc : persistentSingleton (layer2.hamtOps same runtime) key value = .ok dict) :
     PersistentTreeRep dict [(key, value)] := by
   have he : singletonDict runtime key value = dict :=
     Except.ok.inj ((singletonConstructor same runtime key value).symm.trans hc)
@@ -15101,23 +15099,23 @@ theorem persistentTreeRep_singleton {K V : Type} (same : K → K → Bool)
 bridge. It concerns the existing successful-set and delete operations. -/
 structure PersistentTreeTransitions {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) : Prop where
-  set : ∀ (dict next : PersistentDict K V (round2.PTrie K V)) (m : List (K × V))
+  set : ∀ (dict next : PersistentDict K V (layer2.PTrie K V)) (m : List (K × V))
     (key : K) (value : V),
-    round2.PRep (round2.hamtOps same runtime) same dict m →
+    layer2.PRep (layer2.hamtOps same runtime) same dict m →
     PersistentTreeRep dict m →
-    persistentSetTyped (round2.hamtOps same runtime) dict key value = some (.ok next) →
+    persistentSetTyped (layer2.hamtOps same runtime) dict key value = some (.ok next) →
     PersistentTreeRep next (rset same m key value)
-  delete : ∀ (dict : PersistentDict K V (round2.PTrie K V)) (m : List (K × V)) (key : K),
-    round2.PRep (round2.hamtOps same runtime) same dict m →
+  delete : ∀ (dict : PersistentDict K V (layer2.PTrie K V)) (m : List (K × V)) (key : K),
+    layer2.PRep (layer2.hamtOps same runtime) same dict m →
     PersistentTreeRep dict m →
-    PersistentTreeRep (persistentDelete (round2.hamtOps same runtime) dict key) (rdel same m key)
+    PersistentTreeRep (persistentDelete (layer2.hamtOps same runtime) dict key) (rdel same m key)
 
 /-- Empty and singleton constructors are closed; the two transition clauses
 are sufficient to finish structural reachability for every API history. -/
 theorem persistentTreeRep_of_transitions {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (ht : PersistentTreeTransitions (V := V) same runtime)
-    {dict : PersistentDict K V (round2.PTrie K V)} {m : List (K × V)}
-    (hr : round2.PRep (round2.hamtOps same runtime) same dict m) :
+    {dict : PersistentDict K V (layer2.PTrie K V)} {m : List (K × V)}
+    (hr : layer2.PRep (layer2.hamtOps same runtime) same dict m) :
     PersistentTreeRep dict m := by
   induction hr with
   | empty => exact persistentTreeRep_empty same runtime
@@ -15125,20 +15123,20 @@ theorem persistentTreeRep_of_transitions {K V : Type} (same : K → K → Bool)
   | set hr hs ih => exact ht.set _ _ _ _ _ hr ih hs
   | delete hr ih => exact ht.delete _ _ _ hr ih
 
-/-- All of the frozen path-safety conclusion is now available from the
+/-- All of the path-safety conclusion is now available from the
 structural reachability bridge; uniqueness already follows from API history. -/
 theorem persistentPathSafe_of_treeRep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
-    {dict : PersistentDict K V (round2.PTrie K V)} {m : List (K × V)}
-    (hr : round2.PRep (round2.hamtOps same runtime) same dict m)
+    {dict : PersistentDict K V (layer2.PTrie K V)} {m : List (K × V)}
+    (hr : layer2.PRep (layer2.hamtOps same runtime) same dict m)
     (ht : PersistentTreeRep dict m) (key : K) :
     ∃ (pr : PathResult K V) (heap : HamtHeap K V),
-      round2.runTrie dict.trie (fun root =>
+      layer2.runTrie dict.trie (fun root =>
         path heapVectorOps same runtime root (HashState.fromKey runtime key) false) =
         .ok (pr, heap) ∧
       ((pr.found && pr.present) = true →
         ∃ leaf : Leaf K V,
-          round2.runTrie (.ok (heap, pr.trie)) (fun t => do
+          layer2.runTrie (.ok (heap, pr.trie)) (fun t => do
             let node ← readNode t
             heapVectorOps.get node.data pr.index) = .ok (.leaf leaf, heap) ∧
           same leaf.key key = true ∧ rlookup same m key = some leaf.val) := by
@@ -15147,23 +15145,23 @@ theorem persistentPathSafe_of_treeRep {K V : Type} (same : K → K → Bool)
   exact persistentPathSafe_of_trieRep same runtime hl heap root pairs m hs
     (persistentPRepDistinct hr) hp key
 
-/-- Complete frozen collection conclusion, with only the independent
+/-- Complete collection conclusion, with only the independent
 structural representation left as an assumption. -/
 theorem persistentCollection_of_treeRep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K)
-    (dict : PersistentDict K V (round2.PTrie K V)) (m : List (K × V))
+    (dict : PersistentDict K V (layer2.PTrie K V)) (m : List (K × V))
     (ht : PersistentTreeRep dict m) :
-    List.Perm (persistentCollectFuel (round2.hamtOps same runtime) dict (m.length + 1) none) m ∧
-    persistentLength (round2.hamtOps same runtime) dict =
+    List.Perm (persistentCollectFuel (layer2.hamtOps same runtime) dict (m.length + 1) none) m ∧
+    persistentLength (layer2.hamtOps same runtime) dict =
       some (.ok (JInt.lit .i64 (Int.ofNat m.length))) ∧
-    persistentIsEmpty (round2.hamtOps same runtime) dict = some (.ok m.isEmpty) ∧
-    (∀ q : K, persistentKeyGet (round2.hamtOps same runtime)
-      (persistentEmptyLike (round2.hamtOps same runtime) dict) q = none) ∧
-    persistentLength (round2.hamtOps same runtime)
-      (persistentEmptyLike (round2.hamtOps same runtime) dict) = some (.ok (JInt.lit .i64 0)) ∧
-    persistentOnly (round2.hamtOps same runtime) dict = some
+    persistentIsEmpty (layer2.hamtOps same runtime) dict = some (.ok m.isEmpty) ∧
+    (∀ q : K, persistentKeyGet (layer2.hamtOps same runtime)
+      (persistentEmptyLike (layer2.hamtOps same runtime) dict) q = none) ∧
+    persistentLength (layer2.hamtOps same runtime)
+      (persistentEmptyLike (layer2.hamtOps same runtime) dict) = some (.ok (JInt.lit .i64 0)) ∧
+    persistentOnly (layer2.hamtOps same runtime) dict = some
       (if (JInt.lit .i64 (Int.ofNat m.length)).val = 1 then
-        match (persistentCollectFuel (round2.hamtOps same runtime) dict (m.length + 1) none).head? with
+        match (persistentCollectFuel (layer2.hamtOps same runtime) dict (m.length + 1) none).head? with
         | some e => .ok e
         | none => .error (.inr (.argumentError "PersistentDict must be non-empty"))
       else .error (.inr (.argumentError "Collection must contain exactly 1 element"))) := by
@@ -15176,11 +15174,11 @@ theorem persistentCollection_of_treeRep {K V : Type} (same : K → K → Bool)
   obtain ⟨hi, hn, hb⟩ := collectionTreeCoreOfPerm same runtime heap hs hp
   exact persistentCollectionOfCore same runtime _ _ hi hn hb
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: RoutedReachabilityWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -15188,14 +15186,14 @@ open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dic
 reference-key uniqueness, packaged for simultaneous preservation. -/
 def PersistentRoutedRep {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K)
-    (dict : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V)) : Prop :=
+    (dict : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V)) : Prop :=
   ∃ (heap : HamtHeap K V) (root : Nat) (pairs : List (K × V)),
     dict.trie = .ok (heap, root) ∧ TrieRep heap root pairs ∧ List.Perm pairs reference ∧
     StoredRouting runtime heap root pairs ∧ Distinct same reference
 
 /-- The stronger representation retains the independently specified finite tree. -/
 theorem persistentRoutedRep_tree {K V : Type} {same : K → K → Bool}
-    {runtime : HamtObjectIdRuntime K} {dict : PersistentDict K V (round2.PTrie K V)}
+    {runtime : HamtObjectIdRuntime K} {dict : PersistentDict K V (layer2.PTrie K V)}
     {reference : List (K × V)} (hr : PersistentRoutedRep same runtime dict reference) :
     PersistentTreeRep dict reference := by
   obtain ⟨heap, root, pairs, hd, ht, hp, _, _⟩ := hr
@@ -15204,7 +15202,7 @@ theorem persistentRoutedRep_tree {K V : Type} {same : K → K → Bool}
 theorem persistentRoutedRep_empty {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) :
     PersistentRoutedRep same runtime
-      (persistentEmpty (round2.hamtOps (V := V) same runtime)) [] := by
+      (persistentEmpty (layer2.hamtOps (V := V) same runtime)) [] := by
   refine ⟨persistentEmptyHeap K V, 0, [], persistentEmptyTrie same runtime,
     ?_, List.Perm.refl [], ?_, List.Pairwise.nil⟩
   · exact .node (node := ⟨0, 0⟩) (slots := []) rfl rfl (Nat.two_pow_pos 32) (pathCountOnesZero 32) .nil
@@ -15243,8 +15241,8 @@ theorem singletonStoredRouting {K V : Type} (runtime : HamtObjectIdRuntime K)
 
 theorem persistentRoutedRep_singleton {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (key : K) (value : V)
-    (dict : PersistentDict K V (round2.PTrie K V))
-    (hc : persistentSingleton (round2.hamtOps same runtime) key value = .ok dict) :
+    (dict : PersistentDict K V (layer2.PTrie K V))
+    (hc : persistentSingleton (layer2.hamtOps same runtime) key value = .ok dict) :
     PersistentRoutedRep same runtime dict [(key, value)] := by
   have he : singletonDict runtime key value = dict :=
     Except.ok.inj ((singletonConstructor same runtime key value).symm.trans hc)
@@ -15254,26 +15252,26 @@ theorem persistentRoutedRep_singleton {K V : Type} (same : K → K → Bool)
     List.Pairwise.cons (by intro pair hmem; cases hmem) List.Pairwise.nil⟩
 
 /-- The two remaining preservation statements for all finite routed states.
-These are mathematical obligations about the frozen operations, not new operations. -/
+These are mathematical obligations about the operations, not new operations. -/
 structure PersistentRoutedTransitions {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) : Prop where
-  set : ∀ (dict next : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V))
+  set : ∀ (dict next : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V))
       (key : K) (value : V),
     PersistentRoutedRep same runtime dict reference →
-    persistentSetTyped (round2.hamtOps same runtime) dict key value = some (.ok next) →
+    persistentSetTyped (layer2.hamtOps same runtime) dict key value = some (.ok next) →
     PersistentRoutedRep same runtime next (rset same reference key value)
-  delete : ∀ (dict : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V))
+  delete : ∀ (dict : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V))
       (key : K),
     PersistentRoutedRep same runtime dict reference →
     PersistentRoutedRep same runtime
-      (persistentDelete (round2.hamtOps same runtime) dict key) (rdel same reference key)
+      (persistentDelete (layer2.hamtOps same runtime) dict key) (rdel same reference key)
 
 /-- Simultaneous preservation closes the representation for every API history;
 the empty and singleton cases have no remaining obligation. -/
 theorem persistentRoutedRep_of_transitions {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (ht : PersistentRoutedTransitions (V := V) same runtime)
-    {dict : PersistentDict K V (round2.PTrie K V)} {reference : List (K × V)}
-    (hr : round2.PRep (round2.hamtOps same runtime) same dict reference) :
+    {dict : PersistentDict K V (layer2.PTrie K V)} {reference : List (K × V)}
+    (hr : layer2.PRep (layer2.hamtOps same runtime) same dict reference) :
     PersistentRoutedRep same runtime dict reference := by
   induction hr with
   | empty => exact persistentRoutedRep_empty same runtime
@@ -15285,7 +15283,7 @@ theorem persistentRoutedRep_of_transitions {K V : Type} (same : K → K → Bool
 theorem persistentPathSafe_of_routedTransitions
     (htrans : ∀ (K V : Type) (same : K → K → Bool) (runtime : HamtObjectIdRuntime K),
       KeyLaws runtime.objectid same → PersistentRoutedTransitions (V := V) same runtime) :
-    round2.PersistentPathSafe := by
+    layer2.PersistentPathSafe := by
   intro K V same runtime hl dict reference hrep query
   exact persistentPathSafe_of_treeRep same runtime hl hrep
     (persistentRoutedRep_tree
@@ -15295,17 +15293,17 @@ theorem persistentPathSafe_of_routedTransitions
 theorem persistentCollection_of_routedTransitions
     (htrans : ∀ (K V : Type) (same : K → K → Bool) (runtime : HamtObjectIdRuntime K),
       KeyLaws runtime.objectid same → PersistentRoutedTransitions (V := V) same runtime) :
-    round2.PersistentCollectionSemantics := by
+    layer2.PersistentCollectionSemantics := by
   intro K V same runtime hl dict reference hrep
   exact persistentCollection_of_treeRep same runtime dict reference
     (persistentRoutedRep_tree
       (persistentRoutedRep_of_transitions same runtime (htrans K V same runtime hl) hrep))
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: FoundInsertTransitionWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -15357,7 +15355,7 @@ theorem foundInsert_preservesFocus {K V : Type} (same : K → K → Bool)
       runPartialHamt (insert! heapVectorOps runtime result.found result.present result.trie
         result.index result.bi result.hash value) before = some (.ok (some bitmap), after) ∧
       PersistentRoutedRep same runtime
-        (⟨.ok (after, result.top)⟩ : PersistentDict K V (round2.PTrie K V))
+        (⟨.ok (after, result.top)⟩ : PersistentDict K V (layer2.PTrie K V))
         (rset same reference key value) := by
   have htSaved := ht
   obtain ⟨node, slots, hn, hs, hb, hcount, he, hfreshN, hfreshD, hkey, hbi, hi, hbit, hslot⟩ := ht
@@ -15492,7 +15490,7 @@ theorem foundInsertOpsPath {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (heap : HamtHeap K V) (root : Nat)
     (hash : HashState K) (result : PathResult K V) (after : HamtHeap K V)
     (hrun : runHamt (path heapVectorOps same runtime root hash true) heap = (.ok result, after)) :
-    (round2.hamtOps same runtime).path (.ok (heap, root)) hash true =
+    (layer2.hamtOps same runtime).path (.ok (heap, root)) hash true =
       ⟨result.found, result.present, .ok (after, result.trie), result.index,
         result.bi.x, .ok (after, result.top), result.hash⟩ :=
   routingOpsPathGeneral same runtime heap after root hash true result hrun
@@ -15500,7 +15498,7 @@ theorem foundInsertOpsPath {K V : Type} (same : K → K → Bool)
 /-- The public typed-set wrapper returns the copied top in the insertion action's
 updated heap, with no extra semantic assumption. -/
 theorem foundInsertTypedRun {K V : Type} (same : K → K → Bool)
-    (runtime : HamtObjectIdRuntime K) (dict : PersistentDict K V (round2.PTrie K V))
+    (runtime : HamtObjectIdRuntime K) (dict : PersistentDict K V (layer2.PTrie K V))
     (heap : HamtHeap K V) (root : Nat) (key : K) (value : V)
     (result : PathResult K V) (copied after : HamtHeap K V) (inserted : Option Nat)
     (hd : dict.trie = .ok (heap, root))
@@ -15508,22 +15506,22 @@ theorem foundInsertTypedRun {K V : Type} (same : K → K → Bool)
       heap = (.ok result, copied))
     (hi : runPartialHamt (insert! heapVectorOps runtime result.found result.present result.trie
       result.index result.bi result.hash value) copied = some (.ok inserted, after)) :
-    persistentSetTyped (round2.hamtOps same runtime) dict key value =
+    persistentSetTyped (layer2.hamtOps same runtime) dict key value =
       some (.ok ⟨.ok (after, result.top)⟩) := by
   have hpath := foundInsertOpsPath same runtime heap root (HashState.fromKey runtime key) result copied hp
   unfold persistentSetTyped JuliaLean.base.dict.persistentInsert
   rw [hd]
-  change ((round2.hamtOps same runtime).insert
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).top
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).trie
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).found
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).present
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).index
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).bitmapIndex
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).state value).map
+  change ((layer2.hamtOps same runtime).insert
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).top
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).trie
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).found
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).present
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).index
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).bitmapIndex
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).state value).map
       (Except.map PersistentDict.mk) = _
   rw [hpath]
-  unfold round2.hamtOps round2.runPartialAt
+  unfold layer2.hamtOps layer2.runPartialAt
   dsimp only
   rw [hi] <;> rfl
 
@@ -15531,11 +15529,11 @@ theorem foundInsertTypedRun {K V : Type} (same : K → K → Bool)
 whose actual copied path reports found=true. Collision-growth is a separate case. -/
 theorem persistentSet_foundPreserves {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
-    (dict next : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V))
+    (dict next : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V))
     (key : K) (value : V) (hr : PersistentRoutedRep same runtime dict reference)
-    (hf : ((round2.hamtOps same runtime).path dict.trie
+    (hf : ((layer2.hamtOps same runtime).path dict.trie
       (HashState.fromKey runtime key) true).found = true)
-    (hs : persistentSetTyped (round2.hamtOps same runtime) dict key value = some (.ok next)) :
+    (hs : persistentSetTyped (layer2.hamtOps same runtime) dict key value = some (.ok next)) :
     PersistentRoutedRep same runtime next (rset same reference key value) := by
   obtain ⟨heap, root, pairs, hd, ht, hperm, hrouting, hdistinct⟩ := hr
   obtain ⟨result, copied, focusBase, before, focusPairs, rest,
@@ -15552,16 +15550,16 @@ theorem persistentSet_foundPreserves {K V : Type} (same : K → K → Bool)
       (copyRouting_stored htransport hrouting) hprefix hdistinct hperm hfound
   have hrun := foundInsertTypedRun same runtime dict heap root key value result copied after
     (some bitmap) hd hpath haction
-  have heq : (⟨.ok (after, result.top)⟩ : PersistentDict K V (round2.PTrie K V)) = next :=
+  have heq : (⟨.ok (after, result.top)⟩ : PersistentDict K V (layer2.PTrie K V)) = next :=
     Except.ok.inj (Option.some.inj (hrun.symm.trans hs))
   rw [← heq]
   exact hrep
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: DeleteTransitionWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -15607,31 +15605,31 @@ theorem deleteWrappedPath {K V : Type} (same : K → K → Bool)
     (query : K) (result : PathResult K V)
     (hpath : runHamt (path heapVectorOps same runtime root
       (HashState.fromKey runtime query) true) heap = (.ok result, copied)) :
-    (round2.hamtOps same runtime).path (.ok (heap, root))
+    (layer2.hamtOps same runtime).path (.ok (heap, root))
       (HashState.fromKey runtime query) true =
       ⟨result.found, result.present, .ok (copied, result.trie), result.index,
         result.bi.x, .ok (copied, result.top), result.hash⟩ :=
   routingOpsPathGeneral same runtime heap copied root (HashState.fromKey runtime query) true result hpath
 
-/-- The frozen deletion wrapper chooses the copied top in a miss and edits only
+/-- The deletion wrapper chooses the copied top in a miss and edits only
 its selected focus when both flags are true. -/
 theorem deleteResultEquation {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (heap copied : HamtHeap K V) (root : Nat)
     (query : K) (result : PathResult K V)
     (hpath : runHamt (path heapVectorOps same runtime root
       (HashState.fromKey runtime query) true) heap = (.ok result, copied)) :
-    (persistentDelete (round2.hamtOps same runtime)
-      (⟨.ok (heap, root)⟩ : PersistentDict K V (round2.PTrie K V)) query).trie =
+    (persistentDelete (layer2.hamtOps same runtime)
+      (⟨.ok (heap, root)⟩ : PersistentDict K V (layer2.PTrie K V)) query).trie =
       (if result.found && result.present then
-        (round2.hamtOps same runtime).unset
-          ((round2.hamtOps same runtime).deleteAt (.ok (copied, result.top))
+        (layer2.hamtOps same runtime).unset
+          ((layer2.hamtOps same runtime).deleteAt (.ok (copied, result.top))
             (.ok (copied, result.trie)) result.index)
           (.ok (copied, result.trie)) result.bi.x
       else .ok (copied, result.top)) := by
-  change (let p := (round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime query) true;
+  change (let p := (layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime query) true;
     if p.found && p.present then
-      (round2.hamtOps same runtime).unset
-        ((round2.hamtOps same runtime).deleteAt p.top p.trie p.index) p.trie p.bitmapIndex
+      (layer2.hamtOps same runtime).unset
+        ((layer2.hamtOps same runtime).deleteAt p.top p.trie p.index) p.trie p.bitmapIndex
     else p.top) = _
   simp only [deleteWrappedPath same runtime heap copied root query result hpath]
 
@@ -15643,8 +15641,8 @@ theorem deleteWrappedEdit {K V : Type} (same : K → K → Bool)
     (hn : copied.nodes[result.trie]? = some node)
     (hs : copied.vectors[node.data]? = some slots)
     (hlo : 1 ≤ result.index) (hhi : result.index ≤ slots.length) :
-    (round2.hamtOps same runtime).unset
-      ((round2.hamtOps same runtime).deleteAt (.ok (copied, result.top))
+    (layer2.hamtOps same runtime).unset
+      ((layer2.hamtOps same runtime).deleteAt (.ok (copied, result.top))
         (.ok (copied, result.trie)) result.index)
       (.ok (copied, result.trie)) result.bi.x =
       .ok ({ vectors := copied.vectors.set node.data (slots.eraseIdx (result.index - 1)), nodes := copied.nodes.set result.trie ⟨node.data, node.bitmap &&& (MASK32 ^^^ shiftLeftNat 1 result.bi.x)⟩ }, result.top) := by
@@ -15652,16 +15650,16 @@ theorem deleteWrappedEdit {K V : Type} (same : K → K → Bool)
     {copied with vectors := copied.vectors.set node.data (slots.eraseIdx (result.index - 1))}
   have hdelete : runHamt (do
       let data ← nodeData result.trie
-      round2.heapVectorDeleteAt data result.index) copied = (.ok (), middle) := by
+      layer2.heapVectorDeleteAt data result.index) copied = (.ok (), middle) := by
     rw [persistentHamtBindRun, copyPathNodeDataRun copied result.trie node hn]
     exact updateVectorDeleteRun copied node.data result.index slots hs hlo hhi
-  have hdeleteOps : (round2.hamtOps same runtime).deleteAt (.ok (copied, result.top))
+  have hdeleteOps : (layer2.hamtOps same runtime).deleteAt (.ok (copied, result.top))
       (.ok (copied, result.trie)) result.index = .ok (middle, result.top) := by
-    unfold round2.hamtOps round2.runAt
+    unfold layer2.hamtOps layer2.runAt
     dsimp only
     rw [hdelete]
   rw [hdeleteOps]
-  unfold round2.hamtOps round2.runAt
+  unfold layer2.hamtOps layer2.runAt
   dsimp only
   rw [updateBitmapClearRun middle result.trie result.bi.x node hn] <;> rfl
 
@@ -15669,10 +15667,10 @@ theorem deleteWrappedEdit {K V : Type} (same : K → K → Bool)
 remaining key's independent route, and reference-key uniqueness. -/
 theorem persistentRoutedRep_delete {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
-    (dict : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V)) (query : K)
+    (dict : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V)) (query : K)
     (hr : PersistentRoutedRep same runtime dict reference) :
     PersistentRoutedRep same runtime
-      (persistentDelete (round2.hamtOps same runtime) dict query) (rdel same reference query) := by
+      (persistentDelete (layer2.hamtOps same runtime) dict query) (rdel same reference query) := by
   obtain ⟨heap, root, pairs, hd, htree, hperm, hrouting, hdistinct⟩ := hr
   have he : dict = ⟨.ok (heap, root)⟩ := by
     cases dict
@@ -15780,20 +15778,20 @@ theorem persistentRoutedRep_delete {K V : Type} (same : K → K → Bool)
 set-preservation obligation left. -/
 theorem persistentRoutedTransitions_of_set {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
-    (hset : ∀ (dict next : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V))
+    (hset : ∀ (dict next : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V))
         (key : K) (value : V),
       PersistentRoutedRep same runtime dict reference →
-      persistentSetTyped (round2.hamtOps same runtime) dict key value = some (.ok next) →
+      persistentSetTyped (layer2.hamtOps same runtime) dict key value = some (.ok next) →
       PersistentRoutedRep same runtime next (rset same reference key value)) :
     PersistentRoutedTransitions (V := V) same runtime :=
   ⟨hset, fun dict reference query hr =>
     persistentRoutedRep_delete same runtime hl dict reference query hr⟩
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: GrowthSetBridgeWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -15801,13 +15799,13 @@ open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dic
 copied heap, and returns that heap with the copied top handle. -/
 theorem growthTypedSuccessAction {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K)
-    (dict next : PersistentDict K V (round2.PTrie K V))
+    (dict next : PersistentDict K V (layer2.PTrie K V))
     (heap : HamtHeap K V) (root : Nat) (key : K) (value : V)
     (result : PathResult K V) (copied : HamtHeap K V)
     (hd : dict.trie = .ok (heap, root))
     (hp : runHamt (path heapVectorOps same runtime root (HashState.fromKey runtime key) true)
       heap = (.ok result, copied))
-    (hs : persistentSetTyped (round2.hamtOps same runtime) dict key value = some (.ok next)) :
+    (hs : persistentSetTyped (layer2.hamtOps same runtime) dict key value = some (.ok next)) :
     ∃ inserted after,
       runPartialHamt (insert! heapVectorOps runtime result.found result.present result.trie
         result.index result.bi result.hash value) copied = some (.ok inserted, after) ∧
@@ -15816,17 +15814,17 @@ theorem growthTypedSuccessAction {K V : Type} (same : K → K → Bool)
     result copied hp
   unfold persistentSetTyped JuliaLean.base.dict.persistentInsert at hs
   rw [hd] at hs
-  change ((round2.hamtOps same runtime).insert
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).top
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).trie
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).found
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).present
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).index
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).bitmapIndex
-    ((round2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).state value).map
+  change ((layer2.hamtOps same runtime).insert
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).top
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).trie
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).found
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).present
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).index
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).bitmapIndex
+    ((layer2.hamtOps same runtime).path (.ok (heap, root)) (HashState.fromKey runtime key) true).state value).map
       (Except.map PersistentDict.mk) = some (.ok next) at hs
   rw [hpath] at hs
-  unfold round2.hamtOps round2.runPartialAt at hs
+  unfold layer2.hamtOps layer2.runPartialAt at hs
   dsimp only at hs
   cases ha : runPartialHamt (insert! heapVectorOps runtime result.found result.present
       result.trie result.index result.bi result.hash value) copied with
@@ -15882,7 +15880,7 @@ theorem growthInsert_preservesFocus {K V : Type} (same : K → K → Bool)
     (haction : runPartialHamt (insert! heapVectorOps runtime result.found result.present
       result.trie result.index result.bi result.hash value) before = some (.ok inserted, after)) :
     PersistentRoutedRep same runtime
-      (⟨.ok (after, result.top)⟩ : PersistentDict K V (round2.PTrie K V))
+      (⟨.ok (after, result.top)⟩ : PersistentDict K V (layer2.PTrie K V))
       (rset same reference key value) := by
   have htSaved := ht
   obtain ⟨node, slots, hn, hs, hb, hcount, he, hfreshN, hfreshD, hkey, hbi, hi, hbit, hslot⟩ := ht
@@ -15973,14 +15971,14 @@ theorem growthInsert_preservesFocus {K V : Type} (same : K → K → Bool)
     hnewPerm.trans (persistentReferenceSetPerm same hperm key value), hrouting,
     distinct_rset hd key value⟩
 
-/-- Every successful frozen typed insertion preserves the full independent
+/-- Every successful typed insertion preserves the full independent
 representation once the finite collision-growth routing lemma is available. -/
 theorem persistentRoutedRep_set_of_localGrowth {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
     (hlocal : LocalGrowthRoutingPreservation (V := V) runtime)
-    (dict next : PersistentDict K V (round2.PTrie K V)) (reference : List (K × V))
+    (dict next : PersistentDict K V (layer2.PTrie K V)) (reference : List (K × V))
     (key : K) (value : V) (hr : PersistentRoutedRep same runtime dict reference)
-    (hs : persistentSetTyped (round2.hamtOps same runtime) dict key value = some (.ok next)) :
+    (hs : persistentSetTyped (layer2.hamtOps same runtime) dict key value = some (.ok next)) :
     PersistentRoutedRep same runtime next (rset same reference key value) := by
   have hrSaved := hr
   obtain ⟨heap, root, pairs, hd, ht, hperm, hrouting, hdistinct⟩ := hr
@@ -15996,7 +15994,7 @@ theorem persistentRoutedRep_set_of_localGrowth {K V : Type} (same : K → K → 
       result before focusPairs rest hfinal hcontext hpairs hterminal
       (copyRouting_stored htransport hrouting) hprefix hdistinct hperm hfound inserted after haction
   | true =>
-    have hfoundOps : ((round2.hamtOps same runtime).path dict.trie
+    have hfoundOps : ((layer2.hamtOps same runtime).path dict.trie
         (HashState.fromKey runtime key) true).found = true := by
       rw [hd, foundInsertOpsPath same runtime heap root (HashState.fromKey runtime key)
         result copied hpath]
@@ -16025,22 +16023,22 @@ theorem persistentRoutedTransitions_constructed {K V : Type} (same : K → K →
   persistentRoutedTransitions_of_localGrowth same runtime hl (localGrowthRoutingPreservation runtime)
 
 
-theorem persistentPathSafe_fromConcreteTransitions : round2.PersistentPathSafe :=
+theorem persistentPathSafe_fromConcreteTransitions : layer2.PersistentPathSafe :=
   persistentPathSafe_of_routedTransitions
     (fun _ _ same runtime hl => persistentRoutedTransitions_constructed same runtime hl)
 
 
-theorem persistentCollection_fromConcreteTransitions : round2.PersistentCollectionSemantics :=
+theorem persistentCollection_fromConcreteTransitions : layer2.PersistentCollectionSemantics :=
   persistentCollection_of_routedTransitions
     (fun _ _ same runtime hl => persistentRoutedTransitions_constructed same runtime hl)
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: ReusedWork.lean
 
 /-! Exact target proofs reusing the supplied, already closed source-level theorems. -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 /-- dicts-setindex-lookup. -/
 theorem DictsSetindexLookup_proven : JuliaLean.Proofs.base.dict.DictSetindexLookup :=
@@ -16182,11 +16180,11 @@ theorem DictscovDictMapReduce_proven : JuliaLean.Proofs.base.dict.DictMapReduceM
 theorem DictsOpsAgree_proven : JuliaLean.Proofs.base.dict.DictOperationsAgree :=
   JuliaLean.Proofs.base.dict.DictOperationsAgree_proven
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: ReadOnlyWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
 
@@ -16223,9 +16221,9 @@ theorem initialIteration_none_iff {K V : Type} {hash : K → JInt .u64}
           rw [hrest] at hit
           cases hit
 
-/-- dictscov-dict-l712-v2: exact frozen read-only observation contract. -/
+/-- dictscov-dict-l712-v2: exact read-only observation contract. -/
 theorem DictscovDictL712V2_proven :
-    JuliaLean.Proofs.base.dict.Round3.DictReadOnlyObservations := by
+    JuliaLean.Proofs.base.dict.Layer3.DictReadOnlyObservations := by
   intro K V hash eqKey h hi hbound
   have hr : DictRep hash eqKey h (tlist h) := ⟨hi, List.Perm.refl _⟩
   refine ⟨?_, tlist h, (hr.iterate hbound).1, hi.count⟩
@@ -16234,7 +16232,7 @@ theorem DictscovDictL712V2_proven :
   rw [hi.count]
   exact Iff.trans (beq_iff_eq) List.length_eq_zero_iff
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: MutationWork.lean
 
@@ -16242,7 +16240,7 @@ end JuliaLean.ChatGPT.Batch4.Group1
 The native-index bound is explicit in these helpers; none is presented as an
 unconditional target proof. -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
 open JuliaLean.src.genericmemory_c (DictLayout)
@@ -16253,9 +16251,9 @@ theorem mutationDeleteLookup_of_sizeBound
     (rtK rtV : DictLayout) (h : DictState K V) (m : List (K × V))
     (hl : KeyLaws hash eqKey) (hq : QueryLaws hash eqKey hashQ matchQ)
     (hr : DictRep hash eqKey h m) (hsz : h.size < 2 ^ 63) (q : Q) :
-    ∃ h', deleteKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
+    ∃ h', deleteKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
         .ok h' ∧ DictRep hash eqKey h' (rdel matchQ m q) :=
-  round2.DictDeleteLookup_of_size_lt K V Q hash eqKey hashQ matchQ rtK rtV h m
+  layer2.DictDeleteLookup_of_size_lt K V Q hash eqKey hashQ matchQ rtK rtV h m
     hl hq hr hsz q
 
 theorem mutationPopKey_of_sizeBound
@@ -16266,17 +16264,17 @@ theorem mutationPopKey_of_sizeBound
     (hr : DictRep hash eqKey h m) (hsz : h.size < 2 ^ 63) (q : Q) (default : D) :
     (match rfind matchQ m q with
       | some e => ∃ h',
-          popKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
+          popKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
             .ok (e.2, h') ∧ DictRep hash eqKey h' (rdel matchQ m q)
-      | none => popKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
+      | none => popKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
           .error .keyError) ∧
     (match rfind matchQ m q with
       | some e => ∃ h',
-          popDefault hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q default =
+          popDefault hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q default =
             .ok (.inl e.2, h') ∧ DictRep hash eqKey h' (rdel matchQ m q)
-      | none => popDefault hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV)
+      | none => popDefault hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV)
           h q default = .ok (.inr default, h)) :=
-  round2.DictPopKeyContract_of_size_lt K V Q D hash eqKey hashQ matchQ rtK rtV h m
+  layer2.DictPopKeyContract_of_size_lt K V Q D hash eqKey hashQ matchQ rtK rtV h m
     hl hq hr hsz q default
 
 theorem mutationPopAny_of_sizeBound
@@ -16285,22 +16283,22 @@ theorem mutationPopAny_of_sizeBound
     (hl : KeyLaws hash eqKey) (hr : DictRep hash eqKey h m)
     (hsz : h.size < 2 ^ 63) :
     match m with
-    | [] => popAny (round2.memUnset rtK) (round2.memUnset rtV) h = .error .argumentError
-    | _ :: _ => ∃ e h', popAny (round2.memUnset rtK) (round2.memUnset rtV) h =
+    | [] => popAny (layer2.memUnset rtK) (layer2.memUnset rtV) h = .error .argumentError
+    | _ :: _ => ∃ e h', popAny (layer2.memUnset rtK) (layer2.memUnset rtV) h =
         .ok (e, h') ∧ e ∈ m ∧ DictRep hash eqKey h' (rdel eqKey m e.1) :=
-  round2.DictPopAnyContract_of_size_lt K V hash eqKey rtK rtV h m hl hr hsz
+  layer2.DictPopAnyContract_of_size_lt K V hash eqKey rtK rtV h m hl hr hsz
 
 theorem mutationFilter_of_sizeBound
     (K V : Type) (hash : K → JInt .u64) (eqKey : K → K → Bool)
     (rtK rtV : DictLayout) (h : DictState K V) (m : List (K × V))
     (hl : KeyLaws hash eqKey) (hr : DictRep hash eqKey h m)
     (hsz : h.size < 2 ^ 63) (pred : K × V → Bool) :
-    ∃ h', filterBang (round2.memUnset rtK) (round2.memUnset rtV) pred h = .ok h' ∧
+    ∃ h', filterBang (layer2.memUnset rtK) (layer2.memUnset rtV) pred h = .ok h' ∧
       DictRep hash eqKey h' (m.filter pred) :=
-  round2.DictFilterContract_of_size_lt K V hash eqKey rtK rtV h m hl hr hsz pred
+  layer2.DictFilterContract_of_size_lt K V hash eqKey rtK rtV h m hl hr hsz pred
 
 /-- All structural iteration conjuncts hold for arbitrary finite lists. The
-count conjunct describes the exact frozen native arithmetic, including wrap. -/
+count conjunct describes the exact native arithmetic, including wrap. -/
 theorem immutableCollection_with_wrappingCount
     (K V : Type) (d : ImmutableDict K V) :
     immutableIterate (immutableEmpty K V) = none ∧
@@ -16308,17 +16306,17 @@ theorem immutableCollection_with_wrappingCount
       immutableIterate (p :: rest) = some (p, rest) ∧
       immutableIterate d [] = none ∧
       immutableIterate d (p :: rest) = some (p, rest)) ∧
-    immutableLength (fun p x => .ok (round2.immCount p x)) d =
+    immutableLength (fun p x => .ok (layer2.immCount p x)) d =
       .ok (JInt.wrap .i64 (immutableCollect d).length).val.toNat ∧
     immutableIsEmpty d = (immutableIterate d).isNone ∧
     immutableEmptyLike K V d = immutableEmpty K V ∧
     immutableCollect (immutableEmptyLike K V d) = [] := by
   refine ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl⟩, ?_, ?_, rfl, rfl⟩
-  · change Except.ok (round2.immCount (fun _ => true) d) = _
-    rw [round2.immCount_true_eq]
+  · change Except.ok (layer2.immCount (fun _ => true) d) = _
+    rw [layer2.immCount_true_eq]
   · cases d <;> rfl
 
-/-- The complete frozen conclusion, restricted only by a native count bound. -/
+/-- The complete conclusion, restricted only by a native count bound. -/
 theorem immutableCollection_of_lengthBound
     (K V : Type) (d : ImmutableDict K V) (h : d.length < 2 ^ 63) :
     immutableIterate (immutableEmpty K V) = none ∧
@@ -16326,18 +16324,18 @@ theorem immutableCollection_of_lengthBound
       immutableIterate (p :: rest) = some (p, rest) ∧
       immutableIterate d [] = none ∧
       immutableIterate d (p :: rest) = some (p, rest)) ∧
-    immutableLength (fun p x => .ok (round2.immCount p x)) d =
+    immutableLength (fun p x => .ok (layer2.immCount p x)) d =
       .ok (immutableCollect d).length ∧
     immutableIsEmpty d = (immutableIterate d).isNone ∧
     immutableEmptyLike K V d = immutableEmpty K V ∧
     immutableCollect (immutableEmptyLike K V d) = [] :=
-  round2.ImmutableDictCollectionSemantics_of_length_lt K V d h
+  layer2.ImmutableDictCollectionSemantics_of_length_lt K V d h
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
 -- Source section: RefutationWork.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 /-- A 17-entry table and the scalar Int64 hint 2^62 reach a 16-slot rehash. -/
 theorem DictsSizehintWrapHang_refuted :
@@ -16354,24 +16352,24 @@ theorem DictsImmutabledictToDict_refuted :
     ¬ JuliaLean.Proofs.base.dict.ImmutableDictToDict :=
   JuliaLean.Proofs.base.dict.ImmutableDictToDict_refuted
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 
-namespace JuliaLean.ChatGPT.Batch4.Group1
+namespace JuliaLean.Derived.Topic4.Group1
 
 
-theorem MemsafetyDictPersistentPath_proven : JuliaLean.Proofs.base.dict.round2.PersistentPathSafe :=
+theorem MemsafetyDictPersistentPath_proven : JuliaLean.Proofs.base.dict.layer2.PersistentPathSafe :=
   persistentPathSafe_fromConcreteTransitions
 
 
-theorem DictscovDictPersistentCollection_proven : JuliaLean.Proofs.base.dict.round2.PersistentCollectionSemantics :=
+theorem DictscovDictPersistentCollection_proven : JuliaLean.Proofs.base.dict.layer2.PersistentCollectionSemantics :=
   persistentCollection_fromConcreteTransitions
 
-end JuliaLean.ChatGPT.Batch4.Group1
+end JuliaLean.Derived.Topic4.Group1
 end
 
 section
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 open JuliaLean JuliaLean.base.dict JuliaLean.Proofs.base.dict
 open JuliaLean.src.genericmemory_c (DictLayout)
 
@@ -16386,11 +16384,11 @@ theorem mutationDeleteAt_of_indexBound
     (hi1 : 1 ≤ i) (hi2 : i ≤ h.size) (he : ent h i = some e)
     (hm : matchQ q e.1 = true) (hi64 : i < 2 ^ 63) :
     DictRep hash eqKey
-        (deleteAt (round2.memUnset rtK) (round2.memUnset rtV) h i)
+        (deleteAt (layer2.memUnset rtK) (layer2.memUnset rtV) h i)
         (rdel matchQ m q) ∧
-      (deleteAt (round2.memUnset rtK) (round2.memUnset rtV) h i).count = h.count - 1 := by
-  rw [round2.deleteAt_clampUnset63 rtK rtV h i hi64]
-  exact hr.deleteAt hl (round2.clampUnset63_law rtK) (round2.clampUnset63_law rtV)
+      (deleteAt (layer2.memUnset rtK) (layer2.memUnset rtV) h i).count = h.count - 1 := by
+  rw [layer2.deleteAt_clampUnset63 rtK rtV h i hi64]
+  exact hr.deleteAt hl (layer2.clampUnset63_law rtK) (layer2.clampUnset63_law rtV)
     hq hi1 hi2 he hm
 
 /-- All three key-based mutation wrappers agree with the law-abiding clamped
@@ -16402,16 +16400,16 @@ theorem mutationWrappers_of_probeBound
     (hl : KeyLaws hash eqKey) (hq : QueryLaws hash eqKey hashQ matchQ)
     (hr : DictRep hash eqKey h m) (q : Q) (default : D)
     (hslot : ∀ i : Nat, htKeyindex hashQ matchQ h q = .ok (i : Int) → i < 2 ^ 63) :
-    deleteKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
-        deleteKey hashQ matchQ (round2.clampUnset63 (round2.memUnset rtK))
-          (round2.clampUnset63 (round2.memUnset rtV)) h q ∧
-    popKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
-        popKey hashQ matchQ (round2.clampUnset63 (round2.memUnset rtK))
-          (round2.clampUnset63 (round2.memUnset rtV)) h q ∧
-    popDefault hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q default =
-        popDefault hashQ matchQ (round2.clampUnset63 (round2.memUnset rtK))
-          (round2.clampUnset63 (round2.memUnset rtV)) h q default := by
-  rcases round2.htKeyindex_le_size hl hq hr q with hk | ⟨i, hk, hi1, _⟩
+    deleteKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
+        deleteKey hashQ matchQ (layer2.clampUnset63 (layer2.memUnset rtK))
+          (layer2.clampUnset63 (layer2.memUnset rtV)) h q ∧
+    popKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
+        popKey hashQ matchQ (layer2.clampUnset63 (layer2.memUnset rtK))
+          (layer2.clampUnset63 (layer2.memUnset rtV)) h q ∧
+    popDefault hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q default =
+        popDefault hashQ matchQ (layer2.clampUnset63 (layer2.memUnset rtK))
+          (layer2.clampUnset63 (layer2.memUnset rtV)) h q default := by
+  rcases layer2.htKeyindex_le_size hl hq hr q with hk | ⟨i, hk, hi1, _⟩
   · unfold deleteKey popKey popDefault
     rw [hk]
     exact ⟨rfl, rfl, rfl⟩
@@ -16420,13 +16418,13 @@ theorem mutationWrappers_of_probeBound
     refine ⟨?_, ?_, ?_⟩
     · unfold deleteKey
       rw [hk, except_ok_bind, except_ok_bind, ite_eq_left (by omega), ite_eq_left (by omega), hiNat]
-      rw [round2.deleteAt_clampUnset63 rtK rtV h i hi64]
+      rw [layer2.deleteAt_clampUnset63 rtK rtV h i hi64]
     · unfold popKey
       rw [hk, except_ok_bind, except_ok_bind, ite_eq_left (by omega), ite_eq_left (by omega), hiNat]
-      exact round2.popAt_clampUnset63 rtK rtV h i hi64
+      exact layer2.popAt_clampUnset63 rtK rtV h i hi64
     · unfold popDefault
       rw [hk, except_ok_bind, except_ok_bind, ite_eq_left (by omega), ite_eq_left (by omega), hiNat]
-      rw [round2.popAt_clampUnset63 rtK rtV h i hi64]
+      rw [layer2.popAt_clampUnset63 rtK rtV h i hi64]
 
 /-- Full deletion conclusion with an operation-specific native-index premise. -/
 theorem mutationDeleteLookup_of_probeBound
@@ -16436,10 +16434,10 @@ theorem mutationDeleteLookup_of_probeBound
     (hl : KeyLaws hash eqKey) (hq : QueryLaws hash eqKey hashQ matchQ)
     (hr : DictRep hash eqKey h m) (q : Q)
     (hslot : ∀ i : Nat, htKeyindex hashQ matchQ h q = .ok (i : Int) → i < 2 ^ 63) :
-    ∃ h', deleteKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
+    ∃ h', deleteKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
         .ok h' ∧ DictRep hash eqKey h' (rdel matchQ m q) := by
   rw [(mutationWrappers_of_probeBound rtK rtV hl hq hr q () hslot).1]
-  exact hr.deleteKey hl (round2.clampUnset63_law rtK) (round2.clampUnset63_law rtV) hq q
+  exact hr.deleteKey hl (layer2.clampUnset63_law rtK) (layer2.clampUnset63_law rtV) hq q
 
 /-- Both key-pop conclusions with an operation-specific native-index premise. -/
 theorem mutationPopKey_of_probeBound
@@ -16451,30 +16449,30 @@ theorem mutationPopKey_of_probeBound
     (hslot : ∀ i : Nat, htKeyindex hashQ matchQ h q = .ok (i : Int) → i < 2 ^ 63) :
     (match rfind matchQ m q with
       | some e => ∃ h',
-          popKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
+          popKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
             .ok (e.2, h') ∧ DictRep hash eqKey h' (rdel matchQ m q)
-      | none => popKey hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q =
+      | none => popKey hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q =
           .error .keyError) ∧
     (match rfind matchQ m q with
       | some e => ∃ h',
-          popDefault hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV) h q default =
+          popDefault hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV) h q default =
             .ok (.inl e.2, h') ∧ DictRep hash eqKey h' (rdel matchQ m q)
-      | none => popDefault hashQ matchQ (round2.memUnset rtK) (round2.memUnset rtV)
+      | none => popDefault hashQ matchQ (layer2.memUnset rtK) (layer2.memUnset rtV)
           h q default = .ok (.inr default, h)) := by
   have hw := mutationWrappers_of_probeBound rtK rtV hl hq hr q default hslot
   rw [hw.2.1, hw.2.2]
-  exact ⟨hr.popKey hl (round2.clampUnset63_law rtK) (round2.clampUnset63_law rtV) hq q,
-    hr.popDefault hl (round2.clampUnset63_law rtK) (round2.clampUnset63_law rtV) hq q default⟩
+  exact ⟨hr.popKey hl (layer2.clampUnset63_law rtK) (layer2.clampUnset63_law rtV) hq q,
+    hr.popDefault hl (layer2.clampUnset63_law rtK) (layer2.clampUnset63_law rtV) hq q default⟩
 
-/-- Exact admissible domain of the frozen immutable dictionary length clause.
+/-- Exact admissible domain of the immutable dictionary length clause.
 This is a symbolic statement about the model, with no oversized Julia allocation. -/
 theorem immutableLength_correct_iff_lengthBound
     (K V : Type) (d : ImmutableDict K V) :
-    immutableLength (fun p x => .ok (round2.immCount p x)) d =
+    immutableLength (fun p x => .ok (layer2.immCount p x)) d =
         .ok (immutableCollect d).length ↔ d.length < 2 ^ 63 := by
-  change Except.ok (round2.immCount (fun _ => true) d) =
+  change Except.ok (layer2.immCount (fun _ => true) d) =
     (Except.ok (immutableCollect d).length : DictResult Nat) ↔ d.length < 2 ^ 63
-  rw [Except.ok.injEq, round2.immCount_true_eq, immutableCollect_eq]
+  rw [Except.ok.injEq, layer2.immCount_true_eq, immutableCollect_eq]
   constructor
   · intro h
     have hu := (JInt.wrap .i64 (d.length : Int)).property.2
@@ -16488,7 +16486,7 @@ theorem immutableLength_correct_iff_lengthBound
     exact Int.toNat_natCast d.length
 
 /-- Every other immutable collection clause is unconditional, so the same
-native-length bound is necessary and sufficient for the whole frozen conclusion. -/
+native-length bound is necessary and sufficient for the whole conclusion. -/
 theorem immutableCollection_correct_iff_lengthBound
     (K V : Type) (d : ImmutableDict K V) :
     (immutableIterate (immutableEmpty K V) = none ∧
@@ -16496,7 +16494,7 @@ theorem immutableCollection_correct_iff_lengthBound
       immutableIterate (p :: rest) = some (p, rest) ∧
       immutableIterate d [] = none ∧
       immutableIterate d (p :: rest) = some (p, rest)) ∧
-    immutableLength (fun p x => .ok (round2.immCount p x)) d =
+    immutableLength (fun p x => .ok (layer2.immCount p x)) d =
       .ok (immutableCollect d).length ∧
     immutableIsEmpty d = (immutableIterate d).isNone ∧
     immutableEmptyLike K V d = immutableEmpty K V ∧
@@ -16505,14 +16503,14 @@ theorem immutableCollection_correct_iff_lengthBound
   · intro h
     exact (immutableLength_correct_iff_lengthBound K V d).1 h.2.2.1
   · intro h
-    exact round2.ImmutableDictCollectionSemantics_of_length_lt K V d h
+    exact layer2.ImmutableDictCollectionSemantics_of_length_lt K V d h
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 
 open JuliaLean JuliaLean.base.hamt JuliaLean.base.dict JuliaLean.Proofs.base.dict
-open JuliaLean.ChatGPT.Batch4.Group1
+open JuliaLean.Derived.Topic4.Group1
 
 /-- A checked leaf read returns its stored value through the concrete operation record. -/
 theorem persistentLeafValueOfRead {K V : Type} (same : K → K → Bool)
@@ -16521,8 +16519,8 @@ theorem persistentLeafValueOfRead {K V : Type} (same : K → K → Bool)
     (hread : runHamt (do
       let node ← readNode root
       heapVectorOps.get node.data index) heap = (.ok (.leaf leaf), heap)) :
-    (round2.hamtOps same runtime).leafValue (.ok (heap, root)) index = some leaf.val := by
-  unfold round2.hamtOps round2.runTrie
+    (layer2.hamtOps same runtime).leafValue (.ok (heap, root)) index = some leaf.val := by
+  unfold layer2.hamtOps layer2.runTrie
   dsimp only
   rw [← bind_assoc, persistentHamtBindRun, hread]
   rfl
@@ -16533,8 +16531,8 @@ theorem persistentKeyGetPresent {K V : Type} (same : K → K → Bool)
     (query : K) (leaf : Leaf K V)
     (hr : RoutedLeaf runtime heap root (HashState.fromKey runtime query) leaf)
     (heq : same leaf.key query = true) :
-    persistentKeyGet (round2.hamtOps same runtime)
-      (⟨.ok (heap, root)⟩ : PersistentDict K V (round2.PTrie K V)) query = some leaf.val := by
+    persistentKeyGet (layer2.hamtOps same runtime)
+      (⟨.ok (heap, root)⟩ : PersistentDict K V (layer2.PTrie K V)) query = some leaf.val := by
   obtain ⟨result, hpath, hf, hp, hread⟩ := routedLeaf_path same hr
   have hlevel := routedLeaf_opsNonempty same hr
   have hfound : result.found = true := hf.trans heq
@@ -16548,8 +16546,8 @@ theorem persistentKeyGetOfRoutedTree {K V : Type} (same : K → K → Bool)
     (heap : HamtHeap K V) {root : Nat} {pairs reference : List (K × V)}
     (hr : TrieRep heap root pairs) (hperm : List.Perm pairs reference)
     (hrouting : StoredRouting runtime heap root pairs) (query : K) :
-    persistentKeyGet (round2.hamtOps same runtime)
-      (⟨.ok (heap, root)⟩ : PersistentDict K V (round2.PTrie K V)) query =
+    persistentKeyGet (layer2.hamtOps same runtime)
+      (⟨.ok (heap, root)⟩ : PersistentDict K V (layer2.PTrie K V)) query =
       rlookup same reference query := by
   cases hf : rfind same reference query with
   | none =>
@@ -16567,9 +16565,9 @@ theorem persistentKeyGetOfRoutedTree {K V : Type} (same : K → K → Bool)
 /-- The existing preservation proof supplies the routed tree for every API history. -/
 theorem persistentKeyGetOfAPIHistory {K V : Type} (same : K → K → Bool)
     (runtime : HamtObjectIdRuntime K) (hl : KeyLaws runtime.objectid same)
-    {dict : PersistentDict K V (round2.PTrie K V)} {reference : List (K × V)}
-    (hr : round2.PRep (round2.hamtOps same runtime) same dict reference) (query : K) :
-    persistentKeyGet (round2.hamtOps same runtime) dict query = rlookup same reference query := by
+    {dict : PersistentDict K V (layer2.PTrie K V)} {reference : List (K × V)}
+    (hr : layer2.PRep (layer2.hamtOps same runtime) same dict reference) (query : K) :
+    persistentKeyGet (layer2.hamtOps same runtime) dict query = rlookup same reference query := by
   have hrouted := persistentRoutedRep_of_transitions same runtime
     (persistentRoutedTransitions_constructed same runtime hl) hr
   obtain ⟨heap, root, pairs, hd, ht, hp, hrouting, _⟩ := hrouted
@@ -16581,39 +16579,39 @@ theorem persistentKeyGetOfAPIHistory {K V : Type} (same : K → K → Bool)
   exact persistentKeyGetOfRoutedTree same runtime hl heap ht hp hrouting query
 
 /-- dictscov-dict-persistent-lookup. -/
-theorem DictscovDictPersistentLookup_proven : JuliaLean.Proofs.base.dict.round2.PersistentLookupSemantics := by
+theorem DictscovDictPersistentLookup_proven : JuliaLean.Proofs.base.dict.layer2.PersistentLookupSemantics := by
   intro K V D same runtime hl dict reference hrep query default fallback
-  exact round2.PersistentLookupSemantics_of_keyGet default fallback
+  exact layer2.PersistentLookupSemantics_of_keyGet default fallback
     (persistentKeyGetOfAPIHistory same runtime hl hrep query)
 
 /-- dictscov-dict-persistent-membership. -/
-theorem DictscovDictPersistentMembership_proven : JuliaLean.Proofs.base.dict.round2.PersistentPairMembershipSemantics := by
+theorem DictscovDictPersistentMembership_proven : JuliaLean.Proofs.base.dict.layer2.PersistentPairMembershipSemantics := by
   intro K V R same runtime hl dict reference hrep pair valueEq
-  exact round2.PersistentPairMembershipSemantics_of_keyGet pair valueEq
+  exact layer2.PersistentPairMembershipSemantics_of_keyGet pair valueEq
     (persistentKeyGetOfAPIHistory same runtime hl hrep pair.1)
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
 end
 
 namespace JuliaLean.Proofs.base.dict
 
-open JuliaLean.Registry
+open JuliaLean JuliaLean.base.dict JuliaLean.Registry
 
-theorem DictDeleteLookup_nativeDomain_proven : round2.DictDeleteLookup :=
-  round2.DictDeleteLookup_of_size_lt
+theorem DictDeleteLookup_nativeDomain_proven : layer2.DictDeleteLookup :=
+  layer2.DictDeleteLookup_of_size_lt
 
-theorem DictPopKeyContract_nativeDomain_proven : round2.DictPopKeyContract :=
-  round2.DictPopKeyContract_of_size_lt
+theorem DictPopKeyContract_nativeDomain_proven : layer2.DictPopKeyContract :=
+  layer2.DictPopKeyContract_of_size_lt
 
-theorem DictPopAnyContract_nativeDomain_proven : round2.DictPopAnyContract :=
-  round2.DictPopAnyContract_of_size_lt
+theorem DictPopAnyContract_nativeDomain_proven : layer2.DictPopAnyContract :=
+  layer2.DictPopAnyContract_of_size_lt
 
-theorem DictFilterContract_nativeDomain_proven : round2.DictFilterContract :=
-  round2.DictFilterContract_of_size_lt
+theorem DictFilterContract_nativeDomain_proven : layer2.DictFilterContract :=
+  layer2.DictFilterContract_of_size_lt
 
-theorem ImmutableDictCollectionSemantics_nativeDomain_proven : round2.ImmutableDictCollectionSemantics :=
-  round2.ImmutableDictCollectionSemantics_of_length_lt
+theorem ImmutableDictCollectionSemantics_nativeDomain_proven : layer2.ImmutableDictCollectionSemantics :=
+  layer2.ImmutableDictCollectionSemantics_of_length_lt
 
 /-- Every source-constructed PersistentDict update returns a dictionary whose lookup
 returns the inserted value. The full success-and-lookup guarantee is retained.
@@ -16622,85 +16620,276 @@ def PersistentSetGet : Prop :=
   ∀ (K V : Type) (egal : K → K → Bool)
     (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K),
     KeyLaws runtime.objectid egal →
-    ∀ (d : JuliaLean.base.dict.PersistentDict K V (round2.PTrie K V)) (m : List (K × V)),
-    round2.PRep (round2.hamtOps egal runtime) egal d m →
+    ∀ (d : JuliaLean.base.dict.PersistentDict K V (layer2.PTrie K V)) (m : List (K × V)),
+    layer2.PRep (layer2.hamtOps egal runtime) egal d m →
     ∀ (key : K) (value : V), ∃ updated,
-      JuliaLean.base.dict.persistentSetTyped (round2.hamtOps egal runtime) d key value =
+      JuliaLean.base.dict.persistentSetTyped (layer2.hamtOps egal runtime) d key value =
         some (.ok updated) ∧
-      JuliaLean.base.dict.persistentGetindex (round2.hamtOps egal runtime) updated key = .ok value
+      JuliaLean.base.dict.persistentGetindex (layer2.hamtOps egal runtime) updated key = .ok value
 
 theorem persistentSetGet_refuted : ¬ PersistentSetGet := by
   intro claim
-  apply JuliaLean.ChatGPT.Batch4.Group1.DictsPersistentdictNothrow_refuted
+  apply JuliaLean.Derived.Topic4.Group1.DictsPersistentdictNothrow_refuted
   intro K V egal runtime lawful d pairs represented key value
   obtain ⟨updated, inserted, _⟩ := claim K V egal runtime lawful d pairs represented key value
   exact ⟨updated, inserted⟩
 
+def PersistentSetGetReasonable : Prop :=
+  ∀ (K V : Type) (egal : K → K → Bool)
+    (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K),
+    KeyLaws runtime.objectid egal →
+    ∀ (d : JuliaLean.base.dict.PersistentDict K V (layer2.PTrie K V)) (m : List (K × V)),
+    JuliaLean.Reasonable.ReasonableInt (m.length : Int) →
+    layer2.PRep (layer2.hamtOps egal runtime) egal d m →
+    ∀ (key : K) (value : V), ∃ updated,
+      JuliaLean.base.dict.persistentSetTyped (layer2.hamtOps egal runtime) d key value =
+        some (.ok updated) ∧
+      JuliaLean.base.dict.persistentGetindex (layer2.hamtOps egal runtime) updated key = .ok value
+
+theorem PersistentSetGetReasonable_weaken :
+    PersistentSetGet → PersistentSetGetReasonable :=
+  fun h K V egal runtime hl d m _ => h K V egal runtime hl d m
+
+theorem PersistentSetGetReasonable_refuted : ¬ PersistentSetGetReasonable := by
+  intro claim
+  obtain ⟨updated, inserted, _⟩ := claim
+    JuliaLean.Derived.Topic4.Group1.PersistentCollisionKey Unit
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionEq
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionRuntime
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionKeyLaws
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionDict
+    [(.unsignedWord, ())] (by decide)
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionRep .signedWord ()
+  rw [JuliaLean.Derived.Topic4.Group1.persistentCollisionSetError] at inserted
+  cases inserted
+
+def PersistentSetNothrowReasonable : Prop :=
+  ∀ (K V : Type) (egal : K → K → Bool)
+    (runtime : JuliaLean.base.hamt.HamtObjectIdRuntime K),
+    KeyLaws runtime.objectid egal →
+    ∀ (d : JuliaLean.base.dict.PersistentDict K V (layer2.PTrie K V)) (m : List (K × V)),
+    JuliaLean.Reasonable.ReasonableInt (m.length : Int) →
+    layer2.PRep (layer2.hamtOps egal runtime) egal d m → ∀ (k : K) (v : V),
+    ∃ d', JuliaLean.base.dict.persistentSetTyped (layer2.hamtOps egal runtime) d k v = some (.ok d')
+
+theorem PersistentSetNothrowReasonable_weaken :
+    layer2.PersistentSetNothrow → PersistentSetNothrowReasonable :=
+  fun h K V egal runtime hl d m _ => h K V egal runtime hl d m
+
+theorem PersistentSetNothrowReasonable_refuted : ¬ PersistentSetNothrowReasonable := by
+  intro h
+  obtain ⟨d', hd⟩ := h
+    JuliaLean.Derived.Topic4.Group1.PersistentCollisionKey Unit
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionEq
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionRuntime
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionKeyLaws
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionDict
+    [(.unsignedWord, ())] (by decide)
+    JuliaLean.Derived.Topic4.Group1.persistentCollisionRep .signedWord ()
+  rw [JuliaLean.Derived.Topic4.Group1.persistentCollisionSetError] at hd
+  cases hd
+
+def ImmutableDictSetGetReasonable : Prop :=
+  ∀ (K V Q W : Type) (keyConv : ValueConv Q K) (valueConv : ValueConv W V)
+    (eqKey : K → Q → Bool) (d d' : ImmutableDict K V) (value : W) (key : Q) (v : V),
+    JuliaLean.Reasonable.ReasonableInt (d.length : Int) →
+    convertValue valueConv value = .ok v →
+    (setindexImmutable keyConv valueConv d value key = .ok d' ∨
+      immutableExtend keyConv valueConv d (key, value) = .ok d') →
+    immutableGetindex eqKey d' key = .ok v
+
+theorem ImmutableDictSetGetReasonable_weaken :
+    layer2.ImmutableDictSetGet → ImmutableDictSetGetReasonable :=
+  fun h K V Q W keyConv valueConv eqKey d d' value key v _ =>
+    h K V Q W keyConv valueConv eqKey d d' value key v
+
+theorem ImmutableDictSetGetReasonable_refuted : ¬ ImmutableDictSetGetReasonable := by
+  intro h
+  have := h Nat Unit Nat Unit lossyConv (fieldConv Unit) (fun k q => k == q) [] [(0, ())] () 1 ()
+    (by decide) rfl (Or.inl rfl)
+  simp [immutableGetindex] at this
+
+def ImmutableDictInMissingReasonable : Prop :=
+  ∀ (K V Q W : Type) (eqKey : K → Q → Bool) (d : ImmutableDict K V) (pair : Q × W),
+    JuliaLean.Reasonable.ReasonableInt (d.length : Int) →
+    ((immutableCollect d).any fun e => eqKey e.1 pair.1) = true →
+    immutableIn eqKey (fun _ _ => .ok none) pair d = .ok none
+
+theorem ImmutableDictInMissingReasonable_weaken :
+    ImmutableDictInMissing → ImmutableDictInMissingReasonable :=
+  fun h K V Q W eqKey d pair _ => h K V Q W eqKey d pair
+
+theorem ImmutableDictInMissingReasonable_refuted : ¬ ImmutableDictInMissingReasonable := by
+  intro h
+  have := h Nat Nat Nat Nat (fun k q => k == q) [(0, 1)] (0, 0) (by decide) rfl
+  simp [immutableIn] at this
+
+def ImmutableDictToDictReasonable : Prop :=
+  ∀ (K V D : Type) (hash : K → JInt .u64) (eqKey : K → K → Bool) (tablesz : Nat → Nat)
+    (maxValues : Nat) (cld : JInt .i64 → JInt .i64)
+    (count : (K × V → Bool) → ImmutableDict K V → Nat)
+    (eltype : ImmutableDict K V → Type)
+    (dictWithEltype : (ImmutableDict K V → DictResult (DictState K V)) → ImmutableDict K V → Type → DictResult (DictState K V))
+    (d : ImmutableDict K V) (h : DictState K V),
+    JuliaLean.Reasonable.ReasonableInt (d.length : Int) →
+    KeyLaws hash eqKey → TableszLaw tablesz → CountLaw count →
+    (∀ ctor kv T, dictWithEltype ctor kv T = ctor kv) →
+    (dictInferred hash eqKey tablesz maxValues (fun x => .ok (cld x)) (typedKey eqKey) (fieldConv V)
+      (fun _ => true)
+      (fun x => do
+        let len ← immutableLength (fun p y => .ok (count p y)) x
+        .ok (JInt.lit .i64 (Int.ofNat len)))
+      immutableIterStep (fun x => x.length + 1) eltype dictWithEltype d = .ok h ∨
+     dictFromIterator hash eqKey tablesz maxValues (fun x => .ok (cld x)) (typedKey eqKey) (fieldConv V)
+      (fun _ => true)
+      (fun x => do
+        let len ← immutableLength (fun p y => .ok (count p y)) x
+        .ok (JInt.lit .i64 (Int.ofNat len)))
+      immutableIterStep (fun x => x.length + 1) d = .ok h) →
+    ∀ (key : K) (default : D), JuliaLean.base.dict.get hash eqKey h key default =
+      .ok (immutableGet eqKey d key default)
+
+theorem ImmutableDictToDictReasonable_weaken :
+    ImmutableDictToDict → ImmutableDictToDictReasonable :=
+  fun h K V D hash eqKey tablesz maxValues cld count eltype dictWithEltype d t _ =>
+    h K V D hash eqKey tablesz maxValues cld count eltype dictWithEltype d t
+
+theorem ImmutableDictToDictReasonable_refuted : ¬ ImmutableDictToDictReasonable := by
+  intro hT
+  let count : (Nat × Nat → Bool) → ImmutableDict Nat Nat → Nat :=
+    fun p d => (immutableCollect d).countP p
+  have hcount : CountLaw count := fun _ _ => rfl
+  have hb := DictIteratorConstructorSemantics_proven Nat Nat Nat Nat (ImmutableDict Nat Nat)
+    (ImmutableDict Nat Nat) (JInt .i64) natHash natEq tableszSpec (2 ^ 63 - 1) cldSpec
+    (typedKey natEq) (fieldConv Nat) (fun _ => true)
+    (fun x => do
+      let len ← immutableLength (fun p y => .ok (count p y)) x
+      .ok (JInt.lit .i64 (Int.ofNat len)))
+    immutableIterStep (fun x => x.length + 1) [(0, 2), (0, 1)] [(0, 2), (0, 1)]
+    natKeyLaws (fun _ => rfl) (iterCollectPairs_immutableIterStep [(0, 2), (0, 1)])
+  dsimp only [bind, Except.bind, DictInteger.toInt] at hb
+  rw [show refBuild natEq (typedKey natEq) (fieldConv Nat) [(0, 2), (0, 1)] =
+    .ok [(0, 1)] from rfl] at hb
+  obtain ⟨h, hh, hr⟩ := hb
+  have hlook := (DictLookupSemantics_proven Nat Nat Nat Nat Nat Nat natHash natEq natHash natEq h
+    [(0, 1)] natKeyLaws natKeyLaws.query hr 0 0 0 (fun _ => .ok 0)).2.1
+  have := hT Nat Nat Nat natHash natEq tableszSpec (2 ^ 63 - 1) cldSpec count
+    (fun _ => Nat × Nat) (fun ctor kv _ => ctor kv) [(0, 2), (0, 1)] h (by decide) natKeyLaws
+    (fun _ => rfl) hcount (fun _ _ _ => rfl) (Or.inl hh) 0 0
+  rw [hlook] at this
+  simp [rlookup, rfind, immutableGet, natEq] at this
+
+def DictSizehintTotalReasonable : Prop :=
+  ∀ (K V : Type) (hash : K → JInt .u64) (eqKey : K → K → Bool) (tablesz : Nat → Nat)
+    (maxValues : Nat) (cld : JInt .i64 → JInt .i64) (h : DictState K V) (m : List (K × V)),
+    JuliaLean.Reasonable.ReasonableInt (m.length : Int) →
+    KeyLaws hash eqKey → TableszLaw tablesz → MaxValuesLaw eqKey maxValues → CldLaw cld →
+    DictRep hash eqKey h m → ∀ (n : JInt .i64) (shrink : Bool),
+    JuliaLean.Reasonable.ReasonableJInt n →
+    ∃ h', sizehint hash tablesz maxValues (fun x => .ok (cld x)) h n shrink = .ok h' ∧ DictRep hash eqKey h' m
+
+theorem DictSizehintTotalReasonable_weaken :
+    DictSizehintTotal → DictSizehintTotalReasonable :=
+  fun h K V hash eqKey tablesz maxValues cld t m _ hl htz hmv hcld hr n shrink _ =>
+    h K V hash eqKey tablesz maxValues cld t m hl htz hmv hcld hr n shrink
+
+theorem DictSizehintTotalReasonable_proven : DictSizehintTotalReasonable := by
+  intro K V hash eqKey tablesz maxValues cld h m hml _ htz hmv hcld hr n shrink hn
+  have hc : h.count ≤ 2 ^ 61 := by
+    have heq : h.count = m.length := by rw [hr.1.count, hr.2.length_eq]
+    change (m.length : Int).natAbs ≤ 2 ^ 31 at hml
+    omega
+  have hnle : n.val ≤ 2 ^ 61 := by
+    change n.val.natAbs ≤ 2 ^ 31 at hn
+    omega
+  obtain ⟨h', h1, h2, -⟩ := sizehint_spec htz hmv hcld hr hc n hnle shrink
+  exact ⟨h', h1, h2⟩
+
+def DictShowLimitEllipsisReasonable : Prop :=
+  ∀ (C D K V : Type) (ops : DictShowOps C D K V) (io : C) (d : D),
+    JuliaLean.Reasonable.ReasonableInt ((ops.pairs d).length : Int) →
+    ops.isEmpty d = (ops.pairs d).isEmpty → ops.circular io d = false →
+    (∀ c p, ops.showPair c p ≠ "…") → (∀ c x, ops.typePrefix c x ≠ "…") →
+    ("…" ∈ showDict ops io d ↔ ops.getLimit io = true ∧ 10 < (ops.pairs d).length)
+
+theorem DictShowLimitEllipsisReasonable_weaken :
+    DictShowLimitEllipsis → DictShowLimitEllipsisReasonable :=
+  fun h C D K V ops io d _ => h C D K V ops io d
+
+theorem DictShowLimitEllipsisReasonable_refuted : ¬ DictShowLimitEllipsisReasonable := by
+  intro h
+  have := h Unit (List (Nat × Nat)) Nat Nat showOps10 () ((List.range 10).map fun i => (i, i))
+    (by decide) rfl rfl (fun _ _ => show "p" ≠ "…" by decide) (fun _ _ => show "Dict" ≠ "…" by decide)
+  have hmem : "…" ∈ showDict showOps10 () ((List.range 10).map fun i => (i, i)) := by decide
+  exact absurd (this.1 hmem).2 (by decide)
+
 def entries : List Entry :=
   let retained := oldEntries.filter fun entry =>
-    !(round2Entries.any fun replacement => replacement.id == entry.id)
+    !(layer2Entries.any fun replacement => replacement.id == entry.id)
   let combined := (retained.map fun entry =>
-    if round1ApprovedIds.contains entry.id then entry
-    else { entry with status := .todo, thm := none }) ++ round2Entries ++ [
+    if layer1ApprovedIds.contains entry.id then entry
+    else { entry with status := .todo, thm := none }) ++ layer2Entries ++ [
   { id := "dicts-persistentdict-objectid-collision", juliaFile := "base/dict.jl",
     juliaFns := ["PersistentDict(::PersistentDict, key, val)", "KeyValue.set", "HAMT.insert!"],
     statement := "Setting a key on any PersistentDict succeeds and the key then maps to the value (it behaves like an IdDict).",
     source := "PersistentDict docstring base/dict.jl:945-946; base/dict.jl:909-919,982-987,1023-1026; base/hamt.jl:195-213",
     status := .refuted, prop := ``PersistentSetGet, thm := some ``persistentSetGet_refuted,
+    rprop := some ``PersistentSetGetReasonable, rweaken := some ``PersistentSetGetReasonable_weaken,
+    rstatus := .refuted, rthm := some ``PersistentSetGetReasonable_refuted,
     issue := "#54740 (open, duplicate)",
     notes := "The installed HAMT singleton, path-copy and insertion models reject two distinct scalar keys with equal objectid. The full success-and-stored-lookup promise is preserved; the existing runtime evidence is unchanged." },
   { id := "dictscov-dict-l712-v2", juliaFile := "base/dict.jl",
     juliaFns := ["isempty(::Dict)", "length(::Dict)", "iterate(::Dict)"],
     statement := "On a valid dictionary with a nonwrapping iteration cursor, emptiness agrees with initial iteration and length equals the number of independently iterated pairs.",
     source := "base/dict.jl:706-713; doc/src/base/collections.md:81,84; base/abstractdict.jl:83-92 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.dict.Round3.DictReadOnlyObservations, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL712V2_proven }
+    prop := ``JuliaLean.Proofs.base.dict.Layer3.DictReadOnlyObservations, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL712V2_proven }
 ]
   combined.map fun entry =>
     match entry.id with
-    | "dicts-setindex-lookup" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsSetindexLookup_proven }
-    | "dicts-float-keys-isequal" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsFloatKeysIsequal_proven }
-    | "dictscov-dict-setindex" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictSetindex_proven }
-    | "dictscov-dict-l374" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL374_proven }
-    | "dictscov-dict-l359" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL359_proven }
-    | "dictscov-dict-l327" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL327_proven }
-    | "dictscov-dict-l347" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL347_proven }
-    | "dictscov-dict-keyindex" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictKeyindex_proven }
-    | "dictscov-dict-l241" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL241_proven }
-    | "dicts-empty" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsEmpty_proven }
-    | "dictscov-dict-l712" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL712_proven }
-    | "dicts-sizehint-small" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsSizehintSmall_proven }
-    | "dicts-sizehint-wrap-hang" => { entry with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsSizehintWrapHang_refuted, issue := "Searched JuliaLang/julia issues and PRs; no duplicate found; see bugs/dicts-sizehint-wrap-hang.yaml" }
-    | "dicts-getbang-mutating-default" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsGetbangMutatingDefault_proven }
-    | "dictscov-dict-getbang" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictGetbang_proven }
-    | "dictscov-dict-l457" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL457_proven }
-    | "dictscov-dict-l445" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL445_proven }
-    | "dictscov-dict-l91" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL91_proven }
-    | "dictscov-dict-l100" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL100_proven }
-    | "dictscov-dict-l115" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL115_proven }
-    | "dictscov-dict-l83" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL83_proven }
-    | "dictscov-dict-construct" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictConstruct_proven }
-    | "dictscov-dict-l135" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL135_proven }
-    | "dictscov-dict-l136" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL136_proven }
-    | "dictscov-dict-l137" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL137_proven }
-    | "dictscov-dict-l123" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL123_proven }
-    | "dictscov-dict-slots" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictSlots_proven }
-    | "memsafety-dict-probes" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.MemsafetyDictProbes_proven }
-    | "dictscov-show-limit-ellipsis" => { entry with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovShowLimitEllipsis_refuted, issue := "Searched JuliaLang/julia issues and PRs; no duplicate found; see bugs/dictscov-show-limit-ellipsis.yaml" }
-    | "dicts-immutabledict-to-dict" => { entry with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsImmutabledictToDict_refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #64139, #64137, #59957; see bugs/dicts-immutabledict-to-dict.yaml" }
-    | "memsafety-dict-persistent-path" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.MemsafetyDictPersistentPath_proven }
-    | "dictscov-dict-persistent-set" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictPersistentSet_proven }
-    | "dicts-persistentdict-nothrow" => { entry with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsPersistentdictNothrow_refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #54740; see bugs/dicts-persistentdict-nothrow.yaml" }
-    | "dictscov-dict-persistent-delete" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictPersistentDelete_proven }
-    | "dictscov-dict-persistent-collection" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictPersistentCollection_proven }
-    | "dictscov-dict-persistent-construct" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictPersistentConstruct_proven }
-    | "dictscov-dict-immutable-similar" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictImmutableSimilar_proven }
-    | "dicts-source-mergewith" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsSourceMergewith_proven }
-    | "dictscov-dict-l735" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL735_proven }
-    | "dictscov-dict-map-reduce" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictMapReduce_proven }
-    | "dicts-ops-agree" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictsOpsAgree_proven }
-    | "dictscov-dict-l712-v2" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group1.DictscovDictL712V2_proven }
-    | "dictscov-dict-persistent-lookup" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch5.Group5.DictscovDictPersistentLookup_proven }
-    | "dictscov-dict-persistent-membership" => { entry with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch5.Group5.DictscovDictPersistentMembership_proven }
+    | "dicts-setindex-lookup" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsSetindexLookup_proven }
+    | "dicts-float-keys-isequal" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsFloatKeysIsequal_proven }
+    | "dictscov-dict-setindex" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictSetindex_proven }
+    | "dictscov-dict-l374" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL374_proven }
+    | "dictscov-dict-l359" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL359_proven }
+    | "dictscov-dict-l327" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL327_proven }
+    | "dictscov-dict-l347" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL347_proven }
+    | "dictscov-dict-keyindex" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictKeyindex_proven }
+    | "dictscov-dict-l241" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL241_proven }
+    | "dicts-empty" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsEmpty_proven }
+    | "dictscov-dict-l712" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL712_proven }
+    | "dicts-sizehint-small" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsSizehintSmall_proven }
+    | "dicts-sizehint-wrap-hang" => { entry with status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsSizehintWrapHang_refuted, rprop := some ``DictSizehintTotalReasonable, rweaken := some ``DictSizehintTotalReasonable_weaken, rstatus := .proven, rthm := some ``DictSizehintTotalReasonable_proven, issue := "Searched JuliaLang/julia issues and PRs; no duplicate found; see bugs/dicts-sizehint-wrap-hang.yaml" }
+    | "dicts-getbang-mutating-default" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsGetbangMutatingDefault_proven }
+    | "dictscov-dict-getbang" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictGetbang_proven }
+    | "dictscov-dict-l457" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL457_proven }
+    | "dictscov-dict-l445" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL445_proven }
+    | "dictscov-dict-l91" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL91_proven }
+    | "dictscov-dict-l100" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL100_proven }
+    | "dictscov-dict-l115" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL115_proven }
+    | "dictscov-dict-l83" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL83_proven }
+    | "dictscov-dict-construct" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictConstruct_proven }
+    | "dictscov-dict-l135" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL135_proven }
+    | "dictscov-dict-l136" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL136_proven }
+    | "dictscov-dict-l137" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL137_proven }
+    | "dictscov-dict-l123" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL123_proven }
+    | "dictscov-dict-slots" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictSlots_proven }
+    | "memsafety-dict-probes" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.MemsafetyDictProbes_proven }
+    | "dictscov-show-limit-ellipsis" => { entry with status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovShowLimitEllipsis_refuted, rprop := some ``DictShowLimitEllipsisReasonable, rweaken := some ``DictShowLimitEllipsisReasonable_weaken, rstatus := .refuted, rthm := some ``DictShowLimitEllipsisReasonable_refuted, issue := "Searched JuliaLang/julia issues and PRs; no duplicate found; see bugs/dictscov-show-limit-ellipsis.yaml" }
+    | "dicts-immutabledict-to-dict" => { entry with status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsImmutabledictToDict_refuted, rprop := some ``ImmutableDictToDictReasonable, rweaken := some ``ImmutableDictToDictReasonable_weaken, rstatus := .refuted, rthm := some ``ImmutableDictToDictReasonable_refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #64139, #64137, #59957; see bugs/dicts-immutabledict-to-dict.yaml" }
+    | "memsafety-dict-persistent-path" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.MemsafetyDictPersistentPath_proven }
+    | "dictscov-dict-persistent-set" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictPersistentSet_proven }
+    | "dicts-persistentdict-nothrow" => { entry with status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsPersistentdictNothrow_refuted, rprop := some ``PersistentSetNothrowReasonable, rweaken := some ``PersistentSetNothrowReasonable_weaken, rstatus := .refuted, rthm := some ``PersistentSetNothrowReasonable_refuted, issue := "Searched JuliaLang/julia issues and PRs; matches #54740; see bugs/dicts-persistentdict-nothrow.yaml" }
+    | "dictscov-dict-persistent-delete" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictPersistentDelete_proven }
+    | "dictscov-dict-persistent-collection" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictPersistentCollection_proven }
+    | "dictscov-dict-persistent-construct" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictPersistentConstruct_proven }
+    | "dictscov-dict-immutable-similar" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictImmutableSimilar_proven }
+    | "dicts-source-mergewith" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsSourceMergewith_proven }
+    | "dictscov-dict-l735" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL735_proven }
+    | "dictscov-dict-map-reduce" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictMapReduce_proven }
+    | "dicts-ops-agree" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictsOpsAgree_proven }
+    | "dictscov-dict-l712-v2" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group1.DictscovDictL712V2_proven }
+    | "dictscov-dict-persistent-lookup" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic5.Group5.DictscovDictPersistentLookup_proven }
+    | "dictscov-dict-persistent-membership" => { entry with status := .proven, thm := some ``JuliaLean.Derived.Topic5.Group5.DictscovDictPersistentMembership_proven }
     | "dicts-delete-lookup" => { entry with status := .proven, thm := some ``DictDeleteLookup_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
     | "dictscov-dict-l631" => { entry with status := .proven, thm := some ``DictDeleteLookup_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
     | "dicts-pop-key" => { entry with status := .proven, thm := some ``DictPopKeyContract_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
@@ -16710,6 +16899,8 @@ def entries : List Entry :=
     | "dictscov-dict-l580" => { entry with status := .proven, thm := some ``DictPopKeyContract_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
     | "dicts-pop-any" => { entry with status := .proven, thm := some ``DictPopAnyContract_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
     | "dicts-filter" => { entry with status := .proven, thm := some ``DictFilterContract_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
+    | "dicts-immutabledict-lossy-key" => { entry with rprop := some ``ImmutableDictSetGetReasonable, rweaken := some ``ImmutableDictSetGetReasonable_weaken, rstatus := .refuted, rthm := some ``ImmutableDictSetGetReasonable_refuted }
+    | "dicts-immutabledict-in-missing" => { entry with rprop := some ``ImmutableDictInMissingReasonable, rweaken := some ``ImmutableDictInMissingReasonable_weaken, rstatus := .refuted, rthm := some ``ImmutableDictInMissingReasonable_refuted }
     | "dictscov-dict-immutable-iteration" => { entry with status := .proven, thm := some ``ImmutableDictCollectionSemantics_nativeDomain_proven, notes := "Native table and collection sizes respect the representable Int indexing domain." }
     | _ => entry
 

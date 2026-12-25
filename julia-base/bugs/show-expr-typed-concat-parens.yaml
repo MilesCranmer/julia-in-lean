@@ -61,3 +61,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.TypedConcatReparses
   theorem: JuliaLean.Show.typedConcatReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.TypedConcatReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

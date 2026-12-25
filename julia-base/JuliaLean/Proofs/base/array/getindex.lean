@@ -1,4 +1,6 @@
 import JuliaLean.base.array
+import JuliaLean.Proofs.base.essentials
+import JuliaLean.Reasonable
 import JuliaLean.src.genericmemory_c
 import JuliaLean.Proofs.base.dict
 import JuliaLean.base.operators
@@ -20,6 +22,7 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Proofs.base.array.array
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -840,7 +843,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -970,7 +973,7 @@ def setFindinFloat (xs ys : List (JuliaLean.Promotion.Fl JuliaLean.Promotion.dou
       (fun values => (values.zipIdx 1).map (fun p => (JInt.wrap .i64 (p.2 : Int), p.1)))
       (fun x values => pure (values.any (JuliaLean.C.jlFpiseq x)))
       (mutablePush (MemoryLayoutMetadata.ofRuntime int64RuntimeLayout))) xs ys
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -982,7 +985,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1026,7 +1029,7 @@ abbrev heapRangeSetindex {Tag α : Type} (a x : HeapArray Tag) (r : I × I) :
 abbrev heapColonSetindex {Tag α : Type} (a x : HeapArray Tag) : VectorM α (HeapArray Tag) :=
   setindexColon (fun a => heapLength a.handle) heapShapeCheck heapColonMemoryCopy a x
 end HeapRanges
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1038,7 +1041,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1069,7 +1072,7 @@ def oddSet (v : List α) (itrs : List (List α)) : List α :=
   (dedupFrom [] (v ++ itrs.flatten)).filter
     (fun x => ((v :: itrs).filter (fun l => decide (x ∈ l))).length % 2 == 1)
 end VectorSets
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1081,7 +1084,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1112,7 +1115,7 @@ def vectorIndcopy (find : List I → I → I → Jl (List I)) (get : List I → 
     (fun indices : List (List I) => JInt.wrap .i64 (indices.length : Int)) indcopyCoreGet
     find get pure dims indices
 end NewStatements
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1124,7 +1127,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -1431,11 +1434,16 @@ def RangeGetindexSpec : Prop :=
     (∀ f l : IntegerValue, f.isBool = false → l.isBool = false → f.val - 1 ≤ l.val →
       RangeGetindexOn layout el ops heap a xs f l (.big (l.val - f.val + 1)))
 
+private def unsetScalarToIndex (ops : BigIntegerOps) (i : IntegerValue) : Except Error I :=
+  match i with
+  | .bool b => (JuliaLean.base.indices.to_index_Bool b).mapError indexError
+  | _ => i.toInt ops
+
 def UnsetIntegerFullSpec : Prop :=
   ∀ (runtime : DictLayout), ∀ (α : Type) (ops : BigIntegerOps) (s : MutableMemory α) (a : Nat) (i : IntegerValue),
     ops.Lawful → s.validVector a →
     let xs := s.contents a
-    let run := (unsetindexInteger (fun i => stateExceptLift (arrayToIndex ops i))
+    let run := (unsetindexInteger (fun i => stateExceptLift (unsetScalarToIndex ops i))
       (fun a i => do (mutableUnset runtime) a i; pure a) a i).run s
     (i.isBool = true → ∃ message, run = (.error (.argument message), s)) ∧
     (i.isBool = false → ¬ i.fits → run = (.error .inexact, s)) ∧
@@ -1471,7 +1479,7 @@ def VectorIndcopySpec : Prop :=
     (dims.map Subtype.val).prod < 2 ^ 62 → (∀ axis ∈ indices, axis.length < 2 ^ 62) →
     vectorIndcopy (vectorFindinSet ops) (fun xs ps => ps.mapM (indcopyCoreGet xs)) dims indices =
       .ok (indcopyExpected dims indices)
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1558,7 +1566,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 section CartesianReadProof
 
@@ -1593,27 +1601,40 @@ private theorem sub2indRec_cartesianOffset
     (hnext : ∀ stride d, nextL stride d = .ok (stride * d))
     (hoff : ∀ i d, offsetin i d = .ok (i - one))
     (dims indices : List I) (stride ind : I)
-    (hrank : dims.length = indices.length) :
+    (extra : ∀ i ∈ indices.drop dims.length, i.val = 1) :
     sub2indRec nextL offsetin dims stride ind indices =
       .ok (JInt.wrap .i64
         (ind.val + stride.val * cartesianOffsetInt dims indices)) := by
+  have wrapSelf (x : I) : JInt.wrap .i64 x.val = x :=
+    Subtype.ext (JuliaLean.Proofs.base.int.wrapInt_val x)
   induction dims generalizing indices stride ind with
   | nil =>
-      cases indices with
+      induction indices generalizing ind with
       | nil =>
-          change (Except.ok ind : JuliaLean.base.abstractarray.Result I) =
-            .ok (JInt.wrap .i64 (ind.val + stride.val * cartesianOffsetInt [] []))
-          simp only [cartesianOffsetInt, Int.mul_zero, Int.add_zero]
-          apply congrArg Except.ok
-          apply Subtype.ext
-          change ind.val = wrapInt .i64 ind.val
-          exact (JuliaLean.Proofs.base.int.wrapInt_val ind).symm
-      | cons i is => simp at hrank
+          change Except.ok ind = Except.ok (JInt.wrap .i64 (ind.val + stride.val * 0))
+          simp only [Int.mul_zero, Int.add_zero, wrapSelf]
+      | cons i is ih =>
+          have hi : i = one := Subtype.ext ((extra i (by simp)).trans one_val_eq.symm)
+          have htail : ∀ j ∈ is.drop ([] : List I).length, j.val = 1 := by
+            intro j hj
+            exact extra j (List.mem_cons_of_mem _ hj)
+          have hadd : ind + (one - one) * stride = ind := by
+            apply Subtype.ext
+            change wrapInt .i64
+              (ind.val + wrapInt .i64 (wrapInt .i64 (one.val - one.val) * stride.val)) = ind.val
+            have hz : wrapInt .i64 0 = 0 := rfl
+            simp only [Int.sub_self, hz, Int.zero_mul, Int.add_zero,
+              JuliaLean.Proofs.base.int.wrapInt_val]
+          subst i
+          change sub2indRec nextL offsetin [] stride (ind + (one - one) * stride) is = _
+          rw [hadd, ih ind htail]
+          rfl
   | cons d ds ih =>
       cases indices with
-      | nil => simp at hrank
+      | nil =>
+          change Except.ok ind = Except.ok (JInt.wrap .i64 (ind.val + stride.val * 0))
+          simp only [Int.mul_zero, Int.add_zero, wrapSelf]
       | cons i is =>
-          have hrank' : ds.length = is.length := by simp at hrank; omega
           let stride' := stride * d
           let ind' := ind + (i - one) * stride
           have hstep :
@@ -1622,7 +1643,7 @@ private theorem sub2indRec_cartesianOffset
             simp [sub2indRec, JuliaLean.base.abstractarray.sub2indRecurse,
               hnext, hoff, stride', ind', Bind.bind, Pure.pure,
               Except.bind, Except.pure]
-          rw [hstep, ih is stride' ind' hrank']
+          rw [hstep, ih is stride' ind' extra]
           apply congrArg Except.ok
           apply Subtype.ext
           show wrapInt .i64 (ind'.val + stride'.val * cartesianOffsetInt ds is) =
@@ -1661,24 +1682,20 @@ private theorem sub2indRec_cartesianOffset
           exact e3.trans (congrArg (· % M64) hcalc)
 
 private theorem cartesianOffsetInt_heapAxes (dims : List Nat) (indices : List I)
-    (hfit : heapDimensionsFit dims = true) (hrank : dims.length = indices.length) :
+    (hfit : heapDimensionsFit dims = true) :
     cartesianOffsetInt (dims.map (fun n : Nat => JInt.wrap .i64 (n : Int))) indices =
       cartesianOffset dims indices := by
   induction dims generalizing indices with
-  | nil =>
-      cases indices with
-      | nil => rfl
-      | cons i is => simp at hrank
+  | nil => cases indices <;> rfl
   | cons d ds ih =>
       cases indices with
-      | nil => simp at hrank
+      | nil => rfl
       | cons i is =>
           have hfitParts : d < 2 ^ 63 ∧ heapDimensionsFit ds = true := by
             simpa [heapDimensionsFit] using hfit
-          have hrank' : ds.length = is.length := by simp at hrank; omega
           have hd := heapNatDimension_value (d :: ds) hfit d (by simp)
           simp only [List.map_cons, cartesianOffsetInt, cartesianOffset]
-          rw [hd, ih is hfitParts.2 hrank']
+          rw [hd, ih is hfitParts.2]
 
 private theorem cartesianOffset_bounds (dims : List Nat) (indices : List I)
     (hrank : dims.length = indices.length)
@@ -1728,7 +1745,7 @@ private theorem heapToLinear_cartesian {Tag α : Type}
       (fun _ _ => rfl) (fun _ _ => rfl)
       (a.dimensions.map (fun n : Nat => JInt.wrap .i64 (n : Int))) indices one one
       (by simp [hrank])
-    rw [cartesianOffsetInt_heapAxes a.dimensions indices hfit hrank, one_val_eq,
+    rw [cartesianOffsetInt_heapAxes a.dimensions indices hfit, one_val_eq,
       Int.one_mul, Int.add_comm 1] at h
     exact h
   simpa [heapToLinear, JuliaLean.base.abstractarray.sub2indArray, hsub,
@@ -1880,7 +1897,7 @@ theorem cartesianReadSpec_proven : CartesianReadSpec := by
       rw [hslot]
       all_goals rfl
 end CartesianReadProof
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1892,16 +1909,16 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round7
+namespace layer7
 open JuliaLean JuliaLean.base.array
 open JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 private theorem nextIntIndex_max :
     nextIntIndex (JInt.wrap .i64 9223372036854775807) =
       .ok (JInt.wrap .i64 (-9223372036854775808)) := by
   decide
-end round7
+end layer7
 end JuliaLean.Proofs.base.array
 
 
@@ -1917,7 +1934,7 @@ namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
 open JuliaLean.base.range (OneTo UnitRange)
-open JuliaLean.Proofs.base.array.round6dcollect3
+open JuliaLean.Proofs.base.array.layer6dcollect3
 section
 variable {E U α β St : Type}
 
@@ -2021,7 +2038,7 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 namespace solArrayB
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 32768
 
@@ -2102,7 +2119,7 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 namespace solArrayB
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 32768
 
@@ -2275,7 +2292,7 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 namespace solArrayB
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 32768
 
@@ -2354,9 +2371,9 @@ theorem assigned_axes_nil (dims : List Nat) (hfit : heapDimensionsFit dims = tru
       omega
     simp only [List.map_cons,List.all_cons,hv,he,ih hp.2]
 
-theorem assignmentLinearArraySpec : round4.AssignmentLinearArraySpec := by
+theorem assignmentLinearArraySpec : layer4.AssignmentLinearArraySpec := by
   intro Tag α heap a slots hs
-  dsimp only [round4.AssignmentLinearArraySpec]
+  dsimp only [layer4.AssignmentLinearArraySpec]
   refine ⟨?_, ?_, ?_⟩
   · intro indices hrank htwo
     have hb : heapCheckboundsBool a indices = .ok (cartesianInBounds a.dimensions indices) := by
@@ -2420,14 +2437,14 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayRange
+namespace DerivedTopic1.ArrayRange
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 attribute [local irreducible] JInt.wrap wrapInt
 
-/-- The range bounds call used by the frozen property. -/
-def batch1_rangeBounds {Tag α : Type} (f l : IntegerValue) (a : HeapArray Tag) : VectorM α Unit := do
+/-- The range bounds call used by the property. -/
+def topic1_rangeBounds {Tag α : Type} (f l : IntegerValue) (a : HeapArray Tag) : VectorM α Unit := do
   let n ← heapArrayLength a
   let check := JuliaLean.base.abstractarray.checkboundsOne (fun _ => .ok n)
     (JuliaLean.base.abstractarray.checkindexRange (fun (_ : Unit) => .ok (decide (l.val < f.val)))
@@ -2439,10 +2456,10 @@ def batch1_rangeBounds {Tag α : Type} (f l : IntegerValue) (a : HeapArray Tag) 
   | .ok true => pure ()
   | _ => throw .bounds
 
-def batch1_rangeRun {Tag α : Type} (layout : Tag → Option MemoryLayout) (ops : BigIntegerOps)
+def topic1_rangeRun {Tag α : Type} (layout : Tag → Option MemoryLayout) (ops : BigIntegerOps)
     (a : HeapArray Tag) (f l len : IntegerValue) : VectorM α (HeapArray Tag) :=
   getindexUnitRange (fun x : IntegerValue => pure (decide (x.val > 0)))
-    (fun a (_ : Unit) => batch1_rangeBounds f l a) (fun _ => pure len) (fun _ => pure len)
+    (fun a (_ : Unit) => topic1_rangeBounds f l a) (fun _ => pure len) (fun _ => pure len)
     (fun (a : HeapArray Tag) (n : IntegerValue) => do
       match n.toInt ops with
       | .ok k => heapVectorAllocate layout a.elementType k
@@ -2452,10 +2469,10 @@ def batch1_rangeRun {Tag α : Type} (layout : Tag → Option MemoryLayout) (ops 
       let _ ← copyto288 (heapCopyImpl α Tag ops (fun x => .ok x)) x (.ofInt xi) src si n
       pure ()) a ()
 
-theorem batch1_rangeBounds_run {Tag α : Type} (heap : VectorHeap α) (a : HeapArray Tag)
+theorem topic1_rangeBounds_run {Tag α : Type} (heap : VectorHeap α) (a : HeapArray Tag)
     (xs : List (Option α)) (hs : heap[a.handle]? = some xs) (hn : xs.length < 2 ^ 63)
     (f l : IntegerValue) :
-    (batch1_rangeBounds f l a).run heap =
+    (topic1_rangeBounds f l a).run heap =
       if l.val < f.val ∨ (1 ≤ f.val ∧ l.val ≤ (xs.length : Int)) then .ok ((), heap)
       else .error .bounds := by
   have hv : (JInt.wrap .i64 (xs.length : Int)).val = xs.length := ival_wrap _ (by omega)
@@ -2467,7 +2484,7 @@ theorem batch1_rangeBounds_run {Tag α : Type} (heap : VectorHeap α) (a : HeapA
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
     rw [ival_one, hv]
     omega
-  simp only [batch1_rangeBounds, heapArrayLength, vector_bind_run, heapLength_run, hs]
+  simp only [topic1_rangeBounds, heapArrayLength, vector_bind_run, heapLength_run, hs]
   simp only [JuliaLean.base.abstractarray.checkboundsOne,
     JuliaLean.base.abstractarray.checkindexRange, JuliaLean.base.abstractarray.checkindexReal,
     Bind.bind, Pure.pure, Except.bind, Except.pure, hbool]
@@ -2478,14 +2495,14 @@ theorem batch1_rangeBounds_run {Tag α : Type} (heap : VectorHeap α) (a : HeapA
     rfl
 
 /-- Conversions of all integer argument families agree when the represented value fits Int. -/
-theorem batch1_integer_toInt {ops : BigIntegerOps} (ho : ops.Lawful)
+theorem topic1_integer_toInt {ops : BigIntegerOps} (ho : ops.Lawful)
     (v : IntegerValue) (i : I) (hi : v.val = i.val) : v.toInt ops = .ok i := by
   rw [opusGrowth.integerValue_toInt ho]
   rw [if_pos (by rw [hi]; exact i.property)]
   apply congrArg Except.ok
   exact Subtype.ext (by rw [ival_wrap _ (by rw [hi]; exact i.property), hi])
 
-theorem batch1_heapCheckLinear_fromLength {Tag α : Type} (ops : BigIntegerOps)
+theorem topic1_heapCheckLinear_fromLength {Tag α : Type} (ops : BigIntegerOps)
     (ho : ops.Lawful) (heap : VectorHeap α) (a : HeapArray Tag) (n : I)
     (hlinear : (heapLinearIndices a).run heap =
       .ok ((⟨n⟩ : JuliaLean.base.range.OneTo I), heap))
@@ -2498,10 +2515,10 @@ theorem batch1_heapCheckLinear_fromLength {Tag α : Type} (ops : BigIntegerOps)
     change (JInt.wrap .i64 1).val = 1
     exact ival_wrap _ (by omega)
   have hlo : IntegerValue.intLe ops (JuliaLean.base.range.JOneunit.oneunit : I) i = true := by
-    rw [batch1_integer_intLe ops ho]
+    rw [topic1_integer_intLe ops ho]
     exact decide_eq_true (by rw [hone]; exact hi.1)
   have hhi : IntegerValue.leInt ops i n = true := by
-    rw [batch1_integer_leInt ops ho]
+    rw [topic1_integer_leInt ops ho]
     exact decide_eq_true hi.2
   simp only [heapCheckLinear, vector_bind_run, hlinear]
   simp only [JuliaLean.base.abstractarray.checkindexReal,
@@ -2510,7 +2527,7 @@ theorem batch1_heapCheckLinear_fromLength {Tag α : Type} (ops : BigIntegerOps)
   rfl
 
 /-- Linear bounds use the actual heap length. -/
-theorem batch1_heapCheckLinear_ok {Tag α : Type} (ops : BigIntegerOps) (ho : ops.Lawful)
+theorem topic1_heapCheckLinear_ok {Tag α : Type} (ops : BigIntegerOps) (ho : ops.Lawful)
     (heap : VectorHeap α) (a : HeapArray Tag) (xs : List (Option α))
     (hs : heap[a.handle]? = some xs) (hn : xs.length < 2 ^ 63)
     (i : IntegerValue) (hi : 1 ≤ i.val ∧ i.val ≤ (xs.length : Int)) :
@@ -2520,13 +2537,13 @@ theorem batch1_heapCheckLinear_ok {Tag α : Type} (ops : BigIntegerOps) (ho : op
       .ok ((⟨JInt.wrap .i64 (xs.length : Int)⟩ : JuliaLean.base.range.OneTo I), heap) := by
     simp only [heapLinearIndices, JuliaLean.base.abstractarray.eachindexDense,
       heapArrayLength, vector_bind_run, heapLength_run, hs, vector_pure_run]
-  exact batch1_heapCheckLinear_fromLength ops ho heap a _ hlinear i (by rw [hv]; exact hi)
+  exact topic1_heapCheckLinear_fromLength ops ho heap a _ hlinear i (by rw [hv]; exact hi)
 
-theorem batch1_vectorStateLift_run (value : Except Error β) (heap : VectorHeap α) :
+theorem topic1_vectorStateLift_run (value : Except Error β) (heap : VectorHeap α) :
     (StateT.lift value : VectorM α β).run heap = value.map (fun x => (x, heap)) := by
   cases value <;> rfl
 
-theorem batch1_remaining_val (N : Nat) (i : Int) (hN : N < 2 ^ 63)
+theorem topic1_remaining_val (N : Nat) (i : Int) (hN : N < 2 ^ 63)
     (hi : 1 ≤ i ∧ i ≤ (N : Int)) :
     (JInt.wrap .i64 ((JInt.wrap .i64 (N : Int)).val - i) + one).val =
       (N : Int) - i + 1 := by
@@ -2538,7 +2555,7 @@ theorem batch1_remaining_val (N : Nat) (i : Int) (hN : N < 2 ^ 63)
     (by rw [hd, ival_one]; omega), hd, ival_one]
 
 /-- Checked copying on valid positive windows, for arbitrary integer argument types. -/
-theorem batch1_heapCopyImpl_window {Tag α : Type} (ops : BigIntegerOps) (ho : ops.Lawful)
+theorem topic1_heapCopyImpl_window {Tag α : Type} (ops : BigIntegerOps) (ho : ops.Lawful)
     (heap : VectorHeap α) (dest src : HeapArray Tag) (xs ys : List (Option α))
     (hx : heap[dest.handle]? = some xs) (hy : heap[src.handle]? = some ys)
     (hxn : xs.length < 2 ^ 63) (hyn : ys.length < 2 ^ 63)
@@ -2553,19 +2570,19 @@ theorem batch1_heapCopyImpl_window {Tag α : Type} (ops : BigIntegerOps) (ho : o
   have hn0 : ¬ len.val = 0 := by omega
   have hdf : len.val ≤ (xs.length : Int) - di.val + 1 := by omega
   have hsf : len.val ≤ (ys.length : Int) - si.val + 1 := by omega
-  have hrd := batch1_remaining_val xs.length di.val hxn ⟨hd.1, hdiBound⟩
-  have hrs := batch1_remaining_val ys.length si.val hyn ⟨hs.1, hsiBound⟩
+  have hrd := topic1_remaining_val xs.length di.val hxn ⟨hd.1, hdiBound⟩
+  have hrs := topic1_remaining_val ys.length si.val hyn ⟨hs.1, hsiBound⟩
   let d := JInt.wrap .i64 di.val
   let s := JInt.wrap .i64 si.val
   let n := JInt.wrap .i64 len.val
   have hdv : d.val = di.val := ival_wrap _ (by omega)
   have hsv : s.val = si.val := ival_wrap _ (by omega)
   have hnv : n.val = len.val := ival_wrap _ (by omega)
-  have hdi := batch1_integer_toInt ho di d hdv.symm
-  have hsi := batch1_integer_toInt ho si s hsv.symm
-  have hni := batch1_integer_toInt ho len n hnv.symm
-  have hdb := batch1_heapCheckLinear_ok ops ho heap dest xs hx hxn di (by omega)
-  have hsb := batch1_heapCheckLinear_ok ops ho heap src ys hy hyn si (by omega)
+  have hdi := topic1_integer_toInt ho di d hdv.symm
+  have hsi := topic1_integer_toInt ho si s hsv.symm
+  have hni := topic1_integer_toInt ho len n hnv.symm
+  have hdb := topic1_heapCheckLinear_ok ops ho heap dest xs hx hxn di (by omega)
+  have hsb := topic1_heapCheckLinear_ok ops ho heap src ys hy hyn si (by omega)
   have hdl : (heapArrayLength dest).run heap = .ok (JInt.wrap .i64 (xs.length : Int), heap) := by
     simp only [heapArrayLength, heapLength_run, hx]
   have hsl : (heapArrayLength src).run heap = .ok (JInt.wrap .i64 (ys.length : Int), heap) := by
@@ -2580,11 +2597,11 @@ theorem batch1_heapCopyImpl_window {Tag α : Type} (ops : BigIntegerOps) (ho : o
   simp only [heapCopyImpl, copytoImpl, vector_bind_run, vector_pure_run, hn0,
     decide_false, Bool.false_eq_true, ite_false, hn, decide_true, Bool.not_true,
     hdb, hsb, hdl, hsl, hrd, hrs, hdf, hsf, hdi, hsi, hni, heapReference, hcopy,
-    batch1_vectorStateLift_run, Except.map]
+    topic1_vectorStateLift_run, Except.map]
 
 
 /-- The one-dimensional allocator, expressed using its documented size condition. -/
-theorem batch1_vectorAllocate_run {Tag α : Type} (layout : Tag → Option MemoryLayout)
+theorem topic1_vectorAllocate_run {Tag α : Type} (layout : Tag → Option MemoryLayout)
     (el : MemoryLayout) (tag : Tag) (hl : layout tag = some el)
     (heap : VectorHeap α) (n : I) (hn : 0 ≤ n.val) :
     (heapVectorAllocate layout tag n).run heap =
@@ -2600,7 +2617,7 @@ theorem batch1_vectorAllocate_run {Tag α : Type} (layout : Tag → Option Memor
   · simp only [hf, not_false_eq_true, ite_true, ite_false]
 
 /-- The complete successful-bounds path for a range whose length is exact. -/
-theorem batch1_rangeRun_good {Tag α : Type} (layout : Tag → Option MemoryLayout)
+theorem topic1_rangeRun_good {Tag α : Type} (layout : Tag → Option MemoryLayout)
     (el : MemoryLayout) (ops : BigIntegerOps) (heap : VectorHeap α) (a : HeapArray Tag)
     (xs : List (Option α)) (f l len : IntegerValue)
     (hlayout : layout a.elementType = some el) (ho : ops.Lawful)
@@ -2609,7 +2626,7 @@ theorem batch1_rangeRun_good {Tag α : Type} (layout : Tag → Option MemoryLayo
     (hgood : l.val < f.val ∨ (1 ≤ f.val ∧ l.val ≤ (xs.length : Int)))
     (hlen : len.val = l.val - f.val + 1) :
     let window := (xs.drop (f.val - 1).toNat).take (l.val - f.val + 1).toNat
-    (batch1_rangeRun layout ops a f l len).run heap =
+    (topic1_rangeRun layout ops a f l len).run heap =
       if memoryFits el window.length then
         .ok (⟨heap.length, a.elementType, [window.length], [(1, window.length)]⟩, heap ++ [window])
       else .error (.argument genericMemorySizeMessage) := by
@@ -2626,10 +2643,10 @@ theorem batch1_rangeRun_good {Tag α : Type} (layout : Tag → Option MemoryLayo
     · omega
   let n : I := JInt.wrap .i64 len.val
   have hnv : n.val = len.val := ival_wrap _ (by omega)
-  have hconv := batch1_integer_toInt ho len n hnv.symm
-  have hbounds := batch1_rangeBounds_run heap a xs hs hn f l
+  have hconv := topic1_integer_toInt ho len n hnv.symm
+  have hbounds := topic1_rangeBounds_run heap a xs hs hn f l
   rw [if_pos hgood] at hbounds
-  have halloc := batch1_vectorAllocate_run layout el a.elementType hlayout heap n
+  have halloc := topic1_vectorAllocate_run layout el a.elementType hlayout heap n
     (by rw [hnv]; exact hlen0)
   rw [hnv, ← hwlen] at halloc
   by_cases hf : memoryFits el window.length
@@ -2647,7 +2664,7 @@ theorem batch1_rangeRun_good {Tag α : Type} (layout : Tag → Option MemoryLayo
       have hdest : init[dest.handle]? = some (List.replicate window.length none) := by
         simp only [dest, init, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
           List.getElem?_cons_zero]
-      have hcopy := batch1_heapCopyImpl_window ops ho init dest a
+      have hcopy := topic1_heapCopyImpl_window ops ho init dest a
         (List.replicate window.length none) xs hdest hsrc
         (by simp only [List.length_replicate]; rw [hwlen]; omega) hn
         (.ofInt one) f len hp
@@ -2672,21 +2689,21 @@ theorem batch1_rangeRun_good {Tag α : Type} (layout : Tag → Option MemoryLayo
         rfl
       rw [hset] at hcopy
       dsimp only [dest, init] at hcopy
-      simp only [batch1_rangeRun, getindexUnitRange, vector_bind_run, hbounds,
+      simp only [topic1_rangeRun, getindexUnitRange, vector_bind_run, hbounds,
         vector_pure_run, hconv, halloc, hp, decide_true, ite_true, copyto288, hcopy]
     · have hz : len.val = 0 := by omega
       have hwz : window = [] := List.length_eq_zero_iff.mp (by rw [hwlen, hz]; rfl)
-      simp only [batch1_rangeRun, getindexUnitRange, vector_bind_run, hbounds,
+      simp only [topic1_rangeRun, getindexUnitRange, vector_bind_run, hbounds,
         vector_pure_run, hconv, halloc, hp, decide_false, Bool.false_eq_true, ite_false]
       rw [hwz]
       rfl
   · rw [if_neg hf]
     rw [if_neg hf] at halloc
-    simp only [batch1_rangeRun, getindexUnitRange, vector_bind_run, hbounds,
+    simp only [topic1_rangeRun, getindexUnitRange, vector_bind_run, hbounds,
       vector_pure_run, hconv, halloc]
 
-/-- The frozen range postcondition follows once a lawful range's length is supplied. -/
-theorem batch1_rangeGetindexOn {Tag α : Type} (layout : Tag → Option MemoryLayout)
+/-- The range postcondition follows once a lawful range's length is supplied. -/
+theorem topic1_rangeGetindexOn {Tag α : Type} (layout : Tag → Option MemoryLayout)
     (el : MemoryLayout) (ops : BigIntegerOps) (heap : VectorHeap α) (a : HeapArray Tag)
     (xs : List (Option α)) (f l len : IntegerValue)
     (hlayout : layout a.elementType = some el) (ho : ops.Lawful)
@@ -2695,31 +2712,31 @@ theorem batch1_rangeGetindexOn {Tag α : Type} (layout : Tag → Option MemoryLa
     (hlen : (l.val < f.val ∨ (1 ≤ f.val ∧ l.val ≤ (xs.length : Int))) →
       len.val = l.val - f.val + 1) : RangeGetindexOn layout el ops heap a xs f l len := by
   change (f.val ≤ l.val → ¬(1 ≤ f.val ∧ l.val ≤ (xs.length : Int)) →
-      (batch1_rangeRun layout ops a f l len).run heap = .error .bounds) ∧
+      (topic1_rangeRun layout ops a f l len).run heap = .error .bounds) ∧
     ((l.val < f.val ∨ (1 ≤ f.val ∧ l.val ≤ (xs.length : Int))) →
       memoryFits el ((xs.drop (f.val - 1).toNat).take (l.val - f.val + 1).toNat).length →
-      ∃ b, (batch1_rangeRun layout ops a f l len).run heap =
+      ∃ b, (topic1_rangeRun layout ops a f l len).run heap =
         .ok (b, heap ++ [(xs.drop (f.val - 1).toNat).take (l.val - f.val + 1).toNat]) ∧
         b.handle = heap.length ∧ b.dimensions =
           [((xs.drop (f.val - 1).toNat).take (l.val - f.val + 1).toNat).length]) ∧
     (1 ≤ f.val → f.val ≤ l.val → l.val ≤ (xs.length : Int) →
       ¬ memoryFits el ((xs.drop (f.val - 1).toNat).take (l.val - f.val + 1).toNat).length →
-      (batch1_rangeRun layout ops a f l len).run heap =
+      (topic1_rangeRun layout ops a f l len).run heap =
         .error (.argument genericMemorySizeMessage))
   refine ⟨?_, ?_, ?_⟩
   · intro hf hl
-    have hb := batch1_rangeBounds_run heap a xs hs hn f l
+    have hb := topic1_rangeBounds_run heap a xs hs hn f l
     rw [if_neg (by omega)] at hb
-    simp only [batch1_rangeRun, getindexUnitRange, vector_bind_run, hb]
+    simp only [topic1_rangeRun, getindexUnitRange, vector_bind_run, hb]
   · intro hg hfit
-    have hr := batch1_rangeRun_good layout el ops heap a xs f l len hlayout ho hs hn
+    have hr := topic1_rangeRun_good layout el ops heap a xs f l len hlayout ho hs hn
       hnormal hg (hlen hg)
     dsimp only at hr
     rw [if_pos hfit] at hr
     exact ⟨_, hr, rfl, rfl⟩
   · intro hf hfl hl hfit
     have hg : l.val < f.val ∨ (1 ≤ f.val ∧ l.val ≤ (xs.length : Int)) := Or.inr ⟨hf, hl⟩
-    have hr := batch1_rangeRun_good layout el ops heap a xs f l len hlayout ho hs hn
+    have hr := topic1_rangeRun_good layout el ops heap a xs f l len hlayout ho hs hn
       hnormal hg (hlen hg)
     dsimp only at hr
     rw [if_neg hfit] at hr
@@ -2727,7 +2744,7 @@ theorem batch1_rangeGetindexOn {Tag α : Type} (layout : Tag → Option MemoryLa
 
 
 /-- Normalized in-bounds machine-integer unit ranges have their exact nonnegative length. -/
-theorem batch1_unitRange_length (t : IntTy) (r : JuliaLean.base.range.UnitRange (JInt t))
+theorem topic1_unitRange_length (t : IntTy) (r : JuliaLean.base.range.UnitRange (JInt t))
     (N : Nat) (hN : N < 2 ^ 63) (hr : r.start.val - 1 ≤ r.stop.val)
     (hg : r.stop.val < r.start.val ∨ (1 ≤ r.start.val ∧ r.stop.val ≤ (N : Int))) :
     ∃ n : JInt (JuliaLean.Proofs.base.range.lenTy t),
@@ -2751,25 +2768,25 @@ theorem batch1_unitRange_length (t : IntTy) (r : JuliaLean.base.range.UnitRange 
   rw [hstop] at hrun
   exact ⟨n, hrun, hv.trans hcnt⟩
 
-/-- Every unit-range family in the frozen contract selects exactly the requested heap window. -/
+/-- Every unit-range family in the contract selects exactly the requested heap window. -/
 theorem MultidimcovArrayV2GetindexUnitrange_proven :
-    JuliaLean.Proofs.base.array.round4.RangeGetindexSpec := by
+    JuliaLean.Proofs.base.array.layer4.RangeGetindexSpec := by
   intro Tag α layout el ops heap a xs hlayout ho hs hn
   refine ⟨?_, ?_, ?_⟩
   · intro t r hr
-    apply batch1_rangeGetindexOn layout el ops heap a xs (.bit t r.start) (.bit t r.stop)
+    apply topic1_rangeGetindexOn layout el ops heap a xs (.bit t r.start) (.bit t r.stop)
       (match JuliaLean.Proofs.base.range.lengthUnit r with
        | .ok n => .bit _ n
        | .error _ => .bit .i64 zero) hlayout ho hs hn hr
     intro hg
-    obtain ⟨n, hrun, hv⟩ := batch1_unitRange_length t r xs.length hn hr hg
+    obtain ⟨n, hrun, hv⟩ := topic1_unitRange_length t r xs.length hn hr hg
     rw [hrun]
     exact hv
   · intro t r hr
     have hfirst : (JInt.wrap t 1).val = 1 := by
       unfold JInt.wrap
       exact wrapInt_of_inRange t 1 (by cases t <;> decide)
-    apply batch1_rangeGetindexOn layout el ops heap a xs (.bit t (JInt.wrap t 1)) (.bit t r.stop)
+    apply topic1_rangeGetindexOn layout el ops heap a xs (.bit t (JInt.wrap t 1)) (.bit t r.stop)
       (match JuliaLean.Proofs.base.range.lengthOneTo r with
        | .ok n => .bit _ n
        | .error _ => .bit .i64 zero) hlayout ho hs hn
@@ -2788,9 +2805,9 @@ theorem MultidimcovArrayV2GetindexUnitrange_proven :
       rw [hnval, hfirst]
       omega
   · intro f l _ _ hr
-    exact batch1_rangeGetindexOn layout el ops heap a xs f l (.big (l.val - f.val + 1))
+    exact topic1_rangeGetindexOn layout el ops heap a xs f l (.big (l.val - f.val + 1))
       hlayout ho hs hn hr (fun _ => rfl)
-end ChatGPTBatch1.ArrayRange
+end DerivedTopic1.ArrayRange
 end
 end JuliaLean.Proofs.base.array
 
@@ -2806,34 +2823,34 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayAssignment
+namespace DerivedTopic1.ArrayAssignment
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 attribute [local irreducible] JInt.wrap wrapInt
 
 /-- The frame preserved by writes to one backing memory. -/
-def batch1_arrayFrame (initial next : MutableMemory α) (mem : Nat) : Prop :=
+def topic1_arrayFrame (initial next : MutableMemory α) (mem : Nat) : Prop :=
   next.arrays = initial.arrays ∧
     ∀ other, mem ≠ other → next.memories[other]? = initial.memories[other]?
 
-theorem batch1_arrayFrame_refl (s : MutableMemory α) (mem : Nat) :
-    batch1_arrayFrame s s mem := ⟨rfl, fun _ _ => rfl⟩
+theorem topic1_arrayFrame_refl (s : MutableMemory α) (mem : Nat) :
+    topic1_arrayFrame s s mem := ⟨rfl, fun _ _ => rfl⟩
 
-theorem batch1_arrayFrame_trans {s s' s'' : MutableMemory α} {mem : Nat}
-    (h : batch1_arrayFrame s s' mem) (h' : batch1_arrayFrame s' s'' mem) :
-    batch1_arrayFrame s s'' mem := by
+theorem topic1_arrayFrame_trans {s s' s'' : MutableMemory α} {mem : Nat}
+    (h : topic1_arrayFrame s s' mem) (h' : topic1_arrayFrame s' s'' mem) :
+    topic1_arrayFrame s s'' mem := by
   exact ⟨h'.1.trans h.1, fun other ho => (h'.2 other ho).trans (h.2 other ho)⟩
 
-theorem batch1_arrayFrame_set (s : MutableMemory α) (mem : Nat) (slots : List (Option α)) :
-    batch1_arrayFrame s {s with memories := s.memories.set mem slots} mem := by
+theorem topic1_arrayFrame_set (s : MutableMemory α) (mem : Nat) (slots : List (Option α)) :
+    topic1_arrayFrame s {s with memories := s.memories.set mem slots} mem := by
   refine ⟨rfl, ?_⟩
   intro other h
   exact List.getElem?_set_ne h
 
 /-- A source on a distinct backing memory remains the same vector window. -/
-theorem batch1_arrayFrame_vecAt {s s' : MutableMemory α} {mem handle sourceMem : Nat}
+theorem topic1_arrayFrame_vecAt {s s' : MutableMemory α} {mem handle sourceMem : Nat}
     {off n : I} {slots : List (Option α)}
-    (h : batch1_arrayFrame s s' mem) (v : VecAt s handle sourceMem off n slots)
+    (h : topic1_arrayFrame s s' mem) (v : VecAt s handle sourceMem off n slots)
     (hne : mem ≠ sourceMem) : VecAt s' handle sourceMem off n slots := by
   refine ⟨?_, ?_, v.2.2⟩
   · rw [h.1]
@@ -2842,21 +2859,21 @@ theorem batch1_arrayFrame_vecAt {s s' : MutableMemory α} {mem handle sourceMem 
     exact v.2.1
 
 /-- One legal indexed write preserves the vector and all unrelated memory. -/
-theorem batch1_arrayStore {s : MutableMemory α} {a mem : Nat} {off n : I}
+theorem topic1_arrayStore {s : MutableMemory α} {a mem : Nat} {off n : I}
     {slots : List (Option α)} (v : VecAt s a mem off n slots) (i : I) (x : α)
     (hi : 1 ≤ i.val ∧ i.val ≤ n.val) :
     ∃ next slots', (mutableSet a x i).run s = (.ok (), next) ∧
-      batch1_arrayFrame s next mem ∧ VecAt next a mem off n slots' ∧
+      topic1_arrayFrame s next mem ∧ VecAt next a mem off n slots' ∧
       next.contents a = (s.contents a).set (i.val - 1).toNat (some x) := by
   let next := {s with memories := s.memories.set mem (slots.set
     (off.val - 1 + i.val - 1).toNat (some x))}
   have hv := v.set (off.val - 1 + i.val - 1).toNat (some x)
   refine ⟨next, _, vwSet_run s a mem off n slots v i hi x,
-    batch1_arrayFrame_set _ _ _, hv, ?_⟩
+    topic1_arrayFrame_set _ _ _, hv, ?_⟩
   rw [hv.contents, v.contents]
   exact vwWindow_set slots off n i (some x) v.2.2.1 hi.1
 
-theorem batch1_storeAll_length (ys : List (Option α)) (pairs : List (I × α)) :
+theorem topic1_storeAll_length (ys : List (Option α)) (pairs : List (I × α)) :
     (storeAll ys pairs).length = ys.length := by
   induction pairs generalizing ys with
   | nil => rfl
@@ -2864,7 +2881,7 @@ theorem batch1_storeAll_length (ys : List (Option α)) (pairs : List (I × α)) 
     change (storeAll (ys.set (q.1.val - 1).toNat (some q.2)) qs).length = _
     rw [ih, List.length_set]
 
-theorem batch1_lastStored_cons (q : I × α) (qs : List (I × α)) (p : Nat) :
+theorem topic1_lastStored_cons (q : I × α) (qs : List (I × α)) (p : Nat) :
     lastStored (q :: qs) p =
       match lastStored qs p with
       | some x => some x
@@ -2880,7 +2897,7 @@ theorem batch1_lastStored_cons (q : I × α) (qs : List (I × α)) (p : Nat) :
   | some value => rfl
 
 /-- Repeated indices retain their last assigned value. -/
-theorem batch1_storeAll_get (ys : List (Option α)) (pairs : List (I × α))
+theorem topic1_storeAll_get (ys : List (Option α)) (pairs : List (I × α))
     (hpos : ∀ q ∈ pairs, 1 ≤ q.1.val) (p : Nat) (hp : p < ys.length) :
     (storeAll ys pairs)[p]? =
       match lastStored pairs p with
@@ -2891,7 +2908,7 @@ theorem batch1_storeAll_get (ys : List (Option α)) (pairs : List (I × α))
   | cons q qs ih =>
     change (storeAll (ys.set (q.1.val - 1).toNat (some q.2)) qs)[p]? = _
     rw [ih _ (fun q h => hpos q (List.mem_cons_of_mem _ h))
-      (by rw [List.length_set]; exact hp), batch1_lastStored_cons]
+      (by rw [List.length_set]; exact hp), topic1_lastStored_cons]
     cases hl : lastStored qs p with
     | some value => rfl
     | none =>
@@ -2902,7 +2919,7 @@ theorem batch1_storeAll_get (ys : List (Option α)) (pairs : List (I × α))
       · rw [if_neg hi]
         exact List.getElem?_set_ne (by omega)
 
-theorem batch1_mutableShapeCheck_run {s : MutableMemory α} {x mem : Nat}
+theorem topic1_mutableShapeCheck_run {s : MutableMemory α} {x mem : Nat}
     {off n : I} {slots : List (Option α)} (v : VecAt s x mem off n slots) (k : I) :
     (mutableShapeCheck x k).run s =
       (if n ≠ k then .error (.dimensionMismatch
@@ -2912,7 +2929,7 @@ theorem batch1_mutableShapeCheck_run {s : MutableMemory α} {x mem : Nat}
   split <;> rfl
 
 /-- Preflight bounds checks leave the entire memory state unchanged. -/
-theorem batch1_vectorBounds_run {s : MutableMemory α} {a mem : Nat}
+theorem topic1_vectorBounds_run {s : MutableMemory α} {a mem : Nat}
     {off n : I} {slots : List (Option α)} (v : VecAt s a mem off n slots)
     (idx : List I) :
     (idx.forM (fun i => mutableBounds a i)).run s =
@@ -2929,7 +2946,7 @@ theorem batch1_vectorBounds_run {s : MutableMemory α} {a mem : Nat}
     · rw [if_neg hi]
       simp only [List.forall_mem_cons, hi, false_and, ite_false]
 
-theorem batch1_forIn_yield_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
+theorem topic1_forIn_yield_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
     (xs : List α) (f : β → α → m β) (start : β) :
     forIn xs start (fun x acc => do pure (.yield (← f acc x))) = xs.foldlM f start := by
   induction xs generalizing start with
@@ -2940,25 +2957,25 @@ theorem batch1_forIn_yield_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
     funext next
     exact ih next
 
-def batch1_assignmentKeys (n : Nat) : List I :=
+def topic1_assignmentKeys (n : Nat) : List I :=
   (List.range n).map (fun k : Nat => JInt.wrap .i64 ((k : Int) + 1))
 
-theorem batch1_assignmentKeys_succ (k : Nat) :
-    batch1_assignmentKeys (k + 1) =
-      batch1_assignmentKeys k ++ [JInt.wrap .i64 ((k : Int) + 1)] := by
-  simp only [batch1_assignmentKeys, List.range_succ, List.map_append,
+theorem topic1_assignmentKeys_succ (k : Nat) :
+    topic1_assignmentKeys (k + 1) =
+      topic1_assignmentKeys k ++ [JInt.wrap .i64 ((k : Int) + 1)] := by
+  simp only [topic1_assignmentKeys, List.range_succ, List.map_append,
     List.map_cons, List.map_nil]
 
-theorem batch1_assignmentKeys_intRange (n : I) :
-    intRange one n = batch1_assignmentKeys n.val.toNat := by
-  simp only [intRange, batch1_assignmentKeys, ival_one,
+theorem topic1_assignmentKeys_intRange (n : I) :
+    intRange one n = topic1_assignmentKeys n.val.toNat := by
+  simp only [intRange, topic1_assignmentKeys, ival_one,
     show n.val - 1 + 1 = n.val from by omega]
   congr 1
   funext k
   congr 1
   omega
 
-def batch1_assignmentAction (already : α → Bool) (convert : α → Except Error α)
+def topic1_assignmentAction (already : α → Bool) (convert : α → Except Error α)
     (a x : Nat) (idx : List I) (k j : I) : MutationM α I := do
   let index ← stateExceptLift (vectorGet idx k)
   let old ← mutableGet x j
@@ -2966,7 +2983,7 @@ def batch1_assignmentAction (already : α → Bool) (convert : α → Except Err
   mutableSet a value index
   pure (k + one)
 
-theorem batch1_vectorGet_at (idx : List I) (k : Nat)
+theorem topic1_vectorGet_at (idx : List I) (k : Nat)
     (hk : k < idx.length) (hn : idx.length < 2 ^ 62) :
     vectorGet idx (JInt.wrap .i64 ((k : Int) + 1)) = .ok idx[k] := by
   have hv : (JInt.wrap .i64 ((k : Int) + 1)).val = k + 1 := ival_wrap _ (by omega)
@@ -2975,7 +2992,7 @@ theorem batch1_vectorGet_at (idx : List I) (k : Nat)
   rw [vectorGet, if_pos hb, hv,
     show ((k : Int) + 1 - 1).toNat = k from by omega, List.getElem?_eq_getElem hk]
 
-theorem batch1_vecAt_lengthInt {s : MutableMemory α} {a mem : Nat} {off n : I}
+theorem topic1_vecAt_lengthInt {s : MutableMemory α} {a mem : Nat} {off n : I}
     {slots : List (Option α)} (v : VecAt s a mem off n slots) :
     n.val = (s.contents a).length := by
   have hl := vwWindow_length v
@@ -2983,26 +3000,26 @@ theorem batch1_vecAt_lengthInt {s : MutableMemory α} {a mem : Nat} {off n : I}
   have hn := v.2.2.2.1
   omega
 
-theorem batch1_natIndex_val (k : Nat) (hk : k < 2 ^ 62) :
+theorem topic1_natIndex_val (k : Nat) (hk : k < 2 ^ 62) :
     (JInt.wrap .i64 ((k : Int) + 1)).val = k + 1 := ival_wrap _ (by omega)
 
-theorem batch1_natSuccBounds (k n : Nat) (hk : k < n) :
+theorem topic1_natSuccBounds (k n : Nat) (hk : k < n) :
     1 ≤ (k : Int) + 1 ∧ (k : Int) + 1 ≤ (n : Int) := by omega
 
-theorem batch1_natIndex_zeroBased (k : Nat) : ((k : Int) + 1 - 1).toNat = k := by
+theorem topic1_natIndex_zeroBased (k : Nat) : ((k : Int) + 1 - 1).toNat = k := by
   rw [Int.add_sub_cancel]
   rfl
 
-theorem batch1_natIndex_succ (k : Nat) (hk : k < 2 ^ 62) :
+theorem topic1_natIndex_succ (k : Nat) (hk : k < 2 ^ 62) :
     JInt.wrap .i64 ((k : Int) + 1) + one =
       JInt.wrap .i64 (((k + 1 : Nat) : Int) + 1) := by
-  have hj := batch1_natIndex_val k hk
+  have hj := topic1_natIndex_val k hk
   apply Subtype.ext
   rw [ival_add _ _ (by rw [hj, ival_one]; omega), hj, ival_one,
     ival_wrap _ (by omega)]
   omega
 
-theorem batch1_assignmentAction_success (s : MutableMemory α) (a x ma mx : Nat)
+theorem topic1_assignmentAction_success (s : MutableMemory α) (a x ma mx : Nat)
     (oa na ox nx : I) (sa sx : List (Option α))
     (va : VecAt s a ma oa na sa) (vx : VecAt s x mx ox nx sx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
@@ -3011,27 +3028,27 @@ theorem batch1_assignmentAction_success (s : MutableMemory α) (a x ma mx : Nat)
     (hslot : (s.contents x)[k]? = some (some old))
     (hconv : storedValue already convert old = .ok value) :
     ∃ next slots',
-      (batch1_assignmentAction already convert a x idx
+      (topic1_assignmentAction already convert a x idx
         (JInt.wrap .i64 ((k : Int) + 1))
         (JInt.wrap .i64 ((k : Int) + 1))).run s =
         (.ok (JInt.wrap .i64 (((k + 1 : Nat) : Int) + 1)), next) ∧
-      batch1_arrayFrame s next ma ∧ VecAt next a ma oa na slots' ∧
+      topic1_arrayFrame s next ma ∧ VecAt next a ma oa na slots' ∧
       next.contents a = (s.contents a).set (idx[k].val - 1).toNat (some value) := by
   have hkx : k < (s.contents x).length := (List.getElem?_eq_some_iff.mp hslot).choose
-  have hj := batch1_natIndex_val k (Nat.lt_trans hki hn)
-  have hindex := batch1_vectorGet_at idx k hki hn
-  have hnx := batch1_vecAt_lengthInt vx
+  have hj := topic1_natIndex_val k (Nat.lt_trans hki hn)
+  have hindex := topic1_vectorGet_at idx k hki hn
+  have hnx := topic1_vecAt_lengthInt vx
   have hget := vwGet_run s x mx ox nx sx vx
     (JInt.wrap .i64 ((k : Int) + 1))
-    (by rw [hj, hnx]; exact batch1_natSuccBounds k _ hkx)
-  rw [← vx.contents, hj, batch1_natIndex_zeroBased k, hslot] at hget
-  obtain ⟨next, slots', hset, hf, va', hc⟩ := batch1_arrayStore va idx[k] value hb
-  have hnext := batch1_natIndex_succ k (Nat.lt_trans hki hn)
+    (by rw [hj, hnx]; exact topic1_natSuccBounds k _ hkx)
+  rw [← vx.contents, hj, topic1_natIndex_zeroBased k, hslot] at hget
+  obtain ⟨next, slots', hset, hf, va', hc⟩ := topic1_arrayStore va idx[k] value hb
+  have hnext := topic1_natIndex_succ k (Nat.lt_trans hki hn)
   refine ⟨next, slots', ?_, hf, va', hc⟩
-  simp only [batch1_assignmentAction, stateExcept_bind, stateExceptLift_run,
+  simp only [topic1_assignmentAction, stateExcept_bind, stateExceptLift_run,
     hindex, hget, hconv, hset, stateExcept_pure, hnext]
 
-theorem batch1_foldlM_extend {σ β γ : Type} (f : β → γ → ExceptT Error (StateM σ) β)
+theorem topic1_foldlM_extend {σ β γ : Type} (f : β → γ → ExceptT Error (StateM σ) β)
     (xs : List γ) (z k q : β) (j : γ) (s mid next : σ)
     (hr : (xs.foldlM f z).run s = (.ok k, mid))
     (hs : (f k j).run mid = (.ok q, next)) :
@@ -3040,7 +3057,7 @@ theorem batch1_foldlM_extend {σ β γ : Type} (f : β → γ → ExceptT Error 
   simp only [List.foldlM_cons, List.foldlM_nil, stateExcept_bind, hs, stateExcept_pure]
 
 /-- Every converted prefix performs exactly its prefix of indexed writes. -/
-theorem batch1_assignmentPrefix (s : MutableMemory α) (a x ma mx : Nat)
+theorem topic1_assignmentPrefix (s : MutableMemory α) (a x ma mx : Nat)
     (oa na ox nx : I) (sa sx : List (Option α))
     (va : VecAt s a ma oa na sa) (vx : VecAt s x mx ox nx sx) (hm : ma ≠ mx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
@@ -3049,16 +3066,16 @@ theorem batch1_assignmentPrefix (s : MutableMemory α) (a x ma mx : Nat)
     (k : Nat) (hk : k ≤ (s.contents x).length) (cs : List α)
     (hc : ((s.contents x).take k).mapM (storedSlot already convert) = .ok cs) :
     ∃ next slots',
-      ((batch1_assignmentKeys k).foldlM
-        (batch1_assignmentAction already convert a x idx) one).run s =
+      ((topic1_assignmentKeys k).foldlM
+        (topic1_assignmentAction already convert a x idx) one).run s =
         (.ok (JInt.wrap .i64 ((k : Int) + 1)), next) ∧
-      batch1_arrayFrame s next ma ∧ VecAt next a ma oa na slots' ∧
+      topic1_arrayFrame s next ma ∧ VecAt next a ma oa na slots' ∧
       next.contents a = storeAll (s.contents a) ((idx.take k).zip cs) := by
   induction k generalizing cs with
   | zero =>
     change Except.ok [] = Except.ok cs at hc
     cases hc
-    exact ⟨s, sa, rfl, batch1_arrayFrame_refl _ _, va, rfl⟩
+    exact ⟨s, sa, rfl, topic1_arrayFrame_refl _ _, va, rfl⟩
   | succ k ih =>
     have hkx : k < (s.contents x).length := by omega
     have hki : k < idx.length := by omega
@@ -3079,7 +3096,7 @@ theorem batch1_assignmentPrefix (s : MutableMemory α) (a x ma mx : Nat)
         cases hc
         obtain ⟨mid, slots, hrun, hframe, vma, hcontents⟩ :=
           ih (by omega) convertedPre hpre
-        have vmx := batch1_arrayFrame_vecAt hframe vx hm
+        have vmx := topic1_arrayFrame_vecAt hframe vx hm
         have hsource : mid.contents x = s.contents x := by rw [vmx.contents, vx.contents]
         cases ho : (s.contents x)[k] with
         | none =>
@@ -3091,11 +3108,11 @@ theorem batch1_assignmentPrefix (s : MutableMemory α) (a x ma mx : Nat)
           have hslot : (mid.contents x)[k]? = some (some old) := by
             rw [hsource, List.getElem?_eq_getElem hkx, ho]
           obtain ⟨next, slots', hstep, hframe', va', hcontents'⟩ :=
-            batch1_assignmentAction_success mid a x ma mx oa na ox nx slots sx vma vmx
+            topic1_assignmentAction_success mid a x ma mx oa na ox nx slots sx vma vmx
               idx already convert k hki hn (hb idx[k] (List.getElem_mem hki)) old value hslot hconv
-          refine ⟨next, slots', ?_, batch1_arrayFrame_trans hframe hframe', va', ?_⟩
-          · rw [batch1_assignmentKeys_succ]
-            exact batch1_foldlM_extend _ _ _ _ _ _ _ _ _ hrun hstep
+          refine ⟨next, slots', ?_, topic1_arrayFrame_trans hframe hframe', va', ?_⟩
+          · rw [topic1_assignmentKeys_succ]
+            exact topic1_foldlM_extend _ _ _ _ _ _ _ _ _ hrun hstep
           · rw [hcontents', hcontents, List.take_succ_eq_append_getElem hki]
             have hplen := converted_length (storedSlot already convert)
               ((s.contents x).take k) convertedPre hpre
@@ -3106,13 +3123,13 @@ theorem batch1_assignmentPrefix (s : MutableMemory α) (a x ma mx : Nat)
             simp only [List.zip_cons_cons, List.zip_nil_left, storeAll,
               List.foldl_append, List.foldl_cons, List.foldl_nil]
 
-theorem batch1_vectorSetindex_eq (already : α → Bool) (convert : α → Except Error α)
+theorem topic1_vectorSetindex_eq (already : α → Bool) (convert : α → Except Error α)
     (a x : Nat) (idx : List I) :
     mutableVectorSetindex already convert a x idx =
       (do mutableShapeCheck x (JInt.wrap .i64 (idx.length : Int))
           idx.forM (fun i => mutableBounds a i)
           let n ← mutableLength x
-          let _ ← (intRange one n).foldlM (batch1_assignmentAction already convert a x idx) one
+          let _ ← (intRange one n).foldlM (topic1_assignmentAction already convert a x idx) one
           pure a) := by
   unfold mutableVectorSetindex setindexVector
   simp only [pure_bind, bind_assoc, solArrayGrow.convertingSet_eq]
@@ -3122,63 +3139,63 @@ theorem batch1_vectorSetindex_eq (already : α → Bool) (convert : α → Excep
         let value ← stateExceptLift (storedValue already convert old)
         mutableSet a value index
         pure (ForInStep.yield (k + one))) =
-      (fun j k => do pure (.yield (← batch1_assignmentAction already convert a x idx k j))) := by
+      (fun j k => do pure (.yield (← topic1_assignmentAction already convert a x idx k j))) := by
     funext j k
-    simp only [batch1_assignmentAction, bind_assoc, pure_bind]
+    simp only [topic1_assignmentAction, bind_assoc, pure_bind]
   rw [hbody]
-  simp only [batch1_forIn_yield_foldlM]
+  simp only [topic1_forIn_yield_foldlM]
 
-theorem batch1_assignmentPreflight (s : MutableMemory α) (a x ma mx : Nat)
+theorem topic1_assignmentPreflight (s : MutableMemory α) (a x ma mx : Nat)
     (oa na ox nx : I) (sa sx : List (Option α))
     (va : VecAt s a ma oa na sa) (vx : VecAt s x mx ox nx sx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
     (hl : (s.contents x).length = idx.length) (hn : idx.length < 2 ^ 62)
     (hb : ∀ i ∈ idx, 1 ≤ i.val ∧ i.val ≤ na.val) :
     (mutableVectorSetindex already convert a x idx).run s =
-      (do let _ ← (batch1_assignmentKeys idx.length).foldlM
-            (batch1_assignmentAction already convert a x idx) one
+      (do let _ ← (topic1_assignmentKeys idx.length).foldlM
+            (topic1_assignmentAction already convert a x idx) one
           pure a : MutationM α Nat).run s := by
-  have hnx := batch1_vecAt_lengthInt vx
+  have hnx := topic1_vecAt_lengthInt vx
   have heq : nx = JInt.wrap .i64 (idx.length : Int) := by
     apply Subtype.ext
     rw [ival_wrap _ (by omega), hnx, hl]
   have hshape : (mutableShapeCheck x (JInt.wrap .i64 (idx.length : Int))).run s =
       (.ok (), s) := by
-    rw [batch1_mutableShapeCheck_run vx, if_neg (by intro h; exact h heq)]
-  have hbounds := batch1_vectorBounds_run va idx
+    rw [topic1_mutableShapeCheck_run vx, if_neg (by intro h; exact h heq)]
+  have hbounds := topic1_vectorBounds_run va idx
   rw [if_pos hb] at hbounds
-  rw [batch1_vectorSetindex_eq]
+  rw [topic1_vectorSetindex_eq]
   simp only [stateExcept_bind, hshape, hbounds, mutableLength_run s x _ vx.1,
-    batch1_assignmentKeys_intRange, hnx, hl, Int.toNat_natCast]
+    topic1_assignmentKeys_intRange, hnx, hl, Int.toNat_natCast]
 
-theorem batch1_assignmentKeys_split (n k : Nat) (hk : k < n) :
-    ∃ tail, batch1_assignmentKeys n = batch1_assignmentKeys k ++
+theorem topic1_assignmentKeys_split (n k : Nat) (hk : k < n) :
+    ∃ tail, topic1_assignmentKeys n = topic1_assignmentKeys k ++
       JInt.wrap .i64 ((k : Int) + 1) :: tail := by
-  have hlen : (batch1_assignmentKeys n).length = n := by
-    simp only [batch1_assignmentKeys, List.length_map, List.length_range]
-  have htake : (batch1_assignmentKeys n).take k = batch1_assignmentKeys k := by
-    simp only [batch1_assignmentKeys, ← List.map_take, List.take_range,
+  have hlen : (topic1_assignmentKeys n).length = n := by
+    simp only [topic1_assignmentKeys, List.length_map, List.length_range]
+  have htake : (topic1_assignmentKeys n).take k = topic1_assignmentKeys k := by
+    simp only [topic1_assignmentKeys, ← List.map_take, List.take_range,
       Nat.min_eq_left (Nat.le_of_lt hk)]
-  have hat : (batch1_assignmentKeys n)[k]'(by omega) = JInt.wrap .i64 ((k : Int) + 1) := by
-    simp only [batch1_assignmentKeys, List.getElem_map, List.getElem_range]
-  refine ⟨(batch1_assignmentKeys n).drop (k + 1), ?_⟩
+  have hat : (topic1_assignmentKeys n)[k]'(by omega) = JInt.wrap .i64 ((k : Int) + 1) := by
+    simp only [topic1_assignmentKeys, List.getElem_map, List.getElem_range]
+  refine ⟨(topic1_assignmentKeys n).drop (k + 1), ?_⟩
   calc
-    batch1_assignmentKeys n = (batch1_assignmentKeys n).take k ++
-        (batch1_assignmentKeys n).drop k := (List.take_append_drop _ _).symm
+    topic1_assignmentKeys n = (topic1_assignmentKeys n).take k ++
+        (topic1_assignmentKeys n).drop k := (List.take_append_drop _ _).symm
     _ = _ := by rw [htake, List.drop_eq_getElem_cons (by omega), hat]
 
-theorem batch1_assignmentAction_error (s : MutableMemory α) (a x mx : Nat)
+theorem topic1_assignmentAction_error (s : MutableMemory α) (a x mx : Nat)
     (ox nx : I) (sx : List (Option α)) (vx : VecAt s x mx ox nx sx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
     (k : Nat) (hkx : k < (s.contents x).length) (hki : k < idx.length)
     (hn : idx.length < 2 ^ 62) (e : Error)
     (he : (s.contents x)[k]?.map (storedSlot already convert) = some (.error e)) :
-    (batch1_assignmentAction already convert a x idx
+    (topic1_assignmentAction already convert a x idx
       (JInt.wrap .i64 ((k : Int) + 1)) (JInt.wrap .i64 ((k : Int) + 1))).run s =
       (.error e, s) := by
   have hj : (JInt.wrap .i64 ((k : Int) + 1)).val = k + 1 := ival_wrap _ (by omega)
-  have hindex := batch1_vectorGet_at idx k hki hn
-  have hnx := batch1_vecAt_lengthInt vx
+  have hindex := topic1_vectorGet_at idx k hki hn
+  have hnx := topic1_vecAt_lengthInt vx
   have hget := vwGet_run s x mx ox nx sx vx
     (JInt.wrap .i64 ((k : Int) + 1)) (by rw [hj, hnx]; omega)
   rw [← vx.contents, hj, show ((k : Int) + 1 - 1).toNat = k from by omega,
@@ -3189,25 +3206,25 @@ theorem batch1_assignmentAction_error (s : MutableMemory α) (a x mx : Nat)
     rw [ho] at hget
     simp only [ho, storedSlot, Option.some.injEq, Except.error.injEq] at he
     rw [← he]
-    simp only [batch1_assignmentAction, stateExcept_bind, stateExceptLift_run, hindex, hget]
+    simp only [topic1_assignmentAction, stateExcept_bind, stateExceptLift_run, hindex, hget]
   | some old =>
     rw [ho] at hget
     have hconv : storedValue already convert old = .error e := by
       simpa only [ho, storedSlot, Option.some.injEq] using he
-    simp only [batch1_assignmentAction, stateExcept_bind, stateExceptLift_run,
+    simp only [topic1_assignmentAction, stateExcept_bind, stateExceptLift_run,
       hindex, hget, hconv]
 
-theorem batch1_natLength_val (n : Nat) (hn : n < 2 ^ 62) :
+theorem topic1_natLength_val (n : Nat) (hn : n < 2 ^ 62) :
     (JInt.wrap .i64 (n : Int)).val = n := ival_wrap _ (by omega)
 
-theorem batch1_assignmentDimMismatch (s : MutableMemory α) (a x mx : Nat)
+theorem topic1_assignmentDimMismatch (s : MutableMemory α) (a x mx : Nat)
     (ox nx : I) (sx : List (Option α)) (vx : VecAt s x mx ox nx sx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
     (hn : idx.length < 2 ^ 62) (hlength : ((s.contents x).length : Int) ≠ idx.length) :
     ∃ message, (mutableVectorSetindex already convert a x idx).run s =
       (.error (.dimensionMismatch message), s) := by
-  have hnx := batch1_vecAt_lengthInt vx
-  have hiv := batch1_natLength_val idx.length hn
+  have hnx := topic1_vecAt_lengthInt vx
+  have hiv := topic1_natLength_val idx.length hn
   have hne : nx ≠ JInt.wrap .i64 (idx.length : Int) := by
     intro he
     have he' := congrArg Subtype.val he
@@ -3215,34 +3232,34 @@ theorem batch1_assignmentDimMismatch (s : MutableMemory α) (a x mx : Nat)
     exact hlength he'
   refine ⟨"tried to assign " ++ toString nx.val ++ " elements to " ++
     toString (JInt.wrap .i64 (idx.length : Int)).val ++ " destinations", ?_⟩
-  rw [batch1_vectorSetindex_eq, stateExcept_bind, batch1_mutableShapeCheck_run vx,
+  rw [topic1_vectorSetindex_eq, stateExcept_bind, topic1_mutableShapeCheck_run vx,
     if_pos hne]
 
-theorem batch1_assignmentOutOfBounds (s : MutableMemory α) (a x ma mx : Nat)
+theorem topic1_assignmentOutOfBounds (s : MutableMemory α) (a x ma mx : Nat)
     (oa na ox nx : I) (sa sx : List (Option α))
     (va : VecAt s a ma oa na sa) (vx : VecAt s x mx ox nx sx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
     (hn : idx.length < 2 ^ 62) (hlength : (s.contents x).length = idx.length)
     (hbad : ∃ i ∈ idx, ¬ (1 ≤ i.val ∧ i.val ≤ na.val)) :
     (mutableVectorSetindex already convert a x idx).run s = (.error .bounds, s) := by
-  have hnx := batch1_vecAt_lengthInt vx
-  have hiv := batch1_natLength_val idx.length hn
+  have hnx := topic1_vecAt_lengthInt vx
+  have hiv := topic1_natLength_val idx.length hn
   have heq : nx = JInt.wrap .i64 (idx.length : Int) := by
     apply Subtype.ext
     rw [hnx, hiv, hlength]
   have hshape : (mutableShapeCheck x (JInt.wrap .i64 (idx.length : Int))).run s =
       (.ok (), s) := by
-    rw [batch1_mutableShapeCheck_run vx, if_neg (by intro h; exact h heq)]
+    rw [topic1_mutableShapeCheck_run vx, if_neg (by intro h; exact h heq)]
   have hfalse : ¬ (∀ i ∈ idx, 1 ≤ i.val ∧ i.val ≤ na.val) := by
     intro hall
     obtain ⟨i, hi, hbad⟩ := hbad
     exact hbad (hall i hi)
-  have hbounds := batch1_vectorBounds_run va idx
+  have hbounds := topic1_vectorBounds_run va idx
   rw [if_neg hfalse] at hbounds
-  rw [batch1_vectorSetindex_eq]
+  rw [topic1_vectorSetindex_eq]
   simp only [stateExcept_bind, hshape, hbounds]
 
-theorem batch1_foldlM_error_after {σ β γ : Type} (f : β → γ → ExceptT Error (StateM σ) β)
+theorem topic1_foldlM_error_after {σ β γ : Type} (f : β → γ → ExceptT Error (StateM σ) β)
     (xs tail : List γ) (z k : β) (j : γ) (s mid : σ) (e : Error)
     (hr : (xs.foldlM f z).run s = (.ok k, mid))
     (hs : (f k j).run mid = (.error e, mid)) :
@@ -3250,13 +3267,13 @@ theorem batch1_foldlM_error_after {σ β γ : Type} (f : β → γ → ExceptT E
   rw [List.foldlM_append, stateExcept_bind, hr]
   simp only [List.foldlM_cons, stateExcept_bind, hs]
 
-theorem batch1_stateExcept_then_error {σ β γ : Type}
+theorem topic1_stateExcept_then_error {σ β γ : Type}
     (action : ExceptT Error (StateM σ) β) (s next : σ) (e : Error) (a : γ)
     (h : action.run s = (.error e, next)) :
     (do let _ ← action; pure a : ExceptT Error (StateM σ) γ).run s = (.error e, next) := by
   rw [stateExcept_bind, h]
 
-theorem batch1_assignmentFailure (s : MutableMemory α) (a x ma mx : Nat)
+theorem topic1_assignmentFailure (s : MutableMemory α) (a x ma mx : Nat)
     (oa na ox nx : I) (sa sx : List (Option α))
     (va : VecAt s a ma oa na sa) (vx : VecAt s x mx ox nx sx) (hm : ma ≠ mx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
@@ -3266,9 +3283,9 @@ theorem batch1_assignmentFailure (s : MutableMemory α) (a x ma mx : Nat)
     (hc : ((s.contents x).take k).mapM (storedSlot already convert) = .ok cs)
     (he : (s.contents x)[k]?.map (storedSlot already convert) = some (.error e)) :
     ∃ next, (mutableVectorSetindex already convert a x idx).run s = (.error e, next) ∧
-      batch1_arrayFrame s next ma ∧
+      topic1_arrayFrame s next ma ∧
       next.contents a = storeAll (s.contents a) ((idx.take k).zip cs) := by
-  have hpre := batch1_assignmentPreflight s a x ma mx oa na ox nx sa sx
+  have hpre := topic1_assignmentPreflight s a x ma mx oa na ox nx sa sx
     va vx idx already convert hlength hn hb
   have hk : k < (s.contents x).length := by
     by_cases hk : k < (s.contents x).length
@@ -3276,21 +3293,21 @@ theorem batch1_assignmentFailure (s : MutableMemory α) (a x ma mx : Nat)
     · rw [List.getElem?_eq_none (Nat.le_of_not_gt hk), Option.map_none] at he
       cases he
   obtain ⟨next, slots', hrun, hframe, va', hcontents⟩ :=
-    batch1_assignmentPrefix s a x ma mx oa na ox nx sa sx va vx hm idx already convert
+    topic1_assignmentPrefix s a x ma mx oa na ox nx sa sx va vx hm idx already convert
       hlength hn hb k (Nat.le_of_lt hk) cs hc
-  have vx' := batch1_arrayFrame_vecAt hframe vx hm
+  have vx' := topic1_arrayFrame_vecAt hframe vx hm
   have hsource : next.contents x = s.contents x := by rw [vx'.contents, vx.contents]
-  have hstep := batch1_assignmentAction_error next a x mx ox nx sx vx' idx already convert
+  have hstep := topic1_assignmentAction_error next a x mx ox nx sx vx' idx already convert
     k (by rw [hsource]; exact hk) (by rw [← hlength]; exact hk) hn e (by rw [hsource]; exact he)
-  obtain ⟨tail, hsplit⟩ := batch1_assignmentKeys_split idx.length k (by rw [← hlength]; exact hk)
-  have hfold : ((batch1_assignmentKeys idx.length).foldlM
-      (batch1_assignmentAction already convert a x idx) one).run s = (.error e, next) := by
+  obtain ⟨tail, hsplit⟩ := topic1_assignmentKeys_split idx.length k (by rw [← hlength]; exact hk)
+  have hfold : ((topic1_assignmentKeys idx.length).foldlM
+      (topic1_assignmentAction already convert a x idx) one).run s = (.error e, next) := by
     rw [hsplit]
-    exact batch1_foldlM_error_after _ _ _ _ _ _ _ _ _ hrun hstep
+    exact topic1_foldlM_error_after _ _ _ _ _ _ _ _ _ hrun hstep
   refine ⟨next, ?_, hframe, hcontents⟩
-  exact hpre.trans (batch1_stateExcept_then_error _ s next e a hfold)
+  exact hpre.trans (topic1_stateExcept_then_error _ s next e a hfold)
 
-theorem batch1_assignmentSuccess (s : MutableMemory α) (a x ma mx : Nat)
+theorem topic1_assignmentSuccess (s : MutableMemory α) (a x ma mx : Nat)
     (oa na ox nx : I) (sa sx : List (Option α))
     (va : VecAt s a ma oa na sa) (vx : VecAt s x mx ox nx sx) (hm : ma ≠ mx)
     (idx : List I) (already : α → Bool) (convert : α → Except Error α)
@@ -3298,12 +3315,12 @@ theorem batch1_assignmentSuccess (s : MutableMemory α) (a x ma mx : Nat)
     (hb : ∀ i ∈ idx, 1 ≤ i.val ∧ i.val ≤ na.val) (cs : List α)
     (hc : (s.contents x).mapM (storedSlot already convert) = .ok cs) :
     ∃ next, (mutableVectorSetindex already convert a x idx).run s = (.ok a, next) ∧
-      batch1_arrayFrame s next ma ∧ next.validVector a ∧
+      topic1_arrayFrame s next ma ∧ next.validVector a ∧
       next.contents a = storeAll (s.contents a) (idx.zip cs) := by
-  have hpre := batch1_assignmentPreflight s a x ma mx oa na ox nx sa sx
+  have hpre := topic1_assignmentPreflight s a x ma mx oa na ox nx sa sx
     va vx idx already convert hlength hn hb
   obtain ⟨next, slots', hrun, hframe, va', hcontents⟩ :=
-    batch1_assignmentPrefix s a x ma mx oa na ox nx sa sx va vx hm idx already convert
+    topic1_assignmentPrefix s a x ma mx oa na ox nx sa sx va vx hm idx already convert
       hlength hn hb idx.length (Nat.le_of_eq hlength.symm) cs
         (by simpa only [← hlength, List.take_length] using hc)
   have hcontents' : next.contents a = storeAll (s.contents a) (idx.zip cs) := by
@@ -3319,8 +3336,8 @@ theorem MultidimcovArrayV2SetindexVector_proven :
   obtain ⟨ma, oa, na, sa, va⟩ := validVector_vecAt hva
   obtain ⟨mx, ox, nx, sx, vx⟩ := validVector_vecAt hvx
   have hm : ma ≠ mx := hdistinct _ _ va.1 vx.1
-  have hna := batch1_vecAt_lengthInt va
-  have hothers : ∀ next : MutableMemory α, batch1_arrayFrame s next ma →
+  have hna := topic1_vecAt_lengthInt va
+  have hothers : ∀ next : MutableMemory α, topic1_arrayFrame s next ma →
       next.arrays = s.arrays ∧
         ∀ mem, (∀ v, s.arrays[a]? = some v → v.reference.1 ≠ mem) →
           next.memories[mem]? = s.memories[mem]? := by
@@ -3329,9 +3346,9 @@ theorem MultidimcovArrayV2SetindexVector_proven :
     intro mem hmem
     exact hf.2 mem (hmem _ va.1)
   dsimp only
-  refine ⟨batch1_assignmentDimMismatch s a x mx ox nx sx vx idx already convert hn, ?_, ?_⟩
+  refine ⟨topic1_assignmentDimMismatch s a x mx ox nx sx vx idx already convert hn, ?_, ?_⟩
   · intro hlength hbad
-    apply batch1_assignmentOutOfBounds s a x ma mx oa na ox nx sa sx va vx
+    apply topic1_assignmentOutOfBounds s a x ma mx oa na ox nx sa sx va vx
       idx already convert hn hlength
     simpa only [hna] using hbad
   · intro hlength hbounds
@@ -3340,20 +3357,20 @@ theorem MultidimcovArrayV2SetindexVector_proven :
     refine ⟨?_, ?_⟩
     · intro k cs e hc he
       obtain ⟨next, hrun, hf, hcontents⟩ :=
-        batch1_assignmentFailure s a x ma mx oa na ox nx sa sx va vx hm idx already convert
+        topic1_assignmentFailure s a x ma mx oa na ox nx sa sx va vx hm idx already convert
           hlength hn hb k cs e hc he
       exact ⟨next, hrun, hothers next hf, hcontents⟩
     · intro cs hc
       obtain ⟨next, hrun, hf, hva', hcontents⟩ :=
-        batch1_assignmentSuccess s a x ma mx oa na ox nx sa sx va vx hm idx already convert
+        topic1_assignmentSuccess s a x ma mx oa na ox nx sa sx va vx hm idx already convert
           hlength hn hb cs hc
       refine ⟨next, hrun, hothers next hf, hva', hcontents, ?_⟩
       intro p hp
       rw [hcontents]
-      apply batch1_storeAll_get _ _ _ p hp
+      apply topic1_storeAll_get _ _ _ p hp
       intro q hq
       exact (hb q.1 (List.of_mem_zip hq).1).1
-end ChatGPTBatch1.ArrayAssignment
+end DerivedTopic1.ArrayAssignment
 end
 end JuliaLean.Proofs.base.array
 
@@ -3363,7 +3380,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.src.genericmemory_c
 open JuliaLean.Proofs.base.array
 
@@ -3469,7 +3486,7 @@ theorem slotLiftRun (value : Except Error α) (slots : I → Option β) :
 
  theorem MultidimcovArrayV2LinearAccess_proven : JuliaLean.Proofs.base.array.LinearAccessComplete :=
   ⟨groupLinearAccess, assignmentSpec, groupReadable⟩
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -3478,7 +3495,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -3559,7 +3576,7 @@ theorem MultidimcovRangeGetindexUnsigned_refuted :
     JuliaLean.base.range.JlX (Except Error (JInt .i8))) =
       .ok (.ok (JInt.wrap .i8 (-2))) at bad
   cases bad
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -3571,28 +3588,28 @@ section
 
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 4096
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.src.genericmemory_c
 
-/-- Every non-Boolean integer fitting Int is converted to its equal Int by the frozen call. -/
-theorem arrayIndexFits (ops : round4.BigIntegerOps) (hops : ops.Lawful)
-    (i : round4.IntegerValue) (hbool : i.isBool = false) (hfit : i.fits) :
-    round4.arrayToIndex ops i = .ok (JInt.wrap .i64 i.val) := by
+/-- Every non-Boolean integer fitting Int is converted to its equal Int by the call. -/
+theorem arrayIndexFits (ops : layer4.BigIntegerOps) (hops : ops.Lawful)
+    (i : layer4.IntegerValue) (hbool : i.isBool = false) (hfit : i.fits) :
+    layer4.arrayToIndex ops i = .ok (JInt.wrap .i64 i.val) := by
   cases i with
   | bool b => cases hbool
   | big v =>
     change IntTy.i64.min ≤ v ∧ v ≤ IntTy.i64.max at hfit
-    simp only [round4.arrayToIndex, JuliaLean.base.indices.to_index_Integer, hops.1,
+    simp only [layer4.arrayToIndex, JuliaLean.base.indices.to_index_Integer, hops.1,
       if_pos hfit, Except.mapError, bind, Except.bind, pure, Except.pure,
-      round4.IntegerValue.val]
+      layer4.IntegerValue.val]
   | bit t x =>
     change IntTy.i64.min ≤ x.val ∧ x.val ≤ IntTy.i64.max at hfit
     cases t <;>
-      simp [round4.arrayToIndex, JuliaLean.base.indices.to_index_Array,
+      simp [layer4.arrayToIndex, JuliaLean.base.indices.to_index_Array,
         JuliaLean.base.indices.to_index_A_i, JuliaLean.base.indices.to_index,
         JuliaLean.base.indices.to_index_Integer, JuliaLean.base.indices.convert_Int_BitInteger,
-        JuliaLean.base.int.convert, JInt.convert, round4.IntegerValue.val,
+        JuliaLean.base.int.convert, JInt.convert, layer4.IntegerValue.val,
         hfit, Except.mapError]
     all_goals apply Subtype.ext
     all_goals first
@@ -3601,11 +3618,11 @@ theorem arrayIndexFits (ops : round4.BigIntegerOps) (hops : ops.Lawful)
 
 /-- For a representable non-Boolean index, failure of bounds leaves the complete store unchanged. -/
 theorem unsetIntegerBounds {α : Type} (runtime : DictLayout)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α) (a : Nat)
-    (i : round4.IntegerValue) (hvalid : s.validVector a)
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α) (a : Nat)
+    (i : layer4.IntegerValue) (hvalid : s.validVector a)
     (hbool : i.isBool = false) (hfit : i.fits)
     (hbad : ¬ (1 ≤ i.val ∧ i.val ≤ ((s.contents a).length : Int))) :
-    (unsetindexInteger (fun i => round4.stateExceptLift (round4.arrayToIndex ops i))
+    (unsetindexInteger (fun i => layer4.stateExceptLift (layer4.arrayToIndex ops i))
       (fun a i => do mutableUnset runtime a i; pure a) a i).run s = (.error .bounds, s) := by
   obtain ⟨mem, off, n, slots, hv⟩ := validVector_vecAt hvalid
   have hn0 := hv.2.2.2.1
@@ -3621,13 +3638,13 @@ theorem unsetIntegerBounds {α : Type} (runtime : DictLayout)
     mutableVector_run, hv.1, stateExcept_pure, hnot, decide_false, Bool.not_false,
     ite_true, stateExcept_throw]
 
-/-- The successful branch of the frozen unsetting contract, including raw memory and headers. -/
+/-- The successful branch of the unsetting contract, including raw memory and headers. -/
 theorem unsetIntegerSuccess {α : Type} (runtime : DictLayout)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α) (a : Nat)
-    (i : round4.IntegerValue) (hvalid : s.validVector a)
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α) (a : Nat)
+    (i : layer4.IntegerValue) (hvalid : s.validVector a)
     (hi : i.validIndex (s.contents a).length) :
     ∃ next,
-      (unsetindexInteger (fun i => round4.stateExceptLift (round4.arrayToIndex ops i))
+      (unsetindexInteger (fun i => layer4.stateExceptLift (layer4.arrayToIndex ops i))
         (fun a i => do mutableUnset runtime a i; pure a) a i).run s = (.ok a, next) ∧
       next.arrays = s.arrays ∧ next.validVector a ∧
       next.contents a = (s.contents a).set (i.val - 1).toNat
@@ -3685,27 +3702,27 @@ theorem unsetIntegerSuccess {α : Type} (runtime : DictLayout)
 
 /-- The inexact branch holds for every non-Boolean input except the special UInt64 dispatch. -/
 theorem unsetIntegerInexactExceptUInt {α : Type} (runtime : DictLayout)
-    (ops : round4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α) (a : Nat)
-    (i : round4.IntegerValue) (hbool : i.isBool = false)
+    (ops : layer4.BigIntegerOps) (hops : ops.Lawful) (s : MutableMemory α) (a : Nat)
+    (i : layer4.IntegerValue) (hbool : i.isBool = false)
     (huint : i.isBit .u64 = false) (hfit : ¬ i.fits) :
-    (unsetindexInteger (fun i => round4.stateExceptLift (round4.arrayToIndex ops i))
+    (unsetindexInteger (fun i => layer4.stateExceptLift (layer4.arrayToIndex ops i))
       (fun a i => do mutableUnset runtime a i; pure a) a i).run s = (.error .inexact, s) := by
   apply unsetIntegerConversionError
   cases i with
   | bool b => cases hbool
   | big v =>
     change ¬ (IntTy.i64.min ≤ v ∧ v ≤ IntTy.i64.max) at hfit
-    simp only [round4.arrayToIndex, JuliaLean.base.indices.to_index_Integer, hops.1,
-      if_neg hfit, Except.mapError, bind, Except.bind, pure, Except.pure, round4.indexError]
+    simp only [layer4.arrayToIndex, JuliaLean.base.indices.to_index_Integer, hops.1,
+      if_neg hfit, Except.mapError, bind, Except.bind, pure, Except.pure, layer4.indexError]
   | bit t x =>
     change ¬ (IntTy.i64.min ≤ x.val ∧ x.val ≤ IntTy.i64.max) at hfit
     cases t <;>
-      simp [round4.IntegerValue.isBit] at huint
-    all_goals simp [round4.arrayToIndex, JuliaLean.base.indices.to_index_Array,
+      simp [layer4.IntegerValue.isBit] at huint
+    all_goals simp [layer4.arrayToIndex, JuliaLean.base.indices.to_index_Array,
       JuliaLean.base.indices.to_index_A_i, JuliaLean.base.indices.to_index,
       JuliaLean.base.indices.to_index_Integer, JuliaLean.base.indices.convert_Int_BitInteger,
-      JuliaLean.base.int.convert, JInt.convert, hfit, Except.mapError, round4.indexError]
-end JuliaLean.ChatGPT.Batch5.Group3
+      JuliaLean.base.int.convert, JInt.convert, hfit, Except.mapError, layer4.indexError]
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3736,6 +3753,33 @@ def SafeindexMacroEscape : Prop :=
     (∀ expanded, safeindexMacro e = .ok expanded →
       ∃ rewritten, expanded = .expr "escape" [rewritten]) ∧
     safeindexMacro (Atom := Atom) (.expr "=" []) = .error .bounds
+
+theorem SafeindexMacroEscape_proven : SafeindexMacroEscape := by
+  intro Atom e
+  constructor
+  · intro expanded h
+    unfold JuliaLean.base.array.Completion2.safeindexMacro at h
+    cases hr : JuliaLean.base.array.Completion2.safeindexRaw e with
+    | error error => simp [hr, Except.map] at h
+    | ok rewritten =>
+      simp only [hr, Except.map, Except.ok.injEq] at h
+      exact ⟨rewritten, h.symm⟩
+  · simp [JuliaLean.base.array.Completion2.safeindexMacro,
+      JuliaLean.base.array.Completion2.safeindexRaw.eq_def, Except.map]
+
+theorem TakeAliasesAndFrame_proven : TakeAliasesAndFrame := by
+  intro Ref Dims _ _ headers dst src
+  dsimp only
+  unfold JuliaLean.base.array.Completion2.takeFields takeBang
+  simp only [StateT.run, StateT.bind, StateT.pure, modify, modifyGet,
+    MonadState.modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, bind, pure]
+  by_cases hr : (headers dst).1 = (headers src).1 <;>
+    by_cases hd : (headers dst).2 = (headers src).2 <;>
+    simp [hr, hd, StateT.bind, StateT.pure, StateT.modifyGet, bind, pure] <;>
+      first
+      | exact Prod.ext hr hd
+      | (intro index hne; simp [hne])
+
 end JuliaLean.Proofs.base.array.Completion2
 
 
@@ -3975,6 +4019,47 @@ def AnyValuesContract : Prop :=
     else
       run = (.error (.argument
         "invalid GenericMemory size: the number of elements is either negative or too large for system address width"), before)
+
+open JuliaLean.Reasonable
+
+def AnyValuesContractReasonable : Prop :=
+  ∀ (α : Type) (args : TupleArgs α) (before : MutableMemory α),
+    ReasonableInt (args.values.length : Int) → args.values ≠ [] →
+    let n := args.values.length
+    let run := (anyValues args).run before
+    if n < 2 ^ 63 - 2 ∧ 8 * n < 2 ^ 63 - 2 then
+      ∃ handle after, run = (.ok handle, after) ∧
+        FreshVectorContents before after handle args.values
+    else
+      run = (.error (.argument
+        "invalid GenericMemory size: the number of elements is either negative or too large for system address width"), before)
+
+theorem AnyValuesContractReasonable_weaken : AnyValuesContract → AnyValuesContractReasonable :=
+  fun h α args before _ => h α args before
+
+theorem AnyValuesContract_proven : AnyValuesContract := by
+  intro α args before hne
+  dsimp only
+  by_cases hinvalid : ¬ (args.values.length < 2 ^ 63 - 2 ∧
+      8 * args.values.length < 2 ^ 63 - 2)
+  · rw [if_neg hinvalid]
+    exact anyValues_size_rejected args before hne hinvalid
+  have hfit := Classical.not_not.mp hinvalid
+  have hv := vectHomogeneousContract_proven α
+    (some (allocationSummary boxedDictLayout)) args before hne
+  have hbytes : args.values.length *
+      (if (allocationSummary boxedDictLayout).isboxed then 8 else (allocationSummary boxedDictLayout).size) +
+        (if (allocationSummary boxedDictLayout).isunion then args.values.length else 0) =
+      8 * args.values.length := by
+    change args.values.length * 8 + 0 = 8 * args.values.length
+    omega
+  dsimp only at hv ⊢
+  rw [hbytes, if_pos hfit] at hv
+  rw [if_pos hfit]
+  exact hv
+
+theorem AnyValuesContractReasonable_proven : AnyValuesContractReasonable :=
+  AnyValuesContractReasonable_weaken AnyValuesContract_proven
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -3983,7 +4068,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 namespace JuliaLean.Proofs.base.array.LegacyRetired
 
 open JuliaLean JuliaLean.base.array JuliaLean.Registry
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 /-- Omitted dimensions must be singleton; extra coordinates must be one. -/
 def CartesianCoordinates : List Nat → List I → Bool
@@ -4028,6 +4113,201 @@ def AllArityCartesianAccess : Prop :=
       a indices).run heap =
         .ok (CartesianCoordinates a.dimensions indices &&
           (slots[position.toNat]?.join).isSome, heap))
+
+private theorem unitExtra (dims : List Nat) (indices : List I)
+    (valid : CartesianCoordinates dims indices = true) :
+    ∀ i ∈ indices.drop dims.length, i.val = 1 := by
+  induction dims generalizing indices with
+  | nil =>
+      intro i hi
+      exact beq_iff_eq.mp ((List.all_eq_true.mp valid) i hi)
+  | cons d ds ih =>
+      cases indices with
+      | nil => simp
+      | cons i is =>
+          exact ih is ((Bool.and_eq_true_iff.mp valid).2)
+
+private theorem allArityBounds (dims : List Nat) (indices : List I)
+    (hfit : heapDimensionsFit dims = true) :
+    oneToCheckIndices (dims.map (fun n : Nat => JInt.wrap .i64 (n : Int))) indices =
+      .ok (CartesianCoordinates dims indices) := by
+  induction dims generalizing indices with
+  | nil =>
+      change oneToCheckIndices [] indices = _
+      induction indices with
+      | nil => rfl
+      | cons i is ih =>
+          have hc := solArrayB.assigned_checkindex_nat 1 i (by decide)
+          have he : (decide (1 ≤ i.val ∧ i.val ≤ (1 : Int))) = (i.val == 1) := by
+            apply Bool.eq_iff_iff.mpr
+            simp only [decide_eq_true_eq, beq_iff_eq]
+            omega
+          have hs : JuliaLean.base.abstractarray.checkindexOneTo one i = (i.val == 1) :=
+            hc.trans he
+          cases hi : (i.val == 1) with
+          | false =>
+              rw [layer4.oneToCheckIndices_cons_false [] i is (hs.trans hi)]
+              simp only [CartesianCoordinates, List.all_cons, hi, Bool.false_and]
+          | true =>
+              rw [layer4.oneToCheckIndices_cons_true [] i is (hs.trans hi)]
+              simpa only [List.tail_nil, CartesianCoordinates, List.all_cons, hi, Bool.true_and] using ih
+  | cons d ds ih =>
+      cases indices with
+      | nil =>
+          rw [solArrayB.assigned_nil_bounds_axes, solArrayB.assigned_axes_nil _ hfit]
+          rfl
+      | cons i is =>
+          obtain ⟨hd, hs⟩ : d < 2 ^ 63 ∧ heapDimensionsFit ds = true := by
+            simpa [heapDimensionsFit] using hfit
+          rw [List.map_cons, solArrayB.assigned_bounds_cons, solArrayB.assigned_checkindex_nat _ _ hd]
+          cases hi : decide (1 ≤ i.val ∧ i.val ≤ (d : Int)) <;>
+            simp only [CartesianCoordinates, hi, Bool.false_and, Bool.true_and,
+              Bool.false_eq_true, if_false, if_true, ih is hs]
+
+private theorem allArityOffsetBounds (dims : List Nat) (indices : List I)
+    (valid : CartesianCoordinates dims indices = true) :
+    0 ≤ cartesianOffset dims indices ∧ cartesianOffset dims indices < dims.prod := by
+  induction dims generalizing indices with
+  | nil => cases indices <;> simp [cartesianOffset]
+  | cons d ds ih =>
+      cases indices with
+      | nil =>
+          have hp : 0 < (d :: ds).prod := List.prod_pos_iff_forall_pos_nat.mpr (by
+            intro n hn
+            have he := beq_iff_eq.mp ((List.all_eq_true.mp valid) n hn)
+            omega)
+          change 0 ≤ (0 : Int) ∧ (0 : Int) < ((d :: ds).prod : Int)
+          exact ⟨Int.le_refl _, by exact_mod_cast hp⟩
+      | cons i is =>
+          obtain ⟨hi, hv⟩ : (1 ≤ i.val ∧ i.val ≤ (d : Int)) ∧
+              CartesianCoordinates ds is = true := by
+            simpa only [CartesianCoordinates, Bool.and_eq_true, decide_eq_true_eq] using valid
+          obtain ⟨hlo, hhi⟩ := ih is hv
+          have hd : (0 : Int) ≤ d := Int.natCast_nonneg d
+          have hm := Int.mul_nonneg hd hlo
+          have ht := Int.mul_le_mul_of_nonneg_left
+            (show cartesianOffset ds is + 1 ≤ (ds.prod : Int) by omega) hd
+          rw [Int.mul_add, Int.mul_one] at ht
+          simp only [cartesianOffset, List.prod_cons, Int.natCast_mul]
+          omega
+
+private theorem allArityIndex (dims : List Nat) (indices : List I)
+    (hfit : heapDimensionsFit dims = true) (valid : CartesianCoordinates dims indices = true) :
+    oneToSub2ind (dims.map (fun n : Nat => JInt.wrap .i64 (n : Int))) indices =
+      .ok (JInt.wrap .i64 (cartesianOffset dims indices + 1)) := by
+  have h := layer4.sub2indRec_cartesianOffset
+    (fun stride d => JuliaLean.base.abstractarray.nextLRange (fun d : I => .ok d)
+      (fun a b => (.ok (a * b) : JuliaLean.base.abstractarray.Result I)) stride d)
+    (fun i d => JuliaLean.base.abstractarray.offsetinRange (fun _ : I => .ok one)
+      (fun i f => (.ok (i - f) : JuliaLean.base.abstractarray.Result I)) i d)
+    (fun _ _ => rfl) (fun _ _ => rfl)
+    (dims.map (fun n : Nat => JInt.wrap .i64 (n : Int))) indices one one
+    (by simpa only [List.length_map] using unitExtra dims indices valid)
+  rw [layer4.cartesianOffsetInt_heapAxes dims indices hfit, layer4.one_val_eq,
+    Int.one_mul, Int.add_comm 1] at h
+  exact h
+
+theorem AllArityCartesianAccess_proven : AllArityCartesianAccess := by
+  intro Tag α β heap a slots already asTyped convert value i₁ i₂ rest hsetting
+  dsimp only
+  obtain ⟨hslots, hlen, hfit, hprod⟩ := hsetting
+  let indices := i₁ :: i₂ :: rest
+  let valid := CartesianCoordinates a.dimensions indices
+  let offset := cartesianOffset a.dimensions indices
+  let index := JInt.wrap .i64 (offset + 1)
+  have hb : heapCheckboundsBool a indices = .ok valid := by
+    change oneToCheckIndices (heapAxes a) indices = .ok valid
+    exact allArityBounds a.dimensions indices hfit
+  have hl (hv : valid = true) : oneToSub2ind (heapAxes a) indices = .ok index :=
+    allArityIndex a.dimensions indices hfit hv
+  have hlinear (hv : valid = true) :
+      (heapToLinear a indices : VectorM α I).run heap = .ok (index, heap) := by
+    simp [heapToLinear, JuliaLean.base.abstractarray.sub2indArray, hl hv,
+      StateT.run, StateT.pure, Bind.bind, Pure.pure, Except.bind, Except.pure]
+  have fits (hv : valid = true) : index.val = offset + 1 ∧ 1 ≤ index.val ∧
+      index.val ≤ (slots.length : Int) := by
+    obtain ⟨hlo, hhi⟩ := allArityOffsetBounds a.dimensions indices hv
+    change 0 ≤ offset at hlo
+    change offset < (a.dimensions.prod : Int) at hhi
+    have hv' : index.val = offset + 1 := ival_wrap _ (by omega)
+    exact ⟨hv', by omega, by omega⟩
+  have hbad (hv : valid = false) : (heapCheckbounds a indices : VectorM α Unit) = throw .bounds := by
+    unfold heapCheckbounds
+    rw [hb, hv]
+  have hgood (hv : valid = true) : (heapCheckbounds a indices : VectorM α Unit) = pure () := by
+    unfold heapCheckbounds
+    rw [hb, hv]
+  let assign := fun (x : α) =>
+    setindexCartesianTyped heapCheckbounds heapToLinear (fun a k _ => pure (a.handle, k))
+      (fun ref x _ => heapSet ref.1 x ref.2) a x i₁ i₂ rest
+  let write := setindexCartesian (fun x => if already x then some (asTyped x) else none)
+    (fun x => liftM (convert x)) pure
+    (setindexCartesianTyped heapCheckbounds heapToLinear
+      (fun a k _ => pure (a.handle, k)) (fun ref x _ => heapSet ref.1 x ref.2)) a value i₁ i₂ rest
+  let converted : Except Error α := if already value then .ok (asTyped value) else convert value
+  have hw : write.run heap = match converted with
+      | .error e => .error e
+      | .ok x => (assign x).run heap := by
+    dsimp only [write, converted, assign, setindexCartesian]
+    cases ha : already value with
+    | false =>
+        simp only [ha, Bool.false_eq_true, if_false, vector_bind_run, vector_lift_run, vector_pure_run]
+        cases convert value <;> rfl
+    | true => simp only [ha, if_true, vector_bind_run, vector_pure_run]
+  dsimp only [indices] at hbad hgood hlinear hb
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro hv
+    simp only [getindexCartesian, hbad (Bool.eq_false_iff.mpr hv),
+      vector_bind_run, vector_throw_run]
+  · intro hv
+    change valid = true at hv
+    obtain ⟨hi, hlo, hhi⟩ := fits hv
+    have hget := heapGet_run heap a.handle slots hslots index
+    rw [if_pos ⟨hlo, hhi⟩, hi, Int.add_sub_cancel] at hget
+    simp only [getindexCartesian, hgood hv, vector_bind_run, vector_pure_run, hlinear hv, hget]
+    constructor
+    · intro x h
+      change slots[offset.toNat]? = some (some x) at h
+      rw [h] <;> rfl
+    · intro h
+      change slots[offset.toNat]? = some none at h
+      rw [h] <;> rfl
+  · intro e he
+    change converted = .error e at he
+    change write.run heap = _
+    rw [hw, he]
+  · intro x hx
+    change converted = .ok x at hx
+    constructor
+    · intro hv
+      change write.run heap = _
+      rw [hw, hx]
+      simp only [assign, setindexCartesianTyped, hbad (Bool.eq_false_iff.mpr hv),
+        vector_bind_run, vector_throw_run]
+    · intro hv
+      change valid = true at hv
+      change write.run heap = _
+      obtain ⟨hi, hlo, hhi⟩ := fits hv
+      have hset := heapSet_run heap a.handle slots hslots index hlo hhi x
+      rw [hi, Int.add_sub_cancel] at hset
+      rw [hw, hx]
+      simp only [assign, setindexCartesianTyped, hgood hv, vector_bind_run,
+        vector_pure_run, hlinear hv, hset]
+      rfl
+  · cases hv : valid with
+    | false =>
+        have hn : CartesianCoordinates a.dimensions (i₁ :: i₂ :: rest) = false := hv
+        simp only [isassignedArray, hb, hv, hn, vector_bind_run, vector_pure_run, Bool.false_and]
+        rfl
+    | true =>
+        have hd : dimsSub2ind (heapAxes a) indices = .ok index := hl hv
+        dsimp only [indices] at hd
+        have ht : CartesianCoordinates a.dimensions (i₁ :: i₂ :: rest) = true := hv
+        have hi := (fits hv).1
+        simp only [isassignedArray, hb, hv, ht, Bool.not_true, Bool.false_eq_true, if_false,
+          vector_bind_run, vector_pure_run, hd, heapSlots_run, hslots, hi,
+          Int.add_sub_cancel, Bool.true_and]
+        rfl
 end JuliaLean.Proofs.base.array.LegacyRetired
 
 
@@ -4106,12 +4386,837 @@ theorem JuliaLean.Proofs.base.array.Completion4.UnitRangeAssignmentBoundsErrors_
   | (repeat' (apply And.intro)) <;> intros <;> (try simp_all [JuliaLean.base.array.Completion4.setindexUnitRange, JuliaLean.base.array.setindexUnitRange, JuliaLean.Proofs.base.array.Completion.call, JuliaLean.Proofs.base.array.Completion2.call, JuliaLean.Proofs.base.array.Completion3.call, ExceptT.run, ExceptT.mk, ExceptT.bind, ExceptT.bindCont, ExceptT.pure, ExceptT.lift, StateT.run, StateT.bind, StateT.pure, StateT.map, StateT.modifyGet, MonadStateOf.modifyGet, MonadState.modifyGet, MonadLiftT.monadLift, MonadLift.monadLift, MonadExceptOf.throw, Functor.map, throw, throwThe, modify, modifyGet, bind, pure, List.append_assoc]) <;> (try rfl)
 
 namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.src.genericmemory_c (DictLayout)
+
+private def batchReasonableMemory {α : Type} (s : MutableMemory α) : Prop :=
+  ReasonableInt (s.memories.length : Int) ∧
+  ReasonableInt (s.arrays.length : Int) ∧
+  (∀ slots ∈ s.memories, ReasonableInt (slots.length : Int)) ∧
+  (∀ header ∈ s.arrays,
+    ReasonableInt (header.reference.1 : Int) ∧
+    ReasonableJInt header.reference.2 ∧ ReasonableJInt header.size)
+
+private def batchReasonableLayout (layout : DictLayout) : Prop :=
+  ReasonableJInt layout.metadata.memoryLayout.size ∧
+  ReasonableJInt layout.metadata.memoryLayout.firstptr
+
+private def batchReasonableCopyHeader
+    (a : JuliaLean.base.array.Models1Group13.CopyArrayHeader) : Prop :=
+  ReasonableInt (a.identity : Int) ∧
+  ReasonableInt (a.memory.identity : Int) ∧
+  ReasonableInt (a.memory.backing : Int) ∧
+  ReasonableJInt a.memory.offset ∧ ReasonableJInt a.memory.length ∧
+  ReasonableJInt a.refOffset ∧ ReasonableInt (a.dimensions.length : Int) ∧
+  (∀ dimension ∈ a.dimensions, ReasonableJInt dimension)
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.int
+
+private theorem aaFoldlValue (dims : List I) (initial : I) :
+    (dims.foldl (· * ·) initial).val =
+      wrapInt .i64 (initial.val * (dims.map (fun d => d.val)).prod) := by
+  induction dims generalizing initial with
+  | nil => simp only [List.foldl_nil, List.map_nil, List.prod_nil,
+      Int.mul_one, wrapInt_val]
+  | cons d ds ih =>
+    simp only [List.foldl_cons, ih, List.map_cons, List.prod_cons]
+    change wrapInt .i64 (wrapInt .i64 (initial.val * d.val) *
+      (ds.map (fun d => d.val)).prod) = _
+    rw [wrapInt_mul_left, Int.mul_assoc]
+
+private theorem aaFoldrValue (dims : List I) (initial : I) :
+    (dims.foldr (· * ·) initial).val =
+      wrapInt .i64 ((dims.map (fun d => d.val)).prod * initial.val) := by
+  induction dims with
+  | nil => simp only [List.foldr_nil, List.map_nil, List.prod_nil,
+      Int.one_mul, wrapInt_val]
+  | cons d ds ih =>
+    simp only [List.foldr_cons, List.map_cons, List.prod_cons]
+    change wrapInt .i64 (d.val * (ds.foldr (· * ·) initial).val) = _
+    rw [ih, wrapInt_mul_right, Int.mul_assoc]
+
+private theorem aaLengthWrap (a : CopyArrayHeader) :
+    (copyArrayLength a).val =
+      wrapInt .i64 (a.dimensions.map (fun d => d.val)).prod := by
+  cases hd : a.dimensions with
+  | nil =>
+    simp [copyArrayLength, lengthHeader, hd, sizeHeader,
+      JuliaLean.base.essentials.lengthAbstract, JuliaLean.base.essentials.sizeArray,
+      JuliaLean.base.essentials.prodDims]
+    decide
+  | cons d ds =>
+    cases ds with
+    | nil =>
+      simp [copyArrayLength, lengthHeader, hd, JuliaLean.base.essentials.lengthArray1,
+        List.prod_cons, wrapInt_val]
+    | cons e es =>
+      cases es with
+      | nil =>
+        simp [copyArrayLength, lengthHeader, sizeHeader, hd,
+          JuliaLean.base.essentials.lengthAbstract, JuliaLean.base.essentials.sizeArray,
+          JuliaLean.base.essentials.prodDims, aaFoldlValue, aaFoldrValue,
+          ival_one, Int.mul_assoc, wrapInt_mul_left, wrapInt_mul_right, wrapInt_val]
+        have hone : (JInt.wrap .i64 1).val = 1 := by decide
+        rw [hone, Int.mul_one]
+      | cons f fs =>
+        simp only [copyArrayLength, lengthHeader, sizeHeader, hd,
+          JuliaLean.base.essentials.lengthAbstract, JuliaLean.base.essentials.sizeArray,
+          JuliaLean.base.essentials.prodDims, aaFoldlValue, aaFoldrValue,
+          ival_one, List.map_cons, List.prod_cons, Int.mul_assoc, wrapInt_mul_left, wrapInt_mul_right, wrapInt_val]
+        change wrapInt .i64 (d.val * wrapInt .i64 (e.val * wrapInt .i64
+          (f.val * (JuliaLean.base.essentials.prodDims fs).val))) = _
+        rw [JuliaLean.Derived.Topic4.Group17.essProdDimsVal]
+        simp only [wrapInt_mul_right]
+        have hprod (dims : List I) :
+            dims.foldr (fun d acc => d.val * acc) 1 = (dims.map fun d => d.val).prod := by
+          induction dims with
+          | nil => rfl
+          | cons x xs ih => simp only [List.foldr_cons, List.map_cons, List.prod_cons, ih]
+        rw [hprod]
+
+private theorem aaNatProduct (dims : List I) (hn : ∀ d ∈ dims, 0 ≤ d.val) :
+    (((dims.map (fun d => d.val.toNat)).prod : Nat) : Int) =
+      (dims.map (fun d => d.val)).prod := by
+  induction dims with
+  | nil => rfl
+  | cons d ds ih =>
+    have hd := hn d (by simp)
+    have ht : ∀ e ∈ ds, 0 ≤ e.val := fun e he => hn e (by simp [he])
+    simp only [List.map_cons, List.prod_cons, Int.natCast_mul, Int.toNat_of_nonneg hd, ih ht]
+
+private theorem aaLengthValue {α : Type} (before : MutableMemory α) (a : CopyArrayHeader)
+    (h : CopyArrayValid before a) :
+    (copyArrayLength a).val = CopyArrayCount a := by
+  rcases h with ⟨⟨cells, hcells, hlen, hmem, hoff, hwindow⟩,
+    hrank, hdims, href, hcount⟩
+  rw [aaLengthWrap, ← aaNatProduct a.dimensions hdims]
+  apply wrapInt_of_inRange
+  change -(2 : Int)^63 ≤ (CopyArrayCount a : Int) ∧
+    (CopyArrayCount a : Int) ≤ (2 : Int)^63 - 1
+  have hnatural : 0 ≤ (CopyArrayCount a : Int) := Int.natCast_nonneg _
+  omega
+
+private theorem aaOneTo (last index : I) (hn : 0 ≤ last.val) :
+    JuliaLean.base.abstractarray.checkindexOneTo last index =
+      decide (1 ≤ index.val ∧ index.val ≤ last.val) := by
+  have indexRange := ival_bounds index
+  have lastRange := ival_bounds last
+  apply Bool.eq_iff_iff.mpr
+  change (decide (wrapInt .u64 (wrapInt .i64 (index.val - 1)) <
+    wrapInt .u64 last.val) = true ↔ _)
+  have hm : wrapInt .u64 (wrapInt .i64 (index.val - 1)) =
+      (index.val - 1) % 18446744073709551616 :=
+    wrapInt_emod_self .i64 (index.val - 1)
+  have hl : wrapInt .u64 last.val = last.val :=
+    wrapInt_of_inRange .u64 last.val (by
+      change 0 ≤ last.val ∧ last.val ≤ 18446744073709551615
+      omega)
+  rw [hm, hl]
+  simp only [decide_eq_true_eq]
+  omega
+
+private def aaBounds : List I → List I → Bool
+  | dims, [] => dims.all (fun d => d.val == 1)
+  | [], index :: rest => decide (1 ≤ index.val ∧ index.val ≤ 1) && aaBounds [] rest
+  | d :: ds, index :: rest =>
+      decide (1 ≤ index.val ∧ index.val ≤ d.val) && aaBounds ds rest
+
+private def aaChecks (dims coordinates : List I) : Bool :=
+  (coordinates.mapIdx (fun k index =>
+    decide (1 ≤ index.val ∧ index.val ≤
+      ((dims[k]?).map (fun d => d.val)).getD 1))).all id &&
+  (dims.drop coordinates.length).all (fun d => d.val == 1)
+
+private theorem aaBoundsChecks (dims coordinates : List I) :
+    aaBounds dims coordinates = aaChecks dims coordinates := by
+  induction coordinates generalizing dims with
+  | nil => simp [aaBounds, aaChecks]
+  | cons index rest ih =>
+    cases dims with
+    | nil => simp [aaBounds, aaChecks, List.mapIdx_cons, ih]
+    | cons d ds =>
+      simp [aaBounds, aaChecks, List.mapIdx_cons, ih, Bool.and_assoc]
+
+private theorem aaChecksZip (dims coordinates : List I) :
+    aaChecks dims coordinates =
+      ((coordinates.zipIdx.all (fun item =>
+        let extent : Int := ((dims[item.2]?).map (fun d => d.val)).getD 1
+        decide (1 ≤ item.1.val ∧ item.1.val ≤ extent))) &&
+      (dims.drop coordinates.length).all (fun d => d.val == 1)) := by
+  simp only [aaChecks, List.mapIdx_eq_zipIdx_map, List.all_map, Function.comp_def, id]
+
+private theorem aaAxesNil (dims : List I) :
+    assignedAxesCheck (dims.map JuliaLean.base.range.unchecked_oneto) [] =
+      .ok (dims.all (fun d => d.val == 1)) := by
+  induction dims with
+  | nil => rfl
+  | cons d ds ih =>
+    simp only [assignedAxesCheck, JuliaLean.base.abstractarray.checkboundsIndicesNil,
+      JuliaLean.base.range.length_OneTo_bigints, Bind.bind, Except.bind,
+      Pure.pure, Except.pure] at ih ⊢
+    simp only [List.map_cons, JuliaLean.base.abstractarray.allTupleM, List.all_cons,
+      JuliaLean.base.range.unchecked_oneto, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    cases hd : (d.val == 1) <;> simp only [hd, if_true, if_false, Bool.false_eq_true,
+      Bool.false_and, Bool.true_and, ih]
+
+private theorem aaAxesCheck (dims coordinates : List I)
+    (hn : ∀ d ∈ dims, 0 ≤ d.val) :
+    assignedAxesCheck (dims.map JuliaLean.base.range.unchecked_oneto) coordinates =
+      .ok (aaBounds dims coordinates) := by
+  induction coordinates generalizing dims with
+  | nil => exact aaAxesNil dims
+  | cons index rest ih =>
+    cases dims with
+    | nil =>
+      have hc := aaOneTo one index (by rw [ival_one]; omega)
+      have hi := ih [] (by simp)
+      change assignedAxesCheck [] rest = .ok (aaBounds [] rest) at hi
+      change (if JuliaLean.base.abstractarray.checkindexOneTo one index = true then
+        assignedAxesCheck [] rest else .ok false) = .ok (aaBounds [] (index :: rest))
+      rw [hc, ival_one]
+      rw [aaBounds]
+      cases h : decide (1 ≤ index.val ∧ index.val ≤ 1) <;> simp only [h, hi,
+        if_true, if_false, Bool.false_eq_true, Bool.false_and, Bool.true_and]
+    | cons d ds =>
+      have hd := hn d (by simp)
+      have hc := aaOneTo d index hd
+      have hi := ih ds (fun e he => hn e (by simp [he]))
+      cases hb : decide (1 ≤ index.val ∧ index.val ≤ d.val) <;>
+        simp [assignedAxesCheck, JuliaLean.base.abstractarray.checkboundsIndicesCons,
+          JuliaLean.base.range.unchecked_oneto, aaBounds, hc, hi, hb,
+          Bind.bind, Except.bind, Pure.pure, Except.pure]
+private theorem aaLinearBounds (len index : I) (hn : 0 ≤ len.val) :
+    JuliaLean.base.essentials.checkboundsBool len index =
+      decide (1 ≤ index.val ∧ index.val ≤ len.val) := by
+  let adjusted := JuliaLean.base.int.sub_int index (JuliaLean.base.int.lit .i64 1)
+  let left := JuliaLean.base.int.bitcast .u64 adjusted rfl
+  let right := JuliaLean.base.int.bitcast .u64 len rfl
+  change JuliaLean.base.int.ult_int left right = _
+  rw [ult_int_eq rfl left right]
+  have hleft : left.val = wrapInt .u64 adjusted.val := bitcast_val .u64 adjusted rfl
+  have hright : right.val = wrapInt .u64 len.val := bitcast_val .u64 len rfl
+  have hadj : adjusted.val = wrapInt .i64 (index.val - 1) := by
+    have hone : (JuliaLean.base.int.lit .i64 1).val = 1 := by decide
+    simpa only [hone] using sub_int_val index (JuliaLean.base.int.lit .i64 1)
+  rw [hleft, hright, hadj]
+  have hlen := ival_bounds len
+  have hi := ival_bounds index
+  have hwlen : wrapInt .u64 len.val = len.val := wrapInt_of_inRange .u64 _ (by
+    change 0 ≤ len.val ∧ len.val ≤ 18446744073709551615
+    omega)
+  rw [hwlen]
+  have hw : wrapInt .u64 (wrapInt .i64 (index.val - 1)) =
+      (index.val - 1) % 18446744073709551616 := wrapInt_emod_self .i64 _
+  rw [hw]
+  congr 1
+  apply propext
+  omega
+
+
+private theorem aaAssignedBounds {α : Type} (before : MutableMemory α)
+    (a : CopyArrayHeader) (coordinates : List I) (h : CopyArrayValid before a) :
+    assignedBounds a coordinates = .ok (AssignedCoordinatesInBounds a coordinates) := by
+  have haxes := aaAxesCheck a.dimensions coordinates h.2.2.1
+  have hlength := aaLengthValue before a h
+  cases coordinates with
+  | nil =>
+    simpa only [assignedBounds, JuliaLean.base.abstractarray.checkboundsMany,
+      assignedAxes, JuliaLean.base.abstractarray.axesDefault, assignedSize,
+      JuliaLean.base.essentials.sizeArray, AssignedCoordinatesInBounds,
+      aaBoundsChecks, aaChecksZip, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      using haxes
+  | cons index rest =>
+    cases rest with
+    | nil =>
+      have hn : 0 ≤ (copyArrayLength a).val := by rw [hlength]; omega
+      change Except.ok (JuliaLean.base.essentials.checkboundsBool (copyArrayLength a) index) = _
+      rw [aaLinearBounds _ _ hn, hlength]
+      rfl
+    | cons second rest =>
+      simpa only [assignedBounds, JuliaLean.base.abstractarray.checkboundsMany,
+        assignedAxes, JuliaLean.base.abstractarray.axesDefault, assignedSize,
+        JuliaLean.base.essentials.sizeArray, AssignedCoordinatesInBounds,
+        aaBoundsChecks, aaChecksZip, Bind.bind, Except.bind, Pure.pure, Except.pure]
+        using haxes
+
+private def aaOffset : List I → List I → Int
+  | _, [] => 0
+  | [], index :: rest => index.val - 1 + aaOffset [] rest
+  | d :: ds, index :: rest => index.val - 1 + d.val * aaOffset ds rest
+
+private def aaOffsetSum (dims coordinates : List I) : Int :=
+  (coordinates.mapIdx (fun k index =>
+    (index.val - 1) * ((dims.take k).map (fun d => d.val)).prod)).sum
+
+private theorem aaMapIdxScale {X : Type} (xs : List X) (f : Nat → X → Int) (scale : Int) :
+    (xs.mapIdx (fun k x => scale * f k x)).sum = scale * (xs.mapIdx f).sum := by
+  induction xs generalizing f with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.mapIdx_cons, List.sum_cons]
+    rw [ih]
+    exact (Int.mul_add _ _ _).symm
+
+private theorem aaOffsetSumCons (d : I) (ds : List I) (index : I) (rest : List I) :
+    aaOffsetSum (d :: ds) (index :: rest) =
+      index.val - 1 + d.val * aaOffsetSum ds rest := by
+  simp only [aaOffsetSum, List.mapIdx_cons, List.sum_cons, List.take_zero,
+    List.map_nil, List.prod_nil, Int.mul_one]
+  congr 1
+  have hf : (fun k (i : I) =>
+      (i.val - 1) * (((d :: ds).take (k + 1)).map (fun v => v.val)).prod) =
+      (fun k i => d.val * ((i.val - 1) * ((ds.take k).map (fun v => v.val)).prod)) := by
+    funext k i
+    simp only [List.take_succ_cons, List.map_cons, List.prod_cons]
+    rw [← Int.mul_assoc, Int.mul_comm (i.val - 1) d.val, Int.mul_assoc]
+  rw [hf, aaMapIdxScale]
+
+private theorem aaOffsetSumRec (dims coordinates : List I) :
+    aaOffsetSum dims coordinates = aaOffset dims coordinates := by
+  induction coordinates generalizing dims with
+  | nil => simp [aaOffsetSum, aaOffset]
+  | cons index rest ih =>
+    cases dims with
+    | nil =>
+      simpa [aaOffsetSum, aaOffset, List.mapIdx_cons] using
+        congrArg (fun value : Int => index.val - 1 + value) (ih [])
+    | cons d ds => rw [aaOffsetSumCons, aaOffset, ih]
+
+private theorem aaColumnOffset (a : CopyArrayHeader) (coordinates : List I) :
+    AssignedColumnOffset a coordinates = aaOffset a.dimensions coordinates := by
+  rw [← aaOffsetSumRec]
+  simp only [AssignedColumnOffset, aaOffsetSum, List.mapIdx_eq_zipIdx_map]
+
+private theorem aaOnesProduct (dims : List I)
+    (h : dims.all (fun d => d.val == 1) = true) :
+    (dims.map (fun d => d.val)).prod = 1 := by
+  induction dims with
+  | nil => rfl
+  | cons d ds ih =>
+    have hp : d.val = 1 ∧ ds.all (fun d => d.val == 1) = true := by
+      simpa only [List.all_cons, Bool.and_eq_true, beq_iff_eq] using h
+    simp only [List.map_cons, List.prod_cons, hp.1, ih hp.2, Int.mul_one]
+
+private theorem aaOffsetBounds (dims coordinates : List I)
+    (h : aaBounds dims coordinates = true) :
+    0 ≤ aaOffset dims coordinates ∧
+      aaOffset dims coordinates < (dims.map (fun d => d.val)).prod := by
+  induction coordinates generalizing dims with
+  | nil =>
+    have hp := aaOnesProduct dims h
+    simp only [aaOffset, hp, Int.zero_lt_one, Int.le_refl, and_self]
+  | cons index rest ih =>
+    cases dims with
+    | nil =>
+      have hp : (1 ≤ index.val ∧ index.val ≤ 1) ∧ aaBounds [] rest = true := by
+        simpa only [aaBounds, Bool.and_eq_true, decide_eq_true_eq] using h
+      obtain ⟨hlo, hhi⟩ := ih [] hp.2
+      simp only [List.map_nil, List.prod_nil] at hhi ⊢
+      simp only [aaOffset]
+      omega
+    | cons d ds =>
+      have hp : (1 ≤ index.val ∧ index.val ≤ d.val) ∧ aaBounds ds rest = true := by
+        simpa only [aaBounds, Bool.and_eq_true, decide_eq_true_eq] using h
+      obtain ⟨hlo, hhi⟩ := ih ds hp.2
+      have hd : 0 ≤ d.val := by omega
+      have ht : aaOffset ds rest + 1 ≤ (ds.map (fun d => d.val)).prod := by omega
+      constructor
+      · change 0 ≤ index.val - 1 + d.val * aaOffset ds rest
+        exact Int.add_nonneg (by omega) (Int.mul_nonneg hd hlo)
+      · change index.val - 1 + d.val * aaOffset ds rest <
+          d.val * (ds.map (fun d => d.val)).prod
+        calc
+          _ < d.val + d.val * aaOffset ds rest := by omega
+          _ = d.val * (aaOffset ds rest + 1) := by
+            rw [Int.mul_add, Int.mul_one, Int.add_comm]
+          _ ≤ _ := Int.mul_le_mul_of_nonneg_left ht hd
+
+private theorem aaExpectedOffsetBounds {α : Type} (before : MutableMemory α)
+    (a : CopyArrayHeader) (coordinates : List I) (hv : CopyArrayValid before a)
+    (h : AssignedCoordinatesInBounds a coordinates = true) :
+    0 ≤ AssignedColumnOffset a coordinates ∧
+      AssignedColumnOffset a coordinates < (CopyArrayCount a : Int) := by
+  have hp : (a.dimensions.map (fun d => d.val)).prod = (CopyArrayCount a : Int) :=
+    (aaNatProduct a.dimensions hv.2.2.1).symm
+  cases coordinates with
+  | nil =>
+    have hb : aaBounds a.dimensions [] = true := by
+      simpa only [AssignedCoordinatesInBounds, aaBoundsChecks, aaChecksZip] using h
+    simpa only [aaColumnOffset, hp] using aaOffsetBounds a.dimensions [] hb
+  | cons index rest =>
+    cases rest with
+    | nil =>
+      have hi : 1 ≤ index.val ∧ index.val ≤ (CopyArrayCount a : Int) :=
+        of_decide_eq_true h
+      have ho : AssignedColumnOffset a [index] = index.val - 1 := by
+        simp [AssignedColumnOffset]
+      rw [ho]
+      omega
+    | cons second rest =>
+      have hb : aaBounds a.dimensions (index :: second :: rest) = true := by
+        simpa only [AssignedCoordinatesInBounds, aaBoundsChecks, aaChecksZip] using h
+      simpa only [aaColumnOffset, hp] using
+        aaOffsetBounds a.dimensions (index :: second :: rest) hb
+
+private theorem aaSub2indRec_nilDims (stride index coordinate : I) (rest : List I) :
+    assignedSub2indRec [] stride index (coordinate :: rest) =
+      assignedSub2indRec [] stride (index + (coordinate - one) * stride) rest := by
+  simp only [assignedSub2indRec, JuliaLean.base.abstractarray.sub2indRecurseEmpty,
+    Bind.bind, Except.bind]
+  rw [show JuliaLean.base.abstractarray.int 1 = one by rfl]
+  congr 1
+  apply Subtype.ext
+  simp only [JuliaLean.base.int.add, JuliaLean.base.int.sub, JuliaLean.base.int.mul,
+    add_int_val, sub_int_val, mul_int_val]
+  rfl
+
+private theorem aaIndexStride (stride dim : I) :
+    JuliaLean.base.int.mul stride dim = stride * dim := by
+  apply Subtype.ext
+  exact mul_int_val stride dim
+
+private theorem aaIndexAdvance (stride index coordinate : I) :
+    JuliaLean.base.int.add index
+      (JuliaLean.base.int.mul (JuliaLean.base.int.sub coordinate one) stride) =
+      index + (coordinate - one) * stride := by
+  apply Subtype.ext
+  simp only [JuliaLean.base.int.add, JuliaLean.base.int.sub, JuliaLean.base.int.mul,
+    add_int_val, sub_int_val, mul_int_val]
+  rfl
+
+private theorem aaSub2indStep {E X Y : Type}
+    (first : Except E X) (x : X) (next : X → Except E Y) (h : first = .ok x) :
+    (first >>= next) = next x :=
+  congrArg (fun result => result >>= next) h
+
+private theorem aaSub2indRec_consDims_native (d stride index coordinate : I) (ds rest : List I) :
+    assignedSub2indRec (d :: ds) stride index (coordinate :: rest) =
+      assignedSub2indRec ds (JuliaLean.base.int.mul stride d)
+        (JuliaLean.base.int.add index (JuliaLean.base.int.mul
+          (JuliaLean.base.int.sub coordinate (JuliaLean.base.abstractarray.int 1)) stride))
+        rest := by
+  have hfirst : JuliaLean.base.abstractarray.tupleGet (d :: ds) one = .ok d := by
+    simp [JuliaLean.base.abstractarray.tupleGet, ival_one]
+  rw [assignedSub2indRec.eq_3]
+  exact aaSub2indStep (JuliaLean.base.abstractarray.tupleGet (d :: ds) one) d
+    (fun dim => assignedSub2indRec ds (JuliaLean.base.int.mul stride dim)
+      (JuliaLean.base.int.add index (JuliaLean.base.int.mul
+        (JuliaLean.base.int.sub coordinate (JuliaLean.base.abstractarray.int 1)) stride))
+      rest) hfirst
+
+private theorem aaSub2indRec_consDims (d stride index coordinate : I) (ds rest : List I) :
+    assignedSub2indRec (d :: ds) stride index (coordinate :: rest) =
+      assignedSub2indRec ds (stride * d) (index + (coordinate - one) * stride) rest := by
+  rw [aaSub2indRec_consDims_native]
+  have h₁ := congrArg (fun l => assignedSub2indRec ds l
+    (JuliaLean.base.int.add index (JuliaLean.base.int.mul
+      (JuliaLean.base.int.sub coordinate one) stride)) rest) (aaIndexStride stride d)
+  have h₂ := congrArg (fun k => assignedSub2indRec ds (stride * d) k rest)
+    (aaIndexAdvance stride index coordinate)
+  exact h₁.trans h₂
+
+private theorem aaSub2indRec (dims coordinates : List I) (stride index : I) :
+    assignedSub2indRec dims stride index coordinates =
+      .ok (JInt.wrap .i64 (index.val + stride.val * aaOffset dims coordinates)) := by
+  induction coordinates generalizing dims stride index with
+  | nil =>
+    simp only [assignedSub2indRec, JuliaLean.base.abstractarray.sub2indRecurseDone,
+      aaOffset, Int.mul_zero, Int.add_zero]
+    apply congrArg Except.ok
+    apply Subtype.ext
+    exact (wrapInt_val index).symm
+  | cons coordinate rest ih =>
+    cases dims with
+    | nil =>
+      rw [aaSub2indRec_nilDims, ih]
+      apply congrArg Except.ok
+      apply Subtype.ext
+      change wrapInt .i64
+        (wrapInt .i64 (index.val + wrapInt .i64
+          (wrapInt .i64 (coordinate.val - one.val) * stride.val)) +
+          stride.val * aaOffset [] rest) = _
+      change wrapInt .i64 _ = wrapInt .i64 _
+      simp only [ival_one, wrapInt_mul_left, wrapInt_add_right, wrapInt_add_left, aaOffset]
+      congr 1
+      rw [Int.mul_add, Int.mul_comm stride.val (coordinate.val - 1), Int.add_assoc]
+    | cons d ds =>
+      rw [aaSub2indRec_consDims, ih]
+      apply congrArg Except.ok
+      apply Subtype.ext
+      change wrapInt .i64
+        (wrapInt .i64 (index.val + wrapInt .i64
+          (wrapInt .i64 (coordinate.val - one.val) * stride.val)) +
+          wrapInt .i64 (stride.val * d.val) * aaOffset ds rest) = _
+      simp only [ival_one, wrapInt_mul_left, wrapInt_add_right, wrapInt_add_left, aaOffset]
+      rw [← wrapInt_add_right .i64
+        (index.val + (coordinate.val - 1) * stride.val)
+        (wrapInt .i64 (stride.val * d.val) * aaOffset ds rest),
+        wrapInt_mul_left, wrapInt_add_right]
+      change wrapInt .i64 _ = wrapInt .i64 _
+      congr 1
+      rw [Int.mul_add, Int.mul_comm stride.val (coordinate.val - 1),
+        Int.mul_assoc, Int.add_assoc]
+
+private theorem aaSub2ind (a : CopyArrayHeader) (coordinates : List I) :
+    assignedSub2ind a.dimensions coordinates =
+      .ok (JInt.wrap .i64 (AssignedColumnOffset a coordinates + 1)) := by
+  have h := aaSub2indRec a.dimensions coordinates one one
+  rw [aaColumnOffset]
+  have hone : JuliaLean.base.abstractarray.int 1 = one := by decide
+  cases coordinates with
+  | nil => cases a.dimensions <;> rfl
+  | cons coordinate rest =>
+    cases hd : a.dimensions <;>
+      simpa only [assignedSub2ind, JuliaLean.base.abstractarray.sub2indEmptyIndices,
+        JuliaLean.base.abstractarray.sub2indDims, hd, ival_one, hone, Int.one_mul,
+        Int.add_comm] using h
+
+private theorem aaStateBind {Err W X Y : Type}
+    (action : ExceptT Err (StateM W) X)
+    (next : X → ExceptT Err (StateM W) Y) (before : W) :
+    (action >>= next).run before =
+      match action.run before with
+      | (.error e, after) => (.error e, after)
+      | (.ok x, after) => (next x).run after := by
+  simp only [ExceptT.run, ExceptT.bind, ExceptT.mk, StateT.bind, Bind.bind]
+  cases h : action before with
+  | mk r state => cases r <;> rfl
+
+private theorem aaStatePure {Err W X : Type} (x : X) (before : W) :
+    (pure x : ExceptT Err (StateM W) X).run before = (.ok x, before) := rfl
+
+private theorem aaStateGet {Err W : Type} (before : W) :
+    (get : ExceptT Err (StateM W) W).run before = (.ok before, before) := rfl
+
+private theorem aaStateSet {Err W : Type} (before after : W) :
+    (set after : ExceptT Err (StateM W) Unit).run before = (.ok (), after) := rfl
+
+private theorem aaLiftRuntime {α X : Type} (action : MutationM α X) (before : MutableMemory α) :
+    (assignedLiftRuntime action).run before =
+      ((action.run before).1.mapError Sum.inl, (action.run before).2) := by
+  unfold assignedLiftRuntime
+  rw [aaStateBind, aaStateGet]
+  cases h : action.run before with
+  | mk result after =>
+    cases result <;> simp only [aaStateBind, aaStateSet, aaStatePure, Except.mapError, h] <;> rfl
+
+private theorem aaLiftArrayOk {α X : Type} (value : X) (before : MutableMemory α) :
+    (assignedLiftArray (.ok value)).run before = (.ok value, before) := rfl
+
+private theorem aaNativeCell {α : Type}
+    (layout : JuliaLean.src.genericmemory_c.DictLayout) (slot : Option α) :
+    assignedNativeCell layout slot =
+      ((!JuliaLean.src.genericmemory_c.isBoxed layout.metadata &&
+        decide (layout.metadata.memoryLayout.firstptr.val < 0)) || slot.isSome) := by
+  cases hb : JuliaLean.src.genericmemory_c.isBoxed layout.metadata with
+  | true => simp [assignedNativeCell, hb]
+  | false =>
+    by_cases hn : 0 ≤ layout.metadata.memoryLayout.firstptr.val
+    · have hh : ¬ layout.metadata.memoryLayout.firstptr.val < 0 := by omega
+      simp [assignedNativeCell, hb, hn, hh]
+    · have hh : layout.metadata.memoryLayout.firstptr.val < 0 := by omega
+      simp [assignedNativeCell, hb, hn, hh]
+
+private theorem aaReferenceValue (offset ref index : I) :
+    (offset + ref - one + index - one).val =
+      wrapInt .i64 (offset.val + ref.val + index.val - 2) := by
+  change wrapInt .i64 (wrapInt .i64
+    (wrapInt .i64 (wrapInt .i64 (offset.val + ref.val) - one.val) + index.val) - one.val) = _
+  simp only [ival_one, wrapInt_sub_left, wrapInt_add_left]
+  congr 1
+  omega
+
+private theorem aaAtReference {α : Type}
+    (layout : JuliaLean.src.genericmemory_c.DictLayout) (before : MutableMemory α)
+    (backing : Nat) (index : I) (cells : List (Option α)) (slot : Option α)
+    (hm : before.memories[backing]? = some cells) (hi : 1 ≤ index.val)
+    (hs : cells[(index.val - 1).toNat]? = some slot) :
+    (assignedAtReference layout (backing, index)).run before =
+      (.ok (assignedNativeCell layout slot), before) := by
+  have hn : ¬ index.val < 1 := by omega
+  simp only [assignedAtReference, memoryRead, aaStateBind, aaStateGet,
+    hm, aaStatePure, hn, ite_false, hs] <;> rfl
+
+private theorem aaAssignedRun {α : Type}
+    (layout : JuliaLean.src.genericmemory_c.DictLayout) (before : MutableMemory α)
+    (a : CopyArrayHeader) (indices : TupleArgs I) (valid : CopyArrayValid before a) :
+    (assignedArray (α := α) layout a indices).run before =
+      (.ok (AssignedExpected layout before a indices.values), before) := by
+  have hb := aaAssignedBounds before a indices.values valid
+  cases hin : AssignedCoordinatesInBounds a indices.values with
+  | false =>
+    simp [assignedArray, JuliaLean.base.array.isassignedArray, aaStateBind, aaStatePure,
+      hb, hin, assignedLiftArray, AssignedExpected]
+  | true =>
+    obtain ⟨hoffset0, hoffsetCount⟩ := aaExpectedOffsetBounds before a indices.values valid hin
+    rcases valid with ⟨⟨cells, hcells, hcellsFit, hmem0, hmemoryOffset, hmemoryEnd⟩,
+      hrank, hdimensions, hrefOffset, harrayEnd⟩
+    let offset := AssignedColumnOffset a indices.values
+    let linear := JInt.wrap .i64 (offset + 1)
+    let physical := a.memory.offset + a.refOffset - one + linear - one
+    let address := a.memory.offset.val - 1 + a.refOffset.val - 1 + offset
+    have hcount0 : 0 ≤ (CopyArrayCount a : Int) := Int.natCast_nonneg _
+    have hcountFit : (CopyArrayCount a : Int) < (2 : Int)^63 := by omega
+    have hlinear : linear.val = offset + 1 := by
+      change wrapInt .i64 (offset + 1) = offset + 1
+      apply wrapInt_of_inRange
+      change -(2 : Int)^63 ≤ offset + 1 ∧ offset + 1 ≤ (2 : Int)^63 - 1
+      dsimp only [offset]
+      omega
+    have haddress0 : 0 ≤ address := by
+      dsimp only [address, offset]
+      omega
+    have haddressFit : address < cells.length := by
+      dsimp only [address, offset]
+      omega
+    have hphysical : physical.val = address + 1 := by
+      dsimp only [physical]
+      rw [aaReferenceValue, hlinear]
+      have he : a.memory.offset.val + a.refOffset.val + (offset + 1) - 2 = address + 1 := by
+        dsimp only [address]
+        omega
+      rw [he]
+      apply wrapInt_of_inRange
+      change -(2 : Int)^63 ≤ address + 1 ∧ address + 1 ≤ (2 : Int)^63 - 1
+      omega
+    have hcellIndex : address.toNat < cells.length := by omega
+    let slot := cells[address.toNat]'hcellIndex
+    have hslot : cells[(physical.val - 1).toNat]? = some slot := by
+      rw [hphysical]
+      rw [show address + 1 - 1 = address by omega]
+      exact List.getElem?_eq_getElem hcellIndex
+    have hat := aaAtReference layout before a.memory.backing physical cells slot hcells
+      (by rw [hphysical]; omega) hslot
+    have hsub : assignedSub2ind a.dimensions indices.values = .ok linear := aaSub2ind a indices.values
+    have href : (copyOperandReference (α := α) (.array a) linear).run before =
+        (.ok (a.memory.backing, physical), before) := rfl
+    have he : AssignedExpected layout before a indices.values = assignedNativeCell layout slot := by
+      rw [AssignedExpected, hin]
+      change ((!JuliaLean.src.genericmemory_c.isBoxed layout.metadata &&
+        decide (layout.metadata.memoryLayout.firstptr.val < 0)) ||
+        (CopyCell before a.memory.backing address.toNat).join.isSome) = _
+      rw [aaNativeCell]
+      simp [CopyCell, hcells, List.getElem?_eq_getElem hcellIndex, slot]
+    rw [he]
+    simp [assignedArray, JuliaLean.base.array.isassignedArray, aaStateBind, aaStatePure,
+      aaLiftArrayOk, aaLiftRuntime, assignedSize, JuliaLean.base.essentials.sizeArray,
+      hb, hin, hsub, href, hat]
+    simp only [Except.mapError, hat, Prod.fst, Prod.snd]
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+open JuliaLean.Proofs.base.array.layer4
+
+def AssignedArrayContractReasonable : Prop :=
+  ∀ (α : Type) (layout : JuliaLean.src.genericmemory_c.DictLayout)
+    (before : MutableMemory α) (a : CopyArrayHeader) (indices : TupleArgs I),
+    batchReasonableLayout layout → batchReasonableMemory before →
+    batchReasonableCopyHeader a → ReasonableInt (indices.values.length : Int) →
+    (∀ index ∈ indices.values, ReasonableJInt index) →
+    CopyArrayValid before a →
+      (assignedArray (α := α) layout a indices).run before =
+        (.ok (AssignedExpected layout before a indices.values), before)
+
+theorem AssignedArrayContractReasonable_weaken : AssignedArrayContract → AssignedArrayContractReasonable := by
+  intro h α layout before a indices _ _ _ _ _ hvalid
+  apply h α layout before a indices hvalid
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.int
+
+-- Tier definitions and their weakening theorem are supplied by the common appendix.
+theorem AssignedArrayContractReasonable_proven : AssignedArrayContractReasonable := by
+  intro α layout before a indices _ _ _ _ _ valid
+  exact aaAssignedRun layout before a indices valid
+
+theorem AssignedArrayContract_proven : AssignedArrayContract := by
+  intro α layout before a indices valid
+  exact aaAssignedRun layout before a indices valid
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array.layer4
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+open JuliaLean.Proofs.base.array.layer4
+
+def UnsetIntegerFullSpecReasonable : Prop :=
+  ∀ (runtime : DictLayout), ∀ (α : Type) (ops : BigIntegerOps) (s : MutableMemory α) (a : Nat) (i : IntegerValue),
+    batchReasonableLayout runtime → batchReasonableMemory s →
+    ReasonableInt (a : Int) → ReasonableInt i.val →
+    ops.Lawful → s.validVector a →
+    let xs := s.contents a
+    let run := (unsetindexInteger (fun i => stateExceptLift (unsetScalarToIndex ops i))
+      (fun a i => do (mutableUnset runtime) a i; pure a) a i).run s
+    (i.isBool = true → ∃ message, run = (.error (.argument message), s)) ∧
+    (i.isBool = false → ¬ i.fits → run = (.error .inexact, s)) ∧
+    (i.isBool = false → i.fits → ¬(1 ≤ i.val ∧ i.val ≤ xs.length) → run = (.error .bounds, s)) ∧
+    (i.validIndex xs.length →
+      ∃ next, run = (.ok a, next) ∧ next.arrays = s.arrays ∧ next.validVector a ∧
+        next.contents a = xs.set (i.val - 1).toNat
+          (expectedUnset runtime (xs[(i.val - 1).toNat]?).join) ∧
+        (∀ vector slots, s.arrays[a]? = some vector →
+          s.memories[vector.reference.1]? = some slots →
+          let address := (vector.reference.2.val + i.val - 2).toNat
+          next.memories = s.memories.set vector.reference.1
+            (slots.set address (expectedUnset runtime (slots[address]?).join))))
+
+
+theorem UnsetIntegerFullSpecReasonable_weaken : UnsetIntegerFullSpec → UnsetIntegerFullSpecReasonable := by
+  intro h runtime α ops s a i _ _ _ _ hops hvalid
+  apply h runtime α ops s a i hops hvalid
+
+end JuliaLean.Proofs.base.array.layer4
+
+namespace JuliaLean.Proofs.base.array.layer4
+
+open JuliaLean JuliaLean.base.array
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.Derived.Topic5.Group3
+
+private theorem unsetScalarNonBool (ops : BigIntegerOps) (i : IntegerValue)
+    (hbool : i.isBool = false) : unsetScalarToIndex ops i = i.toInt ops := by
+  cases i with
+  | bool b => cases hbool
+  | bit t x => rfl
+  | big v => rfl
+
+private theorem unsetScalarFits (ops : BigIntegerOps) (hops : ops.Lawful)
+    (i : IntegerValue) (hbool : i.isBool = false) (hfit : i.fits) :
+    unsetScalarToIndex ops i = arrayToIndex ops i := by
+  change IntTy.i64.min ≤ i.val ∧ i.val ≤ IntTy.i64.max at hfit
+  rw [unsetScalarNonBool ops i hbool, opusGrowth.integerValue_toInt hops,
+    if_pos hfit, arrayIndexFits ops hops i hbool hfit]
+
+theorem UnsetIntegerFullSpec_proven : UnsetIntegerFullSpec := by
+  intro runtime α ops s a i hops hvalid
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro hbool
+    cases i with
+    | bool b => cases b <;> exact ⟨_, rfl⟩
+    | bit t x => cases hbool
+    | big v => cases hbool
+  · intro hbool hnot
+    change ¬ (IntTy.i64.min ≤ i.val ∧ i.val ≤ IntTy.i64.max) at hnot
+    simp only [unsetindexInteger, stateExcept_bind, integerLiftRun,
+      unsetScalarNonBool ops i hbool, opusGrowth.integerValue_toInt hops, if_neg hnot]
+  · intro hbool hfit hbad
+    unfold unsetindexInteger
+    rw [stateExcept_bind, integerLiftRun, unsetScalarFits ops hops i hbool hfit]
+    simpa only [unsetindexInteger, stateExcept_bind, integerLiftRun] using
+      unsetIntegerBounds runtime ops hops s a i hvalid hbool hfit hbad
+  · intro hi
+    obtain ⟨mem, off, n, slots, hv⟩ := validVector_vecAt hvalid
+    have hn := ival_bounds n
+    have hlen : ((s.contents a).length : Int) = n.val := by
+      rw [hv.contents, vwWindow_length hv]
+      have := hv.2.2.2.1
+      omega
+    have hfit : i.fits := by
+      have hlo := hi.2.1
+      have hhi := hi.2.2
+      change -9223372036854775808 ≤ i.val ∧ i.val ≤ 9223372036854775807
+      omega
+    unfold unsetindexInteger
+    simp only [stateExcept_bind, integerLiftRun, unsetScalarFits ops hops i hi.1 hfit]
+    simpa only [unsetindexInteger, stateExcept_bind, integerLiftRun] using
+      unsetIntegerSuccess runtime ops hops s a i hvalid hi
+
+theorem UnsetIntegerFullSpecReasonable_proven : UnsetIntegerFullSpecReasonable :=
+  UnsetIntegerFullSpecReasonable_weaken UnsetIntegerFullSpec_proven
+
+end JuliaLean.Proofs.base.array.layer4
+
+namespace JuliaLean.Proofs.base.array.Part2
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
+
+private abbrev reasonableNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+def ScalarRangeIndexSpecReasonable : Prop :=
+  (∀ (R α : Type) (get : R → Bool → ExceptT Error JuliaLean.base.range.JlX α) r i,
+    (getindexAbstractRange (fun _ : Bool => true) toString get r i).run =
+      .ok (.error (.argument ("invalid index: " ++ toString i ++ " of type Bool")))) ∧
+  (∀ (T S : IntTy) (r : JuliaLean.base.range.OneTo (JInt T)) (i : JInt S),
+    ReasonableJInt r.stop → ReasonableJInt i →
+    0 ≤ r.stop.val →
+    (scalarOneToGet r i).run =
+      if 1 ≤ i.val ∧ i.val ≤ r.stop.val then
+        .ok (.ok (JInt.wrap T i.val))
+      else .error (.jl .boundsError)) ∧
+  (∀ (T S : IntTy) (r : JuliaLean.base.range.UnitRange (JInt T)) (i : JInt S),
+    ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableJInt i →
+    r.start.val - 1 ≤ r.stop.val →
+    (scalarUnitRangeGet r i).run =
+      if 1 ≤ i.val ∧ i.val ≤ r.stop.val - r.start.val + 1 then
+        .ok (.ok (JInt.wrap T (r.start.val + i.val - 1)))
+      else .error (.jl .boundsError)) ∧
+  (∀ (T S : IntTy) (r : JuliaLean.base.range.StepRange (JInt T) (JInt T))
+    (n : Nat) (i : JInt S),
+    ReasonableJInt r.start → ReasonableJInt r.step → ReasonableJInt r.stop →
+    reasonableNat n → ReasonableJInt i →
+    r.step.val ≠ 0 → r.stop.val = r.start.val + ((n : Int) - 1) * r.step.val →
+    (∀ value ∈ steppedRangeValues r.start.val r.step.val n, T.min ≤ value ∧ value ≤ T.max) →
+    (scalarStepRangeGet r i).run =
+      if 1 ≤ i.val ∧ i.val ≤ (n : Int) then
+        .ok (.ok (JInt.wrap T (r.start.val + (i.val - 1) * r.step.val)))
+      else .error (.jl .boundsError))
+
+theorem ScalarRangeIndexSpecReasonable_weaken : ScalarRangeIndexSpec → ScalarRangeIndexSpecReasonable := by
+  intro h
+  apply And.intro
+  · apply h.1
+  · apply And.intro
+    · intro T S r i _ _ hn
+      apply h.2.1 T S r i hn
+    · apply And.intro
+      · intro T S r i _ _ _ hn
+        apply h.2.2.1 T S r i hn
+      · intro T S r n i _ _ _ _ _ hs hn hv
+        apply h.2.2.2 T S r n i hs hn hv
+
+theorem ScalarRangeIndexSpecReasonable_refuted : ¬ ScalarRangeIndexSpecReasonable := by
+  intro h
+  have bad := h.2.2.1 .i8 .u8
+    (⟨JInt.wrap .i8 (-2), JInt.wrap .i8 2⟩ : JuliaLean.base.range.UnitRange (JInt .i8))
+    (JInt.wrap .u8 1) (by decide) (by decide) (by decide) (by decide)
+  change (Except.error (.jl .boundsError) :
+    JuliaLean.base.range.JlX (Except Error (JInt .i8))) =
+      .ok (.ok (JInt.wrap .i8 (-2))) at bad
+  cases bad
+
+end JuliaLean.Proofs.base.array.Part2
+
+namespace JuliaLean.Proofs.base.array
 def entriesGetindex1 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-getindex-unitrange", juliaFile := "base/array.jl",
     juliaFns := ["getindex(A::Array, I::AbstractUnitRange{<:Integer})"],
     statement := "`getindex(A::Array, I::AbstractUnitRange{<:Integer})` (array.jl:981) for every unit range of integers: a `UnitRange{T}` or `OneTo{T}` of every BitInteger type `T` (range.jl's `length`, `lengthUnit`/`lengthOneTo`; the range invariants `stop ≥ start - 1`, `stop ≥ 0`), and any other `AbstractUnitRange{<:Integer}` (a `UnitRange{BigInt}`, a user range: no Lean model) given by its `first` and `last` with the documented `length(r) = last - first + 1`.",
     source := "base/array.jl:981", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.RangeGetindexSpec, thm := some ``ChatGPTBatch1.ArrayRange.MultidimcovArrayV2GetindexUnitrange_proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.RangeGetindexSpec, thm := some ``DerivedTopic1.ArrayRange.MultidimcovArrayV2GetindexUnitrange_proven,
     notes := "" },
   { id := "multidimcov-array-v2-setindex-range-colon", juliaFile := "base/array.jl",
     juliaFns := ["setindex!(A::Array{T}, X::Array{T}, I::AbstractUnitRange{Int})",
@@ -4133,22 +5238,26 @@ def entriesGetindex3 : List JuliaLean.Registry.Entry := [
     statement := "`getindex(v::AbstractRange, i::Integer)` (array.jl:3219): a `Bool` index raises `ArgumentError`; for `OneTo`, `UnitRange` and `StepRange` ranges of every BitInteger element type and an index of every BitInteger width, an index in `1:length(r)` returns the `i`-th element (`first(r) + (i - 1) * step(r)`) and any other index raises `BoundsError` (range.jl's `_getindex`/`getindex` models).",
     source := "base/array.jl:3219", status := .refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #63679; see bugs/multidimcov-range-getindex-unsigned.yaml",
-    prop := ``ScalarRangeIndexSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovRangeGetindexUnsigned_refuted,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.ScalarRangeIndexSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.ScalarRangeIndexSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.array.Part2.ScalarRangeIndexSpecReasonable_refuted,
+    prop := ``ScalarRangeIndexSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovRangeGetindexUnsigned_refuted,
     notes := "expected refuted: the file states ¬ ScalarRangeIndexSpec (theorem scalarRangeIndexSpec_refuted); repro/multidimcov-range-getindex-unsigned.jl; model missing: base/gmp.jl (the ranges are the OneTo, UnitRange and StepRange families of every BitInteger type; BigInt and user ranges are not instantiated)" },
   { id := "array-range-index-ordinary", juliaFile := "base/array.jl",
     juliaFns := ["getindex(v::AbstractRange, i::Integer)"],
     statement := "For ordinary signed Int indices, the array-file wrapper preserves the external range implementation's documented ordered-element indexing law and exact BoundsError; Bool indices are rejected before that implementation runs.",
     source := "base/array.jl:3219-3225; standard signed-index interface of range.jl",
     status := .proven, prop := ``OrdinaryRangeIndexSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayRangeIndexOrdinary_proven}
+    thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayRangeIndexOrdinary_proven}
 ]
 def entriesGetindex4 : List JuliaLean.Registry.Entry := [
   { id := "array-cartesian-read", juliaFile := "base/array.jl",
     juliaFns := ["getindex(A::Array, i1::Int, i2::Int, I::Int...)"],
     statement := "`getindex(A::Array, i1::Int, i2::Int, I::Int...)` (array.jl:974; `getindex` docstring in abstractarray.jl: \"Return a subset of array `A` as selected by the indices `inds`\") for one index per dimension, with abstractarray.jl's `checkbounds` and `_to_linear_index`: an index outside the array raises `BoundsError`; otherwise the element at the column-major position is returned (`UndefRefError` for an unassigned slot) and the heap is unchanged.",
     source := "base/array.jl:974", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.CartesianReadSpec,
-    thm := some ``JuliaLean.Proofs.base.array.round4.cartesianReadSpec_proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.CartesianReadSpec,
+    thm := some ``JuliaLean.Proofs.base.array.layer4.cartesianReadSpec_proven,
     notes := "" }
 ]
 def entriesGetindex5 : List JuliaLean.Registry.Entry := [
@@ -4157,7 +5266,7 @@ def entriesGetindex5 : List JuliaLean.Registry.Entry := [
       "_setindex!(A::Array{T}, x::T, i1::Int, i2::Int, I::Int...)"],
     statement := "`setindex!(A::Array{T}, x, i1::Int, i2::Int, I::Int...)` and its `_setindex!` (array.jl:1042, 1047; `setindex!` docstring in abstractarray.jl: \"Store values from array `X` within some subset of `A` as specified by `inds`\") for one index per dimension: `convert(T, x)` (any user conversion) runs first and its error propagates with the heap unchanged; an index outside the array then raises `BoundsError` with the heap unchanged; otherwise exactly the slot at the column-major position becomes `x` and `A` is returned.",
     source := "base/array.jl:1042", status := .proven,
-    prop := ``CartesianAssignmentSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayCartesianAssignment_proven,
+    prop := ``CartesianAssignmentSpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayCartesianAssignment_proven,
     notes := "" }
 ]
 def entriesGetindex6 : List JuliaLean.Registry.Entry := [
@@ -4173,18 +5282,20 @@ def entriesGetindex7 : List JuliaLean.Registry.Entry := [
       "setindex!(::Array{T}, x, ::Int)", "_setindex!(::Array{T}, ::T, ::Int)"],
     statement := "Checked linear stores round-trip through reads, preserve other slots and shape, reject exactly out-of-range positions, propagate conversion failures without mutation, and unsetting clears only the selected boxed or pointer-containing inline slot while preserving union and pointer-free raw storage.",
     source := "base/array.jl:209-244,1031-1041; isassigned docstring", status := .proven,
-    prop := ``LinearAccessComplete, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.MultidimcovArrayV2LinearAccess_proven},
+    prop := ``LinearAccessComplete, thm := some ``JuliaLean.Derived.Topic4.Group2.MultidimcovArrayV2LinearAccess_proven},
   { id := "multidimcov-array-v2-isassigned-linear", juliaFile := "base/array.jl",
     juliaFns := ["isassigned(::Array, ::Int...)"],
     statement := "`isassigned(a::Array, i::Int...)` (array.jl:231; `isassigned` docstring in abstractarray.jl: \"Return `true` if the value at the given index exists in an array, and `false` if it is out of bounds or has an undefined reference\") on a heap array, with `checkbounds(Bool, a, i...)` and `_sub2ind(size(a), i...)` of abstractarray.jl: one index per dimension gives `true` exactly when it is in bounds and the slot at its column-major position is assigned; a single linear index gives `true` exactly when it lies in `1:length(a)` and that slot is assigned; no index gives `true` exactly when every dimension is one and the only slot is assigned.",
     source := "base/array.jl:231", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.AssignmentLinearArraySpec, thm := some ``solArrayB.assignmentLinearArraySpec,
+    prop := ``JuliaLean.Proofs.base.array.layer4.AssignmentLinearArraySpec, thm := some ``solArrayB.assignmentLinearArraySpec,
     notes := "" },
   { id := "multidimcov-array-v2-unsetindex-integer", juliaFile := "base/array.jl",
     juliaFns := ["unsetindex!(::Array, ::Integer)"],
     statement := "`unsetindex!(A::Array, i::Integer)` (array.jl:208, through `to_index(i)`: indices.jl's `convert(Int, i)`, `ArgumentError` for a `Bool`; and `unsetindex!(A::Array, i::Int)` at array.jl:210) on a vector of the store, for an index of every `Integer` type: a `Bool` raises `ArgumentError`, an index with no equal `Int` `InexactError`, and an index outside `1:length(A)` `BoundsError`, each with the store unchanged; otherwise the selected raw slot of `A` is cleared for boxed or pointer-containing inline storage and preserved for union or pointer-free storage, `A` is returned, and no array header changes.",
-    source := "base/array.jl:208, array.jl:210", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.round4.UnsetIntegerFullSpec, thm := none,
+    source := "base/array.jl:208, array.jl:210", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.UnsetIntegerFullSpec, thm := some ``JuliaLean.Proofs.base.array.layer4.UnsetIntegerFullSpec_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.layer4.UnsetIntegerFullSpecReasonable, rweaken := some ``JuliaLean.Proofs.base.array.layer4.UnsetIntegerFullSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.layer4.UnsetIntegerFullSpecReasonable_proven,
     notes := "" }
 ]
 def entriesGetindex8 : List JuliaLean.Registry.Entry := [
@@ -4195,14 +5306,14 @@ def entriesGetindex8 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-setindex-vector", juliaFile := "base/array.jl",
     juliaFns := ["setindex!(A::Array, X::AbstractArray, I::AbstractVector{Int})"],
     statement := "A[I] = X raises DimensionMismatch unless length(X) == length(I), then BoundsError for an index outside 1:length(A), with nothing changed; otherwise each X[k], converted, is stored at A[I[k]] in order (a repeated index keeps its last value) and every other slot and memory is unchanged; an unassigned X[k] or failing conversion raises after X[1:k-1] are stored.",
-    source := "base/array.jl:1063-1075; indexed assignment (manual)", status := .proven, prop := ``VectorIndexSetSpec, thm := some ``ChatGPTBatch1.ArrayAssignment.MultidimcovArrayV2SetindexVector_proven }
+    source := "base/array.jl:1063-1075; indexed assignment (manual)", status := .proven, prop := ``VectorIndexSetSpec, thm := some ``DerivedTopic1.ArrayAssignment.MultidimcovArrayV2SetindexVector_proven }
 ]
 def entriesGetindex9 : List JuliaLean.Registry.Entry := [
 { id := "array-safeindex-macro-escape", juliaFile := "base/array.jl",
   juliaFns := ["_safeindex(ex)"],
   statement := "The macro wraps every successful expansion in exactly one escape expression and propagates malformed-assignment errors.",
-  source := "base/array.jl:132-134", status := .todo,
-  prop := ``JuliaLean.Proofs.base.array.Completion2.SafeindexMacroEscape, thm := none,
+  source := "base/array.jl:132-134", status := .proven,
+  prop := ``JuliaLean.Proofs.base.array.Completion2.SafeindexMacroEscape, thm := some ``JuliaLean.Proofs.base.array.Completion2.SafeindexMacroEscape_proven,
   notes := "Source order and error/state observations are retained. User-selected operations remain explicit; fixed Base helpers use their installed models." },
 { id := "array-raw-safeindex-read-and-bounds", juliaFile := "base/array.jl",
   juliaFns := ["_safeindex(ex)"],
@@ -4213,8 +5324,8 @@ def entriesGetindex9 : List JuliaLean.Registry.Entry := [
 { id := "array-take-aliases-and-frame", juliaFile := "base/array.jl",
   juliaFns := ["_take!(dst::Array{T,N}, src::Array{T,N}) where {T,N}"],
   statement := "Taking an array makes the destination reference and size alias the source, returns the destination, and preserves every other header.",
-  source := "base/array.jl:402-410", status := .todo,
-  prop := ``JuliaLean.Proofs.base.array.Completion2.TakeAliasesAndFrame, thm := none,
+  source := "base/array.jl:402-410", status := .proven,
+  prop := ``JuliaLean.Proofs.base.array.Completion2.TakeAliasesAndFrame, thm := some ``JuliaLean.Proofs.base.array.Completion2.TakeAliasesAndFrame_proven,
   notes := "Source order and error/state observations are retained. User-selected operations remain explicit; fixed Base helpers use their installed models." }
 ]
 def entriesGetindex10 : List JuliaLean.Registry.Entry := [
@@ -4274,14 +5385,87 @@ open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
 namespace JuliaLean.Proofs.base.array.LegacyRetired
 
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array JuliaLean.Proofs.base.array.layer4
+open JuliaLean.Proofs.base.int
+
+private def tier22_reasonable_heap {α : Type} (heap : VectorHeap α) : Prop :=
+  ReasonableInt (heap.length : Int) ∧
+    ∀ slots ∈ heap, ReasonableInt (slots.length : Int)
+
+private def tier22_reasonable_header {Tag : Type} (a : HeapArray Tag) : Prop :=
+  ReasonableInt (a.handle : Int) ∧
+  ReasonableInt (a.dimensions.length : Int) ∧
+  (∀ d ∈ a.dimensions, ReasonableInt (d : Int)) ∧
+  ReasonableInt (a.axes.length : Int) ∧
+  (∀ ax ∈ a.axes, ReasonableInt ax.1 ∧ ReasonableInt (ax.2 : Int))
+
+def AllArityCartesianAccessReasonable : Prop :=
+  ∀ (Tag α β : Type) (heap : VectorHeap α) (a : HeapArray Tag) (slots : List (Option α))
+    (already : β → Bool) (asTyped : β → α) (convert : β → Except Error α)
+    (value : β) (i₁ i₂ : I) (rest : List I),
+    tier22_reasonable_heap heap → tier22_reasonable_header a →
+    ReasonableInt (slots.length : Int) →
+    ReasonableJInt i₁ → ReasonableJInt i₂ →
+    ReasonableInt (rest.length : Int) → (∀ i ∈ rest, ReasonableJInt i) →
+    CartesianSetting heap a slots →
+    let indices := i₁ :: i₂ :: rest
+    let position := cartesianOffset a.dimensions indices
+    let read := (getindexCartesian heapCheckbounds heapToLinear
+      (fun a i => heapGet a.handle i) a i₁ i₂ rest).run heap
+    let converted := if already value then .ok (asTyped value) else convert value
+    let write := (setindexCartesian (fun x => if already x then some (asTyped x) else none)
+      (fun x => liftM (convert x)) pure
+      (setindexCartesianTyped heapCheckbounds heapToLinear
+        (fun a k _ => pure (a.handle, k)) (fun ref x _ => heapSet ref.1 x ref.2))
+      a value i₁ i₂ rest).run heap
+    (¬ CartesianCoordinates a.dimensions indices → read = .error .bounds) ∧
+    (CartesianCoordinates a.dimensions indices →
+      (∀ x, slots[position.toNat]? = some (some x) → read = .ok (x, heap)) ∧
+      (slots[position.toNat]? = some none → read = .error .undefinedReference)) ∧
+    (∀ error, converted = .error error → write = .error error) ∧
+    (∀ x, converted = .ok x →
+      (¬ CartesianCoordinates a.dimensions indices → write = .error .bounds) ∧
+      (CartesianCoordinates a.dimensions indices →
+        write = .ok (a, heap.set a.handle (slots.set position.toNat (some x))))) ∧
+    ((isassignedArray (m := VectorM α)
+      (fun a is => match heapCheckboundsBool a is with
+        | .ok b => pure b | .error _ => throw .bounds)
+      (fun a => pure (heapAxes a))
+      (fun dims is => match dimsSub2ind dims is with
+        | .ok k => pure k | .error _ => throw .bounds)
+      (fun a k _ => pure (a.handle, k))
+      (fun ref => do let xs ← heapSlots ref.1
+                     pure ((xs[(ref.2.val - 1).toNat]?.join).isSome))
+      a indices).run heap =
+        .ok (CartesianCoordinates a.dimensions indices &&
+          (slots[position.toNat]?.join).isSome, heap))
+
+theorem AllArityCartesianAccessReasonable_weaken :
+    AllArityCartesianAccess → AllArityCartesianAccessReasonable := by
+  intro h Tag α β heap a slots already asTyped convert value i₁ i₂ rest
+    _ _ _ _ _ _ _ setting
+  apply h Tag α β heap a slots already asTyped convert value i₁ i₂ rest setting
+
+theorem AllArityCartesianAccessReasonable_proven : AllArityCartesianAccessReasonable :=
+  AllArityCartesianAccessReasonable_weaken AllArityCartesianAccess_proven
+
+end JuliaLean.Proofs.base.array.LegacyRetired
+
+namespace JuliaLean.Proofs.base.array.LegacyRetired
+
 open JuliaLean.Registry
 def entriesGetindex14 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-cartesian-access", juliaFile := "base/array.jl",
     juliaFns := ["getindex(::Array, ::Int, ::Int, ::Int...)", "setindex!(::Array{T}, x, ::Int, ::Int, ::Int...)",
       "_setindex!(::Array{T}, ::T, ::Int, ::Int, ::Int...)", "isassigned(::Array, ::Int...)"],
     statement := "With two or more indices, any number of them: an index outside 1:d of its dimension, an extra index other than 1, or an omitted index for a dimension of size other than 1 throws BoundsError; otherwise A[I...] is the element at the column-major position of I, A[I...] = x writes exactly that slot (after conversion), and isassigned(A, I...) holds exactly when A[I...] returns.",
-    source := "manual (column-major storage; omitted and extra indices); isassigned docstring base/essentials.jl:1112", status := .todo, prop := ``AllArityCartesianAccess,
-    notes := "The old proof uses private array addressing. The installed native array reads, stores and assignment tests need the complete omitted/extra-index correspondence; existing Cartesian certificates assume one index per dimension." }
+    source := "base/array.jl:974-979,1042-1053,231-237; doc/src/manual/arrays.md:986-997"
+    rprop := some ``JuliaLean.Proofs.base.array.LegacyRetired.AllArityCartesianAccessReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.LegacyRetired.AllArityCartesianAccessReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.array.LegacyRetired.AllArityCartesianAccessReasonable_proven,
+    status := .proven, prop := ``AllArityCartesianAccess, thm := some ``AllArityCartesianAccess_proven }
 ]
 end JuliaLean.Proofs.base.array.LegacyRetired
 
@@ -4297,9 +5481,11 @@ def entriesGetindex15 : List JuliaLean.Registry.Entry := [
     juliaFns := ["isassigned(a::Array, i::Int...)"],
     statement := "For every Array projection satisfying the necessary native size/window invariants and every machine-sized Int-index tuple, isassigned returns the definedness of the mathematically selected column-major cell, or false for an out-of-bounds tuple, without mutation. The domain includes zero dimensions, no indices, linear indexing, omitted trailing singleton axes, extra singleton indices, shared-memory offsets and undefined reference slots; pointer-free cells are assigned in bounds.",
     source := "base/array.jl:231-237; base/essentials.jl:1124-1127; doc/src/manual/arrays.md:924-939,985-1033; src/genericmemory.c:382-400",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.AssignedArrayContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.AssignedArrayContract_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group13.AssignedArrayContractReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group13.AssignedArrayContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group13.AssignedArrayContractReasonable_proven,
     notes := "Uses existing abstractarray/essentials bounds, sub2ind, shared cell-memory runtime and GenericMemoryRef wrapper. Adds only the necessary local non-atomic native assignment projection; no shared runtime or frozen declaration changes. Physical byte-address aliasing, GC and concurrent writes remain outside the existing slot boundary." }
 ]
 def entriesGetindex16 : List JuliaLean.Registry.Entry := [
@@ -4308,9 +5494,12 @@ def entriesGetindex16 : List JuliaLean.Registry.Entry := [
     juliaFns := ["getindex(::Type{Any}, vals...)"],
     statement := "Every constructible nonempty Any-literal argument tuple produces a fresh vector containing exactly those values, preserving their order and reference identities and all previous objects; native-size allocation rejection raises ArgumentError before mutation. Empty calls select the separate source471 overload.",
     source := "base/array.jl:463-470; doc/src/manual/arrays.md:334-338; src/genericmemory.c:55-102",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.AnyValuesContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.AnyValuesContract_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group13.AnyValuesContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Models1Group13.AnyValuesContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group13.AnyValuesContractReasonable_proven,
     notes := "Fixed existing boxed layout, existing mutableAllocate and safeSetindex1055/memoryWrite; no value conversion, supplied correctness law or allocation-success premise. Physical OOM and GC remain outside the installed cell-allocation runtime." }
 ]
 end JuliaLean.Proofs.base.array

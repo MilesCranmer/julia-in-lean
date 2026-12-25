@@ -71,4 +71,7 @@ duplicates:
     - IteratorSize Cycle
 lean:
   property: JuliaLean.Proofs.base.iterators.CycleFirstN
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsCycleEmptyLength_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsCycleEmptyLength_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.CycleFirstNReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)

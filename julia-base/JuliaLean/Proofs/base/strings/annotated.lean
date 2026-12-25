@@ -4,8 +4,10 @@ import JuliaLean.base.array
 import JuliaLean.base.strings.annotated
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.strings.annotated.hash
+import JuliaLean.Proofs.base.array.common.copy
+import JuliaLean.Reasonable
 
-namespace JuliaLean.Proofs.base.strings.annotated.Round1
+namespace JuliaLean.Proofs.base.strings.annotated.Layer1
 
 /-!
 ## Public methods with no independent nontrivial statement
@@ -234,7 +236,7 @@ def AnnotateCharAppendsInOrder : Prop :=
     else operation = some (.error
       (.jl (.argumentError array.genericMemorySizeMessage), before))
 
-end JuliaLean.Proofs.base.strings.annotated.Round1
+end JuliaLean.Proofs.base.strings.annotated.Layer1
 
 namespace JuliaLean.Proofs.base.strings.annotated
 
@@ -242,7 +244,7 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.strings.annotated
 
-namespace JuliaLean.ChatGPT.Batch4.Group17
+namespace JuliaLean.Derived.Topic4.Group17
 namespace AnnotationWork
 open JuliaLean JuliaLean.base.array
 variable {α β γ σ : Type}
@@ -491,9 +493,187 @@ theorem list_set_last (l xs : List β) (k : Nat) (v : β) (hl : l.length = k + 1
 end AnnotationWork
 
 open JuliaLean JuliaLean.base JuliaLean.base.strings.annotated
-open JuliaLean.Proofs.base.strings.annotated.Round1
+open JuliaLean.Proofs.base.strings.annotated.Layer1
 
-end JuliaLean.ChatGPT.Batch4.Group17
+end JuliaLean.Derived.Topic4.Group17
+
+namespace JuliaLean.Proofs.base.strings.annotated.Layer1
+
+open JuliaLean JuliaLean.base JuliaLean.base.array JuliaLean.base.strings.annotated
+open JuliaLean.Proofs.base.array
+
+private theorem annotationLogBound (k n : Nat) (h : n ≤ 2 ^ k) : n.log2 ≤ k := by
+  induction k generalizing n with
+  | zero =>
+    have hn : ¬ 2 ≤ n := by simp only [Nat.pow_zero] at h; omega
+    simp [Nat.log2_def, hn]
+  | succ k ih =>
+    have hh : n / 2 ≤ 2 ^ k := by rw [Nat.pow_succ] at h; omega
+    have hl := ih (n / 2) hh
+    rw [Nat.log2_def]
+    split <;> omega
+
+private theorem annotationOverallocation (capacity : Nat) (h : capacity ≤ 2 ^ 59) :
+    overallocationNat capacity =
+      min (2 ^ 63 - 1) (capacity +
+        (3 * 2 ^ (7 * (if capacity = 0 then 0 else capacity.log2 + 1) / 8) + capacity / 8)) := by
+  let bits := if capacity = 0 then 0 else capacity.log2 + 1
+  let extra := 3 * 2 ^ (7 * bits / 8) + capacity / 8
+  have hlog := annotationLogBound 59 capacity h
+  have hbits : bits ≤ 60 := by dsimp only [bits]; split <;> omega
+  have hpower : 2 ^ (7 * bits / 8) ≤ (2 : Nat) ^ 52 :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  have hextra : extra ≤ 2 ^ 57 := by dsimp only [extra]; omega
+  have hstay : ¬ typemaxNat - extra < capacity := by unfold typemaxNat; omega
+  have hmin : capacity + extra ≤ 2 ^ 63 - 1 := by omega
+  unfold overallocationNat
+  change (if typemaxNat - (2 ^ (bits * 7 / 8) * 3 + capacity / 8) < capacity
+    then typemaxNat else capacity + (2 ^ (bits * 7 / 8) * 3 + capacity / 8)) =
+    min (2 ^ 63 - 1) (capacity + extra)
+  have he : 2 ^ (bits * 7 / 8) * 3 + capacity / 8 = extra := by
+    dsimp only [extra]
+    rw [Nat.mul_comm bits 7, Nat.mul_comm (2 ^ (7 * bits / 8)) 3]
+  rw [he, ite_eq_right hstay, Nat.min_eq_right hmin]
+
+private theorem annotationPlan (capacity offset length : Nat)
+    (hc : capacity ≤ 2 ^ 59) (hw : offset - 1 + length ≤ capacity) :
+    let plan := growendPlan (allocationSummary annotationRuntimeLayout) ⟨capacity, offset, length⟩ 1
+    if annotationAppendFits capacity offset length then ∃ g, plan = .ok g
+    else plan = .error (.argument genericMemorySizeMessage) := by
+  dsimp only
+  have hinterior : ¬ typemaxNat < offset - 1 + (length + 1) := by unfold typemaxNat; omega
+  have hfit (n : Nat) : memoryFits (allocationSummary annotationRuntimeLayout) n ↔
+      n * 16 < maxIntVal - 1 := by
+    change n < maxIntVal - 1 ∧ n * 16 + 0 < maxIntVal - 1 ↔ _
+    omega
+  by_cases hroom : offset - 1 + (length + 1) ≤ capacity
+  · have hfree : 1 ≤ capacity - (offset - 1) - length := by omega
+    simp [annotationAppendFits, annotationAppendCapacity, hroom, growendPlan, hfree]
+  · have hfree : ¬ 1 ≤ capacity - (offset - 1) - length := by omega
+    have ho := annotationOverallocation capacity hc
+    by_cases hslide : length + 1 < offset - 1 ∧
+        (length + 1) / 4 < offset - 1 - (length + 1)
+    · simp [annotationAppendFits, annotationAppendCapacity, hroom, hslide,
+        growendPlan, growendInternalPlan, hfree, hinterior, Except.map]
+    · simp only [annotationAppendFits, annotationAppendCapacity, hroom, hslide, ite_false,
+        growendPlan, growendInternalPlan, hfree, hinterior, allocationPlan, ho, hfit]
+      split <;> simp_all [Except.map]
+
+private theorem annotationOutcome {C Value : Type} (before : MutableMemory (Annotation Value))
+    (character : AnnotatedChar C Nat) (label : String) (value : Value) :
+    let grow := growend (mutableStorage annotationMemoryLayout) pure
+      (growendInternal (mutableStorage annotationMemoryLayout))
+    let pushed := (push1361 grow mutableLength mutableSet character.annotations
+      (⟨label, value⟩ : Annotation Value)).run before
+    annotateChar (annotationVectorStore annotationMemoryLayout) character label value before =
+      some (match pushed with
+        | (.ok _, after) => .ok (character, after)
+        | (.error e, after) => .error (annotationArrayError e, after)) := by
+  let action : MutationM (Annotation Value) Nat := push1361
+    (growend (mutableStorage annotationMemoryLayout) pure
+      (growendInternal (mutableStorage annotationMemoryLayout)))
+    mutableLength mutableSet character.annotations ⟨label, value⟩
+  dsimp only
+  unfold annotateChar
+  simp only [annotationVectorStore]
+  have ioRun (op : io.M (MutableMemory (Annotation Value)) Unit) :
+      (op >>= fun _ => pure character) before =
+        (do
+          match ← op before with
+          | .ok (_, after) => some (Except.ok (character, after))
+          | .error e => some (Except.error e)) := by
+    simp only [Bind.bind, Pure.pure]
+    cases op before with
+    | none => rfl
+    | some result => cases result <;> rfl
+  rw [ioRun]
+  unfold mutablePush
+  unfold annotationArrayLift
+  rw [JuliaLean.Derived.Topic4.Group17.AnnotationWork.stateExcept_bind]
+  cases action.run before with
+  | mk result after => cases result <;> rfl
+
+theorem AnnotateCharAppendsInOrder_proven : AnnotateCharAppendsInOrder := by
+  intro C Value before character label value vector slots hnative hvector hslots
+  obtain ⟨⟨mem, off⟩, len⟩ := vector
+  have hindex := (List.getElem?_eq_some_iff.mp hvector).choose
+  have hvalid := hnative.2 character.annotations hindex
+  simp only [MutableMemory.validVector, hvector, hslots] at hvalid
+  have hv : VecAt before character.annotations mem off len slots :=
+    ⟨hvector, hslots, hvalid.2.1, hvalid.1, hvalid.2.2.1, hvalid.2.2.2⟩
+  have hcap := hnative.1 slots (List.mem_of_getElem? hslots)
+  change slots.length * 16 < 9223372036854775806 at hcap
+  have hwindow : off.val.toNat - 1 + len.val.toNat ≤ slots.length := by
+    have ho := hv.2.2.1
+    have hn := hv.2.2.2.1
+    have he := hv.2.2.2.2.1
+    omega
+  have hplan := annotationPlan slots.length off.val.toNat len.val.toNat (by omega) hwindow
+  have hpush := opusGrowth.push_plan annotationRuntimeLayout hv (⟨label, value⟩ : Annotation Value)
+  have hop := annotationOutcome before character label value
+  dsimp only at hplan hop ⊢
+  by_cases hfits : annotationAppendFits slots.length off.val.toNat len.val.toNat = true
+  · simp only [hfits, ite_true] at hplan ⊢
+    obtain ⟨g, hg⟩ := hplan
+    obtain ⟨after, mem', off', slots', hrun, hv', harr, _, hwin, _, _, hframe, _⟩ := hpush.2 g hg
+    refine ⟨after, ?_, hv'.valid, ?_, ?_, ?_, hframe⟩
+    · rw [hop]
+      unfold annotationMemoryLayout
+      rw [hrun]
+    · rw [hv'.contents, hv.contents, hwin]
+    · rw [harr, List.length_set]
+    · intro other _ hne
+      rw [harr, List.getElem?_set_ne (Ne.symm hne)]
+  · simp only [hfits, Bool.false_eq_true, ite_false] at hplan ⊢
+    rw [hop]
+    unfold annotationMemoryLayout
+    rw [hpush.1 _ hplan]
+    rfl
+
+private def reasonableAnnotationHeap {Value : Type} (heap : MutableMemory (Annotation Value)) : Prop :=
+  Reasonable.ReasonableInt (Int.ofNat heap.arrays.length) ∧
+  Reasonable.ReasonableInt (Int.ofNat heap.memories.length) ∧
+  (∀ cells ∈ heap.memories, Reasonable.ReasonableInt (Int.ofNat cells.length)) ∧
+  (∀ v ∈ heap.arrays, Reasonable.ReasonableInt (Int.ofNat v.reference.1) ∧
+    Reasonable.ReasonableJInt v.reference.2 ∧ Reasonable.ReasonableJInt v.size)
+
+def AnnotateCharAppendsInOrderReasonable : Prop :=
+  ∀ (C Value : Type) (before : array.MutableMemory (Annotation Value))
+    (character : AnnotatedChar C Nat) (label : String) (value : Value)
+    (vector : array.MutableVector) (slots : List (Option (Annotation Value))),
+    reasonableAnnotationHeap before →
+    Reasonable.ReasonableInt (Int.ofNat character.annotations) →
+    Reasonable.ReasonableInt (Int.ofNat vector.reference.1) →
+    Reasonable.ReasonableJInt vector.reference.2 → Reasonable.ReasonableJInt vector.size →
+    Reasonable.ReasonableInt (Int.ofNat slots.length) →
+    NativeAnnotationHeap before →
+    before.arrays[character.annotations]? = some vector →
+    before.memories[vector.reference.1]? = some slots →
+    let operation := annotateChar (annotationVectorStore annotationMemoryLayout)
+      character label value before
+    if annotationAppendFits slots.length vector.reference.2.val.toNat vector.size.val.toNat then
+      ∃ after : array.MutableMemory (Annotation Value),
+        operation = some (.ok (character, after)) ∧
+        after.validVector character.annotations ∧
+        after.contents character.annotations =
+          before.contents character.annotations ++ [some ⟨label, value⟩] ∧
+        after.arrays.length = before.arrays.length ∧
+        (∀ other, other < before.arrays.length → other ≠ character.annotations →
+          after.arrays[other]? = before.arrays[other]?) ∧
+        (∀ memory, memory < before.memories.length → memory ≠ vector.reference.1 →
+          after.memories[memory]? = before.memories[memory]?)
+    else operation = some (.error
+      (.jl (.argumentError array.genericMemorySizeMessage), before))
+
+theorem AnnotateCharAppendsInOrderReasonable_weaken :
+    AnnotateCharAppendsInOrder → AnnotateCharAppendsInOrderReasonable := by
+  intro h C Value before character label value vector slots _ _ _ _ _ _
+  exact h C Value before character label value vector slots
+
+theorem AnnotateCharAppendsInOrderReasonable_proven : AnnotateCharAppendsInOrderReasonable :=
+  AnnotateCharAppendsInOrderReasonable_weaken AnnotateCharAppendsInOrder_proven
+
+end JuliaLean.Proofs.base.strings.annotated.Layer1
 
 namespace JuliaLean.Proofs.base.strings.annotated
 
@@ -505,9 +685,13 @@ def entries : List Entry := [
     juliaFns := ["annotate!(::AnnotatedChar,::Symbol,::Any)"],
     statement := "annotate! on an AnnotatedChar appends the labeled value after every existing annotation, keeps undefined slots and earlier annotations in order, returns the same character and shared annotation vector, leaves every other vector and memory unchanged, and fails exactly when the grown vector exceeds the native allocation limit.",
     source := "base/strings/annotated.jl:69-93,394-400; base/array.jl:1102-1112,1171-1223,1361-1365; src/genericmemory.c:55-73",
-    status := .todo,
-    prop := ``Round1.AnnotateCharAppendsInOrder,
-    thm := none }
+    status := .proven,
+    prop := ``Layer1.AnnotateCharAppendsInOrder,
+    thm := some ``Layer1.AnnotateCharAppendsInOrder_proven,
+    rprop := some ``Layer1.AnnotateCharAppendsInOrderReasonable,
+    rweaken := some ``Layer1.AnnotateCharAppendsInOrderReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``Layer1.AnnotateCharAppendsInOrderReasonable_proven }
 ]
 
 end JuliaLean.Proofs.base.strings.annotated

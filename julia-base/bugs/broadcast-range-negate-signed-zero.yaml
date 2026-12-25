@@ -1,0 +1,77 @@
+id: broadcast-range-negate-signed-zero
+title: "Broadcast negation of a float range changes negative zero to positive zero"
+priority: P2
+kind: wrong-result
+area: Broadcast
+files: [base/broadcast.jl, base/range.jl]
+functions:
+  - "broadcasted(::DefaultArrayStyle{1}, ::typeof(-), ::StepRangeLen)"
+summary: |
+  Broadcasting unary minus over `-3.0:1.0:3.0` produces positive zero at the
+  midpoint. Negating the collected elements produces negative zero there, as required
+  by floating-point unary negation.
+likelihood: |
+  Float ranges crossing zero are ordinary. Signed zero affects division, `signbit`,
+  complex branch cuts, and other numerical code even though `0.0 == -0.0`.
+maybe_intended: |
+  The specialization preserves a lazy range. That optimization conflicts with the
+  documented elementwise meaning of broadcast at the zero element.
+reproducer: |
+  r = -3.0:1.0:3.0
+
+  got = collect(.-r)
+  expected = .-collect(r)
+  control = collect(.-(1.0:1.0:3.0))
+  control_expected = .-collect(1.0:1.0:3.0)
+
+  println("broadcast range    = ", got)
+  println("broadcast vector   = ", expected)
+  println("middle signbits    = ", signbit(got[4]), " vs ", signbit(expected[4]))
+  println("positive control   = ", control, " vs ", control_expected)
+
+  if !isequal(got, expected) && isequal(control, control_expected)
+      println("REPRODUCED broadcast-range-negate-signed-zero")
+  end
+output:
+  release: |
+    broadcast range    = [3.0, 2.0, 1.0, 0.0, -1.0, -2.0, -3.0]
+    broadcast vector   = [3.0, 2.0, 1.0, -0.0, -1.0, -2.0, -3.0]
+    middle signbits    = false vs true
+    positive control   = [-1.0, -2.0, -3.0] vs [-1.0, -2.0, -3.0]
+    REPRODUCED broadcast-range-negate-signed-zero
+  nightly: |
+    broadcast range    = [3.0, 2.0, 1.0, 0.0, -1.0, -2.0, -3.0]
+    broadcast vector   = [3.0, 2.0, 1.0, -0.0, -1.0, -2.0, -3.0]
+    middle signbits    = false vs true
+    positive control   = [-1.0, -2.0, -3.0] vs [-1.0, -2.0, -3.0]
+    REPRODUCED broadcast-range-negate-signed-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  Negating the range element at positive zero yields negative zero, matching unary
+  minus on the same collected element.
+promised_by: |
+  base/broadcast.jl:785-792 says broadcasting applies the function over the elements
+  of container arguments and indexes them elementwise.
+cause: |
+  base/broadcast.jl:1180 negates the StepRangeLen reference and step and constructs a
+  new affine range. Reconstructing the midpoint through range arithmetic yields `0.0`,
+  losing the `-0.0` that direct unary negation produces.
+possible_fix: |
+  Avoid the range-preserving negation specialization when its values include a zero
+  whose sign cannot be represented by the resulting affine range.
+duplicates:
+  issues:
+    - {number: 54364, state: open, relation: related}
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "broadcast negate range negative zero"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "range unary minus signed zero"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "range negation signbit zero"'
+  notes: |
+    Issue #54364 discusses type and value differences between range-preserving
+    broadcast and materialized elementwise operations, but does not report
+    signed-zero negation.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

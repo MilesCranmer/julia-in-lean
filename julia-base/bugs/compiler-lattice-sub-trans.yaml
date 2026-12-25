@@ -1,0 +1,97 @@
+id: compiler-lattice-sub-trans
+title: "Compiler conditional lattice order is not transitive through Const(true)"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/typelattice.jl, Compiler/src/abstractlattice.jl]
+functions: ["⊑", issubconditional, _issubconditional]
+summary: |
+  The compiler's inference-lattice order says that an ordinary true Conditional
+  is below Const(true), and that Const(true) is below the same Conditional with
+  isdefined=true, while rejecting the direct order between those two
+  Conditionals. Thus a ⊑ b and b ⊑ c are true but a ⊑ c is false.
+likelihood: |
+  Both Conditional forms are produced by inference: ordinary branch refinement
+  uses isdefined=false, while inference for @isdefined creates isdefined=true.
+  The failure is also directly observable through the compiler's fallback
+  lattice order. No resulting user-level miscompilation has been isolated.
+maybe_intended: |
+  isdefined=true deliberately carries extra evidence that a local slot is
+  defined, so an unrestricted Const(true) should not imply that evidence. The
+  special Const bridge treats it as if it did, contradicting the direct
+  Conditional comparison and the documented partial-order contract.
+reproducer: |
+  CC = Base.Compiler
+  make_conditional(flag) = applicable(CC.Conditional, 1, 1, Any, Union{}) ?
+      CC.Conditional(1, 1, Any, Union{}; isdefined=flag) :
+      CC.Conditional(1, Any, Union{}; isdefined=flag)
+  a = make_conditional(false)
+  b = CC.Const(true)
+  c = make_conditional(true)
+  sub = getfield(CC, Symbol("⊑"))
+  @assert sub(a, b) && sub(b, c) && !sub(a, c)
+output:
+  release: |
+    a = Compiler.Conditional(1, Any, Union{}, false)
+    b = Core.Const(true)
+    c = Compiler.Conditional(1, Any, Union{}, true)
+    a ⊑ b = true
+    b ⊑ c = true
+    a ⊑ c = false
+    REPRODUCED compiler-lattice-sub-trans
+  nightly: |
+    a = Compiler.Conditional(1, 1, Any, Union{}, false)
+    b = Core.Const(true)
+    c = Compiler.Conditional(1, 1, Any, Union{}, true)
+    a ⊑ b = true
+    b ⊑ c = true
+    a ⊑ c = false
+    REPRODUCED compiler-lattice-sub-trans
+reproduced: {release: true, nightly: true}
+expected: |
+  The lattice order must be transitive. Since Const(true) carries no evidence
+  that slot 1 is defined, Const(true) should not be below the isdefined=true
+  Conditional.
+promised_by: |
+  Compiler/src/abstractlattice.jl defines ⊑ as the partial order used by the
+  compiler lattices. Transitivity is required for a partial order and for
+  lattice algorithms that compare and merge inference states.
+cause: |
+  Compiler/src/typelattice.jl compares two local Conditionals with
+  a.isdefined ≥ b.isdefined. Its Const-to-Conditional fast path instead returns
+  true for matching Any/Union{} branches without checking b.isdefined. Going
+  through Const(true) therefore drops the defined-slot evidence checked by the
+  direct comparison.
+possible_fix: |
+  Make the Const-to-Conditional fast path reject a local Conditional whose
+  isdefined flag requires evidence that the constant does not carry. Preserve
+  the current behavior for ordinary Conditionals and InterConditionals.
+duplicates:
+  issues:
+    - {number: 64441, state: merged, relation: related}   # the fix (merged 2026-10-31, 42dcc4dea3)
+  prs: []
+  search_notes: |
+    Focused JuliaLang/julia issue and pull-request searches on 2026-11-22 found
+    no report of Conditional order transitivity or the isdefined/Const bridge.
+    Related reports here: compiler-tl-sqsub-transitive (the same step through
+    Const(true), with a changed branch type) and
+    compiler-tl-sqsub-transitive-cross-slot (the same step, with another slot).
+    JuliaLang/julia#64441 fixes this case, and fde6b21ac586 contains it: the
+    Const case of ⊑ (Compiler/src/typelattice.jl:435-440 there) now builds a
+    Conditional with isdefined=false and calls issubconditional, which requires
+    a.isdefined ≥ b.isdefined (lines 269-275). Const(true) is therefore no longer
+    below the isdefined=true Conditional. This was read from the source; the
+    reproducer was not run at that commit.
+  queries:
+    - "Conditional transitivity"
+    - "Conditional isdefined compiler"
+    - "Conditional typelattice"
+    - "compiler lattice transitive"
+    - "Conditional Const true"
+lean:
+  property: JuliaLean.CompilerChecks.LatticeProperties.subTrans
+  theorem: JuliaLean.CompilerChecks.LatticeProperties.subTrans_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.CompilerChecks.LatticeProperties.subTransReasonable_refuted (`JuliaLean/CompilerChecks/LatticeProperties.lean`)
+covers: []

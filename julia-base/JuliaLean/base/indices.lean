@@ -1664,6 +1664,15 @@ def promote_rule_IdentityUnitRange (promote_type : PType → PType → PType)
     (el_same : PType → PType → PType → PType) (T1 T2 : PType) : PType :=
   el_same (promote_type T1 T2) (identityUnitRangeType T1) (identityUnitRangeType T2)
 
+/-- `el_same` dispatch for the two rank-one wrappers in lines 499–502.
+Both wrapper types have element type `Int`, regardless of the wrapped range type.
+The fallback is the installed `promote_typejoin` implementation. -/
+def indexWrapperPromotion (wrap : PType → PType) (promoteType : PType → PType → PType)
+    (left right : PType) : Option PType :=
+  let promoted := promoteType left right
+  if pEqual promoted (primitivePType (.int .i64)) then some (wrap left)
+  else primitivePromoteTypejoinDispatch (wrap left) (wrap right)
+
 /--
 Julia source: base/indices.jl:503-505 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia

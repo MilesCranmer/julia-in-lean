@@ -18,11 +18,11 @@ base/strings/string.jl	198	198	Vector{UInt8}	Vector{UInt8}(s::CodeUnits{UInt8,St
 base/strings/string.jl	199	199	Vector{UInt8}	Vector{UInt8}(s::String)	modelled	strings-storage-conversions	
 base/strings/string.jl	200	200	Array{UInt8}	Array{UInt8}(s::String)	modelled	strings-storage-conversions	
 base/strings/string.jl	202	202	String	String(s::CodeUnits{UInt8,String})	modelled	strings-storage-conversions	
-base/strings/string.jl	206	206	pointer	pointer(s::String)	todo		trivial: pointer(::String) directly forwards to unsafe_convert with no additional transformation.
+base/strings/string.jl	206	206	pointer	pointer(s::String)	modelled	strings-string-extended-pointer	
 base/strings/string.jl	207	207	pointer	pointer(s::String, i::Integer)	modelled	strings-pointer-offsets	
 base/strings/string.jl	209	209	ncodeunits	ncodeunits(s::String)	modelled	strings-byte-length	
 base/strings/string.jl	210	210	codeunit	codeunit(s::String)	modelled	strings-codeunit-type	
-base/strings/string.jl	212	212	codeunit	codeunit(s::String, i::Integer)	todo		trivial: Integer overload converts to Int and forwards to the bounds-checked Int method.
+base/strings/string.jl	212	212	codeunit	codeunit(s::String, i::Integer)	modelled	strings-string-extended-codeunit-integer	
 base/strings/string.jl	213	217	codeunit	codeunit(s::String, i::Int)	modelled	strings-codeunit-bytes	
 base/strings/string.jl	221	221	_memcmp	_memcmp(a::String, b::String)	modelled	strings-cmp-malformed	
 base/strings/string.jl	223	223	_memcmp	_memcmp(a::Union{Ptr{UInt8},AbstractString}, b::Union{Ptr{UInt8},AbstractString})	modelled	strings-cmp-malformed	
@@ -32,7 +32,7 @@ base/strings/string.jl	238	238	==	==(a::String, b::String)	modelled	strings-stri
 base/strings/string.jl	240	240	typemin	typemin(::Type{String})	modelled	strings-string-typemin	
 base/strings/string.jl	241	241	typemin	typemin(::String)	modelled	strings-string-typemin	
 base/strings/string.jl	245	245	thisind	thisind(s::String, i::Int)	modelled	strings-thisind-idempotent	
-base/strings/string.jl	249	249	lastindex	lastindex(s::String)	todo		trivial: lastindex directly calls thisind at ncodeunits.
+base/strings/string.jl	249	249	lastindex	lastindex(s::String)	modelled	strings-string-extended-lastindex	
 base/strings/string.jl	252	271	_thisind_str	_thisind_str(s, i::Int)	modelled	stringscova-string-thisind-rebuilt	
 base/strings/string.jl	259	270	_thisind_continued	_thisind_continued(s, i)	modelled	stringscova-string-thisind-continued-rebuilt	
 base/strings/string.jl	273	273	nextind	nextind(s::String, i::Int)	modelled	strings-nextind-after-prevind,strings-prevind-after-nextind	
@@ -52,7 +52,7 @@ base/strings/string.jl	508	514	iterate	iterate(s::Union{String, StringView}, i::
 base/strings/string.jl	517	538	iterate_continued	iterate_continued(s, i::Int, u::UInt32)	modelled	stringscova-string-iterate-continued-rebuilt	
 base/strings/string.jl	540	545	getindex	getindex(s::Union{String, StringView}, i::Int)	modelled	stringscova-string-getindex-rebuilt	
 base/strings/string.jl	548	573	getindex_continued	getindex_continued(s, i::Int, u::UInt32)	modelled	stringscova-string-getindex-continued-rebuilt	
-base/strings/string.jl	575	578	getindex	getindex(s::Union{String, StringView}, r::AbstractUnitRange{<:Integer})	todo		trivial: outer range method converts endpoints and dispatches to range indexing.
+base/strings/string.jl	575	578	getindex	getindex(s::Union{String, StringView}, r::AbstractUnitRange{<:Integer})	modelled	strings-string-extended-abstract-range	
 base/strings/string.jl	580	595	getindex	getindex(s::String, r::UnitRange{Int})	modelled	memsafety-string-range-copy	
 base/strings/string.jl	598	600	length	length(s::String)	modelled	strings-length-iterate-steps	
 base/strings/string.jl	602	604	length	length(s::StringView)	modelled	stringscova-string-length-view-rebuilt	
@@ -64,5 +64,5 @@ base/strings/string.jl	630	632	length_continued	length_continued(s::StringView, 
 base/strings/string.jl	635	658	_length_continued	_length_continued(s::Union{String, StringView}, i::Int, n::Int, c::Int)	modelled	strings-character-length-range	
 base/strings/string.jl	662	662	isvalid	isvalid(s::String, i::Int)	modelled	strings-iterate-valid-indices,strings-string-index-validity	
 base/strings/string.jl	665	665	isascii	isascii(s::String)	modelled	strings-ascii-agreement	
-base/strings/string.jl	668	668	repeat	repeat(c::Char, r::BitInteger)	todo		trivial: BitInteger overload forwards to generic repeat.
+base/strings/string.jl	668	668	repeat	repeat(c::Char, r::BitInteger)	modelled	strings-string-extended-repeat-bit	
 base/strings/string.jl	682	715	repeat	repeat(c::AbstractChar, r::Integer)	modelled	strings-repeat-character	

@@ -1,0 +1,62 @@
+id: sha-offset-axis
+title: "SHA hashes offset-axis byte vectors incorrectly or throws InexactError"
+priority: P2
+kind: wrong-result
+area: SHA
+files: [stdlib/SHA/src/common.jl]
+functions: ["update!(::SHA_CTX, ::AbstractVector{UInt8}, datalen)", "sha256"]
+summary: |
+  SHA accepts any AbstractVector{UInt8}, but update! mixes a byte count with the vector's
+  indices. A zero-based vector throws while converting -1 to UInt64. A vector whose first
+  index is 2 silently omits its last byte and returns the digest of a shorter message.
+likelihood: |
+  OffsetArrays and custom indexed byte buffers are normal AbstractVector inputs, and SHA's
+  public type contract accepts them. The silent case returns a plausible but incorrect
+  cryptographic digest, which can break integrity checks, cache keys, and signatures.
+maybe_intended: ''
+reproducer: |
+  # Full script with OffsetBytes and result: repro/sha-offset-axis.jl
+  using SHA
+  bytes = collect(codeunits("ordinary message"))
+  expected = bytes2hex(sha256(bytes))
+  zero_based = result(OffsetBytes(bytes, 0))
+  two_based = result(OffsetBytes(bytes, 2))
+  println("ordinary digest = ", expected)
+  println("zero-based digest = ", zero_based)
+  println("two-based digest = ", two_based)
+output:
+  release: |
+    ordinary digest = 314b39617b8147e73de8bac1f9ffaecd62ef50452572d4779b7831f08e6deb96
+    zero-based digest = InexactError: InexactError: convert(UInt64, -1)
+    two-based digest = 83e874c99a929a1360bcd2e613f35e3edb6f7c4d04c59094e86d7d91e7ec99eb
+    REPRODUCED sha-offset-axis
+  nightly: |
+    ordinary digest = 314b39617b8147e73de8bac1f9ffaecd62ef50452572d4779b7831f08e6deb96
+    zero-based digest = InexactError: InexactError: convert(UInt64, -1)
+    two-based digest = 83e874c99a929a1360bcd2e613f35e3edb6f7c4d04c59094e86d7d91e7ec99eb
+    REPRODUCED sha-offset-axis
+reproduced: {release: true, nightly: true}
+expected: |
+  Every AbstractVector{UInt8} with the same byte sequence produces the ordinary digest,
+  regardless of its first index.
+promised_by: |
+  stdlib/SHA/src/SHA.jl defines AbstractBytes to include AbstractVector{UInt8}; sha256 and
+  update! document that they hash the bytes in that data. Julia's AbstractArray interface
+  permits non-one-based axes.
+cause: |
+  stdlib/SHA/src/common.jl initializes len from datalen, a count, but initializes data_idx
+  from firstindex(data)-1 and then compares and subtracts them as if both were indices. For
+  firstindex 0 the unsigned conversion fails. For firstindex 2, len-data_idx is one byte
+  short, so copyto! omits the final byte.
+possible_fix: |
+  Track the number of consumed bytes from zero, and derive each source index as
+  firstindex(data) plus that count.
+duplicates:
+  issues: []
+  prs:
+  - {number: 55, state: merged, relation: "related: introduced AbstractVector support"}
+  queries: ["SHA offset array", "SHA update firstindex", "sha256 OffsetArray", "SHA AbstractVector axes"]
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native stdlib result.

@@ -41,5 +41,8 @@ duplicates:
     - "gh search issues 'signed Bool same size' --repo JuliaLang/julia"
     - "gh search prs 'signed Bool' --repo JuliaLang/julia"
 lean:
-  property: JuliaLean.Proofs.base.int.Archive20261101.SignedTypeSameSize
-  theorem: JuliaLean.ChatGPT.Batch6.Group2.IntSignedBoolSizeV2_refuted
+  property: JuliaLean.Proofs.base.int.ArchiveSectionA.SignedTypeSameSize
+  theorem: JuliaLean.Derived.Topic6.Group2.IntSignedBoolSizeV2_refuted
+  notes: |
+    JuliaLean.Proofs.base.int.ArchiveSectionA.SignedTypeSameSizeReasonable_refuted
+    (`JuliaLean/Proofs/base/int.lean`) compiles with the same witness.

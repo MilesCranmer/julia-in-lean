@@ -1,0 +1,77 @@
+id: styledstrings-simplecolor-show-rpad
+title: "StyledStrings.SimpleColor show/repr uses rpad instead of lpad, multiplying every RGB channel < 0x10 by 16"
+priority: P1
+kind: wrong-result
+area: ParsePrint
+files: [stdlib/StyledStrings/src/faces.jl]
+functions:
+  - "Base.show(::IO, ::StyledStrings.SimpleColor)"
+  - "Base.show(::IO, ::MIME\"text/plain\", ::StyledStrings.SimpleColor)"
+summary: |
+  Both `show(io, ::SimpleColor)` (used by `repr`) and `show(io, MIME("text/plain"), ::SimpleColor)`
+  format each 8-bit RGB channel with `rpad(string(c, base=16), 2, '0')` instead of
+  `lpad(string(c, base=16), 2, '0')` (or `string(c, base=16, pad=2)`). Any channel value
+  between `0x01` and `0x0f` is padded on the right with `'0'`, silently multiplying that
+  channel by 16: `repr(SimpleColor(0x01, 0x02, 0x03))` returns `"SimpleColor(0x102030)"`,
+  `sprint(show, MIME("text/plain"), SimpleColor(0x01, 0x02, 0x03))` returns
+  `"SimpleColor(#102030)"`, and `eval(Meta.parse(repr(c)))` produces `SimpleColor(0x10, 0x20, 0x30)`.
+likelihood: |
+  High for any user inspecting, serializing via `repr`, or displaying dark/saturated RGB
+  `SimpleColor` or `Face` values in StyledStrings: ~17% of all 24-bit RGB colors have at least
+  one channel in `0x01..0x0f` (and pure primary/dark colors like `#000800`, `#050505`, or
+  `SimpleColor(1, 2, 3)` are corrupted every time).
+maybe_intended: ""
+reproducer: |
+  using StyledStrings: SimpleColor
+  c = SimpleColor(0x01, 0x02, 0x03)
+  repr(c)                                  # "SimpleColor(0x102030)" instead of "SimpleColor(0x010203)"
+  sprint(show, MIME("text/plain"), c)      # "SimpleColor(#102030)" instead of "SimpleColor(#010203)"
+  eval(Meta.parse(repr(c))) == c           # false (gives SimpleColor(0x10, 0x20, 0x30))
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    SimpleColor(1, 2, 3) => repr=SimpleColor(0x102030), plain=SimpleColor(#102030), roundtrip=(r = 0x10, g = 0x20, b = 0x30)
+    SimpleColor(0, 5, 15) => repr=SimpleColor(0x0050f0), plain=SimpleColor(#0050f0), roundtrip=(r = 0x00, g = 0x50, b = 0xf0)
+    SimpleColor(10, 11, 12) => repr=SimpleColor(0xa0b0c0), plain=SimpleColor(#a0b0c0), roundtrip=(r = 0xa0, g = 0xb0, b = 0xc0)
+    Control SimpleColor(0x12, 0x34, 0x56) => repr=SimpleColor(0x123456), roundtrip_eq=true
+    REPRODUCED styledstrings-simplecolor-show-rpad
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    SimpleColor(1, 2, 3) => repr=SimpleColor(0x102030), plain=SimpleColor(#102030), roundtrip=(r = 0x10, g = 0x20, b = 0x30)
+    SimpleColor(0, 5, 15) => repr=SimpleColor(0x0050f0), plain=SimpleColor(#0050f0), roundtrip=(r = 0x00, g = 0x50, b = 0xf0)
+    SimpleColor(10, 11, 12) => repr=SimpleColor(0xa0b0c0), plain=SimpleColor(#a0b0c0), roundtrip=(r = 0xa0, g = 0xb0, b = 0xc0)
+    Control SimpleColor(0x12, 0x34, 0x56) => repr=SimpleColor(0x123456), roundtrip_eq=true
+    REPRODUCED styledstrings-simplecolor-show-rpad
+reproduced: {release: true, nightly: true}
+expected: |
+  `repr(SimpleColor(0x01, 0x02, 0x03))` returns `"SimpleColor(0x010203)"`,
+  `sprint(show, MIME("text/plain"), SimpleColor(0x01, 0x02, 0x03))` returns
+  `"SimpleColor(#010203)"`, and `eval(Meta.parse(repr(c))) == c` holds for all RGB `SimpleColor` values.
+promised_by: |
+  `Base.show` / `Base.repr` contract (`base/show.jl`): the 2-argument `show(io, x)` method
+  should print a valid Julia representation of `x` that evaluates back to an equal value;
+  consistent with `StyledStrings.htmlcolor` (`stdlib/StyledStrings/src/io.jl:330-335`), which
+  correctly prefixes `'0'` for channels `< 0x10`.
+cause: |
+  In `stdlib/StyledStrings/src/faces.jl:251-253` (`show(::IO, ::MIME"text/plain", ::SimpleColor)`)
+  and `stdlib/StyledStrings/src/faces.jl:267-269` (`show(::IO, ::SimpleColor)`), each channel is
+  formatted via `rpad(string(c, base=16), 2, '0')` instead of left-padding with `'0'`, turning
+  single-digit hex values `"1"`..`"f"` into `"10"`..`"f0"`.
+possible_fix: |
+  Replace `rpad(string(c, base=16), 2, '0')` with `string(c, base=16, pad=2)` (or `lpad(..., 2, '0')`)
+  in both `show` methods in `stdlib/StyledStrings/src/faces.jl:251-253,267-269`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia SimpleColor rpad OR SimpleColor show"
+    - "JuliaLang/StyledStrings.jl rpad OR SimpleColor"
+  notes: |
+    No duplicate found in JuliaLang/julia or JuliaLang/StyledStrings.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.StylingTarPrintf.SimpleColorShowRpad.SimpleColorShowRoundtrip
+  theorem: JuliaLean.Proofs.Bugs.StylingTarPrintf.SimpleColorShowRpad.SimpleColorShowRoundtrip_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.SimpleColorShowRpad.SimpleColorShowRoundtrip_refuted
+    - JuliaLean.Proofs.Bugs.StylingTarPrintf.SimpleColorShowRpad.SimpleColorShowRoundtripReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StylingTarPrintf.lean.

@@ -91,5 +91,5 @@ duplicates:
     - 'issues: factorial InexactError'
     - 'issues and PRs: factorial BigInt'
 lean:
-  property: JuliaLean.Proofs.base.gmp.Round1.FactorialExactNaturalDomain
-  theorem: JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpFactorialExact_refuted
+  property: JuliaLean.Proofs.base.gmp.Layer1.FactorialExactNaturalDomain
+  theorem: JuliaLean.Derived.Topic4.Group7.BignumsGmpFactorialExact_refuted

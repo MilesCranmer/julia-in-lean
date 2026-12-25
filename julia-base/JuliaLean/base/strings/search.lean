@@ -52,6 +52,12 @@ structure MatchRange where
   first : Index
   last : Index
   deriving DecidableEq, Repr
+
+/-- Integer `UnitRange` normalizes a descending stop to `first - 1`
+(`base/range.jl:428,439-441`). -/
+private def makeMatchRange (first last : Index) : MatchRange :=
+  ⟨first, if first.val ≤ last.val then last else first - int 1⟩
+
 inductive DenseSearchIndex (I : Type) where
   | sourceInteger (value : I)
   | juliaInt (value : Index)
@@ -666,7 +672,7 @@ def searchRange {S T I E : Type} (searchindex : S → T → I → SearchM E Inde
   else if idx.val ≥ (← liftE (firstindexS s)).val then
     let last ← liftE (lastindexT t)
     let first ← liftE (firstindexT t)
-    return some ⟨idx, idx + last - first⟩
+    return some (makeMatchRange idx (idx + last - first))
   else return none
 
 /--
@@ -695,7 +701,7 @@ def rsearchRange {S T I E : Type} (rsearchindex : S → T → I → SearchM E In
   else if idx.val > ((← liftE (firstindexS s)) - int 1).val then
     let last ← liftE (lastindexT t)
     let first ← liftE (firstindexT t)
-    return some ⟨idx, idx + last - first⟩
+    return some (makeMatchRange idx (idx + last - first))
   else return none
 
 /--
@@ -1394,6 +1400,32 @@ def memrchrInt8 {A E : Type} (ops : DenseOps A (JInt .i8) E) (a : A) (b : JInt .
   let p := ops.pointer a
   let q ← ops.memrchrCall a p (JInt.wrap .i32 b.val) (JInt.rem .u64 (i - fst + int 1))
   pure (if q.val = 0 then none else some (int (q.val - p.val + fst.val)))
+
+/-- The C calls convert a signed `Int` count to `Csize_t`; a negative
+count fails before entering libc (`search.jl:182-198,246-262`). -/
+private def checkScanCount (count : Index) : Except NativeError Unit := do
+  let _ ← liftJ (JInt.convert IntTy.u64.name .u64 count.val)
+  pure ()
+
+def memchrUInt8Checked {A : Type} (ops : DenseOps A UInt8 NativeError)
+    (a : A) (b : UInt8) (start : Index) : Except NativeError (Option Index) := do
+  checkScanCount (ops.lastindex a - start + int 1)
+  memchrUInt8 ops a b start
+
+def memchrInt8Checked {A : Type} (ops : DenseOps A (JInt .i8) NativeError)
+    (a : A) (b : JInt .i8) (start : Index) : Except NativeError (Option Index) := do
+  checkScanCount (ops.lastindex a - start + int 1)
+  memchrInt8 ops a b start
+
+def memrchrUInt8Checked {A : Type} (ops : DenseOps A UInt8 NativeError)
+    (a : A) (b : UInt8) (start : Index) : Except NativeError (Option Index) := do
+  checkScanCount (start - ops.firstindex a + int 1)
+  memrchrUInt8 ops a b start
+
+def memrchrInt8Checked {A : Type} (ops : DenseOps A (JInt .i8) NativeError)
+    (a : A) (b : JInt .i8) (start : Index) : Except NativeError (Option Index) := do
+  checkScanCount (start - ops.firstindex a + int 1)
+  memrchrInt8 ops a b start
 
 /--
 Julia source: base/strings/search.jl:175-180 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

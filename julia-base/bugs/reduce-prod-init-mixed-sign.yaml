@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.Reduce.ProdInitWidened
   theorem: JuliaLean.Reduce.prodInitWidened_refuted
+  notes: |
+    JuliaLean.Proofs.base.reduce.ProdInitWidenedReasonable_refuted
+    (`JuliaLean/Proofs/base/reduce.lean`) compiles with the same witness.

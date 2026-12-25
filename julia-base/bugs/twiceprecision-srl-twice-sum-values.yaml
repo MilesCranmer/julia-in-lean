@@ -64,3 +64,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.twiceprecision.SrlTwiceSumMatches
   theorem: JuliaLean.Proofs.base.twiceprecision.srlTwiceSumMatches_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.SrlTwiceSumMatchesReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

@@ -1,7 +1,7 @@
 import JuliaLean.base.channels
 import JuliaLean.Registry.Types
 
-namespace JuliaLean.Proofs.base.channels.Round1
+namespace JuliaLean.Proofs.base.channels.Layer1
 
 open JuliaLean JuliaLean.base.channels
 
@@ -39,14 +39,14 @@ def ChannelFloat64ExactNumericDispatch : Prop :=
         some (.error (.julia (.inexactError "Int64"), world)))
 
 /-!
-Public plumbing dispositions (review check 2):
+Public forwarding methods without a property of their own:
 * push!(::AbstractChannel, v), source10, delegates put! and returns the same
   channel as fluent-interface glue; its put!/blocking/conversion/error behavior
   remains in the complete public put! contracts.
 * popfirst!(::AbstractChannel), source11, forwards take! and its result/errors.
 * Channel(sz=0), source58, selects Channel{Any}; Channel(func,args...;kwargs...),
   source158, forwards the callable/arguments/keywords to Channel{Any}. The full
-  construction and callable lifecycle contracts remain in the TSV.
+  construction and callable lifecycle contracts are not covered.
 * close(::Channel), source199, supplies closed_exception() to the full close
   method. Default-error construction and actual close behavior remain retained.
 * eltype(::Type{Channel{T}}), source748, exposes type parameter T as metadata.
@@ -58,7 +58,7 @@ Julia source: base/channels.jl at the method lines above
 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -/
 
-end JuliaLean.Proofs.base.channels.Round1
+end JuliaLean.Proofs.base.channels.Layer1
 
 namespace JuliaLean.Proofs.base.channels
 
@@ -67,10 +67,10 @@ open JuliaLean.Registry
 end JuliaLean.Proofs.base.channels
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean JuliaLean.base.float JuliaLean.base.channels
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.channels.Round1
+open JuliaLean.Proofs.base.channels.Layer1
 
 set_option maxRecDepth 2000
 set_option maxHeartbeats 400000
@@ -337,7 +337,7 @@ private theorem channelExactNotInfinity (x : FV .f64) (k : Int)
 
 /-- Full numeric dispatch for the installed Float64 channel constructor. -/
 theorem ChannelsFloat64ExactNumericDispatch :
-    JuliaLean.Proofs.base.channels.Round1.ChannelFloat64ExactNumericDispatch := by
+    JuliaLean.Proofs.base.channels.Layer1.ChannelFloat64ExactNumericDispatch := by
   intro E W C Cond Lock Task Waiter Token T runtime x world
   refine ⟨channelPositiveInfinityDispatch E W C Cond Lock Task Waiter Token T runtime x world, ?_, ?_⟩
   · intro k hk hlo hhi
@@ -352,7 +352,7 @@ theorem ChannelsFloat64ExactNumericDispatch :
     rw [channelIntOfFloatInvalid x hk]
     rfl
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
 namespace JuliaLean.Proofs.base.channels
 
@@ -363,7 +363,7 @@ def entries : List Entry := [
     statement := "On the Int64 model, Channel{T}(size::Float64) maps +Inf to typemax(Int), every exactly integral in-range size to the integer constructor's outcome, and every other value (NaN, -Inf, fractions, out-of-range) to InexactError before any allocation."
     source := "base/channels.jl:43-58; base/float.jl:921-932; doc/src/manual/conversion-and-promotion.md:42-54"
     status := .proven
-    prop := ``JuliaLean.Proofs.base.channels.Round1.ChannelFloat64ExactNumericDispatch, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.ChannelsFloat64ExactNumericDispatch }
+    prop := ``JuliaLean.Proofs.base.channels.Layer1.ChannelFloat64ExactNumericDispatch, thm := some ``JuliaLean.Derived.Topic4.Group24.ChannelsFloat64ExactNumericDispatch }
 ]
 
 end JuliaLean.Proofs.base.channels

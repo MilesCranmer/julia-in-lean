@@ -8,3 +8,7 @@ println("isassigned(v, 1) = ", isassigned(v, 1))
 if isassigned(v, 1)
     println("REPRODUCED bootcov-svec-isassigned-undef")
 end
+
+one = ccall(:jl_alloc_svec, Any, (Int,), 1)::Core.SimpleVector
+println("one-slot isassigned = ", isassigned(one, 1))
+isassigned(one, 1) && println("REPRODUCED essentials-svec-isassigned-documentation")

@@ -1,0 +1,90 @@
+id: floatfuncs-int-isapprox-exact-all-widths
+title: "Integer isapprox returns true when a negative relative-tolerance product overflows"
+priority: P3
+kind: wrong-result
+area: FloatFuncs
+files: [base/floatfuncs.jl]
+functions: ["isapprox(::Integer, ::Integer; atol, rtol)", "_scaled_rtol"]
+summary: |
+  isapprox(Int8(2), Int8(-2); atol=Int64(0), rtol=typemin(Int64)) returns true
+  on master f755f49 even though the documented exact formula is false.
+  The relative-tolerance product overflows Int64, and isapprox treats that
+  overflow flag as sufficient for approximate equality. Julia 1.13.2 returns
+  the correct false for this witness; this report's reproduction flags describe
+  only this witness, separately from older negative-tolerance cases.
+likelihood: |
+  Low. Negative relative tolerances are unusual, and this example deliberately
+  uses typemin(Int64). The API accepts rtol::Real without a documented
+  nonnegative precondition, and its formula has a well-defined result here.
+maybe_intended: |
+  Negative relative tolerances could be considered invalid input. A consistent
+  ArgumentError would express that policy; returning true because a negative
+  product overflowed does not implement the documented formula or validate
+  the tolerance. The report
+  floatfuncs-isapprox-int-negative-rtol records other negative-tolerance cases, including different release behavior.
+reproducer: |
+  x = Int8(2)
+  y = Int8(-2)
+  atol = Int64(0)
+  rtol = typemin(Int64)
+  expected = x == y || abs(BigInt(x) - BigInt(y)) <=
+      max(BigInt(atol), BigInt(rtol) * max(abs(BigInt(x)), abs(BigInt(y))))
+  actual = isapprox(x, y; atol, rtol, norm=abs)
+  println("VERSION ", VERSION)
+  println("INPUT x=", x, " y=", y, " atol=", atol, " rtol=", rtol)
+  println("ACTUAL ", actual)
+  println("EXACT ", expected)
+  if actual === true && expected === false
+      println("REPRODUCED floatfuncs-int-isapprox-exact-all-widths")
+  else
+      println("NOT_REPRODUCED floatfuncs-int-isapprox-exact-all-widths")
+  end
+output:
+  release: |
+    VERSION 1.13.2
+    INPUT x=2 y=-2 atol=0 rtol=-9223372036854775808
+    ACTUAL false
+    EXACT false
+    NOT_REPRODUCED floatfuncs-int-isapprox-exact-all-widths
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    INPUT x=2 y=-2 atol=0 rtol=-9223372036854775808
+    ACTUAL true
+    EXACT false
+    REPRODUCED floatfuncs-int-isapprox-exact-all-widths
+reproduced: {release: false, nightly: true}
+expected: |
+  false on both versions. The exact distance is |2 - (-2)| = 4. The exact
+  relative term is -2^63 * 2 = -2^64, so the bound max(atol, relative term)
+  is zero and the two unequal inputs are not approximately equal.
+promised_by: |
+  base/floatfuncs.jl:166-170 documents the comparison
+  norm(x-y) <= max(atol, rtol*max(norm(x), norm(y))). The source accepts
+  rtol::Real. This report uses norm=abs and evaluates the formula exactly
+  with BigInt, as does the all-width Lean property.
+cause: |
+  At f755f49a9e41380d7da126b3c1db9fe7f83dd027, base/floatfuncs.jl:287 computes
+  mul_with_overflow(promote(rtol, scale)...). Here scale is UInt8(2), so the
+  promoted type is Int64. typemin(Int64)*2 overflows and sets overflowed=true.
+  The comment and return at lines 298-299 assume overflow implies rtol >= 2
+  and return overflowed || _uabsdiff_le(...). Negative rtol invalidates that
+  implication, making the result true despite the exact zero bound.
+possible_fix: |
+  Validate negative tolerances consistently, or compare against the exact
+  absolute-tolerance bound when rtol is nonpositive before applying the
+  positive-overflow shortcut.
+duplicates:
+  issues:
+    - {number: 55814, state: closed, relation: related}
+    - {number: 50380, state: closed, relation: related}
+  search_notes: |
+    The upstream references and queries come from the related report
+    bugs/floatfuncs-isapprox-int-negative-rtol.yaml, whose witnesses behave differently
+    on the release version. No separate search was made for this witness.
+  queries: ["isapprox negative rtol", "isapprox InexactError", "isapprox integer"]
+lean:
+  property: JuliaLean.Proofs.base.floatfuncs.gaps.IntIsapproxExactAllWidths
+  theorem: JuliaLean.Proofs.base.floatfuncs.gaps.intIsapproxExactAllWidths_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.floatfuncs.gaps.IntIsapproxExactAllWidthsReasonable_refuted (`JuliaLean/Proofs/base/floatfuncs/gaps.lean`)

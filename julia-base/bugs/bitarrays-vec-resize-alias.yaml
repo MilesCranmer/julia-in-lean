@@ -90,7 +90,22 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia "BitVector shared"'
 lean:
   property: JuliaLean.Proofs.base.bitarray.VecAliasKeepsParentValid
-  theorem: JuliaLean.ChatGPT.Batch4.Group8.BitarraysVecResizeAlias_refuted
+  theorem: JuliaLean.Derived.Topic4.Group8.BitarraysVecResizeAlias_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.bitarray.VecAliasKeepsParentValidReasonable_refuted (`JuliaLean/Proofs/base/bitarray/bitarray.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.UnaryMinusContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.SumColonContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.MapNotContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.MapNotBangContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.MapIdentityBangContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.MapBinaryContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.MapBinaryBangContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/arith.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.CountMachineResidueReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextMachineContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.FindNextFixedMachineContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.FindMaxVectorContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)
+    - JuliaLean.Proofs.base.bitarray.Models1Group16.FindMinVectorContractReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)
 
 covers:
   - bitarray-count-machine-residue

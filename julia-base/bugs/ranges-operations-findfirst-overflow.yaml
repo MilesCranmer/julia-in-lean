@@ -44,3 +44,6 @@ duplicates:
 lean:
   property: JuliaLean.Ranges.findfirstPositiveProp
   theorem: JuliaLean.Ranges.findfirstPositiveRefuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.RangeFindfirstPositiveReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

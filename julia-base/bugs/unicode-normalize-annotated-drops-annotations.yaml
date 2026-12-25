@@ -1,0 +1,92 @@
+id: unicode-normalize-annotated-drops-annotations
+title: "Unicode.normalize discards AnnotatedString annotations"
+priority: P2
+kind: wrong-result
+area: Unicode
+files: [base/strings/unicode.jl, stdlib/Unicode/src/Unicode.jl, base/strings/annotated.jl]
+functions:
+  - "Unicode.normalize(::AbstractString, ::Symbol)"
+  - "Unicode.normalize(::AbstractString; kwargs...)"
+summary: |
+  Both public normalization forms turn an AnnotatedString into a plain String and
+  discard every annotation. Normalizing an annotated decomposed "e\u0301" to NFC
+  returns the correct text "é", but loses the :style annotation that covered the
+  same character.
+likelihood: |
+  Unicode normalization is routine for text ingestion, search, and display. Styled
+  or otherwise annotated text is a direct use case for AnnotatedString, and the
+  failure needs only one ordinary accented character.
+maybe_intended: |
+  AnnotatedString's contract says code written for AnnotatedStrings should conserve
+  which characters annotations apply to and their order. Other Base transformations,
+  including uppercase in the reproducer, specialize on AnnotatedString and retain
+  its metadata.
+reproducer: |
+  using Unicode
+  using Base: AnnotatedString, annotations
+
+  source = AnnotatedString("e\u0301", [(1:3, :style, :bold)])
+  expected = AnnotatedString("é", [(1:2, :style, :bold)])
+
+  by_form = Unicode.normalize(source, :NFC)
+  by_keyword = Unicode.normalize(source; compose=true)
+  control = uppercase(source)
+
+  println("source type       = ", typeof(source), " value = ", repr(source), " annotations = ", collect(annotations(source)))
+  println("NFC type          = ", typeof(by_form), " value = ", repr(by_form))
+  println("compose type      = ", typeof(by_keyword), " value = ", repr(by_keyword))
+  println("expected type     = ", typeof(expected), " value = ", repr(expected), " annotations = ", collect(annotations(expected)))
+  println("uppercase control = ", typeof(control), " annotations = ", collect(annotations(control)))
+
+  if by_form == "é" && by_keyword == "é" && !isequal(by_form, expected) && control isa AnnotatedString
+      println("REPRODUCED unicode-normalize-annotated-drops-annotations")
+  end
+output:
+  release: |
+    source type       = AnnotatedString{String} value = AnnotatedString{String}("é", [(1:3, :style, :bold)]) annotations = @NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:3, :style, :bold))]
+    NFC type          = String value = "é"
+    compose type      = String value = "é"
+    expected type     = AnnotatedString{String} value = AnnotatedString{String}("é", [(1:2, :style, :bold)]) annotations = @NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:2, :style, :bold))]
+    uppercase control = AnnotatedString{String} annotations = @NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:3, :style, :bold))]
+    REPRODUCED unicode-normalize-annotated-drops-annotations
+  nightly: |
+    source type       = AnnotatedString{String} value = AnnotatedString{String}("é", [(1:3, :style, :bold)]) annotations = @NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:3, :style, :bold))]
+    NFC type          = String value = "é"
+    compose type      = String value = "é"
+    expected type     = AnnotatedString{String} value = AnnotatedString{String}("é", [(1:2, :style, :bold)]) annotations = @NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:2, :style, :bold))]
+    uppercase control = AnnotatedString{String} annotations = @NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:3, :style, :bold))]
+    REPRODUCED unicode-normalize-annotated-drops-annotations
+reproduced: {release: true, nightly: true}
+expected: |
+  Both calls should return an AnnotatedString whose normalized text is "é" and
+  whose :style annotation covers bytes 1:2, the normalized representation of the
+  same annotated character.
+promised_by: |
+  base/strings/annotated.jl:7-36 defines AnnotatedString as an AbstractString and
+  requires code written for it to conserve which characters annotations apply to
+  and their order. stdlib/Unicode/src/Unicode.jl:58-100 accepts any AbstractString
+  for both normalization forms.
+cause: |
+  stdlib/Unicode/src/Unicode.jl:123-124 forwards every AbstractString to
+  Base.Unicode.normalize. base/strings/unicode.jl:199 converts any non-String
+  AbstractString to String before utf8proc runs, and lines 202-250 have no
+  AnnotatedString specialization to remap and retain regions.
+possible_fix: |
+  Add AnnotatedString and SubString{<:AnnotatedString} normalization methods that
+  normalize the wrapped text and map each annotation's character coverage to the
+  corresponding byte range in the normalized output. The mapping must define how
+  composition across annotation boundaries is assigned while preserving the
+  documented per-character annotation order.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Unicode.normalize AnnotatedString"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "normalize drops annotations AnnotatedString"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "Unicode normalize AnnotatedString"'
+  notes: |
+    The searches found no exact issue or pull request. PR #60527 changes annotation
+    representation and Face handling, not Unicode normalization.
+lean:
+  property: ""
+  theorem: ""

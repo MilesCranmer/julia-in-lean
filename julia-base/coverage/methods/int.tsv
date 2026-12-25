@@ -69,7 +69,7 @@ base/int.jl	381	381	~	(~)(x::BitInteger)	modelled	floatintcov-int-bitwise
 base/int.jl	407	407	&	(&)(x::T, y::T) where {T<:BitInteger}	modelled	floatintcov-int-bitwise	
 base/int.jl	432	432	|	(|)(x::T, y::T) where {T<:BitInteger}	modelled	floatintcov-int-bitwise	
 base/int.jl	433	433	xor	xor(x::T, y::T) where {T<:BitInteger}	modelled	floatintcov-int-bitwise	
-base/int.jl	457	457	bswap	bswap(x::Union{Int8, UInt8, Bool})	todo		trivial: restates body; returns its argument unchanged; no behaviour beyond the identity
+base/int.jl	457	457	bswap	bswap(x::Union{Int8, UInt8, Bool})	modelled	int-bswap-single-byte-bits	Single-byte bit preservation, at both tiers.
 base/int.jl	458	459	bswap	bswap(x::Union{Int16, UInt16, Int32, UInt32, Int64, UInt64, Int128, UInt128})	modelled	floatintcov-int-bit-reversal	
 base/int.jl	475	475	count_ones	count_ones(x::BitInteger)	modelled	floatintcov-int-bit-counts	
 base/int.jl	488	488	leading_zeros	leading_zeros(x::BitInteger)	modelled	int-leading-zeros	
@@ -84,7 +84,7 @@ base/int.jl	575	575	<=	(<=)(x::T, y::T) where {T<:BitUnsigned}	modelled	int-le-u
 base/int.jl	577	577	==	==(x::BitSigned, y::BitUnsigned)	modelled	int-eq-signed-unsigned	
 base/int.jl	578	578	<	<(x::BitSigned, y::BitUnsigned)	modelled	int-lt-signed-unsigned	
 base/int.jl	579	579	<=	<=(x::BitSigned, y::BitUnsigned)	modelled	int-le-signed-unsigned	
-base/int.jl	582	588	$op	$op(x::BitUnsigned, y::BitSigned)	todo		generated-loop: op in (:(==), :<, :<=)
+base/int.jl	582	588	$op	$op(x::BitUnsigned, y::BitSigned)	modelled	int-unsigned-signed-comparison-loop	All three comparisons agree with mathematical order at every width.
 base/int.jl	591	594	max	max(x::S, y::T) where {S <: BitInteger, T <: BitInteger}	modelled	int-max-exact	
 base/int.jl	596	596	min	min(x::S, y::BitUnsigned) where S <: BitSigned	modelled	int-min-signed-unsigned	
 base/int.jl	597	597	min	min(x::BitUnsigned, y::T) where T <: BitSigned	modelled	int-min-unsigned-signed	
@@ -181,5 +181,5 @@ base/int.jl	1085	1085	div	div(x::Int128, y::Int128)	modelled	int-divrem-same
 base/int.jl	1086	1086	div	div(x::UInt128, y::UInt128)	modelled	int-divrem-same	
 base/int.jl	1088	1088	rem	rem(x::Int128, y::Int128)	modelled	int-divrem-same	
 base/int.jl	1089	1089	rem	rem(x::UInt128, y::UInt128)	modelled	int-divrem-same	
-base/int.jl	1094	1099	$op	$op(a::Integer, b::Integer)	todo		"generated-loop: op in (:+, :-, :*, :&, :|, :xor, Symbol(""+%""), Symbol(""-%""), Symbol(""*%""))"
+base/int.jl	1094	1099	$op	$op(a::Integer, b::Integer)	modelled	int-unchecked-redispatch-errors	All nine generated methods preserve coercion and guard errors and redispatch on successful coercions.
 base/int.jl	1124	1134	bitreverse	bitreverse(x::BitInteger)	modelled	int-bitreverse	

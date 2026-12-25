@@ -1,5 +1,6 @@
 import JuliaLean.base.runtime_internals
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.runtime_internals
 
@@ -64,6 +65,52 @@ theorem npointersReturnType_refuted : ¬ NpointersReturnType := by
   have bad := promised packedLayout
   cases bad
 
+open JuliaLean.Reasonable
+
+private abbrev reasonableLayout (layout : DataTypeLayout) : Prop :=
+  ReasonableJInt layout.size ∧ ReasonableJInt layout.nfields ∧
+  ReasonableJInt layout.npointers ∧ ReasonableJInt layout.firstptr ∧
+  ReasonableJInt layout.alignment ∧ ReasonableJInt layout.flags
+
+def HaspaddingDocReasonable : Prop :=
+  ∀ layout : DataTypeLayout, reasonableLayout layout →
+    datatypeHaspaddingLayout layout = !(layout.flags.val % 2 == 1)
+
+theorem HaspaddingDocReasonable_weaken (h : HaspaddingDoc) : HaspaddingDocReasonable :=
+  fun layout _ => h layout
+
+theorem HaspaddingDocReasonable_refuted : ¬ HaspaddingDocReasonable := by
+  intro h
+  have bad := h packedLayout (by decide)
+  revert bad
+  decide
+
+def FielddescTypeDocReasonable : Prop :=
+  ∀ layout : DataTypeLayout, reasonableLayout layout →
+    let code := (datatypeFielddescTypeLayout layout).val
+    code < 3 → code = 2 * 2 ^ code.toNat
+
+theorem FielddescTypeDocReasonable_weaken (h : FielddescTypeDoc) : FielddescTypeDocReasonable :=
+  fun layout _ => h layout
+
+theorem FielddescTypeDocReasonable_refuted : ¬ FielddescTypeDocReasonable := by
+  intro h
+  have bad := h { packedLayout with flags := JInt.lit .u16 0 } (by decide) (by decide)
+  revert bad
+  decide
+
+def NpointersReturnTypeReasonable : Prop :=
+  ∀ layout : DataTypeLayout, reasonableLayout layout →
+    returnedIntegerType (t := .u32) (datatypeNpointersLayout layout) = .i64
+
+theorem NpointersReturnTypeReasonable_weaken (h : NpointersReturnType) : NpointersReturnTypeReasonable :=
+  fun layout _ => h layout
+
+theorem NpointersReturnTypeReasonable_refuted : ¬ NpointersReturnTypeReasonable := by
+  intro h
+  have bad := h packedLayout (by decide)
+  cases bad
+
 open JuliaLean.Registry in
 def entries : List Entry := [
   { id := "runtimecov-isconst-globals", juliaFile := "base/runtime_internals.jl",
@@ -76,18 +123,24 @@ def entries : List Entry := [
     statement := "datatype_haspadding returns what its docstring says.",
     source := "base/runtime_internals.jl:693-702 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .refuted, prop := ``HaspaddingDoc, thm := some ``haspaddingDoc_refuted,
+    rprop := some ``HaspaddingDocReasonable, rweaken := some ``HaspaddingDocReasonable_weaken,
+    rstatus := .refuted, rthm := some ``HaspaddingDocReasonable_refuted,
     issue := "#49318 (related; queries: datatype_haspadding)" },
   { id := "runtimecov-datatype-fielddesc-type-doc", juliaFile := "base/runtime_internals.jl",
     juliaFns := ["datatype_fielddesc_type"],
     statement := "datatype_fielddesc_type returns the field-descriptor entry size its docstring describes.",
     source := "base/runtime_internals.jl:744-754 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .refuted, prop := ``FielddescTypeDoc, thm := some ``fielddescTypeDoc_refuted,
+    rprop := some ``FielddescTypeDocReasonable, rweaken := some ``FielddescTypeDocReasonable_weaken,
+    rstatus := .refuted, rthm := some ``FielddescTypeDocReasonable_refuted,
     issue := "none found (queries: datatype_fielddesc_type)" },
   { id := "runtimecov-datatype-npointers-return-type", juliaFile := "base/runtime_internals.jl",
     juliaFns := ["datatype_npointers"],
     statement := "datatype_npointers returns an Int, as its docstring signature declares.",
     source := "base/runtime_internals.jl:725-731 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .refuted, prop := ``NpointersReturnType, thm := some ``npointersReturnType_refuted,
+    rprop := some ``NpointersReturnTypeReasonable, rweaken := some ``NpointersReturnTypeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``NpointersReturnTypeReasonable_refuted,
     issue := "none found (queries: datatype_npointers)" }
 ]
 

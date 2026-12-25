@@ -1,0 +1,53 @@
+id: gaps-lin-membership-f16
+title: "LinRange membership rejects values returned by indexing"
+priority: P1
+kind: wrong-result
+area: Base
+files: [base/range.jl]
+functions: ["in(::Real, ::LinRange)", "getindex(::LinRange, ::Int64)"]
+summary: |
+  Float16, Float32, and Float64 LinRange values returned from valid indices can
+  fail membership in the same range. The membership inversion reconstructs a
+  different candidate index after floating-point rounding.
+likelihood: |
+  The Float16 and Float64 witnesses use small ranges. The Float32 witness uses a
+  large length, but LinRange stores it compactly and allocates no large array.
+maybe_intended: ""
+reproducer: |
+  r = LinRange(Float16(0), Float16(1), 1000)
+  x = r[end]
+  reproduced = !(x in r)
+  println("length = ", length(r), ", last indexed = ", x,
+          ", indexed value in range = ", x in r)
+  println(reproduced ? "REPRODUCED gaps-lin-membership-f16" : "NOT_REPRODUCED gaps-lin-membership-f16")
+output:
+  release: |
+    Julia 1.13.2: length = 1000, last indexed = Float16(1.0), indexed value in range = false
+    REPRODUCED gaps-lin-membership-f16
+  nightly: |
+    Julia 1.15.0-DEV.unknown: length = 1000, last indexed = Float16(1.0), indexed value in range = false
+    REPRODUCED gaps-lin-membership-f16
+reproduced: {release: true, nightly: true}
+expected: |
+  Every value returned from a valid LinRange index is reported present by `in`.
+promised_by: |
+  Collection membership and indexing must agree. The relevant implementations
+  are `base/range.jl:1475-1484` and `base/range.jl:990-996`.
+cause: |
+  Membership reconstructs a candidate index using rounded interpolation. The
+  reconstructed index can differ by one from the index that produced the value.
+possible_fix: |
+  Validate adjacent candidate indices or use the same interpolation relation as
+  indexing without a lossy one-index inversion.
+duplicates:
+  issues: []
+  queries: ["range membership Float16 Float32 LinRange", "LinRange membership false indexed value"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Membership16
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.membership16_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Membership64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Membership32Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Membership16Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)
+covers: [gaps-lin-membership-f32, gaps-lin-membership-f64]

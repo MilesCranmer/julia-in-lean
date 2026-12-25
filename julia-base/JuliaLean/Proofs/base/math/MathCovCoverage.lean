@@ -8,6 +8,7 @@ import JuliaLean.base.math
 import JuliaLean.base.mathconstants
 import JuliaLean.Proofs.base.math.MathCovBits
 import JuliaLean.Proofs.base.rounding.MathCov
+import JuliaLean.Reasonable
 
 /-!
 Coverage properties for the methods modelled under `JuliaLean.MathCov`. Internal numerical
@@ -388,21 +389,27 @@ theorem roundingForwardCoverage_proven : RoundingForwardCoverage := by
   simp [RoundingForwardCoverage, Rounding.roundForward, Rounding.roundTypeForward,
     Rounding.roundTypeConvert, Rounding.roundConvertGeneric, Rounding.roundInteger, HasResult]
 
-/-! The documented `cosc` formula is false for large finite IEEE values. -/
-
-def coscDocumented (T : FTy) (x : FV T) : Jl (FV T) := do
-  let c ← TrigPi.cospi T x
-  let s ← TrigPi.sinpi T x
-  let piX := mul (Trig.piT T) x
-  return sub (div c x) (div s (mul piX x))
+private def coscFinite (T : FTy) (x : FV T) : Bool :=
+  match TrigMisc.cosc T x with
+  | .ok y => y.isfinite
+  | .error _ => false
 
 def CoscLargeArgument : Prop :=
   ∀ T : FTy, T = .f32 ∨ T = .f64 → ∀ x : FV T,
-    x.isfinite = true → x.iszero = false → TrigMisc.cosc T x = coscDocumented T x
+    x.isfinite = true → x.iszero = false → coscFinite T x = true
 
 theorem coscLargeArgument_refuted : ¬ CoscLargeArgument := by
   intro h
   have bad := h .f64 (Or.inr rfl) (Fl.floatmax : FV .f64) (by decide) (by decide)
   exact absurd bad (by decide +kernel)
+
+open JuliaLean.Reasonable in
+def CoscLargeArgumentReasonable : Prop :=
+  ∀ T : FTy, T = .f32 ∨ T = .f64 → ∀ x : FV T, ReasonableFl x →
+    x.isfinite = true → x.iszero = false → coscFinite T x = true
+
+theorem CoscLargeArgumentReasonable_weaken : CoscLargeArgument → CoscLargeArgumentReasonable :=
+  fun h T hT x _ => h T hT x
+
 
 end JuliaLean.MathCov

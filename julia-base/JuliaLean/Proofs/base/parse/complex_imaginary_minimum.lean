@@ -1,3 +1,4 @@
+import JuliaLean.Reasonable
 import JuliaLean.base.parse
 import JuliaLean.Registry.Types
 
@@ -68,8 +69,82 @@ theorem decimalComponentsAccepted_refuted : ¬ DecimalComponentsAccepted := by
   rw [complex_minimum_rejected] at bad
   cases bad
 
+section ParseInputTiers
+
+open JuliaLean JuliaLean.ParsePrint.IntParse
+open JuliaLean.DocsSyntaxCov.Parse JuliaLean.Reasonable
+
+private theorem zeroText_decimal_for_tier : DecimalMagnitude zeroText := by
+  constructor
+  · decide
+  · intro b hb
+    simp only [zeroText, List.mem_singleton] at hb
+    subst b
+    decide
+
+private theorem minimumMagnitude_decimal_for_tier :
+    DecimalMagnitude minimumMagnitude := by
+  constructor
+  · decide
+  · intro b hb
+    simp [minimumMagnitude] at hb
+    rcases hb with rfl | rfl | rfl <;> decide
+
+private theorem zeroText_bytes_for_tier :
+    ∀ b ∈ zeroText, ReasonableInt (b.val : Int) := by
+  intro b hb
+  simp only [zeroText, List.mem_singleton] at hb
+  subst b
+  decide
+
+private theorem minimumMagnitude_bytes_for_tier :
+    ∀ b ∈ minimumMagnitude, ReasonableInt (b.val : Int) := by
+  intro b hb
+  simp [minimumMagnitude] at hb
+  rcases hb with rfl | rfl | rfl <;> decide
+
+/-- The statement with bounds on both input byte counts, every input
+code unit, and both signed components. The parsed output is unrestricted. -/
+def DecimalComponentsAcceptedReasonable : Prop :=
+  ∀ (real magnitude : Bytes) (re im : JInt .i8),
+    ReasonableInt (real.length : Int) →
+    (∀ b ∈ real, ReasonableInt (b.val : Int)) →
+    ReasonableInt (magnitude.length : Int) →
+    (∀ b ∈ magnitude, ReasonableInt (b.val : Int)) →
+    ReasonableJInt re → ReasonableJInt im →
+    DecimalMagnitude real → DecimalMagnitude magnitude →
+    parseComponent real false = .ok (some re) →
+    parseComponent (byte 45 :: magnitude) false = .ok (some im) →
+    parseComplex (real ++ [byte 45] ++ magnitude ++ [byte 105, byte 109]) =
+      .ok (some (re, im))
+
+theorem DecimalComponentsAcceptedReasonable_weaken :
+    DecimalComponentsAccepted → DecimalComponentsAcceptedReasonable := by
+  intro h real magnitude re im _ _ _ _ _ _ hreal hmag hre him
+  apply h real magnitude re im hreal hmag hre him
+
+theorem DecimalComponentsAcceptedReasonable_refuted :
+    ¬ DecimalComponentsAcceptedReasonable := by
+  intro h
+  have hz : parseComponent zeroText false = .ok (some (JInt.wrap .i8 0)) := by
+    decide +kernel
+  have bad := h zeroText minimumMagnitude (JInt.wrap .i8 0) (JInt.wrap .i8 (-128))
+    (by decide) zeroText_bytes_for_tier
+    (by decide) minimumMagnitude_bytes_for_tier
+    (by decide) (by decide)
+    zeroText_decimal_for_tier minimumMagnitude_decimal_for_tier
+    hz scalar_minimum_accepted
+  rw [complex_minimum_rejected] at bad
+  cases bad
+
+end ParseInputTiers
+
 def entries : List JuliaLean.Registry.Entry := [
   { id := "parse-complex-imaginary-typemin"
+    rprop := some ``JuliaLean.Proofs.base.parse.complex_imaginary_minimum.DecimalComponentsAcceptedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.parse.complex_imaginary_minimum.DecimalComponentsAcceptedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.parse.complex_imaginary_minimum.DecimalComponentsAcceptedReasonable_refuted,
     juliaFile := "base/parse.jl"
     juliaFns := ["parse(::Type{Complex{T}}, ::AbstractString)", "tryparse(::Type{Complex{T}}, ::AbstractString)"]
     statement := "Decimal complex strings are accepted when their real and signed imaginary components are representable."

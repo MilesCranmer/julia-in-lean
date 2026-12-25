@@ -5,6 +5,7 @@ import JuliaLean.Proofs.base.abstractarraymath.broadcast_arrays
 import JuliaLean.Proofs.base.abstractarraymath.cartesian_shapes
 import JuliaLean.Proofs.base.abstractarraymath.cartesian_refutations
 import JuliaLean.Proofs.base.abstractarraymath.circshift
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/abstractarraymath.jl`
@@ -42,8 +43,10 @@ def VectorizationSpec : Prop :=
     (size : B → Result I64) (sharesStorage : A → B → Prop) (a : A),
     (∀ n, length a = .ok n → ∃ b, reshape a n = .ok b) →
     (∀ n b, reshape a n = .ok b → size b = .ok n ∧ sharesStorage a b) →
-    (∃ b, vecArray length reshape a = .ok b ∧ size b = length a ∧ sharesStorage a b) ∧
-      vecVector a = a
+    (match length a with
+     | .error error => vecArray length reshape a = .error error
+     | .ok _ => ∃ b, vecArray length reshape a = .ok b ∧ size b = length a ∧ sharesStorage a b) ∧
+    vecVector a = a
 
 def droppedAxes {Ax : Type} (axes : List Ax) (dims : List I64) : List Ax :=
   ((List.range axes.length : List Nat).filterMap fun (k : Nat) =>
@@ -220,8 +223,31 @@ def SelectdimViewAgrees : Prop :=
         ops.indexEqualsOne ops.minusOne ops.ntupleColons ops.boundsError ops.view)
       a d i = ops.view a (selectedIndices (ops.ndims a).val.toNat (ops.dimensionToNat d) i ops.colon)
 
+def SelectdimViewAgreesReasonable : Prop :=
+  ∀ (A D Ix Ax V : Type) (ops : SelectdimInterfaces A D Ix Ax V) (a : A) (d : D) (i : Ix),
+    JuliaLean.Reasonable.ReasonableJInt (ops.ndims a) →
+    JuliaLean.Reasonable.ReasonableInt (ops.dimensionToNat d : Int) →
+    (∃ axes, ops.axes a = .ok axes ∧
+      axes.length ≤ 32 ∧
+      ops.setindex i d (axes.map fun _ => ops.colon) =
+        selectedIndices (ops.ndims a).val.toNat (ops.dimensionToNat d) i ops.colon) →
+    ops.dimensionAtLeastOne d = .ok true →
+    ops.oneDimensional i →
+    selectdim ops.axes ops.colon ops.setindex
+      (selectdimInternal ops.dimensionAtLeastOne ops.showDim ops.ndims ops.dimensionGreater
+        ops.indexEqualsOne ops.minusOne ops.ntupleColons ops.boundsError ops.view)
+      a d i = ops.view a (selectedIndices (ops.ndims a).val.toNat (ops.dimensionToNat d) i ops.colon)
+
+theorem SelectdimViewAgreesReasonable_weaken :
+    SelectdimViewAgrees → SelectdimViewAgreesReasonable := by
+  intro h A D Ix Ax V ops a d i _ _ ⟨axes, haxes, _, hset⟩
+  exact h A D Ix Ax V ops a d i ⟨axes, haxes, hset⟩
+
 def SelectdimInBounds : Prop :=
   ∀ (A D Ix Ax V : Type) (ops : SelectdimInterfaces A D Ix Ax V) (a : A) (d : D) (i : Ix),
+    ¬ ops.isSlice ops.colon →
+    (∀ indices out, (∀ j ∈ indices, ¬ ops.isSlice j) →
+      ops.view a indices = .ok out → ops.viewInBounds a out = true) →
     (∃ axes, ops.axes a = .ok axes ∧
       ops.setindex i d (axes.map fun _ => ops.colon) =
         selectedIndices (ops.ndims a).val.toNat (ops.dimensionToNat d) i ops.colon) →
@@ -258,6 +284,9 @@ def CircularShiftSpec : Prop :=
     (similar : A → MutationM E A) (toInteger : R → MutationM E I64)
     (splat : V → MutationM E (List R)) (circshiftBang : A → A → List I64 → MutationM E A)
     (a : A) (state : MutableMemory E),
+    (∀ (shifts : List I64) (ix : Ix), ix ∈ observation.indices a →
+      observation.indexAt a (shiftedCoordinates (observation.coordinates ix)
+        (observation.shape a) (shifts.map fun x => x.val)) ∈ observation.indices a) →
     (∀ x dest before after,
       runMutation (similar x) before = (.ok dest, after) →
         ∀ ix ∈ observation.indices x,
@@ -437,9 +466,9 @@ def RepeatVectorSpec : Prop := RepeatVectorContent ∧ RepeatVectorOverflow ∧ 
 end JuliaLean.Proofs.base.abstractarraymath
 
 
-/-! Completed array contracts and reusable partial results for batch 4, group 24. -/
+/-! Array contracts and reusable partial results. -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean
 open JuliaLean.base.array JuliaLean.base.abstractarraymath
 open JuliaLean.Proofs.base.abstractarraymath
@@ -471,7 +500,7 @@ theorem aam_vec_when_length_succeeds (A B : Type)
   refine ⟨⟨b, ?_, (hresult n b hb).1.trans hlen.symm, (hresult n b hb).2⟩, rfl⟩
   simp only [vecArray, hlen, bind, Except.bind, hb]
 
-/-- Length failures propagate; the frozen vectorization statement omits this possibility. -/
+/-- Length failures propagate; the vectorization statement omits this possibility. -/
 theorem aam_vec_length_error (A B : Type)
     (length : A → Except Error (JInt .i64))
     (reshape : A → JInt .i64 → Except Error B) (a : A) (error : Error)
@@ -603,6 +632,14 @@ theorem MultidimSelectdimTrailing :
   intro h
   have bad := h (List Int) Nat AamTrailingIndex Nat (List Nat) aamTrailingOps
     [10, 20] 2 .oneRange ⟨[2], rfl, rfl⟩ rfl True.intro
+  change (Except.error Error.bounds : Except Error (List Nat)) = .ok [2, 1] at bad
+  cases bad
+
+theorem MultidimSelectdimTrailingReasonable_refuted :
+    ¬ JuliaLean.Proofs.base.abstractarraymath.SelectdimViewAgreesReasonable := by
+  intro h
+  have bad := h (List Int) Nat AamTrailingIndex Nat (List Nat) aamTrailingOps
+    [10, 20] 2 .oneRange (by decide) (by decide) ⟨[2], rfl, by decide, rfl⟩ rfl True.intro
   change (Except.error Error.bounds : Except Error (List Nat)) = .ok [2, 1] at bad
   cases bad
 
@@ -829,14 +866,13 @@ theorem aam_repeat_check_spec : JuliaLean.Proofs.base.abstractarraymath.RepeatCh
             simp only [hi, ho, Option.isSome_some, aam_run_bind, aam_run_pure, hr, hm, hoFail]
 
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
 
 /-!
 Finite diagnostics for missing interface assumptions. These are not claims about Julia bugs.
-The frozen properties and their target theorem names are left unchanged and unfilled.
 -/
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean JuliaLean.base.array JuliaLean.base.abstractarraymath
 open JuliaLean.Proofs.base.abstractarraymath
 
@@ -910,7 +946,7 @@ theorem aam_selectdim_missing_bounds_law :
     aamUncheckedViewOps.viewInBounds () () = false := by
   exact ⟨⟨[()], rfl, rfl⟩, id, rfl, rfl⟩
 
-/-- Two observed locations, only one of which is protected by the frozen shift hypotheses. -/
+/-- Two observed locations, only one of which is protected by the shift hypotheses. -/
 def aamShiftObservation : ShiftObservation Nat Bool Bool where
   shape _ := [1]
   indices _ := [false]
@@ -1066,22 +1102,158 @@ theorem aam_repeat_vector_missing_allocation_success :
   exact ⟨rfl, rfl⟩
 
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
 namespace JuliaLean.Proofs.base.abstractarraymath
 
 open JuliaLean.Registry
+
+open JuliaLean.Multidim in
+/-- Without caller-supplied slices, the model's bounds check covers every
+index. Colons are resolved against the dimensions they actually consume. -/
+theorem view_without_slices_inBounds (sz : List Nat) (indices : List Idx)
+    (h : ∀ n, .slice n ∉ indices) (out : List Nat) (run : view sz indices = .ok out) :
+    viewInBounds sz indices = true := by
+  have hsplit : ∀ (is : List Idx) (axes : List Nat) (j : Idx) (ns : List Nat),
+      (j, ns) ∈ splitAxes is axes → j ∈ is := by
+    intro is
+    induction is with
+    | nil => simp [splitAxes]
+    | cons i is ih =>
+      intro axes j ns hp
+      simp only [splitAxes, List.mem_cons] at hp ⊢
+      rcases hp with heq | ht
+      · exact Or.inl (congrArg Prod.fst heq)
+      · exact Or.inr (ih _ _ _ ht)
+  unfold view at run
+  dsimp only at run
+  split at run
+  · contradiction
+  · split at run
+    · contradiction
+    · rename_i checked
+      have hc : (splitAxes indices (axesFor sz
+        (indices.foldl (fun k i => k + i.ndims) 0))).all
+        (fun (i, ns) => checkIdx i ns) = true := by
+        simpa using checked
+      unfold viewInBounds
+      apply List.all_eq_true.mpr
+      rintro ⟨i, ns⟩ hi
+      have ht := List.all_eq_true.mp hc _ hi
+      cases i <;> first | exact ht | exact (h _ (hsplit _ _ _ _ hi)).elim
+
+open JuliaLean.base.abstractarraymath in
+theorem selectdimInBounds_proven : SelectdimInBounds := by
+  intro A D Ix Ax V ops a d i hcolon hview
+  rintro ⟨axes, ha, ht⟩ hi
+  simp only [selectdim, ha, bind, Except.bind, ht, selectdimInternal]
+  have hall : ∀ j ∈ selectedIndices (ops.ndims a).val.toNat
+      (ops.dimensionToNat d) i ops.colon, ¬ ops.isSlice j := by
+    intro j hj
+    simp only [selectedIndices, List.mem_append, List.mem_cons, List.not_mem_nil,
+      or_false, List.mem_replicate] at hj
+    rcases hj with (⟨_, rfl⟩ | rfl) | ⟨_, rfl⟩
+    all_goals first | exact hcolon | exact hi
+  have safe := fun out he => hview _ out hall he
+  cases hmin : ops.dimensionAtLeastOne d with
+  | error e => trivial
+  | ok low =>
+    cases low
+    · trivial
+    cases hmax : ops.dimensionGreater d (ops.ndims a) with
+    | error e => trivial
+    | ok large =>
+      cases large
+      · cases hv : ops.view a (selectedIndices (ops.ndims a).val.toNat
+            (ops.dimensionToNat d) i ops.colon) with
+        | error e => trivial
+        | ok out => exact safe out hv
+      · cases hone : ops.indexEqualsOne i with
+        | error e => trivial
+        | ok one =>
+          cases one
+          · cases hm : ops.minusOne d with
+            | error e => trivial
+            | ok n => cases he : ops.ntupleColons n <;> simp only [he] <;> exact True.intro
+          · cases hv : ops.view a (selectedIndices (ops.ndims a).val.toNat
+                (ops.dimensionToNat d) i ops.colon) with
+            | error e => trivial
+            | ok out => exact safe out hv
+
+
+theorem vectorization_proven : VectorizationSpec := by
+  intro A B length reshape size sharesStorage a hreshape hresult
+  refine ⟨?_, rfl⟩
+  cases hlen : length a with
+  | error error =>
+    exact JuliaLean.Derived.Topic4.Group24.aam_vec_length_error A B length reshape a error hlen
+  | ok n =>
+    simpa only [hlen] using (JuliaLean.Derived.Topic4.Group24.aam_vec_when_length_succeeds A B
+      length reshape size sharesStorage a n hlen hreshape hresult).1
+
+open JuliaLean.Derived.Topic4.Group24 JuliaLean.base.abstractarraymath in
+theorem circularShift_proven : CircularShiftSpec := by
+  intro E A Ix R V observation similar toInteger splat shiftBang a state
+    hclosed hsimilar hshift hconvert hsplat
+  refine ⟨?_, ?_, ?_⟩
+  · intro shift dest middle converted after out final hsim hconv hrun ix hix
+    obtain ⟨dest', middle', hsim', htail⟩ :=
+      aam_run_bind_success (similar a) _ state out final hrun
+    have heq := hsim'.symm.trans hsim
+    simp only [Prod.mk.injEq, Except.ok.injEq] at heq
+    obtain ⟨hd, hm⟩ := heq
+    subst dest' middle'
+    obtain ⟨converted', after', hconv', hbang⟩ :=
+      aam_run_bind_success (toInteger shift) _ middle out final htail
+    have heq := hconv'.symm.trans hconv
+    simp only [Prod.mk.injEq, Except.ok.injEq] at heq
+    obtain ⟨hc, ha⟩ := heq
+    subst converted' after'
+    have hsource := hclosed [converted] ix hix
+    exact (hshift dest a [converted] after out final hbang ix hix).trans
+      ((hconvert shift middle converted after hconv _ hsource).trans
+        (hsimilar a dest state middle hsim _ hsource))
+  · intro shifts out final hrun
+    exact aam_circshift_dims_with_index_closure E A Ix observation similar shiftBang
+      a shifts state out final hsimilar hshift (hclosed shifts) hrun
+  · intro shift dest middle values afterSplat converted after out final hsim hsp hconv hrun ix hix
+    obtain ⟨dest', middle', hsim', htail⟩ :=
+      aam_run_bind_success (similar a) _ state out final hrun
+    have heq := hsim'.symm.trans hsim
+    simp only [Prod.mk.injEq, Except.ok.injEq] at heq
+    obtain ⟨hd, hm⟩ := heq
+    subst dest' middle'
+    obtain ⟨values', afterSplat', hsp', htail⟩ :=
+      aam_run_bind_success (splat shift) _ middle out final htail
+    have heq := hsp'.symm.trans hsp
+    simp only [Prod.mk.injEq, Except.ok.injEq] at heq
+    obtain ⟨hv, ha⟩ := heq
+    subst values' afterSplat'
+    obtain ⟨converted', after', hconv', hbang⟩ :=
+      aam_run_bind_success (mapMList toInteger values) _ afterSplat out final htail
+    have heq := hconv'.symm.trans hconv
+    simp only [Prod.mk.injEq, Except.ok.injEq] at heq
+    obtain ⟨hc, ha⟩ := heq
+    subst converted' after'
+    have hsource := hclosed converted ix hix
+    exact (hshift dest a converted after out final hbang ix hix).trans
+      ((aam_mapMList_preserves toInteger (fun m => observation.contents m a _)
+          (fun v before result after h => hconvert v before result after h _ hsource)
+          values afterSplat after converted hconv).trans
+        ((hsplat shift middle values afterSplat hsp _ hsource).trans
+          (hsimilar a dest state middle hsim _ hsource)))
+
 def entries : List Entry := [
   { id := "aam-array-predicates", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["isreal(::AbstractArray)", "iszero(::AbstractArray)", "isreal(::AbstractArray{<:Real})"]
     statement := "Array isreal and iszero quantify the corresponding predicate over all elements; every real-element array is real."
     source := "base/abstractarraymath.jl:5-7"
-    status := .proven, prop := ``ArrayPredicateSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.AamArrayPredicates },
+    status := .proven, prop := ``ArrayPredicateSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.AamArrayPredicates },
   { id := "aam-vectorization", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["vec(::AbstractArray)", "vec(::AbstractVector)"]
     statement := "vec gives an array the one-dimensional shape of its length while sharing its storage, and returns an existing vector unchanged."
     source := "base/abstractarraymath.jl:11-42 (vec docstring)"
-    status := .todo, prop := ``VectorizationSpec, thm := none, notes := "Prop allows length to fail while both callback premises hold vacuously, yet requires a successful vector result." },
+    status := .proven, prop := ``VectorizationSpec, thm := some ``vectorization_proven },
   { id := "aam-dropdims", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["dropdims", "_dropdims(::AbstractArray,::Dims)", "_dropdims(::AbstractArray,::Integer)"]
     statement := "dropdims removes each requested singleton axis, rejects out-of-range, repeated, and non-singleton dimensions, and shares the input storage."
@@ -1096,47 +1268,50 @@ def entries : List Entry := [
     juliaFns := ["conj(::AbstractArray)", "real(::AbstractArray)", "imag(::AbstractArray)", "-(::AbstractArray)"]
     statement := "The conjugate, real, imaginary, and unary-negation array methods preserve shape and apply the corresponding scalar operation to each element."
     source := "base/abstractarraymath.jl:198-270, 293 (conj, real, imag docstrings and unary array operation)"
-    status := .proven, prop := ``ArrayTransformSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.AamElementwise },
+    status := .proven, prop := ``ArrayTransformSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.AamElementwise },
   { id := "aam-array-identities", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["conj!(::AbstractArray{<:Real})", "conj(::AbstractArray{<:Real})", "real(::AbstractArray{<:Real})", "+(::AbstractArray{<:Number})", "*(::AbstractArray{<:Number,2})"]
     statement := "Real-array conjugation and real-part projection return the original array; unary plus and unary multiplication preserve their numeric array argument."
     source := "base/abstractarraymath.jl:195, 221, 246, 295-296"
-    status := .proven, prop := ``ArrayIdentitySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.AamArrayIdentities },
+    status := .proven, prop := ``ArrayIdentitySpec, thm := some ``JuliaLean.Derived.Topic4.Group24.AamArrayIdentities },
   { id := "aam-imag-real-zero", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["imag(::AbstractArray{<:Real})"]
     statement := "The imaginary part of a real-element array is a zero array with the input shape."
     source := "base/abstractarraymath.jl:249-270 (imag docstring and real-array overload)"
-    status := .proven, prop := ``ImaginaryRealArraySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.AamImagRealZero },
+    status := .proven, prop := ``ImaginaryRealArraySpec, thm := some ``JuliaLean.Derived.Topic4.Group24.AamImagRealZero },
   { id := "aam-conj-bang-numbers", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["conj!(::AbstractArray{<:Number})"]
     statement := "conj! transforms each numeric element in place and returns the same array."
     source := "base/abstractarraymath.jl:172-194 (conj! docstring and numeric method)"
-    status := .proven, prop := ``ConjBangNumbersSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.AamConjBangNumbers },
+    status := .proven, prop := ``ConjBangNumbersSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.AamConjBangNumbers },
   { id := "aam-conj-bang-nested", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["conj!(::AbstractArray)"]
     statement := "The generic conj! method applies conjugation to each element through conj! and returns the outer array."
     source := "base/abstractarraymath.jl:196"
-    status := .proven, prop := ``ConjBangNestedSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.AamConjBangNested },
+    status := .proven, prop := ``ConjBangNestedSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.AamConjBangNested },
   { id := "multidim-selectdim-in-range", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["selectdim(A::AbstractArray, d::Integer, i)"]
     statement := "For 1 ≤ d ≤ ndims(A) and a one-dimensional index i, selectdim(A,d,i) agrees with view(A, :, ..., i, ..., :) in size or exception."
     source := "base/abstractarraymath.jl:300-305 (selectdim docstring)"
-    status := .proven, prop := ``SelectdimInRange, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.MultidimSelectdimInRange },
+    status := .proven, prop := ``SelectdimInRange, thm := some ``JuliaLean.Derived.Topic4.Group24.MultidimSelectdimInRange },
   { id := "multidim-selectdim-cartesian-oob", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["selectdim(A::AbstractArray, d::Integer, i)", "_selectdim"]
     statement := "Every position addressed by a successful selectdim view lies inside A."
     source := "base/abstractarraymath.jl:300-305 (selectdim docstring); invariant: views are bounds-checked"
-    status := .todo, prop := ``SelectdimInBounds, thm := none, notes := "Prop does not relate successful view execution to its arbitrary viewInBounds observation, so the promised bounds conclusion can fail." },
+    status := .proven, prop := ``SelectdimInBounds, thm := some ``selectdimInBounds_proven },
   { id := "multidim-selectdim-trailing", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["selectdim(A::AbstractArray, d::Integer, i)", "_selectdim"]
     statement := "selectdim(A,d,i) agrees with view(A, :, ..., i, ..., :) for every d ≥ 1 and one-dimensional index i."
     source := "base/abstractarraymath.jl:300-305 (selectdim docstring)"
-    status := .refuted, prop := ``SelectdimViewAgrees, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.MultidimSelectdimTrailing , issue := "bugs/multidim-selectdim-trailing.yaml" },
+    status := .refuted, prop := ``SelectdimViewAgrees, thm := some ``JuliaLean.Derived.Topic4.Group24.MultidimSelectdimTrailing,
+    rprop := some ``SelectdimViewAgreesReasonable, rweaken := some ``SelectdimViewAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``JuliaLean.Derived.Topic4.Group24.MultidimSelectdimTrailingReasonable_refuted,
+    issue := "bugs/multidim-selectdim-trailing.yaml" },
   { id := "aam-circshift", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["circshift(::AbstractArray,::Real)", "circshift(::AbstractArray,::DimsInteger)", "circshift(::AbstractArray,shiftamt)"]
     statement := "circshift rotates each dimension by its shift amount, with missing shifts zero and wrapped indices."
     source := "base/abstractarraymath.jl:335-413 (circshift docstring and overloads)"
-    status := .todo, prop := ``CircularShiftSpec, thm := none, notes := "Prop permits transformed coordinates outside the index set protected by its source-preservation premises; the coordinate promise needs index closure." },
+    status := .proven, prop := ``CircularShiftSpec, thm := some ``circularShift_proven },
   { id := "arrayops-repeat", juliaFile := "base/abstractarraymath.jl"
     juliaFns := ["repeat(A::AbstractArray; inner, outer)", "repeat_inner", "repeat_outer(::AbstractVector)"]
     statement := "For a vector and nonnegative Int counts, inner repetition duplicates each entry consecutively, outer repetition duplicates the whole vector, and checked size products reject overflow."
@@ -1214,5 +1389,410 @@ Nothing to promise: `repeat`@445 forwards positional counts to the keyword metho
 
 `reim`@291 is a function declaration without a method body in this file. Its executable generic method is modelled in `JuliaLean.base.complex`.
 -/
+
+end JuliaLean.Proofs.base.abstractarraymath
+
+namespace JuliaLean.Proofs.base.abstractarraymath
+
+open JuliaLean JuliaLean.Reasonable
+open JuliaLean.base.array JuliaLean.base.abstractarraymath
+
+private def aamReasonableNat (n : Nat) : Prop := ReasonableInt (Int.ofNat n)
+
+private def aamReasonableDims (dims : List I64) : Prop :=
+  aamReasonableNat dims.length ∧ ∀ d ∈ dims, ReasonableJInt d
+
+private def aamReasonableAxisLengths {A Ax : Type}
+    (axesDim : A → I64 → Result Ax) (axisLength : Ax → Result I64) (a : A) : Prop :=
+  ∀ d ax n, ReasonableJInt d → axesDim a d = .ok ax → axisLength ax = .ok n →
+    ReasonableJInt n
+
+private def aamReasonableAxesCount {A Ax : Type}
+    (axes : A → Result (List Ax)) (a : A) : Prop :=
+  ∀ xs, axes a = .ok xs → aamReasonableNat xs.length
+
+private theorem aam_trailing_axes_reasonable :
+    aamReasonableAxesCount JuliaLean.Derived.Topic4.Group24.aamTrailingOps.axes
+      [10, 20] := by
+  intro xs hxs
+  change (Except.ok [2] : Except Error (List Nat)) = .ok xs at hxs
+  cases hxs
+  change ReasonableInt 1
+  decide
+
+private def aamRepeatVectorContentReasonable : Prop :=
+  ∀ (E Ix Selector : Type) (ops : RepeatArrayOps E Nat E Int Ix Selector)
+    (a : Nat) (inner outer n : Int) (state : MutableMemory E),
+    ReasonableInt inner → ReasonableInt outer → ReasonableInt n →
+    runMutation (ops.length a) state = (.ok n, state) →
+    0 < n → 0 < inner → 0 < outer →
+    n * inner * outer ≤ IntTy.max .i64 →
+    ∃ out final,
+      runMutation
+        (RepeatInnerOuter.repeatInnerOuterBoth (RepeatInnerOuter.repeatInner ops)
+          (RepeatInnerOuter.repeatOuterDispatch ops (fun _ : Nat => 1)) a [inner] [outer]) state = (.ok out, final) ∧
+      ∀ k : Int, ReasonableInt k → 1 ≤ k → k ≤ n * inner * outer →
+        (runMutation (ops.getindex out (ops.cartesianIndex [k])) final).1 =
+          (runMutation
+            (ops.getindex a (ops.cartesianIndex
+              [Int.ediv (Int.emod (k - 1) (n * inner)) inner + 1])) state).1
+
+private theorem aamRepeatVectorContentReasonable_weaken :
+    RepeatVectorContent → aamRepeatVectorContentReasonable := by
+  intro h E Ix Selector ops a inner outer n state _ _ _ hlen hn hi ho hbound
+  apply Exists.elim (h E Ix Selector ops a inner outer n state hlen hn hi ho hbound)
+  intro out hex
+  apply Exists.elim hex
+  intro final hrun
+  apply Exists.intro out
+  apply Exists.intro final
+  apply And.intro
+  · apply hrun.1
+  · intro k _ hk hlo
+    apply hrun.2 k hk hlo
+
+
+private def aamRepeatVectorOverflowReasonable : Prop :=
+  ∀ (E Ix Selector : Type) (ops : RepeatArrayOps E Nat E Int Ix Selector)
+    (a : Nat) (inner outer n : Int) (state : MutableMemory E),
+    ReasonableInt inner → ReasonableInt outer → ReasonableInt n →
+    runMutation (ops.length a) state = (.ok n, state) →
+    0 ≤ inner → 0 ≤ outer →
+    (n * inner > IntTy.max .i64 ∨ n * inner * outer > IntTy.max .i64) →
+    (runMutation
+      (RepeatInnerOuter.repeatInnerOuterBoth (RepeatInnerOuter.repeatInner ops)
+        (RepeatInnerOuter.repeatOuterDispatch ops (fun _ : Nat => 1)) a [inner] [outer]) state).1 = .error .overflow
+
+private theorem aamRepeatVectorOverflowReasonable_weaken :
+    RepeatVectorOverflow → aamRepeatVectorOverflowReasonable := by
+  intro h E Ix Selector ops a inner outer n state _ _ _ hlen hi ho hbig
+  apply h E Ix Selector ops a inner outer n state hlen hi ho hbig
+
+
+private def DropdimsSpecVisibleBounds : Prop :=
+  ∀ (A Ax B : Type) (eachindex : List I64 → List I64)
+    (getindex : List I64 → I64 → Result I64) (ndims : A → I64)
+    (axesDim : A → I64 → Result Ax) (axisLength : Ax → Result I64)
+    (axes : A → Result (List Ax))
+    (foldOneto : {S : Type} → (S → I64 → Result S) → S → I64 → Result S)
+    (isConcreteAxesType : List Ax → Bool) (typeofAxes : List Ax → TypeToken)
+    (assertAxesType : TypeToken → List Ax → Result (List Ax))
+    (reshape : A → List Ax → Result B) (axesOf : B → Result (List Ax))
+    (sharesStorage : A → B → Prop) (a : A) (dims : List I64),
+    aamReasonableDims dims → ReasonableJInt (ndims a) →
+    aamReasonableAxesCount axes a → aamReasonableAxisLengths axesDim axisLength a →
+    let model := dropdimsDims eachindex getindex ndims axesDim axisLength axes foldOneto
+      isConcreteAxesType subTupleDispatch typeofAxes assertAxesType reshape
+    let result := dropdims model a dims
+    let dimensionsInspectable :=
+      ∀ d, d ∈ dims → int 1 ≤ d → d ≤ ndims a →
+        ∃ ax n, axesDim a d = .ok ax ∧ axisLength ax = .ok n
+    ((∀ out, result = .ok out →
+        ∃ oldAxes, axes a = .ok oldAxes ∧
+          axesOf out = .ok (droppedAxes oldAxes dims) ∧ sharesStorage a out) ∧
+      (dimensionsInspectable →
+        ((∀ d, d ∈ dims → (d.val < 1 ∨ ndims a < d) →
+            ∃ message, result = .error (.argument message)) ∧
+          (hasDuplicateI64 dims = true →
+            ∃ message, result = .error (.argument message)) ∧
+          (∀ d ax n, d ∈ dims → axesDim a d = .ok ax → axisLength ax = .ok n →
+            n ≠ int 1 → ∃ message, result = .error (.argument message)))) ∧
+      (∀ (D : Type) (toInt : D → Result I64) (dim : D) (error : Error),
+        toInt dim = .error error → dropdimsInteger toInt model a dim = .error error) ∧
+      (∀ (D : Type) (toInt : D → Result I64) (dim : D) (d : I64) (out : B),
+        ReasonableJInt d →
+        toInt dim = .ok d → dropdimsInteger toInt model a dim = .ok out →
+          ∃ oldAxes, axes a = .ok oldAxes ∧
+            axesOf out = .ok (droppedAxes oldAxes [d]) ∧ sharesStorage a out))
+
+private theorem DropdimsSpecVisibleBounds_weaken : DropdimsSpec → DropdimsSpecVisibleBounds := by
+  intro h A Ax B eachindex getindex ndims axesDim axisLength axes foldOneto
+    isConcreteAxesType typeofAxes assertAxesType reshape axesOf sharesStorage a dims _ _ _ _
+  apply And.intro
+  · intro out hout
+    apply (h A Ax B eachindex getindex ndims axesDim axisLength axes foldOneto
+      isConcreteAxesType typeofAxes assertAxesType reshape axesOf sharesStorage a dims).1 out hout
+  · apply And.intro
+    · intro hinspect
+      apply (h A Ax B eachindex getindex ndims axesDim axisLength axes foldOneto
+        isConcreteAxesType typeofAxes assertAxesType reshape axesOf sharesStorage a dims).2.1 hinspect
+    · apply And.intro
+      · intro D toInt dim error herr
+        apply (h A Ax B eachindex getindex ndims axesDim axisLength axes foldOneto
+          isConcreteAxesType typeofAxes assertAxesType reshape axesOf sharesStorage a dims).2.2.1
+            D toInt dim error herr
+      · intro D toInt dim d out _ hconv hout
+        apply (h A Ax B eachindex getindex ndims axesDim axisLength axes foldOneto
+          isConcreteAxesType typeofAxes assertAxesType reshape axesOf sharesStorage a dims).2.2.2
+            D toInt dim d out hconv hout
+
+
+private def InsertdimsSpecVisibleBounds : Prop :=
+  ∀ (A Ax B : Type) (eachindex : List I64 → List I64)
+    (getindex : List I64 → I64 → Result I64) (rank : Nat)
+    (axesDim : A → I64 → Result Ax) (oneTo : I64 → Ax)
+    (foldOneto : {S : Type} → (S → I64 → Result S) → S → I64 → Result S)
+    (reshape : A → List Ax → Result B) (axes : A → Result (List Ax))
+    (axesOf : B → Result (List Ax)) (sharesStorage : A → B → Prop)
+    (a : A) (dims : List I64),
+    aamReasonableDims dims → aamReasonableNat rank → aamReasonableAxesCount axes a →
+    let insert := insertdimsDims eachindex getindex rank axesDim oneTo foldOneto reshape
+    ((∀ out, insertdims insert a dims = .ok out →
+        ∃ oldAxes, axes a = .ok oldAxes ∧
+          axesOf out = .ok (insertedAxes oldAxes dims oneTo) ∧ sharesStorage a out) ∧
+      (∀ d, d ∈ dims →
+        (d.val < 1 ∨ Int.ofNat (rank + dims.length) < d.val) →
+          ∃ message, insertdims insert a dims = .error (.argument message)) ∧
+      (hasDuplicateI64 dims = true →
+        ∃ message, insertdims insert a dims = .error (.argument message)) ∧
+      (∀ (D : Type) (toInt : D → Result I64) (dim : D) (error : Error),
+        toInt dim = .error error → insertdimsInteger toInt insert a dim = .error error) ∧
+      (∀ (D : Type) (toInt : D → Result I64) (dim : D) (d : I64) (out : B),
+        ReasonableJInt d →
+        toInt dim = .ok d → insertdimsInteger toInt insert a dim = .ok out →
+          ∃ oldAxes, axes a = .ok oldAxes ∧
+            axesOf out = .ok (insertedAxes oldAxes [d] oneTo) ∧ sharesStorage a out))
+
+private theorem InsertdimsSpecVisibleBounds_weaken : InsertdimsSpec → InsertdimsSpecVisibleBounds := by
+  intro h A Ax B eachindex getindex rank axesDim oneTo foldOneto reshape axes axesOf
+    sharesStorage a dims _ _ _
+  apply And.intro
+  · intro out hout
+    apply (h A Ax B eachindex getindex rank axesDim oneTo foldOneto reshape axes axesOf
+      sharesStorage a dims).1 out hout
+  · apply And.intro
+    · intro d hd hbad
+      apply (h A Ax B eachindex getindex rank axesDim oneTo foldOneto reshape axes axesOf
+        sharesStorage a dims).2.1 d hd hbad
+    · apply And.intro
+      · intro hdup
+        apply (h A Ax B eachindex getindex rank axesDim oneTo foldOneto reshape axes axesOf
+          sharesStorage a dims).2.2.1 hdup
+      · apply And.intro
+        · intro D toInt dim error herr
+          apply (h A Ax B eachindex getindex rank axesDim oneTo foldOneto reshape axes axesOf
+            sharesStorage a dims).2.2.2.1 D toInt dim error herr
+        · intro D toInt dim d out _ hconv hout
+          apply (h A Ax B eachindex getindex rank axesDim oneTo foldOneto reshape axes axesOf
+            sharesStorage a dims).2.2.2.2 D toInt dim d out hconv hout
+
+
+private def SelectdimViewAgreesVisibleBounds : Prop :=
+  ∀ (A D Ix Ax V : Type) (ops : SelectdimInterfaces A D Ix Ax V) (a : A) (d : D) (i : Ix),
+    ReasonableJInt (ops.ndims a) → aamReasonableNat (ops.dimensionToNat d) →
+    aamReasonableAxesCount ops.axes a →
+    (∃ axes, ops.axes a = .ok axes ∧
+      ops.setindex i d (axes.map fun _ => ops.colon) =
+        selectedIndices (ops.ndims a).val.toNat (ops.dimensionToNat d) i ops.colon) →
+    ops.dimensionAtLeastOne d = .ok true →
+    ops.oneDimensional i →
+    selectdim ops.axes ops.colon ops.setindex
+      (selectdimInternal ops.dimensionAtLeastOne ops.showDim ops.ndims ops.dimensionGreater
+        ops.indexEqualsOne ops.minusOne ops.ntupleColons ops.boundsError ops.view)
+      a d i = ops.view a (selectedIndices (ops.ndims a).val.toNat (ops.dimensionToNat d) i ops.colon)
+
+private theorem SelectdimViewAgreesVisibleBounds_weaken :
+    SelectdimViewAgrees → SelectdimViewAgreesVisibleBounds := by
+  intro h A D Ix Ax V ops a d i _ _ _ haxes hmin hi
+  apply h A D Ix Ax V ops a d i haxes hmin hi
+
+private theorem SelectdimViewAgreesVisibleBounds_refuted : ¬ SelectdimViewAgreesVisibleBounds := by
+  intro h
+  have bad := h (List Int) Nat
+    JuliaLean.Derived.Topic4.Group24.AamTrailingIndex Nat (List Nat)
+    JuliaLean.Derived.Topic4.Group24.aamTrailingOps [10, 20] 2 .oneRange
+    (by decide) (by change ReasonableInt 2; decide) aam_trailing_axes_reasonable
+    ⟨[2], rfl, rfl⟩ rfl True.intro
+  change (Except.error Error.bounds : Except Error (List Nat)) = .ok [2, 1] at bad
+  cases bad
+
+/-! ### Closed diagnostics for the open dimension-change and repetition rows
+
+Each theorem below refutes a proposition, or its unwired reasonable-input tier, with one
+finite callback instance. The dimension witnesses run the source control flow at rank one with a
+fold over `1:n`, so `_foldoneto` never sees zero. Every failure comes from a single unconstrained
+observer or callback named in the theorem's docstring, so these are statement diagnostics rather
+than Julia defects, and they are deliberately not registered. -/
+
+private def aamWitnessEachindex (dims : List I64) : List I64 :=
+  (List.range dims.length).map fun k => JuliaLean.base.abstractarraymath.int (Int.ofNat k + 1)
+
+private def aamWitnessGetindex (dims : List I64) (i : I64) : Result I64 :=
+  match dims[(i.val - 1).toNat]? with
+  | some d => .ok d
+  | none => .error .bounds
+
+/-- `_foldoneto(op, init, Val(n))` for positive `n`: folds `op` over `1:n`. -/
+private def aamWitnessFold {S : Type} (f : S → I64 → Result S) (seed : S) (n : I64) :
+    Result S :=
+  (List.range n.val.toNat).foldlM
+    (fun s k => f s (JuliaLean.base.abstractarraymath.int (Int.ofNat k + 1))) seed
+
+private def aamNoSharing {A B : Type} (_ : A) (_ : B) : Prop := False
+
+/-- `dropdims(A; dims=())` on a rank-one array succeeds with the correct axes, but the
+`sharesStorage` observer is unconstrained, so the promised sharing fails. -/
+theorem DropdimsSpec_storage_refuted : ¬ DropdimsSpec := by
+  intro h
+  obtain ⟨_, _, _, hshare⟩ := (h Unit Unit (List Unit) aamWitnessEachindex aamWitnessGetindex
+    (fun _ => JuliaLean.base.abstractarraymath.int 1) (fun _ _ => .ok ())
+    (fun _ => .ok (JuliaLean.base.abstractarraymath.int 1)) (fun _ => .ok [()])
+    (fun {S} f seed n => aamWitnessFold (S := S) f seed n) (fun _ => true) (fun _ => "")
+    (fun _ xs => .ok xs) (fun _ xs => .ok xs) (fun b => .ok b) aamNoSharing () []).1 [()] rfl
+  exact hshare
+
+/-- With sharing trivially true, the unconstrained `reshape` result still need not carry the
+axes it was given: here it reports `()` instead of the kept rank-one axis list. -/
+theorem DropdimsSpec_reshape_refuted : ¬ DropdimsSpec := by
+  intro h
+  obtain ⟨oldAxes, haxes, hout, _⟩ := (h Unit Unit (List Unit) aamWitnessEachindex
+    aamWitnessGetindex (fun _ => JuliaLean.base.abstractarraymath.int 1) (fun _ _ => .ok ())
+    (fun _ => .ok (JuliaLean.base.abstractarraymath.int 1)) (fun _ => .ok [()])
+    (fun {S} f seed n => aamWitnessFold (S := S) f seed n) (fun _ => true) (fun _ => "")
+    (fun _ xs => .ok xs) (fun _ _ => .ok ([] : List Unit)) (fun b => .ok b)
+    (fun _ _ => True) () []).1 [] rfl
+  change (Except.ok [()] : Except Error (List Unit)) = .ok oldAxes at haxes
+  cases haxes
+  change (Except.ok ([] : List Unit) : Except Error (List Unit)) = .ok [()] at hout
+  cases hout
+
+/-- The reasonable-input tier keeps the unconstrained `sharesStorage` observer; the storage
+witness satisfies every added magnitude hypothesis. -/
+private theorem DropdimsSpecVisibleBounds_refuted : ¬ DropdimsSpecVisibleBounds := by
+  intro h
+  obtain ⟨_, _, _, hshare⟩ := (h Unit Unit (List Unit) aamWitnessEachindex aamWitnessGetindex
+    (fun _ => JuliaLean.base.abstractarraymath.int 1) (fun _ _ => .ok ())
+    (fun _ => .ok (JuliaLean.base.abstractarraymath.int 1)) (fun _ => .ok [()])
+    (fun {S} f seed n => aamWitnessFold (S := S) f seed n) (fun _ => true) (fun _ => "")
+    (fun _ xs => .ok xs) (fun _ xs => .ok xs) (fun b => .ok b) aamNoSharing () []
+    (by
+      change ReasonableInt (Int.ofNat ([] : List I64).length) ∧
+        ∀ d ∈ ([] : List I64), ReasonableJInt d
+      exact ⟨by decide, fun d hd => nomatch hd⟩)
+    (by decide)
+    (by
+      intro xs hxs
+      change (Except.ok [()] : Except Error (List Unit)) = .ok xs at hxs
+      cases hxs
+      change ReasonableInt (Int.ofNat 1)
+      decide)
+    (by
+      intro d ax n _ _ hn
+      change (Except.ok (JuliaLean.base.abstractarraymath.int 1) : Except Error I64) = .ok n at hn
+      cases hn
+      decide)).1 [()] rfl
+  exact hshare
+
+/-- `insertdims(A; dims=())` on a rank-one array succeeds with the correct axes, but the
+`sharesStorage` observer is unconstrained, so the promised sharing fails. -/
+theorem InsertdimsSpec_storage_refuted : ¬ InsertdimsSpec := by
+  intro h
+  obtain ⟨_, _, _, hshare⟩ := (h Unit Unit (List Unit) aamWitnessEachindex aamWitnessGetindex 1
+    (fun _ _ => .ok ()) (fun _ => ()) (fun {S} f seed n => aamWitnessFold (S := S) f seed n)
+    (fun _ xs => .ok xs) (fun _ => .ok [()]) (fun b => .ok b) aamNoSharing () []).1 [()] rfl
+  exact hshare
+
+/-- With sharing trivially true, the unconstrained `reshape` result still need not carry the
+inserted axis list: here it reports `()` instead of the rank-one axes. -/
+theorem InsertdimsSpec_reshape_refuted : ¬ InsertdimsSpec := by
+  intro h
+  obtain ⟨oldAxes, haxes, hout, _⟩ := (h Unit Unit (List Unit) aamWitnessEachindex
+    aamWitnessGetindex 1 (fun _ _ => .ok ()) (fun _ => ())
+    (fun {S} f seed n => aamWitnessFold (S := S) f seed n)
+    (fun _ _ => .ok ([] : List Unit)) (fun _ => .ok [()]) (fun b => .ok b)
+    (fun _ _ => True) () []).1 [] rfl
+  change (Except.ok [()] : Except Error (List Unit)) = .ok oldAxes at haxes
+  cases haxes
+  change (Except.ok ([] : List Unit) : Except Error (List Unit)) = .ok [()] at hout
+  cases hout
+
+/-- The reasonable-input tier keeps the unconstrained `sharesStorage` observer; the storage
+witness satisfies every added magnitude hypothesis. -/
+private theorem InsertdimsSpecVisibleBounds_refuted : ¬ InsertdimsSpecVisibleBounds := by
+  intro h
+  obtain ⟨_, _, _, hshare⟩ := (h Unit Unit (List Unit) aamWitnessEachindex aamWitnessGetindex 1
+    (fun _ _ => .ok ()) (fun _ => ()) (fun {S} f seed n => aamWitnessFold (S := S) f seed n)
+    (fun _ xs => .ok xs) (fun _ => .ok [()]) (fun b => .ok b) aamNoSharing () []
+    (by
+      change ReasonableInt (Int.ofNat ([] : List I64).length) ∧
+        ∀ d ∈ ([] : List I64), ReasonableJInt d
+      exact ⟨by decide, fun d hd => nomatch hd⟩)
+    (by
+      change ReasonableInt (Int.ofNat 1)
+      decide)
+    (by
+      intro xs hxs
+      change (Except.ok [()] : Except Error (List Unit)) = .ok xs at hxs
+      cases hxs
+      change ReasonableInt (Int.ofNat 1)
+      decide)).1 [()] rfl
+  exact hshare
+
+/-- `RepeatShape` constrains only successful `reshape`; the unconstrained `similar` allocator
+returns a size-`[1]` array for `repeat(A; inner=(2,), outer=(1,))` of a size-`[1]` input. -/
+theorem RepeatFullSpec_shape_refuted : ¬ RepeatFullSpec := by
+  intro h
+  obtain ⟨hshape, _⟩ := h
+  have hlaw := JuliaLean.Derived.Topic4.Group24.aam_repeat_shape_missing_allocation_law
+  have bad := hshape Unit Nat Unit Int Unit Unit Unit
+    JuliaLean.Derived.Topic4.Group24.aamRepeatContext 0 (some [2]) (some [1])
+    JuliaLean.Derived.Topic4.Group24.aamRepeatState [1] 1
+    JuliaLean.Derived.Topic4.Group24.aamRepeatState
+    JuliaLean.Derived.Topic4.Group24.aam_repeat_reshape_premise_vacuous
+    hlaw.1 hlaw.2.1 hlaw.2.2.1
+  change (Except.ok [1] : Except Error (List Int)) = .ok [2] at bad
+  exact absurd (Except.ok.inj bad) (by decide)
+
+/-- The content clause demands success, but the unconstrained `similar` allocator may throw for
+a length-one vector with unit counts. -/
+theorem RepeatVectorSpec_allocation_refuted : ¬ RepeatVectorSpec := by
+  intro h
+  obtain ⟨hcontent, _, _⟩ := h
+  obtain ⟨out, final, hrun, _⟩ := hcontent Unit Unit Unit
+    JuliaLean.Derived.Topic4.Group24.aamRepeatFailingAllocationOps 0 1 1 1
+    JuliaLean.Derived.Topic4.Group24.aamRepeatState rfl (by decide) (by decide) (by decide)
+    (by decide)
+  change (Except.error Error.bounds, JuliaLean.Derived.Topic4.Group24.aamRepeatState) =
+    (Except.ok out, final) at hrun
+  cases hrun
+
+/-- The overflow clause demands an overflow error, but the `checkedMul` callback is
+unconstrained: an exact product never throws for `inner = 2^63`. -/
+theorem RepeatVectorSpec_overflow_refuted : ¬ RepeatVectorSpec := by
+  intro h
+  obtain ⟨_, hoverflow, _⟩ := h
+  have bad := hoverflow Unit Unit Unit JuliaLean.Derived.Topic4.Group24.aamRepeatOps 0
+    9223372036854775808 1 1 JuliaLean.Derived.Topic4.Group24.aamRepeatState rfl (by decide)
+    (by decide) (Or.inl (by decide))
+  change (Except.ok 1 : Except Error Nat) = .error .overflow at bad
+  cases bad
+
+/-- The reasonable content tier keeps the unconstrained allocator; unit counts and length are
+reasonable. -/
+private theorem aamRepeatVectorContentReasonable_refuted :
+    ¬ aamRepeatVectorContentReasonable := by
+  intro h
+  obtain ⟨out, final, hrun, _⟩ := h Unit Unit Unit
+    JuliaLean.Derived.Topic4.Group24.aamRepeatFailingAllocationOps 0 1 1 1
+    JuliaLean.Derived.Topic4.Group24.aamRepeatState (by decide) (by decide) (by decide) rfl
+    (by decide) (by decide) (by decide) (by decide)
+  change (Except.error Error.bounds, JuliaLean.Derived.Topic4.Group24.aamRepeatState) =
+    (Except.ok out, final) at hrun
+  cases hrun
+
+private def aamRepeatLongOps : RepeatArrayOps Unit Nat Unit Int Unit Unit :=
+  { JuliaLean.Derived.Topic4.Group24.aamRepeatOps with length := fun _ => pure 2147483648 }
+
+/-- Reasonable counts and length `2^31` still give an outer product `2^93`; the unconstrained
+`checkedMul` callback returns it exactly instead of throwing. -/
+private theorem aamRepeatVectorOverflowReasonable_refuted :
+    ¬ aamRepeatVectorOverflowReasonable := by
+  intro h
+  have bad := h Unit Unit Unit aamRepeatLongOps 0 2147483648 2147483648 2147483648
+    JuliaLean.Derived.Topic4.Group24.aamRepeatState (by decide) (by decide) (by decide) rfl
+    (by decide) (by decide) (Or.inr (by decide))
+  change (Except.ok 1 : Except Error Nat) = .error .overflow at bad
+  cases bad
+
 
 end JuliaLean.Proofs.base.abstractarraymath

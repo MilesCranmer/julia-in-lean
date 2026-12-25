@@ -1,0 +1,99 @@
+id: delimitedfiles-readdlm-multibyte-delimiter
+title: "DelimitedFiles.readdlm corrupts cells before any multi-byte UTF-8 delimiter, comment char, or eol"
+priority: P1
+kind: wrong-result
+area: DelimitedFiles
+files: [stdlib/DelimitedFiles/src/DelimitedFiles.jl]
+functions:
+  - "DelimitedFiles.dlm_parse"
+  - "DelimitedFiles.store_cell"
+  - "DelimitedFiles.readdlm"
+summary: |
+  `DelimitedFiles.dlm_parse` hardcodes `idx - 2` as the end byte index of every field before
+  a delimiter, comment character, or `eol`, assuming a single-byte ASCII separator. Whenever
+  the separator is a multi-byte UTF-8 character, including explicit non-ASCII `Char`
+  delimiters such as `'§'`, `'·'`, `'—'`, or `'α'`, default Unicode whitespace such as
+  U+00A0 (NBSP) or U+2003 (em-space), multi-byte `comment_char`, or multi-byte `eol`,
+  `idx - 2` lands inside the separator character itself, causing `store_cell` to include the
+  entire separator character in the preceding cell:
+  - `readdlm(IOBuffer("1§2\n3§4\n"), '§')` returns `Any["1§" 2; "3§" 4]` instead of `[1.0 2.0; 3.0 4.0]`.
+  - `readdlm(IOBuffer("a\u00a0b\nc\u00a0d\n"), String)` returns `["a\u00a0" "b"; "c\u00a0" "d"]`.
+  - `readdlm(IOBuffer("\"a\"§\"b\"\n"), '§', String)` returns `["a\"" "b"]` (keeping the closing quote).
+  - `readdlm(IOBuffer("§b\n"), '§', String)` returns `["§" "b"]` instead of `["" "b"]`.
+  - `writedlm(io, ["a" "b"], '§')` fails to round-trip through `readdlm(io, '§', String)`.
+likelihood: |
+  Affects every call to `readdlm` with any non-ASCII `Char` delimiter, non-ASCII `eol`, or
+  non-ASCII `comment_char`, as well as default whitespace-delimited `readdlm` on files or
+  copy-pasted tables containing Unicode whitespace (such as NBSP U+00A0 or fullwidth space
+  U+3000).
+maybe_intended: ""
+reproducer: |
+  using DelimitedFiles
+  readdlm(IOBuffer("1§2\n3§4\n"), '§')                    # Any["1§" 2; "3§" 4]
+  readdlm(IOBuffer("\"a\"§\"b\"\n"), '§', String)          # ["a\"" "b"]
+  readdlm(IOBuffer("§b\n"), '§', String)                   # ["§" "b"]
+  readdlm(IOBuffer("a\u00a0b\nc\u00a0d\n"), String)        # ["a\u00a0" "b"; "c\u00a0" "d"]
+  s = sprint(io -> writedlm(io, ["a" "b"], '§'))
+  readdlm(IOBuffer(s), '§', String)                        # ["a§" "b"] != ["a" "b"]
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    readdlm("1§2\n3§4\n", '§') = Any["1§" 2; "3§" 4]
+    readdlm("a§b\nc§d\n", '§', String) = ["a§" "b"; "c§" "d"]
+    readdlm("\"a\"§\"b\"\n", '§', String) = ["a\"" "b"]
+    readdlm("§b\n", '§', String) = ["§" "b"]
+    readdlm("a\u00a0b\nc\u00a0d\n", String) = ["a " "b"; "c " "d"]
+    writedlm(["a" "b"], '§') => "a§b\n" => readdlm => ["a§" "b"]
+    readdlm("a,b§comment\n", ',', String; comments=true, comment_char='§') = ["a" "b§"]
+    readdlm("a,b\u2028c,d\u2028", ',', String, '\u2028') = ["a" "b\u2028"; "c" "d\u2028"]
+    REPRODUCED delimitedfiles-readdlm-multibyte-delimiter
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    readdlm("1§2\n3§4\n", '§') = Any["1§" 2; "3§" 4]
+    readdlm("a§b\nc§d\n", '§', String) = ["a§" "b"; "c§" "d"]
+    readdlm("\"a\"§\"b\"\n", '§', String) = ["a\"" "b"]
+    readdlm("§b\n", '§', String) = ["§" "b"]
+    readdlm("a\u00a0b\nc\u00a0d\n", String) = ["a " "b"; "c " "d"]
+    writedlm(["a" "b"], '§') => "a§b\n" => readdlm => ["a§" "b"]
+    readdlm("a,b§comment\n", ',', String; comments=true, comment_char='§') = ["a" "b§"]
+    readdlm("a,b\u2028c,d\u2028", ',', String, '\u2028') = ["a" "b\u2028"; "c" "d\u2028"]
+    REPRODUCED delimitedfiles-readdlm-multibyte-delimiter
+reproduced: {release: true, nightly: true}
+expected: |
+  `readdlm(IOBuffer("1§2\n3§4\n"), '§') == [1.0 2.0; 3.0 4.0]`,
+  `readdlm(IOBuffer("a\u00a0b\nc\u00a0d\n"), String) == ["a" "b"; "c" "d"]`,
+  `readdlm(IOBuffer("\"a\"§\"b\"\n"), '§', String) == ["a" "b"]`,
+  `readdlm(IOBuffer("§b\n"), '§', String) == ["" "b"]`, and `writedlm`/`readdlm` round-trips
+  cleanly for any non-ASCII `Char` delimiter.
+promised_by: |
+  `readdlm` docstring (stdlib/DelimitedFiles/src/DelimitedFiles.jl:10-40) accepts any
+  `delim::AbstractChar`, `eol::AbstractChar`, and `comment_char::Char`, and by default splits
+  on any Unicode whitespace (`isspace`). Delimiter, comment, and end-of-line characters must
+  separate fields rather than be retained inside the preceding cell.
+cause: |
+  In stdlib/DelimitedFiles/src/DelimitedFiles.jl:613, `val, idx = iterate(dbuff, idx)` advances
+  `idx` by `ncodeunits(val)` bytes, not 1 byte. Yet lines 630, 636, 644, 664, 672, 684, 701,
+  707, and 715 pass `idx - 2` (or `idx - (was_cr ? 3 : 2)`) as `endpos` to `store_cell`. When
+  `ncodeunits(val) >= 2`, `idx - 2` points inside `val`, and `store_cell`'s line 367
+  (`endpos = prevind(sbuff, nextind(sbuff, endpos))`) snaps `endpos` to the start of `val`,
+  including `val` in the cell.
+possible_fix: |
+  Save `val_start = idx` before `val, idx = iterate(dbuff, idx)` and pass `val_start - 1` (or
+  `val_start - (was_cr ? 2 : 1)`) instead of `idx - 2` (or `idx - (was_cr ? 3 : 2)`) to
+  `store_cell`.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia readdlm unicode delimiter OR non-ascii delimiter"
+    - "JuliaData/DelimitedFiles.jl all issues"
+    - 'JuliaLang/julia readdlm trailing space OR nbsp OR "idx-2"'
+  notes: |
+    Searched all issues in JuliaData/DelimitedFiles.jl and JuliaLang/julia; no duplicate found.
+lean:
+  property: JuliaLean.Proofs.Bugs.StringsAndParsing.DelimitedFilesBugs.ReaddlmTwoCellRoundtrip
+  theorem: JuliaLean.Proofs.Bugs.StringsAndParsing.DelimitedFilesBugs.ReaddlmTwoCellRoundtrip_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.DelimitedFilesBugs.ReaddlmTwoCellRoundtrip_refuted
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.DelimitedFilesBugs.ReaddlmTwoCellRoundtripReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StringsAndParsing.lean.

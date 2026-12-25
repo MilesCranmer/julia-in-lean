@@ -1,0 +1,111 @@
+id: repl-completions-import-macro-prefix
+title: "REPLCompletions.node_prefix drops module prefix in `import Mod.@macro` and `import Mod.var\"...\"` because `p = p.parent` does not update `node`, leaving `node.index_nt == 1`"
+priority: P1
+kind: wrong-result
+area: REPL
+files: [stdlib/REPL/src/REPLCompletions.jl]
+functions:
+  - "REPL.REPLCompletions.completions"
+  - "REPL.REPLCompletions.node_prefix"
+summary: |
+  In `stdlib/REPL/src/REPLCompletions.jl:1351-1378`, `node_prefix(node, context_module)`
+  climbs out of a `K"var"` or `K"macro_name"` wrapper by reassigning `p = p.parent` without
+  updating `node = p`. When the enclosing node `p` is a `K"importpath"` (for example
+  `import Base.@s`, `import Base.Meta.@q`, or `import Base.var"si`), line 1374 slices
+  `chain = children_nt(p)[1:node.index_nt]` using the inner token's `node.index_nt` (which
+  is `1`, its index inside `K"macro_name"` / `K"var"`, rather than the wrapper's index `2`
+  or `3` inside `K"importpath"`). Line 1376 then deletes the last element of `chain`
+  (`Base`), leaving `chain` empty and returning `nothing`.
+  `completions` therefore treats the cursor as having no module prefix (`prefix === nothing`),
+  falls into `complete_loading_candidates!`, and returns **0 completions** for every
+  `import Mod.@macro` and `import Mod.var"..."` expression, even though `Base.@s` and
+  `import Base.si` both return completions normally.
+likelihood: |
+  Common whenever a user tab-completes a macro or `var"..."` identifier in an `import`
+  statement at the REPL (e.g., `import Base.@s<TAB>`, `import Base.Meta.@q<TAB>`, or
+  `import Base.var"si<TAB>`).
+maybe_intended: ""
+reproducer: |
+  using REPL
+  REPL.REPLCompletions.completions("import Base.@s", 14)      # => (Completion[], 13:14, true)
+  REPL.REPLCompletions.completions("import Base.Meta.@q", 19) # => (Completion[], 18:19, true)
+  REPL.REPLCompletions.completions("import Base.var\"si", 18) # => (Completion[], 13:18, true)
+  # Controls:
+  length(REPL.REPLCompletions.completions("Base.@s", 7)[1])        # => 9
+  length(REPL.REPLCompletions.completions("import Base.si", 14)[1]) # => 36
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    completions("import Base.@s", 14)      => count=0 range=13:14 ok=true
+    completions("import Base.Meta.@q", 19) => count=0 range=18:19 ok=true
+    completions("import Base.var\"si", 18) => count=0 range=13:18 ok=true
+    control completions("Base.@s", 7)      => count=9
+    control completions("import Base.si", 14) => count=31
+    REPRODUCED repl-completions-import-macro-prefix
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    completions("import Base.@s", 14)      => count=0 range=13:14 ok=true
+    completions("import Base.Meta.@q", 19) => count=0 range=18:19 ok=true
+    completions("import Base.var\"si", 18) => count=0 range=13:18 ok=true
+    control completions("Base.@s", 7)      => count=9
+    control completions("import Base.si", 14) => count=36
+    REPRODUCED repl-completions-import-macro-prefix
+reproduced: {release: true, nightly: true}
+expected: |
+  `completions("import Base.@s", 14)` should resolve `prefix = :Base` and suggest macros
+  defined in `Base` starting with `@s` (such as `@show`, `@simd`, `@static`, `@sync`);
+  `completions("import Base.Meta.@q", 19)` should resolve `prefix = :(Base.Meta)` and suggest
+  `@quot`; and `completions("import Base.var\"si", 18)` should resolve `prefix = :Base` and
+  suggest matching names in `Base`.
+promised_by: |
+  `REPL.REPLCompletions.completions` and `node_prefix` (`stdlib/REPL/src/REPLCompletions.jl:1289-1291, 1351-1378`),
+  which explicitly state `# Allow completion for import Mod.name (where name is not a module)`
+  and specifically unwrap `K"var"` and `K"macro_name"` in `node_prefix`.
+cause: |
+  In `stdlib/REPL/src/REPLCompletions.jl:1351-1378`:
+  ```julia
+  function node_prefix(node::CursorNode, context_module::Module)
+      node.parent !== nothing || return nothing
+      p = node.parent
+      # In x.var"y", the parent is the "var" when the cursor is on "y".
+      kind(p) == K"var" && (p = p.parent)
+      kind(p) == K"macro_name" && (p = p.parent)
+      ...
+      if kind(p) == K"importpath"
+          ...
+          chain = children_nt(p)[1:node.index_nt]
+          kind(chain[end]) != K"." && deleteat!(chain, lastindex(chain))
+      end
+  ```
+  Updating `p = p.parent` without also updating `node = p` leaves `node.index_nt` referring
+  to the child index inside `K"macro_name"` / `K"var"` (`1`) instead of the wrapper's index
+  inside `K"importpath"` (and similarly breaks `n !== node` in the `K"."` branch when the
+  cursor is on the LHS `var"..."` or `@macro` of a dot expression).
+possible_fix: |
+  Update both `node` and `p` when stepping out of `K"var"` or `K"macro_name"` in `node_prefix`:
+  ```julia
+  if kind(p) == K"var" || kind(p) == K"macro_name"
+      node = p
+      p = p.parent
+      p !== nothing || return nothing
+  end
+  ```
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia REPLCompletions macro'
+    - 'JuliaLang/julia completions "import" macro OR "Base.@"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. Closed issue #55518 concerned
+    completing arguments after `ModuleName.@macro arg<TAB>`, not `import Mod.@macro` or
+    `node_prefix`'s stale `node.index_nt`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsImportMacroPrefix.NodePrefixImportPathPreservesModuleChain
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsImportMacroPrefix.NodePrefixImportPathPreservesModuleChain_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsImportMacroPrefix.NodePrefixImportPathPreservesModuleChain_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsImportMacroPrefix.NodePrefixImportPathPreservesModuleChainReasonable_refuted
+    Also proved `witness_import_base_macro`, `witness_import_base_meta_macro`,
+    `witness_import_base_var`, and `control_import_base_plain_ident` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

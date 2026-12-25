@@ -1,0 +1,81 @@
+id: path-joinpath-offset-vector
+title: "joinpath(::AbstractVector) repeats the second component when indexing starts at zero"
+priority: P2
+kind: wrong-result
+area: Paths
+files: [base/path.jl]
+functions: ["joinpath(::AbstractVector)"]
+summary: |
+  joinpath accepts an AbstractVector of path components, but initializes its result
+  from paths[1] instead of paths[firstindex(paths)]. For a two-element vector with
+  axes 0:1, joinpath(["root", "file.txt"]) reads the second component twice and
+  returns "file.txt/file.txt" instead of "root/file.txt". Collecting the same vector
+  onto ordinary one-based axes gives the expected result.
+likelihood: |
+  Offset-indexed AbstractVectors are supported Julia arrays and are common in array
+  packages. Passing a collection of components to joinpath is a documented API.
+  The failure is a silent wrong path rather than an indexing error.
+maybe_intended: |
+  The method is specialized for Union{Tuple, AbstractVector}, and its loop already
+  uses firstindex and lastindex. Issue #31368 and merged PR #38263 deliberately made
+  a collection the core joinpath input. Nothing in the method or documentation
+  requires one-based indexing.
+reproducer: |
+  struct OffsetPaths <: AbstractVector{String}
+      data::Vector{String}
+  end
+  Base.size(paths::OffsetPaths) = size(paths.data)
+  Base.axes(paths::OffsetPaths) = (0:length(paths.data)-1,)
+  Base.IndexStyle(::Type{OffsetPaths}) = IndexLinear()
+  Base.getindex(paths::OffsetPaths, i::Int) = paths.data[i + 1]
+
+  paths = OffsetPaths(["root", "file.txt"])
+  actual = joinpath(paths)
+  expected = joinpath(collect(paths))
+  println(actual)
+  println(expected)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    axes = (0:1,)
+    elements = ["root", "file.txt"]
+    joinpath(offset vector) = "file.txt/file.txt"
+    joinpath(collected vector) = "root/file.txt"
+    REPRODUCED path-joinpath-offset-vector
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    axes = (0:1,)
+    elements = ["root", "file.txt"]
+    joinpath(offset vector) = "file.txt/file.txt"
+    joinpath(collected vector) = "root/file.txt"
+    REPRODUCED path-joinpath-offset-vector
+reproduced: {release: true, nightly: true}
+expected: |
+  joinpath must consume the components in the vector's iteration and index order.
+  Both the offset vector and collect(paths) contain "root", then "file.txt", so both
+  calls should return "root/file.txt".
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/path.jl:465 defines the method for AbstractVector, and lines 490-496 document
+  joining a collection of path components. Lines 509-511 give the vector form as a
+  public example. Julia AbstractVectors may have non-one-based axes.
+cause: |
+  Both platform branches initialize from paths[1]: base/path.jl:419-420 on Windows
+  and base/path.jl:469-470 on other systems. Their loops at lines 423 and 471 then
+  start at firstindex(paths)+1. With axes 0:1, initialization and the only loop
+  iteration therefore both read paths[1].
+possible_fix: |
+  Initialize and validate the first component at paths[firstindex(paths)] in both
+  platform branches. Keep the existing firstindex(paths)+1 loop bound.
+duplicates:
+  issues:
+    - {number: 31368, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia joinpath offset array'
+    - 'repo:JuliaLang/julia joinpath AbstractVector firstindex'
+    - 'repo:JuliaLang/julia joinpath paths[1] offset'
+lean:
+  property: ""
+  theorem: ""
+  notes: ""
+covers: []

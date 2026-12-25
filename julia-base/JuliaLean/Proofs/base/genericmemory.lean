@@ -1289,22 +1289,22 @@ theorem atomicMemoryOperationsPreserveOrdering_proven : AtomicMemoryOperationsPr
     simp [getindexAtomic, href, hget]
   · intro M P T V R memoryrefAt castElement convert memoryrefSet mem order input i ref value result
     intro href hcast hset
-    simp [setindexAtomic, href, hcast, hset]
+    simp [setindexAtomic, setindexAtomicChecked, href, hcast, hset]
   · intro M P Op V R memoryrefAt memoryrefModify mem order op value i ref result
     intro href hmod
     simp [modifyindexAtomic, href, hmod]
   · intro M P T V R memoryrefAt castElement convert memoryrefSetOnce mem successOrder failOrder
       input i ref value result
     intro href hcast hset
-    simp [setindexonceAtomic, href, hcast, hset]
+    simp [setindexonceAtomic, setindexonceAtomicChecked, href, hcast, hset]
   · intro M P T V R memoryrefAt castElement convert memoryrefSwap mem order input i ref value result
     intro href hcast hset
-    simp [swapindexAtomic, href, hcast, hset]
+    simp [swapindexAtomic, swapindexAtomicChecked, href, hcast, hset]
   · intro M P T E V R memoryrefAt castElement convert memoryrefReplace mem successOrder failOrder
       expected input i ref value result
     intro href hcast hset
-    simp [replaceindexAtomic, href, hcast, hset]
-namespace Round2
+    simp [replaceindexAtomic, replaceindexAtomicChecked, href, hcast, hset]
+namespace Layer2
 
 open JuliaLean JuliaLean.base.genericmemory JuliaLean.Proofs.base.genericmemory
 
@@ -1417,9 +1417,9 @@ def ByteMemoryComparisonCorrect : Prop :=
       (c.val = 0 ↔ left = right) ∧
       (c.val = 1 ↔ ByteComparisonBinding.LexLess right left)
 
-end Round2
+end Layer2
 
-namespace Round2
+namespace Layer2
 
 open JuliaLean JuliaLean.base.genericmemory JuliaLean.Proofs.base.genericmemory
 
@@ -1547,13 +1547,13 @@ def BitIntegerMemoryEqualityCorrect : Prop :=
       (equal = false ↔
         BitIntegerEqualityBinding.values objects a ≠ BitIntegerEqualityBinding.values objects b)
 
-end Round2
+end Layer2
 
 end JuliaLean.Proofs.base.genericmemory
 
-namespace JuliaLean.ChatGPT.Batch4.Group22
+namespace JuliaLean.Derived.Topic4.Group22
 open JuliaLean JuliaLean.base.pointer JuliaLean.base.cmem
-open JuliaLean.Proofs.base.genericmemory.Round2
+open JuliaLean.Proofs.base.genericmemory.Layer2
 
 theorem gmLex_nil (ys : List (JInt .u8)) :
     ByteComparisonBinding.LexLess [] ys ↔ ys ≠ [] := by
@@ -1784,7 +1784,7 @@ theorem gmNat_wrap_val (n : Nat) (h : n < 2^62) :
   omega
 
 theorem GenericmemoryByteComparisonV2_proven :
-    JuliaLean.Proofs.base.genericmemory.Round2.ByteMemoryComparisonCorrect := by
+    JuliaLean.Proofs.base.genericmemory.Layer2.ByteMemoryComparisonCorrect := by
   intro bytes objects pointers a b ha hb
   rcases ha with ⟨oa, hoa, haAtomic, haSize, haUnion, haArray,
     haLayout, haLen, haPtr, haValid, haSlots⟩
@@ -1863,9 +1863,463 @@ theorem GenericmemoryByteComparisonV2_proven :
     simpa only [ByteComparisonBinding.contents, ByteComparisonBinding.extent,
       hoa, hob] using hspec
 
-end JuliaLean.ChatGPT.Batch4.Group22
+end JuliaLean.Derived.Topic4.Group22
 
 namespace JuliaLean.Proofs.base.genericmemory
+
+namespace Coverage
+
+open JuliaLean.base.genericmemory
+
+def AtomicReferenceErrors : Prop :=
+  ∀ {M P V Op R E : Type}
+    (reference : M → I64 → Except E (GenericMemoryRef M P))
+    (read : GenericMemoryRef M P → MemoryOrder → Bool → Except E V)
+    (modify : GenericMemoryRef M P → Op → V → MemoryOrder → Bool → Except E R)
+    (mem : M) (i : I64) (order : MemoryOrder) (checked : Bool) (op : Op) (val : V) (error : E),
+    reference mem i = .error error →
+    getindexAtomic reference read checked mem order i = .error error ∧
+    modifyindexAtomic reference modify checked mem order op val i = .error error
+
+theorem atomicReferenceErrors_proven : AtomicReferenceErrors := by
+  intro M P V Op R E reference read modify mem i order checked op val error href
+  simp [getindexAtomic, modifyindexAtomic, href, Bind.bind, Except.bind]
+
+def AtomicConversionErrors : Prop :=
+  ∀ {M P T V C E R Expected : Type}
+    (reference : M → I64 → Except E (GenericMemoryRef M P))
+    (cast : V → Option T) (convert : V → Except E C) (check : C → Except E T)
+    (write : GenericMemoryRef M P → T → MemoryOrder → Bool → Except E R)
+    (once : GenericMemoryRef M P → T → MemoryOrder → MemoryOrder → Bool → Except E R)
+    (swap : GenericMemoryRef M P → T → MemoryOrder → Bool → Except E R)
+    (replace : GenericMemoryRef M P → Expected → T → MemoryOrder → MemoryOrder → Bool → Except E R)
+    (mem : M) (i : I64) (ref : GenericMemoryRef M P) (value : V) (converted : C)
+    (success failure : MemoryOrder) (checked : Bool) (expected : Expected) (error : E),
+    reference mem i = .ok ref → cast value = none → convert value = .ok converted →
+    check converted = .error error →
+      setindexAtomicChecked reference cast convert check write checked mem success value i = .error error ∧
+      setindexonceAtomicChecked reference cast convert check once checked mem success failure value i = .error error ∧
+      swapindexAtomicChecked reference cast convert check swap checked mem success value i = .error error ∧
+      replaceindexAtomicChecked reference cast convert check replace checked mem success failure expected value i = .error error
+
+theorem atomicConversionErrors_proven : AtomicConversionErrors := by
+  intro M P T V C E R Expected reference cast convert check write once swap replace
+    mem i ref value converted success failure checked expected error href hcast hconvert hcheck
+  simp [setindexAtomicChecked, setindexonceAtomicChecked, swapindexAtomicChecked,
+    replaceindexAtomicChecked, href, hcast, hconvert, hcheck, Bind.bind, Except.bind]
+
+end Coverage
+
+namespace Layer2
+
+open JuliaLean JuliaLean.base.pointer JuliaLean.base.cmem
+open JuliaLean.Derived.Topic4.Group22
+
+private theorem tailReadBytes_add (heap : ByteHeap) (address first rest : Nat) :
+    heap.readBytes address (first + rest) =
+      heap.readBytes address first ++ heap.readBytes (address + first) rest := by
+  induction first generalizing address with
+  | zero => simp [ByteHeap.readBytes]
+  | succ first ih =>
+    simp only [Nat.succ_add, ByteHeap.readBytes, ih, List.cons_append]
+    rfl
+
+private theorem tailReadBytes_eq_iff (heap : ByteHeap) (left right count : Nat) :
+    heap.readBytes left count = heap.readBytes right count ↔
+      ∀ index, index < count → heap.readByte (left + index) = heap.readByte (right + index) := by
+  induction count generalizing left right with
+  | zero => simp [ByteHeap.readBytes]
+  | succ count ih =>
+    simp only [ByteHeap.readBytes, List.cons.injEq, ih]
+    constructor
+    · rintro ⟨head, tail⟩ index hindex
+      cases index with
+      | zero => simpa using head
+      | succ index =>
+        have h := tail index (by omega)
+        simpa only [Nat.add_assoc, Nat.add_comm 1 index] using h
+    · intro h
+      constructor
+      · simpa using h 0 (by omega)
+      · intro index hindex
+        have h' := h (index + 1) (by omega)
+        simpa only [Nat.add_assoc, Nat.add_comm 1 index] using h'
+
+private theorem tailReadBytes_blocks (heap : ByteHeap)
+    (left right width count : Nat) :
+    heap.readBytes left (count * width) = heap.readBytes right (count * width) ↔
+      ∀ index, index < count →
+        heap.readBytes (left + index * width) width =
+          heap.readBytes (right + index * width) width := by
+  constructor
+  · intro h index hindex
+    apply (tailReadBytes_eq_iff heap _ _ _).2
+    intro j hj
+    have hbound := Nat.mul_le_mul_right width (show index + 1 ≤ count by omega)
+    have hsmall : index * width + j < count * width := by
+      rw [Nat.add_mul, Nat.one_mul] at hbound
+      omega
+    have hbyte := (tailReadBytes_eq_iff heap left right (count * width)).1 h
+      (index * width + j) hsmall
+    simpa only [Nat.add_assoc] using hbyte
+  · intro h
+    induction count generalizing left right with
+    | zero => simp [ByteHeap.readBytes]
+    | succ count ih =>
+      rw [show (count + 1) * width = width + count * width by
+        rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]]
+      rw [tailReadBytes_add, tailReadBytes_add]
+      have hhead := h 0 (by omega)
+      simp only [Nat.zero_mul, Nat.add_zero] at hhead
+      have htail : heap.readBytes (left + width) (count * width) =
+          heap.readBytes (right + width) (count * width) := by
+        apply ih
+        intro index hindex
+        have hblock := h (index + 1) (by omega)
+        simpa only [Nat.add_mul, Nat.one_mul, Nat.add_assoc,
+          Nat.add_comm width (index * width)] using hblock
+      rw [hhead, htail]
+
+private theorem tailList_ext {α : Type} (xs ys : List α)
+    (hlen : xs.length = ys.length)
+    (h : ∀ index, index < xs.length → xs[index]? = ys[index]?) : xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons y ys => simp at hlen
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at hlen
+    | cons y ys =>
+      have hhead := h 0 (by simp)
+      change some x = some y at hhead
+      have hxy : x = y := Option.some.inj hhead
+      subst y
+      have htail : xs = ys := by
+        apply ih ys
+        · simpa using hlen
+        · intro index hindex
+          have h' := h (index + 1) (by simpa using Nat.succ_lt_succ hindex)
+          exact h'
+      rw [htail]
+
+private theorem tailCmem_zero (heap : ByteHeap) (left right count : Nat) :
+    (StandardC.cMemcmp heap left right count).val = 0 ↔
+      heap.readBytes left count = heap.readBytes right count := by
+  have hfinish := gmCmem_finish heap count count left right
+  have hspec := (gmListCmp_spec (heap.readBytes left count)
+    (heap.readBytes right count)).2.2.1
+  have hrange := gmCmem_val_range heap left right count
+  rw [Nat.min_self] at hfinish
+  have hsame : gmFinish (StandardC.cMemcmp heap left right count).val count count =
+      (StandardC.cMemcmp heap left right count).val := by
+    rcases hrange with h | h | h <;> simp [h, gmFinish, gmCompareCounts]
+  rw [hsame] at hfinish
+  rw [hfinish]
+  exact hspec
+
+private theorem tailRadix256_injective (count x y : Nat)
+    (hx : x < 256 ^ count) (hy : y < 256 ^ count)
+    (h : ∀ index, index < count →
+      x / 256 ^ index % 256 = y / 256 ^ index % 256) : x = y := by
+  induction count generalizing x y with
+  | zero =>
+    simp only [Nat.pow_zero] at hx hy
+    omega
+  | succ count ih =>
+    have hlow := h 0 (by omega)
+    simp only [Nat.pow_zero, Nat.div_one] at hlow
+    have hqx : x / 256 < 256 ^ count := by
+      apply (Nat.div_lt_iff_lt_mul (by decide : 0 < 256)).2
+      simpa only [Nat.pow_succ] using hx
+    have hqy : y / 256 < 256 ^ count := by
+      apply (Nat.div_lt_iff_lt_mul (by decide : 0 < 256)).2
+      simpa only [Nat.pow_succ] using hy
+    have hquot : x / 256 = y / 256 := by
+      apply ih (x / 256) (y / 256) hqx hqy
+      intro index hindex
+      have hnext := h (index + 1) (by omega)
+      simpa only [Nat.div_div_eq_div_mul, Nat.pow_succ,
+        Nat.mul_comm 256 (256 ^ index)] using hnext
+    omega
+
+private theorem tailU8_nat_val (value : Nat) :
+    (JInt.wrap .u8 (Int.ofNat value)).val = Int.ofNat (value % 256) := rfl
+
+private theorem tailNativeBytes_injective (t : IntTy) (littleEndian : Bool)
+    (x y : JInt t)
+    (h : BitIntegerEqualityBinding.nativeBytes t littleEndian x =
+      BitIntegerEqualityBinding.nativeBytes t littleEndian y) : x = y := by
+  let width := JuliaLean.base.int.sizeofT t
+  let bitsX := (JuliaLean.C.fromJInt x).toNat
+  let bitsY := (JuliaLean.C.fromJInt y).toNat
+  have hwidth : t.bits = 8 * width := by
+    cases t <;> rfl
+  have hlittle :
+      ((List.range width).map fun index =>
+        JInt.wrap .u8 (Int.ofNat (bitsX / 2 ^ (8 * index)))) =
+      ((List.range width).map fun index =>
+        JInt.wrap .u8 (Int.ofNat (bitsY / 2 ^ (8 * index)))) := by
+    cases littleEndian with
+    | false =>
+      have hr := congrArg List.reverse h
+      simpa only [BitIntegerEqualityBinding.nativeBytes, Bool.false_eq_true,
+        ite_false, List.reverse_reverse] using hr
+    | true => exact h
+  have hpower : 2 ^ t.bits = 256 ^ width := by
+    rw [hwidth, Nat.pow_mul]
+  have hbx : bitsX < 256 ^ width := by
+    have hb := BitVec.toNat_lt_twoPow_of_le (x := JuliaLean.C.fromJInt x)
+      (Nat.le_refl t.bits)
+    simpa only [hpower] using hb
+  have hby : bitsY < 256 ^ width := by
+    have hb := BitVec.toNat_lt_twoPow_of_le (x := JuliaLean.C.fromJInt y)
+      (Nat.le_refl t.bits)
+    simpa only [hpower] using hb
+  have hdigits : ∀ index, index < width →
+      bitsX / 256 ^ index % 256 = bitsY / 256 ^ index % 256 := by
+    intro index hindex
+    have he := congrArg (fun bytes : List (JInt .u8) => bytes[index]?) hlittle
+    have hbyte : JInt.wrap .u8 (Int.ofNat (bitsX / 2 ^ (8 * index))) =
+        JInt.wrap .u8 (Int.ofNat (bitsY / 2 ^ (8 * index))) := by
+      simpa only [List.getElem?_map, List.getElem?_range hindex,
+        Option.map_some, Option.some.injEq] using he
+    have hval := congrArg (fun byte : JInt .u8 => byte.val) hbyte
+    rw [tailU8_nat_val, tailU8_nat_val] at hval
+    have hnat : bitsX / 2 ^ (8 * index) % 256 =
+        bitsY / 2 ^ (8 * index) % 256 := Int.ofNat.inj hval
+    simpa only [Nat.pow_mul] using hnat
+  have hbits := tailRadix256_injective width bitsX bitsY hbx hby hdigits
+  have hx := x.property
+  have hy := y.property
+  apply Subtype.ext
+  change (JuliaLean.C.fromJInt x).toNat = (JuliaLean.C.fromJInt y).toNat at hbits
+  cases t <;>
+    simp [JuliaLean.C.fromJInt, BitVec.toNat_ofInt,
+      IntTy.bits, IntTy.signed, IntTy.min, IntTy.max] at hbits hx hy <;>
+    omega
+
+private theorem tailBitIntegerLength
+    (objects : JuliaLean.base.essentials.Heap)
+    (mem : JuliaLean.base.essentials.Mem)
+    (obj : JuliaLean.base.essentials.MemObj)
+    (h : objects[mem.handle]? = some obj) :
+    BitIntegerEqualityBinding.lengthModel objects mem =
+      some (JInt.wrap .i64 (Int.ofNat obj.slots.length)) := by
+  simp [BitIntegerEqualityBinding.lengthModel, JuliaLean.base.essentials.sizeGenericMemory,
+    JuliaLean.base.essentials.memLength, JuliaLean.base.essentials.memObj,
+    StateT.run, StateT.bind, StateT.pure, StateT.get, get, getThe, MonadStateOf.get,
+    ExceptT.bind, ExceptT.pure, ExceptT.bindCont, ExceptT.run, ExceptT.mk,
+    Bind.bind, Pure.pure, h, JuliaLean.base.essentials.lengthAbstract,
+    JuliaLean.base.tuple.prodIntTuple, BitIntegerEqualityBinding.multiplyDimensions,
+    JuliaLean.base.operators.unaryMulNumber]
+
+private theorem tailBitIntegerWidth (t : IntTy) :
+    0 < JuliaLean.base.int.sizeofT t ∧ JuliaLean.base.int.sizeofT t ≤ 16 := by
+  cases t <;> decide
+
+private theorem tailBitIntegerElementSize (t : IntTy) :
+    BitIntegerEqualityBinding.elementSize t
+      (JuliaLean.base.abstractarray.eltypeArray JuliaLean.BootCov.JVal (some (JInt t))) =
+      JInt.wrap .i64 (Int.ofNat (JuliaLean.base.int.sizeofT t)) := by
+  simp [BitIntegerEqualityBinding.elementSize, JuliaLean.base.abstractarray.eltypeArray,
+    JuliaLean.base.essentials.sizeof]
+
+private theorem tailBitIntegerContents (t : IntTy) (littleEndian : Bool)
+    (bytes : ByteHeap) (left right : Nat)
+    (xs ys : List (Option JuliaLean.BootCov.JVal))
+    (hlen : xs.length = ys.length)
+    (hx : ∀ index, index < xs.length → ∃ value : JInt t,
+      xs[index]? = some (some (JuliaLean.BootCov.JVal.int value.val)) ∧
+        bytes.readBytes (left + index * JuliaLean.base.int.sizeofT t)
+          (JuliaLean.base.int.sizeofT t) =
+            BitIntegerEqualityBinding.nativeBytes t littleEndian value)
+    (hy : ∀ index, index < ys.length → ∃ value : JInt t,
+      ys[index]? = some (some (JuliaLean.BootCov.JVal.int value.val)) ∧
+        bytes.readBytes (right + index * JuliaLean.base.int.sizeofT t)
+          (JuliaLean.base.int.sizeofT t) =
+            BitIntegerEqualityBinding.nativeBytes t littleEndian value) :
+    bytes.readBytes left (xs.length * JuliaLean.base.int.sizeofT t) =
+        bytes.readBytes right (xs.length * JuliaLean.base.int.sizeofT t) ↔ xs = ys := by
+  rw [tailReadBytes_blocks]
+  constructor
+  · intro h
+    apply tailList_ext xs ys hlen
+    intro index hindex
+    obtain ⟨x, hxs, hxb⟩ := hx index hindex
+    obtain ⟨y, hys, hyb⟩ := hy index (by rw [← hlen]; exact hindex)
+    have hbytes := (hxb.symm.trans (h index hindex)).trans hyb
+    have hxy := tailNativeBytes_injective t littleEndian x y hbytes
+    rw [hxs, hys, hxy]
+  · intro h index hindex
+    obtain ⟨x, hxs, hxb⟩ := hx index hindex
+    obtain ⟨y, hys, hyb⟩ := hy index (by rw [← hlen]; exact hindex)
+    have hvalues : x.val = y.val := by
+      have he := congrArg (fun values : List (Option JuliaLean.BootCov.JVal) =>
+        match values[index]? with
+        | some (some (.int value)) => value
+        | _ => 0) h
+      simpa only [hxs, hys] using he
+    have hxy : x = y := Subtype.ext hvalues
+    rw [hxb, hyb, hxy]
+
+private def tailReasonableBitIntegerMemory (t : IntTy)
+    (objects : JuliaLean.base.essentials.Heap)
+    (pointers : BitIntegerEqualityBinding.Pointers t)
+    (mem : JuliaLean.base.essentials.Mem) : Prop :=
+  (objects.length : Int).natAbs ≤ 2 ^ 31 ∧
+  (mem.handle : Int).natAbs ≤ 2 ^ 31 ∧
+  ((pointers mem.handle).arrayElement : Int).natAbs ≤ 2 ^ 31 ∧
+  (pointers mem.handle).layoutBytes.val.natAbs ≤ 2 ^ 31 ∧
+  (pointers mem.handle).ptr.address.val.natAbs ≤ 2 ^ 31 ∧
+  ∀ obj, objects[mem.handle]? = some obj →
+    (obj.elsize : Int).natAbs ≤ 2 ^ 31 ∧
+    (obj.slots.length : Int).natAbs ≤ 2 ^ 31 ∧
+    ∀ index value, index < obj.slots.length →
+      obj.slots[index]? = some (some (JuliaLean.BootCov.JVal.int value)) →
+      value.natAbs ≤ 2 ^ 31
+
+/-- Only input magnitude hypotheses are added; the result is unrestricted. -/
+def BitIntegerMemoryEqualityCorrectReasonable : Prop :=
+  ∀ (t : IntTy) (littleEndian : Bool)
+    (bytes : JuliaLean.base.pointer.ByteHeap)
+    (objects : JuliaLean.base.essentials.Heap)
+    (pointers : BitIntegerEqualityBinding.Pointers t)
+    (a b : JuliaLean.base.essentials.Mem),
+    tailReasonableBitIntegerMemory t objects pointers a →
+    tailReasonableBitIntegerMemory t objects pointers b →
+    BitIntegerEqualityBinding.ValidMemory t littleEndian bytes objects pointers a →
+    BitIntegerEqualityBinding.ValidMemory t littleEndian bytes objects pointers b →
+    let result := JuliaLean.base.genericmemory.equalBitIntegerMemory
+      (BitIntegerEqualityBinding.lengthModel objects)
+      (fun _ => ()) (fun _ => some ())
+      (fun mem => some (JuliaLean.base.pointer.unsafeConvertMemoryCvoid
+        (pointers mem.handle)))
+      (BitIntegerEqualityBinding.elementSize t)
+      (fun _ => JuliaLean.base.abstractarray.eltypeArray JuliaLean.BootCov.JVal (some (JInt t)))
+      (fun pa pb n =>
+        (JuliaLean.base.cmem.memcmp JuliaLean.base.cmem.StandardC.standardCMemoryOps
+          (fun n : JInt .i64 => .ok (JuliaLean.base.int.remT .u64 n))
+          bytes pa pb n).toOption) a b
+    ∃ equal : Bool, result = some equal ∧
+      (equal = true ↔
+        BitIntegerEqualityBinding.values objects a = BitIntegerEqualityBinding.values objects b) ∧
+      (equal = false ↔
+        BitIntegerEqualityBinding.values objects a ≠ BitIntegerEqualityBinding.values objects b)
+
+theorem BitIntegerMemoryEqualityCorrectReasonable_weaken :
+    BitIntegerMemoryEqualityCorrect → BitIntegerMemoryEqualityCorrectReasonable := by
+  intro h t littleEndian bytes objects pointers a b _ _ ha hb
+  apply h t littleEndian bytes objects pointers a b ha hb
+
+theorem BitIntegerMemoryEqualityCorrect_proven :
+    BitIntegerMemoryEqualityCorrect := by
+  intro t littleEndian bytes objects pointers a b ha hb
+  rcases ha with ⟨oa, hoa, haAtomic, haSize, haUnion, haArray,
+    haLayout, haLen, haCount, haRange, haSlots⟩
+  rcases hb with ⟨ob, hob, hbAtomic, hbSize, hbUnion, hbArray,
+    hbLayout, hbLen, hbCount, hbRange, hbSlots⟩
+  let la := JInt.wrap .i64 (Int.ofNat oa.slots.length)
+  let lb := JInt.wrap .i64 (Int.ofNat ob.slots.length)
+  let pa := (pointers a.handle).ptr
+  let pb := (pointers b.handle).ptr
+  have hla : BitIntegerEqualityBinding.lengthModel objects a = some la :=
+    tailBitIntegerLength objects a oa hoa
+  have hlb : BitIntegerEqualityBinding.lengthModel objects b = some lb :=
+    tailBitIntegerLength objects b ob hob
+  have hlav : la.val = (oa.slots.length : Int) := gmNat_wrap_val _ haLen
+  have hlbv : lb.val = (ob.slots.length : Int) := gmNat_wrap_val _ hbLen
+  have hcall := bitIntegerMemoryEqualityRequiresEqualLengths_proven
+    (BitIntegerEqualityBinding.lengthModel objects)
+    (fun _ => ()) (fun _ => some ())
+    (fun mem => some (JuliaLean.base.pointer.unsafeConvertMemoryCvoid (pointers mem.handle)))
+    (BitIntegerEqualityBinding.elementSize t)
+    (fun _ => JuliaLean.base.abstractarray.eltypeArray JuliaLean.BootCov.JVal (some (JInt t)))
+    (fun p q n =>
+      (JuliaLean.base.cmem.memcmp StandardC.standardCMemoryOps
+        (fun n : JInt .i64 => .ok (JuliaLean.base.int.remT .u64 n)) bytes p q n).toOption)
+    a b la lb hla hlb
+  dsimp only
+  by_cases hlen : oa.slots.length = ob.slots.length
+  · have hab : la = lb := by
+      apply Subtype.ext
+      rw [hlav, hlbv, hlen]
+    let width := JuliaLean.base.int.sizeofT t
+    let count := oa.slots.length * width
+    let c := StandardC.cMemcmp bytes pa.address.val.toNat pb.address.val.toNat count
+    have hwidth := tailBitIntegerWidth t
+    have hwidthval : (JInt.wrap .i64 (Int.ofNat width)).val = (width : Int) := by
+      apply gmI64_wrap_val
+      change 0 < width ∧ width ≤ 16 at hwidth
+      change -(2 ^ 63 : Int) ≤ (width : Int) ∧ (width : Int) < 2 ^ 63
+      exact ⟨by omega, by omega⟩
+    have hsize := tailBitIntegerElementSize t
+    have hcount :
+        (BitIntegerEqualityBinding.elementSize t
+          (JuliaLean.base.abstractarray.eltypeArray JuliaLean.BootCov.JVal (some (JInt t))) * la).val =
+          (count : Int) := by
+      rw [hsize]
+      change wrapInt .i64 ((JInt.wrap .i64 (Int.ofNat width)).val * la.val) = (count : Int)
+      rw [hwidthval, hlav]
+      have hmul : (width : Int) * (oa.slots.length : Int) = (count : Int) := by
+        simp only [count, Int.natCast_mul, Int.mul_comm]
+      rw [hmul]
+      apply wrapInt_of_inRange .i64
+      change -(2 ^ 63 : Int) ≤ (count : Int) ∧ (count : Int) ≤ 2 ^ 63 - 1
+      change count < 2 ^ 63 at haCount
+      omega
+    have hmemcmp := gmMemcmp_evaluate bytes pa pb
+      (BitIntegerEqualityBinding.elementSize t
+        (JuliaLean.base.abstractarray.eltypeArray JuliaLean.BootCov.JVal (some (JInt t))) * la)
+      (by rw [hcount]; exact Int.natCast_nonneg _)
+    have hcountNat :
+        (BitIntegerEqualityBinding.elementSize t
+          (JuliaLean.base.abstractarray.eltypeArray JuliaLean.BootCov.JVal (some (JInt t))) * la).val.toNat = count := by
+      rw [hcount]
+      rfl
+    rw [hcountNat] at hmemcmp
+    have hc := gmCmem_val_range bytes pa.address.val.toNat pb.address.val.toNat count
+    have hcval : (JInt.wrap .i64 c.val).val = c.val := gmSmall_wrap_val c.val hc
+    have hresult := hcall.2 (JInt.wrap .i64 c.val) pa pb () () hab rfl rfl rfl rfl rfl rfl hmemcmp
+    have hzero : c.val = 0 ↔ oa.slots = ob.slots := by
+      exact (tailCmem_zero bytes pa.address.val.toNat pb.address.val.toNat count).trans
+        (tailBitIntegerContents t littleEndian bytes pa.address.val.toNat pb.address.val.toNat
+          oa.slots ob.slots hlen haSlots hbSlots)
+    refine ⟨(JInt.wrap .i64 c.val == (0 : JInt .i64)), hresult, ?_, ?_⟩
+    · change ((JInt.wrap .i64 c.val).val == (0 : JInt .i64).val) = true ↔ _
+      simp only [hcval, i64_zero_val, beq_iff_eq]
+      simpa only [BitIntegerEqualityBinding.values, hoa, hob] using hzero
+    · change ((JInt.wrap .i64 c.val).val == (0 : JInt .i64).val) = false ↔ _
+      simp only [hcval, i64_zero_val, beq_eq_false_iff_ne]
+      simpa only [BitIntegerEqualityBinding.values, hoa, hob] using not_congr hzero
+  · have hab : la ≠ lb := by
+      intro h
+      have hv := congrArg (fun value : JInt .i64 => value.val) h
+      rw [hlav, hlbv] at hv
+      exact hlen (Int.ofNat.inj hv)
+    have hvalues : oa.slots ≠ ob.slots := by
+      intro h
+      exact hlen (congrArg List.length h)
+    refine ⟨false, hcall.1 hab, ?_, ?_⟩
+    · constructor
+      · intro h
+        cases h
+      · intro h
+        have he : oa.slots = ob.slots := by
+          simpa only [BitIntegerEqualityBinding.values, hoa, hob] using h
+        exact False.elim (hvalues he)
+    · constructor
+      · intro _
+        simpa only [BitIntegerEqualityBinding.values, hoa, hob] using hvalues
+      · intro _
+        rfl
+
+theorem BitIntegerMemoryEqualityCorrectReasonable_proven :
+    BitIntegerMemoryEqualityCorrectReasonable :=
+  BitIntegerMemoryEqualityCorrectReasonable_weaken BitIntegerMemoryEqualityCorrect_proven
+
+end Layer2
 
 open JuliaLean.Registry
 def entries : List Entry :=
@@ -1977,17 +2431,31 @@ def entries : List Entry :=
       juliaFns := ["cmp(::Memory{UInt8}, ::Memory{UInt8})"],
       statement := "Byte-memory comparison follows lexicographic byte order, with memory length deciding ties after an equal prefix.",
       source := "base/genericmemory.jl:366-393", status := .proven,
-      prop := ``Round2.ByteMemoryComparisonCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group22.GenericmemoryByteComparisonV2_proven }
+      prop := ``Layer2.ByteMemoryComparisonCorrect, thm := some ``JuliaLean.Derived.Topic4.Group22.GenericmemoryByteComparisonV2_proven }
   , { id := "genericmemory-equal-bitinteger-memory-v2", juliaFile := "base/genericmemory.jl",
       juliaFns := ["==(a::M, b::M) where {M <: BitIntegerMemory}"],
       statement := "BitIntegerMemory values of different lengths compare unequal; equal-length values compare all stored bytes.",
-      source := "base/genericmemory.jl:378-393", status := .todo,
-      prop := ``Round2.BitIntegerMemoryEqualityCorrect, thm := none }
+      source := "base/genericmemory.jl:378-393", status := .proven,
+      prop := ``Layer2.BitIntegerMemoryEqualityCorrect,
+      thm := some ``Layer2.BitIntegerMemoryEqualityCorrect_proven,
+      rprop := some ``Layer2.BitIntegerMemoryEqualityCorrectReasonable,
+      rweaken := some ``Layer2.BitIntegerMemoryEqualityCorrectReasonable_weaken,
+      rstatus := .proven, rthm := some ``Layer2.BitIntegerMemoryEqualityCorrectReasonable_proven }
   , { id := "genericmemory-sorted-findall", juliaFile := "base/genericmemory.jl",
       juliaFns := ["findall(::Fix2{typeof(in),<:Union{Memory{<:Real},Real}}, ::Memory{<:Real})"],
       statement := "Sorted values and sorted search values use the sorted-search path; other inputs use general membership search.",
       source := "base/genericmemory.jl:395-401", status := .proven,
       prop := ``MemoryFindallUsesSortedSearch, thm := some ``memoryFindallUsesSortedSearch_proven }
+  , { id := "genericmemory-atomic-reference-errors", juliaFile := "base/genericmemory.jl",
+      juliaFns := ["getindex_atomic", "modifyindex_atomic!"],
+      statement := "Atomic reads and modifications preserve the exact reference-creation exception before any atomic operation.",
+      source := "base/genericmemory.jl:416-420,453-457", status := .proven,
+      prop := ``Coverage.AtomicReferenceErrors, thm := some ``Coverage.atomicReferenceErrors_proven }
+  , { id := "genericmemory-atomic-conversion-errors", juliaFile := "base/genericmemory.jl",
+      juliaFns := ["setindex_atomic!", "setindexonce_atomic!", "swapindex_atomic!", "replaceindex_atomic!"],
+      statement := "A converted value that fails the explicit element-type assertion raises the same exception before any atomic write.",
+      source := "base/genericmemory.jl:422-451,459-490", status := .proven,
+      prop := ``Coverage.AtomicConversionErrors, thm := some ``Coverage.atomicConversionErrors_proven }
   ]
 
 /-! Method -> property coverage. Pure forwarding/plumbing methods are listed above. -/
@@ -2005,10 +2473,11 @@ def entries : List Entry :=
 272,274,276,278,280 -> genericmemory-similar-extent
 283 -> genericmemory-byte-fill
 294,296 -> genericmemory-convert-promote
-265,266 -> Nothing to promise
+265 -> missing complete mixed-element-type _copyto_impl! composition
+266 -> genericmemory-range-getindex
 301 -> genericmemory-array-constructor-copy
 308,320 -> genericmemory-range-getindex
-322 -> Nothing to promise
+322 -> missing native Memory undef allocation composition
 326,333,339 -> genericmemory-setindex-semantics
 346,356 -> genericmemory-setindex-semantics; genericmemory-bulk-setindex-shape;
           memsafety-genericmemory-checked-callers
@@ -2016,7 +2485,8 @@ def entries : List Entry :=
 380 -> genericmemory-equal-bitinteger-memory
 395 -> genericmemory-sorted-findall
 404 -> genericmemory-indcopy-regions
-416,422,434,453,459,471 -> genericmemory-atomic-ordering
+416,453 -> genericmemory-atomic-reference-errors
+422,434,459,471 -> genericmemory-atomic-conversion-errors
 -/
 
 end JuliaLean.Proofs.base.genericmemory

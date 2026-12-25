@@ -1,0 +1,91 @@
+id: set-unique-view-partial-mutation
+covers:
+  - bitsetscov-set-unique
+title: "unique! accepts AbstractVector views, compacts their parents, then fails to resize"
+priority: P3
+kind: wrong-exception
+area: Sets
+files: [base/set.jl]
+functions: ["unique!(f, A::AbstractVector)", "unique!(A::AbstractVector)", "_unique!(f, A::AbstractVector, seen, current, i)", "_groupedunique!(A::AbstractVector)"]
+summary: |
+  unique!(identity, view([1, 1, 2], :)) and unique!(view([1, 1, 2], :))
+  dispatch to methods documented for AbstractVector. Both compact the duplicate
+  values into the view, changing its parent to [1, 2, 2], and then throw
+  MethodError because SubArray does not implement resize!. The call therefore
+  fails after modifying a common AbstractVector input.
+likelihood: |
+  Any duplicate-containing view reaches this failure. Full-vector views are a
+  common way to pass an array window without copying, and both the mapped and
+  one-argument public unique! forms accept them through AbstractVector dispatch.
+maybe_intended: |
+  Views cannot generally change length, and Julia does not promise rollback when
+  a mutating function throws. Closed issue #42065 makes that point for keepat!,
+  but Julia core still fixed its analogous broad AbstractVector method by
+  constraining supported inputs. The defect here is likewise the public
+  AbstractVector contract and dispatch that begin mutation despite lacking the
+  required resize!, rather than the absence of transactional rollback. Closed
+  issue #51006 (deleteat! on views, closed as not planned) shows maintainers do
+  not treat views as resizable, so the MethodError alone is expected; only the
+  mutation before it is the defect, which keeps this low priority.
+reproducer: |
+  parent = [1, 1, 2]
+  v = view(parent, :)
+  unique!(identity, v)
+output:
+  release: |
+    unique!(identity, v): MethodError; parent = [1, 2, 2]
+    unique!(v): MethodError; parent = [1, 2, 2]
+    REPRODUCED set-unique-view-partial-mutation
+  nightly: |
+    unique!(identity, v): MethodError; parent = [1, 2, 2]
+    unique!(v): MethodError; parent = [1, 2, 2]
+    REPRODUCED set-unique-view-partial-mutation
+reproduced: {release: true, nightly: true}
+expected: |
+  unique! should either support the accepted AbstractVector or reject a
+  non-resizable input before changing it. A full view should not be partially
+  compacted and only then fail on an implementation-detail resize! call.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/set.jl:344-348 documents unique!(f, A::AbstractVector) as selecting one
+  representative per mapped value and returning modified A. Lines 436-442
+  document unique!(A::AbstractVector) as removing duplicates and returning A.
+  Neither contract excludes views or requires callers to provide resize!.
+cause: |
+  The mapped path at base/set.jl:373-405 accepts AbstractVector, writes each new
+  representative forward at line 394, and only calls resize! at line 405. The
+  one-argument path at lines 470-477 recognizes the view as AbstractVector and,
+  because [1, 1, 2] is sorted, calls _groupedunique! at lines 417-433; that path
+  overwrites A[2] at line 428 before resize! fails at line 433. SubArray supports
+  element assignment through its parent but has no resize! method.
+possible_fix: |
+  Check that resize! is applicable before either compaction loop and reject an
+  unsupported vector before writing, or constrain unique! to resizable vector
+  types as keepat! was constrained after issue #42065. Preserve the generic path
+  for custom AbstractVectors that actually implement resize!.
+duplicates:
+  issues:
+    - {number: 42065, state: closed, relation: related}
+    - {number: 51006, state: closed, relation: related}
+  prs:
+    - {number: 30286, state: merged, relation: related}
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "unique! view"'
+    - 'gh search prs --repo JuliaLang/julia "unique! view"'
+    - 'gh search issues --repo JuliaLang/julia "unique! SubArray"'
+    - 'gh search prs --repo JuliaLang/julia "unique! SubArray"'
+    - 'gh search issues --repo JuliaLang/julia "resize! SubArray unique"'
+    - 'gh search prs --repo JuliaLang/julia "resize! SubArray unique"'
+    - 'gh search issues --repo JuliaLang/julia "unique! AbstractVector resize"'
+    - 'gh search prs --repo JuliaLang/julia "unique! AbstractVector resize"'
+    - 'gh search issues --repo JuliaLang/julia "unique! partially mutate"'
+    - 'gh search prs --repo JuliaLang/julia "unique! partially mutate"'
+  notes: |
+    No direct unique! duplicate was found. Closed issue #42065 reports the same
+    compact-then-fail pattern for keepat!(::AbstractVector) on a view; the fix
+    constrained that API to supported vector types. Closed issue #51006 discusses
+    why deleteat! cannot resize views. PR #30286 introduced the current unique!
+    compaction and resize structure, including support for resizable offset vectors.
+lean:
+  property: JuliaLean.Proofs.base.set.SetUniqueSpec
+  theorem: JuliaLean.Proofs.base.set.setUnique_refuted

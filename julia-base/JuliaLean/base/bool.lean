@@ -490,7 +490,7 @@ def boolFromReal {α : Type} (equal : α → Int → Jl Bool) (x : α) : Jl Bool
 
 end JuliaLean.base.bool
 
-namespace JuliaLean.base.bool.Archive20261101PrimitiveNot
+namespace JuliaLean.base.bool.ArchiveSectionAPrimitiveNot
 
 /--
 Julia source: base/bool.jl:13 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -540,7 +540,7 @@ def powBool (primitiveNot : Bool → Bool) (x y : Bool) : Bool :=
   JuliaLean.base.bool.orBool x
     (primitiveNot y)
 
-end JuliaLean.base.bool.Archive20261101PrimitiveNot
+end JuliaLean.base.bool.ArchiveSectionAPrimitiveNot
 
 namespace JuliaLean.NumMisc.Coverage
 

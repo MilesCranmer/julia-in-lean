@@ -1,0 +1,126 @@
+id: statistics-cor-self-alias-diagonal-one
+title: "Statistics.cor returns finite 1.0 instead of NaN or ArgumentError on NaN, Inf, constant, and empty inputs when x === y or on matrix diagonals"
+priority: P1
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions:
+  - "Statistics.cor(x::AbstractVector, y::AbstractVector)"
+  - "Statistics.cor(x::AbstractVecOrMat, y::AbstractVecOrMat; dims::Int=1)"
+  - "Statistics.cor(X::AbstractMatrix; dims::Int=1)"
+  - "Statistics.cov2cor!(C::AbstractMatrix{T}, xsd::AbstractArray)"
+summary: |
+  `Statistics.cor` silently returns finite `1.0` instead of `NaN` (or `ArgumentError` for empty
+  vectors) whenever the two arguments are the same object (`x === y`) or on the diagonal of a
+  one-argument correlation matrix `cor(X)`, even when the data contain `NaN`, `Inf`, zero variance
+  (constant values), or zero observations:
+  - `x = [NaN, 1.0, 2.0]`: `cor(x, x) === 1.0`, while `cor(x, copy(x)) === NaN`.
+  - `x = [1.0, 1.0, 1.0]`: `cor(x, x) === 1.0`, while `cor(x, copy(x)) === NaN`.
+  - `x = [Inf, 1.0, 2.0]`: `cor(x, x) === 1.0`, while `cor(x, copy(x)) === NaN`.
+  - `x = Float64[]`: `cor(x, x) === 1.0`, while `cor(x, copy(x))` throws `ArgumentError`.
+  - `X = [NaN 1.0; 2.0 3.0]`: `cor(X)[1, 1] === 1.0` and `cor(X, X)[1, 1] === 1.0`, while
+    `cor(X, copy(X))[1, 1] === NaN`.
+  - `X = ones(3, 2)`: `cor(X) == [1.0 NaN; NaN 1.0]`, while `cor(X, copy(X)) == [NaN NaN; NaN NaN]`.
+  Two-argument `cor(x, y)` violates referential transparency (`cor(x, x) !== cor(x, copy(x))`),
+  and one-argument `cor(X)` fabricates diagonal `1.0` for `NaN`, `Inf`, constant, and empty columns.
+likelihood: |
+  High: `cor(X)` on data matrices containing a constant feature, a `NaN` entry, a single row, or
+  an empty slice is everyday data-analysis code, and `cor(x, x)` / `cor(X, X)` arises directly in
+  pairwise correlation loops and self-correlation checks. Silently returning `1.0` hides `NaN`s and
+  degenerate zero-variance columns on the diagonal.
+maybe_intended: ""
+reproducer: |
+  using Statistics
+  x_nan = [NaN, 1.0, 2.0]
+  cor(x_nan, x_nan)          # 1.0 (expected NaN)
+  cor(x_nan, copy(x_nan))    # NaN
+
+  x_const = [1.0, 1.0, 1.0]
+  cor(x_const, x_const)      # 1.0 (expected NaN)
+  cor(x_const, copy(x_const))# NaN
+
+  x_empty = Float64[]
+  cor(x_empty, x_empty)      # 1.0 (expected ArgumentError)
+  cor(x_empty, copy(x_empty))# ArgumentError
+
+  X_nan = [NaN 1.0; 2.0 3.0]
+  cor(X_nan)                 # [1.0 NaN; NaN 1.0] (expected [NaN NaN; NaN 1.0])
+  cor(X_nan, copy(X_nan))    # [NaN NaN; NaN 0.9999999999999998]
+output:
+  release: |
+    cor([NaN, 1.0, 2.0], same) = 1.0 | cor(..., copy) = NaN
+    cor([1.0, 1.0, 1.0], same) = 1.0 | cor(..., copy) = NaN
+    cor([Inf, 1.0, 2.0], same) = 1.0 | cor(..., copy) = NaN
+    cor(Float64[], same) = 1.0 | cor(..., copy) = ArgumentError
+    cor([NaN 1.0; 2.0 3.0]) = [1.0 NaN; NaN 1.0]
+    cor(X_nan, X_nan)       = [1.0 NaN; NaN 1.0]
+    cor(X_nan, copy(X_nan)) = [NaN NaN; NaN 0.9999999999999998]
+    cor(ones(3, 2))               = [1.0 NaN; NaN 1.0]
+    cor(ones(3, 2), ones(3, 2))   = [NaN NaN; NaN NaN]
+    REPRODUCED statistics-cor-self-alias-diagonal-one
+  nightly: |
+    cor([NaN, 1.0, 2.0], same) = 1.0 | cor(..., copy) = NaN
+    cor([1.0, 1.0, 1.0], same) = 1.0 | cor(..., copy) = NaN
+    cor([Inf, 1.0, 2.0], same) = 1.0 | cor(..., copy) = NaN
+    cor(Float64[], same) = 1.0 | cor(..., copy) = ArgumentError
+    cor([NaN 1.0; 2.0 3.0]) = [1.0 NaN; NaN 1.0]
+    cor(X_nan, X_nan)       = [1.0 NaN; NaN 1.0]
+    cor(X_nan, copy(X_nan)) = [NaN NaN; NaN 0.9999999999999998]
+    cor(ones(3, 2))               = [1.0 NaN; NaN 1.0]
+    cor(ones(3, 2), ones(3, 2))   = [NaN NaN; NaN NaN]
+    REPRODUCED statistics-cor-self-alias-diagonal-one
+reproduced: {release: true, nightly: true}
+expected: |
+  `cor(x, x)` should agree with `cor(x, copy(x))` (returning `NaN` for `NaN`, `Inf`, and constant
+  vectors and throwing `ArgumentError` for empty vectors), and `cor(X)[j, j]` / `cor(X, X)[j, j]`
+  should return `NaN` whenever column `j` has zero, `NaN`, or `Inf` standard deviation, matching
+  `cor(X, copy(X))[j, j]`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027 (`Statistics.jl` `59c5fece0f64`).
+  `stdlib/Statistics/src/Statistics.jl:750-780` documents `cor(x, y)` as the Pearson correlation
+  between `x` and `y` and `cor(X)` as the Pearson correlation matrix of `X`. Pearson correlation
+  is a mathematical function of the element values (not object identity `===`), and the diagonal
+  entry `(j, j)` of `cor(X)` is the correlation of variable `j` with itself, which is undefined
+  (`NaN`) when the variance is zero or non-finite.
+cause: |
+  1. `stdlib/Statistics/src/Statistics.jl:761-767` and `774-780`:
+      function cor(x::AbstractVector, y::AbstractVector)
+          if x === y
+              cor(x)
+          else
+              corm(x, mean(x), y, mean(y))
+          end
+      end
+     `cor(x::AbstractVector{T})` (`Statistics.jl:746-747`) blindly returns `one(float(nonmissingtype(T)))`
+     without inspecting `x`, so `x === y` skips empty/constant/non-finite handling entirely.
+  2. `stdlib/Statistics/src/Statistics.jl:644-658`:
+      function cov2cor!(C::AbstractMatrix{T}, xsd::AbstractArray=sqrt.(view(C, diagind(C)))) where T
+          ...
+          C[j,j] = oneunit(T)
+     `cov2cor!` unconditionally overwrites `C[j, j]` with `oneunit(T)` even when `xsd[j]` is `0`,
+     `NaN`, or `Inf` (or `C[j, j]` is `0`, `NaN`, or `Inf`).
+possible_fix: |
+  In `cov2cor!(C, xsd)`, set `C[j, j] = (isfinite(xsd[j]) && !iszero(xsd[j])) ? oneunit(T) : convert(T, NaN)`
+  (or compute `C[j, j] / (xsd[j] * xsd[j])` when `!isfinite(xsd[j]) || iszero(xsd[j])`).
+  In `cor(x::AbstractVector, y::AbstractVector)`, do not short-circuit `x === y` to constant `1.0`
+  without checking non-emptiness, finiteness, and non-zero variance.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaStats/Statistics.jl --state all --limit 20 --search "cov2cor OR \"cor(\" NaN OR \"cor(\" diagonal OR constant"'
+    - 'gh issue list -R JuliaStats/Statistics.jl --state all --limit 20 --search "\"x === y\" OR \"cor(x, x)\" OR \"cor(X, X)\""'
+    - 'gh pr list -R JuliaStats/Statistics.jl --state all --limit 20 --search "cov2cor OR \"cor(\" diagonal OR \"cor(\" NaN"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "cov2cor! OR \"cor(\" diagonal NaN OR \"cor(x, x)\""'
+  notes: |
+    No matching upstream issue or PR found in JuliaStats/Statistics.jl or JuliaLang/julia.
+    JuliaStats/Statistics.jl#63 is about `cor([missing])`, #183 is about `missing` in matrix `cor`,
+    and #198 is about `oneunit` vs `one` for Unitful quantities.
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.StatisticsCorSelfAliasDiagonalOne.CorAliasAndDiagConsistent
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.StatisticsCorSelfAliasDiagonalOne.corAliasAndDiagConsistent_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.StatisticsCorSelfAliasDiagonalOne.corAliasAndDiagConsistent_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.StatisticsCorSelfAliasDiagonalOne.corAliasAndDiagConsistent_reasonable_refuted
+    Witness theorems: cor_nan_self_alias_returns_one, cor_const_self_alias_returns_one,
+    cor_empty_self_alias_returns_one in JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

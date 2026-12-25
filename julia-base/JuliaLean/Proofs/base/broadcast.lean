@@ -2,6 +2,7 @@ import JuliaLean.base.broadcast
 import JuliaLean.base.essentials
 import JuliaLean.base.anyall
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.operators
 import JuliaLean.base.range
 import JuliaLean.base.multidimensional
@@ -13,6 +14,7 @@ import JuliaLean.Proofs.base.broadcast.floating_refutations
 import JuliaLean.Proofs.base.broadcast.range_examples
 import JuliaLean.Proofs.base.broadcast.alias_examples
 import JuliaLean.Proofs.base.range.floating_support
+import JuliaLean.Proofs.base.int
 
 /-!
 # Specifications of `base/broadcast.jl`
@@ -1731,6 +1733,26 @@ theorem shapeMixedSingleton_refuted : ¬ ShapeMixedSingleton := by
   intro h
   have := ((h (.size (i64 3)) (.axis ⟨i64 1⟩)).1.mp bcs1Mixed_3_oneTo1).2.1
   exact this (by decide)
+def ShapeMixedSingletonReasonable : Prop :=
+  ∀ x y : Dim,
+    JuliaLean.Reasonable.ReasonableInt x.len →
+    JuliaLean.Reasonable.ReasonableInt y.len →
+    (bcs1Mixed x y = .error .dimensionMismatch ↔
+      (x.len ≠ 1 ∧ y.len ≠ 1 ∧ x.len ≠ y.len)) ∧
+    ∀ z, bcs1Mixed x y = .ok z → z.len = (if x.len = 1 then y.len else x.len)
+
+theorem ShapeMixedSingletonReasonable_weaken :
+    ShapeMixedSingleton → ShapeMixedSingletonReasonable := by
+  intro h x y _ _
+  exact h x y
+
+theorem ShapeMixedSingletonReasonable_refuted :
+    ¬ ShapeMixedSingletonReasonable := by
+  intro h
+  have bad := ((h (.size (i64 3)) (.axis ⟨i64 1⟩)
+    (by decide) (by decide)).1.mp bcs1Mixed_3_oneTo1).2.1
+  exact bad (by decide)
+
 
 
 /-- All dimension conflicts are rejected, including conflicts after singleton expansion. -/
@@ -1909,6 +1931,88 @@ theorem rangeNegUnsigned_refuted : ¬ RangeNegUnsigned := by
   rw [hzero, htwo] at this
   rw [rangeNegUnsigned_example.1, rangeNegUnsigned_example.2] at this
   exact absurd this (by decide)
+private def ReasonableURange (range : URange) : Prop :=
+  JuliaLean.Reasonable.ReasonableJInt range.lo ∧
+    JuliaLean.Reasonable.ReasonableJInt range.hi
+
+def RangeBroadcastPairReasonable : Prop :=
+  ∀ r1 r2 : URange, ReasonableURange r1 → ReasonableURange r2 →
+    match Range.m1198 RangeAddition.ordinalAdd r1 r2, bcAddVectors r1.elems r2.elems with
+    | .ok result, .ok values => observeResultRange (t := .i64) result = .ok values
+    | .error (.dimensionMismatch _), .error .dimensionMismatch => True
+    | _, _ => False
+
+theorem RangeBroadcastPairReasonable_weaken :
+    RangeBroadcastPair → RangeBroadcastPairReasonable := by
+  intro h r1 r2 _ _
+  exact h r1 r2
+
+theorem RangeBroadcastPairReasonable_refuted :
+    ¬ RangeBroadcastPairReasonable := by
+  intro h
+  have bad := h ⟨i64 1, i64 3⟩ ⟨i64 5, i64 5⟩
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+  rw [rangePair_example.1, rangePair_example.2] at bad
+  exact absurd bad (by decide)
+
+def RangeLdivTotalReasonable : Prop := RangeLdivTotal
+
+theorem RangeLdivTotalReasonable_weaken :
+    RangeLdivTotal → RangeLdivTotalReasonable := id
+
+theorem RangeLdivTotalReasonable_refuted :
+    ¬ RangeLdivTotalReasonable := rangeLdivTotal_refuted
+
+def RangeUnsignedFloatReasonable : Prop :=
+  ∀ (a s n : U64) (x : Int) (i : Nat),
+    JuliaLean.Reasonable.ReasonableJInt a →
+    JuliaLean.Reasonable.ReasonableJInt s →
+    JuliaLean.Reasonable.ReasonableJInt n →
+    JuliaLean.Reasonable.ReasonableInt x →
+    JuliaLean.Reasonable.ReasonableInt (i : Int) →
+    1 ≤ s.val → 1 ≤ i → (i : Int) ≤ n.val →
+    a.val + (n.val - 1) * s.val < 2 ^ 20 → -2 ^ 20 < x → x < 2 ^ 20 →
+    bcSubFloatElem a s n x i = .ok (a.val + ((i : Int) - 1) * s.val - x)
+
+theorem RangeUnsignedFloatReasonable_weaken :
+    RangeUnsignedFloat → RangeUnsignedFloatReasonable := by
+  intro h a s n x i _ _ _ _ _
+  exact h a s n x i
+
+theorem RangeUnsignedFloatReasonable_refuted :
+    ¬ RangeUnsignedFloatReasonable := by
+  intro h
+  have bad := h (JInt.lit .u64 1) (JInt.lit .u64 2) (JInt.lit .u64 3) 2 1
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  rw [rangeUnsignedFloat_example] at bad
+  exact absurd bad (by decide)
+
+def RangeNegUnsignedReasonable : Prop :=
+  ∀ lo hi : U8,
+    JuliaLean.Reasonable.ReasonableJInt lo →
+    JuliaLean.Reasonable.ReasonableJInt hi →
+    (do
+      let input ← colon2 (Num.lit (.bit .u8) lo.val) (Num.lit (.bit .u8) hi.val)
+      let result ← Range.m1179 first last step (fun value => .ok (Num.neg value))
+        Num.negate (fun start stop stride => colon3 start stride stop) input
+      observeIntegerRange (t := .u8) result) =
+      .ok ((urange8Elems lo hi).map (fun value => -value))
+
+theorem RangeNegUnsignedReasonable_weaken :
+    RangeNegUnsigned → RangeNegUnsignedReasonable := by
+  intro h lo hi _ _
+  exact h lo hi
+
+theorem RangeNegUnsignedReasonable_refuted :
+    ¬ RangeNegUnsignedReasonable := by
+  intro h
+  have bad := h (JInt.lit .u8 0) (JInt.lit .u8 2) (by decide) (by decide)
+  have hzero : (JInt.lit .u8 0).val = 0 := by decide
+  have htwo : (JInt.lit .u8 2).val = 2 := by decide
+  rw [hzero, htwo, rangeNegUnsigned_example.1, rangeNegUnsigned_example.2] at bad
+  exact absurd bad (by decide)
+
 
 end RangeProofs
 
@@ -1944,6 +2048,62 @@ theorem broadcastMulElementwise_refuted : ¬ BroadcastMulElementwise := by
     (.counted ⟨i8 64, i8 64, i64 3, i64 1, .bit .i8⟩) rfl rfl rfl (by decide) (by decide)
   change (Except.error (JlError.inexactError "Int8") : Jl Int) = .ok (-128) at bad
   cases bad
+def BroadcastAddLengthPreservedReasonable : Prop :=
+  ∀ (a b x : Num) (r : Rng) (s : ResultRng),
+    JuliaLean.Reasonable.ReasonableInt a.val →
+    JuliaLean.Reasonable.ReasonableInt b.val →
+    JuliaLean.Reasonable.ReasonableInt x.val →
+    colon2 a b = .ok r →
+    (ResultRng.ordinal <$> Range.m1188 first last
+      (fun left right => .ok (Num.add left right)) colon2 r x) = .ok s →
+    (resultLength s).map Num.val = (length r).map Num.val
+
+theorem BroadcastAddLengthPreservedReasonable_weaken :
+    BroadcastAddLengthPreserved → BroadcastAddLengthPreservedReasonable := by
+  intro h a b x r s _ _ _
+  exact h a b x r s
+
+theorem BroadcastAddLengthPreservedReasonable_refuted :
+    ¬ BroadcastAddLengthPreservedReasonable := by
+  intro h
+  have bad := h (i8 126) (i8 127) (i8 1) pair126 (.ordinal empty127)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  change (Except.ok (0 : Int) : Jl Int) = .ok 2 at bad
+  cases bad
+
+def BroadcastMulElementwiseReasonable : Prop :=
+  ∀ (a b x i : Num) (r : Rng) (s : ResultRng),
+    JuliaLean.Reasonable.ReasonableInt a.val →
+    JuliaLean.Reasonable.ReasonableInt b.val →
+    JuliaLean.Reasonable.ReasonableInt x.val →
+    JuliaLean.Reasonable.ReasonableInt i.val →
+    colon2 a b = .ok r →
+    Range.m1222 first step length
+      (fun left right => .ok (Num.mul left right))
+      (fun left right => .ok (Num.mul left right))
+      (fun firstValue stepValue count =>
+        countedRange (Num.add firstValue (Num.zero stepValue.ty)).ty
+          firstValue stepValue count) r x = .ok s →
+    i.ty = .bit .i64 → 1 ≤ i.val → i.val ≤ trueCount r →
+    (resultGetindex s i).map Num.val =
+      (getindex r i).map (fun value => (Num.mul value x).val)
+
+theorem BroadcastMulElementwiseReasonable_weaken :
+    BroadcastMulElementwise → BroadcastMulElementwiseReasonable := by
+  intro h a b x i r s _ _ _ _
+  exact h a b x i r s
+
+theorem BroadcastMulElementwiseReasonable_refuted :
+    ¬ BroadcastMulElementwiseReasonable := by
+  intro h
+  have bad := h (i8 1) (i8 3) (i8 64) (i64 2)
+    ⟨.unit, i8 1, i8 1, i8 3⟩
+    (.counted ⟨i8 64, i8 64, i64 3, i64 1, .bit .i8⟩)
+    (by decide) (by decide) (by decide) (by decide)
+    rfl rfl rfl (by decide) (by decide)
+  change (Except.error (JlError.inexactError "Int8") : Jl Int) = .ok (-128) at bad
+  cases bad
+
 end IntegerProofs
 
 namespace FloatProofs
@@ -1994,6 +2154,100 @@ def ScalarMulBroadcast : Prop := ∀ (a s b x : F64) (i : I64),
 
 theorem scalarMulBroadcast_refuted : ¬ ScalarMulBroadcast := fun h =>
   absurd (h fzero (dec 1 10) (dec 3 10) (dec 3) (i64 4)) (by decide +kernel)
+def LinRangeShiftElementwiseReasonable : Prop :=
+  ∀ (a b x : F64) (n i : I64) (subtract : Bool),
+    JuliaLean.Reasonable.ReasonableF64 a →
+    JuliaLean.Reasonable.ReasonableF64 b →
+    JuliaLean.Reasonable.ReasonableF64 x →
+    JuliaLean.Reasonable.ReasonableJInt n →
+    JuliaLean.Reasonable.ReasonableJInt i →
+    okThen (Lin.mk' a b n) fun r =>
+      okThen
+        (if subtract then
+          Range.m1210 Lin.start Lin.stop Lin.len
+            (fun left right => .ok (F64.sub left right)) Lin.mk' r x
+        else
+          Range.m1196 Lin.start Lin.stop Lin.len
+            (fun left right => .ok (F64.add left right)) Lin.mk' r x) fun q =>
+        1 ≤ i.val → i.val ≤ r.len.val →
+          F64.isequal (q.unsafeGet i)
+            (if subtract then F64.sub (r.unsafeGet i) x
+             else F64.add (r.unsafeGet i) x) = true
+
+theorem LinRangeShiftElementwiseReasonable_weaken :
+    LinRangeShiftElementwise → LinRangeShiftElementwiseReasonable := by
+  intro h a b x n i subtract _ _ _ _ _
+  exact h a b x n i subtract
+
+theorem LinRangeShiftElementwiseReasonable_refuted :
+    ¬ LinRangeShiftElementwiseReasonable := by
+  intro h
+  exact absurd
+    (h fzero F64.one (dec 2) (i64 7) (i64 2) false
+      (by decide) (by decide) (by decide) (by decide) (by decide))
+    (by decide +kernel)
+
+def StepRangeLenDivElementwiseReasonable : Prop :=
+  ∀ (a s x : F64) (n i : I64),
+    JuliaLean.Reasonable.ReasonableF64 a →
+    JuliaLean.Reasonable.ReasonableF64 s →
+    JuliaLean.Reasonable.ReasonableF64 x →
+    JuliaLean.Reasonable.ReasonableJInt n →
+    JuliaLean.Reasonable.ReasonableJInt i →
+    okThen (rangeStartStepLength a s n) fun r =>
+      okThen
+        (Range.m1231 SRL.ref SRL.step SRL.length SRL.offset
+          (fun value => .ok value.toF) (fun left right => .ok (F64.div left right))
+          (fun _ => "Float64") (fun ref scalar => .ok (ref.divF scalar))
+          (fun stepValue scalar => .ok (stepValue.divF scalar))
+          (fun _ => SRL.mk') r x) fun q =>
+        1 ≤ i.val → i.val ≤ r.len.val →
+          F64.isequal (q.unsafeGet i) (F64.div (r.unsafeGet i) x) = true
+
+theorem StepRangeLenDivElementwiseReasonable_weaken :
+    StepRangeLenDivElementwise → StepRangeLenDivElementwiseReasonable := by
+  intro h a s x n i _ _ _ _ _
+  exact h a s x n i
+
+theorem StepRangeLenDivElementwiseReasonable_refuted :
+    ¬ StepRangeLenDivElementwiseReasonable := by
+  intro h
+  exact absurd
+    (h fzero (dec 1 4) (dec 3) (i64 6) (i64 6)
+      (by decide) (by decide) (by decide) (by decide) (by decide))
+    (by decide +kernel)
+
+def ScalarMulBroadcastReasonable : Prop :=
+  ∀ (a s b x : F64) (i : I64),
+    JuliaLean.Reasonable.ReasonableF64 a →
+    JuliaLean.Reasonable.ReasonableF64 s →
+    JuliaLean.Reasonable.ReasonableF64 b →
+    JuliaLean.Reasonable.ReasonableF64 x →
+    JuliaLean.Reasonable.ReasonableJInt i →
+    okThen (colon a s b) fun r =>
+      okThen (SRL.scalarMul x r) fun product =>
+        okThen
+          (Range.m1216 SRL.ref SRL.step SRL.length SRL.offset
+            (fun value => .ok value.toF) (fun left right => .ok (F64.mul left right))
+            (fun _ => "Float64") (fun scalar ref => .ok (ref.mulF scalar))
+            (fun scalar stepValue => .ok (stepValue.mulF scalar))
+            (fun _ => SRL.mk') r x) fun broadcast =>
+          1 ≤ i.val → i.val ≤ r.len.val →
+            F64.isequal (product.unsafeGet i) (broadcast.unsafeGet i) = true
+
+theorem ScalarMulBroadcastReasonable_weaken :
+    ScalarMulBroadcast → ScalarMulBroadcastReasonable := by
+  intro h a s b x i _ _ _ _ _
+  exact h a s b x i
+
+theorem ScalarMulBroadcastReasonable_refuted :
+    ¬ ScalarMulBroadcastReasonable := by
+  intro h
+  exact absurd
+    (h fzero (dec 1 10) (dec 3 10) (dec 3) (i64 4)
+      (by decide) (by decide) (by decide) (by decide) (by decide))
+    (by decide +kernel)
+
 
 end FloatProofs
 namespace AliasProofs
@@ -2013,6 +2267,57 @@ theorem selfAssignFresh_refuted : ¬ SelfAssignFresh := by
   have expected : freshSelfAdd [3] [10,20,30] [.ints [1,1,2]] 1 = [11,21,30] := by decide
   rw [actual, expected] at bad
   contradiction
+private def ReasonableIdx : Idx → Prop
+  | .scalar value => JuliaLean.Reasonable.ReasonableInt value
+  | .urange lo hi =>
+      JuliaLean.Reasonable.ReasonableInt lo ∧
+        JuliaLean.Reasonable.ReasonableInt hi
+  | .srange start step count =>
+      JuliaLean.Reasonable.ReasonableInt start ∧
+        JuliaLean.Reasonable.ReasonableInt step ∧
+        JuliaLean.Reasonable.ReasonableInt (count : Int)
+  | .ints values => ∀ value ∈ values, JuliaLean.Reasonable.ReasonableInt value
+  | .carts rank values =>
+      JuliaLean.Reasonable.ReasonableInt (rank : Int) ∧
+        ∀ row ∈ values, ∀ value ∈ row, JuliaLean.Reasonable.ReasonableInt value
+
+def SelfAssignFreshReasonable : Prop :=
+  ∀ (dims : List Nat) (mem : List Int) (I : List Idx) (c : Int),
+    (∀ dim ∈ dims, JuliaLean.Reasonable.ReasonableInt (dim : Int)) →
+    (∀ value ∈ mem, JuliaLean.Reasonable.ReasonableInt value) →
+    (∀ index ∈ I, ReasonableIdx index) →
+    JuliaLean.Reasonable.ReasonableInt c →
+    mem.length = dims.foldr (· * ·) 1 → InBounds dims (positions I) →
+    AliasExamples.bcSelfAdd dims mem I c = freshSelfAdd dims mem I c
+
+theorem SelfAssignFreshReasonable_weaken :
+    SelfAssignFresh → SelfAssignFreshReasonable := by
+  intro h dims mem indices c _ _ _ _
+  exact h dims mem indices c
+
+theorem SelfAssignFreshReasonable_refuted :
+    ¬ SelfAssignFreshReasonable := by
+  intro h
+  have bad := h [3] [10, 20, 30] [.ints [1, 1, 2]] 1
+    (by decide) (by decide)
+    (by
+      intro index hindex
+      simp only [List.mem_singleton] at hindex
+      subst index
+      change ∀ value ∈ [1, 1, 2], JuliaLean.Reasonable.ReasonableInt value
+      intro value hvalue
+      simp at hvalue
+      rcases hvalue with rfl | rfl <;> decide)
+    (by decide) (by decide) (by decide)
+  have actual :
+      AliasExamples.bcSelfAdd [3] [10, 20, 30] [.ints [1, 1, 2]] 1 =
+        [12, 21, 30] := by decide
+  have expected :
+      freshSelfAdd [3] [10, 20, 30] [.ints [1, 1, 2]] 1 =
+        [11, 21, 30] := by decide
+  rw [actual, expected] at bad
+  contradiction
+
 end AliasProofs
 
 
@@ -2785,66 +3090,110 @@ def entries : List Entry := [
     statement := "r .+ x on an integer unit range has the same length as r (as the elementwise broadcast does).",
     source := "base/broadcast.jl:783 broadcast docstring: broadcast applies f elementwise", status := .refuted,
     prop := ``IntegerProofs.BroadcastAddLengthPreserved, thm := some ``IntegerProofs.broadcastAddLength_refuted ,
+    rprop := some ``IntegerProofs.BroadcastAddLengthPreservedReasonable,
+    rweaken := some ``IntegerProofs.BroadcastAddLengthPreservedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``IntegerProofs.BroadcastAddLengthPreservedReasonable_refuted,
     issue := "Existing refutation retained; see bugs/ranges-broadcast-add-length.yaml" },
   { id := "ranges-broadcast-mul-elementwise", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(*, ::AbstractRange, ::Number)@1222"],
     statement := "(r .* x)[i] equals r[i] * x for every valid index i of an integer range.",
     source := "base/broadcast.jl:783 broadcast docstring: broadcast applies f elementwise", status := .refuted,
     prop := ``IntegerProofs.BroadcastMulElementwise, thm := some ``IntegerProofs.broadcastMulElementwise_refuted ,
+    rprop := some ``IntegerProofs.BroadcastMulElementwiseReasonable,
+    rweaken := some ``IntegerProofs.BroadcastMulElementwiseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``IntegerProofs.BroadcastMulElementwiseReasonable_refuted,
     issue := "Existing refutation retained; see bugs/ranges-broadcast-mul-elementwise.yaml" },
   { id := "floatranges-scalar-mul-broadcast", juliaFile := "base/broadcast.jl",
     juliaFns := ["*(::Real, ::StepRangeLen{<:Real,<:TwicePrecision})", "broadcasted(*, ::Number, ::StepRangeLen)@1216"],
     statement := "x * r and x .* r have identical elements for a Float64 range r.",
     source := "base/arraymath.jl:54 (*(::Number, ::AbstractArray) is broadcasting)", status := .refuted,
     prop := ``FloatProofs.ScalarMulBroadcast, thm := some ``FloatProofs.scalarMulBroadcast_refuted ,
+    rprop := some ``FloatProofs.ScalarMulBroadcastReasonable,
+    rweaken := some ``FloatProofs.ScalarMulBroadcastReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``FloatProofs.ScalarMulBroadcastReasonable_refuted,
     issue := "Existing refutation retained; see bugs/floatranges-scalar-mul-broadcast.yaml" },
   { id := "broadcastviews-repeated-index-alias", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.Broadcast.broadcast_unalias", "Base.Broadcast.preprocess", "copyto!(::AbstractArray, ::Broadcasted{Nothing})"],
     statement := "dest .= dest .+ c for a view dest equals computing dest .+ c into a fresh array first, as P[I...] .+= c does.",
     source := "base/broadcast.jl:995-1001 (comment: the indices on the LHS and RHS will always match); base/views.jl:297-303 (@views docstring)", status := .refuted,
     prop := ``AliasProofs.SelfAssignFresh, thm := some ``AliasProofs.selfAssignFresh_refuted ,
+    rprop := some ``AliasProofs.SelfAssignFreshReasonable,
+    rweaken := some ``AliasProofs.SelfAssignFreshReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``AliasProofs.SelfAssignFreshReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastviews-repeated-index-alias.yaml" },
   { id := "broadcastviews-range-singleton", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(::DefaultArrayStyle{1}, ::typeof(+), ::AbstractRange, ::AbstractRange)@1198", "+(::OrdinalRange, ::OrdinalRange)"],
     statement := "r1 .+ r2 for two UnitRange{Int}s equals collect(r1) .+ collect(r2): a length-1 range is expanded and only unequal non-singleton lengths throw DimensionMismatch.",
     source := "manual doc/src/manual/arrays.md:1133-1135 (broadcast expands singleton dimensions); base/broadcast.jl:531", status := .refuted,
     prop := ``RangeProofs.RangeBroadcastPair, thm := some ``RangeProofs.rangeBroadcastPair_refuted ,
+    rprop := some ``RangeProofs.RangeBroadcastPairReasonable,
+    rweaken := some ``RangeProofs.RangeBroadcastPairReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``RangeProofs.RangeBroadcastPairReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastviews-range-singleton.yaml" },
   { id := "broadcastviews-range-ldiv", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(::DefaultArrayStyle{1}, ::typeof(\\), ::Number, ::StepRangeLen)"],
     statement := "x .\\ r returns a range for every floating-point colon range r = a:s:b.",
     source := "invariant (x .\\ r computes x \\ r[i]); base/operators.jl:683-685 (\\ docstring)", status := .refuted,
     prop := ``RangeProofs.RangeLdivTotal, thm := some ``RangeProofs.rangeLdivTotal_refuted ,
+    rprop := some ``RangeProofs.RangeLdivTotalReasonable,
+    rweaken := some ``RangeProofs.RangeLdivTotalReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``RangeProofs.RangeLdivTotalReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastviews-range-ldiv.yaml" },
   { id := "broadcastviews-range-unsigned-float", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(::DefaultArrayStyle{1}, ::typeof(-), ::AbstractRange, ::Number)", "Base.floatrange", "unsafe_getindex(::StepRangeLen, ::Integer)"],
     statement := "r .- x for an unsigned StepRange{UInt64,UInt64} r and an integral x::Float64 has the elements r[i] - x of collect(r) .- x (small values, exact Float64 arithmetic).",
     source := "invariant (range broadcast methods, base/broadcast.jl:1174-1242, are optimizations of elementwise broadcast)", status := .refuted,
     prop := ``RangeProofs.RangeUnsignedFloat, thm := some ``RangeProofs.rangeUnsignedFloat_refuted ,
+    rprop := some ``RangeProofs.RangeUnsignedFloatReasonable,
+    rweaken := some ``RangeProofs.RangeUnsignedFloatReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``RangeProofs.RangeUnsignedFloatReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastviews-range-unsigned-float.yaml" },
   { id := "broadcastviews-range-negate-unsigned", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(::DefaultArrayStyle{1}, ::typeof(-), ::OrdinalRange)@1179"],
     statement := ".-r for r::UnitRange{UInt8} has the elements of .-collect(r).",
     source := "invariant (range broadcast methods, base/broadcast.jl:1174-1242, are optimizations of elementwise broadcast)", status := .refuted,
     prop := ``RangeProofs.RangeNegUnsigned, thm := some ``RangeProofs.rangeNegUnsigned_refuted ,
+    rprop := some ``RangeProofs.RangeNegUnsignedReasonable,
+    rweaken := some ``RangeProofs.RangeNegUnsignedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``RangeProofs.RangeNegUnsignedReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastviews-range-negate-unsigned.yaml" },
   { id := "broadcastviews-shape-mixed-singleton", juliaFile := "base/broadcast.jl",
     juliaFns := ["_bcs1(::Integer,axis)@532", "_bcs1(axis,::Integer)@533"],
     statement := "_bcs1 on an Int size and a one-based axis (either order) throws exactly when both lengths differ from 1 and from each other, and otherwise returns an entry of the non-singleton length.",
     source := "base/broadcast.jl:506-518 (broadcast_shape docstring), 531 and 536 (singletons broadcast)", status := .refuted,
     prop := ``SizesProofs.ShapeMixedSingleton, thm := some ``SizesProofs.shapeMixedSingleton_refuted ,
+    rprop := some ``SizesProofs.ShapeMixedSingletonReasonable,
+    rweaken := some ``SizesProofs.ShapeMixedSingletonReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``SizesProofs.ShapeMixedSingletonReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastviews-shape-mixed-singleton.yaml" },
   { id := "broadcastcov-linrange-shift-elementwise", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(::DefaultArrayStyle{1}, ::typeof(+), ::LinRange, ::Number)@1196", "broadcasted(::DefaultArrayStyle{1}, ::typeof(-), ::LinRange, ::Number)@1210"],
     statement := "Broadcasting + or - between a Float64 LinRange and a scalar has the same Float64 elements as applying the operation to each original element.",
     source := "base/broadcast.jl:785-792 (broadcast applies the function over container elements)", status := .refuted,
     prop := ``FloatProofs.LinRangeShiftElementwise, thm := some ``FloatProofs.linRangeShiftElementwise_refuted ,
+    rprop := some ``FloatProofs.LinRangeShiftElementwiseReasonable,
+    rweaken := some ``FloatProofs.LinRangeShiftElementwiseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``FloatProofs.LinRangeShiftElementwiseReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastcov-linrange-shift-elementwise.yaml" },
   { id := "broadcastcov-steprangelen-div-elementwise", juliaFile := "base/broadcast.jl",
     juliaFns := ["broadcasted(::DefaultArrayStyle{1}, ::typeof(/), ::StepRangeLen, ::Number)@1231"],
     statement := "Broadcast division of a Float64 StepRangeLen by a scalar has the same Float64 elements as dividing each original element.",
     source := "base/broadcast.jl:785-792 (broadcast applies the function over container elements)", status := .refuted,
     prop := ``FloatProofs.StepRangeLenDivElementwise, thm := some ``FloatProofs.stepRangeLenDivElementwise_refuted ,
+    rprop := some ``FloatProofs.StepRangeLenDivElementwiseReasonable,
+    rweaken := some ``FloatProofs.StepRangeLenDivElementwiseReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``FloatProofs.StepRangeLenDivElementwiseReasonable_refuted,
     issue := "Existing refutation retained; see bugs/broadcastcov-steprangelen-div-elementwise.yaml" },
   { id := "broadcast-unexpanded-coordinates", juliaFile := "base/broadcast.jl", juliaFns := ["newindex(::CartesianIndex, keep, Idefault)@593"],
     statement := "Index remapping preserves all coordinates when no dimension is expanded.",
@@ -3170,7 +3519,7 @@ theorem DimensionFailureClass_proven : DimensionFailureClass := by
 
 end JuliaLean.Proofs.base.broadcast.Models1Group12
 
-namespace JuliaLean.ChatGPT.Batch9.Group15
+namespace JuliaLean.Derived.Topic9.Group15
 open JuliaLean JuliaLean.C
 open JuliaLean.base.broadcast
 open JuliaLean.base.broadcast.Models1Group12
@@ -3399,7 +3748,7 @@ theorem Models1G12LiftchunksBoolean_proven : JuliaLean.Proofs.base.broadcast.Mod
   intro ChunkRef head tail
   exact (chunkLifting_observation tail.values tail.lengthFits).2 head
 
-end JuliaLean.ChatGPT.Batch9.Group15
+end JuliaLean.Derived.Topic9.Group15
 
 namespace JuliaLean.Proofs.base.broadcast
 
@@ -3414,31 +3763,31 @@ def entriesModels1Group12 : List JuliaLean.Registry.Entry := [
     juliaFns := ["_chunkop(::Union{typeof(&),typeof(*),typeof(min)}, args)", "_chunkop(::Union{typeof(|),typeof(max)}, args)", "_chunkop(::typeof(xor), args)", "_chunkop(::typeof(nand), args)", "_chunkop(::typeof(nor), args)", "_chunkop(::typeof(!=), ::Tuple{Any,Any})"],
     statement := "The selected global binary chunk functions compute the correct scalar Boolean operation at every bit position of every pair of UInt64 input words.",
     source := "base/broadcast.jl:1075-1092 (chunk-level Boolean equivalence invariant)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.GlobalChunkBinaryLanes, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.Models1G12ChunkGlobalBinaryLanes_proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.GlobalChunkBinaryLanes, thm := some ``JuliaLean.Derived.Topic9.Group15.Models1G12ChunkGlobalBinaryLanes_proven,
     notes := "Closed function-object selection reuses the existing numbered bodies. Concrete applications reuse existing integer and Boolean combinator models with fixed callees. Independent arithmetic bit observation; no supplied callee-correctness laws. Application of these global function objects at other Julia types/arities is not claimed by this invariant." },
 { id := "broadcast-chunk-global-unary-lanes", juliaFile := "base/broadcast.jl",
     juliaFns := ["_chunkop(::Union{typeof(~),typeof(!)}, args)", "_chunkop(::typeof(identity), args)"],
     statement := "The selected unary chunk complement flips every UInt64 bit and the selected identity function preserves every bit, for all input words and all 64 positions.",
     source := "base/broadcast.jl:1075-1090 (chunk-level Boolean equivalence invariant); base/operators.jl:605 (identity)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.GlobalChunkUnaryLanes, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.Models1G12ChunkGlobalUnaryLanes_proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.GlobalChunkUnaryLanes, thm := some ``JuliaLean.Derived.Topic9.Group15.Models1G12ChunkGlobalUnaryLanes_proven,
     notes := "Concrete complement reuses base.int.bnot. The identity interpreter branch directly mirrors operators.jl:605 because that module has no supplied prebuilt import." },
 { id := "broadcast-chunk-comparison-lanes", juliaFile := "base/broadcast.jl",
     juliaFns := ["_chunkop(::typeof(==), ::Tuple{Any,Any})", "_chunkop(::typeof(<), ::Tuple{Any,Any})", "_chunkop(::typeof(<=), ::Tuple{Any,Any})", "_chunkop(::typeof(>), ::Tuple{Any,Any})", "_chunkop(::typeof(>=), ::Tuple{Any,Any})"],
     statement := "The five returned comparison closures, applied to UInt64 chunk words, compare the Boolean values independently at each of the 64 bit positions, using the ordinary scalar order false < true.",
     source := "base/broadcast.jl:1075-1096 (chunk-level Boolean equivalence invariant)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.ComparisonChunkLanes, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.Models1G12ChunkComparisonLanes_proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.ComparisonChunkLanes, thm := some ``JuliaLean.Derived.Topic9.Group15.Models1G12ChunkComparisonLanes_proven,
     notes := "Useful partial result: the full user-extensible application domain of the returned closures remains blocked. These properties cover all UInt64 chunk inputs and are not a claim of arbitrary-type closure correctness. The concrete applications reuse the existing numbered closure bodies with actual JInt primitive models, not assumed callbacks." },
 { id := "broadcast-liftchunks-bitarray", juliaFile := "base/broadcast.jl",
     juliaFns := ["liftchunks(args::Tuple{<:BitArray,Vararg{Any}})"],
     statement := "Lifting a constructible tuple beginning with a BitArray preserves all chunks-vector object identities and positions, expands every Boolean to its value in all 64 bits, and raises MethodError exactly when an unsupported argument occurs.",
     source := "base/broadcast.jl:1113-1116 (chunk lifting and scalar expansion invariants)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.LiftBitArrayArguments, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.Models1G12LiftchunksBitarray_proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.LiftBitArrayArguments, thm := some ``JuliaLean.Derived.Topic9.Group15.Models1G12LiftchunksBitarray_proven,
     notes := "Full dispatched BitArray-head domain, including unsupported tail values and aliased vector references. The native-Int tuple bound is a representation invariant. Error message details are not part of the contract." },
 { id := "broadcast-liftchunks-boolean", juliaFile := "base/broadcast.jl",
     juliaFns := ["liftchunks(args::Tuple{<:Bool,Vararg{Any}})"],
     statement := "Lifting a constructible tuple beginning with a Boolean repeats every Boolean at all 64 output positions, retains subsequent chunks-vector references in order, and raises MethodError exactly when an unsupported argument occurs.",
     source := "base/broadcast.jl:1113-1116 (chunk lifting and scalar expansion invariants)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.LiftBooleanArguments, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.Models1G12LiftchunksBoolean_proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models1Group12.LiftBooleanArguments, thm := some ``JuliaLean.Derived.Topic9.Group15.Models1G12LiftchunksBoolean_proven,
     notes := "Full dispatched Boolean-head domain; both Bool values and every supported or unsupported tail are included. Uses JInt UInt64 words and a native-Int tuple bound, with no callback correctness premise." },
 { id := "broadcast-dimension-error-class", juliaFile := "base/broadcast.jl",
     juliaFns := ["throwdm"],
@@ -4320,7 +4669,7 @@ def proposedEntries : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Similar.RuntimeContract,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Similar.RuntimeContract_proven,
-    notes := "Reuses the unchanged JuliaLean.base.broadcast.Lazy.m229. The packet's dispatch-parameter rule permits its axes and three-argument similar callees because the source signature leaves relevant type parameters open. Arbitrary CoreM results, exceptions, divergence, worlds and nonstandard dimensions are covered. Scripted observations are proof-side specifications, not model callbacks with assumed correctness. " }
+    notes := "Reuses the unchanged JuliaLean.base.broadcast.Lazy.m229. The open-dispatch rule permits its axes and three-argument similar callees because the source signature leaves relevant type parameters open. Arbitrary CoreM results, exceptions, divergence, worlds and nonstandard dimensions are covered. Scripted observations are proof-side specifications, not model callbacks with assumed correctness. " }
 ]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.Similar
@@ -4877,7 +5226,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.BooleanDefaultAllocation,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.BooleanDefaultAllocation_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-boolean-conflict-allocation", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.similar(::Broadcasted{ArrayConflict}, ::Type{Bool}, dims)"],
     statement := "The ArrayConflict Boolean adapter passes the unchanged dims object to the same fixed BitArray allocation interface, preserving all selected outcomes and effects.",
@@ -4885,7 +5234,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.BooleanConflictAllocation,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.BooleanConflictAllocation_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-axes-property-dispatch", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.axes(bc::Broadcasted)"],
     statement := "Axes discovery observes the axes property exactly once before selecting _axes, retains the original wrapper and exact property result, and cannot execute later calls after a failed property read.",
@@ -4893,7 +5242,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.AxesPropertyBeforeDispatch,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.AxesPropertyBeforeDispatch_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-unset-axes-splat", juliaFile := "base/broadcast.jl",
     juliaFns := ["_axes(bc::Broadcasted, ::Nothing)"],
     statement := "The Nothing-axes helper reads the actual args property before splatting that value through the existing _apply_iterate primitive with the correct iterate and combine_axes bindings. Arbitrary iterable, failure and world outcomes are retained.",
@@ -4901,7 +5250,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.UnsetAxesSplatPreserved,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.UnsetAxesSplatPreserved_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-argtype-declared-type", juliaFile := "base/broadcast.jl",
     juliaFns := ["argtype(bc::Broadcasted)"],
     statement := "The internal value-level argtype adapter dispatches on the wrapper runtime type, without reading the current argument field or coercing the type-level result. Its single call preserves all effects and outcomes.",
@@ -4909,7 +5258,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.ArgtypeUsesDeclaredType,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.ArgtypeUsesDeclaredType_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-eachindex-trait-order", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.eachindex(bc::Broadcasted)"],
     statement := "Index iteration first observes the selected IndexStyle result and then passes that exact value together with the original wrapper to eachindex. Custom traits, errors, worlds and divergence remain unrestricted.",
@@ -4917,7 +5266,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.EachindexTraitBeforeSelection,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.EachindexTraitBeforeSelection_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-eachindex-axes-order", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.eachindex(s::IndexStyle, bc::Broadcasted)"],
     statement := "The style-specific iteration adapter evaluates axes before _eachindex and preserves both the original style and exact returned axes, including nonstandard indexing objects and all failure effects.",
@@ -4925,7 +5274,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.EachindexAxesBeforeSelection,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.EachindexAxesBeforeSelection_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-cartesian-index-tuple", juliaFile := "base/broadcast.jl",
     juliaFns := ["_eachindex(::IndexCartesian, t::Tuple)"],
     statement := "Cartesian _eachindex passes the original tuple object exactly once to selected CartesianIndices construction and transports every result, exception, changed world or divergence without replacing its axes.",
@@ -4933,7 +5282,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.CartesianTupleIdentity,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.CartesianTupleIdentity_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-linear-index-construction", juliaFile := "base/broadcast.jl",
     juliaFns := ["_eachindex(s::IndexLinear, t::Tuple)"],
     statement := "Linear _eachindex constructs indices from the original tuple before dispatching eachindex with the original style and exact constructor result. Failure or divergence in construction prevents iteration.",
@@ -4941,7 +5290,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.LinearConstructionBeforeIteration,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.LinearConstructionBeforeIteration_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-index-style-declared-type", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.IndexStyle(bc::Broadcasted)"],
     statement := "The value-level IndexStyle method dispatches on the wrapper runtime type, preserving arbitrary custom trait results and effects without restricting the result to builtin linear/cartesian tags.",
@@ -4949,7 +5298,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.IndexStyleUsesDeclaredType,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.IndexStyleUsesDeclaredType_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-ndims-custom-result", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.ndims(bc::Broadcasted)"],
     statement := "The value-level dimensionality query dispatches on the wrapper runtime type and returns any selected ndims result unchanged, with no invented Int assertion, natural-number conversion or error recovery.",
@@ -4957,7 +5306,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.NdimsRetainsCustomResult,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.NdimsRetainsCustomResult_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-length-shape-product", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.length(bc::Broadcasted)"],
     statement := "Length computes size first and forwards its exact returned object to prod, retaining arbitrary product values, mutation effects, errors and divergence instead of imposing native array or arithmetic assumptions.",
@@ -4965,7 +5314,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.LengthPreservesShapeAndProduct,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.LengthPreservesShapeAndProduct_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-initial-iterator-state", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.iterate(bc::Broadcasted)"],
     statement := "Initial Broadcasted iteration calls eachindex before the two-argument iterate method and places that exact iterator object in a one-field tuple. The original wrapper, selected outcomes and all runtime effects are retained.",
@@ -4973,7 +5322,7 @@ def entryProposals : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.InitialIteratorObjectPreserved,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Forward.InitialIteratorObjectPreserved_proven,
-    notes := "Full runtime-value domain under the packet's open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
+    notes := "Full runtime-value domain under the open-dispatch rule. No callee laws, native-only dimensions or one-based-index restrictions. Observational success/error/divergence specification; " },
   { id := "broadcast-linear-indices-final-assertion", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.LinearIndices(bc::Broadcasted{<:Any,<:Tuple{Any}})"],
     statement := "LinearIndices evaluates axes and the selected constructor before its exact LinearIndices{1} assertion, preserves the constructor result on success, and propagates each earlier failure or divergence at the correct site. A failing final assertion produces the installed TypeError with the exact expected and actual values.",
@@ -5358,7 +5707,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:437-438; base/broadcast.jl:416-420 (recursive evaluation, argument identity and failure invariants)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.CombineStyles.VariadicObservations,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastCombineStylesVariadicRecursion_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastCombineStylesVariadicRecursion_proven,
     notes := "Full heterogeneous, native-size-bounded input tuples and current-world method selection. Covers combineSuffix and its real combineTwo dependency. Source438 recursion is implemented structurally, never supplied by a callback. Expected observations use a closed-form prefix/suffix/reverse-join grammar, with no callee laws." }
 ]
 
@@ -5830,7 +6179,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:502-504; base/broadcast.jl:489-500 (axes combination and evaluation invariants)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.CombineAxes.VariadicRuntimeContract,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastCombineAxesVariadicRecursion_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastCombineAxesVariadicRecursion_proven,
     notes := "Full heterogeneous native-size-bounded tuples, unrestricted axis values and current-world custom dispatch. Covers combineSuffix, combineOne, combineTwo and missingNullary. Known recursion is explicit, never a supplied callback. Empty/nullary failure uses the installed runtime worldAge/throwObj protocol with the actual Base function identity; no type-directed nullary selection exists in the pinned method table." },
   { id := "broadcast-combine-axes-binary-order", juliaFile := "base/broadcast.jl",
     juliaFns := ["combine_axes(A, B)"],
@@ -5923,7 +6272,7 @@ def proposedEntries : List Entry := [
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.AxisTypes.OneToConversionObservations,
     thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.AxisTypes.OneToConversionObservations_proven,
-    notes := "The source leaves the OneTo element type unfixed, so constructor selection is open under the packet rule. No fixed-width or ordinary-axis restriction is imposed." },
+    notes := "The source leaves the OneTo element type unfixed, so constructor selection is open under the open-dispatch rule. No fixed-width or ordinary-axis restriction is imposed." },
   { id := "broadcast-axis-unitrange-conversion", juliaFile := "base/broadcast.jl",
     juliaFns := ["axistype(a, b)"],
     statement := "The selected fallback applies UnitRange to native Int before converting the exact first axis, preserving all selected values, errors and effects over arbitrary axis input types.",
@@ -6177,7 +6526,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:595; base/essentials.jl:880-894; base/tuple.jl:33 (eagerness, exception-class and argument identity invariants)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex.IntegerManyRuntimeProtocol,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastNewindexIntegerEagerRuntime_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastNewindexIntegerEagerRuntime_proven,
     notes := "All Integer/custom conversion/default types and arbitrary returned values admitted. Canonical Tuple/Int and Bool-selection behavior is explicit; only selected custom methods stay open. Covers tupleGet, callIfElse and missingIfElse. No callee laws or proofs." },
   { id := "broadcast-newindex-integer-one-eager-runtime", juliaFile := "base/broadcast.jl",
     juliaFns := ["newindex(i::Integer, keep::Tuple{Bool}, idefault)"],
@@ -6185,7 +6534,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:596; base/tuple.jl:33; base/essentials.jl:880-894 (eager read and original-value identity invariants)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex.IntegerOneRuntimeProtocol,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastNewindexIntegerOneEagerRuntime_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastNewindexIntegerOneEagerRuntime_proven,
     notes := "Concrete keep-field read and installed Index.m596 selection. Generic defaults and selected ifelse extensions retain the full runtime domain. Covers callIfElse/missingIfElse; no selected-callee correctness law." }
 ]
 
@@ -6409,21 +6758,6 @@ recursion through every empty/custom terminal. All statements are unproved. -/
 def RuntimeContract : Prop :=
   EagerReadFailures ∧ CustomDispatchContract ∧ FiniteRecursionContract
 
-/-- Proposed entry for entriesModels2Group5. -/
-def proposedEntries : List Entry := [
-  { id := "broadcast-remap-eager-recursion-effects",
-    juliaFile := "base/broadcast.jl",
-    juliaFns := ["_newindex(I, keep, Idefault)",
-      "_newindex(I, keep::Tuple{}, Idefault)",
-      "_newindex(I::Tuple{}, keep, Idefault)",
-      "_newindex(I::Tuple{}, keep::Tuple{}, Idefault)"],
-    statement := "The generic remapper eagerly reads keep, index and default before ifelse, traverses tails in source order, executes its actual recursive Base bodies, truncates through the correct empty method, and assembles tuple suffixes on return. Custom methods retain their exact arguments, results, errors, divergence and worlds; failures suppress every later read and suspended splat.",
-    source := "base/broadcast.jl:573-582,598-602; base/essentials.jl:881-894",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Remap.RuntimeContract,
-    thm := none,
-    notes := "Complete Value/CoreM partial_fixpoint model, with no List restriction, structural-decrease hypothesis or caller fuel. Reuses NewIndex.callIfElse and installed Index.m600/m601/m602. Registered property covers actual generic/empty/custom recursive helper branches, eager failures over all callees, all custom ifelse/suffix outcomes, and closed-form traces for arbitrary positive finite recursion depths. Lists/cursors in properties are observation data only. No proofs or compilation claims." }
-]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.Remap
 
@@ -6887,7 +7221,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:619-630; doc/src/devdocs/boundscheck.md:70-79",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.CartesianIntegerObservations,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastIndexCartesianRecursiveProvenance_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastIndexCartesianRecursiveProvenance_proven,
     notes := "CoreM partial_fixpoint admits repeated conversion and divergence, with no fuel cutoff or callback for the method's own recursion. Pure dispatch metadata sees the actual current world; only genuinely selected different methods use the open _getindex call. The property covers runMethod and its generic/custom/conversion branches." },
   { id := "broadcast-index-linear-recursive-provenance", juliaFile := "base/broadcast.jl",
     juliaFns := ["_getindex(s::IndexLinear, bc, I::CartesianIndex)"],
@@ -6895,7 +7229,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:619-630; doc/src/devdocs/boundscheck.md:70-79",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.LinearCartesianObservations,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastIndexLinearRecursiveProvenance_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastIndexLinearRecursiveProvenance_proven,
     notes := "Full Value domain supports custom and offset axes and arbitrary constructor/indexing results. Known recursion is the explicit shared partial fixed point; no callee-success or terminal-dispatch assumption narrows the property." },
   { id := "broadcast-index-tuple-constructor-identity", juliaFile := "base/broadcast.jl",
     juliaFns := ["to_index(Is::Tuple)"],
@@ -6999,7 +7333,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:635-638 (explicit bounds-check control/effect invariant)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.CheckedBounds.CartesianRuntime,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastCheckboundsCartesianEffects_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastCheckboundsCartesianEffects_proven,
     notes := "Reuses the unchanged installed effectful bounds driver. The necessary booleanContext lowering is covered in all Bool/non-Bool cases. No arbitrary predicate correctness or guaranteed BoundsError premise is imposed on custom dispatch. Unchecked." },
   { id := "broadcast-checkbounds-integer-effects", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.checkbounds(bc::Broadcasted, I::Integer)"],
@@ -7007,7 +7341,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:640-643 (explicit bounds-check control/effect invariant)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.CheckedBounds.IntegerRuntime,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastCheckboundsIntegerEffects_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastCheckboundsIntegerEffects_proven,
     notes := "Reuses the unchanged installed effectful bounds driver. The necessary booleanContext lowering is covered in all Bool/non-Bool cases. No arbitrary predicate correctness or guaranteed BoundsError premise is imposed on custom dispatch. Unchecked." }
 ]
 
@@ -7025,7 +7359,7 @@ open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservatio
 
 /-- Only the actual property/axes calls are observed. The dispatch selector
 sees the arbitrary payload world of the preceding property result, never a
-synthetic expected answer or a frozen entry-time world. -/
+synthetic expected answer or an entry-time world. -/
 def observingAxes {W L : Type} (core : CoreOps (World W L) L)
     (select : Value L → W → AxesMethod) : AxesOps (World W L) L where
   toCoreOps := (observingContexts (fun _ => core)).inContext true
@@ -7141,7 +7475,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:660-669 (stored-wrapper and axis forwarding invariants)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Extrusion.AxesRecursiveObservations,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastExtrudedAxesRecursion_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastExtrudedAxesRecursion_proven,
     notes := "Full runtime Value domain and unfixed Extruded parameters. Existing pure Index.m669 cannot preserve effects/errors or selected recursive dispatch. The additive model uses CoreM partial_fixpoint, with no fuel or own-recursion callback. Pure AxesMethod metadata and AxesOps are covered." },
   { id := "broadcast-extruded-getindex-order-context", juliaFile := "base/broadcast.jl",
     juliaFns := ["_broadcast_getindex(b::Extruded, i)"],
@@ -7426,7 +7760,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:679-684,689-693,704 (recursive evaluation and static-type invariants)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.BroadcastEvaluation.SecondTypeRecursiveObservations,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastEvalSecondStaticTypeRecursion_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastEvalSecondStaticTypeRecursion_proven,
     notes := "CoreM partial_fixpoint reexecutes selected self689 with actual nested T; only genuinely different selected element methods use the open call. Closed-form descent/terminal/reverse-unwind observations impose no termination or callee laws. Covers ElementMethod and SecondOps; arbitrary dynamic property results may cycle." },
   { id := "broadcast-eval-two-static-types", juliaFile := "base/broadcast.jl",
     juliaFns := ["_broadcast_getindex(bc::Broadcasted{<:Any,<:Any,<:Any,<:Tuple{Ref{Type{T}},Ref{Type{S}},Vararg{Any}}}, I) where {T,S}"],
@@ -7677,24 +8011,6 @@ private theorem singletonContract_proved : SingletonContract := by
       subst_vars
       simp [bind, pure]
 
-def proposedEntries : List Entry := [
-  { id := "broadcast-tuple-gather-recursion-effects",
-    juliaFile := "base/broadcast.jl", juliaFns := ["_getindex(args::Tuple, I)"],
-    statement := "Tuple gathering reads each head and broadcasts it at the unchanged index before obtaining its tail; selected Base recursion executes explicitly, and tuple suffixes are assembled on return. Native and custom tuple reads, both propagated bounds contexts, singleton/empty/custom terminal methods and all errors, divergence, effects and aliases are retained.",
-    source := "base/broadcast.jl:700-702; base/tuple.jl:33; doc/src/devdocs/boundscheck.md:70-79",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Gather.GenericContract,
-    thm := none,
-    notes := "Todo: needs selected partial-fixpoint trace induction for GenericContract, with three descent replies per generic frame, singleton/empty/custom terminals and reverse splat reply indexing; prefix-failure cases alone do not settle it." },
-  { id := "broadcast-singleton-gather-provenance",
-    juliaFile := "base/broadcast.jl", juliaFns := ["_getindex(args::Tuple{Any}, I)"],
-    statement := "Singleton tuple gathering performs exactly one selected tuple head access and one broadcast getindex using that actual head and original index, returns the exact broadcast result in a singleton tuple, preserves the applicable bounds context, and stops at either operation's original error or divergence with its world intact.",
-    source := "base/broadcast.jl:701; base/tuple.jl:33; doc/src/devdocs/boundscheck.md:70-79",
-    status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Gather.SingletonContract,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Gather.singletonContract_proved,
-    notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." }
-]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.Gather
 
@@ -8216,42 +8532,6 @@ private theorem fallbackObservations_proved : FallbackObservations := by
         JuliaLean.base.boot.objV, JuliaLean.base.boot.strV, JuliaLean.base.boot.coreV,
         Except.toOption, Option.get] <;> rfl
 
-def proposedEntries : List Entry := [
-  { id := "broadcast-sample-broadcasted-provenance", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_bc_eltype(bc::Broadcasted, i)"],
-    statement := "A completed Broadcasted sample reads f before args, preserves exact consumed-prefix effects and errors, and on success returns the final splat reply from the captured f applied to the actual selected argument-sampling result. Known empty sampling is explicit; nested sampling uses actual mutual recursion and current-world dispatch.",
-    source := "base/broadcast.jl:744,747-754 (source-order, consumed-prefix and result-provenance invariant)",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.BroadcastedRuntimeInvariant,
-    thm := none,
-    notes := "Todo: needs mutual run fixed-point induction establishing SuccessAccounting and ErrorAccounting through nested sampling before BroadcastedCompletionInvariant and its finite-leaf and initial-failure conjuncts can be combined." },
-  { id := "broadcast-sample-number-outcome", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_bc_eltype(x::Number, i)"],
-    statement := "Number sampling invokes _broadcast_getindex with the unchanged original value and index and preserves every selected result, error, runtime world and divergence.",
-    source := "base/broadcast.jl:747 (argument and outcome identity invariant)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.NumberObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.numberObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-sample-tuple-outcome", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_bc_eltype(x::Tuple, i)"],
-    statement := "Tuple sampling passes the exact original tuple and unrestricted index to _broadcast_getindex once and preserves its complete selected runtime outcome.",
-    source := "base/broadcast.jl:748 (argument and outcome identity invariant)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.TupleObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.tupleObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-sample-fallback-assertion", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_bc_eltype(x, i)"],
-    statement := "Fallback sampling executes the real inference barrier, samples before querying eltype, and returns the sampled reply exactly when the installed type assertion succeeds; otherwise it throws the exact TypeError. Every preceding call error or divergence prevents later effects.",
-    source := "base/broadcast.jl:751; base/essentials.jl:1211; installed boot.typeassert",
-    status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.FallbackObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.fallbackObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-sample-arguments-recursive-provenance", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_bc_eltypes(args::Tuple, i)"],
-    statement := "Recursive argument sampling preserves the original first-slot/tail accesses, samples before tail lookup, and on success tuple-splats the actual head-sampling and recursive suffix results. All completed paths preserve exact operation/reply/world accounting; errors are unchanged runtime replies or the exact source751 assertion error.",
-    source := "base/broadcast.jl:753-754,744-751 (recursive composition and provenance invariant)",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.ArgumentsRuntimeInvariant,
-    thm := none, notes := "Todo: needs mutual run fixed-point induction for head/tail sample composition, preserving suffix replies and distinguishing propagated failures from the source751 dynamic type-assertion error." }
-]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling
 
@@ -8560,53 +8840,6 @@ private theorem combineEltypesObservations_proved : CombineEltypesObservations :
       have hcases : position = 0 ∨ position = 1 ∨ position = 2 := by omega
       rcases hcases with rfl | rfl | rfl <;> simp_all [bind, pure, List.append_assoc] <;> omega
 
-def proposedEntries : List Entry := [
-  { id := "broadcast-result-eltype-bottom-gate", juliaFile := "base/broadcast.jl",
-    juliaFns := ["result_eltype(bc::Broadcasted)"],
-    statement := "Result inference queries the original broadcast's indices and their element type, passes its actual runtime type plus that reply to TupleOrBottom, and skips reflection/promotion exactly on bottom. Otherwise reflection receives _bc_eltype and the exact argument object, then promotion receives the exact inferred reply; all effects/errors/divergence retain source order.",
-    source := "base/broadcast.jl:756-761 (bottom short circuit, identity and evaluation invariant)",
-    status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.ResultEltypeObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.resultEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-legacy-broadcasted-eltype-order", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_broadcast_getindex_eltype(bc::Broadcasted)"],
-    statement := "The retained Broadcasted element-type helper captures f before args, then passes those exact property values to combine_eltypes and preserves its complete runtime outcome.",
-    source := "base/broadcast.jl:765 (property order and result identity)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.BroadcastedEltypeObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.broadcastedEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-legacy-eltype-outcome", juliaFile := "base/broadcast.jl",
-    juliaFns := ["_broadcast_getindex_eltype(A)"],
-    statement := "The retained generic element-type helper invokes eltype on the unchanged original value once and preserves every returned type/object, error, world and divergence.",
-    source := "base/broadcast.jl:766 (argument and outcome identity)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.OtherEltypeObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.otherEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-eltypes-singleton-order", juliaFile := "base/broadcast.jl",
-    juliaFns := ["eltypes(t::Tuple{Any})"],
-    statement := "Singleton element-type construction indexes the original tuple by native one, queries that exact element, then calls TupleOrBottom on its exact reply, preserving all source-positioned outcomes.",
-    source := "base/broadcast.jl:769 (evaluation and provenance invariant)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.OneEltypeObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.oneEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-eltypes-pair-eager-order", juliaFile := "base/broadcast.jl",
-    juliaFns := ["eltypes(t::Tuple{Any,Any})"],
-    statement := "Both pair element queries are eager and left to right, with the first query complete before the second indexing operation. TupleOrBottom receives both exact replies; a bottom first reply does not skip second-side errors or effects.",
-    source := "base/broadcast.jl:770 (eagerness, order and provenance invariant)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.TwoEltypeObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.twoEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
-  { id := "broadcast-eltypes-tail-recursive-provenance", juliaFile := "base/broadcast.jl",
-    juliaFns := ["eltypes(t::Tuple)"],
-    statement := "Generic eltypes starts with the original tuple's tail and performs its own recursive dispatch explicitly. A completed bottom branch returns the actual Union{} constant; a completed composition ends with the original head query, the actual child type's parameters read, and the exact final splat. All completed paths preserve reply/world/prefix accounting and unchanged errors.",
-    source := "base/broadcast.jl:768-771 (tail-first recursion, bottom propagation and composition provenance)",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.TupleEltypesRuntimeInvariant,
-    thm := none, notes := "Todo: needs run fixed-point induction for TupleEltypesCompletionInvariant, retaining arbitrary tail types, bottom early returns, parameter-property/splat suffixes and exact consumed-reply accounting." },
-  { id := "broadcast-combine-eltypes-bottom-gate", juliaFile := "base/broadcast.jl",
-    juliaFns := ["combine_eltypes(f, args::Tuple)"],
-    statement := "combine_eltypes queries the actual supplied tuple, skips both inference calls exactly on bottom, otherwise reflects the original callable on that exact argument object and promotes the exact reflection reply. All selected results, errors, mutation worlds and divergence remain in source order.",
-    source := "base/broadcast.jl:774-778 (bottom short circuit, callable identity and inference order)",
-    status := .proven,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.CombineEltypesObservations,
-    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.combineEltypesObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." }
-]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference
 
@@ -9009,9 +9242,9 @@ def proposedEntries : List Entry := [
     juliaFns := ["materialize!(dest, x)"],
     statement := "Generic materialize! preserves the original destination and singleton value through every axes/constructor/instantiate frame, explicitly recurses according to current-world dispatch, and retains exact terminal or nonterminal observation prefixes with all errors, mutations and divergence.",
     source := "base/broadcast.jl:924 (recursive evaluation and identity invariant)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion.FallbackBangRuntime,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion.fallbackBangRuntime_proven,
     notes := "Todo: needs induction on frontier windows relating fallbackBang/run to three-call recursive frames, current-world terminal selection and untouched failure/divergence suffixes; no termination or constructor-result law is available." },
   { id := "broadcast-materialize-broadcasted-style", juliaFile := "base/broadcast.jl",
     juliaFns := ["materialize!(dest, bc::Broadcasted{<:Any})"],
@@ -9424,17 +9657,17 @@ def proposedEntries : List Entry := [
     juliaFns := ["copyto!(dest::AbstractArray, bc::Broadcasted)"],
     statement := "Generic copyto! applies Broadcasted{Nothing}, converts the exact source, and redispatches with the unchanged destination. Every own conversion repeats explicitly with current-world selection; arbitrary-depth traces preserve converted provenance, failure worlds and genuine divergence, with no fabricated terminal result.",
     source := "base/broadcast.jl:980-993 (conversion, recursive provenance and propagation invariants)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch.GenericRecursiveObservations,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch.genericRecursiveObservations_proven,
     notes := "Todo: needs run fixed-point trace induction for repeated Nothing conversions and current-world generic/scalar/custom redispatch, matching GenericRecursiveObservations at every frontier window." },
   { id := "broadcast-copyto-scalar-short-circuit", juliaFile := "base/broadcast.jl",
     juliaFns := ["copyto!(dest::AbstractArray, bc::Broadcasted{<:AbstractArrayStyle{0}})"],
     statement := "Scalar copyto! respects identity→singleton-type→flatness short circuit, rereads args only on the successful shortcut, then performs the selected scalar read and fill. False routes perform actual conversion and method redispatch; non-Bool flatness throws before the shortcut. Every arbitrary result, error and mutation world remains intact.",
     source := "base/broadcast.jl:983-993 (short-circuit, argument identity and mutation/error invariants)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch.ScalarObservations,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_copyto_scalar_short_circuit_proven,
     notes := "Todo: needs scalarFast observation proof for identity/isa/flatness short circuit and exact TypeError, composed with the conversion redispatch invariant for every failed shortcut." }
 ]
 
@@ -9663,9 +9896,9 @@ def proposedEntries : List Entry := [
     juliaFns := ["preprocess(dest, bc::Broadcasted)"],
     statement := "Broadcasted preprocessing preserves its early style/function values across all recursive argument effects, then reads axes immediately before constructing with those exact values. The actual constructor result/world is returned, including arbitrary custom nested processing.",
     source := "base/broadcast.jl:1007 (mutation-sensitive field provenance and constructor boundary)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing.BroadcastedBoundaryObservations,
-    thm := none, notes := "Todo: needs mutual run success-accounting induction to expose the final constructor reply and split nested argument effects from the captured style/function prefix and axes suffix." },
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_preprocess_broadcasted_boundary_proven, notes := "Todo: needs mutual run success-accounting induction to expose the final constructor reply and split nested argument effects from the captured style/function prefix and axes suffix." },
   { id := "broadcast-preprocess-fallback-order", juliaFile := "base/broadcast.jl",
     juliaFns := ["preprocess(dest, x)"],
     statement := "Fallback preprocessing unaliases the exact original destination/source before extruding its actual reply, preserving every selected result, exception, mutation world and divergence in that order.",
@@ -9677,24 +9910,24 @@ def proposedEntries : List Entry := [
     juliaFns := ["preprocess_args(dest, args::Tuple)"],
     statement := "Generic tuple preprocessing reads native index one of the original tuple and completes through a tuple splat with a singleton processed-head container followed by the actual processed-tail object. The last splat's result/world is preserved across arbitrary recursive/custom processing.",
     source := "base/broadcast.jl:1010 (original indexing, tuple packaging and final outcome invariants)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing.ArgumentsBoundaryObservations,
-    thm := none, notes := "Todo: needs mutual run success-accounting induction establishing LastReplyReturned and the original head-read/final-splat event decomposition across arbitrary custom or cyclic nested arguments." },
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_preprocess_args_splat_boundary_proven, notes := "Todo: needs mutual run success-accounting induction establishing LastReplyReturned and the original head-read/final-splat event decomposition across arbitrary custom or cyclic nested arguments." },
   { id := "broadcast-preprocess-singleton-packaging", juliaFile := "base/broadcast.jl",
     juliaFns := ["preprocess_args(dest, args::Tuple{Any})"],
     statement := "Singleton tuple preprocessing starts with the original native-one read and returns exactly a singleton tuple containing a processed runtime value, retaining arbitrary nested/custom processing without unwrapping or splatting that value.",
     source := "base/broadcast.jl:1011 (singleton shape and original-index provenance)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing.SingletonPackaging,
-    thm := none, notes := "Todo: needs mutual run event-prefix preservation for the nested preprocess result, then singleton packing; arbitrary recursive return worlds cannot be assumed to extend the initial head-read history." },
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_preprocess_singleton_packaging_proven, notes := "Todo: needs mutual run event-prefix preservation for the nested preprocess result, then singleton packing; arbitrary recursive return worlds cannot be assumed to extend the initial head-read history." },
   { id := "broadcast-preprocess-recursive-error-worlds", juliaFile := "base/broadcast.jl",
     juliaFns := ["preprocess(dest, bc::Broadcasted)", "preprocess(dest, x)",
       "preprocess_args(dest, args::Tuple)", "preprocess_args(dest, args::Tuple{Any})"],
     statement := "At every mutual preprocessing depth, a returned error is the exact first actual operation failure after a successful prefix, with its current mutation world and all later operations untouched. The canonical empty tuple branch is pure and invokes no head/getter/alias operation.",
     source := "base/broadcast.jl:1007-1012 (arbitrary-depth exception provenance and empty-base invariant)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing.RecursiveContracts,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_preprocess_recursive_error_worlds_proven,
     notes := "Todo: needs mutual run fixed-point induction proving RetainedError with AllReturned prefixes and event/reply length equality; the pure empty branch alone does not settle RecursiveContracts." }
 ]
 
@@ -9837,15 +10070,117 @@ def InnerPositivePrefixes : Prop :=
 def RuntimeContract : Prop :=
   EntryRuntime ∧ OuterPrefixRuntime ∧ InnerShortCircuit ∧ InnerPositivePrefixes
 
+private theorem observedNothing {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (v : Value L) :
+    (observingOps core).same v (JuliaLean.base.boot.nothingV (observingOps core)) =
+      core.same v (JuliaLean.base.boot.nothingV core) := rfl
+
+private theorem observedInt {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    {t : IntTy} (v : JInt t) :
+    JuliaLean.base.boot.intV (observingOps core) v = JuliaLean.base.boot.intV core v := rfl
+
+private theorem observedCall {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (f : Value L) (args : List (Value L)) :
+    (observingOps core).call f args = observe (.call f args) := rfl
+
+private theorem observedField {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (obj field : Value L) :
+    (observingOps core).getfield obj field = observe (.getfield obj field) := rfl
+
+private theorem outerDone {W L S : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (range outerRange next : Value L) (state : S)
+    (body : Value L → S → CoreM (ProbeWorld W L) L S)
+    (done : core.same next (JuliaLean.base.boot.nothingV core) = true) :
+    outer (observingOps core) bindings range outerRange next state body = pure state := by
+  rw [outer.eq_def]
+  simp only [observedNothing, done, ite_true]
+
+private theorem entryRuntime : EntryRuntime := by
+  intro W L S core bindings range state body values worlds initial history suffix
+  dsimp only
+  cases done : core.same (values 1) (JuliaLean.base.boot.nothingV core) <;>
+    simp [fold, outerDone, done, observedCall, observe, successfulReplies, List.ofFn_succ,
+      List.ofFn_zero, Fin.forall_fin_succ, bind, pure, List.append_assoc]
+
+private theorem outerPrefixRuntime : OuterPrefixRuntime := by
+  intro W L S core bindings range outerRange next state body values worlds initial history suffix
+  dsimp only
+  rw [outer.eq_def]
+  cases done : core.same next (JuliaLean.base.boot.nothingV core) <;>
+    simp [done, observedNothing, observedCall, observedField, observedInt, observe,
+      successfulReplies, List.ofFn_succ, List.ofFn_zero,
+      Fin.forall_fin_succ, bind, pure, List.append_assoc]
+
+private def simdFlag {W L : Type} (core : CoreOps W L) (value : Value L) : Option Bool :=
+  match value with | .leaf leaf => core.asBool leaf | _ => none
+
+private theorem simdBoolean {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext (observingOps core) value =
+      match simdFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem innerShortCircuit : InnerShortCircuit := by
+  intro W L S core bindings range outerIndex count counter state body comparison initial
+    returnedWorld failureWorld error history suffix
+  dsimp only
+  rw [inner.eq_def]
+  have flagEq : (match comparison with | .leaf leaf => core.asBool leaf | _ => none) =
+    simdFlag core comparison := rfl
+  rw [flagEq]
+  cases flag : simdFlag core comparison with
+  | none =>
+    simp [flag, simdBoolean, observedCall, observedInt, observe, JuliaLean.base.boot.throwTypeError,
+      JuliaLean.base.boot.throwObj, throw, bind, pure, List.append_assoc]
+    rfl
+  | some flagValue =>
+    cases flagValue <;> simp [flag, simdBoolean, observedCall, observedInt, observe,
+      bind, pure, List.append_assoc] at *
+
+private theorem innerPositivePrefixes : InnerPositivePrefixes := by
+  intro W L core bindings range outerIndex count counter state bodyFunction
+    values worlds initial history suffix
+  dsimp only
+  rw [inner.eq_def]
+  have unfoldFlag (n) : (match values n with | .leaf leaf => core.asBool leaf | _ => none) =
+      simdFlag core (values n) := rfl
+  rw [unfoldFlag 0]
+  cases first : simdFlag core (values 0) with
+  | none => trivial
+  | some b =>
+    cases b
+    · trivial
+    · rw [unfoldFlag 4]
+      cases fourth : simdFlag core (values 4) with
+      | none =>
+        simp [PrefixFailures, first, simdBoolean, observedCall, observedInt, observe, List.range_succ,
+          Fin.forall_fin_succ, bind, pure, List.append_assoc]
+        simp only [inner.eq_def (observingOps core) bindings range outerIndex count (values 3)
+          (values 2)]
+        simp [simdBoolean, observedCall, observedInt, observe, bind, pure, List.append_assoc]
+      | some b =>
+        cases b <;>
+          simp [PrefixFailures, first, simdBoolean, observedCall, observedInt, observe, List.range_succ,
+            Fin.forall_fin_succ, bind, pure, List.append_assoc]
+        all_goals
+          simp only [inner.eq_def (observingOps core) bindings range outerIndex count (values 3)
+            (values 2)]
+          simp [fourth, simdBoolean, observedCall, observedInt, observe, bind, pure, List.append_assoc]
+
+theorem RuntimeContract_proven : RuntimeContract :=
+  ⟨entryRuntime, outerPrefixRuntime, innerShortCircuit, innerPositivePrefixes⟩
+
 def proposedEntries : List Entry := [
   { id := "broadcast-simd-expansion-effects", juliaFile := "base/simdloop.jl",
     juliaFns := ["@simd runtime expansion used by broadcast copy methods"],
     statement := "The exact SIMD expansion obtains and iterates its outer range before reading both iterator fields, then performs the distinct zero/positive and inner comparison stages. Exhaustion/false suppress body work, non-Bool raises TypeError, each actual SIMD index reaches the body with current state, and addition/next comparisons follow completed body effects without losing errors, divergence or worlds.",
     source := "base/simdloop.jl:66-86; base/broadcast.jl:1015-1032,1035-1072,1120-1130",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.SimdLoop.RuntimeContract,
-    thm := none,
-    notes := "Todo: needs composed EntryRuntime, OuterPrefixRuntime, InnerShortCircuit and InnerPositivePrefixes proofs for both partial loops, with arbitrary body state/worlds and non-Bool comparison errors." }
+    thm := some ``RuntimeContract_proven }
 ]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.SimdLoop
@@ -10054,9 +10389,9 @@ def proposedEntries : List Entry := [
     juliaFns := ["copyto!(dest::AbstractArray, bc::Broadcasted{Nothing})"],
     statement := "Plain broadcast copying preserves repeated-axis and identity-shortcut order, continues after a returned custom throwdm, and performs actual recursive copy selection or the exact inbounds SIMD expansion. Every loop body reads before writing the exact value at the same destination index, and all failures retain their original mutation world and unused operations.",
     source := "base/broadcast.jl:1015-1031; base/simdloop.jl:66-86 (guard, alias, context, iteration and error-world invariants)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.PlainCopy.RuntimeContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_copyto_plain_runtime_proven,
     notes := "Todo: needs RecursiveErrorsKeepWorlds fixed-point induction through self redispatch and generic SIMD loops, including conditional TypeErrors; finite guard/read-write/entry observations do not settle the full RuntimeContract." }
 ]
 
@@ -10437,23 +10772,404 @@ def RuntimeContract : Prop :=
 def NativeSIMDContract : Prop :=
   NativeMetadataContract ∧ NativeFoldContract ∧ NativeBodyFailureContract
 
+open JuliaLean.Reasonable
+
+def NativeSIMDContractReasonable : Prop :=
+  ((∀ (range : JuliaLean.base.range.UnitRange (JInt .i64)),
+    ReasonableJInt range.start → ReasonableJInt range.stop →
+    nativeLength range = .ok (JInt.lit .i64 (1 + range.stop.val - range.start.val))) ∧
+  (∀ (range : JuliaLean.base.range.UnitRange (JInt .i64)),
+    ReasonableJInt range.start → ReasonableJInt range.stop →
+    nativeIterate range none =
+      if range.stop.val < range.start.val then .ok none
+      else .ok (some (range.start, range.start))) ∧
+  (∀ (range : JuliaLean.base.range.UnitRange (JInt .i64)) (state : JInt .i64),
+    ReasonableJInt range.start → ReasonableJInt range.stop → ReasonableJInt state →
+    nativeIterate range (some state) =
+      if state.val = range.stop.val then .ok none
+      else .ok (some (JInt.lit .i64 (state.val + 1), JInt.lit .i64 (state.val + 1))))) ∧
+  (∀ {W L : Type} (core : CoreOps (World W L) L)
+      (start stop : JInt .i64) (seed tag : Value L)
+      (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+      (history : List (ContextEvent L)) (suffix : List (Reply W L)),
+    ReasonableJInt start → ReasonableJInt stop →
+    let count : Nat :=
+      if start.val ≤ stop.val then (JInt.lit .i64 (1 + stop.val - start.val)).val.toNat
+      else 0
+    let action : M (World W L) L (Value L) :=
+      nativeFold start stop seed (fun index state =>
+        liftRuntime (observe false (.call tag [JuliaLean.base.boot.intV core index, state])))
+    let events := (List.range count).map (fun (k : Nat) =>
+      call false tag [JuliaLean.base.boot.intV core (JInt.lit .i64 (start.val + (k : Int))),
+        if k = 0 then seed else values (k - 1)])
+    if count = 0 then
+      action.run ⟨initial, suffix, history⟩ = some (.ok (.ok seed, ⟨initial, suffix, history⟩))
+    else Finishes action values worlds initial history suffix events (values (count - 1))) ∧
+  (∀ {W L S : Type} (start stop : JInt .i64) (state : S)
+      (error : JuliaLean.base.range.Exc) (world : W),
+    ReasonableJInt start → ReasonableJInt stop →
+    let count := (JInt.lit .i64 (1 + stop.val - start.val)).val
+    start.val ≤ stop.val → 0 < count →
+      (nativeFold (W := W) (L := L) start stop state
+        (fun _ _ => liftNative (.error error))).run world =
+          some (.ok (.error error, world)))
+
+theorem NativeSIMDContractReasonable_weaken : NativeSIMDContract → NativeSIMDContractReasonable :=
+  fun h => ⟨⟨fun range _ _ => h.1.1 range, fun range _ _ => h.1.2.1 range,
+    fun range state _ _ _ => h.1.2.2 range state⟩,
+    fun core start stop seed tag values worlds initial history suffix _ _ =>
+      h.2.1 core start stop seed tag values worlds initial history suffix,
+    fun start stop state error world _ _ => h.2.2 start stop state error world⟩
+
+private theorem add64 (x y : JInt .i64) :
+    JuliaLean.base.int.add x y = JInt.lit .i64 (x.val + y.val) :=
+  Subtype.ext (JuliaLean.Proofs.base.int.add_int_val x y)
+
+private theorem sub64 (x y : JInt .i64) :
+    JuliaLean.base.int.sub x y = JInt.lit .i64 (x.val - y.val) :=
+  Subtype.ext (JuliaLean.Proofs.base.int.sub_int_val x y)
+
+private theorem convert64 (x : JInt .i64) :
+    JuliaLean.base.range.liftJl (JuliaLean.base.int.convert .i64 x) = .ok x := by
+  simp [JuliaLean.base.range.liftJl, JuliaLean.base.int.convert, JInt.convert, x.property]
+
+open JuliaLean.base.range
+
+private theorem rangeConvert64 (x : JInt .i64) :
+    JConvert.convert (T := JInt .i64) x = .ok x := convert64 x
+
+private theorem nativeSigned :
+    @JType.isSigned (JInt .i64) (Models1Group7.oneToBitIntegerType .i64) = true := rfl
+
+private theorem nativeLength_eq (range : JuliaLean.base.range.UnitRange (JInt .i64)) :
+    nativeLength range = .ok (JInt.lit .i64 (1 + range.stop.val - range.start.val)) := by
+  simp only [nativeLength, length_AbstractUnitRange, JFirst.first, JLast.last,
+    first_OrdinalRange, last_OrdinalRange, JFieldStart.start, JFieldStop.stop,
+    rangeConvert64, nativeSigned, Bool.true_or, ite_true, JOneunit.oneunit, JInteger.integer,
+    bind, Except.bind, pure, Except.pure, HAdd.hAdd, HSub.hSub]
+  change Except.ok (ε := Exc) (JuliaLean.base.int.add (JInt.lit .i64 1)
+    (JuliaLean.base.int.sub range.stop range.start)) = _
+  rw [sub64, add64]
+  apply congrArg Except.ok
+  apply Subtype.ext
+  change wrapInt .i64 (1 + wrapInt .i64 (range.stop.val - range.start.val)) =
+    wrapInt .i64 (1 + range.stop.val - range.start.val)
+  rw [JuliaLean.Proofs.base.int.wrapInt_add_right]
+  congr 1 <;> omega
+
+private theorem nativeFirst_eq (range : JuliaLean.base.range.UnitRange (JInt .i64)) :
+    nativeIterate range none = if range.stop.val < range.start.val then .ok none
+      else .ok (some (range.start, range.start)) := by
+  by_cases h : range.stop.val < range.start.val <;>
+    simp [nativeIterate, iterate_OrdinalRange, JIsempty.isempty, isempty_AbstractUnitRange,
+      JFirst.first, JLast.last, first_OrdinalRange, last_OrdinalRange, JFieldStart.start,
+      JFieldStop.stop, rangeConvert64, JLt.lt, JuliaLean.Proofs.base.int.lt_eq, h, bind, Except.bind,
+      pure, Except.pure]
+
+private theorem nativeNext_eq (range : JuliaLean.base.range.UnitRange (JInt .i64))
+    (state : JInt .i64) :
+    nativeIterate range (some state) =
+      if state.val = range.stop.val then .ok none
+      else .ok (some (JInt.lit .i64 (state.val + 1), JInt.lit .i64 (state.val + 1))) := by
+  have hstep : JuliaLean.base.int.sub (JuliaLean.base.int.lit .i64 1) (JInt.lit .i64 0) =
+    JInt.lit .i64 1 := rfl
+  have hinc : JuliaLean.base.int.add state (JInt.lit .i64 1) =
+    JInt.lit .i64 (state.val + 1) := add64 state _
+  by_cases h : state.val = range.stop.val <;>
+    simp [nativeIterate, iterate_OrdinalRange_state, JLast.last, last_OrdinalRange,
+      JFieldStop.stop, JEq.eq, JConvert.convert, JStep.step, step_AbstractUnitRange,
+      JOneunit.oneunit, JZero.zero, HAdd.hAdd, HSub.hSub,
+      JuliaLean.Proofs.base.int.eq_eq, h, hstep, hinc, convert64,
+      bind, Except.bind, pure, Except.pure]
+
+private theorem nativeColon_eq (start stop : JInt .i64) :
+    JuliaLean.base.range.colon_T_T_Real start stop =
+      .ok (⟨start, if start.val ≤ stop.val then stop else JInt.lit .i64 (start.val - 1)⟩ :
+        JuliaLean.base.range.UnitRange (JInt .i64)) := by
+  have hsub : JuliaLean.base.int.subWrap start (JuliaLean.base.int.lit .i64 1) =
+      JInt.lit .i64 (start.val - 1) := sub64 start _
+  by_cases h : start.val ≤ stop.val <;>
+    simp [colon_T_T_Real, JUnitRangeT.unitRangeT, UnitRange_T_new,
+      JUnitrangeLast.unitrangeLast, unitrange_last_Integer, JLe.le, JOneunit.oneunit,
+      JRangeWrappingSub.rangeWrappingSub, _range_wrapping_sub_BitInteger,
+      JWrappingSub.wrappingSub, JConvert.convert, JuliaLean.Proofs.base.int.le_eq,
+      convert64, hsub, h, bind, Except.bind, pure, Except.pure]
+
+private theorem nativeIndex_eq {W L : Type}
+    (range : JuliaLean.base.range.UnitRange (JInt .i64)) (counter : JInt .i64) :
+    JuliaLean.base.range.getindexUnitRangeOverflowSafe
+      (m := M W L) (fun _ => pure (JInt.lit .i64 1))
+      (fun x y => pure (JuliaLean.base.int.sub x y))
+      (fun x y => pure (JuliaLean.base.int.add x y))
+      (fun _ _ _ => pure true)
+      (fun _ _ => throw (JuliaLean.base.range.Exc.jl .boundsError))
+      (fun value => pure value) range (JuliaLean.base.int.add counter (JInt.lit .i64 1)) =
+        pure (JInt.lit .i64 (range.start.val + counter.val)) := by
+  change (pure (JuliaLean.base.int.add range.start
+    (JuliaLean.base.int.sub (JuliaLean.base.int.add counter (JInt.lit .i64 1))
+      (JInt.lit .i64 1))) : M W L (JInt .i64)) = _
+  have idx : JuliaLean.base.int.sub (JuliaLean.base.int.add counter (JInt.lit .i64 1))
+      (JInt.lit .i64 1) = counter := by
+    rw [sub64, add64]
+    apply Subtype.ext
+    change wrapInt .i64 (wrapInt .i64 (counter.val + 1) - 1) = counter.val
+    rw [JuliaLean.Proofs.base.int.wrapInt_sub_left, Int.add_sub_cancel]
+    exact wrapInt_of_inRange .i64 _ counter.property
+  rw [idx, add64]
+
+private def finiteNativeFold {W L S : Type} (start : JInt .i64) :
+    Nat → Nat → S → (JInt .i64 → S → M W L S) → M W L S
+  | _, 0, state, _ => pure state
+  | offset, count + 1, state, body => do
+      let next ← body (JInt.lit .i64 (start.val + (offset : Int))) state
+      finiteNativeFold start (offset + 1) count next body
+
+private theorem nativeInner_eq {W L S : Type}
+    (range : JuliaLean.base.range.UnitRange (JInt .i64)) (count : JInt .i64)
+    (n : Nat) : ∀ (offset : Nat), (offset : Int) + n = count.val →
+      ∀ (state : S) (body : JInt .i64 → S → M W L S),
+        nativeInner range count (JInt.lit .i64 (offset : Int)) state body =
+          finiteNativeFold range.start offset n state body := by
+  induction n with
+  | zero =>
+    intro offset total state body
+    have hval : (JInt.lit .i64 (offset : Int)).val = offset := by
+      have he : (offset : Int) = count.val := by omega
+      exact wrapInt_of_inRange .i64 (offset : Int) (he ▸ count.property)
+    rw [nativeInner.eq_def, JuliaLean.Proofs.base.int.lt_eq, hval]
+    have hn : ¬ (offset : Int) < count.val := by omega
+    simp [hn, finiteNativeFold]
+  | succ n ih =>
+    intro offset total state body
+    have hb := count.property
+    change -9223372036854775808 ≤ count.val ∧ count.val ≤ 9223372036854775807 at hb
+    have hval : (JInt.lit .i64 (offset : Int)).val = offset := by
+      exact wrapInt_of_inRange .i64 (offset : Int)
+        (show -9223372036854775808 ≤ (offset : Int) ∧
+          (offset : Int) ≤ 9223372036854775807 by omega)
+    have hl : (offset : Int) < count.val := by omega
+    rw [nativeInner.eq_def, JuliaLean.Proofs.base.int.lt_eq, hval]
+    simp only [decide_eq_true hl, ite_true]
+    rw [nativeIndex_eq]
+    change (body (JInt.lit .i64 (range.start.val + (JInt.lit .i64 (offset : Int)).val)) state >>=
+      fun next => nativeInner range count
+        (JuliaLean.base.int.add (JInt.lit .i64 (offset : Int)) (JInt.lit .i64 1)) next body) = _
+    rw [add64, hval]
+    change (_ >>= fun next => nativeInner range count
+      (JInt.lit .i64 ((offset + 1 : Nat) : Int)) next body) =
+      (_ >>= fun next => finiteNativeFold range.start (offset + 1) n next body)
+    exact congrArg (fun continuation => body _ state >>= continuation)
+      (funext fun next => ih (offset + 1) (by omega) next body)
+
+private def outerZero : JuliaLean.base.range.UnitRange (JInt .i64) :=
+  ⟨JInt.lit .i64 0, JInt.lit .i64 0⟩
+
+private theorem nativeCoreBind {W L A B : Type} (action : CoreM W L A)
+    (next : A → CoreM W L B) (world : W) :
+    (action >>= next) world = match action world with
+      | none => none
+      | some (.error failure) => some (.error failure)
+      | some (.ok (value, after)) => next value after := by
+  change (Option.bind (action world) (fun result =>
+    match result with
+    | .error failure => some (.error failure)
+    | .ok (value, after) => next value after)) = _
+  rcases action world with _ | (failure | ⟨value, after⟩) <;> rfl
+
+private theorem nativeBindRun {W L A B : Type} (action : M W L A)
+    (next : A → M W L B) (world : W) :
+    (action >>= next).run world = match action.run world with
+      | none => none
+      | some (.error failure) => some (.error failure)
+      | some (.ok (.error error, after)) => some (.ok (.error error, after))
+      | some (.ok (.ok value, after)) => (next value).run after := by
+  rw [ExceptT.run_bind, nativeCoreBind]
+  rcases action.run world with _ | (failure | ⟨error | value, after⟩) <;> rfl
+
+private theorem nativePureBind {W L S : Type} (action : M W L S) :
+    (action >>= pure) = action := by
+  funext world
+  change (action >>= pure).run world = action.run world
+  rw [nativeBindRun]
+  rcases action.run world with _ | (failure | ⟨error | value, after⟩) <;> rfl
+
+private theorem nativeLiftOk {W L A B : Type} (value : A) (next : A → M W L B) :
+    (liftNative (.ok value) >>= next) = next value := rfl
+
+private theorem nativeFold_eq {W L S : Type} (start stop : JInt .i64) (state : S)
+    (body : JInt .i64 → S → M W L S) :
+    nativeFold start stop state body = finiteNativeFold start 0
+      (if start.val ≤ stop.val then (JInt.lit .i64 (1 + stop.val - start.val)).val.toNat
+       else 0) state body := by
+  let last := if start.val ≤ stop.val then stop else JInt.lit .i64 (start.val - 1)
+  let range : JuliaLean.base.range.UnitRange (JInt .i64) := ⟨start, last⟩
+  rw [nativeFold, nativeColon_eq start stop]
+  rw [show JuliaLean.base.range.colon_T_T_Real (JInt.lit .i64 0) (JInt.lit .i64 0) =
+    .ok outerZero from rfl]
+  change nativeOuter range outerZero none state body = _
+  have first : nativeIterate outerZero none = .ok (some (JInt.lit .i64 0, JInt.lit .i64 0)) := rfl
+  have done : nativeIterate outerZero (some (JInt.lit .i64 0)) = .ok none := rfl
+  have terminal (s : S) :
+      nativeOuter range outerZero (some (JInt.lit .i64 0)) s body = pure s := by
+    rw [nativeOuter.eq_def, done] <;> rfl
+  rw [nativeOuter.eq_def, first, nativeLength_eq]
+  let count := JInt.lit .i64 (1 + last.val - start.val)
+  simp only [nativeLiftOk, terminal, nativePureBind, JuliaLean.Proofs.base.int.lt_eq]
+  change (if decide (0 < count.val) then nativeInner range count (JInt.lit .i64 0) state body
+    else pure state) = _
+  by_cases order : start.val ≤ stop.val
+  · have hc : count = JInt.lit .i64 (1 + stop.val - start.val) := by simp [count, last, order]
+    rw [if_pos order, ← hc]
+    by_cases pos : 0 < count.val
+    · simp only [decide_eq_true pos, ite_true]
+      exact nativeInner_eq range count count.val.toNat 0 (by omega) state body
+    · have hz : count.val.toNat = 0 := by omega
+      simp [pos, hz, finiteNativeFold]
+  · have hs := start.property
+    have ht := stop.property
+    change -9223372036854775808 ≤ start.val ∧ start.val ≤ 9223372036854775807 at hs
+    change -9223372036854775808 ≤ stop.val ∧ stop.val ≤ 9223372036854775807 at ht
+    have hv : last.val = start.val - 1 := by
+      simp only [last, if_neg order]
+      exact wrapInt_of_inRange .i64 (start.val - 1)
+        (show -9223372036854775808 ≤ start.val - 1 ∧
+          start.val - 1 ≤ 9223372036854775807 by omega)
+    have hc : count.val = 0 := by
+      change (JInt.lit .i64 (1 + last.val - start.val)).val = 0
+      rw [hv, show 1 + (start.val - 1) - start.val = 0 by omega]
+      rfl
+    simp [hc, order, finiteNativeFold]
+
+private theorem nativeBodyFailure : NativeBodyFailureContract := by
+  intro W L S start stop state error world count order pos
+  rw [nativeFold_eq, if_pos order]
+  cases hn : count.toNat with
+  | zero => omega
+  | succ n => rfl
+
+private theorem nativeObserveReturn {W L : Type}
+    (event : JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations.Event L)
+    (initial after : W) (value : Value L) (remaining : List (Reply W L))
+    (history : List (ContextEvent L)) :
+    (liftRuntime (observe false event)).run ⟨initial, .returned value after :: remaining, history⟩ =
+      some (.ok (.ok value, ⟨after, remaining, history ++ [⟨false, event⟩]⟩)) := rfl
+
+private theorem finiteTrace {W L : Type} (core : CoreOps (World W L) L)
+    (start : JInt .i64) (seed tag : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (count : Nat) : ∀ (offset : Nat) (initial : W)
+      (history : List (ContextEvent L)) (suffix : List (Reply W L)),
+    let prev := fun k : Nat => if k = 0 then seed else values (k - 1)
+    let action := finiteNativeFold start offset count (prev offset) (fun index state =>
+      liftRuntime (observe false (.call tag [JuliaLean.base.boot.intV core index, state])))
+    let indices := List.range' offset count
+    let replies := indices.map (fun k => Reply.returned (values k) (worlds k))
+    let events := indices.map (fun (k : Nat) => call false tag
+      [JuliaLean.base.boot.intV core (JInt.lit .i64 (start.val + (k : Int))), prev k])
+    action.run ⟨initial, replies ++ suffix, history⟩ = some (.ok (.ok (prev (offset + count)),
+      ⟨if count = 0 then initial else worlds (offset + count - 1), suffix, history ++ events⟩)) ∧
+      RuntimeFailurePrefixes action replies events initial history suffix := by
+  induction count with
+  | zero =>
+    intro offset initial history suffix
+    simp [finiteNativeFold, RuntimeFailurePrefixes]
+    rfl
+  | succ n ih =>
+    intro offset initial history suffix
+    dsimp only
+    rw [List.range'_succ]
+    simp only [List.map_cons, finiteNativeFold, nativeBindRun]
+    let event := call false tag [JuliaLean.base.boot.intV core
+      (JInt.lit .i64 (start.val + (offset : Int))),
+      if offset = 0 then seed else values (offset - 1)]
+    have next := ih (offset + 1) (worlds offset) (history ++ [event]) suffix
+    dsimp only at next
+    simp only [Nat.add_one_ne_zero, if_false, Nat.add_sub_cancel] at next
+    have hpos : offset + (n + 1) = offset + 1 + n := by omega
+    refine ⟨?_, ?_⟩
+    · rw [hpos]
+      have hs := next.1
+      have hw : (if n = 0 then worlds offset else worlds (offset + 1 + n - 1)) =
+          worlds (offset + 1 + n - 1) := by split <;> congr 1 <;> omega
+      rw [hw, List.append_assoc] at hs
+      simpa only [List.cons_append, List.nil_append, nativeObserveReturn, Nat.add_one_ne_zero,
+        if_false, event, call] using hs
+    · unfold RuntimeFailurePrefixes at *
+      refine ⟨?_, ?_⟩
+      · intro position error failureWorld
+        cases position with
+        | mk k hk =>
+          cases k with
+          | zero => rfl
+          | succ k =>
+            have hkt : k < ((List.range' (offset + 1) n).map
+                (fun k => Reply.returned (values k) (worlds k))).length := by
+              simp only [List.length_cons] at hk
+              omega
+            have he := next.2.1 ⟨k, hkt⟩ error failureWorld
+            rw [List.append_assoc] at he
+            dsimp only
+            simpa only [List.take_succ_cons, List.drop_succ_cons, List.cons_append, List.nil_append,
+              nativeBindRun, nativeObserveReturn, event, call] using he
+      · intro position
+        cases position with
+        | mk k hk =>
+          cases k with
+          | zero => rfl
+          | succ k =>
+            have hkt : k < ((List.range' (offset + 1) n).map
+                (fun k => Reply.returned (values k) (worlds k))).length := by
+              simp only [List.length_cons] at hk
+              omega
+            have hd := next.2.2 ⟨k, hkt⟩
+            dsimp only
+            simpa only [List.take_succ_cons, List.drop_succ_cons, List.cons_append,
+              nativeBindRun, nativeObserveReturn, event, call] using hd
+
+private theorem nativeFoldContract : NativeFoldContract := by
+  intro W L core start stop seed tag values worlds initial history suffix
+  dsimp only
+  rw [nativeFold_eq]
+  generalize hc : (if start.val ≤ stop.val then
+    (JInt.lit .i64 (1 + stop.val - start.val)).val.toNat else 0) = count
+  cases count with
+  | zero => rfl
+  | succ n =>
+    have hh := finiteTrace core start seed tag values worlds (n + 1) 0 initial history suffix
+    have hl : ((List.range (n + 1)).map (fun (k : Nat) => call false tag
+      [JuliaLean.base.boot.intV core (JInt.lit .i64 (start.val + (k : Int))),
+        if k = 0 then seed else values (k - 1)])).length = n + 1 := by simp
+    simp only [Nat.add_one_ne_zero, if_false]
+    unfold Finishes successes
+    rw [hl]
+    refine ⟨Nat.zero_lt_succ n, ?_⟩
+    simpa only [List.range_eq_range', Nat.zero_add, Nat.add_one_ne_zero, if_false, if_true] using hh
+
+theorem NativeSIMDContract_proven : NativeSIMDContract :=
+  ⟨⟨nativeLength_eq, nativeFirst_eq, nativeNext_eq⟩, nativeFoldContract, nativeBodyFailure⟩
+
+theorem NativeSIMDContractReasonable_proven : NativeSIMDContractReasonable :=
+  NativeSIMDContractReasonable_weaken NativeSIMDContract_proven
+
+
+
 def proposedEntries : List Entry := [
   { id := "broadcast-copyto-bitarray-runtime", juliaFile := "base/broadcast.jl",
     juliaFns := ["copyto!(dest::BitArray, bc::Broadcasted{Nothing})"],
     statement := "BitArray broadcast copying preserves chunked/scalar/general branch effects, native lexical counters, arbitrary scalar conversion/operator values, 64-bit accumulation order, and final destination identity. Every explicit loop preserves first-error worlds and unused replies; native range exceptions remain separate errors with the current world.",
     source := "base/broadcast.jl:1035-1073; base/simdloop.jl:66-86 (branch, accumulation, native-counter, full-chunk and error-world invariants)",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.RuntimeContract,
-    thm := none,
-    notes := "Todo: needs OutcomeAccountingContract across outerLoop/fullWords/SimdLoop recursion and both exception layers, composed with row guards, 64-element chunk traces and wrapping bit/chunk register invariants." },
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionE.broadcast_copyto_bitarray_runtime_proven },
   { id := "broadcast-bitcopy-native-simd", juliaFile := "base/simdloop.jl",
     juliaFns := ["simd_outer_range", "simd_inner_length", "simd_index", "@simd expansion for UnitRange{Int64}"],
     statement := "The necessary concrete native SIMD composition follows the signed wrapped UnitRange length: nonpositive counts call no body; positive counts call it exactly once per native start+k index in order and thread its actual result, error and world. Native iteration and length preserve their independently specified machine arithmetic.",
     source := "base/broadcast.jl:1050-1062; base/simdloop.jl:48-54,66-86; base/range.jl:5,428-442,794-804,935-943,968-973",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.NativeSIMDContract,
-    thm := none,
-    notes := "Todo: needs NativeFoldContract and NativeBodyFailureContract induction over the signed wrapped native range count, with native metadata/overflow lemmas and exact body-state/error/world threading." }
+    thm := some ``NativeSIMDContract_proven,
+    rprop := some ``NativeSIMDContractReasonable,
+    rweaken := some ``NativeSIMDContractReasonable_weaken, rstatus := .proven,
+    rthm := some ``NativeSIMDContractReasonable_proven }
 ]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy
@@ -10963,41 +11679,41 @@ def proposedEntries : List Entry := [
     juliaFns := ["ischunkedbroadcast source1098"],
     statement := "The wrapper reads f and args before chunkop, forwards the actual chunk function through selected three-argument dispatch, and executes the known Nothing/with-function bodies explicitly.",
     source := "base/broadcast.jl:1098-1105; base/tuple.jl:33",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck.WrapperContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_ischunked_wrapper_effects_proven,
     notes := "Todo: needs PrefixRuntime for every method plus WrapperPaths through explicit run dispatch to noFunction, customThree and withFunction; arbitrary tuple getter selections must retain their exact worlds." },
   { id := "broadcast-ischunked-function-effects", juliaFile := "base/broadcast.jl",
     juliaFns := ["ischunkedbroadcast source1100"],
     statement := "The selected three-argument method ignores its function argument for every runtime outcome, reads current args, and explicitly dispatches the resulting two-argument recursive call.",
     source := "base/broadcast.jl:1098-1105; base/tuple.jl:33",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck.FunctionContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_ischunked_function_effects_proven,
     notes := "Todo: needs shared PrefixRuntime and WithFunctionRuntime proofs; function-argument independence alone does not establish the selected two-argument continuation and all failure prefixes." },
   { id := "broadcast-ischunked-bit-head-effects", juliaFile := "base/broadcast.jl",
     juliaFns := ["ischunkedbroadcast source1102"],
     statement := "The bit-array tuple branch checks size(R) before its native/custom head access, compares actual size results, and reaches its tail only on true, preserving false, conditional TypeError and all effects.",
     source := "base/broadcast.jl:1098-1105; base/tuple.jl:33",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck.BitHeadContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_ischunked_bit_head_effects_proven,
     notes := "Todo: needs shared PrefixRuntime and ShortCircuitRuntime proofs, splitting native/custom head access and equality Bool/non-Bool results before any tail or recursive effects." },
   { id := "broadcast-ischunked-bool-head-effects", juliaFile := "base/broadcast.jl",
     juliaFns := ["ischunkedbroadcast source1103"],
     statement := "Bool-head recursion obtains one tail per level without reading a Bool slot, preserves result identity, and reaches the exact true/false/custom terminal at every finite depth with all error and divergence prefixes.",
     source := "base/broadcast.jl:1098-1105; base/tuple.jl:33",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck.BoolHeadContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_ischunked_bool_head_effects_proven,
     notes := "Todo: needs BoolRecursionRuntime fixed-point induction at arbitrary positive depth, matching one tail call per frame and false/true/custom terminals, plus all shared prefix-failure obligations." },
   { id := "broadcast-ischunked-wrapper-head-effects", juliaFile := "base/broadcast.jl",
     juliaFns := ["ischunkedbroadcast source1104"],
     statement := "Nested-wrapper checking finishes the selected head recursion before deciding whether to touch the tail; false and non-Bool results suppress tail work, and every call outcome is retained.",
     source := "base/broadcast.jl:1098-1105; base/tuple.jl:33",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck.WrapperHeadContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_ischunked_wrapper_head_effects_proven,
     notes := "Todo: needs shared PrefixRuntime and ShortCircuitRuntime proofs preserving completion of selected head recursion before Bool short-circuit decisions and tail access." }
 ]
 
@@ -11273,7 +11989,7 @@ def proposedEntries : List Entry := [
     source := "base/broadcast.jl:1117-1119; doc/src/devdocs/boundscheck.md:70-79",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.IthChunk.ScalarRuntime,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group10.BroadcastIthchunkScalarRuntime_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group10.BroadcastIthchunkScalarRuntime_proven,
     notes := "JInt.u64 scalar and full arbitrary index/tail values. Structural recursion traverses only the supplied native-bounded vararg tuple; every selected custom method remains an ordinary call. Nullary Base case reuses Bits.m1117." }
 ]
 
@@ -11463,9 +12179,9 @@ def proposedEntries : List Entry := [
     juliaFns := ["chunkedcopyto!(dest::BitArray, bc::Broadcasted)"],
     statement := "Chunked copying short-circuits actual emptiness, evaluates preprocessing once in source order, executes the exact SIMD expansion with explicit loop state, writes each actual function result in bounds-elided context, then reads/end-masks/writes the last chunk and returns the original destination. Canonical UInt64 AND obeys all64 bit lanes, and every custom result, alias mutation, exception, world and divergence is retained.",
     source := "base/broadcast.jl:1120-1130; base/simdloop.jl:66-86; base/int.jl:407",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCopy.RuntimeContract,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.broadcast.TopicSectionD.broadcast_chunked_copy_runtime_proven,
     notes := "Open: NativeAndLanes needs the UInt64 band digit theorem for every Fin 64 lane; OneIterationRuntime additionally needs the SIMD partial fixed-point unfolding with all 29 exceptional prefixes." }
 ]
 
@@ -11693,14 +12409,14 @@ def proposedEntries : List Entry := [
     statement := "Restart iterates the actual take(iter,count), performs each old read before its new write with live alias/world effects, writes the current value afterward, increments count using actual Julia dispatch, and explicitly enters the selected copy continuation with original iterator/state and updated count. All errors and divergence retain prior mutation worlds.",
     source := "base/broadcast.jl:1136-1143,1145-1163", status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.NonleafCopy.RestartRuntime,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group12.BroadcastNonleafRestartRuntime_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group12.BroadcastNonleafRestartRuntime_proven,
     notes := "Complete Value/CoreM explicit mutually recursive state machine. Full generic count domain with native literal1, no List iterator, fuel, StateT error-world loss or supplied own-recursion body. Independent arbitrary-length prefix/mutual-entry observations with context tags." },
   { id := "broadcast-nonleaf-copy-runtime", juliaFile := "base/broadcast.jl",
     juliaFns := ["copyto_nonleaf!(dest, bc::Broadcasted, iter, state, count)"],
     statement := "Nonleaf copying caches actual eltype, preserves generic iterator/destructuring semantics, reads and writes in explicit inbounds context, rejects invalid dynamic isa targets at the correct point, increments count after a successful fit write, and widens/restarts with exact type/value/index/state provenance. Source recursion, mutable aliases, exceptions, worlds and divergence remain explicit.",
     source := "base/broadcast.jl:1145-1163,1136-1143", status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.NonleafCopy.CopyRuntime,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group12.BroadcastNonleafCopyRuntime_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group12.BroadcastNonleafCopyRuntime_proven,
     notes := "Complete unrestricted count/iterator/value domain. Necessary RuntimeTypes.checkedIsa handles non-type eltype results; exact generic assignment lowering and selected canonical/custom mutual recursion replace old typed protocol restrictions. Context-labelled full prefix/branch and widening-recursion invariants assume no callee law." }
 ]
 
@@ -13891,9 +14607,9 @@ def proposedEntries : List Entry := [
   { id := "broadcast-masked-materialize-view-recursion", juliaFile := "base/broadcast.jl",
     juliaFns := ["materialize!(B::BitMaskedBitArray, bc::Broadcasted{<:Any})"],
     statement := "Masked materialization evaluates parent, mask and view in the explicit inbounds context, then delegates the exact returned view and unchanged broadcast in the surrounding context. Its own selected recursive path is explicit, with exact arbitrary-depth provenance and every failure/divergence prefix retained.",
-    source := "base/broadcast.jl:1271; doc/src/devdocs/boundscheck.md:12-36", status := .todo,
+    source := "base/broadcast.jl:1271; doc/src/devdocs/boundscheck.md:12-36", status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward.ViewMaterializationObservations,
-    thm := none, notes := "Open: ViewMaterializationObservations needs induction over the first different selected materialize method and three-call inbounds view blocks, with no-terminal exhaustion and all error prefixes." }
+    thm := some `JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward.viewMaterializationObservations_proven, notes := "Open: ViewMaterializationObservations needs induction over the first different selected materialize method and three-call inbounds view blocks, with no-terminal exhaustion and all error prefixes." }
 ]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward
@@ -14083,16 +14799,6 @@ def CustomOperatorObservations : Prop :=
 def RuntimeInvariant : Prop :=
   CompletionInvariant ∧ NativeLoopObservations ∧ CustomOperatorObservations
 
-def proposedEntries : List Entry := [
-  { id := "broadcast-masked-fill-current-world-bits", juliaFile := "base/broadcast.jl",
-    juliaFns := ["Base.fill!(B::BitMaskedBitArray, b::Bool)"],
-    statement := "Masked fill retains the original parent/mask references and exact source contexts, reads each current word before its setter and subsequent iteration, and returns the original B. On native UInt64 words each masked bit becomes b and every unmasked bit is preserved; arbitrary finite loop prefixes retain every error/divergence and current mutation world, including aliases. Genuine different operator methods keep their actual selected outcomes.",
-    source := "base/broadcast.jl:1272-1285; doc/src/manual/interfaces.md:29-54 (iteration protocol)",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill.RuntimeInvariant,
-    thm := none,
-    notes := "Open: NativeLoopObservations needs a fixed-point prefix induction relating six-call current-world iterations to nativeEvents; CompletionInvariant also needs bor/band/bnot per-bit preservation." }
-]
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill
 
@@ -14621,9 +15327,9 @@ def proposedEntries : List Entry := [
   { id := "broadcast-function-display-recursion", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.show(io::IO, op::BroadcastFunction)"],
     statement := "BroadcastFunction display prints the actual type and opening Char before reading f, executes any directly selected same-method display recursively, then prints one closing Char per completed wrapper and returns nothing. Arbitrary nesting, self-returning properties, all exact stream-prefix failures and divergence are preserved.",
-    source := "base/broadcast.jl:1454-1459", status := .todo,
+    source := "base/broadcast.jl:1454-1459", status := .proven,
     prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast.ShowFunctionObservations,
-    thm := none, notes := "Open: ShowFunctionObservations needs induction over descent/terminal/unwind traces of the showFunction partial fixed point, including cyclic no-terminal windows and exact stream-error prefixes." },
+    thm := some `JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast.showFunctionObservations_proven, notes := "Open: ShowFunctionObservations needs induction over descent/terminal/unwind traces of the showFunction partial fixed point, including cyclic no-terminal windows and exact stream-error prefixes." },
   { id := "broadcast-function-plain-show", juliaFile := "base/broadcast.jl",
     juliaFns := ["Base.show(io::IO, ::MIME\"text/plain\", op::BroadcastFunction)"],
     statement := "Text/plain display forwards the original IO and wrapper to their actual two-argument show target exactly once, preserving its full selected result, partial output world, errors and divergence.",
@@ -14635,72 +15341,9 @@ def proposedEntries : List Entry := [
 end JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast
 
 
-namespace JuliaLean.Proofs.base.broadcast
 
-/-- Broadcast runtime properties. -/
-def entriesModels2Group5 : List JuliaLean.Registry.Entry :=
-    Models2Group5.DefaultStyle.proposedEntries
-    ++ Models2Group5.Constructors.entryProposals
-    ++ Models2Group5.ShortCircuit.entryProposals
-    ++ Models2Group5.StyleConversion.entryProposals
-    ++ Models2Group5.Similar.proposedEntries
-    ++ Models2Group5.Forward.entryProposals
-    ++ Models2Group5.Iteration.proposedEntries
-    ++ Models2Group5.IteratorSize.proposedEntries
-    ++ Models2Group5.CombineStyles.proposedEntries
-    ++ Models2Group5.ResultStyle.proposedEntries
-    ++ Models2Group5.ResultJoin.proposedEntries
-    ++ Models2Group5.CombineAxes.proposedEntries
-    ++ Models2Group5.AxisTypes.proposedEntries
-    ++ Models2Group5.NewIndex.proposedEntries
-    ++ Models2Group5.Remap.proposedEntries
-    ++ Models2Group5.IndexForward.proposedEntries
-    ++ Models2Group5.IndexAccess.proposedEntries
-    ++ Models2Group5.CheckedBounds.proposedEntries
-    ++ Models2Group5.Extrusion.proposedEntries
-    ++ Models2Group5.BroadcastEvaluation.proposedEntries
-    ++ Models2Group5.Gather.proposedEntries
-    ++ Models2Group5.Evalf.proposedEntries
-    ++ Models2Group5.ScalarBroadcastable.proposedEntries
-    ++ Models2Group5.Collectable.proposedEntries
-    ++ Models2Group5.RuntimeTypes.proposedEntries
-    ++ Models2Group5.EltypeSampling.proposedEntries
-    ++ Models2Group5.EltypeInference.proposedEntries
-    ++ Models2Group5.MaterialForward.proposedEntries
-    ++ Models2Group5.MaterialRecursion.proposedEntries
-    ++ Models2Group5.CopyNarrowing.proposedEntries
-    ++ Models2Group5.CopyDispatch.proposedEntries
-    ++ Models2Group5.Preprocessing.proposedEntries
-    ++ Models2Group5.SimdLoop.proposedEntries
-    ++ Models2Group5.PlainCopy.proposedEntries
-    ++ Models2Group5.BitCopy.proposedEntries
-    ++ Models2Group5.ChunkClosures.proposedEntries
-    ++ Models2Group5.ChunkedCheck.proposedEntries
-    ++ Models2Group5.LiftFunctions.proposedEntries
-    ++ Models2Group5.IthChunk.proposedEntries
-    ++ Models2Group5.ChunkedCopy.proposedEntries
-    ++ Models2Group5.NonleafCopy.proposedEntries
-    ++ Models2Group5.TupleCopy.proposedEntries
-    ++ Models2Group5.RangeRuntime.proposedEntries
-    ++ Models2Group5.CartesianRanges.proposedEntries
-    ++ Models2Group5.MaskedForward.proposedEntries
-    ++ Models2Group5.MaskedFill.proposedEntries
-    ++ Models2Group5.SyntaxBoundary.proposedEntries
-    ++ Models2Group5.KeywordBroadcast.proposedEntries
-
-end JuliaLean.Proofs.base.broadcast
-
-
-
-/- Proof submission for batch 11, group 10. See NOTES.md for validation scope. -/
-
-namespace JuliaLean.ChatGPT.Batch11.Group10
-
-open JuliaLean.base.expr (Value)
-open JuliaLean.base.boot (CoreOps CoreM)
-open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
-
-namespace CombineProofs
+namespace JuliaLean.Derived.Topic11.Group10.CombineProofs
+open JuliaLean.base.boot (CoreM)
 
 theorem bind_run {W L A B : Type} (action : CoreM W L A)
     (next : A → CoreM W L B) (world : W) :
@@ -14716,6 +15359,2938 @@ theorem bind_run {W L A B : Type} (action : CoreM W L A)
   cases action world with
   | none => rfl
   | some result => cases result <;> rfl
+
+end JuliaLean.Derived.Topic11.Group10.CombineProofs
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+
+private def scheduleReplies {W L : Type} (values : List (Value L))
+    (worlds : Nat → W) (offset : Nat) : List (Reply (Nat × W) L) :=
+  (values.zip (List.range' offset values.length)).map fun (value, position) =>
+    .returned value (position + 1, worlds position)
+
+private def scheduleWorld {W : Type} (worlds : Nat → W) (offset : Nat)
+    (initial : Nat × W) (count : Nat) : Nat × W :=
+  if count = 0 then initial else (offset + count, worlds (offset + count - 1))
+
+private theorem scheduleReplies_nil {W L : Type} (worlds : Nat → W) (offset : Nat) :
+    scheduleReplies (L := L) [] worlds offset = [] := rfl
+
+private theorem scheduleReplies_cons {W L : Type} (value : Value L)
+    (values : List (Value L)) (worlds : Nat → W) (offset : Nat) :
+    scheduleReplies (value :: values) worlds offset =
+      .returned value (offset + 1, worlds offset) ::
+        scheduleReplies values worlds (offset + 1) := by
+  simp [scheduleReplies, List.range'_succ]
+
+private theorem scheduleReplies_length {W L : Type} (values : List (Value L))
+    (worlds : Nat → W) (offset : Nat) :
+    (scheduleReplies values worlds offset).length = values.length := by
+  induction values generalizing offset with
+  | nil => rfl
+  | cons value values ih =>
+      rw [scheduleReplies_cons]
+      simp only [List.length_cons, ih]
+
+private theorem scheduleReplies_append {W L : Type} (left right : List (Value L))
+    (worlds : Nat → W) (offset : Nat) :
+    scheduleReplies (left ++ right) worlds offset =
+      scheduleReplies left worlds offset ++
+        scheduleReplies right worlds (offset + left.length) := by
+  induction left generalizing offset with
+  | nil => simp [scheduleReplies_nil]
+  | cons value left ih =>
+      simp only [List.cons_append, scheduleReplies_cons, ih, List.length_cons]
+      simp only [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+
+private theorem scheduleWorld_append {W : Type} (worlds : Nat → W)
+    (offset : Nat) (initial : Nat × W) (first second : Nat) :
+    scheduleWorld worlds (offset + first)
+        (scheduleWorld worlds offset initial first) second =
+      scheduleWorld worlds offset initial (first + second) := by
+  by_cases hs : second = 0
+  · subst second
+    simp [scheduleWorld]
+  · have ht : first + second ≠ 0 := by omega
+    simp only [scheduleWorld, if_neg hs, if_neg ht, Nat.add_assoc]
+
+private def Scheduled {W L A : Type}
+    (action : CoreM (ProbeWorld (Nat × W) L) L A)
+    (worlds : Nat → W) (offset : Nat) (initial : Nat × W)
+    (values : List (Value L)) (events : List (Event L)) (result : A) : Prop :=
+  events.length = values.length ∧
+  (∀ (history : List (Event L)) (suffix : List (Reply (Nat × W) L)),
+    action ⟨initial, scheduleReplies values worlds offset ++ suffix, history⟩ =
+      some (.ok (result,
+        ⟨scheduleWorld worlds offset initial values.length, suffix, history ++ events⟩))) ∧
+  (∀ (position : Nat), position < values.length →
+    ∀ (error : Value L) (failed : Nat × W)
+      (history : List (Event L)) (suffix : List (Reply (Nat × W) L)),
+      action ⟨initial, (scheduleReplies values worlds offset).take position ++
+        .thrown error failed :: suffix, history⟩ =
+        some (.error (error, ⟨failed, suffix, history ++ events.take (position + 1)⟩))) ∧
+  (∀ (position : Nat), position < values.length →
+    ∀ (history : List (Event L)) (suffix : List (Reply (Nat × W) L)),
+      action ⟨initial, (scheduleReplies values worlds offset).take position ++
+        .diverged :: suffix, history⟩ = none)
+
+private theorem scheduled_congr {W L A : Type}
+    (first second : CoreM (ProbeWorld (Nat × W) L) L A)
+    (worlds : Nat → W) (offset : Nat) (initial : Nat × W)
+    (values : List (Value L)) (events : List (Event L)) (result : A)
+    (equal : ∀ replies history,
+      first ⟨initial, replies, history⟩ = second ⟨initial, replies, history⟩)
+    (h : Scheduled first worlds offset initial values events result) :
+    Scheduled second worlds offset initial values events result := by
+  refine ⟨h.1, ?_, ?_, ?_⟩
+  · intro history suffix
+    rw [← equal]
+    exact h.2.1 history suffix
+  · intro position bound error failed history suffix
+    rw [← equal]
+    exact h.2.2.1 position bound error failed history suffix
+  · intro position bound history suffix
+    rw [← equal]
+    exact h.2.2.2 position bound history suffix
+
+private theorem scheduled_pure {W L A : Type} (worlds : Nat → W)
+    (offset : Nat) (initial : Nat × W) (result : A) :
+    Scheduled (W := W) (L := L) (pure result) worlds offset initial [] [] result := by
+  refine ⟨rfl, ?_, ?_, ?_⟩
+  · intro history suffix
+    simp [scheduleReplies_nil, scheduleWorld, pure]
+  · intro position bound
+    cases bound
+  · intro position bound
+    cases bound
+
+private theorem scheduled_observe {W L : Type} (worlds : Nat → W)
+    (offset : Nat) (initial : Nat × W) (value : Value L) (event : Event L) :
+    Scheduled (observe event) worlds offset initial [value] [event] value := by
+  refine ⟨rfl, ?_, ?_, ?_⟩
+  · intro history suffix
+    simp [scheduleReplies_cons, scheduleReplies_nil, scheduleWorld, observe]
+  · intro position bound error failed history suffix
+    have hp : position = 0 := by simpa using bound
+    subst position
+    rfl
+  · intro position bound history suffix
+    have hp : position = 0 := by simpa using bound
+    subst position
+    rfl
+
+private theorem scheduled_bind {W L A B : Type}
+    (first : CoreM (ProbeWorld (Nat × W) L) L A)
+    (next : A → CoreM (ProbeWorld (Nat × W) L) L B)
+    (worlds : Nat → W) (offset : Nat) (initial : Nat × W)
+    (values₁ values₂ : List (Value L)) (events₁ events₂ : List (Event L))
+    (result₁ : A) (result₂ : B)
+    (h₁ : Scheduled first worlds offset initial values₁ events₁ result₁)
+    (h₂ : Scheduled (next result₁) worlds (offset + values₁.length)
+      (scheduleWorld worlds offset initial values₁.length) values₂ events₂ result₂) :
+    Scheduled (first >>= next) worlds offset initial
+      (values₁ ++ values₂) (events₁ ++ events₂) result₂ := by
+  refine ⟨by simp only [List.length_append, h₁.1, h₂.1], ?_, ?_, ?_⟩
+  · intro history suffix
+    rw [scheduleReplies_append, List.append_assoc, bind_run, h₁.2.1]
+    simp only [h₂.2.1]
+    simp only [List.length_append, scheduleWorld_append, List.append_assoc]
+  · intro position bound error failed history suffix
+    by_cases early : position < values₁.length
+    · have splitReplies :
+          (scheduleReplies (values₁ ++ values₂) worlds offset).take position =
+            (scheduleReplies values₁ worlds offset).take position := by
+        rw [scheduleReplies_append]
+        apply List.take_append_of_le_length
+        rw [scheduleReplies_length]
+        omega
+      have splitEvents : (events₁ ++ events₂).take (position + 1) =
+          events₁.take (position + 1) := by
+        apply List.take_append_of_le_length
+        rw [h₁.1]
+        omega
+      rw [splitReplies, splitEvents, bind_run, h₁.2.2.1 position early]
+    · let later := position - values₁.length
+      have positionEq : position = values₁.length + later := by
+        dsimp only [later]
+        omega
+      have laterBound : later < values₂.length := by
+        simp only [List.length_append] at bound
+        dsimp only [later]
+        omega
+      have splitReplies :
+          (scheduleReplies (values₁ ++ values₂) worlds offset).take position =
+            scheduleReplies values₁ worlds offset ++
+              (scheduleReplies values₂ worlds (offset + values₁.length)).take later := by
+        rw [scheduleReplies_append, positionEq, List.take_append]
+        simp only [scheduleReplies_length]
+        rw [List.take_of_length_le (by rw [scheduleReplies_length]; omega)]
+        simp only [Nat.add_sub_cancel_left]
+      have splitEvents : (events₁ ++ events₂).take (position + 1) =
+          events₁ ++ events₂.take (later + 1) := by
+        rw [positionEq, List.take_append]
+        rw [List.take_of_length_le (by rw [h₁.1]; omega)]
+        rw [h₁.1]
+        congr 2
+        omega
+      rw [splitReplies, List.append_assoc, bind_run, h₁.2.1]
+      simp only [h₂.2.2.1 later laterBound]
+      rw [splitEvents, List.append_assoc]
+  · intro position bound history suffix
+    by_cases early : position < values₁.length
+    · have splitReplies :
+          (scheduleReplies (values₁ ++ values₂) worlds offset).take position =
+            (scheduleReplies values₁ worlds offset).take position := by
+        rw [scheduleReplies_append]
+        apply List.take_append_of_le_length
+        rw [scheduleReplies_length]
+        omega
+      rw [splitReplies, bind_run, h₁.2.2.2 position early]
+    · let later := position - values₁.length
+      have positionEq : position = values₁.length + later := by
+        dsimp only [later]
+        omega
+      have laterBound : later < values₂.length := by
+        simp only [List.length_append] at bound
+        dsimp only [later]
+        omega
+      have splitReplies :
+          (scheduleReplies (values₁ ++ values₂) worlds offset).take position =
+            scheduleReplies values₁ worlds offset ++
+              (scheduleReplies values₂ worlds (offset + values₁.length)).take later := by
+        rw [scheduleReplies_append, positionEq, List.take_append]
+        simp only [scheduleReplies_length]
+        rw [List.take_of_length_le (by rw [scheduleReplies_length]; omega)]
+        simp only [Nat.add_sub_cancel_left]
+      rw [splitReplies, List.append_assoc, bind_run, h₁.2.1]
+      simp only [h₂.2.2.2 later laterBound]
+
+private theorem scheduled_observe_bind {W L A : Type}
+    (event : Event L) (next : Value L → CoreM (ProbeWorld (Nat × W) L) L A)
+    (worlds : Nat → W) (offset : Nat) (initial : Nat × W)
+    (value : Value L) (values : List (Value L)) (events : List (Event L)) (result : A)
+    (h : Scheduled (next value) worlds (offset + 1) (offset + 1, worlds offset)
+      values events result) :
+    Scheduled (observe event >>= next) worlds offset initial
+      (value :: values) (event :: events) result := by
+  have combined := scheduled_bind (observe event) next worlds offset initial
+    [value] values [event] events value result
+    (scheduled_observe worlds offset initial value event)
+    (by simpa [scheduleWorld] using h)
+  simpa only [List.cons_append, List.nil_append] using combined
+
+private theorem scheduled_read_bind {W L A B : Type}
+    (read : Nat × W → A) (next : A → CoreM (ProbeWorld (Nat × W) L) L B)
+    (worlds : Nat → W) (offset : Nat) (initial : Nat × W)
+    (values : List (Value L)) (events : List (Event L)) (result : B)
+    (h : Scheduled (next (read initial)) worlds offset initial values events result) :
+    Scheduled ((fun before => some (.ok (read before.payload, before))) >>= next)
+      worlds offset initial values events result := by
+  apply scheduled_congr (next (read initial)) _ worlds offset initial values events result
+  · intro replies history
+    simp only [bind_run]
+  · exact h
+
+private theorem scheduled_local_bind {W L A B : Type}
+    {first : CoreM (ProbeWorld (Nat × W) L) L A}
+    {next : A → CoreM (ProbeWorld (Nat × W) L) L B}
+    {worlds : Nat → W} {offset : Nat} {initial : Nat × W}
+    {values : List (Value L)} {events : List (Event L)} {result : B}
+    (value : A)
+    (returned : ∀ replies history,
+      first ⟨initial, replies, history⟩ = some (.ok (value, ⟨initial, replies, history⟩)))
+    (h : Scheduled (next value) worlds offset initial values events result) :
+    Scheduled (first >>= next) worlds offset initial values events result := by
+  apply scheduled_congr (next value) _ worlds offset initial values events result
+  · intro replies history
+    rw [bind_run, returned]
+  · exact h
+
+namespace RemapSchedules
+
+open JuliaLean.base.broadcast.Models2Group5.Remap
+open JuliaLean.Proofs.base.broadcast.Models2Group5.Remap
+
+private def descendingValues {L : Type} (chain : Chain L) (index : Nat) : List (Value L) :=
+  [chain.conditions index, chain.coordinates index, chain.fallbackValues index,
+   chain.indices (index + 1), chain.keeps (index + 1), chain.defaults (index + 1)]
+
+private def terminalValues {L : Type} (terminal : Terminal) (chain : Chain L) : List (Value L) :=
+  match terminal with | .custom => [chain.customTerminal] | _ => []
+
+private def valuesFrom {L : Type} (terminal : Terminal) (chain : Chain L)
+    (start count : Nat) : List (Value L) :=
+  (List.range' start count).flatMap (descendingValues chain) ++
+  terminalValues terminal chain ++ (List.range' start count).reverse.map chain.assembled
+
+private def terminalValue {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (terminal : Terminal) (chain : Chain L) : Value L :=
+  match terminal with
+  | .custom => chain.customTerminal
+  | _ => JuliaLean.base.boot.tupleV core []
+
+private def descendingEvents {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (chain : Chain L) (index : Nat) : List (Event L) :=
+  let one := JuliaLean.base.boot.intV core (JInt.lit .i64 1)
+  [.call bindings.getindex [chain.keeps index, one],
+   .call bindings.getindex [chain.indices index, one],
+   .call bindings.getindex [chain.defaults index, one],
+   .call bindings.tail [chain.indices index],
+   .call bindings.tail [chain.keeps index],
+   .call bindings.tail [chain.defaults index]]
+
+private def returningEvent {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (index : Nat) : Event L :=
+  .splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+    JuliaLean.base.boot.tupleV core
+      [if chain.flags index then chain.coordinates index else chain.fallbackValues index],
+    if index + 1 = total then terminalValue core terminal chain else chain.assembled (index + 1)]
+
+private def terminalEvents {L : Type} (bindings : Bindings L) (total : Nat)
+    (terminal : Terminal) (chain : Chain L) : List (Event L) :=
+  match terminal with
+  | .custom => [.call bindings.remap
+      [chain.indices total, chain.keeps total, chain.defaults total]]
+  | _ => []
+
+private def eventsFrom {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (start count : Nat) : List (Event L) :=
+  (List.range' start count).flatMap (descendingEvents core bindings chain) ++
+  terminalEvents bindings total terminal chain ++
+  (List.range' start count).reverse.map (returningEvent core bindings total terminal chain)
+
+private theorem valuesFrom_zero {L : Type} (terminal : Terminal) (chain : Chain L)
+    (start : Nat) : valuesFrom terminal chain start 0 = terminalValues terminal chain := by
+  simp [valuesFrom]
+
+private theorem eventsFrom_zero {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (start : Nat) :
+    eventsFrom core bindings total terminal chain start 0 = terminalEvents bindings total terminal chain := by
+  simp [eventsFrom]
+
+private theorem valuesFrom_step {L : Type} (terminal : Terminal) (chain : Chain L)
+    (start count : Nat) :
+    valuesFrom terminal chain start (count + 1) =
+      descendingValues chain start ++ valuesFrom terminal chain (start + 1) count ++
+        [chain.assembled start] := by
+  simp only [valuesFrom, List.range'_succ, List.flatMap_cons, List.reverse_cons,
+    List.map_append, List.map_cons, List.map_nil, List.append_assoc]
+
+private theorem eventsFrom_step {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (start count : Nat) :
+    eventsFrom core bindings total terminal chain start (count + 1) =
+      descendingEvents core bindings chain start ++
+        eventsFrom core bindings total terminal chain (start + 1) count ++
+        [returningEvent core bindings total terminal chain start] := by
+  simp only [eventsFrom, List.range'_succ, List.flatMap_cons, List.reverse_cons,
+    List.map_append, List.map_cons, List.map_nil, List.append_assoc]
+
+private theorem selected_scheduled {W L : Type}
+    (core : CoreOps (ProbeWorld (Nat × W) L) L) (bindings : Bindings L)
+    (terminal : Terminal) (chain : Chain L) (worlds : Nat → W) (count : Nat) :
+    ∀ start total, start + count = total → ∀ initial,
+      Scheduled
+        (selected (chainOps core total terminal chain.flags) bindings
+          (if start = total then terminalMethod terminal else .generic)
+          (chain.indices start) (chain.keeps start) (chain.defaults start))
+        worlds (6 * start) initial
+        (valuesFrom terminal chain start count)
+        (eventsFrom core bindings total terminal chain start count)
+        (if start = total then terminalValue core terminal chain else chain.assembled start) := by
+  induction count with
+  | zero =>
+      intro start total equal initial
+      have same : total = start := by omega
+      subst total
+      simp only [if_pos rfl, valuesFrom_zero, eventsFrom_zero]
+      cases terminal with
+      | emptyKeep =>
+          rw [selected.eq_def]
+          simpa [terminalMethod, terminalValue, terminalValues, terminalEvents,
+            chainOps, observingOps, Nat.add_zero, JuliaLean.base.boot.tupleV, JuliaLean.base.broadcast.Index.m600] using
+            scheduled_pure (L := L) worlds (6 * start) initial
+              (JuliaLean.base.boot.tupleV core [])
+      | emptyIndex =>
+          rw [selected.eq_def]
+          simpa [terminalMethod, terminalValue, terminalValues, terminalEvents,
+            chainOps, observingOps, Nat.add_zero, JuliaLean.base.boot.tupleV, JuliaLean.base.broadcast.Index.m601] using
+            scheduled_pure (L := L) worlds (6 * start) initial
+              (JuliaLean.base.boot.tupleV core [])
+      | emptyBoth =>
+          rw [selected.eq_def]
+          simpa [terminalMethod, terminalValue, terminalValues, terminalEvents,
+            chainOps, observingOps, Nat.add_zero, JuliaLean.base.boot.tupleV, JuliaLean.base.broadcast.Index.m602] using
+            scheduled_pure (L := L) worlds (6 * start) initial
+              (JuliaLean.base.boot.tupleV core [])
+      | custom =>
+          rw [selected.eq_def]
+          simpa [Nat.add_zero, terminalMethod, terminalValue, terminalValues, terminalEvents,
+            chainOps, observingOps] using
+            scheduled_observe worlds (6 * start) initial chain.customTerminal
+            (.call bindings.remap [chain.indices start, chain.keeps start, chain.defaults start])
+  | succ count ih =>
+      intro start total equal initial
+      have different : start ≠ total := by omega
+      simp only [if_neg different, valuesFrom_step, eventsFrom_step]
+      rw [selected.eq_def]
+      dsimp only [chainOps, observingOps]
+      simp only [descendingValues, descendingEvents, List.cons_append, List.nil_append]
+      apply scheduled_observe_bind
+      apply scheduled_observe_bind
+      apply scheduled_observe_bind
+      apply scheduled_local_bind
+        (if chain.flags start then chain.coordinates start else chain.fallbackValues start)
+      · intro replies history
+        have divide : (6 * start + 1 + 1 + 1) / 6 = start := by omega
+        simp only [JuliaLean.base.broadcast.Models2Group5.NewIndex.callIfElse,
+          divide, JuliaLean.base.broadcast.Index.m596]
+        cases chain.flags start <;> rfl
+      · apply scheduled_observe_bind
+        apply scheduled_observe_bind
+        apply scheduled_observe_bind
+        apply scheduled_local_bind (if (6 * start + 1 + 1 + 1 + 1 + 1 + 1) = 6 * total then terminalMethod terminal else .generic)
+          (by intros; rfl)
+        have dispatch : (6 * start + 1 + 1 + 1 + 1 + 1 + 1 = 6 * total) ↔
+            start + 1 = total := by omega
+        simp only [dispatch]
+        apply scheduled_bind
+          (result₁ := if start + 1 = total then terminalValue core terminal chain
+            else chain.assembled (start + 1))
+        · have child := ih (start + 1) total (by omega)
+            (6 * start + 1 + 1 + 1 + 1 + 1 + 1,
+              worlds (6 * start + 1 + 1 + 1 + 1 + 1))
+          simpa only [chainOps, observingOps, Nat.mul_add, Nat.mul_one, Nat.add_assoc, Nat.reduceAdd] using child
+        · exact scheduled_observe _ _ _ (chain.assembled start)
+            (returningEvent core bindings total terminal chain start)
+
+private theorem eagerReadFailures : EagerReadFailures := by
+  intro W L ops bindings indices keep defaults values worlds initial history suffix
+  dsimp only
+  constructor
+  all_goals
+    unfold remap
+    rw [selected.eq_def]
+    simp [successfulReplies, firstReads, observingRemap, observingOps, observe,
+      List.ofFn_succ, List.ofFn_zero, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+      JuliaLean.base.boot.intV]
+
+private theorem custom_body {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (indices keep defaults : Value L) :
+    remap
+      ({ toOps := { toCoreOps := core, selectedIfElse := fun _ _ _ _ => .custom },
+         selectedRemap := fun _ _ _ _ => .custom } : Ops W L)
+      bindings indices keep defaults = (do
+        let one := JuliaLean.base.boot.intV core (JInt.lit .i64 1)
+        let condition ← core.call bindings.getindex [keep, one]
+        let coordinate ← core.call bindings.getindex [indices, one]
+        let fallback ← core.call bindings.getindex [defaults, one]
+        let chosen ← core.call bindings.ifElse [condition, coordinate, fallback]
+        let nextIndices ← core.call bindings.tail [indices]
+        let nextKeep ← core.call bindings.tail [keep]
+        let nextDefaults ← core.call bindings.tail [defaults]
+        let suffix ← core.call bindings.remap [nextIndices, nextKeep, nextDefaults]
+        core.applyIterate bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+          JuliaLean.base.boot.tupleV core [chosen], suffix]) := by
+  have custom : ∀ indices keep defaults,
+      selected
+        ({ toOps := { toCoreOps := core, selectedIfElse := fun _ _ _ _ => .custom },
+           selectedRemap := fun _ _ _ _ => .custom } : Ops W L)
+        bindings .custom indices keep defaults =
+      core.call bindings.remap [indices, keep, defaults] := by
+    intro indices keep defaults
+    rw [selected.eq_def]
+  rw [remap, selected.eq_def]
+  simp [JuliaLean.base.broadcast.Models2Group5.NewIndex.callIfElse, custom, bind, pure]
+
+private theorem customDispatchContract : CustomDispatchContract := by
+  intro W L bindings indices keep defaults
+  unfold ReturnsLastAfter
+  intro core values worlds initial history suffix
+  simp [custom_body, successfulReplies, observingOps, observe, List.ofFn_succ, List.ofFn_zero,
+    Fin.forall_fin_succ, bind, pure, List.append_assoc,
+    JuliaLean.base.boot.intV, JuliaLean.base.boot.tupleV, JuliaLean.base.boot.coreV]
+
+private theorem finiteRecursionContract : FiniteRecursionContract := by
+  intro W L core bindings depth terminal chain worlds initial history suffix
+  let total := depth + 1
+  let values := chainValues total terminal chain
+  let events := chainEvents core bindings total terminal chain
+  have observed := selected_scheduled core bindings terminal chain worlds total
+    0 total (by omega) (0, initial)
+  have startNe : 0 ≠ total := by dsimp only [total]; omega
+  have valuesEq : valuesFrom terminal chain 0 total = values := by
+    simp only [valuesFrom, descendingValues, terminalValues, values, chainValues,
+      List.range_eq_range']
+    rfl
+  have eventsEq : eventsFrom core bindings total terminal chain 0 total = events := by
+    simp only [eventsFrom, descendingEvents, returningEvent, terminalEvents,
+      terminalValue, events, chainEvents, List.range_eq_range']
+    rfl
+  simp only [if_neg startNe, valuesEq, eventsEq, Nat.mul_zero] at observed
+  have replyEq : scheduleReplies values worlds 0 = chainReplies values worlds := by
+    simp only [scheduleReplies, chainReplies, List.range_eq_range']
+  have positive : 0 < values.length := by
+    rw [← valuesEq]
+    dsimp only [total]
+    rw [valuesFrom_step]
+    simp only [List.length_append, descendingValues, List.length_cons, List.length_nil]
+    omega
+  change events.length = values.length ∧ _
+  refine ⟨observed.1, ?_, ?_, ?_⟩
+  · have success := observed.2.1 history suffix
+    simpa only [replyEq, scheduleWorld, if_neg (Nat.ne_of_gt positive), Nat.zero_add,
+      remap] using success
+  · intro position error failed
+    have failure := observed.2.2.1 position.val position.isLt error
+      (position.val + 1, failed) history
+      ((chainReplies values worlds).drop (position.val + 1) ++ suffix)
+    simpa only [replyEq, remap, List.append_assoc, List.cons_append, List.nil_append] using failure
+  · intro position
+    have failure := observed.2.2.2 position.val position.isLt history
+      ((chainReplies values worlds).drop (position.val + 1) ++ suffix)
+    simpa only [replyEq, remap, List.append_assoc, List.cons_append, List.nil_append] using failure
+
+private theorem runtimeContract : RuntimeContract :=
+  ⟨eagerReadFailures, customDispatchContract, finiteRecursionContract⟩
+
+end RemapSchedules
+
+private theorem scheduled_observe_like_bind {W L A : Type}
+    {first : CoreM (ProbeWorld (Nat × W) L) L (Value L)}
+    {next : Value L → CoreM (ProbeWorld (Nat × W) L) L A}
+    {worlds : Nat → W} {offset : Nat} {initial : Nat × W}
+    {value : Value L} {values : List (Value L)} {events : List (Event L)} {result : A}
+    (event : Event L)
+    (equal : ∀ replies history,
+      first ⟨initial, replies, history⟩ = observe event ⟨initial, replies, history⟩)
+    (h : Scheduled (next value) worlds (offset + 1) (offset + 1, worlds offset)
+      values events result) :
+    Scheduled (first >>= next) worlds offset initial
+      (value :: values) (event :: events) result := by
+  apply scheduled_congr (observe event >>= next) _ worlds offset initial
+    (value :: values) (event :: events) result
+  · intro replies history
+    rw [bind_run, bind_run, equal]
+  · exact scheduled_observe_bind event next worlds offset initial value values events result h
+
+private theorem core_bind_assoc {W L A B C : Type} (action : CoreM W L A)
+    (middle : A → CoreM W L B) (last : B → CoreM W L C) :
+    ((action >>= middle) >>= last) = (action >>= fun value => middle value >>= last) := by
+  funext world
+  cases h : action world with
+  | none => simp only [bind_run, h]
+  | some result =>
+      cases result with
+      | error e => simp only [bind_run, h]
+      | ok p => cases p; simp only [bind_run, h]
+
+private theorem core_pure_bind {W L A B : Type} (value : A) (next : A → CoreM W L B) :
+    ((pure value : CoreM W L A) >>= next) = next value := rfl
+
+namespace GatherSchedules
+
+open JuliaLean.base.broadcast.Models2Group5.Gather
+open JuliaLean.Proofs.base.broadcast.Models2Group5.Gather
+
+private def descendingValues {L : Type} (chain : Chain L) (index : Nat) : List (Value L) :=
+  [chain.heads index, chain.values index, chain.arguments (index + 1)]
+
+private def terminalValues {L : Type} (total : Nat) (terminal : Terminal)
+    (chain : Chain L) : List (Value L) :=
+  match terminal with
+  | .singleton => [chain.heads total, chain.values total]
+  | .empty => []
+  | .custom => [chain.customTerminal]
+
+private def valuesFrom {L : Type} (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (start count : Nat) : List (Value L) :=
+  (List.range' start count).flatMap (descendingValues chain) ++
+  terminalValues total terminal chain ++ (List.range' start count).reverse.map chain.assembled
+
+private def terminalValue {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (total : Nat) (terminal : Terminal) (chain : Chain L) : Value L :=
+  match terminal with
+  | .singleton => JuliaLean.base.boot.tupleV core [chain.values total]
+  | .empty => JuliaLean.base.boot.tupleV core []
+  | .custom => chain.customTerminal
+
+private def headEventAt {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (chain : Chain L) (index : Nat) : Event L :=
+  let one := JuliaLean.base.boot.intV core (JInt.lit .i64 1)
+  if chain.customGet index then
+    .call bindings.getindex [chain.arguments index, one]
+  else .getfield (chain.arguments index) one
+
+private def descendingEvents {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (index : Value L) (chain : Chain L) (frame : Nat) : List (Event L) :=
+  [headEventAt core bindings chain frame,
+   .call bindings.broadcastGetindex [chain.heads frame, index],
+   .call bindings.tail [chain.arguments frame]]
+
+private def returningEvent {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (frame : Nat) : Event L :=
+  .splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+    JuliaLean.base.boot.tupleV core [chain.values frame],
+    if frame + 1 = total then terminalValue core total terminal chain else chain.assembled (frame + 1)]
+
+private def terminalEvents {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (index : Value L) (total : Nat)
+    (terminal : Terminal) (chain : Chain L) : List (Event L) :=
+  match terminal with
+  | .singleton => [headEventAt core bindings chain total,
+      .call bindings.broadcastGetindex [chain.heads total, index]]
+  | .empty => []
+  | .custom => [.call bindings.gather [chain.arguments total, index]]
+
+private def eventsFrom {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (index : Value L) (total : Nat) (terminal : Terminal)
+    (chain : Chain L) (start count : Nat) : List (Event L) :=
+  (List.range' start count).flatMap (descendingEvents core bindings index chain) ++
+  terminalEvents core bindings index total terminal chain ++
+  (List.range' start count).reverse.map (returningEvent core bindings total terminal chain)
+
+private theorem valuesFrom_zero {L : Type} (total : Nat) (terminal : Terminal)
+    (chain : Chain L) (start : Nat) :
+    valuesFrom total terminal chain start 0 = terminalValues total terminal chain := by
+  simp [valuesFrom]
+
+private theorem eventsFrom_zero {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (index : Value L) (total : Nat) (terminal : Terminal)
+    (chain : Chain L) (start : Nat) :
+    eventsFrom core bindings index total terminal chain start 0 =
+      terminalEvents core bindings index total terminal chain := by
+  simp [eventsFrom]
+
+private theorem valuesFrom_step {L : Type} (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (start count : Nat) :
+    valuesFrom total terminal chain start (count + 1) =
+      descendingValues chain start ++ valuesFrom total terminal chain (start + 1) count ++
+        [chain.assembled start] := by
+  simp only [valuesFrom, List.range'_succ, List.flatMap_cons, List.reverse_cons,
+    List.map_append, List.map_cons, List.map_nil, List.append_assoc]
+
+private theorem eventsFrom_step {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (index : Value L) (total : Nat) (terminal : Terminal)
+    (chain : Chain L) (start count : Nat) :
+    eventsFrom core bindings index total terminal chain start (count + 1) =
+      descendingEvents core bindings index chain start ++
+        eventsFrom core bindings index total terminal chain (start + 1) count ++
+        [returningEvent core bindings total terminal chain start] := by
+  simp only [eventsFrom, List.range'_succ, List.flatMap_cons, List.reverse_cons,
+    List.map_append, List.map_cons, List.map_nil, List.append_assoc]
+
+private theorem tupleGet_at {W L : Type}
+    (other : ContextOps (ProbeWorld (Nat × W) L) L)
+    (core : CoreOps (ProbeWorld (Nat × W) L) L) (bindings : Bindings L)
+    (boundscheck : Bool) (total : Nat) (terminal : Terminal) (chain : Chain L)
+    (start : Nat) (initial : Nat × W) (cursor : initial.1 = 3 * start)
+    (replies : List (Reply (Nat × W) L)) (history : List (Event L)) :
+    JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet
+      ((chainContexts other core boundscheck total terminal chain.customGet).inContext boundscheck).toIntegerOps
+      bindings.getindex (chain.arguments start) (JInt.lit .i64 1)
+      ⟨initial, replies, history⟩ =
+    observe (headEventAt core bindings chain start) ⟨initial, replies, history⟩ := by
+  have divide : (3 * start) / 3 = start := by omega
+  simp only [JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, chainContexts,
+    if_pos rfl, cursor, divide, headEventAt, observingOps, JuliaLean.base.boot.intV]
+  cases pick : chain.customGet start <;> simp [cursor, divide, pick]
+
+private theorem selected_scheduled {W L : Type}
+    (other : ContextOps (ProbeWorld (Nat × W) L) L)
+    (core : CoreOps (ProbeWorld (Nat × W) L) L) (bindings : Bindings L)
+    (index : Value L) (boundscheck : Bool) (terminal : Terminal)
+    (chain : Chain L) (worlds : Nat → W) (count : Nat) :
+    ∀ start total, start + count = total → ∀ initial, initial.1 = 3 * start →
+      Scheduled
+        (selected (chainContexts other core boundscheck total terminal chain.customGet)
+          bindings boundscheck (if start = total then terminalMethod terminal else .generic)
+          (chain.arguments start) index)
+        worlds (3 * start) initial
+        (valuesFrom total terminal chain start count)
+        (eventsFrom core bindings index total terminal chain start count)
+        (if start = total then terminalValue core total terminal chain else chain.assembled start) := by
+  induction count with
+  | zero =>
+      intro start total equal initial cursor
+      have same : total = start := by omega
+      subst total
+      simp only [if_pos rfl, valuesFrom_zero, eventsFrom_zero]
+      cases terminal with
+      | empty =>
+          rw [selected.eq_def]
+          simpa [terminalMethod, terminalValue, terminalValues, terminalEvents,
+            chainContexts, observingOps, JuliaLean.base.broadcast.Index.m702,
+            Nat.add_zero, JuliaLean.base.boot.tupleV, core_pure_bind] using
+            scheduled_pure (L := L) worlds (3 * start) initial
+              (JuliaLean.base.boot.tupleV core [])
+      | custom =>
+          rw [selected.eq_def]
+          simpa [terminalMethod, terminalValue, terminalValues, terminalEvents,
+            chainContexts, observingOps] using
+            scheduled_observe worlds (3 * start) initial chain.customTerminal
+              (.call bindings.gather [chain.arguments start, index])
+      | singleton =>
+          rw [selected.eq_def]
+          simp only [JuliaLean.base.broadcast.Models2Group5.Gather.singleton, JuliaLean.base.broadcast.Index.m701, core_bind_assoc,
+            Nat.add_zero, if_pos rfl, chainContexts, terminalMethod, ite_true,
+            core_pure_bind, terminalValues, terminalEvents, terminalValue]
+          apply scheduled_observe_like_bind (headEventAt core bindings chain start)
+          · intro replies history
+            simpa only [chainContexts, if_pos rfl, ite_true] using
+              tupleGet_at other core bindings boundscheck start .singleton chain
+              start initial cursor replies history
+          · dsimp only [chainContexts, observingOps]
+            apply scheduled_observe_bind
+            exact scheduled_pure _ _ _ _
+  | succ count ih =>
+      intro start total equal initial cursor
+      have different : start ≠ total := by omega
+      simp only [if_neg different, valuesFrom_step, eventsFrom_step]
+      rw [selected.eq_def]
+      simp only [descendingValues, descendingEvents, List.cons_append, List.nil_append]
+      apply scheduled_observe_like_bind (headEventAt core bindings chain start)
+      · intro replies history
+        exact tupleGet_at other core bindings boundscheck total terminal chain
+          start initial cursor replies history
+      · dsimp only [chainContexts, observingOps]
+        simp only [if_pos rfl]
+        apply scheduled_observe_bind
+        apply scheduled_observe_bind
+        apply scheduled_local_bind (if (3 * start + 1 + 1 + 1) = 3 * total then terminalMethod terminal else .generic)
+          (by intros; rfl)
+        have dispatch : (3 * start + 1 + 1 + 1 = 3 * total) ↔ start + 1 = total := by omega
+        simp only [dispatch]
+        apply scheduled_bind
+          (result₁ := if start + 1 = total then terminalValue core total terminal chain
+            else chain.assembled (start + 1))
+        · have child := ih (start + 1) total (by omega)
+            (3 * start + 1 + 1 + 1, worlds (3 * start + 1 + 1)) (by omega)
+          simpa only [chainContexts, observingOps, Nat.mul_add, Nat.mul_one, Nat.add_assoc, Nat.reduceAdd] using child
+        · exact scheduled_observe _ _ _ (chain.assembled start)
+            (returningEvent core bindings total terminal chain start)
+
+private theorem tupleGet_observing {W L : Type}
+    (contexts : ContextOps (ProbeWorld W L) L) (bindings : Bindings L)
+    (args : Value L) (boundscheck : Bool) :
+    JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet
+      ((observingContexts contexts boundscheck).inContext boundscheck).toIntegerOps
+      bindings.getindex args (JInt.lit .i64 1) =
+    (fun world => observe (headEvent (contexts.inContext boundscheck) bindings args world) world) := by
+  funext world
+  simp only [JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet,
+    observingContexts, if_pos rfl, headEvent, observingOps, JuliaLean.base.boot.intV]
+  cases pick : ((contexts.inContext boundscheck).selectedKeepGet args (JInt.lit .i64 1) world) <;>
+    simp [pick]
+
+private theorem prefixFailureContract : PrefixFailureContract := by
+  intro W L contexts bindings args index boundscheck values worlds initial history suffix
+  dsimp only
+  constructor
+  all_goals
+    unfold gather
+    rw [selected.eq_def]
+    simp only [tupleGet_observing]
+    simp [successfulReplies, observingContexts, observingOps, observe,
+      List.ofFn_succ, List.ofFn_zero, Fin.forall_fin_succ, bind, pure, List.append_assoc]
+
+private theorem finiteRecursionContract : FiniteRecursionContract := by
+  intro W L other core bindings index boundscheck depth terminal chain worlds initial history suffix
+  let total := depth + 1
+  let values := chainValues total terminal chain
+  let events := chainEvents core bindings index total terminal chain
+  have observed := selected_scheduled other core bindings index boundscheck terminal chain worlds total
+    0 total (by omega) (0, initial) rfl
+  have startNe : 0 ≠ total := by dsimp only [total]; omega
+  have valuesEq : valuesFrom total terminal chain 0 total = values := by
+    simp only [valuesFrom, descendingValues, terminalValues, values, chainValues,
+      List.range_eq_range']
+    rfl
+  have eventsEq : eventsFrom core bindings index total terminal chain 0 total = events := by
+    simp only [eventsFrom, descendingEvents, returningEvent, terminalEvents,
+      terminalValue, headEventAt, events, chainEvents, List.range_eq_range']
+    rfl
+  simp only [if_neg startNe, valuesEq, eventsEq, Nat.mul_zero] at observed
+  have replyEq : scheduleReplies values worlds 0 = chainReplies values worlds := by
+    simp only [scheduleReplies, chainReplies, List.range_eq_range']
+  have positive : 0 < values.length := by
+    rw [← valuesEq]
+    dsimp only [total]
+    rw [valuesFrom_step]
+    simp only [List.length_append, descendingValues, List.length_cons, List.length_nil]
+    omega
+  change events.length = values.length ∧ _
+  refine ⟨observed.1, ?_, ?_, ?_⟩
+  · have success := observed.2.1 history suffix
+    simpa only [replyEq, scheduleWorld, if_neg (Nat.ne_of_gt positive), Nat.zero_add,
+      gather] using success
+  · intro position error failed
+    have failure := observed.2.2.1 position.val position.isLt error
+      (position.val + 1, failed) history
+      ((chainReplies values worlds).drop (position.val + 1) ++ suffix)
+    simpa only [replyEq, gather, List.append_assoc, List.cons_append, List.nil_append] using failure
+  · intro position
+    have failure := observed.2.2.2 position.val position.isLt history
+      ((chainReplies values worlds).drop (position.val + 1) ++ suffix)
+    simpa only [replyEq, gather, List.append_assoc, List.cons_append, List.nil_append] using failure
+
+private theorem genericContract : GenericContract :=
+  ⟨prefixFailureContract, finiteRecursionContract⟩
+
+end GatherSchedules
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE
+
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE.CompletionTraces
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing (AllReturned)
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+
+private def payloadAfter {W L : Type} : List (Reply W L) → W → W
+  | [], initial => initial
+  | .returned _ world :: rest, _ => payloadAfter rest world
+  | .thrown _ world :: rest, _ => payloadAfter rest world
+  | .diverged :: rest, initial => payloadAfter rest initial
+
+private def replyAt {W L : Type} : List (Reply W L) → Nat → Reply W L
+  | [], _ => .diverged
+  | reply :: _, 0 => reply
+  | _ :: rest, index + 1 => replyAt rest index
+
+private def valueAt {W L : Type} (replies : List (Reply W L)) (index : Nat) : Value L :=
+  match replyAt replies index with
+  | .returned value _ => value
+  | _ => .symbol ""
+
+private def worldAt {W L : Type} (initial : W) (replies : List (Reply W L))
+    (index : Nat) : W :=
+  match replyAt replies index with
+  | .returned _ world => world
+  | _ => initial
+
+private def successes {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) : List (Reply W L) :=
+  (List.range count).map fun index => .returned (values index) (worlds index)
+
+private theorem returned_nil {W L : Type} : AllReturned (W := W) (L := L) [] := by
+  intro reply member
+  cases member
+
+private theorem returned_cons {W L : Type} (value : Value L) (world : W)
+    (rest : List (Reply W L)) (h : AllReturned rest) :
+    AllReturned (.returned value world :: rest) := by
+  intro reply member
+  rcases List.mem_cons.mp member with same | found
+  · exact ⟨value, world, same⟩
+  · exact h reply found
+
+private theorem returned_append {W L : Type} (left right : List (Reply W L))
+    (hl : AllReturned left) (hr : AllReturned right) : AllReturned (left ++ right) := by
+  intro reply member
+  rcases List.mem_append.mp member with found | found
+  · exact hl reply found
+  · exact hr reply found
+
+private theorem payloadAfter_append {W L : Type} (left right : List (Reply W L))
+    (initial : W) :
+    payloadAfter (left ++ right) initial = payloadAfter right (payloadAfter left initial) := by
+  induction left generalizing initial with
+  | nil => rfl
+  | cons reply left ih =>
+      cases reply <;> simp only [List.cons_append, payloadAfter, ih]
+
+private theorem replyAt_append {W L : Type} (left right : List (Reply W L)) (index : Nat) :
+    replyAt (left ++ right) (left.length + index) = replyAt right index := by
+  induction left with
+  | nil => simp
+  | cons reply left ih =>
+      simpa only [List.cons_append, List.length_cons, Nat.succ_add, replyAt] using ih
+
+private theorem valueAt_append {W L : Type} (left right : List (Reply W L)) (index : Nat) :
+    valueAt (left ++ right) (left.length + index) = valueAt right index := by
+  simp only [valueAt, replyAt_append]
+
+private theorem worldAt_append {W L : Type} (initial : W)
+    (left right : List (Reply W L)) (index : Nat) :
+    worldAt initial (left ++ right) (left.length + index) = worldAt initial right index := by
+  simp only [worldAt, replyAt_append]
+
+private theorem successes_head {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    successes (count + 1) values worlds = .returned (values 0) (worlds 0) ::
+      successes count (fun index => values (index + 1)) (fun index => worlds (index + 1)) := by
+  simp only [successes, List.range_succ_eq_map, List.map_cons, List.map_map] <;> rfl
+
+private theorem successes_project {W L : Type} (initial : W)
+    (replies : List (Reply W L)) (good : AllReturned replies) :
+    successes replies.length (valueAt replies) (worldAt initial replies) = replies := by
+  revert good
+  induction replies with
+  | nil =>
+      intro good
+      rfl
+  | cons reply rest ih =>
+      intro good
+      obtain ⟨value, world, same⟩ := good reply (List.mem_cons_self ..)
+      subst reply
+      have tailGood : AllReturned rest := by
+        intro item member
+        exact good item (List.mem_cons_of_mem _ member)
+      rw [List.length_cons, successes_head]
+      change (.returned value world :: successes rest.length (valueAt rest) (worldAt initial rest)) = _
+      rw [ih tailGood]
+
+private theorem payloadAfter_last {W L : Type} (initial : W)
+    (usedPrefix : List (Reply W L)) (value : Value L) (world : W) :
+    payloadAfter (usedPrefix ++ [.returned value world]) initial = world := by
+  rw [payloadAfter_append] <;> rfl
+
+private theorem last_projections {W L : Type} (initial : W)
+    (usedPrefix : List (Reply W L)) (value : Value L) (world : W) :
+    valueAt (usedPrefix ++ [.returned value world]) usedPrefix.length = value ∧
+      worldAt initial (usedPrefix ++ [.returned value world]) usedPrefix.length = world := by
+  have hv := valueAt_append usedPrefix [.returned value world] 0
+  have hw := worldAt_append initial usedPrefix [.returned value world] 0
+  simpa only [Nat.add_zero, valueAt, worldAt, replyAt] using And.intro hv hw
+
+private theorem returned_last {W L : Type} (replies : List (Reply W L))
+    (good : AllReturned replies) (positive : 0 < replies.length) :
+    ∃ usedPrefix value world, replies = usedPrefix ++ [.returned value world] := by
+  revert good positive
+  induction replies with
+  | nil =>
+      intro good positive
+      cases positive
+  | cons reply rest ih =>
+      intro good positive
+      obtain ⟨value, world, same⟩ := good reply (List.mem_cons_self ..)
+      subst reply
+      cases rest with
+      | nil => exact ⟨[], value, world, rfl⟩
+      | cons second tail =>
+          have tailGood : AllReturned (second :: tail) := by
+            intro item member
+            exact good item (List.mem_cons_of_mem _ member)
+          obtain ⟨usedPrefix, last, payload, eq⟩ := ih tailGood (by simp)
+          exact ⟨.returned value world :: usedPrefix, last, payload,
+            by simp only [List.cons_append, eq]⟩
+
+private theorem payloadAfter_project {W L : Type} (initial : W)
+    (replies : List (Reply W L)) (good : AllReturned replies)
+    (positive : 0 < replies.length) :
+    payloadAfter replies initial = worldAt initial replies (replies.length - 1) := by
+  obtain ⟨usedPrefix, value, world, same⟩ := returned_last replies good positive
+  subst replies
+  simp only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add,
+    Nat.add_sub_cancel, payloadAfter_last, (last_projections initial usedPrefix value world).2]
+
+private def Success {W L : Type} (before after : ProbeWorld W L) : Prop :=
+  ∃ (used : List (Reply W L)) (events : List (Event L)),
+    before.replies = used ++ after.replies ∧ AllReturned used ∧
+    after.events = before.events ++ events ∧ events.length = used.length ∧
+    after.payload = payloadAfter used before.payload
+
+private def Failure {W L : Type} (before after : ProbeWorld W L) (error : Value L) : Prop :=
+  ∃ (used : List (Reply W L)) (events : List (Event L)),
+    before.replies = used ++ .thrown error after.payload :: after.replies ∧
+    AllReturned used ∧ after.events = before.events ++ events ∧
+    events.length = used.length + 1
+
+private def Traced {W L A : Type} (before : ProbeWorld W L)
+    (outcome : Option (Except (Value L × ProbeWorld W L) (A × ProbeWorld W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => Failure before after error
+  | some (.ok (_, after)) => Success before after
+
+private def Tracks {W L A : Type} (budget : Nat)
+    (action : CoreM (ProbeWorld W L) L A) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Traced before (action before)
+
+private theorem success_refl {W L : Type} (before : ProbeWorld W L) : Success before before := by
+  exact ⟨[], [], rfl, returned_nil, by simp, rfl, rfl⟩
+
+private theorem success_length {W L : Type} {before after : ProbeWorld W L}
+    (h : Success before after) : after.replies.length ≤ before.replies.length := by
+  obtain ⟨used, events, replies, good, trace, length, payload⟩ := h
+  rw [replies, List.length_append]
+  omega
+
+private theorem success_trans {W L : Type} {before middle after : ProbeWorld W L}
+    (first : Success before middle) (second : Success middle after) : Success before after := by
+  obtain ⟨used₁, events₁, replies₁, good₁, trace₁, length₁, payload₁⟩ := first
+  obtain ⟨used₂, events₂, replies₂, good₂, trace₂, length₂, payload₂⟩ := second
+  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+    returned_append _ _ good₁ good₂, ?_, ?_, ?_⟩
+  · rw [replies₁, replies₂, List.append_assoc]
+  · rw [trace₂, trace₁, List.append_assoc]
+  · simp only [List.length_append, length₁, length₂]
+  · rw [payload₂, payload₁, payloadAfter_append]
+
+private theorem failure_trans {W L : Type} {before middle after : ProbeWorld W L}
+    {error : Value L} (first : Success before middle) (second : Failure middle after error) :
+    Failure before after error := by
+  obtain ⟨used₁, events₁, replies₁, good₁, trace₁, length₁, payload₁⟩ := first
+  obtain ⟨used₂, events₂, replies₂, good₂, trace₂, length₂⟩ := second
+  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+    returned_append _ _ good₁ good₂, ?_, ?_⟩
+  · rw [replies₁, replies₂, List.append_assoc]
+  · rw [trace₂, trace₁, List.append_assoc]
+  · simp only [List.length_append, length₁, length₂, Nat.add_assoc]
+
+private theorem traced_bind {W L A B : Type} (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L B) (before : ProbeWorld W L)
+    (first : Traced before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Traced middle (next value middle)) : Traced before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair => simpa only [ha, Traced] using first
+      | ok pair =>
+          obtain ⟨value, middle⟩ := pair
+          have hf : Success before middle := by simpa only [ha, Traced] using first
+          have hs := second value middle ha
+          change Traced before (next value middle)
+          cases hn : next value middle with
+          | none => trivial
+          | some answer =>
+              cases answer with
+              | error pair =>
+                  obtain ⟨error, after⟩ := pair
+                  exact failure_trans hf (by simpa only [hn, Traced] using hs)
+              | ok pair =>
+                  obtain ⟨result, after⟩ := pair
+                  exact success_trans hf (by simpa only [hn, Traced] using hs)
+
+private theorem tracks_bind {W L A B : Type} (budget : Nat)
+    (action : CoreM (ProbeWorld W L) L A) (next : A → CoreM (ProbeWorld W L) L B)
+    (first : Tracks budget action) (second : ∀ value, Tracks budget (next value)) :
+    Tracks budget (action >>= next) := by
+  intro before bound
+  have hf := first before bound
+  apply traced_bind action next before hf
+  intro value middle hm
+  have success : Success before middle := by simpa only [hm, Traced] using hf
+  exact second value middle (Nat.le_trans (success_length success) bound)
+
+private theorem tracks_read {W L A : Type} (budget : Nat) (read : ProbeWorld W L → A) :
+    Tracks budget (fun before => some (.ok (read before, before))) := by
+  intro before bound
+  exact success_refl before
+
+private theorem tracks_pure {W L A : Type} (budget : Nat) (value : A) :
+    Tracks (W := W) (L := L) budget (pure value) := by
+  intro before bound
+  exact success_refl before
+
+private theorem tracks_observe {W L : Type} (budget : Nat) (event : Event L) :
+    Tracks (W := W) budget (observe event) := by
+  intro before bound
+  obtain ⟨payload, replies, history⟩ := before
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+      cases reply with
+      | diverged => trivial
+      | returned value world =>
+          exact ⟨[.returned value world], [event], rfl,
+            returned_cons _ _ _ returned_nil, rfl, rfl, rfl⟩
+      | thrown error world => exact ⟨[], [event], rfl, returned_nil, rfl, rfl⟩
+
+private theorem observe_bind_tracks {W L A : Type} (budget : Nat) (event : Event L)
+    (next : Value L → CoreM (ProbeWorld W L) L A)
+    (continuation : ∀ value, Tracks budget (next value)) :
+    Tracks (budget + 1) (observe event >>= next) := by
+  intro before bound
+  apply traced_bind (observe event) next before (tracks_observe _ _ before bound)
+  intro value middle success
+  obtain ⟨payload, replies, history⟩ := before
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [observe] at success
+      | thrown error world => simp [observe] at success
+      | returned actual world =>
+          simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+          obtain ⟨rfl, rfl⟩ := success
+          apply continuation
+          change remaining.length ≤ budget
+          simp only [List.length_cons] at bound
+          omega
+
+private theorem bind_success {W L A B : Type} (action : CoreM W L A)
+    (next : A → CoreM W L B) (before after : W) (result : B)
+    (success : (action >>= next) before = some (.ok (result, after))) :
+    ∃ value middle, action before = some (.ok (value, middle)) ∧
+      next value middle = some (.ok (result, after)) := by
+  rw [bind_run] at success
+  cases ha : action before with
+  | none => simp [ha] at success
+  | some answer =>
+      cases answer with
+      | error error => simp [ha] at success
+      | ok pair =>
+          obtain ⟨value, middle⟩ := pair
+          exact ⟨value, middle, rfl, by simpa only [ha] using success⟩
+
+private theorem read_bind {W L A B : Type} (read : W → A)
+    (next : A → CoreM W L B) (before : W) :
+    ((fun world => some (.ok (read world, world))) >>= next) before =
+      next (read before) before := by
+  rw [bind_run]
+
+private theorem observe_success {W L : Type} (event : Event L)
+    (before after : ProbeWorld W L) (value : Value L)
+    (success : observe event before = some (.ok (value, after))) :
+    before.replies = .returned value after.payload :: after.replies ∧
+      after.events = before.events ++ [event] := by
+  obtain ⟨payload, replies, history⟩ := before
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [observe] at success
+      | thrown error world => simp [observe] at success
+      | returned actual world =>
+          simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+          obtain ⟨rfl, rfl⟩ := success
+          exact ⟨rfl, rfl⟩
+
+private def Yielded {W L : Type} (allowed : Value L → Prop) (before : ProbeWorld W L)
+    (outcome : Option (Except (Value L × ProbeWorld W L) (Value L × ProbeWorld W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => Failure before after error
+  | some (.ok (value, after)) =>
+      ∃ (used : List (Reply W L)) (events : List (Event L)),
+        before.replies = used ++ after.replies ∧ AllReturned used ∧
+        after.events = before.events ++ events ∧ events.length = used.length ∧
+        after.payload = payloadAfter used before.payload ∧
+        (allowed value ∨ ∃ usedPrefix world, used = usedPrefix ++ [.returned value world])
+
+private def Yields {W L : Type} (budget : Nat) (action : CoreM (ProbeWorld W L) L (Value L))
+    (allowed : Value L → Prop) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Yielded allowed before (action before)
+
+private theorem yielded_bind {W L A : Type} (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L (Value L)) (allowed : Value L → Prop)
+    (before : ProbeWorld W L) (first : Traced before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Yielded allowed middle (next value middle)) :
+    Yielded allowed before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => exact True.intro
+  | some answer =>
+      cases answer with
+      | error pair => simpa only [ha, Traced, Yielded] using first
+      | ok pair =>
+          obtain ⟨value, middle⟩ := pair
+          have hf : Success before middle := by simpa only [ha, Traced] using first
+          have hs := second value middle ha
+          change Yielded allowed before (next value middle)
+          cases hn : next value middle with
+          | none => exact True.intro
+          | some answer =>
+              cases answer with
+              | error pair =>
+                  obtain ⟨error, after⟩ := pair
+                  exact failure_trans hf (by simpa only [hn, Yielded] using hs)
+              | ok pair =>
+                  obtain ⟨result, after⟩ := pair
+                  obtain ⟨used₁, events₁, replies₁, good₁, trace₁, length₁, payload₁⟩ := hf
+                  obtain ⟨used₂, events₂, replies₂, good₂, trace₂, length₂, payload₂, source₂⟩ :=
+                    (show ∃ used events, middle.replies = used ++ after.replies ∧ AllReturned used ∧
+                      after.events = middle.events ++ events ∧ events.length = used.length ∧
+                      after.payload = payloadAfter used middle.payload ∧
+                      (allowed result ∨ ∃ usedPrefix world, used = usedPrefix ++ [.returned result world]) from
+                        by simpa only [hn, Yielded] using hs)
+                  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+                    returned_append _ _ good₁ good₂, ?_, ?_, ?_, ?_⟩
+                  · rw [replies₁, replies₂, List.append_assoc]
+                  · rw [trace₂, trace₁, List.append_assoc]
+                  · simp only [List.length_append, length₁, length₂]
+                  · rw [payload₂, payload₁, payloadAfter_append]
+                  · rcases source₂ with accepted | ⟨usedPrefix, world, equal⟩
+                    · exact Or.inl accepted
+                    · exact Or.inr ⟨used₁ ++ usedPrefix, world, by rw [equal, List.append_assoc]⟩
+
+private theorem yields_bind {W L A : Type} (budget : Nat)
+    (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L (Value L)) (allowed : Value L → Prop)
+    (first : Tracks budget action) (second : ∀ value, Yields budget (next value) allowed) :
+    Yields budget (action >>= next) allowed := by
+  intro before bound
+  have hf := first before bound
+  apply yielded_bind action next allowed before hf
+  intro value middle hm
+  have success : Success before middle := by simpa only [hm, Traced] using hf
+  exact second value middle (Nat.le_trans (success_length success) bound)
+
+private theorem yields_observe {W L : Type} (budget : Nat) (event : Event L)
+    (allowed : Value L → Prop) : Yields (W := W) budget (observe event) allowed := by
+  intro before bound
+  obtain ⟨payload, replies, history⟩ := before
+  cases replies with
+  | nil => exact True.intro
+  | cons reply remaining =>
+      cases reply with
+      | diverged => exact True.intro
+      | returned value world =>
+          exact ⟨[.returned value world], [event], rfl,
+            returned_cons _ _ _ returned_nil, rfl, rfl, rfl, Or.inr ⟨[], world, rfl⟩⟩
+      | thrown error world => exact ⟨[], [event], rfl, returned_nil, rfl, rfl⟩
+
+private theorem yields_pure {W L : Type} (budget : Nat) (value : Value L)
+    (allowed : Value L → Prop) (accepted : allowed value) :
+    Yields (W := W) budget (pure value) allowed := by
+  intro before bound
+  exact ⟨[], [], rfl, returned_nil, by simp, rfl, rfl, Or.inl accepted⟩
+
+private theorem observe_bind_failure {W L : Type} (event : Event L)
+    (next : Value L → CoreM (ProbeWorld W L) L (Value L))
+    (tracked : ∀ value budget, Tracks budget (next value))
+    (before after : ProbeWorld W L) (error : Value L)
+    (failed : (observe event >>= next) before = some (.error (error, after))) :
+    ∃ (used : List (Reply W L)) (events : List (Event L)),
+      before.replies = used ++ .thrown error after.payload :: after.replies ∧
+      AllReturned used ∧ after.events = before.events ++ (event :: events) ∧
+      (event :: events).length = used.length + 1 := by
+  obtain ⟨initial, replies, history⟩ := before
+  rw [bind_run] at failed
+  cases replies with
+  | nil => simp [observe] at failed
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [observe] at failed
+      | thrown actual world =>
+          simp only [observe, Option.some.injEq, Except.error.injEq, Prod.mk.injEq] at failed
+          obtain ⟨rfl, rfl⟩ := failed
+          exact ⟨[], [], rfl, returned_nil, rfl, rfl⟩
+      | returned value world =>
+          simp only [observe] at failed
+          have account := tracked value remaining.length
+            ⟨world, remaining, history ++ [event]⟩ (Nat.le_refl _)
+          simp only [failed, Traced] at account
+          obtain ⟨used, events, replyEq, good, eventEq, length⟩ := account
+          refine ⟨.returned value world :: used, events, ?_,
+            returned_cons _ _ _ good, ?_, ?_⟩
+          · exact congrArg (List.cons (.returned value world)) replyEq
+          · rw [eventEq]
+            simp only [List.append_assoc, List.cons_append, List.nil_append]
+          · simp only [List.length_cons, length]
+
+namespace Eltypes
+
+open JuliaLean.base.broadcast.Models2Group5.EltypeInference
+open JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference
+
+private def allowed {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (method : Method) (value : Value L) : Prop :=
+  match method with
+  | .empty => value = bindings.emptyTupleType
+  | .recursive => value = JuliaLean.base.boot.coreV core "Union{}"
+  | _ => False
+
+private theorem run_tracks {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L) (budget : Nat) :
+    ∀ method tuple, Tracks budget (run (observingInference core select) bindings method tuple) := by
+  induction budget with
+  | zero =>
+      intro method tuple before bound
+      have empty : before.replies = [] :=
+        List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+      cases method <;> rw [run.eq_def]
+      all_goals
+        try (solve | simp [Traced, observingInference, observingOps, oneEltype, twoEltypes,
+          observe, empty, bind, pure])
+      exact success_refl before
+  | succ budget ih =>
+      intro method tuple
+      cases method with
+      | empty =>
+          rw [run.eq_def]
+          exact tracks_pure _ _
+      | custom =>
+          rw [run.eq_def]
+          exact tracks_observe _ _
+      | one =>
+          rw [run.eq_def]
+          unfold oneEltype
+          apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+          intro first
+          apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+          intro firstType
+          exact tracks_observe _ _
+      | two =>
+          rw [run.eq_def]
+          unfold twoEltypes
+          apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+          intro first
+          apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+          intro firstType
+          apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+          intro second
+          apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+          intro secondType
+          exact tracks_observe _ _
+      | recursive =>
+          rw [run.eq_def]
+          apply observe_bind_tracks budget
+          intro rest
+          apply tracks_bind budget _ _ (tracks_read budget _)
+          intro selected
+          apply tracks_bind budget _ _ (ih selected rest)
+          intro tailType
+          split
+          · exact tracks_pure budget _
+          · apply tracks_bind budget _ _ (tracks_observe budget _)
+            intro first
+            apply tracks_bind budget _ _ (tracks_observe budget _)
+            intro firstType
+            apply tracks_bind budget _ _ (tracks_observe budget _)
+            intro parameters
+            exact tracks_observe budget _
+
+private theorem run_yields {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L) (budget : Nat)
+    (method : Method) (tuple : Value L) :
+    Yields budget (run (observingInference core select) bindings method tuple)
+      (allowed core bindings method) := by
+  cases method with
+  | empty =>
+      rw [run.eq_def]
+      exact yields_pure budget _ _ rfl
+  | custom =>
+      rw [run.eq_def]
+      exact yields_observe budget _ _
+  | one =>
+      rw [run.eq_def]
+      unfold oneEltype
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro first
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro firstType
+      exact yields_observe budget _ _
+  | two =>
+      rw [run.eq_def]
+      unfold twoEltypes
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro first
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro firstType
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro second
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro secondType
+      exact yields_observe budget _ _
+  | recursive =>
+      rw [run.eq_def]
+      apply yields_bind budget _ _ _ (tracks_observe budget _)
+      intro rest
+      apply yields_bind budget _ _ _ (tracks_read budget _)
+      intro selected
+      apply yields_bind budget _ _ _ (run_tracks core select bindings budget selected rest)
+      intro tailType
+      split
+      · exact yields_pure budget _ _ rfl
+      · apply yields_bind budget _ _ _ (tracks_observe budget _)
+        intro first
+        apply yields_bind budget _ _ _ (tracks_observe budget _)
+        intro firstType
+        apply yields_bind budget _ _ _ (tracks_observe budget _)
+        intro parameters
+        exact yields_observe budget _ _
+
+private theorem empty_result {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L)
+    (tuple result : Value L) (before after : ProbeWorld W L)
+    (success : run (observingInference core select) bindings .empty tuple before =
+      some (.ok (result, after))) : result = bindings.emptyTupleType := by
+  rw [run.eq_def] at success
+  change some (Except.ok (bindings.emptyTupleType, before)) =
+    some (Except.ok (result, after)) at success
+  cases success
+  rfl
+
+private theorem provenance {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (method : Method) (result last : Value L)
+    (used : List (Reply W L))
+    (source : allowed core bindings method result ∨
+      ∃ usedPrefix world, used = usedPrefix ++ [.returned result world])
+    (empty : method = .empty → result = bindings.emptyTupleType)
+    (returned : ∀ usedPrefix world, used = usedPrefix ++ [.returned result world] → result = last) :
+    TailProvenance bindings.emptyTupleType (JuliaLean.base.boot.coreV core "Union{}")
+      last result method := by
+  cases method with
+  | empty => exact empty rfl
+  | recursive =>
+      rcases source with literal | ⟨usedPrefix, world, equal⟩
+      · exact Or.inr literal
+      · exact Or.inl (returned usedPrefix world equal)
+  | one =>
+      rcases source with impossible | ⟨usedPrefix, world, equal⟩
+      · cases impossible
+      · exact returned usedPrefix world equal
+  | two =>
+      rcases source with impossible | ⟨usedPrefix, world, equal⟩
+      · cases impossible
+      · exact returned usedPrefix world equal
+  | custom =>
+      rcases source with impossible | ⟨usedPrefix, world, equal⟩
+      · cases impossible
+      · exact returned usedPrefix world equal
+
+private def SuccessInvariant {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L)
+    (tuple : Value L) (before after : ProbeWorld W L) (value : Value L) : Prop :=
+  ∃ (count : Nat) (values : Nat → Value L) (worlds : Nat → W) (trace : List (Event L)),
+    0 < count ∧ before.replies = successes count values worlds ++ after.replies ∧
+    after.payload = worlds (count - 1) ∧ after.events = before.events ++ trace ∧
+    trace.length = count ∧ trace.take 1 = [.call bindings.tail [tuple]] ∧
+    ((∃ tailType,
+       TailProvenance bindings.emptyTupleType (JuliaLean.base.boot.coreV core "Union{}")
+         (values (count - 1)) tailType (select (values 0) (worlds 0)) ∧
+       core.same tailType (JuliaLean.base.boot.coreV core "Union{}") = true ∧
+       value = JuliaLean.base.boot.coreV core "Union{}") ∨
+     (5 ≤ count ∧ value = values (count - 1) ∧
+      ∃ (tailType : Value L) (front : List (Event L)),
+        TailProvenance bindings.emptyTupleType (JuliaLean.base.boot.coreV core "Union{}")
+          (values (count - 5)) tailType (select (values 0) (worlds 0)) ∧
+        core.same tailType (JuliaLean.base.boot.coreV core "Union{}") = false ∧
+        trace = front ++
+          [.call bindings.getindex [tuple, JuliaLean.base.boot.intV core (JInt.lit .i64 1)],
+           .call bindings.broadcastGetindexEltype [values (count - 4)],
+           .call bindings.getproperty [tailType, .symbol "parameters"],
+           .splat bindings.iterate [bindings.tupleOrBottom,
+             JuliaLean.base.boot.tupleV core [values (count - 3)], values (count - 2)]]))
+
+private theorem tuple_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L)
+    (tuple result : Value L) (before after : ProbeWorld W L)
+    (success : tupleEltypes (observingInference core select) bindings tuple before =
+      some (.ok (result, after))) : SuccessInvariant core select bindings tuple before after result := by
+  rw [tupleEltypes, run.eq_def] at success
+  obtain ⟨rest, wt, ht, remainder⟩ := bind_success _ _ _ _ _ success
+  rw [read_bind] at remainder
+  obtain ⟨tailType, middle, child, remaining⟩ := bind_success _ _ _ _ _ remainder
+  change run (observingInference core select) bindings (select rest wt.payload) rest wt =
+    some (.ok (tailType, middle)) at child
+  have account := run_yields core select bindings wt.replies.length
+    (select rest wt.payload) rest wt (Nat.le_refl _)
+  simp only [child, Yielded] at account
+  obtain ⟨used, events, childReplies, good, childEvents, childLength, childPayload, childSource⟩ := account
+  have tailRead := observe_success (.call bindings.tail [tuple]) before wt rest ht
+  have emptyCorrect : select rest wt.payload = .empty → tailType = bindings.emptyTupleType := by
+    intro selected
+    rw [selected] at child
+    exact empty_result core select bindings rest tailType wt middle child
+  cases flag : core.same tailType (JuliaLean.base.boot.coreV core "Union{}") with
+  | true =>
+      have hflag : (observingInference core select).same tailType
+          (JuliaLean.base.boot.coreV (observingInference core select).toCoreOps "Union{}") = true := flag
+      simp only [if_pos hflag] at remaining
+      change some (Except.ok (JuliaLean.base.boot.coreV core "Union{}", middle)) =
+        some (Except.ok (result, after)) at remaining
+      simp only [Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at remaining
+      obtain ⟨hresult, hafter⟩ := remaining
+      subst result after
+      let consumed : List (Reply W L) := .returned rest wt.payload :: used
+      let trace : List (Event L) := .call bindings.tail [tuple] :: events
+      have consumedGood : AllReturned consumed := returned_cons _ _ _ good
+      have positive : 0 < consumed.length := by simp [consumed]
+      have replyEq : before.replies = consumed ++ middle.replies := by
+        rw [tailRead.1, childReplies] <;> rfl
+      have eventEq : middle.events = before.events ++ trace := by
+        rw [childEvents, tailRead.2]
+        simp only [trace, List.append_assoc, List.cons_append, List.nil_append]
+      have payloadEq : middle.payload = payloadAfter consumed before.payload := by
+        simpa only [consumed, payloadAfter] using childPayload
+      refine ⟨consumed.length, valueAt consumed, worldAt before.payload consumed, trace,
+        positive, ?_, ?_, eventEq, ?_, rfl, Or.inl ?_⟩
+      · rw [successes_project before.payload consumed consumedGood]
+        exact replyEq
+      · rw [payloadEq]
+        exact payloadAfter_project before.payload consumed consumedGood positive
+      · simp only [trace, consumed, List.length_cons, childLength]
+      · refine ⟨tailType, ?_, flag, rfl⟩
+        change TailProvenance _ _ (valueAt consumed (consumed.length - 1)) tailType
+          (select rest wt.payload)
+        apply provenance core bindings _ tailType _ used childSource emptyCorrect
+        intro usedPrefix payload equal
+        have last := (last_projections before.payload (.returned rest wt.payload :: usedPrefix)
+          tailType payload).1.symm
+        simpa only [consumed, equal, List.cons_append, List.length_cons, List.length_append,
+          List.length_nil, Nat.zero_add, Nat.add_sub_cancel] using last
+  | false =>
+      have hflag : ¬ (observingInference core select).same tailType
+          (JuliaLean.base.boot.coreV (observingInference core select).toCoreOps "Union{}") = true := by
+        change ¬ core.same tailType (JuliaLean.base.boot.coreV core "Union{}") = true
+        simp [flag]
+      simp only [if_neg hflag] at remaining
+      obtain ⟨first, wf, hf, remaining₁⟩ := bind_success _ _ _ _ _ remaining
+      obtain ⟨firstType, wy, hy, remaining₂⟩ := bind_success _ _ _ _ _ remaining₁
+      obtain ⟨parameters, wp, hp, final⟩ := bind_success _ _ _ _ _ remaining₂
+      have firstRead := observe_success (.call bindings.getindex
+        [tuple, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]) middle wf first hf
+      have typeRead := observe_success (.call bindings.broadcastGetindexEltype [first]) wf wy firstType hy
+      have parametersRead := observe_success (.call bindings.getproperty [tailType, .symbol "parameters"])
+        wy wp parameters hp
+      have finalRead := observe_success (.splat bindings.iterate [bindings.tupleOrBottom,
+        JuliaLean.base.boot.tupleV core [firstType], parameters]) wp after result final
+      let prior : List (Reply W L) := .returned rest wt.payload :: used
+      let lastFour : List (Reply W L) :=
+        [.returned first wf.payload, .returned firstType wy.payload,
+         .returned parameters wp.payload, .returned result after.payload]
+      let consumed := prior ++ lastFour
+      let front : List (Event L) := .call bindings.tail [tuple] :: events
+      let trace := front ++
+        [.call bindings.getindex [tuple, JuliaLean.base.boot.intV core (JInt.lit .i64 1)],
+         .call bindings.broadcastGetindexEltype [first],
+         .call bindings.getproperty [tailType, .symbol "parameters"],
+         .splat bindings.iterate [bindings.tupleOrBottom,
+           JuliaLean.base.boot.tupleV core [firstType], parameters]]
+      have goodFour : AllReturned lastFour :=
+        returned_cons _ _ _ (returned_cons _ _ _ (returned_cons _ _ _
+          (returned_cons _ _ _ returned_nil)))
+      have consumedGood : AllReturned consumed :=
+        returned_append _ _ (returned_cons _ _ _ good) goodFour
+      have countEq : consumed.length = prior.length + 4 := by simp [consumed, lastFour]
+      have indices : consumed.length - 4 = prior.length ∧
+          consumed.length - 3 = prior.length + 1 ∧
+          consumed.length - 2 = prior.length + 2 ∧
+          consumed.length - 1 = prior.length + 3 := by omega
+      have vFirst : valueAt consumed (consumed.length - 4) = first := by
+        rw [indices.1]
+        exact valueAt_append prior lastFour 0
+      have vType : valueAt consumed (consumed.length - 3) = firstType := by
+        rw [indices.2.1, valueAt_append] <;> rfl
+      have vParameters : valueAt consumed (consumed.length - 2) = parameters := by
+        rw [indices.2.2.1, valueAt_append] <;> rfl
+      have vLast : valueAt consumed (consumed.length - 1) = result := by
+        rw [indices.2.2.2, valueAt_append] <;> rfl
+      have wLast : worldAt before.payload consumed (consumed.length - 1) = after.payload := by
+        rw [indices.2.2.2, worldAt_append] <;> rfl
+      have replyEq : before.replies = consumed ++ after.replies := by
+        rw [tailRead.1, childReplies, firstRead.1, typeRead.1, parametersRead.1, finalRead.1]
+        simp only [consumed, prior, lastFour, List.append_assoc, List.cons_append, List.nil_append]
+      have eventEq : after.events = before.events ++ trace := by
+        rw [finalRead.2, parametersRead.2, typeRead.2, firstRead.2, childEvents, tailRead.2]
+        simp only [trace, front, List.append_assoc, List.cons_append, List.nil_append]
+      have atLeastFive : 5 ≤ consumed.length := by
+        simp only [prior, List.length_cons] at countEq
+        omega
+      refine ⟨consumed.length, valueAt consumed, worldAt before.payload consumed, trace,
+        by omega, ?_, wLast.symm, eventEq, ?_, rfl, Or.inr ⟨atLeastFive, vLast.symm, tailType, front, ?_, flag, ?_⟩⟩
+      · rw [successes_project before.payload consumed consumedGood]
+        exact replyEq
+      · simp only [trace, front, consumed, prior, lastFour, List.length_append,
+          List.length_cons, List.length_nil, childLength]
+      · change TailProvenance _ _ (valueAt consumed (consumed.length - 5)) tailType
+          (select rest wt.payload)
+        apply provenance core bindings _ tailType _ used childSource emptyCorrect
+        intro usedPrefix payload equal
+        have indexEq : consumed.length - 5 = (.returned rest wt.payload :: usedPrefix).length := by
+          simp only [consumed, prior, lastFour, equal, List.length_append, List.length_cons,
+            List.length_nil]
+          omega
+        rw [indexEq]
+        have last := valueAt_append (.returned rest wt.payload :: usedPrefix)
+          (.returned tailType payload :: lastFour) 0
+        simpa only [consumed, prior, equal, List.append_assoc, List.cons_append,
+          List.nil_append, Nat.add_zero, valueAt, replyAt] using last.symm
+      · simp only [vFirst, vType, vParameters, trace]
+
+private def continuation {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L)
+    (tuple rest : Value L) : CoreM (ProbeWorld W L) L (Value L) := do
+  let selected ← (fun world => some (.ok (select rest world.payload, world)))
+  let tailType ← run (observingInference core select) bindings selected rest
+  if core.same tailType (JuliaLean.base.boot.coreV core "Union{}") then
+    pure (JuliaLean.base.boot.coreV core "Union{}")
+  else do
+    let first ← observe (.call bindings.getindex
+      [tuple, JuliaLean.base.boot.intV core (JInt.lit .i64 1)])
+    let firstType ← observe (.call bindings.broadcastGetindexEltype [first])
+    let parameters ← observe (.call bindings.getproperty [tailType, .symbol "parameters"])
+    observe (.splat bindings.iterate [bindings.tupleOrBottom,
+      JuliaLean.base.boot.tupleV core [firstType], parameters])
+
+private theorem tuple_body {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L) (tuple : Value L) :
+    tupleEltypes (observingInference core select) bindings tuple =
+      (observe (.call bindings.tail [tuple]) >>= continuation core select bindings tuple) := by
+  rw [tupleEltypes, run.eq_def] <;> rfl
+
+private theorem continuation_tracks {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L)
+    (tuple rest : Value L) (budget : Nat) :
+    Tracks budget (continuation core select bindings tuple rest) := by
+  unfold continuation
+  apply tracks_bind budget _ _ (tracks_read budget _)
+  intro selected
+  apply tracks_bind budget _ _ (run_tracks core select bindings budget selected rest)
+  intro tailType
+  split
+  · exact tracks_pure budget _
+  · apply tracks_bind budget _ _ (tracks_observe budget _)
+    intro first
+    apply tracks_bind budget _ _ (tracks_observe budget _)
+    intro firstType
+    apply tracks_bind budget _ _ (tracks_observe budget _)
+    intro parameters
+    exact tracks_observe budget _
+
+private theorem tuple_error {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → W → Method) (bindings : Bindings L)
+    (tuple error : Value L) (before after : ProbeWorld W L)
+    (failed : tupleEltypes (observingInference core select) bindings tuple before =
+      some (.error (error, after))) :
+    ∃ (count : Nat) (values : Nat → Value L) (worlds : Nat → W) (trace : List (Event L)),
+      0 < count ∧ before.replies = successes (count - 1) values worlds ++
+        [.thrown error after.payload] ++ after.replies ∧
+      after.events = before.events ++ trace ∧ trace.length = count ∧
+      trace.take 1 = [.call bindings.tail [tuple]] := by
+  rw [tuple_body] at failed
+  obtain ⟨used, events, replyEq, good, eventEq, length⟩ := observe_bind_failure
+    (.call bindings.tail [tuple]) (continuation core select bindings tuple)
+    (continuation_tracks core select bindings tuple) before after error failed
+  refine ⟨used.length + 1, valueAt used, worldAt before.payload used,
+    .call bindings.tail [tuple] :: events, by omega, ?_, eventEq, length, rfl⟩
+  rw [Nat.add_sub_cancel, successes_project before.payload used good]
+  simpa only [List.append_assoc, List.cons_append, List.nil_append] using replyEq
+
+private theorem completionInvariant : TupleEltypesCompletionInvariant := by
+  intro W L core select bindings tuple before
+  dsimp only
+  cases outcome : tupleEltypes (observingInference core select) bindings tuple before with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair =>
+          obtain ⟨error, after⟩ := pair
+          exact tuple_error core select bindings tuple error before after outcome
+      | ok pair =>
+          obtain ⟨result, after⟩ := pair
+          exact tuple_success core select bindings tuple result before after outcome
+
+private theorem initialFailure : TupleEltypesInitialFailure := by
+  intro W L core select bindings tuple error initial failed history suffix
+  simp [tuple_body, observe, bind, pure]
+
+private theorem run_empty {W L : Type} (ops : Ops W L) (bindings : Bindings L) (tuple : Value L) :
+    run ops bindings .empty tuple = pure bindings.emptyTupleType := by
+  rw [run.eq_def]
+
+private theorem emptyChild : TupleEltypesEmptyChild := by
+  intro W L core select bindings tuple values worlds initial history suffix
+  dsimp only
+  simp only [tuple_body]
+  cases selected : select (values 0) (worlds 0) with
+  | empty =>
+      cases stops : core.same bindings.emptyTupleType (JuliaLean.base.boot.coreV core "Union{}") <;>
+        simp [selected, stops, continuation, run_empty,
+          JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.replies,
+          JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.FailurePrefixes,
+          observingInference, observingOps, observe, List.range_succ,
+          List.length_map, List.length_range, Fin.forall_fin_succ, bind, pure, List.append_assoc]
+      constructor <;> intro position
+      all_goals
+        have hpos : position.val < 5 := by simpa using position.isLt
+        have hcases : position.val = 0 ∨ position.val = 1 ∨ position.val = 2 ∨
+            position.val = 3 ∨ position.val = 4 := by omega
+        rcases hcases with h | h | h | h | h <;>
+          simp [h, selected, stops, observe, run_empty, pure, List.append_assoc]
+  | one => trivial
+  | two => trivial
+  | recursive => trivial
+  | custom => trivial
+
+private theorem runtimeInvariant : TupleEltypesRuntimeInvariant :=
+  ⟨completionInvariant, initialFailure, emptyChild⟩
+
+end Eltypes
+
+namespace Sampling
+
+open JuliaLean.base.broadcast.Models2Group5.EltypeSampling
+open JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling
+
+private def AssertionShape {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sampled type error : Value L) : Prop :=
+  (core.isa type (JuliaLean.base.boot.coreV core "Type") = false ∧
+    error = JuliaLean.base.boot.objV core
+      (.typeError (.symbol "typeassert") (.leaf (core.str ""))
+        (JuliaLean.base.boot.coreV core "Type") type)) ∨
+  (core.isa type (JuliaLean.base.boot.coreV core "Type") = true ∧
+    core.isa sampled type = false ∧ error = JuliaLean.base.boot.objV core
+      (.typeError (.symbol "typeassert") (.leaf (core.str "")) type sampled))
+
+private def RuntimeError {W L : Type} (before after : ProbeWorld W L)
+    (error : Value L) (trace : List (Event L)) : Prop :=
+  ∃ used, before.replies = used ++ .thrown error after.payload :: after.replies ∧
+    AllReturned used ∧ after.events = before.events ++ trace ∧ trace.length = used.length + 1
+
+private def AssertionError {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (before after : ProbeWorld W L)
+    (error : Value L) (trace : List (Event L)) : Prop :=
+  ∃ (used : List (Reply W L)) (events : List (Event L))
+    (sampled type original index : Value L) (sampleWorld typeWorld : W),
+    before.replies = used ++ [.returned sampled sampleWorld, .returned type typeWorld] ++
+      after.replies ∧ AllReturned used ∧ after.payload = typeWorld ∧
+    after.events = before.events ++ trace ∧ events.length = used.length ∧
+    trace = events ++ [.call bindings.broadcastGetindex [original, index],
+      .call bindings.eltype [original]] ∧ AssertionShape core sampled type error
+
+private def Error {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (before after : ProbeWorld W L)
+    (error : Value L) (trace : List (Event L)) : Prop :=
+  RuntimeError before after error trace ∨ AssertionError core bindings before after error trace
+
+private def Accounted {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (before : ProbeWorld W L)
+    (outcome : Option (Except (Value L × ProbeWorld W L) (A × ProbeWorld W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => ∃ trace, Error core bindings before after error trace
+  | some (.ok (_, after)) => Success before after
+
+private def Accounting {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (action : CoreM (ProbeWorld W L) L A) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Accounted core bindings before (action before)
+
+private theorem error_prefix {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) {before middle after : ProbeWorld W L} {error : Value L}
+    {used : List (Reply W L)} {events trace : List (Event L)}
+    (replies : before.replies = used ++ middle.replies) (good : AllReturned used)
+    (history : middle.events = before.events ++ events) (length : events.length = used.length)
+    (failure : Error core bindings middle after error trace) :
+    Error core bindings before after error (events ++ trace) := by
+  rcases failure with runtime | assertion
+  · obtain ⟨more, hreply, hgood, hevents, hlength⟩ := runtime
+    refine Or.inl ⟨used ++ more, ?_, returned_append _ _ good hgood, ?_, ?_⟩
+    · rw [replies, hreply, List.append_assoc]
+    · rw [hevents, history, List.append_assoc]
+    · simp only [List.length_append, length, hlength, Nat.add_assoc]
+  · obtain ⟨more, moreEvents, sampled, type, original, index, sampleWorld, typeWorld,
+      hreply, hgood, hpayload, hevents, hlength, htrace, hshape⟩ := assertion
+    refine Or.inr ⟨used ++ more, events ++ moreEvents, sampled, type, original, index,
+      sampleWorld, typeWorld, ?_, returned_append _ _ good hgood, hpayload, ?_, ?_, ?_, hshape⟩
+    · rw [replies, hreply]
+      simp only [List.append_assoc]
+    · rw [hevents, history, List.append_assoc]
+    · simp only [List.length_append, length, hlength]
+    · rw [htrace, List.append_assoc]
+
+private theorem accounted_bind {W L A B : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L B) (before : ProbeWorld W L)
+    (first : Accounted core bindings before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Accounted core bindings middle (next value middle)) :
+    Accounted core bindings before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair => simpa only [ha, Accounted] using first
+      | ok pair =>
+          obtain ⟨value, middle⟩ := pair
+          have hf : Success before middle := by simpa only [ha, Accounted] using first
+          have hs := second value middle ha
+          change Accounted core bindings before (next value middle)
+          cases hn : next value middle with
+          | none => trivial
+          | some answer =>
+              cases answer with
+              | error pair =>
+                  obtain ⟨error, after⟩ := pair
+                  obtain ⟨trace, failure⟩ := (show ∃ trace, Error core bindings middle after error trace from
+                    by simpa only [hn, Accounted] using hs)
+                  obtain ⟨used, events, hreply, good, hevents, hlength, hpayload⟩ := hf
+                  exact ⟨events ++ trace, error_prefix core bindings hreply good hevents hlength failure⟩
+              | ok pair =>
+                  obtain ⟨result, after⟩ := pair
+                  exact success_trans hf (by simpa only [hn, Accounted] using hs)
+
+private theorem accounting_bind {W L A B : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L B)
+    (first : Accounting core bindings budget action)
+    (second : ∀ value, Accounting core bindings budget (next value)) :
+    Accounting core bindings budget (action >>= next) := by
+  intro before bound
+  have hf := first before bound
+  apply accounted_bind core bindings action next before hf
+  intro value middle success
+  have reduced : Success before middle := by simpa only [success, Accounted] using hf
+  exact second value middle (Nat.le_trans (success_length reduced) bound)
+
+private theorem accounting_read {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (read : ProbeWorld W L → A) :
+    Accounting core bindings budget (fun before => some (.ok (read before, before))) := by
+  intro before bound
+  exact success_refl before
+
+private theorem accounting_pure {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (value : A) :
+    Accounting core bindings budget (pure value) := by
+  intro before bound
+  exact success_refl before
+
+private theorem accounting_observe {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (event : Event L) :
+    Accounting core bindings budget (observe event) := by
+  intro before bound
+  obtain ⟨initial, replies, history⟩ := before
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+      cases reply with
+      | diverged => trivial
+      | returned value world =>
+          exact ⟨[.returned value world], [event], rfl,
+            returned_cons _ _ _ returned_nil, rfl, rfl, rfl⟩
+      | thrown error world =>
+          exact ⟨[event], Or.inl ⟨[], rfl, returned_nil, rfl, rfl⟩⟩
+
+private theorem observe_bind_accounting {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (event : Event L)
+    (next : Value L → CoreM (ProbeWorld W L) L A)
+    (continuation : ∀ value, Accounting core bindings budget (next value)) :
+    Accounting core bindings (budget + 1) (observe event >>= next) := by
+  intro before bound
+  apply accounted_bind core bindings (observe event) next before
+    (accounting_observe core bindings _ _ before bound)
+  intro value middle success
+  obtain ⟨initial, replies, history⟩ := before
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [observe] at success
+      | thrown error world => simp [observe] at success
+      | returned actual world =>
+          simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+          obtain ⟨rfl, rfl⟩ := success
+          apply continuation
+          change remaining.length ≤ budget
+          simp only [List.length_cons] at bound
+          omega
+
+private inductive OutputMode (L : Type) where
+  | last
+  | preceding
+  | constant (value : Value L)
+
+private def Output {W L : Type} : OutputMode L → Value L → List (Reply W L) → Prop
+  | .last, value, used => ∃ usedPrefix world, used = usedPrefix ++ [.returned value world]
+  | .preceding, value, used => ∃ usedPrefix type sampleWorld typeWorld,
+      used = usedPrefix ++ [.returned value sampleWorld, .returned type typeWorld]
+  | .constant original, value, _ => value = original
+
+private theorem output_prefix {W L : Type} (mode : OutputMode L) (value : Value L)
+    (usedPrefix used : List (Reply W L)) (source : Output mode value used) :
+    Output mode value (usedPrefix ++ used) := by
+  cases mode with
+  | last =>
+      obtain ⟨front, world, equal⟩ := source
+      exact ⟨usedPrefix ++ front, world, by rw [equal, List.append_assoc]⟩
+  | preceding =>
+      obtain ⟨front, type, sampleWorld, typeWorld, equal⟩ := source
+      exact ⟨usedPrefix ++ front, type, sampleWorld, typeWorld, by rw [equal, List.append_assoc]⟩
+  | constant original => exact source
+
+private def Produced {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (mode : OutputMode L) (before : ProbeWorld W L)
+    (outcome : Option (Except (Value L × ProbeWorld W L) (Value L × ProbeWorld W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => ∃ trace, Error core bindings before after error trace
+  | some (.ok (value, after)) =>
+      ∃ (used : List (Reply W L)) (events : List (Event L)),
+        before.replies = used ++ after.replies ∧ AllReturned used ∧
+        after.events = before.events ++ events ∧ events.length = used.length ∧
+        after.payload = payloadAfter used before.payload ∧ Output mode value used
+
+private def Produces {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (action : CoreM (ProbeWorld W L) L (Value L))
+    (mode : OutputMode L) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Produced core bindings mode before (action before)
+
+private theorem produced_accounted {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (mode : OutputMode L) (before : ProbeWorld W L)
+    (outcome : Option (Except (Value L × ProbeWorld W L) (Value L × ProbeWorld W L)))
+    (source : Produced core bindings mode before outcome) : Accounted core bindings before outcome := by
+  cases outcome with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair => exact source
+      | ok pair =>
+          obtain ⟨used, events, hreply, good, hevents, hlength, hpayload, output⟩ := source
+          exact ⟨used, events, hreply, good, hevents, hlength, hpayload⟩
+
+private theorem produced_bind {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (mode : OutputMode L) (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L (Value L)) (before : ProbeWorld W L)
+    (first : Accounted core bindings before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Produced core bindings mode middle (next value middle)) :
+    Produced core bindings mode before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair => simpa only [ha, Accounted, Produced] using first
+      | ok pair =>
+          obtain ⟨value, middle⟩ := pair
+          have hf : Success before middle := by simpa only [ha, Accounted] using first
+          have hs := second value middle ha
+          change Produced core bindings mode before (next value middle)
+          cases hn : next value middle with
+          | none => trivial
+          | some answer =>
+              cases answer with
+              | error pair =>
+                  obtain ⟨error, after⟩ := pair
+                  obtain ⟨trace, failure⟩ := (show ∃ trace, Error core bindings middle after error trace from
+                    by simpa only [hn, Produced] using hs)
+                  obtain ⟨used, events, hreply, good, hevents, hlength, hpayload⟩ := hf
+                  exact ⟨events ++ trace, error_prefix core bindings hreply good hevents hlength failure⟩
+              | ok pair =>
+                  obtain ⟨result, after⟩ := pair
+                  obtain ⟨used₁, events₁, replies₁, good₁, trace₁, length₁, payload₁⟩ := hf
+                  obtain ⟨used₂, events₂, replies₂, good₂, trace₂, length₂, payload₂, source₂⟩ :=
+                    (show ∃ used events, middle.replies = used ++ after.replies ∧ AllReturned used ∧
+                      after.events = middle.events ++ events ∧ events.length = used.length ∧
+                      after.payload = payloadAfter used middle.payload ∧ Output mode result used from
+                        by simpa only [hn, Produced] using hs)
+                  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+                    returned_append _ _ good₁ good₂, ?_, ?_, ?_, output_prefix mode result used₁ used₂ source₂⟩
+                  · rw [replies₁, replies₂, List.append_assoc]
+                  · rw [trace₂, trace₁, List.append_assoc]
+                  · simp only [List.length_append, length₁, length₂]
+                  · rw [payload₂, payload₁, payloadAfter_append]
+
+private theorem produces_bind {W L A : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (mode : OutputMode L)
+    (action : CoreM (ProbeWorld W L) L A) (next : A → CoreM (ProbeWorld W L) L (Value L))
+    (first : Accounting core bindings budget action)
+    (second : ∀ value, Produces core bindings budget (next value) mode) :
+    Produces core bindings budget (action >>= next) mode := by
+  intro before bound
+  have hf := first before bound
+  apply produced_bind core bindings mode action next before hf
+  intro value middle success
+  have reduced : Success before middle := by simpa only [success, Accounted] using hf
+  exact second value middle (Nat.le_trans (success_length reduced) bound)
+
+private theorem produces_observe {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (event : Event L) :
+    Produces core bindings budget (observe event) .last := by
+  intro before bound
+  obtain ⟨initial, replies, history⟩ := before
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+      cases reply with
+      | diverged => trivial
+      | returned value world =>
+          exact ⟨[.returned value world], [event], rfl,
+            returned_cons _ _ _ returned_nil, rfl, rfl, rfl, ⟨[], world, rfl⟩⟩
+      | thrown error world =>
+          exact ⟨[event], Or.inl ⟨[], rfl, returned_nil, rfl, rfl⟩⟩
+
+private theorem produces_pure {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (value : Value L) :
+    Produces core bindings budget (pure value) (.constant value) := by
+  intro before bound
+  exact ⟨[], [], rfl, returned_nil, by simp, rfl, rfl, by rfl⟩
+
+private theorem fallback_body {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (value index : Value L) :
+    sampleFallback (observingOps core) bindings value index = (do
+      let sampled ← observe (.call bindings.broadcastGetindex [value, index])
+      let type ← observe (.call bindings.eltype [value])
+      JuliaLean.base.broadcast.Models2Group5.RuntimeTypes.checkedAssert
+        (observingOps core) sampled type) := by
+  rfl
+
+private theorem fallback_produces {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (value index : Value L) :
+    Produces core bindings budget (sampleFallback (observingOps core) bindings value index) .preceding := by
+  intro before bound
+  obtain ⟨initial, replies, history⟩ := before
+  cases replies with
+  | nil => simp [Produced, fallback_body, observe, bind]
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [Produced, fallback_body, observe, bind]
+      | thrown error world =>
+          simp only [fallback_body, bind_run, observe]
+          exact ⟨[.call bindings.broadcastGetindex [value, index]],
+            Or.inl ⟨[], rfl, returned_nil, rfl, rfl⟩⟩
+      | returned sampled sampleWorld =>
+          cases remaining with
+          | nil => simp [Produced, fallback_body, observe, bind]
+          | cons next remaining =>
+              cases next with
+              | diverged => simp [Produced, fallback_body, observe, bind]
+              | thrown error world =>
+                  simp only [fallback_body, bind_run, observe]
+                  refine ⟨[.call bindings.broadcastGetindex [value, index], .call bindings.eltype [value]],
+                    Or.inl ⟨[.returned sampled sampleWorld], rfl,
+                      returned_cons _ _ _ returned_nil, ?_, rfl⟩⟩
+                  simp only [List.append_assoc, List.cons_append, List.nil_append]
+              | returned type typeWorld =>
+                  have observed :=
+                    (JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.fallbackObservations_proved
+                      core bindings value index
+                      (fun i => if i.val = 0 then sampled else type)
+                      (fun i => if i.val = 0 then sampleWorld else typeWorld)
+                      initial history remaining).1
+                  cases ht : core.isa type (JuliaLean.base.boot.coreV core "Type") with
+                  | false =>
+                      simp [ht, successfulReplies, List.ofFn_succ, List.ofFn_zero] at observed
+                      rw [observed]
+                      exact ⟨[.call bindings.broadcastGetindex [value, index], .call bindings.eltype [value]],
+                        Or.inr ⟨[], [], sampled, type, value, index, sampleWorld, typeWorld,
+                          rfl, returned_nil, rfl, rfl, rfl, rfl, Or.inl ⟨ht, rfl⟩⟩⟩
+                  | true =>
+                      cases hv : core.isa sampled type with
+                      | false =>
+                          simp [ht, hv, successfulReplies, List.ofFn_succ, List.ofFn_zero] at observed
+                          rw [observed]
+                          exact ⟨[.call bindings.broadcastGetindex [value, index], .call bindings.eltype [value]],
+                            Or.inr ⟨[], [], sampled, type, value, index, sampleWorld, typeWorld,
+                              rfl, returned_nil, rfl, rfl, rfl, rfl, Or.inr ⟨ht, hv, rfl⟩⟩⟩
+                      | true =>
+                          simp [ht, hv, successfulReplies, List.ofFn_succ, List.ofFn_zero] at observed
+                          rw [observed]
+                          exact ⟨[.returned sampled sampleWorld, .returned type typeWorld],
+                            [.call bindings.broadcastGetindex [value, index], .call bindings.eltype [value]],
+                            rfl, returned_cons _ _ _ (returned_cons _ _ _ returned_nil),
+                            rfl, rfl, rfl, ⟨[], type, sampleWorld, typeWorld, rfl⟩⟩
+
+private theorem fallback_accounting {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (budget : Nat) (value index : Value L) :
+    Accounting core bindings budget (sampleFallback (observingOps core) bindings value index) := by
+  intro before bound
+  exact produced_accounted core bindings .preceding before _
+    (fallback_produces core bindings budget value index before bound)
+
+private def outputMode {W L : Type} (core : CoreOps (ProbeWorld W L) L) : Request L → OutputMode L
+  | .sample .fallback _ _ => .preceding
+  | .samples .empty _ _ => .constant (JuliaLean.base.boot.tupleV core [])
+  | _ => .last
+
+private theorem run_accounting {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (budget : Nat) :
+    ∀ request, Accounting core bindings budget (run (observingSampling core sample samples) bindings request) := by
+  induction budget with
+  | zero =>
+      intro request before bound
+      have empty : before.replies = [] :=
+        List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+      cases request with
+      | sample method value index =>
+          cases method <;> rw [run.eq_def] <;>
+            simp [Accounted, observingSampling, observingOps, sampleNumber, sampleTuple, sampleFallback,
+              fallback_body, observe, empty, bind, pure]
+      | samples method arguments index =>
+          cases method with
+          | empty =>
+              rw [run.eq_def]
+              exact success_refl before
+          | recursive =>
+              rw [run.eq_def]
+              simp [Accounted, observingSampling, observingOps, observe, empty, bind, pure]
+          | custom =>
+              rw [run.eq_def]
+              simp [Accounted, observingSampling, observingOps, observe, empty, bind, pure]
+  | succ budget ih =>
+      intro request
+      cases request with
+      | sample method value index =>
+          cases method with
+          | number =>
+              rw [run.eq_def]
+              exact accounting_observe core bindings _ _
+          | tuple =>
+              rw [run.eq_def]
+              exact accounting_observe core bindings _ _
+          | custom =>
+              rw [run.eq_def]
+              exact accounting_observe core bindings _ _
+          | fallback =>
+              rw [run.eq_def]
+              exact fallback_accounting core bindings _ _ _
+          | broadcasted =>
+              rw [run.eq_def]
+              apply observe_bind_accounting core bindings budget
+              intro function
+              apply accounting_bind core bindings budget _ _ (accounting_observe core bindings budget _)
+              intro arguments
+              apply accounting_bind core bindings budget _ _ (accounting_read core bindings budget _)
+              intro selected
+              apply accounting_bind core bindings budget _ _ (ih (.samples selected arguments index))
+              intro sampled
+              exact accounting_observe core bindings budget _
+      | samples method arguments index =>
+          cases method with
+          | empty =>
+              rw [run.eq_def]
+              exact accounting_pure core bindings _ _
+          | custom =>
+              rw [run.eq_def]
+              exact accounting_observe core bindings _ _
+          | recursive =>
+              rw [run.eq_def]
+              apply observe_bind_accounting core bindings budget
+              intro head
+              apply accounting_bind core bindings budget _ _ (accounting_read core bindings budget _)
+              intro selectedHead
+              apply accounting_bind core bindings budget _ _ (ih (.sample selectedHead head index))
+              intro sampled
+              apply accounting_bind core bindings budget _ _ (accounting_observe core bindings budget _)
+              intro rest
+              apply accounting_bind core bindings budget _ _ (accounting_read core bindings budget _)
+              intro selectedRest
+              apply accounting_bind core bindings budget _ _ (ih (.samples selectedRest rest index))
+              intro suffix
+              exact accounting_observe core bindings budget _
+
+private theorem run_produces {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (budget : Nat) (request : Request L) :
+    Produces core bindings budget (run (observingSampling core sample samples) bindings request)
+      (outputMode core request) := by
+  cases request with
+  | sample method value index =>
+      cases method with
+      | number =>
+          rw [run.eq_def]
+          exact produces_observe core bindings _ _
+      | tuple =>
+          rw [run.eq_def]
+          exact produces_observe core bindings _ _
+      | custom =>
+          rw [run.eq_def]
+          exact produces_observe core bindings _ _
+      | fallback =>
+          rw [run.eq_def]
+          exact fallback_produces core bindings _ _ _
+      | broadcasted =>
+          rw [run.eq_def]
+          apply produces_bind core bindings budget _ _ _ (accounting_observe core bindings budget _)
+          intro function
+          apply produces_bind core bindings budget _ _ _ (accounting_observe core bindings budget _)
+          intro arguments
+          apply produces_bind core bindings budget _ _ _ (accounting_read core bindings budget _)
+          intro selected
+          apply produces_bind core bindings budget _ _ _
+            (run_accounting core sample samples bindings budget (.samples selected arguments index))
+          intro sampled
+          exact produces_observe core bindings budget _
+  | samples method arguments index =>
+      cases method with
+      | empty =>
+          rw [run.eq_def]
+          exact produces_pure core bindings _ _
+      | custom =>
+          rw [run.eq_def]
+          exact produces_observe core bindings _ _
+      | recursive =>
+          rw [run.eq_def]
+          apply produces_bind core bindings budget _ _ _ (accounting_observe core bindings budget _)
+          intro head
+          apply produces_bind core bindings budget _ _ _ (accounting_read core bindings budget _)
+          intro selectedHead
+          apply produces_bind core bindings budget _ _ _
+            (run_accounting core sample samples bindings budget (.sample selectedHead head index))
+          intro sampled
+          apply produces_bind core bindings budget _ _ _ (accounting_observe core bindings budget _)
+          intro rest
+          apply produces_bind core bindings budget _ _ _ (accounting_read core bindings budget _)
+          intro selectedRest
+          apply produces_bind core bindings budget _ _ _
+            (run_accounting core sample samples bindings budget (.samples selectedRest rest index))
+          intro suffix
+          exact produces_observe core bindings budget _
+
+private theorem drop_prefix {A : Type} (left right : List A) :
+    (left ++ right).drop left.length = right := by
+  induction left with
+  | nil => rfl
+  | cons first left ih =>
+      simpa only [List.cons_append, List.length_cons, List.drop_succ_cons] using ih
+
+private theorem last_projection {W L : Type} (usedPrefix used suffix : List (Reply W L))
+    (value : Value L) (source : Output .last value used) :
+    valueAt (usedPrefix ++ used ++ suffix) (usedPrefix.length + used.length - 1) = value := by
+  obtain ⟨front, world, equal⟩ := source
+  subst used
+  have indexEq : usedPrefix.length + (front ++ [Reply.returned value world]).length - 1 =
+      (usedPrefix ++ front).length := by
+    simp only [List.length_append, List.length_cons, List.length_nil]
+    omega
+  rw [indexEq]
+  have projected := valueAt_append (usedPrefix ++ front) (.returned value world :: suffix) 0
+  simpa only [List.append_assoc, List.cons_append, List.nil_append, Nat.add_zero,
+    valueAt, replyAt] using projected
+
+private theorem preceding_projection {W L : Type} (usedPrefix used suffix : List (Reply W L))
+    (value : Value L) (source : Output .preceding value used) :
+    valueAt (usedPrefix ++ used ++ suffix) (usedPrefix.length + used.length - 2) = value := by
+  obtain ⟨front, type, sampleWorld, typeWorld, equal⟩ := source
+  subst used
+  have indexEq : usedPrefix.length +
+      (front ++ [Reply.returned value sampleWorld, Reply.returned type typeWorld]).length - 2 =
+      (usedPrefix ++ front).length := by
+    simp only [List.length_append, List.length_cons, List.length_nil]
+    omega
+  rw [indexEq]
+  have projected := valueAt_append (usedPrefix ++ front)
+    (.returned value sampleWorld :: .returned type typeWorld :: suffix) 0
+  simpa only [List.append_assoc, List.cons_append, List.nil_append, Nat.add_zero,
+    valueAt, replyAt] using projected
+
+private theorem output_positive {W L : Type} (mode : OutputMode L) (value : Value L)
+    (used : List (Reply W L)) (source : Output mode value used)
+    (nonconstant : ∀ original, mode ≠ .constant original) : 0 < used.length := by
+  cases mode with
+  | last =>
+      obtain ⟨front, world, equal⟩ := source
+      rw [equal]
+      simp
+  | preceding =>
+      obtain ⟨front, type, sampleWorld, typeWorld, equal⟩ := source
+      rw [equal]
+      simp
+  | constant original => exact False.elim (nonconstant original rfl)
+
+private theorem make_success_accounting {W L : Type}
+    (before after : ProbeWorld W L) (result : Value L)
+    (usedPrefix : List (Reply W L)) (trace : List (Event L))
+    (good : AllReturned usedPrefix)
+    (replyEq : before.replies = (usedPrefix ++ [.returned result after.payload]) ++ after.replies)
+    (eventEq : after.events = before.events ++ trace)
+    (length : trace.length = (usedPrefix ++ [Reply.returned result after.payload]).length) :
+    SuccessAccounting before after result (usedPrefix ++ [Reply.returned result after.payload]).length
+      (valueAt (usedPrefix ++ [Reply.returned result after.payload]))
+      (worldAt before.payload (usedPrefix ++ [Reply.returned result after.payload])) trace := by
+  have goodAll := returned_append _ _ good (returned_cons result after.payload [] returned_nil)
+  refine ⟨by simp, ?_, ?_, eventEq, length, ?_⟩
+  · change before.replies = successes (usedPrefix ++ [Reply.returned result after.payload]).length
+      (valueAt (usedPrefix ++ [Reply.returned result after.payload]))
+      (worldAt before.payload (usedPrefix ++ [Reply.returned result after.payload])) ++ after.replies
+    rw [successes_project before.payload _ goodAll]
+    exact replyEq
+  · simpa only [List.length_append, List.length_cons, List.length_nil,
+      Nat.zero_add, Nat.add_sub_cancel] using
+        (last_projections before.payload usedPrefix result after.payload).2.symm
+  · simpa only [List.length_append, List.length_cons, List.length_nil,
+      Nat.zero_add, Nat.add_sub_cancel] using
+        (last_projections before.payload usedPrefix result after.payload).1.symm
+
+private theorem error_accounting {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (before after : ProbeWorld W L) (error : Value L)
+    (trace : List (Event L)) (failure : Error core bindings before after error trace) :
+    ErrorAccounting core bindings before after error trace := by
+  rcases failure with runtime | assertion
+  · obtain ⟨used, replyEq, good, eventEq, length⟩ := runtime
+    refine ⟨used.length + 1, valueAt used, worldAt before.payload used,
+      by omega, eventEq, length, Or.inl ?_⟩
+    change before.replies = successes (used.length + 1 - 1) (valueAt used)
+      (worldAt before.payload used) ++ [.thrown error after.payload] ++ after.replies
+    rw [Nat.add_sub_cancel, successes_project before.payload used good]
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using replyEq
+  · obtain ⟨used, events, sampled, type, original, index, sampleWorld, typeWorld,
+      replyEq, good, payloadEq, eventEq, length, traceEq, shape⟩ := assertion
+    let finalTwo : List (Reply W L) := [.returned sampled sampleWorld, .returned type typeWorld]
+    let consumed := used ++ finalTwo
+    have goodAll : AllReturned consumed := returned_append _ _ good
+      (returned_cons _ _ _ (returned_cons _ _ _ returned_nil))
+    have countEq : consumed.length = used.length + 2 := by simp [consumed, finalTwo]
+    have sampleIndex : consumed.length - 2 = used.length := by omega
+    have typeIndex : consumed.length - 1 = used.length + 1 := by omega
+    have sampleValue : valueAt consumed (consumed.length - 2) = sampled := by
+      rw [sampleIndex]
+      exact valueAt_append used finalTwo 0
+    have typeValue : valueAt consumed (consumed.length - 1) = type := by
+      rw [typeIndex, valueAt_append] <;> rfl
+    have typePayload : worldAt before.payload consumed (consumed.length - 1) = typeWorld := by
+      rw [typeIndex, worldAt_append] <;> rfl
+    have traceLength : trace.length = consumed.length := by
+      rw [traceEq, countEq]
+      simp only [List.length_append, List.length_cons, List.length_nil, length]
+    refine ⟨consumed.length, valueAt consumed, worldAt before.payload consumed,
+      by omega, eventEq, traceLength, Or.inr ⟨by omega, ?_, payloadEq.trans typePayload.symm, ?_, ?_⟩⟩
+    · change before.replies = successes consumed.length (valueAt consumed)
+        (worldAt before.payload consumed) ++ after.replies
+      rw [successes_project before.payload consumed goodAll]
+      exact replyEq
+    · simpa only [typeValue, sampleValue, AssertionShape] using shape
+    · refine ⟨original, index, ?_⟩
+      rw [sampleIndex, traceEq, ← length, drop_prefix]
+
+private theorem observe_bind_error {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (event : Event L)
+    (next : Value L → CoreM (ProbeWorld W L) L (Value L))
+    (tracked : ∀ value budget, Accounting core bindings budget (next value))
+    (before after : ProbeWorld W L) (error : Value L)
+    (failed : (observe event >>= next) before = some (.error (error, after))) :
+    ∃ events, Error core bindings before after error (event :: events) := by
+  obtain ⟨initial, replies, history⟩ := before
+  rw [bind_run] at failed
+  cases replies with
+  | nil => simp [observe] at failed
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [observe] at failed
+      | thrown actual world =>
+          simp only [observe, Option.some.injEq, Except.error.injEq, Prod.mk.injEq] at failed
+          obtain ⟨rfl, rfl⟩ := failed
+          exact ⟨[], Or.inl ⟨[], rfl, returned_nil, rfl, rfl⟩⟩
+      | returned value world =>
+          simp only [observe] at failed
+          have account := tracked value remaining.length
+            ⟨world, remaining, history ++ [event]⟩ (Nat.le_refl _)
+          simp only [failed, Accounted] at account
+          obtain ⟨events, failure⟩ := account
+          refine ⟨events, ?_⟩
+          exact error_prefix core bindings (used := [.returned value world]) (events := [event])
+            rfl (returned_cons _ _ _ returned_nil) rfl rfl failure
+
+private def broadcastTail {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (function arguments index : Value L) :
+    CoreM (ProbeWorld W L) L (Value L) := do
+  let selected ← (fun world => some (.ok (samples arguments index world.payload, world)))
+  let sampled ← run (observingSampling core sample samples) bindings (.samples selected arguments index)
+  observe (.splat bindings.iterate [function, sampled])
+
+private def argumentsTail {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (arguments index head : Value L) :
+    CoreM (ProbeWorld W L) L (Value L) := do
+  let headMethod ← (fun world => some (.ok (sample head index world.payload, world)))
+  let sampled ← run (observingSampling core sample samples) bindings (.sample headMethod head index)
+  let rest ← observe (.call bindings.tail [arguments])
+  let restMethod ← (fun world => some (.ok (samples rest index world.payload, world)))
+  let suffix ← run (observingSampling core sample samples) bindings (.samples restMethod rest index)
+  observe (.splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+    JuliaLean.base.boot.tupleV core [sampled], suffix])
+
+private theorem broadcast_body {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (bc index : Value L) :
+    sampleBroadcasted (observingSampling core sample samples) bindings bc index = (do
+      let function ← observe (.call bindings.getproperty [bc, .symbol "f"])
+      let arguments ← observe (.call bindings.getproperty [bc, .symbol "args"])
+      broadcastTail core sample samples bindings function arguments index) := by
+  rw [sampleBroadcasted, run.eq_def] <;> rfl
+
+private theorem arguments_body {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (arguments index : Value L) :
+    sampleArguments (observingSampling core sample samples) bindings arguments index =
+      (observe (.call bindings.getindex [arguments, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]) >>=
+        argumentsTail core sample samples bindings arguments index) := by
+  rw [sampleArguments, run.eq_def] <;> rfl
+
+private theorem broadcastTail_accounting {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (function arguments index : Value L) (budget : Nat) :
+    Accounting core bindings budget (broadcastTail core sample samples bindings function arguments index) := by
+  unfold broadcastTail
+  apply accounting_bind core bindings budget _ _ (accounting_read core bindings budget _)
+  intro selected
+  apply accounting_bind core bindings budget _ _
+    (run_accounting core sample samples bindings budget (.samples selected arguments index))
+  intro sampled
+  exact accounting_observe core bindings budget _
+
+private theorem argumentsTail_accounting {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (arguments index head : Value L) (budget : Nat) :
+    Accounting core bindings budget (argumentsTail core sample samples bindings arguments index head) := by
+  unfold argumentsTail
+  apply accounting_bind core bindings budget _ _ (accounting_read core bindings budget _)
+  intro selectedHead
+  apply accounting_bind core bindings budget _ _
+    (run_accounting core sample samples bindings budget (.sample selectedHead head index))
+  intro sampled
+  apply accounting_bind core bindings budget _ _ (accounting_observe core bindings budget _)
+  intro rest
+  apply accounting_bind core bindings budget _ _ (accounting_read core bindings budget _)
+  intro selectedRest
+  apply accounting_bind core bindings budget _ _
+    (run_accounting core sample samples bindings budget (.samples selectedRest rest index))
+  intro suffix
+  exact accounting_observe core bindings budget _
+
+private theorem broadcast_error {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (bc index error : Value L) (before after : ProbeWorld W L)
+    (failed : sampleBroadcasted (observingSampling core sample samples) bindings bc index before =
+      some (.error (error, after))) :
+    ∃ trace, ErrorAccounting core bindings before after error trace ∧
+      trace.take 2 = [.call bindings.getproperty [bc, .symbol "f"],
+        .call bindings.getproperty [bc, .symbol "args"]].take trace.length := by
+  rw [broadcast_body, bind_run] at failed
+  obtain ⟨initial, replies, history⟩ := before
+  cases replies with
+  | nil => simp [observe] at failed
+  | cons reply remaining =>
+      cases reply with
+      | diverged => simp [observe] at failed
+      | thrown actual world =>
+          simp only [observe, Option.some.injEq, Except.error.injEq, Prod.mk.injEq] at failed
+          obtain ⟨rfl, rfl⟩ := failed
+          refine ⟨[.call bindings.getproperty [bc, .symbol "f"]], ?_, rfl⟩
+          apply error_accounting core bindings
+          exact Or.inl ⟨[], rfl, returned_nil, rfl, rfl⟩
+      | returned function world =>
+          simp only [observe] at failed
+          obtain ⟨events, source⟩ := observe_bind_error core bindings
+            (.call bindings.getproperty [bc, .symbol "args"])
+            (fun arguments => broadcastTail core sample samples bindings function arguments index)
+            (fun arguments budget => broadcastTail_accounting core sample samples bindings
+              function arguments index budget)
+            ⟨world, remaining, history ++ [.call bindings.getproperty [bc, .symbol "f"]]⟩
+            after error failed
+          refine ⟨.call bindings.getproperty [bc, .symbol "f"] ::
+            .call bindings.getproperty [bc, .symbol "args"] :: events, ?_, by simp⟩
+          apply error_accounting core bindings
+          exact error_prefix core bindings (used := [.returned function world])
+            (events := [.call bindings.getproperty [bc, .symbol "f"]])
+            rfl (returned_cons _ _ _ returned_nil) rfl rfl source
+
+private theorem arguments_error {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (arguments index error : Value L) (before after : ProbeWorld W L)
+    (failed : sampleArguments (observingSampling core sample samples) bindings arguments index before =
+      some (.error (error, after))) :
+    ∃ trace, ErrorAccounting core bindings before after error trace ∧
+      trace.take 1 = [.call bindings.getindex [arguments, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]] := by
+  rw [arguments_body] at failed
+  obtain ⟨events, source⟩ := observe_bind_error core bindings
+    (.call bindings.getindex [arguments, JuliaLean.base.boot.intV core (JInt.lit .i64 1)])
+    (argumentsTail core sample samples bindings arguments index)
+    (argumentsTail_accounting core sample samples bindings arguments index)
+    before after error failed
+  exact ⟨_, error_accounting core bindings before after error _ source, rfl⟩
+
+private def BroadcastSuccessInvariant {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (samples : Value L → Value L → W → SamplesMethod) (bindings : Bindings L)
+    (bc index : Value L) (before after : ProbeWorld W L) (value : Value L) : Prop :=
+  ∃ (count : Nat) (values : Nat → Value L) (worlds : Nat → W)
+    (trace front : List (Event L)),
+    3 ≤ count ∧ SuccessAccounting before after value count values worlds trace ∧
+    trace.take 2 = [.call bindings.getproperty [bc, .symbol "f"],
+      .call bindings.getproperty [bc, .symbol "args"]] ∧
+    let arguments := match samples (values 1) index (worlds 1) with
+      | .empty => JuliaLean.base.boot.tupleV core []
+      | _ => values (count - 2)
+    trace = front ++ [.splat bindings.iterate [values 0, arguments]]
+
+private theorem broadcast_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (bc index result : Value L) (before after : ProbeWorld W L)
+    (success : sampleBroadcasted (observingSampling core sample samples) bindings bc index before =
+      some (.ok (result, after))) :
+    BroadcastSuccessInvariant core samples bindings bc index before after result := by
+  rw [broadcast_body] at success
+  obtain ⟨function, wf, hf, remainder⟩ := bind_success _ _ _ _ _ success
+  obtain ⟨arguments, wa, ha, remaining⟩ := bind_success _ _ _ _ _ remainder
+  unfold broadcastTail at remaining
+  rw [read_bind] at remaining
+  obtain ⟨sampled, middle, child, final⟩ := bind_success _ _ _ _ _ remaining
+  change run (observingSampling core sample samples) bindings
+    (.samples (samples arguments index wa.payload) arguments index) wa =
+      some (.ok (sampled, middle)) at child
+  have account := run_produces core sample samples bindings wa.replies.length
+    (.samples (samples arguments index wa.payload) arguments index) wa (Nat.le_refl _)
+  simp only [child, Produced] at account
+  obtain ⟨used, events, childReplies, good, childEvents, childLength, childPayload, childSource⟩ := account
+  have functionRead := observe_success (.call bindings.getproperty [bc, .symbol "f"])
+    before wf function hf
+  have argumentsRead := observe_success (.call bindings.getproperty [bc, .symbol "args"])
+    wf wa arguments ha
+  have finalRead := observe_success (.splat bindings.iterate [function, sampled]) middle after result final
+  let firstTwo : List (Reply W L) :=
+    [.returned function wf.payload, .returned arguments wa.payload]
+  let prior := firstTwo ++ used
+  let consumed := prior ++ [.returned result after.payload]
+  let front : List (Event L) :=
+    [.call bindings.getproperty [bc, .symbol "f"],
+     .call bindings.getproperty [bc, .symbol "args"]] ++ events
+  let trace := front ++ [.splat bindings.iterate [function, sampled]]
+  have priorGood : AllReturned prior := returned_append _ _
+    (returned_cons _ _ _ (returned_cons _ _ _ returned_nil)) good
+  have replyEq : before.replies = consumed ++ after.replies := by
+    rw [functionRead.1, argumentsRead.1, childReplies, finalRead.1]
+    simp only [consumed, prior, firstTwo, List.append_assoc, List.cons_append, List.nil_append]
+  have eventEq : after.events = before.events ++ trace := by
+    rw [finalRead.2, childEvents, argumentsRead.2, functionRead.2]
+    simp only [trace, front, List.append_assoc, List.cons_append, List.nil_append]
+  have length : trace.length = consumed.length := by
+    simp only [trace, front, consumed, prior, firstTwo, List.length_append,
+      List.length_cons, List.length_nil, childLength]
+  have atLeastThree : 3 ≤ consumed.length := by
+    simp only [consumed, prior, firstTwo, List.length_append, List.length_cons, List.length_nil]
+    omega
+  have accounting := make_success_accounting before after result prior trace priorGood replyEq eventEq length
+  refine ⟨consumed.length, valueAt consumed, worldAt before.payload consumed, trace, front,
+    atLeastThree, accounting, rfl, ?_⟩
+  change trace = front ++ [.splat bindings.iterate [function,
+    match samples arguments index wa.payload with
+    | .empty => JuliaLean.base.boot.tupleV core []
+    | _ => valueAt consumed (consumed.length - 2)]]
+  have argsEq : (match samples arguments index wa.payload with
+      | .empty => JuliaLean.base.boot.tupleV core []
+      | _ => valueAt consumed (consumed.length - 2)) = sampled := by
+    have indexEq : consumed.length - 2 = firstTwo.length + used.length - 1 := by
+      simp only [consumed, prior, firstTwo, List.length_append, List.length_cons, List.length_nil]
+      omega
+    cases chosen : samples arguments index wa.payload with
+    | empty =>
+        have literal : sampled = JuliaLean.base.boot.tupleV core [] := by
+          simpa only [chosen, outputMode, Output] using childSource
+        exact literal.symm
+    | recursive =>
+        have source : Output .last sampled used := by simpa only [chosen, outputMode] using childSource
+        rw [indexEq]
+        exact last_projection firstTwo used [.returned result after.payload] sampled source
+    | custom =>
+        have source : Output .last sampled used := by simpa only [chosen, outputMode] using childSource
+        rw [indexEq]
+        exact last_projection firstTwo used [.returned result after.payload] sampled source
+  rw [argsEq]
+
+private def ArgumentsSuccessInvariant {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod) (bindings : Bindings L)
+    (arguments index : Value L) (before after : ProbeWorld W L) (value : Value L) : Prop :=
+  ∃ (count boundary : Nat) (values : Nat → Value L) (worlds : Nat → W)
+    (trace front : List (Event L)),
+    4 ≤ count ∧ 2 ≤ boundary ∧ boundary < count - 1 ∧
+    SuccessAccounting before after value count values worlds trace ∧
+    trace.take 1 = [.call bindings.getindex [arguments, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]] ∧
+    (trace.drop boundary).take 1 = [.call bindings.tail [arguments]] ∧
+    let head := match sample (values 0) index (worlds 0) with
+      | .fallback => values (boundary - 2)
+      | _ => values (boundary - 1)
+    let suffix := match samples (values boundary) index (worlds boundary) with
+      | .empty => JuliaLean.base.boot.tupleV core []
+      | _ => values (count - 2)
+    trace = front ++ [.splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+      JuliaLean.base.boot.tupleV core [head], suffix]]
+
+private theorem arguments_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (sample : Value L → Value L → W → SampleMethod)
+    (samples : Value L → Value L → W → SamplesMethod)
+    (bindings : Bindings L) (arguments index result : Value L) (before after : ProbeWorld W L)
+    (success : sampleArguments (observingSampling core sample samples) bindings arguments index before =
+      some (.ok (result, after))) :
+    ArgumentsSuccessInvariant core sample samples bindings arguments index before after result := by
+  rw [arguments_body] at success
+  obtain ⟨head, wh, hh, remainder⟩ := bind_success _ _ _ _ _ success
+  unfold argumentsTail at remainder
+  rw [read_bind] at remainder
+  obtain ⟨sampled, ws, headRun, remainder₁⟩ := bind_success _ _ _ _ _ remainder
+  obtain ⟨rest, wr, hr, remainder₂⟩ := bind_success _ _ _ _ _ remainder₁
+  rw [read_bind] at remainder₂
+  obtain ⟨suffix, wt, tailRun, final⟩ := bind_success _ _ _ _ _ remainder₂
+  change run (observingSampling core sample samples) bindings
+    (.sample (sample head index wh.payload) head index) wh = some (.ok (sampled, ws)) at headRun
+  change run (observingSampling core sample samples) bindings
+    (.samples (samples rest index wr.payload) rest index) wr = some (.ok (suffix, wt)) at tailRun
+  have headAccount := run_produces core sample samples bindings wh.replies.length
+    (.sample (sample head index wh.payload) head index) wh (Nat.le_refl _)
+  have tailAccount := run_produces core sample samples bindings wr.replies.length
+    (.samples (samples rest index wr.payload) rest index) wr (Nat.le_refl _)
+  simp only [headRun, Produced] at headAccount
+  simp only [tailRun, Produced] at tailAccount
+  obtain ⟨headUsed, headEvents, headReplies, headGood, headTrace, headLength, headPayload, headSource⟩ := headAccount
+  obtain ⟨tailUsed, tailEvents, tailReplies, tailGood, tailTrace, tailLength, tailPayload, tailSource⟩ := tailAccount
+  have firstRead := observe_success (.call bindings.getindex
+    [arguments, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]) before wh head hh
+  have tailRead := observe_success (.call bindings.tail [arguments]) ws wr rest hr
+  have finalRead := observe_success (.splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+    JuliaLean.base.boot.tupleV core [sampled], suffix]) wt after result final
+  have headPositive : 0 < headUsed.length := by
+    apply output_positive (outputMode core (.sample (sample head index wh.payload) head index))
+      sampled headUsed headSource
+    intro original
+    cases sample head index wh.payload <;> simp [outputMode]
+  let firstOne : List (Reply W L) := [.returned head wh.payload]
+  let beforeTail := firstOne ++ headUsed
+  let tailPrefix := beforeTail ++ [.returned rest wr.payload]
+  let prior := tailPrefix ++ tailUsed
+  let consumed := prior ++ [.returned result after.payload]
+  let boundary := headUsed.length + 1
+  let firstEvent : Event L := .call bindings.getindex
+    [arguments, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]
+  let beforeTailEvents := firstEvent :: headEvents
+  let front := beforeTailEvents ++ [.call bindings.tail [arguments]] ++ tailEvents
+  let trace := front ++ [.splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+    JuliaLean.base.boot.tupleV core [sampled], suffix]]
+  have beforeTailGood : AllReturned beforeTail :=
+    returned_append _ _ (returned_cons _ _ _ returned_nil) headGood
+  have priorGood : AllReturned prior := returned_append _ _
+    (returned_append _ _ beforeTailGood (returned_cons _ _ _ returned_nil)) tailGood
+  have countEq : consumed.length = headUsed.length + tailUsed.length + 3 := by
+    simp only [consumed, prior, tailPrefix, beforeTail, firstOne, List.length_append,
+      List.length_cons, List.length_nil]
+    omega
+  have boundaryEq : boundary = beforeTail.length := by
+    simp only [boundary, beforeTail, firstOne, List.length_append, List.length_cons, List.length_nil]
+    omega
+  have eventBoundary : beforeTailEvents.length = boundary := by
+    simp only [beforeTailEvents, List.length_cons, headLength, boundary]
+  have replyEq : before.replies = consumed ++ after.replies := by
+    rw [firstRead.1, headReplies, tailRead.1, tailReplies, finalRead.1]
+    simp only [consumed, prior, tailPrefix, beforeTail, firstOne,
+      List.append_assoc, List.cons_append, List.nil_append]
+  have eventEq : after.events = before.events ++ trace := by
+    rw [finalRead.2, tailTrace, tailRead.2, headTrace, firstRead.2]
+    simp only [trace, front, beforeTailEvents, firstEvent,
+      List.append_assoc, List.cons_append, List.nil_append]
+  have traceLength : trace.length = consumed.length := by
+    simp only [trace, front, beforeTailEvents, consumed, prior, tailPrefix, beforeTail,
+      firstOne, List.length_append, List.length_cons, List.length_nil, headLength, tailLength]
+    omega
+  have accounting := make_success_accounting before after result prior trace priorGood replyEq eventEq traceLength
+  have restValue : valueAt consumed boundary = rest := by
+    rw [boundaryEq]
+    have projected := valueAt_append beforeTail
+      (.returned rest wr.payload :: (tailUsed ++ [.returned result after.payload])) 0
+    simpa only [consumed, prior, tailPrefix, List.append_assoc, List.cons_append,
+      List.nil_append, Nat.add_zero, valueAt, replyAt] using projected
+  have restWorld : worldAt before.payload consumed boundary = wr.payload := by
+    rw [boundaryEq]
+    have projected := worldAt_append before.payload beforeTail
+      (.returned rest wr.payload :: (tailUsed ++ [.returned result after.payload])) 0
+    simpa only [consumed, prior, tailPrefix, List.append_assoc, List.cons_append,
+      List.nil_append, Nat.add_zero, worldAt, replyAt] using projected
+  have headEq : (match sample head index wh.payload with
+      | .fallback => valueAt consumed (boundary - 2)
+      | _ => valueAt consumed (boundary - 1)) = sampled := by
+    let later := .returned rest wr.payload :: (tailUsed ++ [.returned result after.payload])
+    have consEq : consumed = firstOne ++ headUsed ++ later := by
+      simp only [consumed, prior, tailPrefix, beforeTail, later, List.append_assoc,
+        List.cons_append, List.nil_append]
+    have indexEq : boundary = firstOne.length + headUsed.length := by
+      simp only [boundary, firstOne, List.length_cons, List.length_nil]
+      omega
+    have last : Output .last sampled headUsed → valueAt consumed (boundary - 1) = sampled := by
+      intro source
+      rw [consEq, indexEq]
+      exact last_projection firstOne headUsed later sampled source
+    have preceding : Output .preceding sampled headUsed → valueAt consumed (boundary - 2) = sampled := by
+      intro source
+      rw [consEq, indexEq]
+      exact preceding_projection firstOne headUsed later sampled source
+    cases chosen : sample head index wh.payload with
+    | broadcasted => exact last (by simpa only [chosen, outputMode] using headSource)
+    | number => exact last (by simpa only [chosen, outputMode] using headSource)
+    | tuple => exact last (by simpa only [chosen, outputMode] using headSource)
+    | custom => exact last (by simpa only [chosen, outputMode] using headSource)
+    | fallback => exact preceding (by simpa only [chosen, outputMode] using headSource)
+  have tailEq : (match samples rest index wr.payload with
+      | .empty => JuliaLean.base.boot.tupleV core []
+      | _ => valueAt consumed (consumed.length - 2)) = suffix := by
+    have indexEq : consumed.length - 2 = tailPrefix.length + tailUsed.length - 1 := by
+      simp only [consumed, prior, List.length_append, List.length_cons, List.length_nil]
+      omega
+    have last : Output .last suffix tailUsed →
+        valueAt consumed (consumed.length - 2) = suffix := by
+      intro source
+      rw [indexEq]
+      exact last_projection tailPrefix tailUsed [.returned result after.payload] suffix source
+    cases chosen : samples rest index wr.payload with
+    | empty =>
+        have literal : suffix = JuliaLean.base.boot.tupleV core [] := by
+          simpa only [chosen, outputMode, Output] using tailSource
+        exact literal.symm
+    | recursive => exact last (by simpa only [chosen, outputMode] using tailSource)
+    | custom => exact last (by simpa only [chosen, outputMode] using tailSource)
+  refine ⟨consumed.length, boundary, valueAt consumed, worldAt before.payload consumed,
+    trace, front, by omega, by dsimp only [boundary]; omega,
+    by dsimp only [boundary]; omega, accounting, rfl, ?_, ?_⟩
+  · have traceForm : trace = beforeTailEvents ++
+        (.call bindings.tail [arguments] :: (tailEvents ++
+          [.splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+            JuliaLean.base.boot.tupleV core [sampled], suffix]])) := by
+      simp only [trace, front, List.append_assoc, List.cons_append, List.nil_append]
+    rw [traceForm, ← eventBoundary, drop_prefix] <;> rfl
+  · change trace = front ++ [.splat bindings.iterate [JuliaLean.base.boot.coreV core "tuple",
+      JuliaLean.base.boot.tupleV core
+        [match sample head index wh.payload with
+          | .fallback => valueAt consumed (boundary - 2)
+          | _ => valueAt consumed (boundary - 1)],
+      match samples (valueAt consumed boundary) index (worldAt before.payload consumed boundary) with
+      | .empty => JuliaLean.base.boot.tupleV core []
+      | _ => valueAt consumed (consumed.length - 2)]]
+    rw [restValue, restWorld, headEq, tailEq]
+
+private theorem broadcastCompletion : BroadcastedCompletionInvariant := by
+  intro W L core sample samples bindings bc index before
+  dsimp only
+  cases outcome : sampleBroadcasted (observingSampling core sample samples) bindings bc index before with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair =>
+          obtain ⟨error, after⟩ := pair
+          exact broadcast_error core sample samples bindings bc index error before after outcome
+      | ok pair =>
+          obtain ⟨result, after⟩ := pair
+          exact broadcast_success core sample samples bindings bc index result before after outcome
+
+private theorem argumentsCompletion : ArgumentsCompletionInvariant := by
+  intro W L core sample samples bindings arguments index before
+  dsimp only
+  cases outcome : sampleArguments (observingSampling core sample samples) bindings arguments index before with
+  | none => trivial
+  | some answer =>
+      cases answer with
+      | error pair =>
+          obtain ⟨error, after⟩ := pair
+          exact arguments_error core sample samples bindings arguments index error before after outcome
+      | ok pair =>
+          obtain ⟨result, after⟩ := pair
+          exact arguments_success core sample samples bindings arguments index result before after outcome
+
+private theorem initialFailures : InitialFailures := by
+  intro W L core sample samples bindings value index error initial failed history suffix
+  simp [broadcast_body, arguments_body, observe, bind, pure]
+
+private theorem run_samples_empty {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (arguments index : Value L) :
+    run ops bindings (.samples .empty arguments index) =
+      pure (JuliaLean.base.boot.tupleV ops.toCoreOps []) := by
+  rw [run.eq_def] <;> rfl
+
+private theorem run_sample_custom {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (value index : Value L) :
+    run ops bindings (.sample .custom value index) =
+      ops.call bindings.bcEltype [value, index] := by
+  rw [run.eq_def]
+
+private theorem emptyArgumentApplication : EmptyArgumentApplication := by
+  intro W L core sample samples bindings bc index values worlds initial history suffix
+  dsimp only
+  simp only [broadcast_body]
+  cases selected : samples (values 1) index (worlds 1) with
+  | empty =>
+      simp [selected, broadcastTail, run_samples_empty,
+        successfulReplies, observingSampling, observingOps, observe,
+        List.ofFn_succ, List.ofFn_zero, bind, pure, List.append_assoc, JuliaLean.base.boot.tupleV]
+  | recursive => trivial
+  | custom => trivial
+
+private theorem singleCustomArgumentApplication : SingleCustomArgumentApplication := by
+  intro W L core sample samples bindings arguments index values worlds initial history suffix
+  dsimp only
+  simp only [arguments_body]
+  cases headSelected : sample (values 0) index (worlds 0) <;>
+    cases tailSelected : samples (values 2) index (worlds 2)
+  all_goals try trivial
+  simp [headSelected, tailSelected, argumentsTail, run_sample_custom,
+    run_samples_empty, successfulReplies, observingSampling, observingOps, observe,
+    List.ofFn_succ, List.ofFn_zero, bind, pure, List.append_assoc, JuliaLean.base.boot.tupleV]
+
+private theorem broadcastRuntimeInvariant : BroadcastedRuntimeInvariant :=
+  ⟨broadcastCompletion, initialFailures, emptyArgumentApplication⟩
+
+private theorem argumentsRuntimeInvariant : ArgumentsRuntimeInvariant :=
+  ⟨argumentsCompletion, initialFailures, singleCustomArgumentApplication⟩
+
+end Sampling
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE.CompletionTraces
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling
+
+def proposedEntries : List JuliaLean.Registry.Entry := [
+  { id := "broadcast-sample-broadcasted-provenance", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_bc_eltype(bc::Broadcasted, i)"],
+    statement := "A completed Broadcasted sample reads f before args, preserves exact consumed-prefix effects and errors, and on success returns the final splat reply from the captured f applied to the actual selected argument-sampling result. Known empty sampling is explicit; nested sampling uses actual mutual recursion and current-world dispatch.",
+    source := "base/broadcast.jl:744,747-754 (source-order, consumed-prefix and result-provenance invariant)",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.BroadcastedRuntimeInvariant,
+    thm := some ``JuliaLean.Proofs.base.broadcast.TopicSectionE.CompletionTraces.Sampling.broadcastRuntimeInvariant },
+  { id := "broadcast-sample-number-outcome", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_bc_eltype(x::Number, i)"],
+    statement := "Number sampling invokes _broadcast_getindex with the unchanged original value and index and preserves every selected result, error, runtime world and divergence.",
+    source := "base/broadcast.jl:747 (argument and outcome identity invariant)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.NumberObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.numberObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-sample-tuple-outcome", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_bc_eltype(x::Tuple, i)"],
+    statement := "Tuple sampling passes the exact original tuple and unrestricted index to _broadcast_getindex once and preserves its complete selected runtime outcome.",
+    source := "base/broadcast.jl:748 (argument and outcome identity invariant)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.TupleObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.tupleObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-sample-fallback-assertion", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_bc_eltype(x, i)"],
+    statement := "Fallback sampling executes the real inference barrier, samples before querying eltype, and returns the sampled reply exactly when the installed type assertion succeeds; otherwise it throws the exact TypeError. Every preceding call error or divergence prevents later effects.",
+    source := "base/broadcast.jl:751; base/essentials.jl:1211; installed boot.typeassert",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.FallbackObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.fallbackObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-sample-arguments-recursive-provenance", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_bc_eltypes(args::Tuple, i)"],
+    statement := "Recursive argument sampling preserves the original first-slot/tail accesses, samples before tail lookup, and on success tuple-splats the actual head-sampling and recursive suffix results. All completed paths preserve exact operation/reply/world accounting; errors are unchanged runtime replies or the exact source751 assertion error.",
+    source := "base/broadcast.jl:753-754,744-751 (recursive composition and provenance invariant)",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling.ArgumentsRuntimeInvariant,
+    thm := some ``JuliaLean.Proofs.base.broadcast.TopicSectionE.CompletionTraces.Sampling.argumentsRuntimeInvariant }
+]
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeSampling
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference
+
+def proposedEntries : List JuliaLean.Registry.Entry := [
+  { id := "broadcast-result-eltype-bottom-gate", juliaFile := "base/broadcast.jl",
+    juliaFns := ["result_eltype(bc::Broadcasted)"],
+    statement := "Result inference queries the original broadcast's indices and their element type, passes its actual runtime type plus that reply to TupleOrBottom, and skips reflection/promotion exactly on bottom. Otherwise reflection receives _bc_eltype and the exact argument object, then promotion receives the exact inferred reply; all effects/errors/divergence retain source order.",
+    source := "base/broadcast.jl:756-761 (bottom short circuit, identity and evaluation invariant)",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.ResultEltypeObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.resultEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-legacy-broadcasted-eltype-order", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_broadcast_getindex_eltype(bc::Broadcasted)"],
+    statement := "The retained Broadcasted element-type helper captures f before args, then passes those exact property values to combine_eltypes and preserves its complete runtime outcome.",
+    source := "base/broadcast.jl:765 (property order and result identity)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.BroadcastedEltypeObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.broadcastedEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-legacy-eltype-outcome", juliaFile := "base/broadcast.jl",
+    juliaFns := ["_broadcast_getindex_eltype(A)"],
+    statement := "The retained generic element-type helper invokes eltype on the unchanged original value once and preserves every returned type/object, error, world and divergence.",
+    source := "base/broadcast.jl:766 (argument and outcome identity)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.OtherEltypeObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.otherEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-eltypes-singleton-order", juliaFile := "base/broadcast.jl",
+    juliaFns := ["eltypes(t::Tuple{Any})"],
+    statement := "Singleton element-type construction indexes the original tuple by native one, queries that exact element, then calls TupleOrBottom on its exact reply, preserving all source-positioned outcomes.",
+    source := "base/broadcast.jl:769 (evaluation and provenance invariant)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.OneEltypeObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.oneEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-eltypes-pair-eager-order", juliaFile := "base/broadcast.jl",
+    juliaFns := ["eltypes(t::Tuple{Any,Any})"],
+    statement := "Both pair element queries are eager and left to right, with the first query complete before the second indexing operation. TupleOrBottom receives both exact replies; a bottom first reply does not skip second-side errors or effects.",
+    source := "base/broadcast.jl:770 (eagerness, order and provenance invariant)", status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.TwoEltypeObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.twoEltypeObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." },
+  { id := "broadcast-eltypes-tail-recursive-provenance", juliaFile := "base/broadcast.jl",
+    juliaFns := ["eltypes(t::Tuple)"],
+    statement := "Generic eltypes starts with the original tuple's tail and performs its own recursive dispatch explicitly. A completed bottom branch returns the actual Union{} constant; a completed composition ends with the original head query, the actual child type's parameters read, and the exact final splat. All completed paths preserve reply/world/prefix accounting and unchanged errors.",
+    source := "base/broadcast.jl:768-771 (tail-first recursion, bottom propagation and composition provenance)",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.TupleEltypesRuntimeInvariant,
+    thm := some ``JuliaLean.Proofs.base.broadcast.TopicSectionE.CompletionTraces.Eltypes.runtimeInvariant },
+  { id := "broadcast-combine-eltypes-bottom-gate", juliaFile := "base/broadcast.jl",
+    juliaFns := ["combine_eltypes(f, args::Tuple)"],
+    statement := "combine_eltypes queries the actual supplied tuple, skips both inference calls exactly on bottom, otherwise reflects the original callable on that exact argument object and promotes the exact reflection reply. All selected results, errors, mutation worlds and divergence remain in source order.",
+    source := "base/broadcast.jl:774-778 (bottom short circuit, callable identity and inference order)",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.CombineEltypesObservations,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference.combineEltypesObservations_proved, notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." }
+]
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.EltypeInference
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.Remap
+
+/-- Proposed entry for entriesModels2Group5. -/
+def proposedEntries : List JuliaLean.Registry.Entry := [
+  { id := "broadcast-remap-eager-recursion-effects",
+    juliaFile := "base/broadcast.jl",
+    juliaFns := ["_newindex(I, keep, Idefault)",
+      "_newindex(I, keep::Tuple{}, Idefault)",
+      "_newindex(I::Tuple{}, keep, Idefault)",
+      "_newindex(I::Tuple{}, keep::Tuple{}, Idefault)"],
+    statement := "The generic remapper eagerly reads keep, index and default before ifelse, traverses tails in source order, executes its actual recursive Base bodies, truncates through the correct empty method, and assembles tuple suffixes on return. Custom methods retain their exact arguments, results, errors, divergence and worlds; failures suppress every later read and suspended splat.",
+    source := "base/broadcast.jl:573-582,598-602; base/essentials.jl:881-894",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Remap.RuntimeContract,
+    thm := some ``JuliaLean.Proofs.base.broadcast.TopicSectionE.RemapSchedules.runtimeContract }
+]
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.Remap
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.Gather
+
+def proposedEntries : List JuliaLean.Registry.Entry := [
+  { id := "broadcast-tuple-gather-recursion-effects",
+    juliaFile := "base/broadcast.jl", juliaFns := ["_getindex(args::Tuple, I)"],
+    statement := "Tuple gathering reads each head and broadcasts it at the unchanged index before obtaining its tail; selected Base recursion executes explicitly, and tuple suffixes are assembled on return. Native and custom tuple reads, both propagated bounds contexts, singleton/empty/custom terminal methods and all errors, divergence, effects and aliases are retained.",
+    source := "base/broadcast.jl:700-702; base/tuple.jl:33; doc/src/devdocs/boundscheck.md:70-79",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Gather.GenericContract,
+    thm := some ``JuliaLean.Proofs.base.broadcast.TopicSectionE.GatherSchedules.genericContract },
+  { id := "broadcast-singleton-gather-provenance",
+    juliaFile := "base/broadcast.jl", juliaFns := ["_getindex(args::Tuple{Any}, I)"],
+    statement := "Singleton tuple gathering performs exactly one selected tuple head access and one broadcast getindex using that actual head and original index, returns the exact broadcast result in a singleton tuple, preserves the applicable bounds context, and stops at either operation's original error or divergence with its world intact.",
+    source := "base/broadcast.jl:701; base/tuple.jl:33; doc/src/devdocs/boundscheck.md:70-79",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.Gather.SingletonContract,
+    thm := some ``JuliaLean.Proofs.base.broadcast.Models2Group5.Gather.singletonContract_proved,
+    notes := "Proves the full registered runtime contract, including every selected operation failure and divergence position, without callee correctness assumptions." }
+]
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.Gather
+
+
+
+
+namespace JuliaLean.Derived.Topic11.Group10
+
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+
+namespace CombineProofs
+
 
 theorem observe_return {W L : Type} (event : Event L) (value : Value L)
     (initial payload : W) (rest : List (Reply W L)) (history : List (Event L)) :
@@ -14814,9 +18389,9 @@ theorem returns_three {W L : Type}
 
 end CombineProofs
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.CombineProofs
+namespace JuliaLean.Derived.Topic11.Group10.CombineProofs
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
@@ -15017,9 +18592,9 @@ theorem sequence_complete {W L : Type}
       spec.2.2 position.val hp history
         (((List.range count).map (fun i => Reply.returned (values i) (worlds i))).drop (position.val + 1) ++ suffix)
 
-end JuliaLean.ChatGPT.Batch11.Group10.CombineProofs
+end JuliaLean.Derived.Topic11.Group10.CombineProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.CombineProofs.Styles
+namespace JuliaLean.Derived.Topic11.Group10.CombineProofs.Styles
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
@@ -15169,9 +18744,9 @@ theorem suffix_spec {W L : Type} (core : CoreOps (ProbeWorld W L) L)
             exact chosen
           · exact wrapped
 
-end JuliaLean.ChatGPT.Batch11.Group10.CombineProofs.Styles
+end JuliaLean.Derived.Topic11.Group10.CombineProofs.Styles
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
@@ -15228,9 +18803,9 @@ theorem BroadcastCombineStylesVariadicRecursion_proven :
     elen spec history suffix
   exact ⟨positive, elen, full.1, full.2.1, full.2.2⟩
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.CombineProofs.Axes
+namespace JuliaLean.Derived.Topic11.Group10.CombineProofs.Axes
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
@@ -15584,16 +19159,16 @@ theorem first_failure : FirstAxisFailureStops := by
   intro W L core select bindings first rest initial failureWorld error history remaining
   exact ⟨rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch11.Group10.CombineProofs.Axes
+end JuliaLean.Derived.Topic11.Group10.CombineProofs.Axes
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 theorem BroadcastCombineAxesVariadicRecursion_proven :
     JuliaLean.Proofs.base.broadcast.Models2Group5.CombineAxes.VariadicRuntimeContract :=
   ⟨CombineProofs.Axes.nonempty_runtime, CombineProofs.Axes.empty_runtime,
     CombineProofs.Axes.first_failure⟩
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 open JuliaLean
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
@@ -15647,9 +19222,9 @@ theorem observedTwo {W L : Type} (action : Action W L)
 end ForwardProofs
 open ForwardProofs
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 
 open JuliaLean
 open JuliaLean.base.expr (Value)
@@ -15792,9 +19367,9 @@ theorem returns_one {W L : Type} (action : Action W L)
 
 end IndexProofs
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 
 open JuliaLean
 open JuliaLean.base.expr (Value)
@@ -16483,9 +20058,9 @@ theorem BroadcastNewindexIntegerOneEagerRuntime_proven :
               List.append_nil, List.take_succ_cons, List.take_zero,
               List.drop_succ_cons, List.drop_zero] <;> rfl
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.IndexChunkProofs
+namespace JuliaLean.Derived.Topic11.Group10.IndexChunkProofs
 
 open JuliaLean
 open JuliaLean.base.expr (Value)
@@ -16529,11 +20104,11 @@ theorem pairedTraceLength {A B C : Type} (positions : List A) (keep : A → Bool
   simpa only [List.length_append, List.length_map] using
     congrArg (fun n => n + positions.reverse.length) h
 
-end JuliaLean.ChatGPT.Batch11.Group10.IndexChunkProofs
+end JuliaLean.Derived.Topic11.Group10.IndexChunkProofs
 
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 
 open JuliaLean
 open JuliaLean.base.expr (Value)
@@ -16800,11 +20375,11 @@ theorem BroadcastCheckboundsIntegerEffects_proven :
       [JuliaLean.base.boot.coreV core "Bool", indices, index])
     (.call bindings.throwBoundsError [bc, index]) values worlds initial history suffix
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 namespace EvaluationProofs
 namespace ConversionProofs
 
@@ -17512,11 +21087,11 @@ theorem BroadcastIndexLinearRecursiveProvenance_proven :
     JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.LinearCartesianObservations :=
   EvaluationProofs.ConversionProofs.run_observations .linearCartesian
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 namespace EvaluationProofs
 namespace SecondDescentProofs
 
@@ -17879,11 +21454,11 @@ theorem run_terminal_descent {W L : Type} (core : Bool → CoreOps (World W L) L
 
 end SecondDescentProofs
 end EvaluationProofs
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.SecondUnwindProofs
+namespace JuliaLean.Derived.Topic11.Group10.EvaluationProofs.SecondUnwindProofs
 
 open JuliaLean
 open JuliaLean.base.expr (Value)
@@ -18217,11 +21792,11 @@ theorem terminal_stack_returns {W L : Type} (core : Bool → CoreOps (World W L)
       values worlds frames initial
 
 
-end JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.SecondUnwindProofs
+end JuliaLean.Derived.Topic11.Group10.EvaluationProofs.SecondUnwindProofs
 
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 namespace EvaluationProofs
 namespace SecondTerminalProofs
 
@@ -18386,9 +21961,9 @@ theorem BroadcastEvalSecondStaticTypeRecursion_proven :
       EvaluationProofs.SecondTerminalProofs.terminal_window core select bindings typeValue bc index
         boundscheck values worlds initial history suffix depth nonterminal terminal
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.AxesProofs
+namespace JuliaLean.Derived.Topic11.Group10.AxesProofs
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.base.broadcast.Models2Group5.Extrusion
@@ -18673,9 +22248,9 @@ theorem find_range_some (predicate : Nat → Bool) (count found : Nat)
           have h := ih earlier early
           exact ⟨by omega, h.2⟩
 
-end JuliaLean.ChatGPT.Batch11.Group10.AxesProofs
+end JuliaLean.Derived.Topic11.Group10.AxesProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 open JuliaLean.base.broadcast.Models2Group5.Extrusion
 open JuliaLean.Proofs.base.broadcast.Models2Group5.Extrusion
 open AxesProofs
@@ -18719,9 +22294,9 @@ theorem BroadcastExtrudedAxesRecursion_proven :
       exact ⟨by omega, axes_returns core select bindings original values worlds initial step
         recursive last history suffix⟩
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.ChunkListProofs
+namespace JuliaLean.Derived.Topic11.Group10.ChunkListProofs
 
 theorem map_getD_range {A : Type} (items : List A) (fallback : A) :
     (List.range items.length).map (fun i => items.getD i fallback) = items := by
@@ -18750,9 +22325,9 @@ theorem map_getD_range_window {A : Type} (items : List A) (fallback : A)
   rw [← map_getD_range_suffix items fallback offset, ← List.map_take,
     List.take_range'_of_length_ge remaining]
 
-end JuliaLean.ChatGPT.Batch11.Group10.ChunkListProofs
+end JuliaLean.Derived.Topic11.Group10.ChunkListProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.ChunkCustomProofs
+namespace JuliaLean.Derived.Topic11.Group10.ChunkCustomProofs
 
 open JuliaLean
 open JuliaLean.base.expr (Value)
@@ -18823,9 +22398,9 @@ theorem customSuffixRuntime :
     rw [scalarCustomEquation]
     rfl
 
-end JuliaLean.ChatGPT.Batch11.Group10.ChunkCustomProofs
+end JuliaLean.Derived.Topic11.Group10.ChunkCustomProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.ChunkPlanProofs
+namespace JuliaLean.Derived.Topic11.Group10.ChunkPlanProofs
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreM)
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
@@ -18903,9 +22478,9 @@ theorem plan_bind {W L : Type} {action : CoreM (ProbeWorld W L) L (Value L)}
       · intro initial suffix history
         rw [bind_run, diverged]
 
-end JuliaLean.ChatGPT.Batch11.Group10.ChunkPlanProofs
+end JuliaLean.Derived.Topic11.Group10.ChunkPlanProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.ChunkPlanProofs
+namespace JuliaLean.Derived.Topic11.Group10.ChunkPlanProofs
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreM)
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
@@ -19061,9 +22636,9 @@ theorem plan_success {W L : Type} {action : CoreM (ProbeWorld W L) L (Value L)}
       plan_divergence p values worlds 0 agreement position.val bound initial history
         ((planReplies values worlds 0 schedule.length).drop (position.val + 1) ++ suffix)
 
-end JuliaLean.ChatGPT.Batch11.Group10.ChunkPlanProofs
+end JuliaLean.Derived.Topic11.Group10.ChunkPlanProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10.ChunkFiniteProofs
+namespace JuliaLean.Derived.Topic11.Group10.ChunkFiniteProofs
 open JuliaLean
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
@@ -19325,21 +22900,21 @@ theorem finite_runtime :
   rw [List.length_map] at hfirst hsecond
   exact hfirst.symm.trans hsecond
 
-end JuliaLean.ChatGPT.Batch11.Group10.ChunkFiniteProofs
+end JuliaLean.Derived.Topic11.Group10.ChunkFiniteProofs
 
-namespace JuliaLean.ChatGPT.Batch11.Group10
+namespace JuliaLean.Derived.Topic11.Group10
 
 /-- broadcast-ithchunk-scalar-runtime -/
 theorem BroadcastIthchunkScalarRuntime_proven :
     JuliaLean.Proofs.base.broadcast.Models2Group5.IthChunk.ScalarRuntime := by
   exact ⟨ChunkCustomProofs.customSuffixRuntime, ChunkFiniteProofs.finite_runtime⟩
 
-end JuliaLean.ChatGPT.Batch11.Group10
+end JuliaLean.Derived.Topic11.Group10
 
 
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group12
+namespace JuliaLean.Derived.Topic11.Group12
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.base.broadcast
@@ -19424,9 +22999,9 @@ theorem badArity {W L : Type} (ops : CoreOps W L) (bindings : Bindings L)
                 | some result => cases result <;> rfl
 end ClosureAux
 
-end JuliaLean.ChatGPT.Batch11.Group12
+end JuliaLean.Derived.Topic11.Group12
 
-namespace JuliaLean.ChatGPT.Batch11.Group12
+namespace JuliaLean.Derived.Topic11.Group12
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.base.broadcast.Models2Group5.LiftFunctions
@@ -19452,9 +23027,9 @@ theorem bind_apply {W L A B : Type} (action : CoreM W L A)
 
 end LiftAux
 
-end JuliaLean.ChatGPT.Batch11.Group12
+end JuliaLean.Derived.Topic11.Group12
 
-namespace JuliaLean.ChatGPT.Batch11.Group12
+namespace JuliaLean.Derived.Topic11.Group12
 namespace NonleafProofs
 
 open JuliaLean
@@ -19761,9 +23336,9 @@ theorem restart_prefix_runtime : RestartPrefixRuntime := by
     List.cons_append, List.append_nil] using hp initial history suffix
 
 end NonleafProofs
-end JuliaLean.ChatGPT.Batch11.Group12
+end JuliaLean.Derived.Topic11.Group12
 
-namespace JuliaLean.ChatGPT.Batch11.Group12
+namespace JuliaLean.Derived.Topic11.Group12
 namespace NonleafProofs
 
 open JuliaLean
@@ -20315,9 +23890,9 @@ theorem BroadcastNonleafCopyRuntime_proven : JuliaLean.Proofs.base.broadcast.Mod
   exact ⟨NonleafProofs.copy_prefix_runtime, NonleafProofs.copy_branch_runtime,
     NonleafProofs.widening_recursion_runtime⟩
 
-end JuliaLean.ChatGPT.Batch11.Group12
+end JuliaLean.Derived.Topic11.Group12
 
-namespace JuliaLean.ChatGPT.Batch11.Group12
+namespace JuliaLean.Derived.Topic11.Group12
 namespace NonleafProofs
 
 open JuliaLean
@@ -20910,9 +24485,9 @@ end NonleafProofs
 theorem BroadcastNonleafRestartRuntime_proven : JuliaLean.Proofs.base.broadcast.Models2Group5.NonleafCopy.RestartRuntime := by
   exact ⟨NonleafProofs.restart_prefix_runtime, NonleafProofs.restart_recursion_runtime⟩
 
-end JuliaLean.ChatGPT.Batch11.Group12
+end JuliaLean.Derived.Topic11.Group12
 
-namespace JuliaLean.ChatGPT.Batch11.Group12
+namespace JuliaLean.Derived.Topic11.Group12
 
 open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreM CoreOps)
@@ -20939,7 +24514,7 @@ theorem bind_apply {W L A B : Type} (action : CoreM W L A)
 
 end RangeChecks
 
-end JuliaLean.ChatGPT.Batch11.Group12
+end JuliaLean.Derived.Topic11.Group12
 
 
 namespace JuliaLean.Proofs.base.broadcast.Models2Group5.Forward
@@ -21192,8 +24767,8 @@ open JuliaLean.base.broadcast.Models2Group5.IthChunk
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
 
 theorem VectorRuntime_proven : VectorRuntime := by
-  refine ⟨?_, JuliaLean.ChatGPT.Batch11.Group10.BroadcastIthchunkScalarRuntime_proven.1,
-    JuliaLean.ChatGPT.Batch11.Group10.BroadcastIthchunkScalarRuntime_proven.2⟩
+  refine ⟨?_, JuliaLean.Derived.Topic11.Group10.BroadcastIthchunkScalarRuntime_proven.1,
+    JuliaLean.Derived.Topic11.Group10.BroadcastIthchunkScalarRuntime_proven.2⟩
   unfold VectorFirstRead
   intros
   simp +zetaDelta [vector, JuliaLean.base.broadcast.Models2Group5.IthChunk.run,
@@ -21209,8 +24784,8 @@ open JuliaLean.base.expr (Value)
 open JuliaLean.base.broadcast.Models2Group5
 open JuliaLean.base.broadcast.Models2Group5.Constructors
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ConstructorProbe
-open JuliaLean.ChatGPT.Batch11.Group10.IndexMoreProofs (coreBindRun corePureRun)
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
+open JuliaLean.Derived.Topic11.Group10.IndexMoreProofs (coreBindRun corePureRun)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
 
 theorem LazyTransportAndStyleAssertion_proven : LazyTransportAndStyleAssertion := by
   intro W L ops bindings f axes args appliedType style typeWorld styleWorld initial
@@ -21303,8 +24878,8 @@ namespace JuliaLean.Proofs.base.broadcast.Models2Group5.CopyNarrowing
 open JuliaLean
 open JuliaLean.base.broadcast.Models2Group5.CopyNarrowing
 open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs (bind_apply pure_apply)
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
 
 theorem TypeVariableObservations_proven : TypeVariableObservations := by
   intro W L core selectType selectUnion name bound values worlds initial history suffix
@@ -21341,8 +24916,8 @@ open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 open JuliaLean.base.broadcast.Models2Group5.TupleCopy
 open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs (bind_apply pure_apply)
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.BoundsProofs (predicateFlag throw_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag throw_apply)
 
 private theorem booleanContext_cases {W L : Type} (core : CoreOps W L)
     (value : Value L) :
@@ -21495,8 +25070,8 @@ namespace JuliaLean.Proofs.base.broadcast.Models2Group5.ResultJoin
 open JuliaLean
 open JuliaLean.base.broadcast.Models2Group5.ResultJoin
 open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs (bind_apply pure_apply)
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
 
 theorem RuntimeContract_proven : RuntimeContract := by
   intro W L ops selectError selectException bindings types left right forward reverse
@@ -21524,8 +25099,8 @@ open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps)
 open JuliaLean.base.broadcast.Models2Group5.CopyNarrowing
 open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs (bind_apply pure_apply)
-open JuliaLean.ChatGPT.Batch11.Group10.EvaluationProofs.BoundsProofs (predicateFlag throw_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag throw_apply)
 
 private theorem booleanContext_cases {W L : Type} (core : CoreOps W L)
     (value : Value L) :
@@ -21620,3 +25195,7552 @@ theorem CopyRuntimeContract_proven : CopyRuntimeContract :=
   ⟨CopyInitializationObservations_proven, FirstWriteSurvivesTypeFailure_proven⟩
 
 end JuliaLean.Proofs.base.broadcast.Models2Group5.CopyNarrowing
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex (FollowsPlan PrefixFailures)
+
+namespace ChunkCheck
+
+open JuliaLean.base.broadcast.Models2Group5.ChunkedCheck
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag)
+
+private theorem booleanContext_cases {W L : Type} (core : CoreOps W L)
+    (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem run_customTwo {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (result value function : Value L) :
+    run ops bindings .customTwo result value function =
+      ops.call bindings.ischunked [result, value] := by
+  rw [run.eq_def]
+
+private theorem run_customThree {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (result value function : Value L) :
+    run ops bindings .customThree result value function =
+      ops.call bindings.ischunked [result, value, function] := by
+  rw [run.eq_def]
+
+private theorem run_noFunction {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (result value function : Value L) :
+    run ops bindings .noFunction result value function =
+      pure (JuliaLean.base.boot.boolV ops.toIntegerOps.toOps.toCoreOps false) := by
+  rw [run.eq_def] <;> rfl
+
+private theorem run_withFunction {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (result value function : Value L) :
+    run ops bindings .withFunction result value function = (do
+      let arguments ← ops.call bindings.getproperty [value, .symbol "args"]
+      let selected ← (show CoreM W L Method from fun world =>
+        some (.ok (ops.selectedTwo result arguments world, world)))
+      run ops bindings selected result arguments
+        (JuliaLean.base.boot.nothingV ops.toIntegerOps.toOps.toCoreOps)) := by
+  rw [run.eq_def]
+
+private theorem prefixRuntime : PrefixRuntime := by
+  intro W L core two three get bindings result value function values worlds initial history suffix
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · unfold wrapper
+    rw [run.eq_def]
+    simp [PrefixFailures, instrument, observingOps, observe, List.range_succ,
+      Fin.forall_fin_succ, bind, pure, List.append_assoc]
+  · unfold withFunction
+    rw [run_withFunction]
+    simp [PrefixFailures, instrument, observingOps, observe, List.range_succ,
+      Fin.forall_fin_succ, bind, pure, List.append_assoc]
+  · unfold bitHead
+    rw [run.eq_def]
+    cases hget : get value (JInt.lit .i64 1) (worlds 0) <;>
+      simp [PrefixFailures, instrument, observingOps, observe, headEvent,
+        JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, hget,
+        List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+        JuliaLean.base.boot.intV]
+  · unfold boolHead
+    rw [run.eq_def]
+    simp [PrefixFailures, instrument, observingOps, observe, List.range_succ,
+      Fin.forall_fin_succ, bind, pure, List.append_assoc]
+  · unfold wrapperHead
+    rw [run.eq_def]
+    cases hget : get value (JInt.lit .i64 1) initial <;>
+      simp [PrefixFailures, instrument, observingOps, observe, headEvent,
+        JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, hget,
+        List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+        JuliaLean.base.boot.intV]
+
+private theorem wrapperPaths : WrapperPaths := by
+  intro W L core bindings result value values worlds initial history suffix
+  refine ⟨?_, ?_, ?_⟩
+  all_goals
+    unfold wrapper
+    rw [run.eq_def]
+    simp [FollowsPlan, instrument, observingOps, observe, List.range_succ,
+      Fin.forall_fin_succ, bind, pure, List.append_assoc,
+      run_noFunction, run_customThree, run_customTwo, run_withFunction,
+      JuliaLean.base.boot.boolV]
+
+private theorem withFunctionRuntime : WithFunctionRuntime := by
+  constructor
+  · intro W L ops bindings result value first second
+    simp only [withFunction, run_withFunction]
+  · intro W L bindings result value function
+    unfold ReturnsLastAfter
+    intro core values worlds initial history suffix
+    simp only [withFunction, run_withFunction]
+    simp [successfulReplies, List.ofFn_succ, List.ofFn_zero,
+      instrument, observingOps, observe, Fin.forall_fin_succ,
+      bind, pure, List.append_assoc, run_customTwo]
+
+private theorem shortCircuitRuntime : ShortCircuitRuntime := by
+  intro W L core bindings get result value values worlds initial history suffix
+  constructor
+  · unfold bitHead
+    rw [run.eq_def]
+    cases hget : get value (JInt.lit .i64 1) (worlds 0) <;>
+      cases hflag : predicateFlag core (values 3) with
+      | none =>
+        simp only [predicateFlag] at hflag
+        simp +zetaDelta [AndOutcome, FollowsPlan, PrefixFailures,
+          instrument, observingOps, observe, headEvent,
+          JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, hget,
+          booleanContext_cases, predicateFlag, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+          JuliaLean.base.boot.objV, JuliaLean.base.boot.strV,
+          JuliaLean.base.boot.coreV, JuliaLean.base.boot.intV,
+          List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+          JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs.throw_apply,
+          Option.bind, run_customTwo]
+      | some flag =>
+        cases flag <;> simp only [predicateFlag] at hflag <;>
+          simp +zetaDelta [AndOutcome, FollowsPlan, PrefixFailures,
+          instrument, observingOps, observe, headEvent,
+          JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, hget,
+          booleanContext_cases, predicateFlag, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+          JuliaLean.base.boot.objV, JuliaLean.base.boot.strV,
+          JuliaLean.base.boot.coreV, JuliaLean.base.boot.intV,
+          List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+          JuliaLean.base.boot.boolV, run_customTwo]
+  · unfold wrapperHead
+    rw [run.eq_def]
+    cases hget : get value (JInt.lit .i64 1) (initial) <;>
+      cases hflag : predicateFlag core (values 1) with
+      | none =>
+        simp only [predicateFlag] at hflag
+        simp +zetaDelta [AndOutcome, FollowsPlan, PrefixFailures,
+          instrument, observingOps, observe, headEvent,
+          JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, hget,
+          booleanContext_cases, predicateFlag, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+          JuliaLean.base.boot.objV, JuliaLean.base.boot.strV,
+          JuliaLean.base.boot.coreV, JuliaLean.base.boot.intV,
+          List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+          JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs.throw_apply,
+          Option.bind, run_customTwo]
+      | some flag =>
+        cases flag <;> simp only [predicateFlag] at hflag <;>
+          simp +zetaDelta [AndOutcome, FollowsPlan, PrefixFailures,
+          instrument, observingOps, observe, headEvent,
+          JuliaLean.base.broadcast.Models2Group5.NewIndex.tupleGet, hget,
+          booleanContext_cases, predicateFlag, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+          JuliaLean.base.boot.objV, JuliaLean.base.boot.strV,
+          JuliaLean.base.boot.coreV, JuliaLean.base.boot.intV,
+          List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+          JuliaLean.base.boot.boolV, run_customTwo]
+
+end ChunkCheck
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex (FollowsPlan)
+open JuliaLean.Derived.Topic11.Group10.CombineProofs
+  (replies replies_zero replies_succ replies_append replies_take replies_range bind_run)
+
+namespace ChunkBool
+
+open JuliaLean.base.broadcast.Models2Group5.ChunkedCheck
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCheck
+
+private def chainOps {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (frames : Nat) (terminal : Method) : Ops (ProbeWorld (Nat × W) L) L :=
+  instrument core (fun _ _ world => if world.1 = frames then terminal else .boolHead)
+    (fun _ _ _ _ => .customThree) (fun _ _ _ => .builtin)
+
+private def cursorWorld {W : Type} (worlds : Nat → W) (initial : Nat × W)
+    (offset count : Nat) : Nat × W :=
+  if count = 0 then initial else (offset + count, worlds (offset + count - 1))
+
+private theorem cursorWorld_step {W : Type} (worlds : Nat → W) (initial : Nat × W)
+    (offset count : Nat) :
+    cursorWorld worlds (offset + 1, worlds offset) (offset + 1) count =
+      cursorWorld worlds initial offset (count + 1) := by
+  cases count with
+  | zero => simp [cursorWorld]
+  | succ count =>
+    simp [cursorWorld, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+
+private def tailEvents {L : Type} (bindings : Bindings L)
+    (arguments : Nat → Value L) (count : Nat) : List (Event L) :=
+  (List.range count).map (fun position => .call bindings.tail [arguments position])
+
+private theorem tailEvents_length {L : Type} (bindings : Bindings L)
+    (arguments : Nat → Value L) (count : Nat) :
+    (tailEvents bindings arguments count).length = count := by
+  simp [tailEvents]
+
+private theorem tailEvents_succ {L : Type} (bindings : Bindings L)
+    (arguments : Nat → Value L) (count : Nat) :
+    tailEvents bindings arguments (count + 1) =
+      tailEvents bindings arguments count ++ [.call bindings.tail [arguments count]] := by
+  simp [tailEvents, List.range_succ]
+
+private theorem tailEvents_take {L : Type} (bindings : Bindings L)
+    (arguments : Nat → Value L) (count taken : Nat) (bound : taken ≤ count) :
+    (tailEvents bindings arguments count).take taken = tailEvents bindings arguments taken := by
+  simp only [tailEvents, ← List.map_take, List.take_range, Nat.min_eq_left bound]
+
+private theorem walk_prefix {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (frames : Nat) (terminal : Method)
+    (result : Value L) (arguments values : Nat → Value L) (worlds : Nat → W)
+    (agreement : ∀ position, position < frames → values position = arguments (position + 1))
+    (count : Nat) :
+    ∀ offset, offset + count ≤ frames →
+    ∀ (initial : Nat × W) (history : List (Event L)) (suffix : List (Reply (Nat × W) L)),
+      let ops := chainOps core frames terminal
+      let absent := JuliaLean.base.boot.nothingV ops.toIntegerOps.toOps.toCoreOps
+      run ops bindings (if offset = frames then terminal else .boolHead)
+          result (arguments offset) absent
+          ⟨initial, replies values (fun position => (position + 1, worlds position)) offset count ++ suffix,
+            history⟩ =
+        run ops bindings (if offset + count = frames then terminal else .boolHead)
+          result (arguments (offset + count)) absent
+          ⟨cursorWorld worlds initial offset count, suffix,
+            history ++ (List.range' offset count).map
+              (fun position => .call bindings.tail [arguments position])⟩ := by
+  induction count with
+  | zero =>
+    intro offset bound initial history suffix
+    simp [replies_zero, cursorWorld]
+  | succ count ih =>
+    intro offset bound initial history suffix
+    have beforeEnd : offset ≠ frames := by omega
+    have small : offset < frames := by omega
+    have nextBound : offset + 1 + count ≤ frames := by omega
+    have indexEq : offset + 1 + count = offset + (count + 1) := by omega
+    dsimp only
+    rw [replies_succ, List.cons_append, if_neg beforeEnd, run.eq_def]
+    simp only [chainOps, instrument, observingOps, bind_run, observe, agreement offset small]
+    have next := ih (offset + 1) nextBound (offset + 1, worlds offset)
+      (history ++ [.call bindings.tail [arguments offset]]) suffix
+    simpa only [chainOps, instrument, observingOps, indexEq,
+      cursorWorld_step worlds initial offset count, List.range'_succ, List.map_cons,
+      List.append_assoc, List.cons_append, List.nil_append] using next
+
+private theorem initial_prefix {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (frames : Nat) (positive : 0 < frames) (terminal : Method)
+    (result : Value L) (arguments values : Nat → Value L) (worlds : Nat → W)
+    (agreement : ∀ position, position < frames → values position = arguments (position + 1))
+    (count : Nat) (bound : count ≤ frames) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply (Nat × W) L)) :
+    boolHead (chainOps core frames terminal) bindings result (arguments 0)
+        ⟨(0, initial), replies values (fun position => (position + 1, worlds position)) 0 count ++ suffix,
+          history⟩ =
+      run (chainOps core frames terminal) bindings (if count = frames then terminal else .boolHead)
+        result (arguments count)
+        (JuliaLean.base.boot.nothingV core)
+        ⟨cursorWorld worlds (0, initial) 0 count, suffix, history ++ tailEvents bindings arguments count⟩ := by
+  have h := walk_prefix core bindings frames terminal result arguments values worlds agreement count
+    0 (by simpa using bound) (0, initial) history suffix
+  have notZero : 0 ≠ frames := by omega
+  simpa only [Nat.zero_add, if_neg notZero, boolHead, chainOps, instrument, observingOps,
+    JuliaLean.base.boot.nothingV, tailEvents, List.range_eq_range'] using h
+
+private theorem initial_failure {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (frames : Nat) (positive : 0 < frames) (terminal : Method)
+    (result : Value L) (arguments values : Nat → Value L) (worlds : Nat → W)
+    (agreement : ∀ position, position < frames → values position = arguments (position + 1))
+    (position : Nat) (bound : position < frames) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply (Nat × W) L))
+    (error : Value L) (failed : Nat × W) :
+    boolHead (chainOps core frames terminal) bindings result (arguments 0)
+        ⟨(0, initial), replies values (fun position => (position + 1, worlds position)) 0 position ++
+          .thrown error failed :: suffix, history⟩ =
+      some (.error (error,
+        ⟨failed, suffix, history ++ tailEvents bindings arguments (position + 1)⟩)) := by
+  rw [initial_prefix core bindings frames positive terminal result arguments values worlds agreement
+    position (Nat.le_of_lt bound)]
+  have different : position ≠ frames := by omega
+  rw [if_neg different, run.eq_def] <;>
+    simp [chainOps, instrument, observingOps, observe, bind, pure, tailEvents_succ,
+      List.append_assoc]
+
+private theorem initial_divergence {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (frames : Nat) (positive : 0 < frames) (terminal : Method)
+    (result : Value L) (arguments values : Nat → Value L) (worlds : Nat → W)
+    (agreement : ∀ position, position < frames → values position = arguments (position + 1))
+    (position : Nat) (bound : position < frames) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply (Nat × W) L)) :
+    boolHead (chainOps core frames terminal) bindings result (arguments 0)
+        ⟨(0, initial), replies values (fun position => (position + 1, worlds position)) 0 position ++
+          .diverged :: suffix, history⟩ = none := by
+  rw [initial_prefix core bindings frames positive terminal result arguments values worlds agreement
+    position (Nat.le_of_lt bound)]
+  have different : position ≠ frames := by omega
+  rw [if_neg different, run.eq_def] <;>
+    simp [chainOps, instrument, observingOps, observe, bind, pure]
+
+
+private theorem bool_plan {W L : Type} (core : CoreOps (ProbeWorld (Nat × W) L) L)
+    (bindings : Bindings L) (frames : Nat) (positive : 0 < frames)
+    (result : Value L) (arguments values : Nat → Value L) (worlds : Nat → W)
+    (agreement : ∀ position, position < frames → values position = arguments (position + 1))
+    (customResult : Value L) (custom : values frames = customResult)
+    (initial : W) (history : List (Event L)) (suffix : List (Reply (Nat × W) L))
+    (terminal : Option Bool) :
+    let terminalMethod := match terminal with
+      | some true => Method.empty
+      | some false => Method.fallback
+      | none => Method.customTwo
+    FollowsPlan
+      (boolHead (chainOps core frames terminalMethod) bindings result (arguments 0))
+      values (fun position => (position + 1, worlds position)) (0, initial) history suffix
+      (tailEvents bindings arguments frames ++
+        (match terminal with
+         | some _ => []
+         | none => [.call bindings.ischunked [result, arguments frames]]))
+      (match terminal with
+       | some flag => JuliaLean.base.boot.boolV core flag
+       | none => customResult) := by
+  cases terminal with
+  | some flag =>
+    simp only [List.append_nil]
+    unfold FollowsPlan
+    simp only [tailEvents_length, ← replies_range]
+    refine ⟨positive, ?_, ?_, ?_⟩
+    · rw [initial_prefix core bindings frames positive _ result arguments values worlds agreement
+        frames (Nat.le_refl frames)]
+      rw [if_pos rfl, show frames - 1 + 1 = frames by omega]
+      simp only [cursorWorld, if_neg (Nat.ne_of_gt positive), Nat.zero_add]
+      cases flag <;> rw [run.eq_def] <;> rfl
+    · intro position error failed
+      have bound : position.val < frames := by
+        simpa only [tailEvents_length] using position.isLt
+      rw [replies_take values (fun index => (index + 1, worlds index)) 0 frames position.val
+        (Nat.le_of_lt bound)]
+      rw [tailEvents_take bindings arguments frames (position.val + 1) (by omega)]
+      simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        initial_failure core bindings frames positive _ result arguments values worlds agreement
+          position.val bound initial history
+          ((replies values (fun index => (index + 1, worlds index)) 0 frames).drop
+            (position.val + 1) ++ suffix) error failed
+    · intro position
+      have bound : position.val < frames := by
+        simpa only [tailEvents_length] using position.isLt
+      rw [replies_take values (fun index => (index + 1, worlds index)) 0 frames position.val
+        (Nat.le_of_lt bound)]
+      simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        initial_divergence core bindings frames positive _ result arguments values worlds agreement
+          position.val bound initial history
+          ((replies values (fun index => (index + 1, worlds index)) 0 frames).drop
+            (position.val + 1) ++ suffix)
+  | none =>
+    unfold FollowsPlan
+    simp only [List.length_append, tailEvents_length, List.length_cons, List.length_nil,
+      Nat.zero_add, ← replies_range]
+    refine ⟨by omega, ?_, ?_, ?_⟩
+    · rw [replies_append values (fun index => (index + 1, worlds index)) 0 frames 1]
+      simp only [Nat.zero_add, replies_succ, replies_zero, List.cons_append, List.nil_append, custom]
+      rw [List.append_assoc]
+      rw [initial_prefix core bindings frames positive .customTwo result arguments values worlds
+        agreement frames (Nat.le_refl frames)]
+      rw [if_pos rfl, run.eq_def]
+      simp [chainOps, instrument, observingOps, observe, cursorWorld, Nat.ne_of_gt positive,
+        List.append_assoc, bind, pure]
+    · intro position error failed
+      have bound : position.val < frames + 1 := by
+        simpa only [List.length_append, tailEvents_length, List.length_cons, List.length_nil,
+          Nat.zero_add] using position.isLt
+      rw [replies_take values (fun index => (index + 1, worlds index)) 0 (frames + 1)
+        position.val (Nat.le_of_lt bound)]
+      by_cases early : position.val < frames
+      · rw [List.take_append_of_le_length (by rw [tailEvents_length]; omega)]
+        rw [tailEvents_take bindings arguments frames (position.val + 1) (by omega)]
+        simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+          initial_failure core bindings frames positive .customTwo result arguments values worlds
+            agreement position.val early initial history
+            ((replies values (fun index => (index + 1, worlds index)) 0 (frames + 1)).drop
+              (position.val + 1) ++ suffix) error failed
+      · have last : position.val = frames := by omega
+        rw [last]
+        simp only [List.append_assoc, List.cons_append, List.nil_append]
+        rw [initial_prefix core bindings frames positive .customTwo result arguments values worlds
+          agreement frames (Nat.le_refl frames)]
+        rw [if_pos rfl, run.eq_def]
+        have allEvents :
+            (tailEvents bindings arguments frames ++
+              [Event.call bindings.ischunked [result, arguments frames]]).take (frames + 1) =
+            tailEvents bindings arguments frames ++
+              [.call bindings.ischunked [result, arguments frames]] := by
+          apply List.take_of_length_le
+          simp only [List.length_append, tailEvents_length, List.length_cons, List.length_nil,
+            Nat.zero_add, Nat.le_refl]
+        simp [chainOps, instrument, observingOps, observe, allEvents,
+          List.append_assoc, bind, pure]
+    · intro position
+      have bound : position.val < frames + 1 := by
+        simpa only [List.length_append, tailEvents_length, List.length_cons, List.length_nil,
+          Nat.zero_add] using position.isLt
+      rw [replies_take values (fun index => (index + 1, worlds index)) 0 (frames + 1)
+        position.val (Nat.le_of_lt bound)]
+      by_cases early : position.val < frames
+      · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+          initial_divergence core bindings frames positive .customTwo result arguments values worlds
+            agreement position.val early initial history
+            ((replies values (fun index => (index + 1, worlds index)) 0 (frames + 1)).drop
+              (position.val + 1) ++ suffix)
+      · have last : position.val = frames := by omega
+        rw [last]
+        simp only [List.append_assoc, List.cons_append, List.nil_append]
+        rw [initial_prefix core bindings frames positive .customTwo result arguments values worlds
+          agreement frames (Nat.le_refl frames)]
+        rw [if_pos rfl, run.eq_def] <;>
+          simp [chainOps, instrument, observingOps, observe, bind, pure]
+
+private theorem boolRecursionRuntime : BoolRecursionRuntime := by
+  intro W L core bindings result arguments customResult worlds initial history suffix depth terminal
+  exact bool_plan core bindings (depth + 1) (Nat.succ_pos depth) result arguments
+    (fun position => if position < depth + 1 then arguments (position + 1) else customResult)
+    worlds (by intro position bound; simp only [if_pos bound])
+    customResult (by simp) initial history suffix terminal
+
+end ChunkBool
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex (FollowsPlan PrefixFailures)
+
+namespace ScalarCopy
+
+open JuliaLean.base.broadcast.Models2Group5.CopyDispatch
+open JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag)
+
+private theorem booleanContext_cases {W L : Type} (core : CoreOps W L)
+    (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem run_other {W L : Type} (ops : Ops W L) (bindings : Bindings L)
+    (dest source : Value L) :
+    run ops bindings .other dest source = ops.call bindings.copyTo [dest, source] := by
+  rw [run.eq_def]
+
+private def firstEvent {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (method : Method) (dest source : Value L) : Event L :=
+  match method with
+  | .generic => .applyType bindings.broadcasted [JuliaLean.base.boot.coreV core "Nothing"]
+  | .scalar => .call bindings.getproperty [source, .symbol "f"]
+  | .other => .call bindings.copyTo [dest, source]
+
+private theorem run_thrown {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (method : Method) (dest source error : Value L) (initial failed : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) :
+    run (observingCopy core select) bindings method dest source
+        ⟨initial, .thrown error failed :: suffix, history⟩ =
+      some (.error (error,
+        ⟨failed, suffix, history ++ [firstEvent core bindings method dest source]⟩)) := by
+  cases method <;> rw [run.eq_def] <;>
+    simp [convertNothing, scalarFast, observingCopy, observingOps, observe,
+      firstEvent, JuliaLean.base.boot.coreV, bind, pure]
+
+private theorem run_diverged {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (method : Method) (dest source : Value L) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) :
+    run (observingCopy core select) bindings method dest source
+        ⟨initial, .diverged :: suffix, history⟩ = none := by
+  cases method <;> rw [run.eq_def] <;>
+    simp [convertNothing, scalarFast, observingCopy, observingOps, observe, bind, pure]
+
+private theorem generic_one_reply {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest source reply : Value L) (initial payload : W) (history : List (Event L)) :
+    run (observingCopy core select) bindings .generic dest source
+      ⟨initial, [.returned reply payload], history⟩ = none := by
+  rw [run.eq_def] <;>
+    simp [convertNothing, observingCopy, observingOps, observe, bind, pure]
+
+private theorem scalar_one_reply {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest source reply : Value L) (initial payload : W) (history : List (Event L)) :
+    run (observingCopy core select) bindings .scalar dest source
+      ⟨initial, [.returned reply payload], history⟩ = none := by
+  rw [run.eq_def]
+  cases h : core.same reply bindings.identity <;>
+    simp [convertNothing, scalarFast, observingCopy, observingOps, observe, h, bind, pure]
+
+private theorem scalarObservations : ScalarObservations := by
+  intro W L core select bindings dest bc values worlds initial history suffix
+  have thrown := run_thrown core select bindings
+  have diverged := run_diverged core select bindings
+  have genericOne := generic_one_reply core select bindings
+  have scalarOne := scalar_one_reply core select bindings
+  simp only [observingCopy, observingOps] at thrown diverged genericOne scalarOne
+  cases hidentity : core.same (values 0) bindings.identity with
+  | false =>
+    simp only [hidentity, Bool.not_false, ite_true]
+    unfold FallbackObservations
+    dsimp only
+    cases hselect : select dest (values 2) (worlds 2) <;>
+      unfold scalar <;> rw [run.eq_def] <;>
+      simp [FollowsPlan, ContinuesPlan, PrefixFailures, scalarFast, convertNothing,
+        observingCopy, observingOps, observe, hidentity, hselect,
+        List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+        run_other, thrown, diverged, firstEvent, genericOne, scalarOne,
+        JuliaLean.base.boot.coreV]
+  | true =>
+    simp only [hidentity, Bool.not_true, Bool.false_eq_true, ite_false]
+    cases hsingle : core.isa (values 1) (values 2) with
+    | false =>
+      simp only [hsingle, Bool.not_false, ite_true]
+      unfold FallbackObservations
+      dsimp only
+      cases hselect : select dest (values 4) (worlds 4) <;>
+        unfold scalar <;> rw [run.eq_def] <;>
+        simp [FollowsPlan, ContinuesPlan, PrefixFailures, scalarFast, convertNothing,
+          observingCopy, observingOps, observe, hidentity, hsingle, hselect,
+          List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+          run_other, thrown, diverged, firstEvent, genericOne, scalarOne,
+          JuliaLean.base.boot.coreV]
+    | true =>
+      simp only [hsingle, Bool.not_true, Bool.false_eq_true, ite_false]
+      cases hflag : predicateFlag core (values 3) with
+      | none =>
+        simp only [predicateFlag] at hflag
+        simp only [hflag]
+        unfold scalar
+        rw [run.eq_def]
+        simp [PrefixFailures, scalarFast, observingCopy, observingOps, observe,
+          hidentity, hsingle, booleanContext_cases, predicateFlag, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+          JuliaLean.base.boot.objV, JuliaLean.base.boot.strV,
+          JuliaLean.base.boot.coreV, List.range_succ, Fin.forall_fin_succ,
+          bind, pure, List.append_assoc, Option.bind,
+          JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs.throw_apply]
+      | some flag =>
+        cases flag with
+        | false =>
+          simp only [predicateFlag] at hflag
+          simp only [hflag]
+          unfold FallbackObservations
+          dsimp only
+          cases hselect : select dest (values 5) (worlds 5) <;>
+            unfold scalar <;> rw [run.eq_def] <;>
+            simp [FollowsPlan, ContinuesPlan, PrefixFailures, scalarFast, convertNothing,
+              observingCopy, observingOps, observe, hidentity, hsingle, hflag, hselect,
+              booleanContext_cases, predicateFlag,
+              JuliaLean.base.boot.coreV, List.range_succ, Fin.forall_fin_succ,
+              bind, pure, List.append_assoc, run_other, thrown, diverged,
+              firstEvent, genericOne, scalarOne]
+        | true =>
+          simp only [predicateFlag] at hflag
+          simp only [hflag]
+          unfold scalar
+          rw [run.eq_def]
+          simp [FollowsPlan, scalarFast, observingCopy, observingOps, observe,
+            hidentity, hsingle, hflag, booleanContext_cases, predicateFlag,
+            JuliaLean.base.boot.coreV, JuliaLean.base.boot.intV,
+            List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc]
+
+end ScalarCopy
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+
+namespace Preprocess
+
+open JuliaLean.base.broadcast.Models2Group5.Preprocessing
+open JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing
+
+private def SuccessTrace {W L : Type} (before after : ProbeWorld W L) : Prop :=
+  ∃ (used : List (Reply W L)) (events : List (Event L)),
+    before.replies = used ++ after.replies ∧ AllReturned used ∧
+    after.events = before.events ++ events ∧ events.length = used.length
+
+private def Traced {W L A : Type} (before : ProbeWorld W L)
+    (outcome : Option (Except (Value L × ProbeWorld W L) (A × ProbeWorld W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => RetainedError before.replies before.events error after
+  | some (.ok (_, after)) => SuccessTrace before after
+
+private def Tracks {W L A : Type} (budget : Nat)
+    (action : CoreM (ProbeWorld W L) L A) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Traced before (action before)
+
+private theorem returned_append {W L : Type} (left right : List (Reply W L))
+    (hl : AllReturned left) (hr : AllReturned right) : AllReturned (left ++ right) := by
+  intro reply member
+  rcases List.mem_append.mp member with h | h
+  · exact hl reply h
+  · exact hr reply h
+
+private theorem returned_one {W L : Type} (value : Value L) (world : W) :
+    AllReturned [.returned value world] := by
+  intro reply member
+  have eq : reply = .returned value world := by simpa using member
+  exact ⟨value, world, eq⟩
+
+private theorem trace_refl {W L : Type} (before : ProbeWorld W L) :
+    SuccessTrace before before := by
+  refine ⟨[], [], rfl, ?_, ?_, rfl⟩
+  · intro reply member
+    cases member
+  · simp
+
+private theorem trace_length {W L : Type} {before after : ProbeWorld W L}
+    (h : SuccessTrace before after) : after.replies.length ≤ before.replies.length := by
+  rcases h with ⟨used, events, hreply, hret, hevents, hlength⟩
+  rw [hreply, List.length_append]
+  omega
+
+private theorem trace_trans {W L : Type} {before middle after : ProbeWorld W L}
+    (first : SuccessTrace before middle) (second : SuccessTrace middle after) :
+    SuccessTrace before after := by
+  rcases first with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁⟩
+  rcases second with ⟨used₂, events₂, hr₂, good₂, he₂, hl₂⟩
+  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+    returned_append _ _ good₁ good₂, ?_, ?_⟩
+  · rw [hr₁, hr₂, List.append_assoc]
+  · rw [he₂, he₁, List.append_assoc]
+  · simp only [List.length_append, hl₁, hl₂]
+
+private theorem trace_error {W L : Type} {before middle after : ProbeWorld W L}
+    {error : Value L} (first : SuccessTrace before middle)
+    (second : RetainedError middle.replies middle.events error after) :
+    RetainedError before.replies before.events error after := by
+  rcases first with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁⟩
+  rcases second with ⟨used₂, payload, events₂, hr₂, good₂, hp, he₂, hl₂⟩
+  refine ⟨used₁ ++ used₂, payload, events₁ ++ events₂, ?_,
+    returned_append _ _ good₁ good₂, hp, ?_, ?_⟩
+  · rw [hr₁, hr₂]
+    simp only [List.append_assoc]
+  · rw [he₂, he₁, List.append_assoc]
+  · simp only [List.length_append, hl₁, hl₂] <;> omega
+
+private theorem traced_bind {W L A B : Type} (action : CoreM (ProbeWorld W L) L A)
+    (next : A → CoreM (ProbeWorld W L) L B) (before : ProbeWorld W L)
+    (first : Traced before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Traced middle (next value middle)) :
+    Traced before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair =>
+      simpa only [ha, Traced] using first
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      have hf : SuccessTrace before middle := by
+        simpa only [ha, Traced] using first
+      have hs := second value middle ha
+      change Traced before (next value middle)
+      cases hn : next value middle with
+      | none => trivial
+      | some answer =>
+        cases answer with
+        | error pair =>
+          rcases pair with ⟨error, after⟩
+          exact trace_error hf (by simpa only [hn, Traced] using hs)
+        | ok pair =>
+          rcases pair with ⟨result, after⟩
+          exact trace_trans hf (by simpa only [hn, Traced] using hs)
+
+private theorem tracks_bind {W L A B : Type} (budget : Nat)
+    (action : CoreM (ProbeWorld W L) L A) (next : A → CoreM (ProbeWorld W L) L B)
+    (first : Tracks budget action) (second : ∀ value, Tracks budget (next value)) :
+    Tracks budget (action >>= next) := by
+  intro before bound
+  have hf := first before bound
+  apply traced_bind action next before hf
+  intro value middle hm
+  have success : SuccessTrace before middle := by
+    simpa only [hm, Traced] using hf
+  exact second value middle (Nat.le_trans (trace_length success) bound)
+
+private theorem tracks_read {W L A : Type} (budget : Nat)
+    (read : ProbeWorld W L → A) :
+    Tracks budget (fun before => some (.ok (read before, before))) := by
+  intro before _
+  exact trace_refl before
+
+private theorem tracks_pure {W L A : Type} (budget : Nat) (value : A) :
+    Tracks (W := W) (L := L) budget (pure value) := by
+  intro before _
+  exact trace_refl before
+
+private theorem tracks_observe {W L : Type} (budget : Nat) (event : Event L) :
+    Tracks (W := W) budget (observe event) := by
+  intro before _
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+    cases reply with
+    | diverged => trivial
+    | returned value world =>
+      exact ⟨[.returned value world], [event], rfl, returned_one value world, rfl, rfl⟩
+    | thrown error world =>
+      refine ⟨[], world, [event], rfl, ?_, rfl, rfl, rfl⟩
+      intro reply member
+      cases member
+
+private theorem observe_bind_tracks {W L A : Type} (budget : Nat) (event : Event L)
+    (next : Value L → CoreM (ProbeWorld W L) L A)
+    (continuation : ∀ value, Tracks budget (next value)) :
+    Tracks (budget + 1) (observe event >>= next) := by
+  intro before bound
+  apply traced_bind (observe event) next before (tracks_observe _ _ before bound)
+  intro value middle success
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at success
+    | thrown error world => simp [observe] at success
+    | returned actual world =>
+      simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      apply continuation
+      change remaining.length ≤ budget
+      simp only [List.length_cons] at bound
+      omega
+
+private theorem run_tracks {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (selectPre : Value L → Value L → W → PreprocessMethod)
+    (selectArgs : Value L → Value L → W → ArgumentsMethod)
+    (bindings : Bindings L) (budget : Nat) :
+    ∀ method dest value,
+      Tracks budget (run (observingPreprocess core selectPre selectArgs) bindings method dest value) := by
+  induction budget with
+  | zero =>
+    intro method dest value before bound
+    have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    cases method <;> rw [run.eq_def]
+    all_goals
+      try (solve | simp [Traced, observingPreprocess, observingOps, observe, empty, bind, pure])
+    exact trace_refl before
+  | succ budget ih =>
+    intro method dest value
+    cases method with
+    | broadcasted =>
+      rw [run.eq_def]
+      apply observe_bind_tracks budget
+      intro style
+      apply tracks_bind budget _ _ (tracks_observe budget _)
+      intro function
+      apply tracks_bind budget _ _ (tracks_observe budget _)
+      intro arguments
+      apply tracks_bind budget _ _ (tracks_read budget _)
+      intro selected
+      apply tracks_bind budget _ _ (ih (argumentsMethod selected) dest arguments)
+      intro processed
+      apply tracks_bind budget _ _ (tracks_observe budget _)
+      intro axes
+      exact tracks_observe budget _
+    | fallback =>
+      rw [run.eq_def]
+      apply tracks_bind (budget + 1) _ _ (tracks_observe _ _)
+      intro unaliased
+      exact tracks_observe _ _
+    | arguments =>
+      rw [run.eq_def]
+      apply observe_bind_tracks budget
+      intro head
+      apply tracks_bind budget _ _ (tracks_read budget _)
+      intro selectedHead
+      apply tracks_bind budget _ _ (ih (preprocessMethod selectedHead) dest head)
+      intro processedHead
+      apply tracks_bind budget _ _ (tracks_observe budget _)
+      intro tail
+      apply tracks_bind budget _ _ (tracks_read budget _)
+      intro selectedTail
+      apply tracks_bind budget _ _ (ih (argumentsMethod selectedTail) dest tail)
+      intro processedTail
+      exact tracks_observe budget _
+    | singleton =>
+      rw [run.eq_def]
+      apply observe_bind_tracks budget
+      intro head
+      apply tracks_bind budget _ _ (tracks_read budget _)
+      intro selected
+      apply tracks_bind budget _ _ (ih (preprocessMethod selected) dest head)
+      intro processed
+      exact tracks_pure budget _
+    | empty =>
+      rw [run.eq_def]
+      exact tracks_pure _ _
+    | customPreprocess =>
+      rw [run.eq_def]
+      exact tracks_observe _ _
+    | customArguments =>
+      rw [run.eq_def]
+      exact tracks_observe _ _
+
+private theorem bind_success {W L A B : Type} (action : CoreM W L A)
+    (next : A → CoreM W L B) (before after : W) (result : B)
+    (success : (action >>= next) before = some (.ok (result, after))) :
+    ∃ value middle, action before = some (.ok (value, middle)) ∧
+      next value middle = some (.ok (result, after)) := by
+  rw [bind_run] at success
+  cases ha : action before with
+  | none => simp [ha] at success
+  | some answer =>
+    cases answer with
+    | error error => simp [ha] at success
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      exact ⟨value, middle, rfl, by simpa only [ha] using success⟩
+
+private theorem read_bind {S L A B : Type} (read : S → A)
+    (next : A → CoreM S L B) (before : S) :
+    ((fun world => some (.ok (read world, world))) >>= next) before =
+      next (read before) before := by
+  rw [bind_run]
+
+private theorem returned_cons {W L : Type} (value : Value L) (world : W)
+    (rest : List (Reply W L)) (hrest : AllReturned rest) :
+    AllReturned (.returned value world :: rest) := by
+  intro reply member
+  rcases List.mem_cons.mp member with h | h
+  · exact ⟨value, world, h⟩
+  · exact hrest reply h
+
+private theorem observe_success {W L : Type} (event : Event L)
+    (before after : ProbeWorld W L) (value : Value L)
+    (success : observe event before = some (.ok (value, after))) :
+    before.replies = .returned value after.payload :: after.replies ∧
+      after.events = before.events ++ [event] := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at success
+    | thrown error world => simp [observe] at success
+    | returned actual world =>
+      simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      exact ⟨rfl, rfl⟩
+
+private theorem run_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (selectPre : Value L → Value L → W → PreprocessMethod)
+    (selectArgs : Value L → Value L → W → ArgumentsMethod)
+    (bindings : Bindings L) (method : Method) (dest value result : Value L)
+    (before after : ProbeWorld W L)
+    (success : run (observingPreprocess core selectPre selectArgs) bindings method dest value before =
+      some (.ok (result, after))) : SuccessTrace before after := by
+  have h := run_tracks core selectPre selectArgs bindings before.replies.length
+    method dest value before (Nat.le_refl _)
+  simpa only [success, Traced] using h
+
+private theorem recursiveContracts : RecursiveContracts := by
+  constructor
+  · intro W L core selectPre selectArgs bindings method dest value initial history replies
+    have h := run_tracks core selectPre selectArgs bindings replies.length method dest value
+      ⟨initial, replies, history⟩ (Nat.le_refl _)
+    have same : entry (observingPreprocess core selectPre selectArgs) bindings method dest value =
+        run (observingPreprocess core selectPre selectArgs) bindings method dest value := by
+      cases method <;> rfl
+    rw [same]
+    dsimp only
+    cases hr : run (observingPreprocess core selectPre selectArgs) bindings method dest value
+      ⟨initial, replies, history⟩ with
+    | none => simp [hr]
+    | some answer =>
+      cases answer with
+      | ok answer => simp [hr]
+      | error answer =>
+        rcases answer with ⟨error, after⟩
+        simpa only [hr, Traced] using h
+  · intro W L ops bindings dest args world
+    rw [run.eq_def] <;> rfl
+
+private theorem broadcasted_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (selectPre : Value L → Value L → W → PreprocessMethod)
+    (selectArgs : Value L → Value L → W → ArgumentsMethod)
+    (bindings : Bindings L) (dest bc result : Value L) (initial : W)
+    (history : List (Event L)) (replies : List (Reply W L)) (after : ProbeWorld W L)
+    (success : broadcasted (observingPreprocess core selectPre selectArgs) bindings dest bc
+      ⟨initial, replies, history⟩ = some (.ok (result, after))) :
+    LastReplyReturned replies result after ∧
+      ∃ (style function originalArgs processed axes : Value L)
+        (styleWorld functionWorld argsWorld axesWorld returnWorld : W)
+        (middleReplies : List (Reply W L)) (middleEvents : List (Event L)),
+        replies = [.returned style styleWorld, .returned function functionWorld,
+          .returned originalArgs argsWorld] ++ middleReplies ++
+          [.returned axes axesWorld, .returned result returnWorld] ++ after.replies ∧
+        AllReturned middleReplies ∧ middleReplies.length = middleEvents.length ∧
+        after.events = history ++
+          [.call bindings.getproperty [bc, .symbol "style"],
+           .call bindings.getproperty [bc, .symbol "f"],
+           .call bindings.getproperty [bc, .symbol "args"]] ++ middleEvents ++
+          [.call bindings.getproperty [bc, .symbol "axes"],
+           .call bindings.broadcasted [style, function, processed, axes]] := by
+  rw [broadcasted, run.eq_def] at success
+  rcases bind_success _ _ _ _ _ success with ⟨style, ws, hs, rest₁⟩
+  rcases bind_success _ _ _ _ _ rest₁ with ⟨function, wf, hf, rest₂⟩
+  rcases bind_success _ _ _ _ _ rest₂ with ⟨originalArgs, wa, ha, rest₃⟩
+  rw [read_bind] at rest₃
+  rcases bind_success _ _ _ _ _ rest₃ with ⟨processed, wm, hm, rest₄⟩
+  rcases bind_success _ _ _ _ _ rest₄ with ⟨axes, wx, hx, last⟩
+  have os := observe_success (.call bindings.getproperty [bc, .symbol "style"])
+    _ _ _ hs
+  change replies = _ ∧ ws.events = history ++ _ at os
+  have ofn := observe_success (.call bindings.getproperty [bc, .symbol "f"])
+    _ _ _ hf
+  have oa := observe_success (.call bindings.getproperty [bc, .symbol "args"])
+    _ _ _ ha
+  have ox := observe_success (.call bindings.getproperty [bc, .symbol "axes"])
+    _ _ _ hx
+  have ol := observe_success (.call bindings.broadcasted [style, function, processed, axes])
+    _ _ _ last
+  rcases run_success core selectPre selectArgs bindings _ dest originalArgs processed wa wm hm with
+    ⟨used, events, hr, good, he, hl⟩
+  let first : List (Reply W L) :=
+    [.returned style ws.payload, .returned function wf.payload, .returned originalArgs wa.payload]
+  have firstGood : AllReturned first :=
+    returned_cons _ _ _ (returned_cons _ _ _ (returned_one _ _))
+  let prior := first ++ used ++ [.returned axes wx.payload]
+  have priorGood : AllReturned prior :=
+    returned_append _ _ (returned_append _ _ firstGood good) (returned_one _ _)
+  have replyEq : replies = prior ++ [.returned result after.payload] ++ after.replies := by
+    rw [os.1, ofn.1, oa.1, hr, ox.1, ol.1]
+    simp only [prior, first, List.append_assoc, List.cons_append, List.nil_append]
+  refine ⟨⟨prior, after.payload, replyEq, priorGood, rfl⟩,
+    style, function, originalArgs, processed, axes,
+    ws.payload, wf.payload, wa.payload, wx.payload, after.payload,
+    used, events, ?_, good, hl.symm, ?_⟩
+  · simpa only [prior, first, List.append_assoc, List.cons_append, List.nil_append] using replyEq
+  · rw [ol.2, ox.2, he, oa.2, ofn.2, os.2]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem broadcastedBoundary : BroadcastedBoundaryObservations := by
+  intro W L core selectPre selectArgs bindings dest bc initial history replies
+  cases h : broadcasted (observingPreprocess core selectPre selectArgs) bindings dest bc
+    ⟨initial, replies, history⟩ with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair => trivial
+    | ok pair =>
+      rcases pair with ⟨result, after⟩
+      exact broadcasted_success core selectPre selectArgs bindings dest bc result
+        initial history replies after h
+
+private theorem arguments_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (selectPre : Value L → Value L → W → PreprocessMethod)
+    (selectArgs : Value L → Value L → W → ArgumentsMethod)
+    (bindings : Bindings L) (dest args result : Value L) (initial : W)
+    (history : List (Event L)) (replies : List (Reply W L)) (after : ProbeWorld W L)
+    (success : arguments (observingPreprocess core selectPre selectArgs) bindings dest args
+      ⟨initial, replies, history⟩ = some (.ok (result, after))) :
+    LastReplyReturned replies result after ∧
+      ∃ (processedHead processedTail : Value L) (middle : List (Event L)),
+        after.events = history ++
+          [.call bindings.getindex [args, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]] ++
+          middle ++ [.splat bindings.iterate
+            [JuliaLean.base.boot.coreV core "tuple",
+             JuliaLean.base.boot.tupleV core [processedHead], processedTail]] := by
+  rw [arguments, run.eq_def] at success
+  rcases bind_success _ _ _ _ _ success with ⟨head, wh, hh, rest₁⟩
+  rw [read_bind] at rest₁
+  rcases bind_success _ _ _ _ _ rest₁ with ⟨processedHead, wph, hph, rest₂⟩
+  rcases bind_success _ _ _ _ _ rest₂ with ⟨tail, wt, ht, rest₃⟩
+  rw [read_bind] at rest₃
+  rcases bind_success _ _ _ _ _ rest₃ with ⟨processedTail, wpt, hpt, last⟩
+  have oh := observe_success
+    (.call bindings.getindex [args, JuliaLean.base.boot.intV core (JInt.lit .i64 1)])
+    _ _ _ hh
+  change replies = _ ∧ wh.events = history ++ _ at oh
+  have ot := observe_success (.call bindings.tail [args]) _ _ _ ht
+  have ol := observe_success (.splat bindings.iterate
+    [JuliaLean.base.boot.coreV core "tuple",
+     JuliaLean.base.boot.tupleV core [processedHead], processedTail]) _ _ _ last
+  rcases run_success core selectPre selectArgs bindings _ dest head processedHead wh wph hph with
+    ⟨usedHead, eventsHead, hrh, goodHead, heh, hlh⟩
+  rcases run_success core selectPre selectArgs bindings _ dest tail processedTail wt wpt hpt with
+    ⟨usedTail, eventsTail, hrt, goodTail, het, hlt⟩
+  let prior := [.returned head wh.payload] ++ usedHead ++ [.returned tail wt.payload] ++ usedTail
+  have priorGood : AllReturned prior :=
+    returned_append _ _
+      (returned_append _ _ (returned_append _ _ (returned_one _ _) goodHead) (returned_one _ _))
+      goodTail
+  have replyEq : replies = prior ++ [.returned result after.payload] ++ after.replies := by
+    rw [oh.1, hrh, ot.1, hrt, ol.1]
+    simp only [prior, List.append_assoc, List.cons_append, List.nil_append]
+  refine ⟨⟨prior, after.payload, replyEq, priorGood, rfl⟩,
+    processedHead, processedTail, eventsHead ++ [.call bindings.tail [args]] ++ eventsTail, ?_⟩
+  rw [ol.2, het, ot.2, heh, oh.2]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem argumentsBoundary : ArgumentsBoundaryObservations := by
+  intro W L core selectPre selectArgs bindings dest args initial history replies
+  cases h : arguments (observingPreprocess core selectPre selectArgs) bindings dest args
+    ⟨initial, replies, history⟩ with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair => trivial
+    | ok pair =>
+      rcases pair with ⟨result, after⟩
+      exact arguments_success core selectPre selectArgs bindings dest args result
+        initial history replies after h
+
+private theorem singleton_success {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (selectPre : Value L → Value L → W → PreprocessMethod)
+    (selectArgs : Value L → Value L → W → ArgumentsMethod)
+    (bindings : Bindings L) (dest args result : Value L) (initial : W)
+    (history : List (Event L)) (replies : List (Reply W L)) (after : ProbeWorld W L)
+    (success : singleton (observingPreprocess core selectPre selectArgs) bindings dest args
+      ⟨initial, replies, history⟩ = some (.ok (result, after))) :
+    ∃ (processed : Value L) (remaining : List (Event L)),
+      result = JuliaLean.base.boot.tupleV core [processed] ∧
+      after.events = history ++
+        [.call bindings.getindex [args, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]] ++
+        remaining := by
+  rw [JuliaLean.base.broadcast.Models2Group5.Preprocessing.singleton, run.eq_def] at success
+  rcases bind_success _ _ _ _ _ success with ⟨head, wh, hh, rest⟩
+  rw [read_bind] at rest
+  rcases bind_success _ _ _ _ _ rest with ⟨processed, wp, hp, finish⟩
+  change some (Except.ok (JuliaLean.base.boot.tupleV core [processed], wp)) =
+    some (Except.ok (result, after)) at finish
+  simp only [Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at finish
+  have oh := observe_success
+    (.call bindings.getindex [args, JuliaLean.base.boot.intV core (JInt.lit .i64 1)])
+    _ _ _ hh
+  rcases run_success core selectPre selectArgs bindings _ dest head processed wh wp hp with
+    ⟨used, events, hr, good, he, hl⟩
+  refine ⟨processed, events, finish.1.symm, ?_⟩
+  rw [← finish.2, he, oh.2]
+
+private theorem singletonPackaging : SingletonPackaging := by
+  intro W L core selectPre selectArgs bindings dest args initial history replies
+  cases h : singleton (observingPreprocess core selectPre selectArgs) bindings dest args
+    ⟨initial, replies, history⟩ with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair => trivial
+    | ok pair =>
+      rcases pair with ⟨result, after⟩
+      exact singleton_success core selectPre selectArgs bindings dest args result
+        initial history replies after h
+
+end Preprocess
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+open JuliaLean JuliaLean.C
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex (FollowsPlan PrefixFailures)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag)
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+
+namespace ChunkCopy
+
+open JuliaLean.base.broadcast.Models2Group5.ChunkedCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ChunkedCopy
+
+private theorem booleanContext_cases {W L : Type} (core : CoreOps W L)
+    (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem sourcePrefix : SourcePrefixRuntime := by
+  intro W L other core select bindings dest bc boundscheck values worlds initial history suffix
+  cases hflag : predicateFlag core (values 0) with
+  | none =>
+    simp only [predicateFlag] at hflag
+    simp [copy, probe, FollowsPlan, PrefixFailures, observingOps, observe,
+      booleanContext_cases, predicateFlag, hflag,
+      JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs.throw_apply,
+      JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+      JuliaLean.base.boot.objV, JuliaLean.base.boot.strV, JuliaLean.base.boot.coreV,
+      List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc]
+  | some flag =>
+    cases flag <;> simp only [predicateFlag] at hflag <;>
+      simp [copy, probe, FollowsPlan, PrefixFailures, observingOps, observe,
+        booleanContext_cases, predicateFlag, hflag,
+        List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc]
+
+private theorem bodyRuntime : BodyRuntime := by
+  intro W L other core bindings flat arguments chunks index values worlds initial history suffix
+  simp [FollowsPlan, writeChunk, probe, observingOps, observe,
+    List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+    JuliaLean.base.boot.tupleV]
+
+private theorem finishRuntime : FinishRuntime := by
+  intro W L other core select bindings dest chunks values worlds initial history suffix
+  cases hselect : select (values 1) (values 2) (worlds 2) <;>
+    simp [FollowsPlan, finish, bitAnd, probe, observingOps, observe, hselect,
+      List.range_succ, Fin.forall_fin_succ, bind, pure, List.append_assoc,
+      JuliaLean.base.boot.intV]
+
+private theorem nativeAndLanes : NativeAndLanes := by
+  intro W L contexts bindings left right a b world
+  refine ⟨JuliaLean.base.int.band a b, ?_, ?_⟩
+  · simp [bitAnd, bind, pure]
+  · intro lane
+    change JuliaLean.Proofs.base.broadcast.Models1Group12.ChunkLaneDigit
+        (JuliaLean.base.int.band a b) lane =
+      JuliaLean.Proofs.base.broadcast.Models1Group12.ChunkLaneDigit a lane *
+        JuliaLean.Proofs.base.broadcast.Models1Group12.ChunkLaneDigit b lane
+    simp only [JuliaLean.Derived.Topic9.Group15.chunkLaneDigit_bit,
+      JuliaLean.base.int.band, JuliaLean.base.int.and_int,
+      JuliaLean.Derived.Topic9.Group15.chunkU64Roundtrip,
+      jlAndInt, BitVec.getLsbD_and]
+    cases (fromJInt a).getLsbD lane.val <;>
+      cases (fromJInt b).getLsbD lane.val <;> decide
+
+private theorem inner_apply {W L S : Type} (core : CoreOps W L)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (range outer count counter : Value L) (state : S)
+    (body : Value L → S → CoreM W L S) (world : W) :
+    JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner core bindings
+      range outer count counter state body world =
+      (do
+        let test ← core.call bindings.less [counter, count]
+        if ← JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core test then
+          let index ← core.call bindings.simd_index [range, outer, counter]
+          let nextState ← body index state
+          let nextCounter ← core.call bindings.add
+            [counter, JuliaLean.base.boot.intV core (JInt.lit .i64 1)]
+          JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner core bindings
+            range outer count nextCounter nextState body
+        else pure state) world := by
+  rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner.eq_def]
+
+private theorem outer_apply {W L S : Type} (core : CoreOps W L)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (range outerRange next : Value L) (state : S)
+    (body : Value L → S → CoreM W L S) (world : W) :
+    JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer core bindings
+      range outerRange next state body world =
+      (do
+        if core.same next (JuliaLean.base.boot.nothingV core) then pure state
+        else
+          let one := JuliaLean.base.boot.intV core (JInt.lit .i64 1)
+          let two := JuliaLean.base.boot.intV core (JInt.lit .i64 2)
+          let outerIndex ← core.getfield next one
+          let iteratorState ← core.getfield next two
+          let count ← core.call bindings.simd_inner_length [range, outerIndex]
+          let zero ← core.call bindings.zero [count]
+          let positive ← core.call bindings.less [zero, count]
+          let updated ←
+            if ← JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core positive then do
+              let counter ← core.call bindings.zero [count]
+              JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner core bindings
+                range outerIndex count counter state body
+            else pure state
+          let following ← core.call bindings.iterate [outerRange, iteratorState]
+          JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer core bindings
+            range outerRange following updated body) world := by
+  rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer.eq_def]
+  by_cases h : core.same next (JuliaLean.base.boot.nothingV core) = true
+  · simp only [if_pos h] <;> rfl
+  · simp only [if_neg h]
+
+private theorem oneIterationRuntime : OneIterationRuntime := by
+  intro W L core bindings dest bc boundscheck values worlds initial history suffix
+  dsimp only
+  split
+  · rename_i conditions
+    rcases conditions with ⟨empty, next, positive, enter, leave, exhausted⟩
+    change predicateFlag core (values 0) = some false at empty
+    change predicateFlag core (values 13) = some true at positive
+    change predicateFlag core (values 15) = some true at enter
+    change predicateFlag core (values 22) = some false at leave
+    unfold predicateFlag at empty positive enter leave
+    unfold JuliaLean.base.boot.nothingV at next exhausted
+    simp [FollowsPlan, List.range_eq_range', List.range'_succ, Fin.forall_fin_succ]
+    simp [copy, writeChunk, finish, bitAnd,
+      JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold,
+      observingOps, observe, booleanContext_cases, predicateFlag,
+      empty, next, positive, enter, leave, exhausted,
+      bind_run, pure, inner_apply, outer_apply, List.append_assoc,
+      JuliaLean.base.boot.nothingV, JuliaLean.base.boot.tupleV, JuliaLean.base.boot.intV]
+  · trivial
+
+private theorem runtimeContract : RuntimeContract :=
+  ⟨sourcePrefix, bodyRuntime, finishRuntime, nativeAndLanes, oneIterationRuntime⟩
+
+end ChunkCopy
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Reply)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing (AllReturned)
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag)
+
+namespace Plain
+
+open JuliaLean.base.broadcast.Models2Group5.PlainCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.PlainCopy
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (throw_apply)
+
+private def SuccessTrace {W L : Type} (before after : World W L) : Prop :=
+  ∃ (used : List (Reply W L)) (events : List (ContextEvent L)),
+    before.replies = used ++ after.replies ∧ AllReturned used ∧
+    after.events = before.events ++ events ∧ events.length = used.length
+
+private def ErrorTrace {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (before : World W L) (error : Value L) (after : World W L) : Prop :=
+  (∃ (used : List (Reply W L)) (payload : W) (events : List (ContextEvent L)),
+    before.replies = used ++ [.thrown error payload] ++ after.replies ∧
+    AllReturned used ∧ after.payload = payload ∧
+    after.events = before.events ++ events ∧ events.length = used.length + 1) ∨
+  (∃ (used : List (Reply W L)) (bad function : Value L) (arguments : List (Value L))
+      (payload : W) (events : List (ContextEvent L)) (context : Bool),
+    before.replies = used ++ [.returned bad payload] ++ after.replies ∧
+    AllReturned used ∧ after.payload = payload ∧
+    after.events = before.events ++ events ++ [call context function arguments] ∧
+    events.length = used.length ∧ allowed function ∧
+    predicateFlag (core context) bad = none ∧
+    error = JuliaLean.base.boot.objV (core context) (.typeError (.symbol "if")
+      (JuliaLean.base.boot.strV (core context) "")
+      (JuliaLean.base.boot.coreV (core context) "Bool") bad))
+
+private def Traced {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (before : World W L)
+    (outcome : Option (Except (Value L × World W L) (A × World W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => ErrorTrace core allowed before error after
+  | some (.ok (_, after)) => SuccessTrace before after
+
+private def Tracks {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (action : CoreM (World W L) L A) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Traced core allowed before (action before)
+
+private theorem returned_append {W L : Type} (left right : List (Reply W L))
+    (hl : AllReturned left) (hr : AllReturned right) : AllReturned (left ++ right) := by
+  intro reply member
+  rcases List.mem_append.mp member with h | h
+  · exact hl reply h
+  · exact hr reply h
+
+private theorem returned_one {W L : Type} (value : Value L) (world : W) :
+    AllReturned [.returned value world] := by
+  intro reply member
+  have eq : reply = .returned value world := by simpa using member
+  exact ⟨value, world, eq⟩
+
+private theorem trace_refl {W L : Type} (before : World W L) : SuccessTrace before before := by
+  refine ⟨[], [], rfl, ?_, ?_, rfl⟩
+  · intro reply member
+    cases member
+  · simp
+
+private theorem trace_length {W L : Type} {before after : World W L}
+    (h : SuccessTrace before after) : after.replies.length ≤ before.replies.length := by
+  rcases h with ⟨used, events, hreply, hret, hevents, hlength⟩
+  rw [hreply, List.length_append]
+  omega
+
+private theorem trace_trans {W L : Type} {before middle after : World W L}
+    (first : SuccessTrace before middle) (second : SuccessTrace middle after) :
+    SuccessTrace before after := by
+  rcases first with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁⟩
+  rcases second with ⟨used₂, events₂, hr₂, good₂, he₂, hl₂⟩
+  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+    returned_append _ _ good₁ good₂, ?_, ?_⟩
+  · rw [hr₁, hr₂, List.append_assoc]
+  · rw [he₂, he₁, List.append_assoc]
+  · simp only [List.length_append, hl₁, hl₂]
+
+private theorem trace_error {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) {before middle after : World W L} {error : Value L}
+    (first : SuccessTrace before middle) (second : ErrorTrace core allowed middle error after) :
+    ErrorTrace core allowed before error after := by
+  rcases first with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁⟩
+  rcases second with ordinary | conditional
+  · rcases ordinary with ⟨used₂, payload, events₂, hr₂, good₂, hp, he₂, hl₂⟩
+    left
+    refine ⟨used₁ ++ used₂, payload, events₁ ++ events₂, ?_,
+      returned_append _ _ good₁ good₂, hp, ?_, ?_⟩
+    · rw [hr₁, hr₂]
+      simp only [List.append_assoc]
+    · rw [he₂, he₁, List.append_assoc]
+    · simp only [List.length_append, hl₁, hl₂]
+      omega
+  · rcases conditional with ⟨used₂, bad, function, arguments, payload, events₂, context,
+      hr₂, good₂, hp, he₂, hl₂, permit, flag, err⟩
+    right
+    refine ⟨used₁ ++ used₂, bad, function, arguments, payload, events₁ ++ events₂, context,
+      ?_, returned_append _ _ good₁ good₂, hp, ?_, ?_, permit, flag, err⟩
+    · rw [hr₁, hr₂]
+      simp only [List.append_assoc]
+    · rw [he₂, he₁]
+      simp only [List.append_assoc]
+    · simp only [List.length_append, hl₁, hl₂]
+
+private theorem traced_bind {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (action : CoreM (World W L) L A)
+    (next : A → CoreM (World W L) L B) (before : World W L)
+    (first : Traced core allowed before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Traced core allowed middle (next value middle)) :
+    Traced core allowed before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair => simpa only [ha, Traced] using first
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      have hf : SuccessTrace before middle := by simpa only [ha, Traced] using first
+      have hs := second value middle ha
+      change Traced core allowed before (next value middle)
+      cases hn : next value middle with
+      | none => trivial
+      | some answer =>
+        cases answer with
+        | error pair =>
+          exact trace_error core allowed hf (by simpa only [hn, Traced] using hs)
+        | ok pair => exact trace_trans hf (by simpa only [hn, Traced] using hs)
+
+private theorem tracks_bind {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (first : Tracks core allowed budget action)
+    (second : ∀ value, Tracks core allowed budget (next value)) :
+    Tracks core allowed budget (action >>= next) := by
+  intro before bound
+  have hf := first before bound
+  apply traced_bind core allowed action next before hf
+  intro value middle hm
+  have success : SuccessTrace before middle := by simpa only [hm, Traced] using hf
+  exact second value middle (Nat.le_trans (trace_length success) bound)
+
+private theorem tracks_guard {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (first : Tracks core allowed (budget + 1) action)
+    (decreases : ∀ before value after, action before = some (.ok (value, after)) →
+      after.replies.length < before.replies.length)
+    (second : ∀ value, Tracks core allowed budget (next value)) :
+    Tracks core allowed (budget + 1) (action >>= next) := by
+  intro before bound
+  apply traced_bind core allowed action next before (first before bound)
+  intro value middle hm
+  apply second value middle
+  have decrease := decreases before value middle hm
+  omega
+
+private theorem tracks_read {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (read : World W L → A) :
+    Tracks core allowed budget (fun before => some (.ok (read before, before))) := by
+  intro before _
+  exact trace_refl before
+
+private theorem tracks_pure {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (value : A) :
+    Tracks core allowed budget (pure value) := by
+  intro before _
+  exact trace_refl before
+
+private theorem tracks_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (context : Bool)
+    (event : JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations.Event L) :
+    Tracks core allowed budget (observe context event) := by
+  intro before _
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+    cases reply with
+    | diverged => trivial
+    | returned value world =>
+      exact ⟨[.returned value world], [⟨context, event⟩], rfl, returned_one value world, rfl, rfl⟩
+    | thrown error world =>
+      left
+      refine ⟨[], world, [⟨context, event⟩], rfl, ?_, rfl, rfl, rfl⟩
+      intro reply member
+      cases member
+
+private theorem observe_decreases {W L : Type} (context : Bool)
+    (event : JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations.Event L)
+    (before : World W L) (value : Value L) (after : World W L)
+    (success : observe context event before = some (.ok (value, after))) :
+    after.replies.length < before.replies.length := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at success
+    | thrown error world => simp [observe] at success
+    | returned actual world =>
+      simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      simp
+
+private theorem booleanContext_cases {W L : Type} (core : CoreOps W L) (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem sameNothing_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (next : Value L) :
+    ((observeContexts core).inContext context).same next
+        (JuliaLean.base.boot.nothingV ((observeContexts core).inContext context)) =
+      (core context).same next (JuliaLean.base.boot.nothingV (core context)) := rfl
+
+private theorem isa_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (value ty : Value L) :
+    ((observeContexts core).inContext context).isa value ty = (core context).isa value ty := rfl
+
+private def checkedRead {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (function : Value L) (arguments : List (Value L)) : CoreM (World W L) L Bool := do
+  let value ← observe context (.call function arguments)
+  JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext (core context) value
+
+private theorem checked_tracks {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (context : Bool)
+    (function : Value L) (arguments : List (Value L)) (permit : allowed function) :
+    Tracks core allowed budget (checkedRead core context function arguments) := by
+  intro before _
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+    cases reply with
+    | diverged => trivial
+    | thrown error world =>
+      left
+      refine ⟨[], world, [call context function arguments], rfl, ?_, rfl, rfl, rfl⟩
+      intro reply member
+      cases member
+    | returned value world =>
+      cases hflag : predicateFlag (core context) value with
+      | none =>
+        simp only [checkedRead, bind_run, observe, booleanContext_cases, hflag]
+        right
+        refine ⟨[], value, function, arguments, world, [], context,
+          rfl, ?_, rfl, ?_, rfl, permit, hflag, rfl⟩
+        · intro reply member
+          cases member
+        · simp [call]
+      | some flag =>
+        simp only [checkedRead, bind_run, observe, booleanContext_cases, hflag]
+        exact ⟨[.returned value world], [call context function arguments],
+          rfl, returned_one value world, rfl, rfl⟩
+
+private theorem checked_decreases {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (function : Value L) (arguments : List (Value L))
+    (before : World W L) (flag : Bool) (after : World W L)
+    (success : checkedRead core context function arguments before = some (.ok (flag, after))) :
+    after.replies.length < before.replies.length := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [checkedRead, bind_run, observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [checkedRead, bind_run, observe] at success
+    | thrown error world => simp [checkedRead, bind_run, observe] at success
+    | returned value world =>
+      cases hflag : predicateFlag (core context) value with
+      | none =>
+        simp [checkedRead, bind_run, observe, booleanContext_cases, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj, throw_apply] at success
+      | some actual =>
+        simp only [checkedRead, bind_run, observe, booleanContext_cases, hflag, pure_apply,
+          Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+        rw [← success.2]
+        simp
+
+private theorem bind_assoc {W L A B C : Type} (action : CoreM W L A)
+    (next : A → CoreM W L B) (last : B → CoreM W L C) :
+    ((action >>= next) >>= last) = (action >>= fun value => next value >>= last) := by
+  funext world
+  simp only [bind_run]
+  cases action world with
+  | none => rfl
+  | some answer => cases answer <;> rfl
+
+private theorem tracks_weaken {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (small large : Nat) (bound : small ≤ large)
+    (action : CoreM (World W L) L A) (h : Tracks core allowed large action) :
+    Tracks core allowed small action := by
+  intro before size
+  exact h before (Nat.le_trans size bound)
+
+private theorem inner_tracks {W L S : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (context : Bool)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (permit : allowed bindings.less) (body : Value L → S → CoreM (World W L) L S)
+    (bodySafe : ∀ budget index state, Tracks core allowed budget (body index state))
+    (budget : Nat) :
+    ∀ range outer count counter state,
+      Tracks core allowed budget
+        (JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner
+          ((observeContexts core).inContext context) bindings range outer count counter state body) := by
+  induction budget with
+  | zero =>
+    intro range outer count counter state before bound
+    have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner.eq_def]
+    simp [Traced, observeContexts, observe, empty, bind, pure]
+  | succ budget ih =>
+    intro range outer count counter state
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner.eq_def, ← bind_assoc]
+    apply tracks_guard core allowed budget _ _
+      (checked_tracks core allowed (budget + 1) context bindings.less [counter, count] permit)
+      (checked_decreases core context bindings.less [counter, count])
+    intro flag
+    cases flag with
+    | false => exact tracks_pure core allowed budget _
+    | true =>
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro index
+      apply tracks_bind core allowed budget _ _ (bodySafe budget index state)
+      intro nextState
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro nextCounter
+      exact ih range outer count nextCounter nextState
+
+private theorem outer_tracks {W L S : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (context : Bool)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (permit : allowed bindings.less) (body : Value L → S → CoreM (World W L) L S)
+    (bodySafe : ∀ budget index state, Tracks core allowed budget (body index state))
+    (budget : Nat) :
+    ∀ range outerRange next state,
+      Tracks core allowed budget
+        (JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer
+          ((observeContexts core).inContext context) bindings range outerRange next state body) := by
+  induction budget with
+  | zero =>
+    intro range outerRange next state before bound
+    have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer.eq_def]
+    cases done : (core context).same next (JuliaLean.base.boot.nothingV (core context)) with
+    | false =>
+      simp only [sameNothing_observe, done, Bool.false_eq_true, ite_false]
+      simp [Traced, observeContexts, observe, empty, bind_run]
+    | true =>
+      simpa only [sameNothing_observe, done, ite_true, pure_apply, Traced] using trace_refl before
+  | succ budget ih =>
+    intro range outerRange next state
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer.eq_def]
+    cases done : (core context).same next (JuliaLean.base.boot.nothingV (core context)) with
+    | true =>
+      simpa only [sameNothing_observe, done, ite_true] using tracks_pure core allowed (budget + 1) state
+    | false =>
+      simp only [sameNothing_observe, done, Bool.false_eq_true, ite_false]
+      apply tracks_guard core allowed budget _ _ (tracks_observe core allowed _ _ _)
+        (observe_decreases _ _)
+      intro outerIndex
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro iteratorState
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro count
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro zero
+      rw [← bind_assoc]
+      apply tracks_bind core allowed budget _ _
+        (checked_tracks core allowed budget context bindings.less [zero, count] permit)
+      intro positive
+      have follow : ∀ updated, Tracks core allowed budget (do
+          let following ← observe context (.call bindings.iterate [outerRange, iteratorState])
+          JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer
+            ((observeContexts core).inContext context) bindings range outerRange following updated body) := by
+        intro updated
+        apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+        intro following
+        exact ih range outerRange following updated
+      cases positive with
+      | false =>
+        exact tracks_bind core allowed budget _ _ (tracks_pure core allowed budget state) follow
+      | true =>
+        apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+        intro counter
+        exact tracks_bind core allowed budget _ _
+          (inner_tracks core allowed context bindings permit body bodySafe budget
+            range outerIndex count counter state) follow
+
+private theorem fold_tracks {W L S : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (context : Bool)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (permit : allowed bindings.less) (body : Value L → S → CoreM (World W L) L S)
+    (bodySafe : ∀ budget index state, Tracks core allowed budget (body index state))
+    (budget : Nat) (range : Value L) (state : S) :
+    Tracks core allowed budget
+      (JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold
+        ((observeContexts core).inContext context) bindings range state body) := by
+  unfold JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro outerRange
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro next
+  exact outer_tracks core allowed context bindings permit body bodySafe budget range outerRange next state
+
+private theorem writeOne_tracks {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (bindings : Bindings L) (budget : Nat)
+    (dest ready index : Value L) :
+    Tracks core allowed budget
+      (writeOne ((observeContexts core).inContext false) bindings dest ready index) := by
+  unfold writeOne
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro value
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro ignored
+  exact tracks_pure core allowed budget ()
+
+private theorem loop_tracks {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (bindings : Bindings L) (permit : allowed bindings.simd.less)
+    (budget : Nat) (dest bc : Value L) (context : Bool) :
+    Tracks core allowed budget (copyLoop (observeContexts core) bindings dest bc context) := by
+  unfold copyLoop
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro ready
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro indices
+  apply tracks_bind core allowed budget _ _
+    (fold_tracks core allowed false bindings.simd permit _
+      (fun bound index _ => writeOne_tracks core allowed bindings bound dest ready index) budget indices ())
+  intro ignored
+  exact tracks_pure core allowed budget dest
+
+private theorem identity_tracks {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (bindings : Bindings L) (permit : allowed bindings.equal)
+    (budget : Nat) (dest bc : Value L) (context : Bool) :
+    Tracks core allowed budget
+      (identitySource ((observeContexts core).inContext context) bindings dest bc) := by
+  unfold identitySource
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro function
+  have sameObserved : ((observeContexts core).inContext context).same function bindings.identity =
+      (core context).same function bindings.identity := rfl
+  rw [sameObserved]
+  by_cases identity : (core context).same function bindings.identity = true
+  · simp only [identity, Bool.not_true, Bool.false_eq_true, ite_false]
+    apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+    intro arguments
+    apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+    intro oneArray
+    rw [isa_observe]
+    by_cases single : (core context).isa arguments oneArray = true
+    · simp only [single, Bool.not_true, Bool.false_eq_true, ite_false]
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro again
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro source
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro destAxes
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro sourceAxes
+      rw [← bind_assoc]
+      apply tracks_bind core allowed budget _ _
+        (checked_tracks core allowed budget context bindings.equal [destAxes, sourceAxes] permit)
+      intro flag
+      cases flag <;> exact tracks_pure core allowed budget _
+    · have singleFalse := Bool.eq_false_iff.mpr single
+      simpa only [singleFalse, Bool.not_false, ite_true] using tracks_pure core allowed budget (none : Option (Value L))
+  · have identityFalse := Bool.eq_false_iff.mpr identity
+    simpa only [identityFalse, Bool.not_false, ite_true] using tracks_pure core allowed budget (none : Option (Value L))
+
+private theorem axes_guarded {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (bindings : Bindings L) (permit : allowed bindings.equal)
+    (budget : Nat) (dest bc : Value L) (context : Bool)
+    (continuation : CoreM (World W L) L A) (good : Tracks core allowed budget continuation) :
+    Tracks core allowed (budget + 1)
+      (checkAxes ((observeContexts core).inContext context) bindings dest bc >>= fun _ => continuation) := by
+  simp only [checkAxes, bind_assoc]
+  apply tracks_guard core allowed budget _ _ (tracks_observe core allowed _ _ _)
+    (observe_decreases _ _)
+  intro destAxes
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro sourceAxes
+  rw [← bind_assoc]
+  apply tracks_bind core allowed budget _ _
+    (checked_tracks core allowed budget context bindings.equal [destAxes, sourceAxes] permit)
+  intro flag
+  apply tracks_bind core allowed budget
+  · cases flag with
+    | true => exact tracks_pure core allowed budget ()
+    | false =>
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro destAgain
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro sourceAgain
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro ignored
+      exact tracks_pure core allowed budget ()
+  · intro ignored
+    exact good
+
+private def observedCopy {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → Bool) : Ops (World W L) L where
+  contexts := observeContexts core
+  selectedSelf := fun dest source world => select dest source world.payload
+
+private theorem copy_tracks {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → Bool) (bindings : Bindings L) (budget : Nat) :
+    ∀ dest bc context,
+      Tracks core (fun function => function = bindings.equal ∨ function = bindings.simd.less) budget
+        (copy (observedCopy core select) bindings dest bc context) := by
+  let allowed : Value L → Prop := fun function => function = bindings.equal ∨ function = bindings.simd.less
+  have allowEqual : allowed bindings.equal := Or.inl rfl
+  have allowLess : allowed bindings.simd.less := Or.inr rfl
+  change ∀ dest bc context, Tracks core allowed budget (copy (observedCopy core select) bindings dest bc context)
+  induction budget with
+  | zero =>
+    intro dest bc context before bound
+    have empty : before.replies = [] := List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero bound)
+    rw [copy.eq_def]
+    simp [Traced, checkAxes, observedCopy, observeContexts, observe, empty, bind_run]
+  | succ budget ih =>
+    intro dest bc context
+    rw [copy.eq_def]
+    apply axes_guarded core allowed bindings allowEqual budget dest bc context
+    apply tracks_bind core allowed budget _ _
+      (identity_tracks core allowed bindings allowEqual budget dest bc context)
+    intro candidate
+    cases candidate with
+    | none => exact loop_tracks core allowed bindings allowLess budget dest bc context
+    | some source =>
+      apply tracks_bind core allowed budget _ _ (tracks_read core allowed budget _)
+      intro self
+      cases self with
+      | false => exact tracks_observe core allowed budget _ _
+      | true => exact ih dest source context
+
+private theorem recursiveErrorsKeepWorlds : RecursiveErrorsKeepWorlds := by
+  intro W L core select bindings dest bc boundscheck initial history replies
+  dsimp only
+  have h := copy_tracks core select bindings replies.length dest bc boundscheck
+    ⟨initial, replies, history⟩ (Nat.le_refl _)
+  cases outcome : copy
+      { contexts := observeContexts core
+        selectedSelf := fun dest source world => select dest source world.payload }
+      bindings dest bc boundscheck ⟨initial, replies, history⟩ with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | ok pair => trivial
+    | error pair =>
+      rcases pair with ⟨error, after⟩
+      have traced : ErrorTrace core
+          (fun function => function = bindings.equal ∨ function = bindings.simd.less)
+          ⟨initial, replies, history⟩ error after := by
+        simpa only [observedCopy, outcome, Traced] using h
+      rcases traced with ordinary | conditional
+      · exact Or.inl ordinary
+      · right
+        rcases conditional with ⟨used, bad, function, arguments, payload, events, context,
+          hr, good, hp, he, hl, permit, flag, err⟩
+        refine ⟨used, bad, function, arguments, payload, events, context,
+          hr, good, hp, he, hl, permit, ?_, err⟩
+        cases bad <;> first | exact flag | trivial
+
+local macro "plain_observations" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic|
+    (simp +zetaDelta [FinishesWith, FailurePrefixes, successes, observeContexts, observe,
+        bind_run, pure_apply, throw_apply, booleanContext_cases, predicateFlag, call,
+        JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj,
+        JuliaLean.base.boot.objV, JuliaLean.base.boot.strV, JuliaLean.base.boot.coreV,
+        JuliaLean.base.boot.intV, JuliaLean.base.boot.tupleV,
+        List.range_succ, List.range_zero, List.append_assoc, $hs,*] <;>
+      (constructor <;> intro position
+       all_goals
+         have bound := position.isLt
+         try simp only [List.length_map, List.length_range] at bound
+         have positions : position.val = 0 ∨ position.val = 1 ∨ position.val = 2 ∨
+             position.val = 3 ∨ position.val = 4 ∨ position.val = 5 ∨
+             position.val = 6 ∨ position.val = 7 := by omega
+         rcases positions with hp | hp | hp | hp | hp | hp | hp | hp <;>
+           first
+           | omega
+           | simp +zetaDelta [hp, observe, bind_run, pure_apply, throw_apply,
+               booleanContext_cases, predicateFlag, call, JuliaLean.base.boot.throwTypeError,
+               JuliaLean.base.boot.throwObj, JuliaLean.base.boot.objV, JuliaLean.base.boot.strV,
+               JuliaLean.base.boot.coreV, JuliaLean.base.boot.intV, JuliaLean.base.boot.tupleV,
+               List.append_assoc, $hs,*])))
+
+private theorem axesGuardObservations : AxesGuardObservations := by
+  intro W L core bindings dest bc boundscheck values worlds initial history suffix
+  cases hflag : predicateFlag (core boundscheck) (values 2) with
+  | none =>
+    simp only [predicateFlag] at hflag
+    plain_observations [checkAxes, hflag]
+  | some flag =>
+    cases flag <;> simp only [predicateFlag] at hflag <;>
+      plain_observations [checkAxes, hflag]
+
+private theorem identityCandidateObservations : IdentityCandidateObservations := by
+  intro W L core bindings dest bc boundscheck values worlds initial history suffix
+  cases identity : (core boundscheck).same (values 0) bindings.identity with
+  | false => plain_observations [identitySource, identity]
+  | true =>
+    cases single : (core boundscheck).isa (values 1) (values 2) with
+    | false => plain_observations [identitySource, identity, single]
+    | true =>
+      cases hflag : predicateFlag (core boundscheck) (values 7) with
+      | none =>
+        simp only [predicateFlag] at hflag
+        plain_observations [identitySource, identity, single, hflag]
+      | some flag =>
+        cases flag <;> simp only [predicateFlag] at hflag <;>
+          plain_observations [identitySource, identity, single, hflag]
+
+private theorem bodyReadWriteObservations : BodyReadWriteObservations := by
+  intro W L core bindings dest ready index values worlds initial history suffix
+  plain_observations [writeOne]
+
+private theorem outer_done {W L S : Type} (core : CoreOps W L)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (range outerRange next : Value L) (state : S) (body : Value L → S → CoreM W L S)
+    (done : core.same next (JuliaLean.base.boot.nothingV core) = true) :
+    JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer core bindings range outerRange next state body =
+      pure state := by
+  rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer.eq_def]
+  simp only [done, ite_true]
+
+private theorem loopEntryObservations : LoopEntryObservations := by
+  intro W L core bindings dest bc boundscheck values worlds initial history suffix
+  cases done : (core false).same (values 3) (JuliaLean.base.boot.nothingV (core false)) with
+  | false =>
+    plain_observations [copyLoop, JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold, done]
+  | true =>
+    have stopped : JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer
+        ((observeContexts core).inContext false) bindings.simd (values 1) (values 2) (values 3) ()
+        (fun index _ => writeOne ((observeContexts core).inContext false) bindings dest (values 0) index) =
+        pure () :=
+      outer_done _ _ _ _ _ _ _ done
+    simp only [observeContexts] at stopped
+    plain_observations [copyLoop, JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold, done, stopped]
+
+private theorem entryFailureOrder : EntryFailureOrder := by
+  intro W L core select bindings dest bc boundscheck values worlds initial history suffix
+  dsimp only
+  rw [copy.eq_def]
+  plain_observations [checkAxes]
+
+private theorem runtimeContract : RuntimeContract :=
+  ⟨axesGuardObservations, identityCandidateObservations, bodyReadWriteObservations,
+    loopEntryObservations, entryFailureOrder, recursiveErrorsKeepWorlds⟩
+
+end Plain
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+theorem broadcast_ischunked_wrapper_effects_proven :
+    Models2Group5.ChunkedCheck.WrapperContract :=
+  ⟨ChunkCheck.prefixRuntime, ChunkCheck.wrapperPaths⟩
+
+theorem broadcast_ischunked_function_effects_proven :
+    Models2Group5.ChunkedCheck.FunctionContract :=
+  ⟨ChunkCheck.prefixRuntime, ChunkCheck.withFunctionRuntime⟩
+
+theorem broadcast_ischunked_bit_head_effects_proven :
+    Models2Group5.ChunkedCheck.BitHeadContract :=
+  ⟨ChunkCheck.prefixRuntime, ChunkCheck.shortCircuitRuntime⟩
+
+theorem broadcast_ischunked_wrapper_head_effects_proven :
+    Models2Group5.ChunkedCheck.WrapperHeadContract :=
+  ⟨ChunkCheck.prefixRuntime, ChunkCheck.shortCircuitRuntime⟩
+
+theorem broadcast_ischunked_bool_head_effects_proven :
+    Models2Group5.ChunkedCheck.BoolHeadContract :=
+  ⟨ChunkCheck.prefixRuntime, ChunkBool.boolRecursionRuntime⟩
+
+theorem broadcast_copyto_scalar_short_circuit_proven :
+    Models2Group5.CopyDispatch.ScalarObservations :=
+  ScalarCopy.scalarObservations
+
+theorem broadcast_preprocess_broadcasted_boundary_proven :
+    Models2Group5.Preprocessing.BroadcastedBoundaryObservations :=
+  Preprocess.broadcastedBoundary
+
+theorem broadcast_preprocess_args_splat_boundary_proven :
+    Models2Group5.Preprocessing.ArgumentsBoundaryObservations :=
+  Preprocess.argumentsBoundary
+
+theorem broadcast_preprocess_singleton_packaging_proven :
+    Models2Group5.Preprocessing.SingletonPackaging :=
+  Preprocess.singletonPackaging
+
+theorem broadcast_preprocess_recursive_error_worlds_proven :
+    Models2Group5.Preprocessing.RecursiveContracts :=
+  Preprocess.recursiveContracts
+
+theorem broadcast_chunked_copy_runtime_proven :
+    Models2Group5.ChunkedCopy.RuntimeContract :=
+  ChunkCopy.runtimeContract
+
+theorem broadcast_copyto_plain_runtime_proven :
+    Models2Group5.PlainCopy.RuntimeContract :=
+  Plain.runtimeContract
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionD
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward
+
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.MaskedForward
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Reply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.ConversionProofs
+  (successes_add successes_three successes_take take_full payloadAt)
+open JuliaLean.Derived.Topic11.Group10.AxesProofs (find_range_none find_range_some)
+
+private def viewBatchBlock {L : Type} (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth : Nat) : List (ContextEvent L) :=
+  [call false bindings.getproperty [viewInput original values depth, .symbol "parent"],
+   call false bindings.getproperty [viewInput original values depth, .symbol "mask"],
+   call false bindings.view [values (3 * depth), values (3 * depth + 1)]]
+
+private theorem viewBatchEventsSucc {L : Type} (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth : Nat) :
+    viewEvents bindings original values (depth + 1) =
+      viewEvents bindings original values depth ++ viewBatchBlock bindings original values depth := by
+  simp only [viewEvents, viewBatchBlock, List.range_succ, List.flatMap_append,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
+private theorem viewBatchEventsLength {L : Type} (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth : Nat) :
+    (viewEvents bindings original values depth).length = 3 * depth := by
+  induction depth with
+  | zero => rfl
+  | succ depth ih =>
+      rw [viewBatchEventsSucc, List.length_append, ih]
+      simp only [viewBatchBlock, List.length_cons, List.length_nil]
+      omega
+
+private theorem viewBatchPrefix {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → MaterializeMethod)
+    (bindings : Bindings L) (original broadcast : Value L) (boundscheck : Bool)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (ContextEvent L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same) :
+    materializeView (observingMaterialize core select) bindings original broadcast boundscheck
+      ⟨initial, successes (3 * depth) values worlds ++ suffix, history⟩ =
+    materializeView (observingMaterialize core select) bindings
+      (viewInput original values depth) broadcast boundscheck
+      ⟨payloadAt initial worlds depth, suffix, history ++ viewEvents bindings original values depth⟩ := by
+  revert recursive
+  induction depth generalizing suffix with
+  | zero =>
+      intro recursive
+      simp only [Nat.mul_zero, successes, List.range_zero, List.map_nil, List.nil_append,
+        payloadAt, viewInput, viewEvents, List.flatMap_nil, List.append_nil]
+  | succ depth ih =>
+      intro recursive
+      have countEq : 3 * (depth + 1) = 3 * depth + 3 := by omega
+      have lastEq : 3 * (depth + 1) - 1 = 3 * depth + 2 := by omega
+      rw [countEq, successes_add, List.append_assoc]
+      rw [ih (suffix := successes 3 (fun i => values (3 * depth + i))
+        (fun i => worlds (3 * depth + i)) ++ suffix)
+        (fun step h => recursive step (by omega))]
+      rw [materializeView.eq_def]
+      simp only [observingMaterialize, observingContexts, successes_three,
+        List.cons_append, List.nil_append, bind_apply, observe,
+        recursive depth (Nat.lt_succ_self depth), viewBatchEventsSucc, viewBatchBlock,
+        viewInput, payloadAt, lastEq, Nat.add_zero, call, List.append_assoc]
+
+private theorem viewBatchTakeBlocks {L : Type} (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth count : Nat)
+    (bound : count ≤ depth) :
+    (viewEvents bindings original values depth).take (3 * count) =
+      viewEvents bindings original values count := by
+  revert count
+  induction depth with
+  | zero =>
+      intro count bound
+      have hc : count = 0 := by omega
+      subst count
+      rfl
+  | succ depth ih =>
+      intro count bound
+      by_cases earlier : count ≤ depth
+      · rw [viewBatchEventsSucc, List.take_append, viewBatchEventsLength]
+        have noTail : 3 * count - 3 * depth = 0 := by omega
+        rw [noTail, List.take_zero, List.append_nil, ih count earlier]
+      · have last : count = depth + 1 := by omega
+        subst count
+        exact take_full _ _ (by rw [viewBatchEventsLength]; omega)
+
+private theorem viewBatchTakeWithTail {L : Type} (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth count : Nat)
+    (tail : List (ContextEvent L)) (bound : count ≤ depth) :
+    (viewEvents bindings original values depth ++ tail).take (3 * count) =
+      viewEvents bindings original values count := by
+  rw [List.take_append, viewBatchEventsLength]
+  have noTail : 3 * count - 3 * depth = 0 := by omega
+  rw [noTail, List.take_zero, List.append_nil,
+    viewBatchTakeBlocks bindings original values depth count bound]
+
+private theorem viewBatchTakeInside {L : Type} (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth step offset : Nat)
+    (tail : List (ContextEvent L)) (stepBound : step < depth) (offsetBound : offset < 3) :
+    (viewEvents bindings original values depth ++ tail).take (3 * step + offset + 1) =
+      viewEvents bindings original values step ++
+        (viewBatchBlock bindings original values step).take (offset + 1) := by
+  have within : 3 * step + offset + 1 ≤ 3 * (step + 1) := by omega
+  have blocks := viewBatchTakeWithTail bindings original values depth (step + 1) tail (by omega)
+  have front := congrArg (fun events : List (ContextEvent L) =>
+    events.take (3 * step + offset + 1)) blocks
+  simp only [List.take_take, Nat.min_eq_left within, Nat.min_eq_right within] at front
+  rw [front, viewBatchEventsSucc, List.take_append, viewBatchEventsLength]
+  have allPrevious : (viewEvents bindings original values step).take
+      (3 * step + offset + 1) = viewEvents bindings original values step :=
+    take_full _ _ (by rw [viewBatchEventsLength]; omega)
+  have remaining : 3 * step + offset + 1 - 3 * step = offset + 1 := by omega
+  rw [allPrevious, remaining]
+
+private theorem viewBatchThrow {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → MaterializeMethod)
+    (bindings : Bindings L) (original broadcast : Value L) (boundscheck : Bool)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (ContextEvent L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (tail : List (ContextEvent L)) (error : Value L) (failureWorld : W)
+    (recursive : ∀ step, step + 1 < depth →
+      select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same)
+    (positionBound : position < 3 * depth) :
+    materializeView (observingMaterialize core select) bindings original broadcast boundscheck
+      ⟨initial, successes position values worlds ++ .thrown error failureWorld :: remaining, history⟩ =
+      some (.error (error, ⟨failureWorld, remaining,
+        history ++ (viewEvents bindings original values depth ++ tail).take (position + 1)⟩)) := by
+  let completed := position / 3
+  let offset := position % 3
+  have splitPosition : position = 3 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 3 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [viewBatchPrefix core select bindings original broadcast boundscheck values worlds initial history
+    (successes offset (fun i => values (3 * completed + i))
+      (fun i => worlds (3 * completed + i)) ++ .thrown error failureWorld :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  rw [viewBatchTakeInside bindings original values depth completed offset tail completedBound offsetBound]
+  have offsetCases : offset = 0 ∨ offset = 1 ∨ offset = 2 := by omega
+  rcases offsetCases with offsetCase | offsetCase | offsetCase <;>
+    rw [materializeView.eq_def] <;>
+    simp only [offsetCase, observingMaterialize, observingContexts, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, Nat.add_zero, Nat.reduceAdd,
+      viewBatchBlock, call, List.take, List.append_assoc]
+
+private theorem viewBatchDiverge {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → MaterializeMethod)
+    (bindings : Bindings L) (original broadcast : Value L) (boundscheck : Bool)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (ContextEvent L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (recursive : ∀ step, step + 1 < depth →
+      select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same)
+    (positionBound : position < 3 * depth) :
+    materializeView (observingMaterialize core select) bindings original broadcast boundscheck
+      ⟨initial, successes position values worlds ++ .diverged :: remaining, history⟩ = none := by
+  let completed := position / 3
+  let offset := position % 3
+  have splitPosition : position = 3 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 3 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [viewBatchPrefix core select bindings original broadcast boundscheck values worlds initial history
+    (successes offset (fun i => values (3 * completed + i))
+      (fun i => worlds (3 * completed + i)) ++ .diverged :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  have offsetCases : offset = 0 ∨ offset = 1 ∨ offset = 2 := by omega
+  rcases offsetCases with offsetCase | offsetCase | offsetCase <;>
+    rw [materializeView.eq_def] <;>
+    simp only [offsetCase, observingMaterialize, observingContexts, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, Nat.add_zero, Nat.reduceAdd]
+
+private theorem viewBatchTerminal {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → MaterializeMethod)
+    (bindings : Bindings L) (original broadcast : Value L) (boundscheck : Bool)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (ContextEvent L)) (remaining : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same)
+    (terminal : select (values (3 * depth + 2)) broadcast (worlds (3 * depth + 2)) = .other) :
+    materializeView (observingMaterialize core select) bindings original broadcast boundscheck
+      ⟨initial, successes (3 * (depth + 1)) values worlds ++ remaining, history⟩ =
+      observe boundscheck (.call bindings.materialize [values (3 * depth + 2), broadcast])
+        ⟨worlds (3 * depth + 2), remaining,
+          history ++ viewEvents bindings original values (depth + 1)⟩ := by
+  have countEq : 3 * (depth + 1) = 3 * depth + 3 := by omega
+  rw [countEq, successes_add, List.append_assoc,
+    viewBatchPrefix core select bindings original broadcast boundscheck values worlds initial history
+      (successes 3 (fun i => values (3 * depth + i))
+        (fun i => worlds (3 * depth + i)) ++ remaining) depth recursive,
+    materializeView.eq_def]
+  simp only [observingMaterialize, observingContexts, successes_three,
+    List.cons_append, List.nil_append, bind_apply, observe, terminal,
+    viewBatchEventsSucc, viewBatchBlock, Nat.add_zero, call, List.append_assoc]
+
+private theorem viewBatchContinues {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → MaterializeMethod)
+    (bindings : Bindings L) (original broadcast : Value L) (boundscheck : Bool)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (ContextEvent L)) (suffix : List (Reply W L)) (depth : Nat)
+    (positive : 0 < depth)
+    (recursive : ∀ step, step < depth →
+      select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same) :
+    ContinuesAfter (materializeView (observingMaterialize core select) bindings original broadcast boundscheck)
+      (3 * depth) values worlds (viewEvents bindings original values depth) initial history suffix := by
+  unfold ContinuesAfter FailurePrefixes
+  refine ⟨by omega, viewBatchEventsLength _ _ _ _, ?_, ?_, ?_⟩
+  · have h := viewBatchPrefix core select bindings original broadcast boundscheck
+      values worlds initial history [] depth recursive
+    simp only [List.append_nil] at h
+    rw [h, materializeView.eq_def]
+    rfl
+  · intro position error failureWorld
+    have bound : position.val < 3 * depth := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (3 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [List.append_nil, List.cons_append, List.nil_append, List.append_assoc] using
+      viewBatchThrow core select bindings original broadcast boundscheck values worlds initial history
+        ((successes (3 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val [] error failureWorld (fun step h => recursive step (by omega)) bound
+  · intro position
+    have bound : position.val < 3 * depth := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (3 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+      viewBatchDiverge core select bindings original broadcast boundscheck values worlds initial history
+        ((successes (3 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val (fun step h => recursive step (by omega)) bound
+
+private theorem viewBatchReturns {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (select : Value L → Value L → W → MaterializeMethod)
+    (bindings : Bindings L) (original broadcast : Value L) (boundscheck : Bool)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (ContextEvent L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same)
+    (terminal : select (values (3 * depth + 2)) broadcast (worlds (3 * depth + 2)) = .other) :
+    ReturnsLast (materializeView (observingMaterialize core select) bindings original broadcast boundscheck)
+      (3 * (depth + 1) + 1) values worlds
+      (viewEvents bindings original values (depth + 1) ++
+        [call boundscheck bindings.materialize [values (3 * (depth + 1) - 1), broadcast]])
+      initial history suffix := by
+  let count := 3 * (depth + 1)
+  let tail := [call boundscheck bindings.materialize [values (3 * depth + 2), broadcast]]
+  have lastEq : 3 * (depth + 1) - 1 = 3 * depth + 2 := by omega
+  have finalEq : count + 1 - 1 = count := by omega
+  change ReturnsLast _ (count + 1) values worlds
+    (viewEvents bindings original values (depth + 1) ++
+      [call boundscheck bindings.materialize [values (3 * (depth + 1) - 1), broadcast]])
+    initial history suffix
+  rw [lastEq]
+  change ReturnsLast _ (count + 1) values worlds
+    (viewEvents bindings original values (depth + 1) ++ tail) initial history suffix
+  unfold ReturnsLast FailurePrefixes
+  refine ⟨by omega, ?_, ?_, ?_, ?_⟩
+  · simp only [List.length_append, viewBatchEventsLength, tail, List.length_cons,
+      List.length_nil, Nat.zero_add]
+    rfl
+  · rw [successes_add, List.append_assoc,
+      viewBatchTerminal core select bindings original broadcast boundscheck values worlds initial history
+        (successes 1 (fun i => values (count + i)) (fun i => worlds (count + i)) ++ suffix)
+        depth recursive terminal]
+    simp only [successes, List.range_succ, List.range_zero, List.map_append, List.map_nil,
+      List.map_cons, List.nil_append, List.cons_append, observe, call, tail,
+      Nat.add_zero, finalEq, List.append_assoc]
+  · intro position error failureWorld
+    have bound : position.val < count + 1 := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (count + 1) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < count
+    · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        viewBatchThrow core select bindings original broadcast boundscheck values worlds initial history
+          ((successes (count + 1) values worlds).drop (position.val + 1) ++ suffix)
+          (depth + 1) position.val tail error failureWorld
+          (fun step h => recursive step (by omega)) early
+    · have atLast : position.val = count := by omega
+      rw [atLast]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := viewBatchTerminal core select bindings original broadcast boundscheck values worlds initial history
+        (Reply.thrown error failureWorld :: ((successes (count + 1) values worlds).drop (count + 1) ++ suffix))
+        depth recursive terminal
+      rw [show count = 3 * (depth + 1) from rfl] at h ⊢
+      rw [h]
+      have whole : (viewEvents bindings original values (depth + 1) ++ tail).take (count + 1) =
+          viewEvents bindings original values (depth + 1) ++ tail :=
+        take_full _ _ (by simp only [List.length_append, viewBatchEventsLength,
+          tail, List.length_cons, List.length_nil]; dsimp [count]; omega)
+      rw [whole]
+      simp only [observe, tail, call, List.append_assoc]
+  · intro position
+    have bound : position.val < count + 1 := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (count + 1) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < count
+    · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        viewBatchDiverge core select bindings original broadcast boundscheck values worlds initial history
+          ((successes (count + 1) values worlds).drop (position.val + 1) ++ suffix)
+          (depth + 1) position.val (fun step h => recursive step (by omega)) early
+    · have atLast : position.val = count := by omega
+      rw [atLast]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := viewBatchTerminal core select bindings original broadcast boundscheck values worlds initial history
+        (Reply.diverged :: ((successes (count + 1) values worlds).drop (count + 1) ++ suffix))
+        depth recursive terminal
+      rw [show count = 3 * (depth + 1) from rfl] at h ⊢
+      rw [h]
+      rfl
+
+private theorem viewMaterializationObservations_proven_body : ViewMaterializationObservations := by
+  intro W L core select bindings destination broadcast boundscheck values worlds initial history suffix window
+  dsimp only
+  cases search : (List.range (window + 1)).find? (fun depth =>
+      isOther (select (values (3 * depth + 2)) broadcast (worlds (3 * depth + 2)))) with
+  | none =>
+      have flags := find_range_none
+        (fun depth => isOther (select (values (3 * depth + 2)) broadcast (worlds (3 * depth + 2))))
+        (window + 1) search
+      apply viewBatchContinues core select bindings destination broadcast boundscheck values worlds initial
+        history suffix (window + 1) (Nat.succ_pos window)
+      intro step bound
+      have flag := flags step bound
+      cases selected : select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) with
+      | same => rfl
+      | other => simp only [selected, isOther] at flag; cases flag
+  | some depth =>
+      have found := find_range_some
+        (fun step => isOther (select (values (3 * step + 2)) broadcast (worlds (3 * step + 2))))
+        (window + 1) depth search
+      have recursive : ∀ step, step < depth →
+          select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) = .same := by
+        intro step bound
+        have flag := found.2.2 step bound
+        cases selected : select (values (3 * step + 2)) broadcast (worlds (3 * step + 2)) with
+        | same => rfl
+        | other => simp only [selected, isOther] at flag; cases flag
+      have terminal : select (values (3 * depth + 2)) broadcast (worlds (3 * depth + 2)) = .other := by
+        have flag := found.2.1
+        cases selected : select (values (3 * depth + 2)) broadcast (worlds (3 * depth + 2)) with
+        | same => simp only [selected, isOther] at flag; cases flag
+        | other => rfl
+      exact ⟨by omega, viewBatchReturns core select bindings destination broadcast boundscheck
+        values worlds initial history suffix depth recursive terminal⟩
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast
+
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.KeywordBroadcast
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations (successes)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.ConversionProofs
+  (successes_add successes_take take_full)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.SecondUnwindProofs
+  (replies replies_zero replies_succ replies_append replies_successes)
+open JuliaLean.Derived.Topic11.Group10.AxesProofs (find_range_none find_range_some)
+
+private def showBatchFinish {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) (action : CoreM (ProbeWorld W L) L (Value L)) :
+    CoreM (ProbeWorld W L) L (Value L) := do
+  let _ ← action
+  let _ ← observe (.call bindings.print [io, bindings.rightParen])
+  pure (JuliaLean.base.boot.nothingV core)
+
+private def showBatchStack {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) : Nat →
+    CoreM (ProbeWorld W L) L (Value L) → CoreM (ProbeWorld W L) L (Value L)
+  | 0, action => action
+  | depth + 1, action => showBatchStack core bindings io depth (showBatchFinish core bindings io action)
+
+private def showBatchPayload {W : Type} (initial : W) (worlds : Nat → W) : Nat → W
+  | 0 => initial
+  | depth + 1 => worlds (2 * (depth + 1) - 1)
+
+private def showBatchBlock {L : Type} (bindings : Bindings L) (io original : Value L)
+    (values : Nat → Value L) (depth : Nat) : List (Event L) :=
+  [.call bindings.print [io, bindings.broadcastFunctionType, bindings.leftParen],
+   .call bindings.getproperty [ShowProbe.wrapperAt original values depth, .symbol "f"]]
+
+private def showBatchCloses {L : Type} (bindings : Bindings L) (io : Value L)
+    (frames : Nat) : List (Event L) :=
+  (List.range frames).map (fun _ => .call bindings.print [io, bindings.rightParen])
+
+private def showBatchSpec {W L : Type} (action : CoreM (ProbeWorld W L) L (Value L))
+    (initial : W) (values : Nat → Value L) (worlds : Nat → W)
+    (offset : Nat) (events : List (Event L)) (result : Value L) : Prop :=
+  (∀ (history : List (Event L)) (suffix : List (Reply W L)),
+    action ⟨initial, replies values worlds offset events.length ++ suffix, history⟩ =
+      some (.ok (result, ⟨worlds (offset + events.length - 1), suffix, history ++ events⟩))) ∧
+  (∀ (position : Nat), position < events.length →
+    ∀ (error : Value L) (failureWorld : W)
+      (history : List (Event L)) (suffix : List (Reply W L)),
+    action ⟨initial, replies values worlds offset position ++ .thrown error failureWorld :: suffix, history⟩ =
+      some (.error (error, ⟨failureWorld, suffix, history ++ events.take (position + 1)⟩))) ∧
+  (∀ (position : Nat), position < events.length →
+    ∀ (history : List (Event L)) (suffix : List (Reply W L)),
+    action ⟨initial, replies values worlds offset position ++ .diverged :: suffix, history⟩ = none)
+
+private theorem showBatchStackCongr {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) (depth : Nat)
+    (first second : CoreM (ProbeWorld W L) L (Value L)) (before after : ProbeWorld W L)
+    (same : first before = second after) :
+    showBatchStack core bindings io depth first before =
+      showBatchStack core bindings io depth second after := by
+  induction depth generalizing first second before after with
+  | zero => exact same
+  | succ depth ih =>
+      apply ih
+      simp only [showBatchFinish, bind_apply, same]
+
+private theorem showBatchStackError {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) (depth : Nat)
+    (action : CoreM (ProbeWorld W L) L (Value L)) (before after : ProbeWorld W L)
+    (error : Value L) (failed : action before = some (.error (error, after))) :
+    showBatchStack core bindings io depth action before = some (.error (error, after)) := by
+  induction depth generalizing action before with
+  | zero => exact failed
+  | succ depth ih =>
+      apply ih
+      simp only [showBatchFinish, bind_apply, failed]
+
+private theorem showBatchStackNone {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) (depth : Nat)
+    (action : CoreM (ProbeWorld W L) L (Value L)) (before : ProbeWorld W L)
+    (stopped : action before = none) :
+    showBatchStack core bindings io depth action before = none := by
+  induction depth generalizing action before with
+  | zero => exact stopped
+  | succ depth ih =>
+      apply ih
+      simp only [showBatchFinish, bind_apply, stopped]
+
+private theorem showBatchEventsSucc {L : Type} (bindings : Bindings L) (io original : Value L)
+    (values : Nat → Value L) (depth : Nat) :
+    ShowProbe.descent bindings io original values (depth + 1) =
+      ShowProbe.descent bindings io original values depth ++ showBatchBlock bindings io original values depth := by
+  simp only [ShowProbe.descent, showBatchBlock, List.range_succ, List.flatMap_append,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
+private theorem showBatchEventsLength {L : Type} (bindings : Bindings L) (io original : Value L)
+    (values : Nat → Value L) (depth : Nat) :
+    (ShowProbe.descent bindings io original values depth).length = 2 * depth := by
+  induction depth with
+  | zero => rfl
+  | succ depth ih =>
+      rw [showBatchEventsSucc, List.length_append, ih]
+      simp only [showBatchBlock, List.length_cons, List.length_nil]
+      omega
+
+private theorem showBatchPrefix {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → ShowMethod) (bindings : Bindings L)
+    (io original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same) :
+    showFunction (ShowProbe.observing core select) bindings io original
+      ⟨initial, successes (2 * depth) values worlds ++ suffix, history⟩ =
+    showBatchStack core bindings io depth
+      (showFunction (ShowProbe.observing core select) bindings io (ShowProbe.wrapperAt original values depth))
+      ⟨showBatchPayload initial worlds depth, suffix,
+        history ++ ShowProbe.descent bindings io original values depth⟩ := by
+  revert recursive
+  induction depth generalizing suffix with
+  | zero =>
+      intro recursive
+      simp only [Nat.mul_zero, successes, List.range_zero, List.map_nil, List.nil_append,
+        showBatchStack, showBatchPayload, ShowProbe.wrapperAt, ShowProbe.descent,
+        List.flatMap_nil, List.append_nil]
+  | succ depth ih =>
+      intro recursive
+      have countEq : 2 * (depth + 1) = 2 * depth + 2 := by omega
+      have lastEq : 2 * (depth + 1) - 1 = 2 * depth + 1 := by omega
+      rw [countEq, successes_add, List.append_assoc]
+      rw [ih (suffix := successes 2 (fun i => values (2 * depth + i))
+        (fun i => worlds (2 * depth + i)) ++ suffix)
+        (fun step h => recursive step (by omega))]
+      change showBatchStack core bindings io depth _ _ =
+        showBatchStack core bindings io depth (showBatchFinish core bindings io _) _
+      apply showBatchStackCongr
+      rw [showFunction.eq_def]
+      simp only [ShowProbe.observing, observingOps, successes, List.range_succ, List.range_zero,
+        List.map_append, List.map_cons, List.map_nil, List.cons_append, List.nil_append,
+        bind_apply, observe, recursive depth (Nat.lt_succ_self depth),
+        showBatchFinish, showBatchEventsSucc, showBatchBlock, ShowProbe.wrapperAt,
+        showBatchPayload, lastEq, Nat.add_zero, Nat.reduceAdd, List.append_assoc,
+        JuliaLean.base.boot.nothingV]
+
+private theorem showBatchTakeBlocks {L : Type} (bindings : Bindings L) (io original : Value L)
+    (values : Nat → Value L) (depth count : Nat) (bound : count ≤ depth) :
+    (ShowProbe.descent bindings io original values depth).take (2 * count) =
+      ShowProbe.descent bindings io original values count := by
+  revert count
+  induction depth with
+  | zero =>
+      intro count bound
+      have hc : count = 0 := by omega
+      subst count
+      rfl
+  | succ depth ih =>
+      intro count bound
+      by_cases earlier : count ≤ depth
+      · rw [showBatchEventsSucc, List.take_append, showBatchEventsLength]
+        have noTail : 2 * count - 2 * depth = 0 := by omega
+        rw [noTail, List.take_zero, List.append_nil, ih count earlier]
+      · have last : count = depth + 1 := by omega
+        subst count
+        exact take_full _ _ (by rw [showBatchEventsLength]; omega)
+
+private theorem showBatchTakeInside {L : Type} (bindings : Bindings L) (io original : Value L)
+    (values : Nat → Value L) (depth step offset : Nat) (tail : List (Event L))
+    (stepBound : step < depth) (offsetBound : offset < 2) :
+    (ShowProbe.descent bindings io original values depth ++ tail).take (2 * step + offset + 1) =
+      ShowProbe.descent bindings io original values step ++
+        (showBatchBlock bindings io original values step).take (offset + 1) := by
+  have within : 2 * step + offset + 1 ≤ 2 * (step + 1) := by omega
+  have blocks : (ShowProbe.descent bindings io original values depth ++ tail).take (2 * (step + 1)) =
+      ShowProbe.descent bindings io original values (step + 1) := by
+    rw [List.take_append, showBatchEventsLength]
+    have noTail : 2 * (step + 1) - 2 * depth = 0 := by omega
+    rw [noTail, List.take_zero, List.append_nil, showBatchTakeBlocks bindings io original values depth
+      (step + 1) (by omega)]
+  have front := congrArg (fun events : List (Event L) => events.take (2 * step + offset + 1)) blocks
+  simp only [List.take_take, Nat.min_eq_left within, Nat.min_eq_right within] at front
+  rw [front, showBatchEventsSucc, List.take_append, showBatchEventsLength]
+  have allPrevious : (ShowProbe.descent bindings io original values step).take (2 * step + offset + 1) =
+      ShowProbe.descent bindings io original values step :=
+    take_full _ _ (by rw [showBatchEventsLength]; omega)
+  have remaining : 2 * step + offset + 1 - 2 * step = offset + 1 := by omega
+  rw [allPrevious, remaining]
+
+private theorem showBatchThrow {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → ShowMethod) (bindings : Bindings L)
+    (io original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (tail : List (Event L)) (error : Value L) (failureWorld : W)
+    (recursive : ∀ step, step + 1 < depth →
+      select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same)
+    (positionBound : position < 2 * depth) :
+    showFunction (ShowProbe.observing core select) bindings io original
+      ⟨initial, successes position values worlds ++ .thrown error failureWorld :: remaining, history⟩ =
+      some (.error (error, ⟨failureWorld, remaining,
+        history ++ (ShowProbe.descent bindings io original values depth ++ tail).take (position + 1)⟩)) := by
+  let completed := position / 2
+  let offset := position % 2
+  have splitPosition : position = 2 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 2 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [showBatchPrefix core select bindings io original values worlds initial history
+    (successes offset (fun i => values (2 * completed + i))
+      (fun i => worlds (2 * completed + i)) ++ .thrown error failureWorld :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  rw [showBatchTakeInside bindings io original values depth completed offset tail completedBound offsetBound]
+  apply showBatchStackError
+  have offsetCases : offset = 0 ∨ offset = 1 := by omega
+  rcases offsetCases with offsetCase | offsetCase <;> rw [showFunction.eq_def] <;>
+    simp only [offsetCase, ShowProbe.observing, observingOps, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe,
+      Nat.add_zero, Nat.reduceAdd, showBatchBlock, List.take, List.append_assoc]
+
+private theorem showBatchDiverge {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → ShowMethod) (bindings : Bindings L)
+    (io original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (recursive : ∀ step, step + 1 < depth →
+      select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same)
+    (positionBound : position < 2 * depth) :
+    showFunction (ShowProbe.observing core select) bindings io original
+      ⟨initial, successes position values worlds ++ .diverged :: remaining, history⟩ = none := by
+  let completed := position / 2
+  let offset := position % 2
+  have splitPosition : position = 2 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 2 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [showBatchPrefix core select bindings io original values worlds initial history
+    (successes offset (fun i => values (2 * completed + i))
+      (fun i => worlds (2 * completed + i)) ++ .diverged :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  apply showBatchStackNone
+  have offsetCases : offset = 0 ∨ offset = 1 := by omega
+  rcases offsetCases with offsetCase | offsetCase <;> rw [showFunction.eq_def] <;>
+    simp only [offsetCase, ShowProbe.observing, observingOps, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, Nat.add_zero, Nat.reduceAdd]
+
+private theorem showBatchTerminal {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → ShowMethod) (bindings : Bindings L)
+    (io original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same)
+    (terminal : select io (values (2 * depth + 1)) (worlds (2 * depth + 1)) = .other) :
+    showFunction (ShowProbe.observing core select) bindings io original
+      ⟨initial, successes (2 * (depth + 1)) values worlds ++ remaining, history⟩ =
+    showBatchStack core bindings io (depth + 1)
+      (observe (.call bindings.showFn [io, values (2 * depth + 1)]))
+      ⟨worlds (2 * depth + 1), remaining,
+        history ++ ShowProbe.descent bindings io original values (depth + 1)⟩ := by
+  have countEq : 2 * (depth + 1) = 2 * depth + 2 := by omega
+  rw [countEq, successes_add, List.append_assoc,
+    showBatchPrefix core select bindings io original values worlds initial history
+      (successes 2 (fun i => values (2 * depth + i))
+        (fun i => worlds (2 * depth + i)) ++ remaining) depth recursive]
+  change showBatchStack core bindings io depth _ _ =
+    showBatchStack core bindings io depth (showBatchFinish core bindings io _) _
+  apply showBatchStackCongr
+  rw [showFunction.eq_def]
+  simp only [ShowProbe.observing, observingOps, successes, List.range_succ, List.range_zero,
+    List.map_append, List.map_cons, List.map_nil, List.cons_append, List.nil_append,
+    bind_apply, observe, terminal, showBatchFinish, showBatchEventsSucc, showBatchBlock,
+    Nat.add_zero, Nat.reduceAdd, List.append_assoc, JuliaLean.base.boot.nothingV]
+
+private theorem showBatchSpecOne {W L : Type} (event : Event L) (initial : W)
+    (values : Nat → Value L) (worlds : Nat → W) (offset : Nat) :
+    showBatchSpec (observe event) initial values worlds offset [event] (values offset) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro history suffix
+    simp only [List.length_cons, List.length_nil, Nat.zero_add, replies_succ,
+      replies_zero, List.cons_append, List.nil_append, observe, Nat.add_sub_cancel]
+  · intro position h error failureWorld history suffix
+    have hp : position = 0 := by have hp' : position < 1 := h; omega
+    subst position
+    rfl
+  · intro position h history suffix
+    have hp : position = 0 := by have hp' : position < 1 := h; omega
+    subst position
+    rfl
+
+private theorem showBatchSpecAppend {W L : Type}
+    (action : CoreM (ProbeWorld W L) L (Value L))
+    (next : Value L → CoreM (ProbeWorld W L) L (Value L))
+    (initial : W) (values : Nat → Value L) (worlds : Nat → W)
+    (offset : Nat) (front back : List (Event L)) (firstResult secondResult : Value L)
+    (first : showBatchSpec action initial values worlds offset front firstResult)
+    (second : showBatchSpec (next firstResult) (worlds (offset + front.length - 1))
+      values worlds (offset + front.length) back secondResult) :
+    showBatchSpec (action >>= next) initial values worlds offset (front ++ back) secondResult := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro history suffix
+    rw [List.length_append, replies_append, List.append_assoc, bind_apply, first.1]
+    simp only [second.1, Nat.add_assoc, List.append_assoc]
+  · intro position bound error failureWorld history suffix
+    rw [List.length_append] at bound
+    by_cases early : position < front.length
+    · rw [bind_apply, first.2.1 position early error failureWorld]
+      rw [List.take_append_of_le_length (by omega)]
+    · let extra := position - front.length
+      have splitPosition : position = front.length + extra := by dsimp [extra]; omega
+      have later : extra < back.length := by dsimp [extra]; omega
+      rw [splitPosition, replies_append, List.append_assoc, bind_apply, first.1]
+      simp only [second.2.1 extra later error failureWorld]
+      have whole : front.take (front.length + extra + 1) = front := take_full _ _ (by omega)
+      have remaining : front.length + extra + 1 - front.length = extra + 1 := by omega
+      rw [List.take_append, whole, remaining]
+      simp only [List.append_assoc]
+  · intro position bound history suffix
+    rw [List.length_append] at bound
+    by_cases early : position < front.length
+    · rw [bind_apply, first.2.2 position early]
+    · let extra := position - front.length
+      have splitPosition : position = front.length + extra := by dsimp [extra]; omega
+      have later : extra < back.length := by dsimp [extra]; omega
+      rw [splitPosition, replies_append, List.append_assoc, bind_apply, first.1]
+      exact second.2.2 extra later _ _
+
+private theorem showBatchCloseSpec {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) (initial : W)
+    (values : Nat → Value L) (worlds : Nat → W) (offset : Nat) :
+    showBatchSpec (do
+      let _ ← observe (.call bindings.print [io, bindings.rightParen])
+      pure (JuliaLean.base.boot.nothingV core))
+      initial values worlds offset [.call bindings.print [io, bindings.rightParen]]
+      (JuliaLean.base.boot.nothingV core) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro history suffix
+    simp only [List.length_cons, List.length_nil, Nat.zero_add, replies_succ,
+      replies_zero, List.cons_append, List.nil_append, bind_apply, pure_apply,
+      observe, Nat.add_sub_cancel]
+  · intro position h error failureWorld history suffix
+    have hp : position = 0 := by have hp' : position < 1 := h; omega
+    subst position
+    rfl
+  · intro position h history suffix
+    have hp : position = 0 := by have hp' : position < 1 := h; omega
+    subst position
+    rfl
+
+private theorem showBatchClosesSucc {L : Type} (bindings : Bindings L) (io : Value L) (frames : Nat) :
+    showBatchCloses bindings io (frames + 1) =
+      [.call bindings.print [io, bindings.rightParen]] ++ showBatchCloses bindings io frames := by
+  simp only [showBatchCloses, List.range_succ_eq_map, List.map_cons, List.map_map, List.singleton_append, Function.comp_def]
+
+private theorem showBatchClosesLength {L : Type} (bindings : Bindings L) (io : Value L) (frames : Nat) :
+    (showBatchCloses bindings io frames).length = frames := by
+  simp only [showBatchCloses, List.length_map, List.length_range]
+
+private theorem showBatchStackSpec {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (offset frames : Nat) (action : CoreM (ProbeWorld W L) L (Value L)) (initial : W)
+    (events : List (Event L)) (result : Value L)
+    (spec : showBatchSpec action initial values worlds offset events result) :
+    showBatchSpec (showBatchStack core bindings io frames action) initial values worlds offset
+      (events ++ showBatchCloses bindings io frames)
+      (if frames == 0 then result else JuliaLean.base.boot.nothingV core) := by
+  induction frames generalizing action initial events result with
+  | zero =>
+      simpa only [showBatchStack, showBatchCloses, List.range_zero, List.map_nil,
+        List.append_nil, show ((0 : Nat) == 0) = true from rfl, ite_true] using spec
+  | succ frames ih =>
+      let next : Value L → CoreM (ProbeWorld W L) L (Value L) := fun _ => do
+        let _ ← observe (.call bindings.print [io, bindings.rightParen])
+        pure (JuliaLean.base.boot.nothingV core)
+      have one := showBatchCloseSpec core bindings io (worlds (offset + events.length - 1))
+        values worlds (offset + events.length)
+      have extended := showBatchSpecAppend action next initial values worlds offset events
+        [.call bindings.print [io, bindings.rightParen]] result (JuliaLean.base.boot.nothingV core) spec one
+      have rest := ih (action := action >>= next) (initial := initial)
+        (events := events ++ [.call bindings.print [io, bindings.rightParen]])
+        (result := JuliaLean.base.boot.nothingV core) extended
+      have nonzero : (frames + 1 == 0) = false := by simp
+      simpa only [showBatchStack, showBatchFinish, next, showBatchClosesSucc,
+        List.append_assoc, nonzero, Bool.false_eq_true, ite_false, ite_self] using rest
+
+private theorem showBatchTailSpec {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (io function : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (offset frames : Nat) (initial : W) (positive : 0 < frames) :
+    showBatchSpec (showBatchStack core bindings io frames (observe (.call bindings.showFn [io, function])))
+      initial values worlds offset
+      ([.call bindings.showFn [io, function]] ++ showBatchCloses bindings io frames)
+      (JuliaLean.base.boot.nothingV core) := by
+  have h := showBatchStackSpec core bindings io values worlds offset frames
+    (observe (.call bindings.showFn [io, function])) initial [.call bindings.showFn [io, function]]
+    (values offset) (showBatchSpecOne _ initial values worlds offset)
+  have nonzero : (frames == 0) = false := by simp [Nat.ne_of_gt positive]
+  simpa only [nonzero, Bool.false_eq_true, ite_false] using h
+
+private theorem showBatchContinues {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → ShowMethod) (bindings : Bindings L)
+    (io original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same) :
+    (ShowProbe.descent bindings io original values depth).length = 2 * depth ∧
+    showFunction (ShowProbe.observing core select) bindings io original
+      ⟨initial, successes (2 * depth) values worlds, history⟩ = none ∧
+    ShowProbe.FailurePrefixes (showFunction (ShowProbe.observing core select) bindings io original)
+      (successes (2 * depth) values worlds) (ShowProbe.descent bindings io original values depth)
+      initial history suffix := by
+  refine ⟨showBatchEventsLength _ _ _ _ _, ?_, ?_, ?_⟩
+  · have h := showBatchPrefix core select bindings io original values worlds initial history [] depth recursive
+    simp only [List.append_nil] at h
+    rw [h]
+    apply showBatchStackNone
+    rw [showFunction.eq_def]
+    rfl
+  · intro position error failureWorld
+    have bound : position.val < 2 * depth := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (2 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [List.append_nil, List.cons_append, List.nil_append, List.append_assoc] using
+      showBatchThrow core select bindings io original values worlds initial history
+        ((successes (2 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val [] error failureWorld (fun step h => recursive step (by omega)) bound
+  · intro position
+    have bound : position.val < 2 * depth := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (2 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+      showBatchDiverge core select bindings io original values worlds initial history
+        ((successes (2 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val (fun step h => recursive step (by omega)) bound
+
+private theorem showBatchReturns {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → ShowMethod) (bindings : Bindings L)
+    (io original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same)
+    (terminal : select io (values (2 * depth + 1)) (worlds (2 * depth + 1)) = .other) :
+    let frames := depth + 1
+    let count := 3 * frames + 1
+    let events := ShowProbe.descent bindings io original values frames ++
+      [.call bindings.showFn [io, values (2 * frames - 1)]] ++ showBatchCloses bindings io frames
+    events.length = count ∧
+      showFunction (ShowProbe.observing core select) bindings io original
+        ⟨initial, successes count values worlds ++ suffix, history⟩ =
+        some (.ok (JuliaLean.base.boot.nothingV core, ⟨worlds (count - 1), suffix, history ++ events⟩)) ∧
+      ShowProbe.FailurePrefixes (showFunction (ShowProbe.observing core select) bindings io original)
+        (successes count values worlds) events initial history suffix := by
+  let frames := depth + 1
+  let tail := [.call bindings.showFn [io, values (2 * depth + 1)]] ++ showBatchCloses bindings io frames
+  have lastEq : 2 * frames - 1 = 2 * depth + 1 := by dsimp [frames]; omega
+  have countEq : 3 * frames + 1 = 2 * frames + (frames + 1) := by omega
+  have tailLength : tail.length = frames + 1 := by
+    simp only [tail, List.length_append, List.length_cons, List.length_nil, showBatchClosesLength]
+    omega
+  have spec := showBatchTailSpec core bindings io (values (2 * depth + 1)) values worlds
+    (2 * frames) frames (worlds (2 * depth + 1)) (by dsimp [frames]; omega)
+  dsimp only
+  simp only [lastEq, List.append_assoc]
+  change (ShowProbe.descent bindings io original values frames ++ tail).length = 3 * frames + 1 ∧
+    showFunction (ShowProbe.observing core select) bindings io original
+      ⟨initial, successes (3 * frames + 1) values worlds ++ suffix, history⟩ =
+      some (.ok (JuliaLean.base.boot.nothingV core,
+        ⟨worlds (3 * frames + 1 - 1), suffix,
+          history ++ (ShowProbe.descent bindings io original values frames ++ tail)⟩)) ∧
+    ShowProbe.FailurePrefixes _ (successes (3 * frames + 1) values worlds)
+      (ShowProbe.descent bindings io original values frames ++ tail) initial history suffix
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [List.length_append, showBatchEventsLength, tailLength]
+    omega
+  · rw [countEq, successes_add, List.append_assoc,
+      showBatchTerminal core select bindings io original values worlds initial history
+        (successes (frames + 1) (fun i => values (2 * frames + i))
+          (fun i => worlds (2 * frames + i)) ++ suffix) depth recursive terminal]
+    have success := spec.1 (history ++ ShowProbe.descent bindings io original values frames) suffix
+    change showBatchStack core bindings io frames
+      (observe (.call bindings.showFn [io, values (2 * depth + 1)]))
+      ⟨worlds (2 * depth + 1), replies values worlds (2 * frames) tail.length ++ suffix,
+        history ++ ShowProbe.descent bindings io original values frames⟩ =
+      some (.ok (JuliaLean.base.boot.nothingV core,
+        ⟨worlds (2 * frames + tail.length - 1), suffix,
+          (history ++ ShowProbe.descent bindings io original values frames) ++ tail⟩)) at success
+    rw [tailLength, replies_successes] at success
+    simpa only [List.append_assoc, countEq] using success
+  · intro position error failureWorld
+    have bound : position.val < 3 * frames + 1 := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (3 * frames + 1) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < 2 * frames
+    · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        showBatchThrow core select bindings io original values worlds initial history
+          ((successes (3 * frames + 1) values worlds).drop (position.val + 1) ++ suffix)
+          frames position.val tail error failureWorld (fun step h => recursive step (by dsimp [frames] at h; omega)) early
+    · let extra := position.val - 2 * frames
+      have splitPosition : position.val = 2 * frames + extra := by dsimp [extra]; omega
+      have extraBound : extra < tail.length := by rw [tailLength]; dsimp [extra]; omega
+      rw [splitPosition]
+      rw [successes_add (2 * frames) extra values worlds]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := showBatchTerminal core select bindings io original values worlds initial history
+        (successes extra (fun i => values (2 * frames + i)) (fun i => worlds (2 * frames + i)) ++
+          Reply.thrown error failureWorld :: ((successes (3 * frames + 1) values worlds).drop
+            (2 * frames + extra + 1) ++ suffix)) depth recursive terminal
+      rw [show 2 * (depth + 1) = 2 * frames from rfl] at h
+      rw [h]
+      have whole : (ShowProbe.descent bindings io original values frames).take (2 * frames + extra + 1) =
+          ShowProbe.descent bindings io original values frames :=
+        take_full _ _ (by rw [showBatchEventsLength]; omega)
+      have rest : 2 * frames + extra + 1 - 2 * frames = extra + 1 := by omega
+      rw [List.take_append, whole, showBatchEventsLength, rest]
+      simpa only [replies_successes, List.append_assoc, tail] using
+        spec.2.1 extra extraBound error failureWorld
+          (history ++ ShowProbe.descent bindings io original values frames)
+          ((successes (3 * frames + 1) values worlds).drop (2 * frames + extra + 1) ++ suffix)
+  · intro position
+    have bound : position.val < 3 * frames + 1 := by
+      simpa only [successes, List.length_map, List.length_range] using position.isLt
+    rw [successes_take (3 * frames + 1) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < 2 * frames
+    · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        showBatchDiverge core select bindings io original values worlds initial history
+          ((successes (3 * frames + 1) values worlds).drop (position.val + 1) ++ suffix)
+          frames position.val (fun step h => recursive step (by dsimp [frames] at h; omega)) early
+    · let extra := position.val - 2 * frames
+      have splitPosition : position.val = 2 * frames + extra := by dsimp [extra]; omega
+      have extraBound : extra < tail.length := by rw [tailLength]; dsimp [extra]; omega
+      rw [splitPosition]
+      rw [successes_add (2 * frames) extra values worlds]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := showBatchTerminal core select bindings io original values worlds initial history
+        (successes extra (fun i => values (2 * frames + i)) (fun i => worlds (2 * frames + i)) ++
+          Reply.diverged :: ((successes (3 * frames + 1) values worlds).drop
+            (2 * frames + extra + 1) ++ suffix)) depth recursive terminal
+      rw [show 2 * (depth + 1) = 2 * frames from rfl] at h
+      rw [h]
+      simpa only [replies_successes, List.append_assoc, tail] using
+        spec.2.2 extra extraBound (history ++ ShowProbe.descent bindings io original values frames)
+          ((successes (3 * frames + 1) values worlds).drop (2 * frames + extra + 1) ++ suffix)
+
+private theorem showFunctionObservations_proven_body : ShowFunctionObservations := by
+  intro W L core select bindings io operator values worlds initial history suffix window
+  dsimp only
+  cases search : (List.range (window + 1)).find? (fun depth =>
+      ShowProbe.isOther (select io (values (2 * depth + 1)) (worlds (2 * depth + 1)))) with
+  | none =>
+      have flags := find_range_none
+        (fun depth => ShowProbe.isOther (select io (values (2 * depth + 1)) (worlds (2 * depth + 1))))
+        (window + 1) search
+      apply showBatchContinues core select bindings io operator values worlds initial history suffix (window + 1)
+      intro step bound
+      have flag := flags step bound
+      cases selected : select io (values (2 * step + 1)) (worlds (2 * step + 1)) with
+      | same => rfl
+      | other => simp only [selected, ShowProbe.isOther] at flag; cases flag
+  | some depth =>
+      have found := find_range_some
+        (fun step => ShowProbe.isOther (select io (values (2 * step + 1)) (worlds (2 * step + 1))))
+        (window + 1) depth search
+      have recursive : ∀ step, step < depth →
+          select io (values (2 * step + 1)) (worlds (2 * step + 1)) = .same := by
+        intro step bound
+        have flag := found.2.2 step bound
+        cases selected : select io (values (2 * step + 1)) (worlds (2 * step + 1)) with
+        | same => rfl
+        | other => simp only [selected, ShowProbe.isOther] at flag; cases flag
+      have terminal : select io (values (2 * depth + 1)) (worlds (2 * depth + 1)) = .other := by
+        have flag := found.2.1
+        cases selected : select io (values (2 * depth + 1)) (worlds (2 * depth + 1)) with
+        | same => simp only [selected, ShowProbe.isOther] at flag; cases flag
+        | other => rfl
+      exact ⟨by omega, showBatchReturns core select bindings io operator values worlds initial history suffix
+        depth recursive terminal⟩
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward
+
+theorem viewMaterializationObservations_proven :
+    JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward.ViewMaterializationObservations :=
+  viewMaterializationObservations_proven_body
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedForward
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast
+
+theorem showFunctionObservations_proven :
+    JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast.ShowFunctionObservations :=
+  showFunctionObservations_proven_body
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.KeywordBroadcast
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion
+
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.MaterialRecursion
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex (FollowsPlan PrefixFailures)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch (ContinuesPlan)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations (successes)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.ConversionProofs
+  (successes_add successes_three successes_take take_full payloadAt)
+
+private def materialBatchInput {L : Type} (original : Value L)
+    (values : Nat → Value L) (depth : Nat) : Value L :=
+  if depth == 0 then original else values (3 * depth - 1)
+
+private def materialBatchBlock {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (dest original : Value L)
+    (values : Nat → Value L) (depth : Nat) : List (Event L) :=
+  [.call bindings.axes [dest],
+   .call bindings.broadcastedConstructor
+     [bindings.identity, JuliaLean.base.boot.tupleV core [materialBatchInput original values depth], values (3 * depth)],
+   .call bindings.instantiate [values (3 * depth + 1)]]
+
+private theorem materialBatchEventsSucc {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (dest original : Value L) (values : Nat → Value L) (depth : Nat) :
+    prefixEvents core bindings dest original values (depth + 1) =
+      prefixEvents core bindings dest original values depth ++ materialBatchBlock core bindings dest original values depth := by
+  simp only [prefixEvents, materialBatchBlock, materialBatchInput, List.range_succ,
+    List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
+private theorem materialBatchEventsLength {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (dest original : Value L) (values : Nat → Value L) (depth : Nat) :
+    (prefixEvents core bindings dest original values depth).length = 3 * depth := by
+  induction depth with
+  | zero => rfl
+  | succ depth ih =>
+      rw [materialBatchEventsSucc, List.length_append, ih]
+      simp only [materialBatchBlock, List.length_cons, List.length_nil]
+      omega
+
+private theorem materialBatchPrefix {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback) :
+    fallbackBang (observingMaterial core select) bindings dest original
+      ⟨initial, successes (3 * depth) values worlds ++ suffix, history⟩ =
+    fallbackBang (observingMaterial core select) bindings dest (materialBatchInput original values depth)
+      ⟨payloadAt initial worlds depth, suffix,
+        history ++ prefixEvents core bindings dest original values depth⟩ := by
+  revert recursive
+  induction depth generalizing suffix with
+  | zero =>
+      intro recursive
+      simp only [Nat.mul_zero, successes, List.range_zero, List.map_nil, List.nil_append,
+        payloadAt, materialBatchInput, show ((0 : Nat) == 0) = true from rfl, ite_true,
+        prefixEvents, List.flatMap_nil, List.append_nil]
+  | succ depth ih =>
+      intro recursive
+      have countEq : 3 * (depth + 1) = 3 * depth + 3 := by omega
+      have lastEq : 3 * (depth + 1) - 1 = 3 * depth + 2 := by omega
+      have nonzero : (depth + 1 == 0) = false := by simp
+      rw [countEq, successes_add, List.append_assoc]
+      rw [ih (suffix := successes 3 (fun i => values (3 * depth + i))
+        (fun i => worlds (3 * depth + i)) ++ suffix)
+        (fun step h => recursive step (by omega))]
+      unfold fallbackBang
+      rw [run.eq_def]
+      simp only [observingMaterial, observingOps, successes_three,
+        List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.tupleV,
+        recursive depth (Nat.lt_succ_self depth), materialBatchEventsSucc, materialBatchBlock,
+        materialBatchInput, payloadAt, nonzero, Bool.false_eq_true, ite_false,
+        lastEq, Nat.add_zero, List.append_assoc]
+
+private theorem materialBatchTakeBlocks {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (dest original : Value L) (values : Nat → Value L)
+    (depth count : Nat) (bound : count ≤ depth) :
+    (prefixEvents core bindings dest original values depth).take (3 * count) =
+      prefixEvents core bindings dest original values count := by
+  revert count
+  induction depth with
+  | zero =>
+      intro count bound
+      have hc : count = 0 := by omega
+      subst count
+      rfl
+  | succ depth ih =>
+      intro count bound
+      by_cases earlier : count ≤ depth
+      · rw [materialBatchEventsSucc, List.take_append, materialBatchEventsLength]
+        have noTail : 3 * count - 3 * depth = 0 := by omega
+        rw [noTail, List.take_zero, List.append_nil, ih count earlier]
+      · have last : count = depth + 1 := by omega
+        subst count
+        exact take_full _ _ (by rw [materialBatchEventsLength]; omega)
+
+private theorem materialBatchTakeInside {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (bindings : Bindings L) (dest original : Value L) (values : Nat → Value L)
+    (depth step offset : Nat) (tail : List (Event L))
+    (stepBound : step < depth) (offsetBound : offset < 3) :
+    (prefixEvents core bindings dest original values depth ++ tail).take (3 * step + offset + 1) =
+      prefixEvents core bindings dest original values step ++
+        (materialBatchBlock core bindings dest original values step).take (offset + 1) := by
+  have within : 3 * step + offset + 1 ≤ 3 * (step + 1) := by omega
+  have blocks : (prefixEvents core bindings dest original values depth ++ tail).take (3 * (step + 1)) =
+      prefixEvents core bindings dest original values (step + 1) := by
+    rw [List.take_append, materialBatchEventsLength]
+    have noTail : 3 * (step + 1) - 3 * depth = 0 := by omega
+    rw [noTail, List.take_zero, List.append_nil, materialBatchTakeBlocks core bindings dest original values depth
+      (step + 1) (by omega)]
+  have front := congrArg (fun events : List (Event L) => events.take (3 * step + offset + 1)) blocks
+  simp only [List.take_take, Nat.min_eq_left within, Nat.min_eq_right within] at front
+  rw [front, materialBatchEventsSucc, List.take_append, materialBatchEventsLength]
+  have allPrevious : (prefixEvents core bindings dest original values step).take (3 * step + offset + 1) =
+      prefixEvents core bindings dest original values step :=
+    take_full _ _ (by rw [materialBatchEventsLength]; omega)
+  have remaining : 3 * step + offset + 1 - 3 * step = offset + 1 := by omega
+  rw [allPrevious, remaining]
+
+private theorem materialBatchThrow {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (tail : List (Event L)) (error : Value L) (failureWorld : W)
+    (recursive : ∀ step, step + 1 < depth →
+      select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback)
+    (positionBound : position < 3 * depth) :
+    fallbackBang (observingMaterial core select) bindings dest original
+      ⟨initial, successes position values worlds ++ .thrown error failureWorld :: remaining, history⟩ =
+      some (.error (error, ⟨failureWorld, remaining,
+        history ++ (prefixEvents core bindings dest original values depth ++ tail).take (position + 1)⟩)) := by
+  let completed := position / 3
+  let offset := position % 3
+  have splitPosition : position = 3 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 3 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [materialBatchPrefix core select bindings dest original values worlds initial history
+    (successes offset (fun i => values (3 * completed + i))
+      (fun i => worlds (3 * completed + i)) ++ .thrown error failureWorld :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  rw [materialBatchTakeInside core bindings dest original values depth completed offset tail completedBound offsetBound]
+  have offsetCases : offset = 0 ∨ offset = 1 ∨ offset = 2 := by omega
+  unfold fallbackBang
+  rcases offsetCases with offsetCase | offsetCase | offsetCase <;> rw [run.eq_def] <;>
+    simp only [offsetCase, observingMaterial, observingOps, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.tupleV,
+      Nat.add_zero, Nat.reduceAdd, materialBatchBlock, List.take, List.append_assoc]
+
+private theorem materialBatchDiverge {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (recursive : ∀ step, step + 1 < depth →
+      select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback)
+    (positionBound : position < 3 * depth) :
+    fallbackBang (observingMaterial core select) bindings dest original
+      ⟨initial, successes position values worlds ++ .diverged :: remaining, history⟩ = none := by
+  let completed := position / 3
+  let offset := position % 3
+  have splitPosition : position = 3 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 3 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [materialBatchPrefix core select bindings dest original values worlds initial history
+    (successes offset (fun i => values (3 * completed + i))
+      (fun i => worlds (3 * completed + i)) ++ .diverged :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  have offsetCases : offset = 0 ∨ offset = 1 ∨ offset = 2 := by omega
+  unfold fallbackBang
+  rcases offsetCases with offsetCase | offsetCase | offsetCase <;> rw [run.eq_def] <;>
+    simp only [offsetCase, observingMaterial, observingOps, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.tupleV,
+      Nat.add_zero, Nat.reduceAdd]
+
+private theorem materialBatchTerminal {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback) :
+    fallbackBang (observingMaterial core select) bindings dest original
+      ⟨initial, successes (3 * (depth + 1)) values worlds ++ remaining, history⟩ =
+    run (observingMaterial core select) bindings
+      (select dest (values (3 * depth + 2)) (worlds (3 * depth + 2))) dest (values (3 * depth + 2))
+      ⟨worlds (3 * depth + 2), remaining,
+        history ++ prefixEvents core bindings dest original values (depth + 1)⟩ := by
+  have countEq : 3 * (depth + 1) = 3 * depth + 3 := by omega
+  rw [countEq, successes_add, List.append_assoc,
+    materialBatchPrefix core select bindings dest original values worlds initial history
+      (successes 3 (fun i => values (3 * depth + i))
+        (fun i => worlds (3 * depth + i)) ++ remaining) depth recursive]
+  unfold fallbackBang
+  rw [run.eq_def]
+  simp only [observingMaterial, observingOps, successes_three,
+    List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.tupleV,
+    materialBatchEventsSucc, materialBatchBlock, Nat.add_zero, List.append_assoc]
+
+private theorem materialBatchContinues {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat) (positive : 0 < depth)
+    (recursive : ∀ step, step < depth →
+      select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback) :
+    ContinuesPlan (fallbackBang (observingMaterial core select) bindings dest original)
+      values worlds initial history suffix (prefixEvents core bindings dest original values depth) := by
+  unfold ContinuesPlan PrefixFailures
+  simp only [materialBatchEventsLength]
+  change 0 < 3 * depth ∧ fallbackBang (observingMaterial core select) bindings dest original
+    ⟨initial, successes (3 * depth) values worlds, history⟩ = none ∧ _
+  refine ⟨by omega, ?_, ?_, ?_⟩
+  · have h := materialBatchPrefix core select bindings dest original values worlds initial history [] depth recursive
+    simp only [List.append_nil] at h
+    rw [h]
+    unfold fallbackBang
+    rw [run.eq_def]
+    rfl
+  · intro position error failureWorld
+    have bound : position.val < 3 * depth := by simpa only [materialBatchEventsLength] using position.isLt
+    change fallbackBang (observingMaterial core select) bindings dest original ⟨initial,
+      (successes (3 * depth) values worlds).take position.val ++ [Reply.thrown error failureWorld] ++
+        ((successes (3 * depth) values worlds).drop (position.val + 1) ++ suffix), history⟩ = _
+    rw [successes_take (3 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [successes, List.append_nil, List.cons_append, List.nil_append, List.append_assoc] using
+      materialBatchThrow core select bindings dest original values worlds initial history
+        ((successes (3 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val [] error failureWorld (fun step h => recursive step (by omega)) bound
+  · intro position
+    have bound : position.val < 3 * depth := by simpa only [materialBatchEventsLength] using position.isLt
+    change fallbackBang (observingMaterial core select) bindings dest original ⟨initial,
+      (successes (3 * depth) values worlds).take position.val ++ [Reply.diverged] ++
+        (successes (3 * depth) values worlds).drop (position.val + 1) ++ suffix, history⟩ = _
+    rw [successes_take (3 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+      materialBatchDiverge core select bindings dest original values worlds initial history
+        ((successes (3 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val (fun step h => recursive step (by omega)) bound
+
+private def materialBatchTail {L : Type} (bindings : Bindings L) (dest ready : Value L)
+    (values : Nat → Value L) (offset : Nat) : Method → List (Event L)
+  | .fallback => []
+  | .other => [.call bindings.materializeBang [dest, ready]]
+  | .broadcasted => [.call bindings.combineStyles [dest, ready],
+      .call bindings.materializeBang [values offset, dest, ready]]
+
+private theorem materialBatchTailSuccess {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L) (method : Method)
+    (dest ready : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (offset : Nat) (initial : W) (history : List (Event L)) (suffix : List (Reply W L))
+    (terminal : method ≠ .fallback) :
+    let tail := materialBatchTail bindings dest ready values offset method
+    run (observingMaterial core select) bindings method dest ready
+      ⟨initial, successes tail.length (fun i => values (offset + i))
+        (fun i => worlds (offset + i)) ++ suffix, history⟩ =
+      some (.ok (values (offset + tail.length - 1),
+        ⟨worlds (offset + tail.length - 1), suffix, history ++ tail⟩)) := by
+  have oneLast : offset + 1 - 1 = offset := by omega
+  have twoLast : offset + 2 - 1 = offset + 1 := by omega
+  cases method with
+  | fallback => exact False.elim (terminal rfl)
+  | other =>
+      rw [run.eq_def]
+      simp only [materialBatchTail, observingMaterial, observingOps, successes,
+        List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+        List.length_cons, List.length_nil, List.nil_append, List.cons_append,
+        observe, Nat.reduceAdd, Nat.add_zero, oneLast]
+  | broadcasted =>
+      rw [run.eq_def]
+      simp only [broadcastedBang, materialBatchTail, observingMaterial, observingOps, successes,
+        List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+        List.length_cons, List.length_nil, List.nil_append, List.cons_append,
+        bind_apply, observe, Nat.reduceAdd, Nat.add_zero, twoLast, List.append_assoc]
+
+private theorem materialBatchTailThrow {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L) (method : Method)
+    (dest ready : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (offset : Nat) (initial : W) (history : List (Event L)) (remaining : List (Reply W L))
+    (position : Nat) (error : Value L) (failureWorld : W)
+    (bound : position < (materialBatchTail bindings dest ready values offset method).length) :
+    run (observingMaterial core select) bindings method dest ready
+      ⟨initial, successes position (fun i => values (offset + i))
+        (fun i => worlds (offset + i)) ++ .thrown error failureWorld :: remaining, history⟩ =
+      some (.error (error, ⟨failureWorld, remaining,
+        history ++ (materialBatchTail bindings dest ready values offset method).take (position + 1)⟩)) := by
+  cases method with
+  | fallback => simp only [materialBatchTail, List.length_nil] at bound; omega
+  | other =>
+      have hp : position = 0 := by have h : position < 1 := bound; omega
+      subst position
+      rw [run.eq_def]
+      rfl
+  | broadcasted =>
+      have hp : position = 0 ∨ position = 1 := by have h : position < 2 := bound; omega
+      rcases hp with rfl | rfl <;> rw [run.eq_def] <;>
+        simp only [broadcastedBang, materialBatchTail, observingMaterial, observingOps,
+          successes, List.range_succ, List.range_zero, List.map_cons, List.map_nil,
+          List.map_append, List.nil_append, List.cons_append, bind_apply, observe,
+          Nat.add_zero, List.take, List.append_assoc]
+
+private theorem materialBatchTailDiverge {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L) (method : Method)
+    (dest ready : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (offset : Nat) (initial : W) (history : List (Event L)) (remaining : List (Reply W L))
+    (position : Nat)
+    (bound : position < (materialBatchTail bindings dest ready values offset method).length) :
+    run (observingMaterial core select) bindings method dest ready
+      ⟨initial, successes position (fun i => values (offset + i))
+        (fun i => worlds (offset + i)) ++ .diverged :: remaining, history⟩ = none := by
+  cases method with
+  | fallback => simp only [materialBatchTail, List.length_nil] at bound; omega
+  | other =>
+      have hp : position = 0 := by have h : position < 1 := bound; omega
+      subst position
+      rw [run.eq_def]
+      rfl
+  | broadcasted =>
+      have hp : position = 0 ∨ position = 1 := by have h : position < 2 := bound; omega
+      rcases hp with rfl | rfl <;> rw [run.eq_def] <;>
+        simp only [broadcastedBang, observingMaterial, observingOps, successes,
+          List.range_succ, List.range_zero, List.map_cons, List.map_nil,
+          List.map_append, List.nil_append, List.cons_append, bind_apply, observe, Nat.add_zero]
+
+private theorem materialBatchReturns {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat) (method : Method)
+    (recursive : ∀ step, step < depth →
+      select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback)
+    (selected : select dest (values (3 * depth + 2)) (worlds (3 * depth + 2)) = method)
+    (terminal : method ≠ .fallback) :
+    let tail := materialBatchTail bindings dest (values (3 * depth + 2)) values (3 * (depth + 1)) method
+    FollowsPlan (fallbackBang (observingMaterial core select) bindings dest original)
+      values worlds initial history suffix
+      (prefixEvents core bindings dest original values (depth + 1) ++ tail)
+      (values (3 * (depth + 1) + tail.length - 1)) := by
+  let count := 3 * (depth + 1)
+  let tail := materialBatchTail bindings dest (values (3 * depth + 2)) values count method
+  have traceLength : (prefixEvents core bindings dest original values (depth + 1) ++ tail).length =
+      count + tail.length := by rw [List.length_append, materialBatchEventsLength]
+  unfold FollowsPlan
+  dsimp only
+  rw [traceLength]
+  refine ⟨by dsimp [count]; omega, ?_, ?_, ?_⟩
+  · change fallbackBang (observingMaterial core select) bindings dest original
+      ⟨initial, successes (count + tail.length) values worlds ++ suffix, history⟩ = _
+    rw [successes_add, List.append_assoc,
+      materialBatchTerminal core select bindings dest original values worlds initial history
+        (successes tail.length (fun i => values (count + i))
+          (fun i => worlds (count + i)) ++ suffix) depth recursive, selected]
+    simpa only [List.append_assoc, tail] using
+      materialBatchTailSuccess core select bindings method dest (values (3 * depth + 2))
+        values worlds count (worlds (3 * depth + 2))
+        (history ++ prefixEvents core bindings dest original values (depth + 1)) suffix terminal
+  · intro position error failureWorld
+    have bound : position.val < count + tail.length := position.isLt
+    change fallbackBang (observingMaterial core select) bindings dest original ⟨initial,
+      (successes (count + tail.length) values worlds).take position.val ++ [.thrown error failureWorld] ++
+        ((successes (count + tail.length) values worlds).drop (position.val + 1) ++ suffix), history⟩ = _
+    rw [successes_take (count + tail.length) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < count
+    · simpa only [successes, List.cons_append, List.nil_append, List.append_assoc] using
+        materialBatchThrow core select bindings dest original values worlds initial history
+          ((successes (count + tail.length) values worlds).drop (position.val + 1) ++ suffix)
+          (depth + 1) position.val tail error failureWorld
+          (fun step h => recursive step (by omega)) early
+    · let extra := position.val - count
+      have splitPosition : position.val = count + extra := by dsimp [extra]; omega
+      have extraBound : extra < tail.length := by dsimp [extra]; omega
+      rw [splitPosition]
+      rw [successes_add count extra values worlds]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := materialBatchTerminal core select bindings dest original values worlds initial history
+        (successes extra (fun i => values (count + i)) (fun i => worlds (count + i)) ++
+          Reply.thrown error failureWorld :: ((successes (count + tail.length) values worlds).drop
+            (count + extra + 1) ++ suffix)) depth recursive
+      rw [show 3 * (depth + 1) = count from rfl] at h
+      rw [h, selected]
+      have whole : (prefixEvents core bindings dest original values (depth + 1)).take (count + extra + 1) =
+          prefixEvents core bindings dest original values (depth + 1) :=
+        take_full _ _ (by rw [materialBatchEventsLength]; dsimp [count]; omega)
+      have rest : count + extra + 1 - count = extra + 1 := by omega
+      rw [List.take_append, whole, materialBatchEventsLength]
+      change _ = some (Except.error (error, (⟨failureWorld, _,
+        history ++ (prefixEvents core bindings dest original values (depth + 1) ++ tail.take (count + extra + 1 - count))⟩ :
+          ProbeWorld W L)))
+      rw [rest]
+      simpa only [successes, List.append_assoc, tail] using
+        materialBatchTailThrow core select bindings method dest (values (3 * depth + 2)) values worlds count
+          (worlds (3 * depth + 2)) (history ++ prefixEvents core bindings dest original values (depth + 1))
+          ((successes (count + tail.length) values worlds).drop (count + extra + 1) ++ suffix)
+          extra error failureWorld extraBound
+  · intro position
+    have bound : position.val < count + tail.length := position.isLt
+    change fallbackBang (observingMaterial core select) bindings dest original ⟨initial,
+      (successes (count + tail.length) values worlds).take position.val ++ [.diverged] ++
+        (successes (count + tail.length) values worlds).drop (position.val + 1) ++ suffix, history⟩ = none
+    rw [successes_take (count + tail.length) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < count
+    · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        materialBatchDiverge core select bindings dest original values worlds initial history
+          ((successes (count + tail.length) values worlds).drop (position.val + 1) ++ suffix)
+          (depth + 1) position.val (fun step h => recursive step (by omega)) early
+    · let extra := position.val - count
+      have splitPosition : position.val = count + extra := by dsimp [extra]; omega
+      have extraBound : extra < tail.length := by dsimp [extra]; omega
+      rw [splitPosition]
+      rw [successes_add count extra values worlds]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := materialBatchTerminal core select bindings dest original values worlds initial history
+        (successes extra (fun i => values (count + i)) (fun i => worlds (count + i)) ++
+          Reply.diverged :: ((successes (count + tail.length) values worlds).drop
+            (count + extra + 1) ++ suffix)) depth recursive
+      rw [show 3 * (depth + 1) = count from rfl] at h
+      rw [h, selected]
+      simpa only [List.append_assoc, tail] using
+        materialBatchTailDiverge core select bindings method dest (values (3 * depth + 2)) values worlds count
+          (worlds (3 * depth + 2)) (history ++ prefixEvents core bindings dest original values (depth + 1))
+          ((successes (count + tail.length) values worlds).drop (count + extra + 1) ++ suffix)
+          extra extraBound
+
+private theorem materialBatchFrontier {W L : Type}
+    (select : Value L → Value L → W → Method) (dest : Value L)
+    (values : Nat → Value L) (worlds : Nat → W) (remaining start : Nat) :
+    let cut := frontier select dest values worlds remaining start
+    start ≤ cut.1 ∧ cut.1 ≤ start + remaining ∧
+      (∀ step, start ≤ step → step + 1 < cut.1 →
+        select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback) ∧
+      match cut.2 with
+      | .fallback => cut.1 = start + remaining ∧
+          ∀ step, start ≤ step → step < cut.1 →
+            select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback
+      | .broadcasted => start < cut.1 ∧
+          select dest (values (3 * cut.1 - 1)) (worlds (3 * cut.1 - 1)) = .broadcasted
+      | .other => start < cut.1 ∧
+          select dest (values (3 * cut.1 - 1)) (worlds (3 * cut.1 - 1)) = .other := by
+  induction remaining generalizing start with
+  | zero =>
+      simp only [frontier, Nat.add_zero]
+      refine ⟨Nat.le_refl _, Nat.le_refl _, ?_, True.intro, ?_⟩
+      · intro step lower upper
+        omega
+      · intro step lower upper
+        omega
+  | succ remaining ih =>
+      simp only [frontier]
+      cases selected : select dest (values (3 * start + 2)) (worlds (3 * start + 2)) with
+      | fallback =>
+          have next := ih (start + 1)
+          cases cut : frontier select dest values worlds remaining (start + 1) with
+          | mk count method =>
+              simp only [cut] at next ⊢
+              rcases next with ⟨lower, upper, prior, final⟩
+              refine ⟨by omega, by omega, ?_, ?_⟩
+              · intro step hs he
+                by_cases first : step = start
+                · subst step
+                  exact selected
+                · exact prior step (by omega) he
+              · cases method with
+                | fallback =>
+                    refine ⟨by omega, ?_⟩
+                    intro step hs he
+                    by_cases first : step = start
+                    · subst step
+                      exact selected
+                    · exact final.2 step (by omega) he
+                | broadcasted => exact ⟨by omega, final.2⟩
+                | other => exact ⟨by omega, final.2⟩
+      | broadcasted =>
+          have last : 3 * (start + 1) - 1 = 3 * start + 2 := by omega
+          dsimp only
+          refine ⟨by omega, by omega, ?_, by omega, ?_⟩
+          · intro step lower upper
+            omega
+          · simpa only [last] using selected
+      | other =>
+          have last : 3 * (start + 1) - 1 = 3 * start + 2 := by omega
+          dsimp only
+          refine ⟨by omega, by omega, ?_, by omega, ?_⟩
+          · intro step lower upper
+            omega
+          · simpa only [last] using selected
+
+private theorem fallbackBangRuntime_proven_body : FallbackBangRuntime := by
+  intro W L core select bindings dest original values worlds initial history suffix window
+  have facts := materialBatchFrontier select dest values worlds (window + 1) 0
+  cases cut : frontier select dest values worlds (window + 1) 0 with
+  | mk count method =>
+      simp only [cut, Nat.zero_add] at facts ⊢
+      rcases facts with ⟨lower, upper, prior, final⟩
+      have positive : 0 < count := by
+        cases method with
+        | fallback => have h := final.1; omega
+        | broadcasted => exact final.1
+        | other => exact final.1
+      refine ⟨positive, upper, materialBatchEventsLength _ _ _ _ _ _, ?_⟩
+      cases method with
+      | fallback =>
+          have recursive : ∀ step, step < count →
+              select dest (values (3 * step + 2)) (worlds (3 * step + 2)) = .fallback := by
+            intro step bound
+            exact final.2 step (Nat.zero_le _) bound
+          have h := materialBatchContinues core select bindings dest original values worlds initial history suffix
+            count positive recursive
+          change _ ∧ PrefixFailures _ _ _ _ _ _ _
+          simpa only [materialBatchEventsLength] using h.2
+      | broadcasted =>
+          have countEq : count - 1 + 1 = count := by omega
+          have lastEq : 3 * (count - 1) + 2 = 3 * count - 1 := by omega
+          have h := materialBatchReturns core select bindings dest original values worlds initial history suffix
+            (count - 1) .broadcasted
+            (fun step bound => prior step (Nat.zero_le _) (by omega))
+            (by simpa only [lastEq] using final.2) (by intro h; cases h)
+          simpa only [countEq, lastEq, materialBatchTail, List.length_cons, List.length_nil,
+            Nat.reduceAdd, show 3 * count + 2 - 1 = 3 * count + 1 from by omega] using h
+      | other =>
+          have countEq : count - 1 + 1 = count := by omega
+          have lastEq : 3 * (count - 1) + 2 = 3 * count - 1 := by omega
+          have h := materialBatchReturns core select bindings dest original values worlds initial history suffix
+            (count - 1) .other
+            (fun step bound => prior step (Nat.zero_le _) (by omega))
+            (by simpa only [lastEq] using final.2) (by intro h; cases h)
+          simpa only [countEq, lastEq, materialBatchTail, List.length_cons, List.length_nil,
+            Nat.reduceAdd, Nat.add_sub_cancel] using h
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion
+
+theorem fallbackBangRuntime_proven :
+    JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion.FallbackBangRuntime :=
+  fallbackBangRuntime_proven_body
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.MaterialRecursion
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch
+
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.CopyDispatch
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.NewIndex (FollowsPlan PrefixFailures)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations (successes)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.ConversionProofs
+  (successes_add successes_take take_full)
+open JuliaLean.Derived.Topic11.Group10.AxesProofs (find_range_none find_range_some)
+
+private def copyBatchPayload {W : Type} (initial : W) (worlds : Nat → W) : Nat → W
+  | 0 => initial
+  | depth + 1 => worlds (2 * (depth + 1) - 1)
+
+private def copyBatchBlock {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth : Nat) : List (Event L) :=
+  [.applyType bindings.broadcasted [JuliaLean.base.boot.coreV core "Nothing"],
+   .call bindings.convert [values (2 * depth), sourceAt original values depth]]
+
+private theorem copyBatchEventsSucc {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth : Nat) :
+    conversionEvents core bindings original values (depth + 1) =
+      conversionEvents core bindings original values depth ++ copyBatchBlock core bindings original values depth := by
+  simp only [conversionEvents, copyBatchBlock, List.range_succ, List.flatMap_append,
+    List.flatMap_cons, List.flatMap_nil, List.append_nil]
+
+private theorem copyBatchEventsLength {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth : Nat) :
+    (conversionEvents core bindings original values depth).length = 2 * depth := by
+  induction depth with
+  | zero => rfl
+  | succ depth ih =>
+      rw [copyBatchEventsSucc, List.length_append, ih]
+      simp only [copyBatchBlock, List.length_cons, List.length_nil]
+      omega
+
+private theorem copyBatchPrefix {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic) :
+    generic (observingCopy core select) bindings dest original
+      ⟨initial, successes (2 * depth) values worlds ++ suffix, history⟩ =
+    generic (observingCopy core select) bindings dest (sourceAt original values depth)
+      ⟨copyBatchPayload initial worlds depth, suffix,
+        history ++ conversionEvents core bindings original values depth⟩ := by
+  revert recursive
+  induction depth generalizing suffix with
+  | zero =>
+      intro recursive
+      simp only [Nat.mul_zero, successes, List.range_zero, List.map_nil, List.nil_append,
+        copyBatchPayload, sourceAt, conversionEvents, List.flatMap_nil, List.append_nil]
+  | succ depth ih =>
+      intro recursive
+      have countEq : 2 * (depth + 1) = 2 * depth + 2 := by omega
+      have lastEq : 2 * (depth + 1) - 1 = 2 * depth + 1 := by omega
+      rw [countEq, successes_add, List.append_assoc]
+      rw [ih (suffix := successes 2 (fun i => values (2 * depth + i))
+        (fun i => worlds (2 * depth + i)) ++ suffix)
+        (fun step h => recursive step (by omega))]
+      unfold generic
+      rw [run.eq_def]
+      simp only [observingCopy, observingOps, convertNothing, successes,
+        List.range_succ, List.range_zero, List.map_append, List.map_cons, List.map_nil,
+        List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.coreV,
+        recursive depth (Nat.lt_succ_self depth), copyBatchEventsSucc, copyBatchBlock,
+        sourceAt, copyBatchPayload, lastEq, Nat.add_zero, Nat.reduceAdd, List.append_assoc]
+
+private theorem copyBatchTakeBlocks {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth count : Nat) (bound : count ≤ depth) :
+    (conversionEvents core bindings original values depth).take (2 * count) =
+      conversionEvents core bindings original values count := by
+  revert count
+  induction depth with
+  | zero =>
+      intro count bound
+      have hc : count = 0 := by omega
+      subst count
+      rfl
+  | succ depth ih =>
+      intro count bound
+      by_cases earlier : count ≤ depth
+      · rw [copyBatchEventsSucc, List.take_append, copyBatchEventsLength]
+        have noTail : 2 * count - 2 * depth = 0 := by omega
+        rw [noTail, List.take_zero, List.append_nil, ih count earlier]
+      · have last : count = depth + 1 := by omega
+        subst count
+        exact take_full _ _ (by rw [copyBatchEventsLength]; omega)
+
+private theorem copyBatchTakeInside {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (original : Value L) (values : Nat → Value L) (depth step offset : Nat)
+    (tail : List (Event L)) (stepBound : step < depth) (offsetBound : offset < 2) :
+    (conversionEvents core bindings original values depth ++ tail).take (2 * step + offset + 1) =
+      conversionEvents core bindings original values step ++
+        (copyBatchBlock core bindings original values step).take (offset + 1) := by
+  have within : 2 * step + offset + 1 ≤ 2 * (step + 1) := by omega
+  have blocks : (conversionEvents core bindings original values depth ++ tail).take (2 * (step + 1)) =
+      conversionEvents core bindings original values (step + 1) := by
+    rw [List.take_append, copyBatchEventsLength]
+    have noTail : 2 * (step + 1) - 2 * depth = 0 := by omega
+    rw [noTail, List.take_zero, List.append_nil, copyBatchTakeBlocks core bindings original values depth
+      (step + 1) (by omega)]
+  have front := congrArg (fun events : List (Event L) => events.take (2 * step + offset + 1)) blocks
+  simp only [List.take_take, Nat.min_eq_left within, Nat.min_eq_right within] at front
+  rw [front, copyBatchEventsSucc, List.take_append, copyBatchEventsLength]
+  have allPrevious : (conversionEvents core bindings original values step).take (2 * step + offset + 1) =
+      conversionEvents core bindings original values step :=
+    take_full _ _ (by rw [copyBatchEventsLength]; omega)
+  have remaining : 2 * step + offset + 1 - 2 * step = offset + 1 := by omega
+  rw [allPrevious, remaining]
+
+private theorem copyBatchThrow {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (tail : List (Event L)) (error : Value L) (failureWorld : W)
+    (recursive : ∀ step, step + 1 < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic)
+    (positionBound : position < 2 * depth) :
+    generic (observingCopy core select) bindings dest original
+      ⟨initial, successes position values worlds ++ .thrown error failureWorld :: remaining, history⟩ =
+      some (.error (error, ⟨failureWorld, remaining,
+        history ++ (conversionEvents core bindings original values depth ++ tail).take (position + 1)⟩)) := by
+  let completed := position / 2
+  let offset := position % 2
+  have splitPosition : position = 2 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 2 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [copyBatchPrefix core select bindings dest original values worlds initial history
+    (successes offset (fun i => values (2 * completed + i))
+      (fun i => worlds (2 * completed + i)) ++ .thrown error failureWorld :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  rw [copyBatchTakeInside core bindings original values depth completed offset tail completedBound offsetBound]
+  have offsetCases : offset = 0 ∨ offset = 1 := by omega
+  unfold generic
+  rcases offsetCases with offsetCase | offsetCase <;> rw [run.eq_def] <;>
+    simp only [offsetCase, observingCopy, observingOps, convertNothing, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.coreV,
+      Nat.add_zero, Nat.reduceAdd, copyBatchBlock, List.take, List.append_assoc]
+
+private theorem copyBatchDiverge {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth position : Nat)
+    (recursive : ∀ step, step + 1 < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic)
+    (positionBound : position < 2 * depth) :
+    generic (observingCopy core select) bindings dest original
+      ⟨initial, successes position values worlds ++ .diverged :: remaining, history⟩ = none := by
+  let completed := position / 2
+  let offset := position % 2
+  have splitPosition : position = 2 * completed + offset := by dsimp [completed, offset]; omega
+  have completedBound : completed < depth := by dsimp [completed]; omega
+  have offsetBound : offset < 2 := by dsimp [offset]; omega
+  rw [splitPosition, successes_add, List.append_assoc]
+  rw [copyBatchPrefix core select bindings dest original values worlds initial history
+    (successes offset (fun i => values (2 * completed + i))
+      (fun i => worlds (2 * completed + i)) ++ .diverged :: remaining)
+    completed (fun step h => recursive step (by omega))]
+  have offsetCases : offset = 0 ∨ offset = 1 := by omega
+  unfold generic
+  rcases offsetCases with offsetCase | offsetCase <;> rw [run.eq_def] <;>
+    simp only [offsetCase, observingCopy, observingOps, convertNothing, successes,
+      List.range_succ, List.range_zero, List.map_cons, List.map_nil, List.map_append,
+      List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.coreV,
+      Nat.add_zero, Nat.reduceAdd]
+
+private theorem copyBatchTerminal {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (remaining : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic) :
+    generic (observingCopy core select) bindings dest original
+      ⟨initial, successes (2 * (depth + 1)) values worlds ++ remaining, history⟩ =
+    run (observingCopy core select) bindings
+      (select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)))
+      dest (values (2 * depth + 1))
+      ⟨worlds (2 * depth + 1), remaining,
+        history ++ conversionEvents core bindings original values (depth + 1)⟩ := by
+  have countEq : 2 * (depth + 1) = 2 * depth + 2 := by omega
+  rw [countEq, successes_add, List.append_assoc,
+    copyBatchPrefix core select bindings dest original values worlds initial history
+      (successes 2 (fun i => values (2 * depth + i))
+        (fun i => worlds (2 * depth + i)) ++ remaining) depth recursive]
+  unfold generic
+  rw [run.eq_def]
+  simp only [observingCopy, observingOps, convertNothing, successes,
+    List.range_succ, List.range_zero, List.map_append, List.map_cons, List.map_nil,
+    List.cons_append, List.nil_append, bind_apply, observe, JuliaLean.base.boot.coreV,
+    copyBatchEventsSucc, copyBatchBlock, Nat.add_zero, Nat.reduceAdd, List.append_assoc]
+
+private theorem copyBatchContinues {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat) (positive : 0 < depth)
+    (recursive : ∀ step, step < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic) :
+    ContinuesPlan (generic (observingCopy core select) bindings dest original)
+      values worlds initial history suffix (conversionEvents core bindings original values depth) := by
+  unfold ContinuesPlan PrefixFailures
+  simp only [copyBatchEventsLength]
+  change 0 < 2 * depth ∧
+    generic (observingCopy core select) bindings dest original
+      ⟨initial, successes (2 * depth) values worlds, history⟩ = none ∧ _
+  refine ⟨by omega, ?_, ?_, ?_⟩
+  · have h := copyBatchPrefix core select bindings dest original values worlds initial history [] depth recursive
+    simp only [List.append_nil] at h
+    rw [h]
+    unfold generic
+    rw [run.eq_def]
+    rfl
+  · intro position error failureWorld
+    have bound : position.val < 2 * depth := by simpa only [copyBatchEventsLength] using position.isLt
+    change generic (observingCopy core select) bindings dest original ⟨initial,
+      (successes (2 * depth) values worlds).take position.val ++ [Reply.thrown error failureWorld] ++
+        ((successes (2 * depth) values worlds).drop (position.val + 1) ++ suffix), history⟩ = _
+    rw [successes_take (2 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [successes, List.append_nil, List.cons_append, List.nil_append, List.append_assoc] using
+      copyBatchThrow core select bindings dest original values worlds initial history
+        ((successes (2 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val [] error failureWorld (fun step h => recursive step (by omega)) bound
+  · intro position
+    have bound : position.val < 2 * depth := by simpa only [copyBatchEventsLength] using position.isLt
+    change generic (observingCopy core select) bindings dest original ⟨initial,
+      (successes (2 * depth) values worlds).take position.val ++ [Reply.diverged] ++
+        (successes (2 * depth) values worlds).drop (position.val + 1) ++ suffix, history⟩ = _
+    rw [successes_take (2 * depth) position.val values worlds (Nat.le_of_lt bound)]
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+      copyBatchDiverge core select bindings dest original values worlds initial history
+        ((successes (2 * depth) values worlds).drop (position.val + 1) ++ suffix)
+        depth position.val (fun step h => recursive step (by omega)) bound
+
+private theorem copyBatchTerminalFailures {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic)
+    (terminal : isGeneric (select dest (values (2 * depth + 1)) (worlds (2 * depth + 1))) = false) :
+    let event := match select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) with
+      | .scalar => Event.call bindings.getproperty [values (2 * depth + 1), .symbol "f"]
+      | _ => Event.call bindings.copyTo [dest, values (2 * depth + 1)]
+    PrefixFailures (generic (observingCopy core select) bindings dest original)
+      values worlds initial history suffix
+      (conversionEvents core bindings original values (depth + 1) ++ [event]) := by
+  let event := match select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) with
+      | .scalar => Event.call bindings.getproperty [values (2 * depth + 1), .symbol "f"]
+      | _ => Event.call bindings.copyTo [dest, values (2 * depth + 1)]
+  let count := 2 * (depth + 1)
+  have traceLength : (conversionEvents core bindings original values (depth + 1) ++ [event]).length = count + 1 := by
+    simp only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add]
+    rfl
+  unfold PrefixFailures
+  dsimp only
+  rw [traceLength]
+  constructor
+  · intro position error failureWorld
+    have bound : position.val < count + 1 := position.isLt
+    change generic (observingCopy core select) bindings dest original ⟨initial,
+      (successes (count + 1) values worlds).take position.val ++ [.thrown error failureWorld] ++
+        ((successes (count + 1) values worlds).drop (position.val + 1) ++ suffix), history⟩ = _
+    rw [successes_take (count + 1) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < count
+    · simpa only [successes, List.cons_append, List.nil_append, List.append_assoc] using
+        copyBatchThrow core select bindings dest original values worlds initial history
+          ((successes (count + 1) values worlds).drop (position.val + 1) ++ suffix)
+          (depth + 1) position.val [event] error failureWorld
+          (fun step h => recursive step (by omega)) early
+    · have atLast : position.val = count := by omega
+      rw [atLast]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := copyBatchTerminal core select bindings dest original values worlds initial history
+        (Reply.thrown error failureWorld :: ((successes (count + 1) values worlds).drop (count + 1) ++ suffix))
+        depth recursive
+      rw [show count = 2 * (depth + 1) from rfl] at h ⊢
+      rw [h]
+      have whole : (conversionEvents core bindings original values (depth + 1) ++ [event]).take (count + 1) =
+          conversionEvents core bindings original values (depth + 1) ++ [event] :=
+        take_full _ _ (by rw [traceLength]; omega)
+      change _ = some (Except.error (error, (⟨failureWorld,
+        (successes (count + 1) values worlds).drop (count + 1) ++ suffix,
+        history ++ (conversionEvents core bindings original values (depth + 1) ++ [event]).take (count + 1)⟩ :
+          ProbeWorld W L)))
+      rw [whole]
+      cases selected : select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) with
+      | generic => simp only [selected, isGeneric] at terminal; cases terminal
+      | other =>
+          rw [run.eq_def]
+          simp only [observingCopy, observingOps, observe, event, selected, List.append_assoc, count]
+      | scalar =>
+          rw [run.eq_def]
+          simp only [scalarFast, observingCopy, observingOps, observe, bind_apply, event, selected, List.append_assoc, count]
+  · intro position
+    have bound : position.val < count + 1 := position.isLt
+    change generic (observingCopy core select) bindings dest original ⟨initial,
+      (successes (count + 1) values worlds).take position.val ++ [.diverged] ++
+        (successes (count + 1) values worlds).drop (position.val + 1) ++ suffix, history⟩ = none
+    rw [successes_take (count + 1) position.val values worlds (Nat.le_of_lt bound)]
+    by_cases early : position.val < count
+    · simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+        copyBatchDiverge core select bindings dest original values worlds initial history
+          ((successes (count + 1) values worlds).drop (position.val + 1) ++ suffix)
+          (depth + 1) position.val (fun step h => recursive step (by omega)) early
+    · have atLast : position.val = count := by omega
+      rw [atLast]
+      simp only [List.cons_append, List.nil_append, List.append_assoc]
+      have h := copyBatchTerminal core select bindings dest original values worlds initial history
+        (Reply.diverged :: ((successes (count + 1) values worlds).drop (count + 1) ++ suffix))
+        depth recursive
+      rw [show count = 2 * (depth + 1) from rfl] at h ⊢
+      rw [h]
+      cases selected : select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) with
+      | generic => simp only [selected, isGeneric] at terminal; cases terminal
+      | other => rw [run.eq_def]; rfl
+      | scalar => rw [run.eq_def]; rfl
+
+private theorem copyBatchOther {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic)
+    (terminal : select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) = .other) :
+    FollowsPlan (generic (observingCopy core select) bindings dest original)
+      values worlds initial history suffix
+      (conversionEvents core bindings original values (depth + 1) ++
+        [.call bindings.copyTo [dest, values (2 * depth + 1)]]) (values (2 * (depth + 1))) := by
+  have failures := copyBatchTerminalFailures core select bindings dest original values worlds initial history
+    suffix depth recursive (by rw [terminal]; rfl)
+  simp only [terminal] at failures
+  unfold FollowsPlan
+  simp only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add]
+  refine ⟨by omega, ?_, ?_, ?_⟩
+  · change generic (observingCopy core select) bindings dest original
+      ⟨initial, successes (2 * (depth + 1) + 1) values worlds ++ suffix, history⟩ = _
+    rw [successes_add, List.append_assoc,
+      copyBatchTerminal core select bindings dest original values worlds initial history
+        (successes 1 (fun i => values (2 * (depth + 1) + i))
+          (fun i => worlds (2 * (depth + 1) + i)) ++ suffix) depth recursive, terminal,
+      run.eq_def]
+    simp only [observingCopy, observingOps, successes, List.range_succ, List.range_zero,
+      List.map_append, List.map_cons, List.map_nil, List.nil_append, List.cons_append,
+      observe, Nat.add_zero, Nat.add_sub_cancel, List.append_assoc]
+  · intro pos error failed
+    simpa only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add] using
+      failures.1 pos error failed
+  · intro pos
+    simpa only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add] using
+      failures.2 pos
+
+private theorem copyBatchScalar {W L : Type} (core : CoreOps (ProbeWorld W L) L)
+    (select : Value L → Value L → W → Method) (bindings : Bindings L)
+    (dest original : Value L) (values : Nat → Value L) (worlds : Nat → W) (initial : W)
+    (history : List (Event L)) (suffix : List (Reply W L)) (depth : Nat)
+    (recursive : ∀ step, step < depth →
+      select dest (values (2 * step + 1)) (worlds (2 * step + 1)) = .generic)
+    (terminal : select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) = .scalar) :
+    ContinuesPlan (generic (observingCopy core select) bindings dest original)
+      values worlds initial history suffix
+      (conversionEvents core bindings original values (depth + 1) ++
+        [.call bindings.getproperty [values (2 * depth + 1), .symbol "f"]]) := by
+  have failures := copyBatchTerminalFailures core select bindings dest original values worlds initial history
+    suffix depth recursive (by rw [terminal]; rfl)
+  simp only [terminal] at failures
+  unfold ContinuesPlan
+  simp only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add]
+  refine ⟨by omega, ?_, ?_⟩
+  · change generic (observingCopy core select) bindings dest original
+      ⟨initial, successes (2 * (depth + 1) + 1) values worlds, history⟩ = none
+    have h := copyBatchTerminal core select bindings dest original values worlds initial history
+      (successes 1 (fun i => values (2 * (depth + 1) + i))
+        (fun i => worlds (2 * (depth + 1) + i))) depth recursive
+    rw [successes_add, h, terminal, run.eq_def]
+    dsimp only
+    let observed := observingCopy core select
+    let w : ProbeWorld W L := ⟨worlds (2 * depth + 1),
+      successes 1 (fun i => values (2 * (depth + 1) + i))
+        (fun i => worlds (2 * (depth + 1) + i)),
+      history ++ conversionEvents core bindings original values (depth + 1)⟩
+    let after : ProbeWorld W L := ⟨worlds (2 * (depth + 1)), [],
+      w.events ++ [.call bindings.getproperty [values (2 * depth + 1), .symbol "f"]]⟩
+    have consumed : observed.call bindings.getproperty [values (2 * depth + 1), .symbol "f"] w =
+        some (.ok (values (2 * (depth + 1)), after)) := by
+      simp [observed, w, after, observingCopy, observingOps, successes,
+        List.range_succ, observe]
+    by_cases same : (!observed.same (values (2 * (depth + 1))) bindings.identity) = true
+    · have fast : scalarFast observed.toCoreOps bindings dest (values (2 * depth + 1)) w =
+          some (.ok (none, after)) := by
+        simp only [scalarFast, bind_apply, consumed, if_pos same, pure_apply]
+      have fallback : convertNothing observed.toCoreOps bindings (values (2 * depth + 1)) after = none := by
+        simp [convertNothing, observed, observingCopy, observingOps, bind_apply, observe, after]
+      dsimp only [observed, w] at fast
+      dsimp only [observed] at fallback
+      rw [bind_apply, fast]
+      simp only [bind_apply, fallback]
+    · have fast : scalarFast observed.toCoreOps bindings dest (values (2 * depth + 1)) w = none := by
+        simp only [scalarFast, bind_apply, consumed, if_neg same]
+        rfl
+      dsimp only [observed, w] at fast
+      rw [bind_apply, fast]
+  · constructor
+    · intro pos error failed
+      simpa only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add] using
+        failures.1 pos error failed
+    · intro pos
+      simpa only [List.length_append, copyBatchEventsLength, List.length_cons, List.length_nil, Nat.zero_add] using
+        failures.2 pos
+
+private theorem genericRecursiveObservations_proven_body : GenericRecursiveObservations := by
+  intro W L core select bindings dest bc values worlds initial history suffix window
+  dsimp only
+  cases search : (List.range (window + 1)).find? (fun step =>
+      !(isGeneric (select dest (values (2 * step + 1)) (worlds (2 * step + 1))))) with
+  | none =>
+      have flags := find_range_none
+        (fun step => !(isGeneric (select dest (values (2 * step + 1)) (worlds (2 * step + 1)))))
+        (window + 1) search
+      apply copyBatchContinues core select bindings dest bc values worlds initial history suffix
+        (window + 1) (Nat.succ_pos window)
+      intro step bound
+      have flag := flags step bound
+      cases selected : select dest (values (2 * step + 1)) (worlds (2 * step + 1)) with
+      | generic => rfl
+      | scalar => simp only [selected, isGeneric, Bool.not_false] at flag; cases flag
+      | other => simp only [selected, isGeneric, Bool.not_false] at flag; cases flag
+  | some step =>
+      have found := find_range_some
+        (fun depth => !(isGeneric (select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)))))
+        (window + 1) step search
+      have recursive : ∀ depth, depth < step →
+          select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) = .generic := by
+        intro depth bound
+        have flag := found.2.2 depth bound
+        cases selected : select dest (values (2 * depth + 1)) (worlds (2 * depth + 1)) with
+        | generic => rfl
+        | scalar => simp only [selected, isGeneric, Bool.not_false] at flag; cases flag
+        | other => simp only [selected, isGeneric, Bool.not_false] at flag; cases flag
+      have lastEq : 2 * (step + 1) - 1 = 2 * step + 1 := by omega
+      simp only [lastEq]
+      cases selected : select dest (values (2 * step + 1)) (worlds (2 * step + 1)) with
+      | generic =>
+          have flag := found.2.1
+          simp only [selected, isGeneric, Bool.not_true] at flag
+          cases flag
+      | other => exact copyBatchOther core select bindings dest bc values worlds initial history suffix step recursive selected
+      | scalar => exact copyBatchScalar core select bindings dest bc values worlds initial history suffix step recursive selected
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch
+
+theorem genericRecursiveObservations_proven :
+    JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch.GenericRecursiveObservations :=
+  genericRecursiveObservations_proven_body
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.CopyDispatch
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.MaskedFill
+open JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Event Reply)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (pure_apply)
+
+private structure CFrame (W L : Type) where
+  event : ContextEvent L
+  value : Value L
+  world : W
+
+private def cReplies {W L : Type} (frames : List (CFrame W L)) : List (Reply W L) :=
+  frames.map (fun frame => .returned frame.value frame.world)
+
+private def cEvents {W L : Type} (frames : List (CFrame W L)) : List (ContextEvent L) :=
+  frames.map CFrame.event
+
+private def cFinal {W L : Type} (frames : List (CFrame W L)) (initial : W) : W :=
+  frames.foldl (fun _ frame => frame.world) initial
+
+private def CSuccess {W L : Type} (before after : World W L)
+    (frames : List (CFrame W L)) : Prop :=
+  before.replies = cReplies frames ++ after.replies ∧
+  after.payload = cFinal frames before.payload ∧
+  after.events = before.events ++ cEvents frames
+
+private def CError {W L : Type} (before : World W L) (error : Value L)
+    (after : World W L) (frames : List (CFrame W L)) (failed : ContextEvent L) : Prop :=
+  before.replies = cReplies frames ++ [.thrown error after.payload] ++ after.replies ∧
+  after.events = before.events ++ cEvents frames ++ [failed]
+
+private def CTraced {W L A : Type} (before : World W L)
+    (outcome : Option (Except (Value L × World W L) (A × World W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => ∃ frames failed, CError before error after frames failed
+  | some (.ok (_, after)) => ∃ frames, CSuccess before after frames
+
+private def CTracks {W L A : Type} (budget : Nat)
+    (action : CoreM (World W L) L A) : Prop :=
+  ∀ before, before.replies.length ≤ budget → CTraced before (action before)
+
+private theorem completion_success_refl {W L : Type} (before : World W L) :
+    CSuccess before before [] := by
+  simp only [CSuccess, cReplies, cEvents, cFinal, List.map_nil,
+    List.foldl_nil, List.nil_append, List.append_nil, and_self]
+
+private theorem completion_success_length {W L : Type} {before after : World W L}
+    {frames : List (CFrame W L)} (h : CSuccess before after frames) :
+    after.replies.length ≤ before.replies.length := by
+  rw [h.1, List.length_append]
+  omega
+
+private theorem completion_success_trans {W L : Type} {before middle after : World W L}
+    {left right : List (CFrame W L)}
+    (first : CSuccess before middle left) (second : CSuccess middle after right) :
+    CSuccess before after (left ++ right) := by
+  rcases first with ⟨hr₁, hp₁, he₁⟩
+  rcases second with ⟨hr₂, hp₂, he₂⟩
+  refine ⟨?_, ?_, ?_⟩
+  · rw [hr₁, hr₂]
+    simp only [cReplies, List.map_append, List.append_assoc]
+  · rw [hp₂, hp₁]
+    simp only [cFinal, List.foldl_append]
+  · rw [he₂, he₁]
+    simp only [cEvents, List.map_append, List.append_assoc]
+
+private theorem completion_error_prepend {W L : Type} {before middle after : World W L}
+    {left right : List (CFrame W L)} {error : Value L} {failed : ContextEvent L}
+    (first : CSuccess before middle left) (second : CError middle error after right failed) :
+    CError before error after (left ++ right) failed := by
+  rcases first with ⟨hr₁, _, he₁⟩
+  rcases second with ⟨hr₂, he₂⟩
+  constructor
+  · rw [hr₁, hr₂]
+    simp only [cReplies, List.map_append, List.append_assoc]
+  · rw [he₂, he₁]
+    simp only [cEvents, List.map_append, List.append_assoc]
+
+private theorem completion_traced_bind {W L A B : Type}
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (before : World W L) (first : CTraced before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      CTraced middle (next value middle)) :
+    CTraced before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair => simpa only [ha, CTraced] using first
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      obtain ⟨left, hf⟩ : ∃ frames, CSuccess before middle frames := by
+        simpa only [ha, CTraced] using first
+      have hs := second value middle ha
+      change CTraced before (next value middle)
+      cases hn : next value middle with
+      | none => trivial
+      | some answer =>
+        cases answer with
+        | error pair =>
+          rcases pair with ⟨error, after⟩
+          obtain ⟨right, failed, hr⟩ :
+              ∃ frames failed, CError middle error after frames failed := by
+            simpa only [hn, CTraced] using hs
+          exact ⟨left ++ right, failed, completion_error_prepend hf hr⟩
+        | ok pair =>
+          rcases pair with ⟨result, after⟩
+          obtain ⟨right, hr⟩ : ∃ frames, CSuccess middle after frames := by
+            simpa only [hn, CTraced] using hs
+          exact ⟨left ++ right, completion_success_trans hf hr⟩
+
+private theorem completion_tracks_bind {W L A B : Type} (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (first : CTracks budget action) (second : ∀ value, CTracks budget (next value)) :
+    CTracks budget (action >>= next) := by
+  intro before bound
+  have hf := first before bound
+  apply completion_traced_bind action next before hf
+  intro value middle hm
+  obtain ⟨frames, hs⟩ : ∃ frames, CSuccess before middle frames := by
+    simpa only [hm, CTraced] using hf
+  exact second value middle (Nat.le_trans (completion_success_length hs) bound)
+
+private theorem completion_tracks_guard {W L A B : Type} (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (first : CTracks (budget + 1) action)
+    (decreases : ∀ before value after, action before = some (.ok (value, after)) →
+      after.replies.length < before.replies.length)
+    (second : ∀ value, CTracks budget (next value)) :
+    CTracks (budget + 1) (action >>= next) := by
+  intro before bound
+  apply completion_traced_bind action next before (first before bound)
+  intro value middle hm
+  apply second value middle
+  have decrease := decreases before value middle hm
+  omega
+
+private theorem completion_tracks_read {W L A : Type} (budget : Nat)
+    (read : World W L → A) :
+    CTracks budget (fun before => some (.ok (read before, before))) := by
+  intro before _
+  exact ⟨[], completion_success_refl before⟩
+
+private theorem completion_tracks_pure {W L A : Type} (budget : Nat) (value : A) :
+    CTracks (W := W) (L := L) budget (pure value) := by
+  intro before _
+  exact ⟨[], completion_success_refl before⟩
+
+private theorem completion_tracks_observe {W L : Type} (budget : Nat)
+    (context : Bool) (event : Event L) :
+    CTracks (W := W) budget (observe context event) := by
+  intro before _
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+    cases reply with
+    | diverged => trivial
+    | returned value world =>
+      exact ⟨[⟨⟨context, event⟩, value, world⟩], rfl, rfl, rfl⟩
+    | thrown error world =>
+      refine ⟨[], ⟨context, event⟩, rfl, ?_⟩
+      simp only [cEvents, List.map_nil, List.append_nil]
+
+private theorem completion_observe_decreases {W L : Type} (context : Bool)
+    (event : Event L) (before : World W L) (value : Value L) (after : World W L)
+    (success : observe context event before = some (.ok (value, after))) :
+    after.replies.length < before.replies.length := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at success
+    | thrown error world => simp [observe] at success
+    | returned actual world =>
+      simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      simp
+
+private theorem completion_observe_success {W L : Type} (context : Bool)
+    (event : Event L) (before : World W L) (value : Value L) (after : World W L)
+    (success : observe context event before = some (.ok (value, after))) :
+    CSuccess before after [⟨⟨context, event⟩, value, after.payload⟩] := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at success
+    | thrown error world => simp [observe] at success
+    | returned actual world =>
+      simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl⟩
+
+private theorem completion_observe_error {W L : Type} (context : Bool)
+    (event : Event L) (before : World W L) (error : Value L) (after : World W L)
+    (failure : observe context event before = some (.error (error, after))) :
+    CError before error after [] ⟨context, event⟩ := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at failure
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at failure
+    | returned value world => simp [observe] at failure
+    | thrown actual world =>
+      simp only [observe, Option.some.injEq, Except.error.injEq, Prod.mk.injEq] at failure
+      rcases failure with ⟨rfl, rfl⟩
+      refine ⟨rfl, ?_⟩
+      simp only [cEvents, List.map_nil, List.append_nil]
+
+private theorem completion_bind_success {W L A B : Type}
+    (action : CoreM W L A) (next : A → CoreM W L B)
+    (before : W) (result : B) (after : W)
+    (success : (action >>= next) before = some (.ok (result, after))) :
+    ∃ value middle, action before = some (.ok (value, middle)) ∧
+      next value middle = some (.ok (result, after)) := by
+  rw [bind_run] at success
+  cases ha : action before with
+  | none => simp [ha] at success
+  | some answer =>
+    cases answer with
+    | error pair => simp [ha] at success
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      exact ⟨value, middle, rfl, by simpa only [ha] using success⟩
+
+private theorem completion_bind_error {W L A B : Type}
+    (action : CoreM W L A) (next : A → CoreM W L B)
+    (before : W) (error : Value L) (after : W)
+    (failure : (action >>= next) before = some (.error (error, after))) :
+    action before = some (.error (error, after)) ∨
+      ∃ value middle, action before = some (.ok (value, middle)) ∧
+        next value middle = some (.error (error, after)) := by
+  rw [bind_run] at failure
+  cases ha : action before with
+  | none => simp [ha] at failure
+  | some answer =>
+    cases answer with
+    | error pair =>
+      left
+      have he : pair = (error, after) := Except.error.inj (Option.some.inj (by simpa only [ha] using failure))
+      exact congrArg (fun p => some (Except.error p)) he
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      exact Or.inr ⟨value, middle, rfl, by simpa only [ha] using failure⟩
+
+private theorem completion_binary_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (operation : Binary) (left right : Value L) (budget : Nat) :
+    CTracks budget
+      (binary ((observingFill core binarySelection unarySelection).inContext false)
+        bindings operation left right) := by
+  unfold binary
+  apply completion_tracks_bind budget _ _ (completion_tracks_read budget _)
+  intro selected
+  cases selected with
+  | native a b => exact completion_tracks_pure budget _
+  | custom => exact completion_tracks_observe budget false _
+
+private theorem completion_complement_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (word : Value L) (budget : Nat) :
+    CTracks budget
+      (complement ((observingFill core binarySelection unarySelection).inContext false)
+        bindings word) := by
+  unfold complement
+  apply completion_tracks_bind budget _ _ (completion_tracks_read budget _)
+  intro selected
+  cases selected with
+  | native value => exact completion_tracks_pure budget _
+  | custom => exact completion_tracks_observe budget false _
+
+private theorem completion_word_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (old selectedMask : Value L) (bit : Bool) (budget : Nat) :
+    let ops := (observingFill core binarySelection unarySelection).inContext false
+    CTracks budget (if bit then binary ops bindings .union old selectedMask else do
+      let inverted ← complement ops bindings selectedMask
+      binary ops bindings .intersection old inverted) := by
+  cases bit with
+  | true => exact completion_binary_tracks core binarySelection unarySelection bindings _ _ _ budget
+  | false =>
+      apply completion_tracks_bind budget _ _
+        (completion_complement_tracks core binarySelection unarySelection bindings _ budget)
+      intro inverted
+      exact completion_binary_tracks core binarySelection unarySelection bindings _ _ _ budget
+
+private theorem completion_sameNothing {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod) (next : Value L) :
+    let ops := (observingFill core binarySelection unarySelection).inContext false
+    ops.toCoreOps.same next (JuliaLean.base.boot.nothingV ops.toCoreOps) =
+      (core false).same next (JuliaLean.base.boot.nothingV (core false)) := rfl
+
+private theorem completion_bind_if {W L A B : Type} (bit : Bool)
+    (yes no : CoreM W L A) (next : A → CoreM W L B) :
+    (if bit then yes >>= next else no >>= next) = ((if bit then yes else no) >>= next) := by
+  cases bit <;> rfl
+
+private theorem completion_bind_assoc {W L A B C : Type} (action : CoreM W L A)
+    (middle : A → CoreM W L B) (last : B → CoreM W L C) :
+    ((action >>= middle) >>= last) = (action >>= fun a => middle a >>= last) := by
+  funext world
+  cases h : action world with
+  | none => simp [bind_run, h]
+  | some answer =>
+    cases answer with
+    | error e => simp [bind_run, h]
+    | ok p => cases p; simp [bind_run, h]
+
+private theorem completion_loop_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (bit : Bool) (budget : Nat) :
+    ∀ parent mask iterator next,
+      CTracks budget (loop ((observingFill core binarySelection unarySelection).inContext false)
+        bindings parent mask iterator next bit) := by
+  induction budget with
+  | zero =>
+      intro parent mask iterator next before bound
+      have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+      rw [loop.eq_def]
+      cases done : (core false).same next (JuliaLean.base.boot.nothingV (core false)) with
+      | false =>
+          simp only [completion_sameNothing, done, Bool.false_eq_true, ite_false]
+          simp [CTraced, observingFill, observe, empty, bind_run]
+      | true =>
+          simpa only [completion_sameNothing, done, ite_true, pure_apply, CTraced] using
+            (show ∃ frames, CSuccess before before frames from ⟨[], completion_success_refl before⟩)
+  | succ budget ih =>
+      intro parent mask iterator next
+      rw [loop.eq_def]
+      cases done : (core false).same next (JuliaLean.base.boot.nothingV (core false)) with
+      | true =>
+          simpa only [completion_sameNothing, done, ite_true] using
+            (completion_tracks_pure (W := W) (L := L) (budget + 1) ())
+      | false =>
+          simp only [completion_sameNothing, done, Bool.false_eq_true, ite_false]
+          apply completion_tracks_guard budget _ _ (completion_tracks_observe _ false _)
+            (completion_observe_decreases false _)
+          intro index
+          apply completion_tracks_bind budget _ _ (completion_tracks_observe budget false _)
+          intro state
+          apply completion_tracks_bind budget _ _ (completion_tracks_observe budget false _)
+          intro old
+          apply completion_tracks_bind budget _ _ (completion_tracks_observe budget false _)
+          intro selectedMask
+          simp only [← completion_bind_assoc, completion_bind_if]
+          simp only [completion_bind_assoc]
+          apply completion_tracks_bind budget _ _
+            (completion_word_tracks core binarySelection unarySelection bindings old selectedMask bit budget)
+          intro word
+          apply completion_tracks_bind budget _ _ (completion_tracks_observe budget false _)
+          intro ignored
+          apply completion_tracks_bind budget _ _ (completion_tracks_observe budget false _)
+          intro following
+          exact ih parent mask iterator following
+
+private def CEnding {W L : Type} (core : CoreOps (World W L) L)
+    (bindings : Bindings L) (iterator next : Value L) (frames : List (CFrame W L)) : Prop :=
+  (frames = [] ∧ core.same next (JuliaLean.base.boot.nothingV core) = true) ∨
+  ∃ usedPrefix last state, frames = usedPrefix ++ [last] ∧
+    last.event = call false bindings.iterate [iterator, state] ∧
+    core.same last.value (JuliaLean.base.boot.nothingV core) = true
+
+private theorem completion_loop_success {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (bit : Bool) (budget : Nat) :
+    ∀ parent mask iterator next before after,
+      before.replies.length ≤ budget →
+      loop ((observingFill core binarySelection unarySelection).inContext false)
+        bindings parent mask iterator next bit before = some (.ok ((), after)) →
+      ∃ frames, CSuccess before after frames ∧
+        CEnding (core false) bindings iterator next frames := by
+  induction budget with
+  | zero =>
+      intro parent mask iterator next before after bound success
+      have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+      rw [loop.eq_def] at success
+      cases done : (core false).same next (JuliaLean.base.boot.nothingV (core false)) with
+      | false =>
+          simp only [completion_sameNothing, done, Bool.false_eq_true, ite_false] at success
+          simp [observingFill, observe, empty, bind_run] at success
+      | true =>
+          simp only [completion_sameNothing, done, ite_true] at success
+          change some (Except.ok ((), before)) = some (.ok ((), after)) at success
+          have hs : before = after := congrArg Prod.snd (Except.ok.inj (Option.some.inj success))
+          subst after
+          exact ⟨[], completion_success_refl before, Or.inl ⟨rfl, done⟩⟩
+  | succ budget ih =>
+      intro parent mask iterator next before after bound success
+      rw [loop.eq_def] at success
+      cases done : (core false).same next (JuliaLean.base.boot.nothingV (core false)) with
+      | true =>
+          simp only [completion_sameNothing, done, ite_true] at success
+          change some (Except.ok ((), before)) = some (.ok ((), after)) at success
+          have hs : before = after := congrArg Prod.snd (Except.ok.inj (Option.some.inj success))
+          subst after
+          exact ⟨[], completion_success_refl before, Or.inl ⟨rfl, done⟩⟩
+      | false =>
+          simp only [completion_sameNothing, done, Bool.false_eq_true, ite_false] at success
+          obtain ⟨index, w₁, h₁, run₁⟩ := completion_bind_success _ _ before () after success
+          obtain ⟨state, w₂, h₂, run₂⟩ := completion_bind_success _ _ w₁ () after run₁
+          obtain ⟨old, w₃, h₃, run₃⟩ := completion_bind_success _ _ w₂ () after run₂
+          obtain ⟨selectedMask, w₄, h₄, run₄⟩ := completion_bind_success _ _ w₃ () after run₃
+          simp only [← completion_bind_assoc, completion_bind_if] at run₄
+          simp only [completion_bind_assoc] at run₄
+          obtain ⟨word, w₅, h₅, run₅⟩ := completion_bind_success _ _ w₄ () after run₄
+          obtain ⟨ignored, w₆, h₆, run₆⟩ := completion_bind_success _ _ w₅ () after run₅
+          obtain ⟨following, w₇, h₇, run₇⟩ := completion_bind_success _ _ w₆ () after run₆
+          let one := JuliaLean.base.boot.intV (core false) (JInt.lit .i64 1)
+          let two := JuliaLean.base.boot.intV (core false) (JInt.lit .i64 2)
+          have c₁ := completion_observe_success false (.getfield next one) before index w₁ h₁
+          have c₂ := completion_observe_success false (.getfield next two) w₁ state w₂ h₂
+          have c₃ := completion_observe_success false (.call bindings.getindex [parent, index]) w₂ old w₃ h₃
+          have c₄ := completion_observe_success false (.call bindings.getindex [mask, index]) w₃ selectedMask w₄ h₄
+          have c₆ := completion_observe_success false (.call bindings.setindex [parent, word, index]) w₅ ignored w₆ h₆
+          have c₇ := completion_observe_success false (.call bindings.iterate [iterator, state]) w₆ following w₇ h₇
+          have tracked := completion_word_tracks core binarySelection unarySelection
+            bindings old selectedMask bit w₄.replies.length w₄ (Nat.le_refl _)
+          obtain ⟨wordFrames, c₅⟩ : ∃ frames, CSuccess w₄ w₅ frames := by
+            simpa only [h₅, CTraced] using tracked
+          let initialFrames : List (CFrame W L) :=
+            [⟨⟨false, .getfield next one⟩, index, w₁.payload⟩,
+             ⟨⟨false, .getfield next two⟩, state, w₂.payload⟩,
+             ⟨call false bindings.getindex [parent, index], old, w₃.payload⟩,
+             ⟨call false bindings.getindex [mask, index], selectedMask, w₄.payload⟩]
+          let setter : CFrame W L :=
+            ⟨call false bindings.setindex [parent, word, index], ignored, w₆.payload⟩
+          let last : CFrame W L :=
+            ⟨call false bindings.iterate [iterator, state], following, w₇.payload⟩
+          let usedPrefix := initialFrames ++ wordFrames ++ [setter, last]
+          have prefixTrace : CSuccess before w₇ usedPrefix := by
+            simpa only [usedPrefix, initialFrames, setter, last, List.cons_append,
+              call, List.nil_append, List.append_assoc] using
+              completion_success_trans (completion_success_trans (completion_success_trans
+                (completion_success_trans (completion_success_trans (completion_success_trans c₁ c₂) c₃) c₄) c₅) c₆) c₇
+          have later : w₇.replies.length ≤ w₁.replies.length :=
+            completion_success_length (completion_success_trans (completion_success_trans
+              (completion_success_trans (completion_success_trans (completion_success_trans c₂ c₃) c₄) c₅) c₆) c₇)
+          have firstDrop := completion_observe_decreases false (.getfield next one) before index w₁ h₁
+          obtain ⟨tailFrames, tailTrace, ending⟩ := ih parent mask iterator following w₇ after (by omega) run₇
+          refine ⟨usedPrefix ++ tailFrames, completion_success_trans prefixTrace tailTrace, ?_⟩
+          rcases ending with ⟨emptyTail, exhausted⟩ | ⟨front, terminal, terminalState, htail, hevent, exhausted⟩
+          · right
+            refine ⟨initialFrames ++ wordFrames ++ [setter], last, state, ?_, rfl, exhausted⟩
+            simp only [emptyTail, List.append_nil, usedPrefix, List.append_assoc,
+              List.cons_append, List.nil_append]
+          · right
+            refine ⟨usedPrefix ++ front, terminal, terminalState, ?_, hevent, exhausted⟩
+            simp only [htail, usedPrefix, List.append_assoc]
+
+private def cValues {W L : Type} (frames : List (CFrame W L)) (fallback : CFrame W L) :
+    Nat → Value L := fun position => (frames.getD position fallback).value
+
+private def cWorlds {W L : Type} (frames : List (CFrame W L)) (fallback : CFrame W L) :
+    Nat → W := fun position => (frames.getD position fallback).world
+
+private theorem completion_successes {W L : Type}
+    (frames : List (CFrame W L)) (fallback : CFrame W L) :
+    successes frames.length (cValues frames fallback) (cWorlds frames fallback) =
+      cReplies frames := by
+  have h := congrArg (List.map (fun frame : CFrame W L =>
+      Reply.returned frame.value frame.world))
+    (JuliaLean.Derived.Topic11.Group10.ChunkListProofs.map_getD_range frames fallback)
+  simpa only [successes, cValues, cWorlds, cReplies, List.map_map, Function.comp_def] using h
+
+private theorem completion_final_getD {W L : Type} (frames : List (CFrame W L))
+    (fallback : CFrame W L) :
+    ∀ initial, frames ≠ [] →
+      cFinal frames initial = (frames.getD (frames.length - 1) fallback).world := by
+  induction frames with
+  | nil =>
+      intro initial nonempty
+      exact False.elim (nonempty rfl)
+  | cons frame rest ih =>
+      intro initial nonempty
+      cases rest with
+      | nil => rfl
+      | cons next rest =>
+          simpa [cFinal, List.getD_eq_getElem?_getD] using
+            ih frame.world (by intro impossible; cases impossible)
+
+private theorem completion_getD_last {W L : Type} (front : List (CFrame W L))
+    (last fallback : CFrame W L) :
+    (front ++ [last]).getD ((front ++ [last]).length - 1) fallback = last := by
+  induction front with
+  | nil => rfl
+  | cons frame rest ih =>
+      simpa [List.getD_eq_getElem?_getD] using ih
+
+private def CErrorResult {W L : Type} (core : CoreOps (World W L) L)
+    (bindings : Bindings L) (original : Value L) (before : World W L)
+    (error : Value L) (after : World W L) : Prop :=
+  ∃ (count : Nat) (values : Nat → Value L) (worlds : Nat → W)
+      (trace : List (ContextEvent L)),
+    0 < count ∧ before.replies = successes (count - 1) values worlds ++
+      [.thrown error after.payload] ++ after.replies ∧
+    after.events = before.events ++ trace ∧ trace.length = count ∧
+    trace.take 7 = (initialEvents core bindings original values).take count
+
+private theorem completion_error_certificate {W L : Type}
+    (core : CoreOps (World W L) L) (bindings : Bindings L) (original : Value L)
+    (before : World W L) (error : Value L) (after : World W L)
+    (frames : List (CFrame W L)) (failed : ContextEvent L) (fallback : CFrame W L)
+    (trace : CError before error after frames failed)
+    (usedPrefix : (cEvents frames ++ [failed]).take 7 =
+      (initialEvents core bindings original (cValues frames fallback)).take (frames.length + 1)) :
+    CErrorResult core bindings original before error after := by
+  refine ⟨frames.length + 1, cValues frames fallback, cWorlds frames fallback,
+    cEvents frames ++ [failed], by omega, ?_, ?_, ?_, usedPrefix⟩
+  · simpa only [Nat.add_sub_cancel, completion_successes] using trace.1
+  · simpa only [List.append_assoc] using trace.2
+  · simp only [cEvents, List.length_append, List.length_map,
+      List.length_cons, List.length_nil, Nat.zero_add]
+
+private def CSuccessResult {W L : Type} (core : CoreOps (World W L) L)
+    (bindings : Bindings L) (original : Value L) (before : World W L)
+    (result : Value L) (after : World W L) : Prop :=
+  ∃ (count : Nat) (values : Nat → Value L) (worlds : Nat → W)
+      (trace front : List (ContextEvent L)) (lastArguments : List (Value L)),
+    7 ≤ count ∧ before.replies = successes count values worlds ++ after.replies ∧
+    after.payload = worlds (count - 1) ∧ after.events = before.events ++ trace ∧
+    trace.length = count ∧ result = original ∧
+    trace.take 7 = initialEvents core bindings original values ∧
+    trace = front ++ [call false bindings.iterate lastArguments] ∧
+    (lastArguments = [values 5] ∨ ∃ state, lastArguments = [values 5, state]) ∧
+    core.same (values (count - 1)) (JuliaLean.base.boot.nothingV core) = true
+
+private theorem completion_success_certificate {W L : Type}
+    (core : CoreOps (World W L) L) (bindings : Bindings L) (original : Value L)
+    (before : World W L) (result : Value L) (after : World W L)
+    (frames : List (CFrame W L)) (fallback : CFrame W L)
+    (trace : CSuccess before after frames) (large : 7 ≤ frames.length)
+    (sameResult : result = original)
+    (usedPrefix : (cEvents frames).take 7 =
+      initialEvents core bindings original (cValues frames fallback))
+    (ending : ∃ front last arguments, frames = front ++ [last] ∧
+      last.event = call false bindings.iterate arguments ∧
+      (arguments = [cValues frames fallback 5] ∨
+        ∃ state, arguments = [cValues frames fallback 5, state]) ∧
+      core.same last.value (JuliaLean.base.boot.nothingV core) = true) :
+    CSuccessResult core bindings original before result after := by
+  obtain ⟨front, last, arguments, hframes, hevent, hargs, exhausted⟩ := ending
+  refine ⟨frames.length, cValues frames fallback, cWorlds frames fallback,
+    cEvents frames, cEvents front, arguments, large, ?_, ?_, trace.2.2, ?_,
+    sameResult, usedPrefix, ?_, hargs, ?_⟩
+  · simpa only [completion_successes] using trace.1
+  · have nonempty : frames ≠ [] := by
+      intro empty
+      simp only [empty, List.length_nil] at large
+      omega
+    exact trace.2.1.trans (completion_final_getD frames fallback before.payload nonempty)
+  · simp only [cEvents, List.length_map]
+  · rw [hframes]
+    simp only [cEvents, List.map_append, List.map_cons, List.map_nil, hevent]
+  · simpa only [cValues, hframes, completion_getD_last] using exhausted
+
+private def cInitialFrames {W L : Type} (core : CoreOps (World W L) L)
+    (bindings : Bindings L) (original : Value L)
+    (values : Nat → Value L) (worlds : Nat → W) : List (CFrame W L) :=
+  [⟨call true bindings.getproperty [original, .symbol "parent"], values 0, worlds 0⟩,
+   ⟨call true bindings.getproperty [values 0, .symbol "chunks"], values 1, worlds 1⟩,
+   ⟨call true bindings.getproperty [original, .symbol "mask"], values 2, worlds 2⟩,
+   ⟨call true bindings.getproperty [values 2, .symbol "chunks"], values 3, worlds 3⟩,
+   ⟨call false bindings.length [values 1], values 4, worlds 4⟩,
+   ⟨call false bindings.colon
+     [JuliaLean.base.boot.intV core (JInt.lit .i64 1), values 4], values 5, worlds 5⟩,
+   ⟨call false bindings.iterate [values 5], values 6, worlds 6⟩]
+
+private theorem completion_initial_values {W L : Type}
+    (core : CoreOps (World W L) L) (bindings : Bindings L) (original : Value L)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (tail : List (CFrame W L)) (fallback : CFrame W L) (position : Nat) (bound : position < 7) :
+    cValues (cInitialFrames core bindings original values worlds ++ tail) fallback position = values position := by
+  have alternatives : position = 0 ∨ position = 1 ∨ position = 2 ∨ position = 3 ∨
+      position = 4 ∨ position = 5 ∨ position = 6 := by omega
+  rcases alternatives with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+private theorem completion_initial_events {W L : Type}
+    (core : CoreOps (World W L) L) (bindings : Bindings L) (original : Value L)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (tail : List (CFrame W L)) (fallback : CFrame W L) :
+    (cEvents (cInitialFrames core bindings original values worlds ++ tail)).take 7 =
+      initialEvents core bindings original
+        (cValues (cInitialFrames core bindings original values worlds ++ tail) fallback) := by
+  simp [cInitialFrames, cEvents, cValues, initialEvents, List.getD_eq_getElem?_getD]
+
+private theorem completion_initial_error_events {W L : Type}
+    (core : CoreOps (World W L) L) (bindings : Bindings L) (original : Value L)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (tail : List (CFrame W L)) (failed : ContextEvent L) (fallback : CFrame W L) :
+    (cEvents (cInitialFrames core bindings original values worlds ++ tail) ++ [failed]).take 7 =
+      (initialEvents core bindings original
+        (cValues (cInitialFrames core bindings original values worlds ++ tail) fallback)).take
+          ((cInitialFrames core bindings original values worlds ++ tail).length + 1) := by
+  have takeAll :
+      (initialEvents core bindings original
+        (cValues (cInitialFrames core bindings original values worlds ++ tail) fallback)).take
+          ((cInitialFrames core bindings original values worlds ++ tail).length + 1) =
+      initialEvents core bindings original
+        (cValues (cInitialFrames core bindings original values worlds ++ tail) fallback) := by
+    apply List.take_of_length_le
+    simp only [initialEvents, cInitialFrames, List.length_append,
+      List.length_cons, List.length_nil]
+    omega
+  rw [takeAll] <;>
+    simp [cInitialFrames, cEvents, cValues, initialEvents, List.getD_eq_getElem?_getD]
+
+private theorem completion_fill_success {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (before : World W L) (result : Value L) (after : World W L)
+    (success : fill (observingFill core binarySelection unarySelection)
+      bindings original bit before = some (.ok (result, after))) :
+    CSuccessResult (core false) bindings original before result after := by
+  unfold fill at success
+  obtain ⟨parent, w₀, h₀, run₀⟩ := completion_bind_success _ _ before result after success
+  obtain ⟨parentChunks, w₁, h₁, run₁⟩ := completion_bind_success _ _ w₀ result after run₀
+  obtain ⟨mask, w₂, h₂, run₂⟩ := completion_bind_success _ _ w₁ result after run₁
+  obtain ⟨maskChunks, w₃, h₃, run₃⟩ := completion_bind_success _ _ w₂ result after run₂
+  obtain ⟨count, w₄, h₄, run₄⟩ := completion_bind_success _ _ w₃ result after run₃
+  obtain ⟨iterator, w₅, h₅, run₅⟩ := completion_bind_success _ _ w₄ result after run₄
+  obtain ⟨next, w₆, h₆, run₆⟩ := completion_bind_success _ _ w₅ result after run₅
+  obtain ⟨unit, afterLoop, hloop, hpure⟩ := completion_bind_success _ _ w₆ result after run₆
+  cases unit
+  change some (Except.ok (original, afterLoop)) = some (.ok (result, after)) at hpure
+  have sameResult : result = original :=
+    (congrArg Prod.fst (Except.ok.inj (Option.some.inj hpure))).symm
+  have sameAfter : afterLoop = after :=
+    congrArg Prod.snd (Except.ok.inj (Option.some.inj hpure))
+  subst after
+  let one := JuliaLean.base.boot.intV (core false) (JInt.lit .i64 1)
+  have c₀ := completion_observe_success true (.call bindings.getproperty [original, .symbol "parent"])
+    before parent w₀ h₀
+  have c₁ := completion_observe_success true (.call bindings.getproperty [parent, .symbol "chunks"])
+    w₀ parentChunks w₁ h₁
+  have c₂ := completion_observe_success true (.call bindings.getproperty [original, .symbol "mask"])
+    w₁ mask w₂ h₂
+  have c₃ := completion_observe_success true (.call bindings.getproperty [mask, .symbol "chunks"])
+    w₂ maskChunks w₃ h₃
+  have c₄ := completion_observe_success false (.call bindings.length [parentChunks]) w₃ count w₄ h₄
+  have c₅ := completion_observe_success false (.call bindings.colon [one, count]) w₄ iterator w₅ h₅
+  have c₆ := completion_observe_success false (.call bindings.iterate [iterator]) w₅ next w₆ h₆
+  let values : Nat → Value L := fun position =>
+    [parent, parentChunks, mask, maskChunks, count, iterator, next].getD position original
+  let worlds : Nat → W := fun position =>
+    [w₀.payload, w₁.payload, w₂.payload, w₃.payload, w₄.payload, w₅.payload, w₆.payload].getD
+      position before.payload
+  let head := cInitialFrames (core false) bindings original values worlds
+  have headTrace : CSuccess before w₆ head := by
+    simpa [head, cInitialFrames, values, worlds, one,
+      call, List.getD_eq_getElem?_getD, List.append_assoc] using
+      completion_success_trans (completion_success_trans (completion_success_trans
+        (completion_success_trans (completion_success_trans (completion_success_trans c₀ c₁) c₂) c₃) c₄) c₅) c₆
+  obtain ⟨tail, tailTrace, ending⟩ := completion_loop_success core binarySelection unarySelection
+    bindings bit w₆.replies.length parentChunks maskChunks iterator next w₆ afterLoop (Nat.le_refl _) hloop
+  let frames := head ++ tail
+  let fallback : CFrame W L := ⟨call false bindings.iterate [iterator], original, before.payload⟩
+  have hiterator : cValues frames fallback 5 = iterator := by
+    change cValues (cInitialFrames (core false) bindings original values worlds ++ tail) fallback 5 = iterator
+    exact completion_initial_values (core false) bindings original values worlds tail fallback 5 (by decide)
+  apply completion_success_certificate (core false) bindings original before result afterLoop frames fallback
+    (completion_success_trans headTrace tailTrace)
+  · simp only [frames, head, cInitialFrames, List.length_append,
+      List.length_cons, List.length_nil]
+    omega
+  · exact sameResult
+  · exact completion_initial_events (core false) bindings original values worlds tail fallback
+  · rcases ending with ⟨emptyTail, exhausted⟩ | ⟨front, last, state, htail, hevent, exhausted⟩
+    · refine ⟨head.take 6,
+        ⟨call false bindings.iterate [iterator], next, w₆.payload⟩, [iterator], ?_, rfl,
+        Or.inl (by rw [hiterator]), exhausted⟩
+      simp [frames, head, emptyTail, cInitialFrames, values, worlds, List.getD_eq_getElem?_getD]
+    · refine ⟨head ++ front, last, [iterator, state], ?_, hevent,
+        Or.inr ⟨state, by rw [hiterator]⟩, exhausted⟩
+      simp only [frames, htail, List.append_assoc]
+
+private theorem completion_fill_error {W L : Type}
+    (core : Bool → CoreOps (World W L) L)
+    (binarySelection : Binary → Value L → Value L → W → BinaryMethod)
+    (unarySelection : Value L → W → UnaryMethod)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (before : World W L) (error : Value L) (after : World W L)
+    (failure : fill (observingFill core binarySelection unarySelection)
+      bindings original bit before = some (.error (error, after))) :
+    CErrorResult (core false) bindings original before error after := by
+  let fallback : CFrame W L :=
+    ⟨call true bindings.getproperty [original, .symbol "parent"], original, before.payload⟩
+  unfold fill at failure
+  rcases completion_bind_error _ _ before error after failure with early | ⟨parent, w₀, h₀, run₀⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_observe_error true (.call bindings.getproperty [original, .symbol "parent"])
+        before error after early)
+      (by simp [cEvents, cValues, initialEvents, call, List.getD_eq_getElem?_getD])
+  have c₀ := completion_observe_success true (.call bindings.getproperty [original, .symbol "parent"])
+    before parent w₀ h₀
+  rcases completion_bind_error _ _ w₀ error after run₀ with early | ⟨parentChunks, w₁, h₁, run₁⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_error_prepend c₀
+        (completion_observe_error true (.call bindings.getproperty [parent, .symbol "chunks"])
+          w₀ error after early))
+      (by simp [cEvents, cValues, initialEvents, call, List.getD_eq_getElem?_getD])
+  have c₁ := completion_observe_success true (.call bindings.getproperty [parent, .symbol "chunks"])
+    w₀ parentChunks w₁ h₁
+  have p₂ := completion_success_trans c₀ c₁
+  rcases completion_bind_error _ _ w₁ error after run₁ with early | ⟨mask, w₂, h₂, run₂⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_error_prepend p₂
+        (completion_observe_error true (.call bindings.getproperty [original, .symbol "mask"])
+          w₁ error after early))
+      (by simp [cEvents, cValues, initialEvents, call, List.getD_eq_getElem?_getD])
+  have c₂ := completion_observe_success true (.call bindings.getproperty [original, .symbol "mask"])
+    w₁ mask w₂ h₂
+  have p₃ := completion_success_trans p₂ c₂
+  rcases completion_bind_error _ _ w₂ error after run₂ with early | ⟨maskChunks, w₃, h₃, run₃⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_error_prepend p₃
+        (completion_observe_error true (.call bindings.getproperty [mask, .symbol "chunks"])
+          w₂ error after early))
+      (by simp [cEvents, cValues, initialEvents, call, List.getD_eq_getElem?_getD])
+  have c₃ := completion_observe_success true (.call bindings.getproperty [mask, .symbol "chunks"])
+    w₂ maskChunks w₃ h₃
+  have p₄ := completion_success_trans p₃ c₃
+  rcases completion_bind_error _ _ w₃ error after run₃ with early | ⟨count, w₄, h₄, run₄⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_error_prepend p₄
+        (completion_observe_error false (.call bindings.length [parentChunks]) w₃ error after early))
+      (by simp [cEvents, cValues, initialEvents, call, List.getD_eq_getElem?_getD])
+  have c₄ := completion_observe_success false (.call bindings.length [parentChunks]) w₃ count w₄ h₄
+  have p₅ := completion_success_trans p₄ c₄
+  let one := JuliaLean.base.boot.intV (core false) (JInt.lit .i64 1)
+  rcases completion_bind_error _ _ w₄ error after run₄ with early | ⟨iterator, w₅, h₅, run₅⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_error_prepend p₅
+        (completion_observe_error false (.call bindings.colon [one, count]) w₄ error after early))
+      (by simp [cEvents, cValues, initialEvents, one, call, List.getD_eq_getElem?_getD])
+  have c₅ := completion_observe_success false (.call bindings.colon [one, count]) w₄ iterator w₅ h₅
+  have p₆ := completion_success_trans p₅ c₅
+  rcases completion_bind_error _ _ w₅ error after run₅ with early | ⟨next, w₆, h₆, run₆⟩
+  · exact completion_error_certificate (core false) bindings original before error after _ _ fallback
+      (completion_error_prepend p₆
+        (completion_observe_error false (.call bindings.iterate [iterator]) w₅ error after early))
+      (by simp [cEvents, cValues, initialEvents, one, call, List.getD_eq_getElem?_getD])
+  have c₆ := completion_observe_success false (.call bindings.iterate [iterator]) w₅ next w₆ h₆
+  have p₇ := completion_success_trans p₆ c₆
+  rcases completion_bind_error _ _ w₆ error after run₆ with loopError | ⟨unit, final, hloop, hpure⟩
+  · have tracked := completion_loop_tracks core binarySelection unarySelection bindings bit
+      w₆.replies.length parentChunks maskChunks iterator next w₆ (Nat.le_refl _)
+    obtain ⟨tail, failed, tailTrace⟩ : ∃ frames failed, CError w₆ error after frames failed := by
+      simpa only [loopError, CTraced] using tracked
+    let values : Nat → Value L := fun position =>
+      [parent, parentChunks, mask, maskChunks, count, iterator, next].getD position original
+    let worlds : Nat → W := fun position =>
+      [w₀.payload, w₁.payload, w₂.payload, w₃.payload, w₄.payload, w₅.payload, w₆.payload].getD
+        position before.payload
+    let head := cInitialFrames (core false) bindings original values worlds
+    have headTrace : CSuccess before w₆ head := by
+      simpa [head, cInitialFrames, values, worlds, one,
+        call, List.getD_eq_getElem?_getD, List.append_assoc] using p₇
+    exact completion_error_certificate (core false) bindings original before error after
+      (head ++ tail) failed fallback (completion_error_prepend headTrace tailTrace)
+      (completion_initial_error_events (core false) bindings original values worlds tail failed fallback)
+  · change some (Except.ok (original, final)) = some (.error (error, after)) at hpure
+    cases hpure
+
+private theorem completion : CompletionInvariant := by
+  intro W L core binarySelection unarySelection bindings original bit before
+  dsimp only
+  cases run : fill (observingFill core binarySelection unarySelection) bindings original bit before with
+  | none => trivial
+  | some outcome =>
+      cases outcome with
+      | error pair =>
+          rcases pair with ⟨error, after⟩
+          exact completion_fill_error core binarySelection unarySelection bindings original bit
+            before error after run
+      | ok pair =>
+          rcases pair with ⟨result, after⟩
+          exact completion_fill_success core binarySelection unarySelection bindings original bit
+            before result after run
+
+private theorem customOperators : CustomOperatorObservations := by
+  constructor
+  · intro W L bindings operation left right
+    apply JuliaLean.Derived.Topic11.Group10.ForwardProofs.observedOne
+    intro ops
+    funext world
+    cases operation <;> rfl
+  · intro W L bindings word
+    apply JuliaLean.Derived.Topic11.Group10.ForwardProofs.observedOne
+    intro ops
+    funext world
+    rfl
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked
+
+open JuliaLean JuliaLean.C
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.MaskedFill
+open JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Event Reply)
+open JuliaLean.Derived.Topic9.Group15
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (bind_apply pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.SecondUnwindProofs
+  (replies replies_zero replies_succ replies_append replies_successes)
+
+private def nativeWord (bit : Bool) (old mask : JInt .u64) : JInt .u64 :=
+  if bit then JuliaLean.base.int.bor old mask
+  else JuliaLean.base.int.band old (JuliaLean.base.int.bnot mask)
+
+private theorem wordBit_bridge (word : JInt .u64) (position : Nat) :
+    wordBit word position = (fromJInt word).getLsbD position := by
+  apply Bool.eq_iff_iff.mpr
+  rw [← BitVec.testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
+  simp only [wordBit, chunkU64FromValue, beq_iff_eq, decide_eq_true_eq]
+
+private theorem nativeWord_bit (bit : Bool) (old mask : JInt .u64) (position : Nat) :
+    wordBit (nativeWord bit old mask) position =
+      if wordBit mask position then bit else wordBit old position := by
+  cases bit with
+  | false =>
+    simp only [nativeWord, Bool.false_eq_true, ite_false, wordBit_bridge,
+      JuliaLean.base.int.band, JuliaLean.base.int.bnot,
+      JuliaLean.base.int.and_int, JuliaLean.base.int.not_int,
+      chunkU64Roundtrip, jlAndInt, jlNotInt,
+      BitVec.getLsbD_and, BitVec.getLsbD_not]
+    by_cases inside : position < IntTy.u64.bits
+    · simp only [inside, decide_true, Bool.true_and]
+      cases (fromJInt old).getLsbD position <;>
+        cases (fromJInt mask).getLsbD position <;> decide
+    · have outside : IntTy.u64.bits ≤ position := by omega
+      rw [BitVec.getLsbD_of_ge (fromJInt old) position outside]
+      cases (fromJInt mask).getLsbD position <;> simp
+  | true =>
+    simp only [nativeWord, ite_true, wordBit_bridge,
+      JuliaLean.base.int.bor, JuliaLean.base.int.or_int,
+      chunkU64Roundtrip, jlOrInt, BitVec.getLsbD_or]
+    cases (fromJInt old).getLsbD position <;>
+      cases (fromJInt mask).getLsbD position <;> decide
+
+private theorem wordBit_fold (word : JInt .u64) (count : Nat) :
+    (List.range count).foldl (fun total position =>
+      if wordBit word position then total + 2 ^ position else total) (0 : Nat) =
+        word.val.toNat % 2 ^ count := by
+  induction count with
+  | zero => simp [Nat.mod_one]
+  | succ count ih =>
+    rw [List.range_succ, List.foldl_append]
+    simp only [List.foldl_cons, List.foldl_nil, ih]
+    rw [Nat.mod_pow_succ]
+    by_cases one : word.val.toNat / 2 ^ count % 2 = 1
+    · simp [wordBit, one]
+    · have zero : word.val.toNat / 2 ^ count % 2 = 0 := by omega
+      simp [wordBit, zero]
+
+private theorem nativeWord_eq_maskedBits (bit : Bool) (old mask : JInt .u64) :
+    nativeWord bit old mask = maskedBits bit old mask := by
+  let result := nativeWord bit old mask
+  have step :
+      (fun (total position : Nat) =>
+        if (if wordBit mask position then bit else wordBit old position)
+          then total + 2 ^ position else total) =
+      (fun (total position : Nat) =>
+        if wordBit result position then total + 2 ^ position else total) := by
+    funext total position
+    rw [nativeWord_bit]
+  have bound : result.val.toNat < 2 ^ 64 := by
+    have valid := result.property
+    change 0 ≤ result.val ∧ result.val ≤ 18446744073709551615 at valid
+    omega
+  symm
+  have foldEq := congrArg (fun f : Nat → Nat → Nat => (List.range 64).foldl f (0 : Nat)) step
+  rw [wordBit_fold, Nat.mod_eq_of_lt bound] at foldEq
+  have castFold : ∀ (positions : List Nat) (total : Nat),
+      positions.foldl (fun (total : Int) position =>
+        if (if wordBit mask position then bit else wordBit old position)
+        then total + (2 : Int) ^ position else total) (total : Int) =
+      ((positions.foldl (fun (total : Nat) position =>
+        if (if wordBit mask position then bit else wordBit old position)
+        then total + 2 ^ position else total) total : Nat) : Int) := by
+    intro positions
+    induction positions with
+    | nil => intro total; rfl
+    | cons position positions ih =>
+      intro total
+      simp only [List.foldl_cons]
+      by_cases hc : (if wordBit mask position then bit else wordBit old position) = true
+      · simpa only [if_pos hc, Int.natCast_add, Int.natCast_pow, Int.ofNat_two] using
+          ih (total + 2 ^ position)
+      · simpa only [if_neg hc] using ih total
+  calc
+    maskedBits bit old mask =
+        JInt.lit .u64 ((List.range 64).foldl (fun (total : Int) position =>
+          if (if wordBit mask position then bit else wordBit old position)
+          then total + (2 : Int) ^ position else total) (0 : Nat)) := rfl
+    _ = JInt.lit .u64 (result.val.toNat : Int) :=
+      congrArg (JInt.lit .u64) ((castFold _ 0).trans (congrArg Int.ofNat foldEq))
+    _ = nativeWord bit old mask := by
+      apply Subtype.ext
+      change wrapInt .u64 (result.val.toNat : Int) = result.val
+      rw [Int.toNat_of_nonneg result.property.1]
+      apply wrapInt_of_inRange
+      exact result.property
+
+private theorem nativeUnion_eq (old mask : JInt .u64) :
+    JuliaLean.base.int.bor old mask = maskedBits true old mask := by
+  exact nativeWord_eq_maskedBits true old mask
+
+private theorem nativeIntersection_eq (old mask : JInt .u64) :
+    JuliaLean.base.int.band old (JuliaLean.base.int.bnot mask) =
+      maskedBits false old mask := by
+  exact nativeWord_eq_maskedBits false old mask
+
+private def payloads {W : Type} (worlds : Nat → W) (position : Nat) : Nat × W :=
+  (position + 1, worlds position)
+
+private def block {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (bit : Bool) (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (step : Nat) : List (ContextEvent L) :=
+  [⟨false, .getfield (values (6 + 6 * step))
+      (JuliaLean.base.boot.intV core (JInt.lit .i64 1))⟩,
+   ⟨false, .getfield (values (6 + 6 * step))
+      (JuliaLean.base.boot.intV core (JInt.lit .i64 2))⟩,
+   call false bindings.getindex [values 1, values (7 + 6 * step)],
+   call false bindings.getindex [values 3, values (7 + 6 * step)],
+   call false bindings.setindex
+     [values 1, JuliaLean.base.boot.intV core (maskedBits bit (oldWords step) (maskWords step)),
+      values (7 + 6 * step)],
+   call false bindings.iterate [values 5, values (8 + 6 * step)]]
+
+private def blocks {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (bit : Bool) (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (start count : Nat) : List (ContextEvent L) :=
+  (List.range' start count).flatMap (block core bindings bit values oldWords maskWords)
+
+private def loopAction {W L : Type} (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64) (step : Nat) :
+    CoreM (World (Nat × W) L) L (Value L) := do
+  loop ((nativeContexts core oldWords maskWords).inContext false) bindings
+    (values 1) (values 3) (values 5) (values (6 + 6 * step)) bit
+  pure original
+
+private theorem blocks_zero {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (bit : Bool) (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (start : Nat) : blocks core bindings bit values oldWords maskWords start 0 = [] := rfl
+
+private theorem blocks_succ {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (bit : Bool) (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (start count : Nat) :
+    blocks core bindings bit values oldWords maskWords start (count + 1) =
+      block core bindings bit values oldWords maskWords start ++
+      blocks core bindings bit values oldWords maskWords (start + 1) count := by
+  simp only [blocks, List.range'_succ, List.flatMap_cons]
+
+private theorem blocks_length {W L : Type} (core : CoreOps W L) (bindings : Bindings L)
+    (bit : Bool) (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (start count : Nat) :
+    (blocks core bindings bit values oldWords maskWords start count).length = 6 * count := by
+  induction count generalizing start with
+  | zero => rfl
+  | succ count ih =>
+    rw [blocks_succ, List.length_append, ih]
+    change 6 + 6 * count = 6 * (count + 1)
+    omega
+
+private theorem events_eq_blocks {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64) (steps : Nat) :
+    nativeEvents core bindings original bit values oldWords maskWords steps =
+      initialEvents core bindings original values ++
+      blocks core bindings bit values oldWords maskWords 0 steps := by
+  unfold nativeEvents blocks block
+  rw [List.range_eq_range']
+
+private theorem loopAction_terminal {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64) (step : Nat)
+    (done : (core false).same (values (6 + 6 * step))
+      (JuliaLean.base.boot.nothingV (core false)) = true) :
+    loopAction core bindings original bit values oldWords maskWords step = pure original := by
+  funext before
+  unfold loopAction
+  rw [loop.eq_def]
+  have hdone : (((nativeContexts core oldWords maskWords).inContext false).toCoreOps).same
+      (values (6 + 6 * step)) (JuliaLean.base.boot.nothingV
+        ((nativeContexts core oldWords maskWords).inContext false).toCoreOps) = true := done
+  simp only [hdone, ite_true, bind_apply, pure_apply]
+
+private theorem loopAction_step {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64) (step : Nat)
+    (active : (core false).same (values (6 + 6 * step))
+      (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial : Nat × W) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) :
+    loopAction core bindings original bit values oldWords maskWords step
+      ⟨initial, replies values (payloads worlds) (7 + 6 * step) 6 ++ suffix, history⟩ =
+    loopAction core bindings original bit values oldWords maskWords (step + 1)
+      ⟨payloads worlds (12 + 6 * step), suffix,
+        history ++ block (core false) bindings bit values oldWords maskWords step⟩ := by
+  have cursor : (1 + (1 + (1 + (1 + (6 * step + 7)))) - 11) / 6 = step := by omega
+  have eight : 1 + (6 * step + 7) = 6 * step + 8 := by omega
+  have twelve : 1 + (1 + (1 + (1 + (6 * step + 8)))) = 6 * step + 12 := by omega
+  have next : 6 + (6 + 6 * step) = 6 * step + 12 := by omega
+  have indexNext : 6 + 6 * (step + 1) = 12 + 6 * step := by omega
+  simp only [JuliaLean.base.boot.nothingV] at active
+  unfold loopAction
+  conv => lhs; rw [loop.eq_def]
+  cases bit <;>
+    simp [nativeContexts, observingFill, active, replies_succ, replies_zero,
+      binary, complement, payloads, block, call, bind_apply, pure_apply, observe,
+      nativeUnion_eq, nativeIntersection_eq, indexNext, cursor,
+      JuliaLean.base.boot.nothingV, JuliaLean.base.boot.intV,
+      List.append_assoc, Nat.mul_add, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+  all_goals simp only [cursor, eight, twelve, next]
+
+private theorem nativeEvents_length {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64) (steps : Nat) :
+    (nativeEvents core bindings original bit values oldWords maskWords steps).length =
+      7 + 6 * steps := by
+  rw [events_eq_blocks, List.length_append, blocks_length] <;> rfl
+
+private theorem nativeEvents_succ {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64) (steps : Nat) :
+    nativeEvents core bindings original bit values oldWords maskWords (steps + 1) =
+      nativeEvents core bindings original bit values oldWords maskWords steps ++
+        block core bindings bit values oldWords maskWords steps := by
+  simp only [nativeEvents, List.range_succ, List.flatMap_append, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil, List.append_assoc, block]
+
+private theorem nativeEvents_take_initial {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (steps count : Nat) (bound : count ≤ 7) :
+    (nativeEvents core bindings original bit values oldWords maskWords steps).take count =
+      (initialEvents core bindings original values).take count := by
+  unfold nativeEvents
+  apply List.take_append_of_le_length
+  exact bound
+
+private theorem nativeEvents_take_blocks {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (steps completed : Nat) (bound : completed ≤ steps) :
+    (nativeEvents core bindings original bit values oldWords maskWords steps).take
+      (7 + 6 * completed) =
+      nativeEvents core bindings original bit values oldWords maskWords completed := by
+  revert completed
+  induction steps with
+  | zero =>
+      intro completed bound
+      have eq : completed = 0 := by omega
+      subst completed
+      rfl
+  | succ steps ih =>
+      intro completed bound
+      by_cases earlier : completed ≤ steps
+      · rw [nativeEvents_succ, List.take_append, nativeEvents_length]
+        have noTail : 7 + 6 * completed - (7 + 6 * steps) = 0 := by omega
+        rw [noTail, List.take_zero, List.append_nil, ih completed earlier]
+      · have last : completed = steps + 1 := by omega
+        subst completed
+        apply List.take_of_length_le
+        rw [nativeEvents_length] <;> omega
+
+private theorem nativeEvents_take_inside {W L : Type} (core : CoreOps W L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64)
+    (steps completed offset : Nat) (earlier : completed < steps) (inside : offset < 6) :
+    (nativeEvents core bindings original bit values oldWords maskWords steps).take
+      (7 + 6 * completed + offset + 1) =
+      nativeEvents core bindings original bit values oldWords maskWords completed ++
+        (block core bindings bit values oldWords maskWords completed).take (offset + 1) := by
+  have within : 7 + 6 * completed + offset + 1 ≤ 7 + 6 * (completed + 1) := by omega
+  have full := nativeEvents_take_blocks core bindings original bit values oldWords maskWords
+    steps (completed + 1) (by omega)
+  have front := congrArg (fun events : List (ContextEvent L) =>
+    events.take (7 + 6 * completed + offset + 1)) full
+  simp only [List.take_take, Nat.min_eq_left within, Nat.min_eq_right within] at front
+  rw [front, nativeEvents_succ, List.take_append, nativeEvents_length]
+  rw [List.take_of_length_le (by rw [nativeEvents_length]; omega)]
+  have remaining : 7 + 6 * completed + offset + 1 - (7 + 6 * completed) = offset + 1 := by omega
+  rw [remaining]
+
+private theorem fill_prefix {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64)
+    (initial : Nat × W) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) (steps : Nat)
+    (active : ∀ step, step < steps →
+      (core false).same (values (6 + 6 * step))
+        (JuliaLean.base.boot.nothingV (core false)) = false) :
+    fill (nativeContexts core oldWords maskWords) bindings original bit
+      ⟨initial, replies values (payloads worlds) 0 (7 + 6 * steps) ++ suffix, history⟩ =
+    loopAction core bindings original bit values oldWords maskWords steps
+      ⟨payloads worlds (6 + 6 * steps), suffix,
+        history ++ nativeEvents (core false) bindings original bit values oldWords maskWords steps⟩ := by
+  revert active
+  induction steps generalizing suffix with
+  | zero =>
+      intro active
+      simp [fill, loopAction, nativeContexts, observingFill, replies_succ, replies_zero,
+        nativeEvents, initialEvents, call, bind_apply, pure_apply, observe,
+        JuliaLean.base.boot.intV, List.append_assoc]
+  | succ steps ih =>
+      intro active
+      have countEq : 7 + 6 * (steps + 1) = (7 + 6 * steps) + 6 := by omega
+      have lastEq : 6 + 6 * (steps + 1) = 12 + 6 * steps := by omega
+      have split : replies values (payloads worlds) 0 (7 + 6 * (steps + 1)) =
+          replies values (payloads worlds) 0 (7 + 6 * steps) ++
+            replies values (payloads worlds) (7 + 6 * steps) 6 := by
+        rw [countEq, replies_append, Nat.zero_add]
+      rw [split, List.append_assoc,
+        ih (suffix := replies values (payloads worlds) (7 + 6 * steps) 6 ++ suffix)
+          (fun step bound => active step (by omega)),
+        loopAction_step core bindings original bit values worlds oldWords maskWords steps
+          (active steps (by omega)), nativeEvents_succ, lastEq, List.append_assoc]
+
+private theorem loopAction_throw {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64) (step offset : Nat) (inside : offset < 6)
+    (active : (core false).same (values (6 + 6 * step))
+      (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial failed : Nat × W) (error : Value L) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) :
+    loopAction core bindings original bit values oldWords maskWords step
+      ⟨initial, replies values (payloads worlds) (7 + 6 * step) offset ++
+        .thrown error failed :: suffix, history⟩ =
+      some (.error (error, ⟨failed, suffix,
+        history ++ (block (core false) bindings bit values oldWords maskWords step).take
+          (offset + 1)⟩)) := by
+  have cursor : (1 + (1 + (1 + (1 + (6 * step + 7)))) - 11) / 6 = step := by omega
+  have eight : 1 + (6 * step + 7) = 6 * step + 8 := by omega
+  simp only [JuliaLean.base.boot.nothingV] at active
+  have cases : offset = 0 ∨ offset = 1 ∨ offset = 2 ∨ offset = 3 ∨ offset = 4 ∨ offset = 5 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    unfold loopAction <;> rw [loop.eq_def] <;> cases bit <;>
+    simp [nativeContexts, observingFill, active, replies_succ, replies_zero,
+      binary, complement, payloads, block, call, bind_apply, pure_apply, observe,
+      nativeUnion_eq, nativeIntersection_eq, cursor,
+      JuliaLean.base.boot.nothingV, JuliaLean.base.boot.intV,
+      List.append_assoc, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+  all_goals simp only [cursor, eight]
+
+private theorem loopAction_diverge {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64) (step offset : Nat) (inside : offset < 6)
+    (active : (core false).same (values (6 + 6 * step))
+      (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial : Nat × W) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) :
+    loopAction core bindings original bit values oldWords maskWords step
+      ⟨initial, replies values (payloads worlds) (7 + 6 * step) offset ++
+        .diverged :: suffix, history⟩ = none := by
+  have cursor : (11 + 6 * step - 11) / 6 = step := by omega
+  simp only [JuliaLean.base.boot.nothingV] at active
+  have cases : offset = 0 ∨ offset = 1 ∨ offset = 2 ∨ offset = 3 ∨ offset = 4 ∨ offset = 5 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    unfold loopAction <;> rw [loop.eq_def] <;> cases bit <;>
+    simp [nativeContexts, observingFill, active, replies_succ, replies_zero,
+      binary, complement, payloads, block, call, bind_apply, pure_apply, observe,
+      nativeUnion_eq, nativeIntersection_eq, cursor,
+      JuliaLean.base.boot.nothingV, JuliaLean.base.boot.intV,
+      List.append_assoc, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+
+private theorem fill_throw {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64) (steps position : Nat)
+    (inside : position < 7 + 6 * steps)
+    (active : ∀ step, step < steps →
+      (core false).same (values (6 + 6 * step))
+        (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial failed : Nat × W) (error : Value L) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) :
+    fill (nativeContexts core oldWords maskWords) bindings original bit
+      ⟨initial, replies values (payloads worlds) 0 position ++
+        .thrown error failed :: suffix, history⟩ =
+      some (.error (error, ⟨failed, suffix,
+        history ++ (nativeEvents (core false) bindings original bit values oldWords maskWords steps).take
+          (position + 1)⟩)) := by
+  by_cases early : position < 7
+  · rw [nativeEvents_take_initial (core false) bindings original bit values oldWords maskWords
+      steps (position + 1) (by omega)]
+    have cases : position = 0 ∨ position = 1 ∨ position = 2 ∨ position = 3 ∨
+        position = 4 ∨ position = 5 ∨ position = 6 := by omega
+    rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [fill, nativeContexts, observingFill, replies_succ, replies_zero,
+        initialEvents, call, bind_apply, pure_apply, observe,
+        JuliaLean.base.boot.intV, List.append_assoc]
+  · let completed := (position - 7) / 6
+    let offset := (position - 7) % 6
+    have positionEq : position = (7 + 6 * completed) + offset := by
+      dsimp only [completed, offset]
+      omega
+    have completedBound : completed < steps := by
+      dsimp only [completed]
+      omega
+    have offsetBound : offset < 6 := by dsimp only [offset]; omega
+    rw [positionEq, replies_append]
+    simp only [Nat.zero_add, List.append_assoc]
+    rw [fill_prefix core bindings original bit values worlds oldWords maskWords initial history
+      (replies values (payloads worlds) (7 + 6 * completed) offset ++
+        .thrown error failed :: suffix) completed
+      (fun step bound => active step (by omega)),
+      nativeEvents_take_inside (core false) bindings original bit values oldWords maskWords
+        steps completed offset completedBound offsetBound]
+    simpa only [List.append_assoc] using
+      loopAction_throw core bindings original bit values worlds oldWords maskWords completed offset
+        offsetBound (active completed completedBound) (payloads worlds (6 + 6 * completed))
+        failed error
+        (history ++ nativeEvents (core false) bindings original bit values oldWords maskWords completed)
+        suffix
+
+private theorem fill_diverge {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64) (steps position : Nat)
+    (inside : position < 7 + 6 * steps)
+    (active : ∀ step, step < steps →
+      (core false).same (values (6 + 6 * step))
+        (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial : Nat × W) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) :
+    fill (nativeContexts core oldWords maskWords) bindings original bit
+      ⟨initial, replies values (payloads worlds) 0 position ++ .diverged :: suffix, history⟩ = none := by
+  by_cases early : position < 7
+  · have cases : position = 0 ∨ position = 1 ∨ position = 2 ∨ position = 3 ∨
+        position = 4 ∨ position = 5 ∨ position = 6 := by omega
+    rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [fill, nativeContexts, observingFill, replies_succ, replies_zero,
+        call, bind_apply, pure_apply, observe, JuliaLean.base.boot.intV, List.append_assoc]
+  · let completed := (position - 7) / 6
+    let offset := (position - 7) % 6
+    have positionEq : position = (7 + 6 * completed) + offset := by
+      dsimp only [completed, offset]
+      omega
+    have completedBound : completed < steps := by dsimp only [completed]; omega
+    have offsetBound : offset < 6 := by dsimp only [offset]; omega
+    rw [positionEq, replies_append]
+    simp only [Nat.zero_add, List.append_assoc]
+    rw [fill_prefix core bindings original bit values worlds oldWords maskWords initial history
+      (replies values (payloads worlds) (7 + 6 * completed) offset ++ .diverged :: suffix) completed
+      (fun step bound => active step (by omega))]
+    exact loopAction_diverge core bindings original bit values worlds oldWords maskWords completed offset
+      offsetBound (active completed completedBound) (payloads worlds (6 + 6 * completed))
+      (history ++ nativeEvents (core false) bindings original bit values oldWords maskWords completed)
+      suffix
+
+private theorem successes_eq_replies {W L : Type} (values : Nat → Value L)
+    (worlds : Nat → W) (count : Nat) :
+    successes count values worlds = replies values worlds 0 count := by
+  simpa only [Nat.zero_add] using (replies_successes values worlds 0 count).symm
+
+private theorem fill_failures {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (oldWords maskWords : Nat → JInt .u64) (steps : Nat)
+    (active : ∀ step, step < steps →
+      (core false).same (values (6 + 6 * step))
+        (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial : Nat × W) (history : List (ContextEvent L))
+    (suffix : List (Reply (Nat × W) L)) :
+    FailurePrefixes (fill (nativeContexts core oldWords maskWords) bindings original bit)
+      (successes (7 + 6 * steps) values (payloads worlds))
+      (nativeEvents (core false) bindings original bit values oldWords maskWords steps)
+      initial history suffix := by
+  have length : (successes (7 + 6 * steps) values (payloads worlds)).length = 7 + 6 * steps := by
+    simp only [successes, List.length_map, List.length_range]
+  constructor
+  · intro position error failed
+    have bound : position.val < 7 + 6 * steps := by have h := position.isLt; omega
+    dsimp only
+    rw [JuliaLean.Derived.Topic11.Group10.EvaluationProofs.ConversionProofs.successes_take
+      (7 + 6 * steps) position.val values (payloads worlds) (by omega), successes_eq_replies]
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+      fill_throw core bindings original bit values worlds oldWords maskWords steps position.val
+        bound active initial failed error history
+        ((successes (7 + 6 * steps) values (payloads worlds)).drop (position.val + 1) ++ suffix)
+  · intro position
+    have bound : position.val < 7 + 6 * steps := by have h := position.isLt; omega
+    dsimp only
+    rw [JuliaLean.Derived.Topic11.Group10.EvaluationProofs.ConversionProofs.successes_take
+      (7 + 6 * steps) position.val values (payloads worlds) (by omega), successes_eq_replies]
+    simpa only [List.cons_append, List.nil_append, List.append_assoc] using
+      fill_diverge core bindings original bit values worlds oldWords maskWords steps position.val
+        bound active initial history
+        ((successes (7 + 6 * steps) values (payloads worlds)).drop (position.val + 1) ++ suffix)
+
+private theorem loopAction_empty {W L : Type}
+    (core : Bool → CoreOps (World (Nat × W) L) L)
+    (bindings : Bindings L) (original : Value L) (bit : Bool)
+    (values : Nat → Value L) (oldWords maskWords : Nat → JInt .u64) (step : Nat)
+    (active : (core false).same (values (6 + 6 * step))
+      (JuliaLean.base.boot.nothingV (core false)) = false)
+    (initial : Nat × W) (history : List (ContextEvent L)) :
+    loopAction core bindings original bit values oldWords maskWords step
+      ⟨initial, [], history⟩ = none := by
+  unfold loopAction
+  rw [loop.eq_def]
+  simp only [JuliaLean.base.boot.nothingV] at active
+  simp [nativeContexts, observingFill, active, bind_apply, observe,
+    JuliaLean.base.boot.nothingV]
+
+private theorem native : NativeLoopObservations := by
+  intro W L core bindings original bit rawValues worlds oldWords maskWords initial history suffix window
+  dsimp only
+  let values := nativeValues (core false) rawValues oldWords maskWords
+  change match (List.range (window + 1)).find? (fun step =>
+      (core false).same (values (6 + 6 * step)) (JuliaLean.base.boot.nothingV (core false))) with
+    | none => ContinuesAfter
+        (fill (nativeContexts core oldWords maskWords) bindings original bit)
+        (7 + 6 * window) values (payloads worlds)
+        (nativeEvents (core false) bindings original bit values oldWords maskWords window)
+        (0, initial) history suffix
+    | some steps =>
+        steps ≤ window ∧
+        (nativeEvents (core false) bindings original bit values oldWords maskWords steps).length =
+          7 + 6 * steps ∧
+        fill (nativeContexts core oldWords maskWords) bindings original bit
+          ⟨(0, initial), successes (7 + 6 * steps) values (payloads worlds) ++ suffix, history⟩ =
+          some (.ok (original, ⟨payloads worlds (7 + 6 * steps - 1), suffix,
+            history ++ nativeEvents (core false) bindings original bit values oldWords maskWords steps⟩)) ∧
+        FailurePrefixes (fill (nativeContexts core oldWords maskWords) bindings original bit)
+          (successes (7 + 6 * steps) values (payloads worlds))
+          (nativeEvents (core false) bindings original bit values oldWords maskWords steps)
+          (0, initial) history suffix
+  cases search : (List.range (window + 1)).find? (fun step =>
+    (core false).same (values (6 + 6 * step)) (JuliaLean.base.boot.nothingV (core false))) with
+  | none =>
+      have flags := JuliaLean.Derived.Topic11.Group10.AxesProofs.find_range_none _ (window + 1) search
+      refine ⟨by omega, nativeEvents_length _ _ _ _ _ _ _ _, ?_,
+        fill_failures core bindings original bit values worlds oldWords maskWords window
+          (fun step bound => flags step (by omega)) (0, initial) history suffix⟩
+      rw [successes_eq_replies]
+      have result := fill_prefix core bindings original bit values worlds oldWords maskWords
+        (0, initial) history [] window (fun step bound => flags step (by omega))
+      simpa only [List.append_nil, loopAction_empty core bindings original bit values oldWords maskWords
+        window (flags window (by omega))] using result
+  | some steps =>
+      have found := JuliaLean.Derived.Topic11.Group10.AxesProofs.find_range_some _ (window + 1) steps search
+      refine ⟨by omega, nativeEvents_length _ _ _ _ _ _ _ _, ?_,
+        fill_failures core bindings original bit values worlds oldWords maskWords steps
+          found.2.2 (0, initial) history suffix⟩
+      rw [successes_eq_replies,
+        fill_prefix core bindings original bit values worlds oldWords maskWords (0, initial)
+          history suffix steps found.2.2,
+        loopAction_terminal core bindings original bit values oldWords maskWords steps found.2.1]
+      have last : 7 + 6 * steps - 1 = 6 + 6 * steps := by omega
+      simp only [pure_apply, last]
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked
+
+theorem runtimeInvariant : JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill.RuntimeInvariant :=
+  ⟨completion, native, customOperators⟩
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked
+
+namespace JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill
+
+def proposedEntries : List JuliaLean.Registry.Entry := [
+  { id := "broadcast-masked-fill-current-world-bits", juliaFile := "base/broadcast.jl",
+    juliaFns := ["Base.fill!(B::BitMaskedBitArray, b::Bool)"],
+    statement := "Masked fill retains the original parent/mask references and exact source contexts, reads each current word before its setter and subsequent iteration, and returns the original B. On native UInt64 words each masked bit becomes b and every unmasked bit is preserved; arbitrary finite loop prefixes retain every error/divergence and current mutation world, including aliases. Genuine different operator methods keep their actual selected outcomes.",
+    source := "base/broadcast.jl:1272-1285; doc/src/manual/interfaces.md:29-54 (iteration protocol)",
+    status := .proven,
+    prop := ``JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill.RuntimeInvariant,
+    thm := some ``JuliaLean.Proofs.base.broadcast.TopicSectionE.Masked.runtimeInvariant }
+]
+
+end JuliaLean.Proofs.base.broadcast.Models2Group5.MaskedFill
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE.BitCopyArithmetic
+
+open JuliaLean JuliaLean.C
+open JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy (add64 nativeFold_eq)
+
+private theorem small_literal_value (value : Nat) (bound : value ≤ 64) :
+    (JInt.lit .i64 (value : Int)).val = value :=
+  wrapInt_of_inRange .i64 _ (show -9223372036854775808 ≤ (value : Int) ∧
+    (value : Int) ≤ 9223372036854775807 by omega)
+
+private theorem add_one (value : JInt .i64) :
+    JuliaLean.base.int.add value (JInt.lit .i64 1) =
+      JInt.lit .i64 (value.val + 1) := add64 value _
+
+private theorem toJInt_small (word : BitVec IntTy.i64.bits) (value : Int)
+    (lower : 0 ≤ value) (upper : value ≤ 64) (number : word.toNat = value.toNat) :
+    toJInt .i64 word = JInt.lit .i64 value := by
+  have signed : word.toInt = (word.toNat : Int) := by
+    apply BitVec.toInt_eq_toNat_of_lt
+    change 2 * word.toNat < 18446744073709551616
+    omega
+  apply Subtype.ext
+  rw [JuliaLean.Proofs.base.int.toJInt_val]
+  change wrapInt .i64 word.toInt = wrapInt .i64 value
+  rw [signed, number, Int.toNat_of_nonneg lower]
+
+private theorem mask63 (value : JInt .i64) :
+    JuliaLean.base.int.band value (JInt.lit .i64 63) =
+      JInt.lit .i64 (value.val % 64) := by
+  let word := fromJInt value &&& fromJInt (JInt.lit .i64 63)
+  have number : word.toNat = (value.val % 64).toNat := by
+    dsimp only [word]
+    rw [BitVec.toNat_and]
+    have mask : (fromJInt (JInt.lit .i64 63)).toNat = 2 ^ 6 - 1 := rfl
+    rw [mask, Nat.and_two_pow_sub_one_eq_mod, fromJInt, BitVec.toNat_ofInt]
+    change (value.val % 18446744073709551616).toNat % 64 = (value.val % 64).toNat
+    omega
+  change toJInt .i64 word = JInt.lit .i64 (value.val % 64)
+  exact toJInt_small word (value.val % 64) (by omega) (by omega) number
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE.BitCopyArithmetic
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE.BitCopyArithmetic
+
+open JuliaLean JuliaLean.C
+open JuliaLean.base.broadcast.Models2Group5.BitCopy
+
+private abbrev finiteZeroFold {W L S : Type} :=
+  @JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.finiteNativeFold W L S (JInt.lit .i64 0)
+
+private theorem wholeRange_fold {W L S : Type}
+    (state : S) (body : JInt .i64 → S → M W L S) :
+    nativeFold (JInt.lit .i64 0) (JInt.lit .i64 63) state body =
+      finiteZeroFold 0 64 state body := by
+  rw [JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.nativeFold_eq]
+  rfl
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE.BitCopyArithmetic
+
+namespace JuliaLean.Proofs.base.broadcast.BitCopyTraceSectionE
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Reply)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.PlainCopy (observeContexts)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.Preprocessing (AllReturned)
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs
+  (predicateFlag throw_apply)
+
+private def payloadAfter {W L : Type} (initial : W) (replies : List (Reply W L)) : W :=
+  replies.foldl (fun current reply =>
+    match reply with
+    | .returned _ payload => payload
+    | _ => current) initial
+
+private def SuccessTrace {W L : Type} (before after : World W L) : Prop :=
+  ∃ (used : List (Reply W L)) (events : List (ContextEvent L)),
+    before.replies = used ++ after.replies ∧ AllReturned used ∧
+    after.events = before.events ++ events ∧ events.length = used.length ∧
+    after.payload = payloadAfter before.payload used
+
+private def ErrorTrace {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (before : World W L) (error : Value L) (after : World W L) : Prop :=
+  (∃ (used : List (Reply W L)) (payload : W) (events : List (ContextEvent L)),
+    before.replies = used ++ [.thrown error payload] ++ after.replies ∧
+    AllReturned used ∧ after.payload = payload ∧
+    after.events = before.events ++ events ∧ events.length = used.length + 1) ∨
+  (∃ (used : List (Reply W L)) (bad function : Value L) (arguments : List (Value L))
+      (payload : W) (events : List (ContextEvent L)) (context : Bool),
+    before.replies = used ++ [.returned bad payload] ++ after.replies ∧
+    AllReturned used ∧ after.payload = payload ∧
+    after.events = before.events ++ events ++ [call context function arguments] ∧
+    events.length = used.length ∧ allowed function ∧
+    predicateFlag (core context) bad = none ∧
+    error = JuliaLean.base.boot.objV (core context) (.typeError (.symbol "if")
+      (JuliaLean.base.boot.strV (core context) "")
+      (JuliaLean.base.boot.coreV (core context) "Bool") bad))
+
+private def Traced {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (before : World W L)
+    (outcome : Option (Except (Value L × World W L) (A × World W L))) : Prop :=
+  match outcome with
+  | none => True
+  | some (.error (error, after)) => ErrorTrace core allowed before error after
+  | some (.ok (_, after)) => SuccessTrace before after
+
+private def Tracks {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (action : CoreM (World W L) L A) : Prop :=
+  ∀ before, before.replies.length ≤ budget → Traced core allowed before (action before)
+
+private theorem returned_append {W L : Type} (left right : List (Reply W L))
+    (hl : AllReturned left) (hr : AllReturned right) : AllReturned (left ++ right) := by
+  intro reply member
+  rcases List.mem_append.mp member with h | h
+  · exact hl reply h
+  · exact hr reply h
+
+private theorem returned_one {W L : Type} (value : Value L) (world : W) :
+    AllReturned [.returned value world] := by
+  intro reply member
+  have eq : reply = .returned value world := by simpa using member
+  exact ⟨value, world, eq⟩
+
+private theorem trace_refl {W L : Type} (before : World W L) : SuccessTrace before before := by
+  refine ⟨[], [], rfl, ?_, ?_, rfl, rfl⟩
+  · intro reply member
+    cases member
+  · simp
+
+private theorem trace_length {W L : Type} {before after : World W L}
+    (h : SuccessTrace before after) : after.replies.length ≤ before.replies.length := by
+  rcases h with ⟨used, events, hreply, hret, hevents, hlength, hp⟩
+  rw [hreply, List.length_append]
+  omega
+
+private theorem trace_trans {W L : Type} {before middle after : World W L}
+    (first : SuccessTrace before middle) (second : SuccessTrace middle after) :
+    SuccessTrace before after := by
+  rcases first with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁, hp₁⟩
+  rcases second with ⟨used₂, events₂, hr₂, good₂, he₂, hl₂, hp₂⟩
+  refine ⟨used₁ ++ used₂, events₁ ++ events₂, ?_,
+    returned_append _ _ good₁ good₂, ?_, ?_, ?_⟩
+  · rw [hr₁, hr₂, List.append_assoc]
+  · rw [he₂, he₁, List.append_assoc]
+  · simp only [List.length_append, hl₁, hl₂]
+  · rw [hp₂, hp₁]
+    simp only [payloadAfter, List.foldl_append]
+
+private theorem trace_error {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) {before middle after : World W L} {error : Value L}
+    (first : SuccessTrace before middle) (second : ErrorTrace core allowed middle error after) :
+    ErrorTrace core allowed before error after := by
+  rcases first with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁, hp₁⟩
+  rcases second with ordinary | conditional
+  · rcases ordinary with ⟨used₂, payload, events₂, hr₂, good₂, hp, he₂, hl₂⟩
+    left
+    refine ⟨used₁ ++ used₂, payload, events₁ ++ events₂, ?_,
+      returned_append _ _ good₁ good₂, hp, ?_, ?_⟩
+    · rw [hr₁, hr₂]
+      simp only [List.append_assoc]
+    · rw [he₂, he₁, List.append_assoc]
+    · simp only [List.length_append, hl₁, hl₂]
+      omega
+  · rcases conditional with ⟨used₂, bad, function, arguments, payload, events₂, context,
+      hr₂, good₂, hp, he₂, hl₂, permit, flag, err⟩
+    right
+    refine ⟨used₁ ++ used₂, bad, function, arguments, payload, events₁ ++ events₂, context,
+      ?_, returned_append _ _ good₁ good₂, hp, ?_, ?_, permit, flag, err⟩
+    · rw [hr₁, hr₂]
+      simp only [List.append_assoc]
+    · rw [he₂, he₁]
+      simp only [List.append_assoc]
+    · simp only [List.length_append, hl₁, hl₂]
+
+private theorem traced_bind {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (action : CoreM (World W L) L A)
+    (next : A → CoreM (World W L) L B) (before : World W L)
+    (first : Traced core allowed before (action before))
+    (second : ∀ value middle, action before = some (.ok (value, middle)) →
+      Traced core allowed middle (next value middle)) :
+    Traced core allowed before ((action >>= next) before) := by
+  rw [bind_run]
+  cases ha : action before with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error pair => simpa only [ha, Traced] using first
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      have hf : SuccessTrace before middle := by simpa only [ha, Traced] using first
+      have hs := second value middle ha
+      change Traced core allowed before (next value middle)
+      cases hn : next value middle with
+      | none => trivial
+      | some answer =>
+        cases answer with
+        | error pair =>
+          exact trace_error core allowed hf (by simpa only [hn, Traced] using hs)
+        | ok pair => exact trace_trans hf (by simpa only [hn, Traced] using hs)
+
+private theorem tracks_bind {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (first : Tracks core allowed budget action)
+    (second : ∀ value, Tracks core allowed budget (next value)) :
+    Tracks core allowed budget (action >>= next) := by
+  intro before bound
+  have hf := first before bound
+  apply traced_bind core allowed action next before hf
+  intro value middle hm
+  have success : SuccessTrace before middle := by simpa only [hm, Traced] using hf
+  exact second value middle (Nat.le_trans (trace_length success) bound)
+
+private theorem tracks_guard {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → CoreM (World W L) L B)
+    (first : Tracks core allowed (budget + 1) action)
+    (decreases : ∀ before value after, action before = some (.ok (value, after)) →
+      after.replies.length < before.replies.length)
+    (second : ∀ value, Tracks core allowed budget (next value)) :
+    Tracks core allowed (budget + 1) (action >>= next) := by
+  intro before bound
+  apply traced_bind core allowed action next before (first before bound)
+  intro value middle hm
+  apply second value middle
+  have decrease := decreases before value middle hm
+  omega
+
+private theorem tracks_read {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (read : World W L → A) :
+    Tracks core allowed budget (fun before => some (.ok (read before, before))) := by
+  intro before _
+  exact trace_refl before
+
+private theorem tracks_pure {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (value : A) :
+    Tracks core allowed budget (pure value) := by
+  intro before _
+  exact trace_refl before
+
+private theorem tracks_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (context : Bool)
+    (event : JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations.Event L) :
+    Tracks core allowed budget (observe context event) := by
+  intro before _
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+    cases reply with
+    | diverged => trivial
+    | returned value world =>
+      exact ⟨[.returned value world], [⟨context, event⟩], rfl, returned_one value world, rfl, rfl, rfl⟩
+    | thrown error world =>
+      left
+      refine ⟨[], world, [⟨context, event⟩], rfl, ?_, rfl, rfl, rfl⟩
+      intro reply member
+      cases member
+
+private theorem observe_decreases {W L : Type} (context : Bool)
+    (event : JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations.Event L)
+    (before : World W L) (value : Value L) (after : World W L)
+    (success : observe context event before = some (.ok (value, after))) :
+    after.replies.length < before.replies.length := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [observe] at success
+    | thrown error world => simp [observe] at success
+    | returned actual world =>
+      simp only [observe, Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      simp
+
+private theorem booleanContext_cases {W L : Type} (core : CoreOps W L) (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem sameNothing_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (next : Value L) :
+    ((observeContexts core).inContext context).same next
+        (JuliaLean.base.boot.nothingV ((observeContexts core).inContext context)) =
+      (core context).same next (JuliaLean.base.boot.nothingV (core context)) := rfl
+
+private theorem isa_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (value ty : Value L) :
+    ((observeContexts core).inContext context).isa value ty = (core context).isa value ty := rfl
+
+private def checkedRead {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (function : Value L) (arguments : List (Value L)) : CoreM (World W L) L Bool := do
+  let value ← observe context (.call function arguments)
+  JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext (core context) value
+
+private theorem checked_tracks {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (context : Bool)
+    (function : Value L) (arguments : List (Value L)) (permit : allowed function) :
+    Tracks core allowed budget (checkedRead core context function arguments) := by
+  intro before _
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => trivial
+  | cons reply remaining =>
+    cases reply with
+    | diverged => trivial
+    | thrown error world =>
+      left
+      refine ⟨[], world, [call context function arguments], rfl, ?_, rfl, rfl, rfl⟩
+      intro reply member
+      cases member
+    | returned value world =>
+      cases hflag : predicateFlag (core context) value with
+      | none =>
+        simp only [checkedRead, bind_run, observe, booleanContext_cases, hflag]
+        right
+        refine ⟨[], value, function, arguments, world, [], context,
+          rfl, ?_, rfl, ?_, rfl, permit, hflag, rfl⟩
+        · intro reply member
+          cases member
+        · simp [call]
+      | some flag =>
+        simp only [checkedRead, bind_run, observe, booleanContext_cases, hflag]
+        exact ⟨[.returned value world], [call context function arguments],
+          rfl, returned_one value world, rfl, rfl, rfl⟩
+
+private theorem checked_decreases {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (function : Value L) (arguments : List (Value L))
+    (before : World W L) (flag : Bool) (after : World W L)
+    (success : checkedRead core context function arguments before = some (.ok (flag, after))) :
+    after.replies.length < before.replies.length := by
+  rcases before with ⟨payload, replies, history⟩
+  cases replies with
+  | nil => simp [checkedRead, bind_run, observe] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [checkedRead, bind_run, observe] at success
+    | thrown error world => simp [checkedRead, bind_run, observe] at success
+    | returned value world =>
+      cases hflag : predicateFlag (core context) value with
+      | none =>
+        simp [checkedRead, bind_run, observe, booleanContext_cases, hflag,
+          JuliaLean.base.boot.throwTypeError, JuliaLean.base.boot.throwObj, throw_apply] at success
+      | some actual =>
+        simp only [checkedRead, bind_run, observe, booleanContext_cases, hflag, pure_apply,
+          Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+        rw [← success.2]
+        simp
+
+private theorem bind_assoc {W L A B C : Type} (action : CoreM W L A)
+    (next : A → CoreM W L B) (last : B → CoreM W L C) :
+    ((action >>= next) >>= last) = (action >>= fun value => next value >>= last) := by
+  funext world
+  simp only [bind_run]
+  cases action world with
+  | none => rfl
+  | some answer => cases answer <;> rfl
+
+private theorem tracks_weaken {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (small large : Nat) (bound : small ≤ large)
+    (action : CoreM (World W L) L A) (h : Tracks core allowed large action) :
+    Tracks core allowed small action := by
+  intro before size
+  exact h before (Nat.le_trans size bound)
+
+private theorem inner_tracks {W L S : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (context : Bool)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (permit : allowed bindings.less) (body : Value L → S → CoreM (World W L) L S)
+    (bodySafe : ∀ budget index state, Tracks core allowed budget (body index state))
+    (budget : Nat) :
+    ∀ range outer count counter state,
+      Tracks core allowed budget
+        (JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner
+          ((observeContexts core).inContext context) bindings range outer count counter state body) := by
+  induction budget with
+  | zero =>
+    intro range outer count counter state before bound
+    have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner.eq_def]
+    simp [Traced, observeContexts, observe, empty, bind, pure]
+  | succ budget ih =>
+    intro range outer count counter state
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.inner.eq_def, ← bind_assoc]
+    apply tracks_guard core allowed budget _ _
+      (checked_tracks core allowed (budget + 1) context bindings.less [counter, count] permit)
+      (checked_decreases core context bindings.less [counter, count])
+    intro flag
+    cases flag with
+    | false => exact tracks_pure core allowed budget _
+    | true =>
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro index
+      apply tracks_bind core allowed budget _ _ (bodySafe budget index state)
+      intro nextState
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro nextCounter
+      exact ih range outer count nextCounter nextState
+
+private theorem outer_tracks {W L S : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (context : Bool)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (permit : allowed bindings.less) (body : Value L → S → CoreM (World W L) L S)
+    (bodySafe : ∀ budget index state, Tracks core allowed budget (body index state))
+    (budget : Nat) :
+    ∀ range outerRange next state,
+      Tracks core allowed budget
+        (JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer
+          ((observeContexts core).inContext context) bindings range outerRange next state body) := by
+  induction budget with
+  | zero =>
+    intro range outerRange next state before bound
+    have empty : before.replies = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer.eq_def]
+    cases done : (core context).same next (JuliaLean.base.boot.nothingV (core context)) with
+    | false =>
+      simp only [sameNothing_observe, done, Bool.false_eq_true, ite_false]
+      simp [Traced, observeContexts, observe, empty, bind_run]
+    | true =>
+      simpa only [sameNothing_observe, done, ite_true, pure_apply, Traced] using trace_refl before
+  | succ budget ih =>
+    intro range outerRange next state
+    rw [JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer.eq_def]
+    cases done : (core context).same next (JuliaLean.base.boot.nothingV (core context)) with
+    | true =>
+      simpa only [sameNothing_observe, done, ite_true] using tracks_pure core allowed (budget + 1) state
+    | false =>
+      simp only [sameNothing_observe, done, Bool.false_eq_true, ite_false]
+      apply tracks_guard core allowed budget _ _ (tracks_observe core allowed _ _ _)
+        (observe_decreases _ _)
+      intro outerIndex
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro iteratorState
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro count
+      apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+      intro zero
+      rw [← bind_assoc]
+      apply tracks_bind core allowed budget _ _
+        (checked_tracks core allowed budget context bindings.less [zero, count] permit)
+      intro positive
+      have follow : ∀ updated, Tracks core allowed budget (do
+          let following ← observe context (.call bindings.iterate [outerRange, iteratorState])
+          JuliaLean.base.broadcast.Models2Group5.SimdLoop.outer
+            ((observeContexts core).inContext context) bindings range outerRange following updated body) := by
+        intro updated
+        apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+        intro following
+        exact ih range outerRange following updated
+      cases positive with
+      | false =>
+        exact tracks_bind core allowed budget _ _ (tracks_pure core allowed budget state) follow
+      | true =>
+        apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+        intro counter
+        exact tracks_bind core allowed budget _ _
+          (inner_tracks core allowed context bindings permit body bodySafe budget
+            range outerIndex count counter state) follow
+
+private theorem fold_tracks {W L S : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (context : Bool)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.SimdLoop.Bindings L)
+    (permit : allowed bindings.less) (body : Value L → S → CoreM (World W L) L S)
+    (bodySafe : ∀ budget index state, Tracks core allowed budget (body index state))
+    (budget : Nat) (range : Value L) (state : S) :
+    Tracks core allowed budget
+      (JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold
+        ((observeContexts core).inContext context) bindings range state body) := by
+  unfold JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro outerRange
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro next
+  exact outer_tracks core allowed context bindings permit body bodySafe budget range outerRange next state
+
+
+private theorem payloadAfter_last {W L : Type} (initial : W)
+    (used : List (Reply W L)) (good : AllReturned used) :
+    match used.getLast? with
+    | none => payloadAfter initial used = initial
+    | some (.returned _ payload) => payloadAfter initial used = payload
+    | _ => False := by
+  revert good
+  induction used generalizing initial with
+  | nil => intro good; rfl
+  | cons reply remaining ih =>
+    intro good
+    obtain ⟨value, payload, rfl⟩ := good reply (by simp)
+    have tailGood : AllReturned remaining := by
+      intro item member
+      exact good item (by simp [member])
+    cases remaining with
+    | nil => rfl
+    | cons head tail =>
+      have h := ih payload tailGood
+      simp only [List.getLast?] at h ⊢
+      rw [List.getLast_cons (by simp : head :: tail ≠ [])]
+      generalize (head :: tail).getLast (by simp) = reply at h ⊢
+      cases reply <;> exact h
+
+private theorem liftRuntimeRun {W L A : Type} (action : CoreM W L A) (world : W) :
+    (liftRuntime action).run world = match action world with
+      | none => none
+      | some (.error e) => some (.error e)
+      | some (.ok (value, after)) => some (.ok (.ok value, after)) := by
+  change ((action >>= fun value => (pure (.ok value : JuliaLean.base.range.JlX A) : CoreM W L _)) world) = _
+  rw [nativeCoreBind]
+  rcases action world with _ | (e | ⟨value, after⟩) <;> rfl
+
+private theorem liftRuntimePure {W L A : Type} (v : A) :
+    liftRuntime (pure v : CoreM W L A) = pure v := rfl
+
+private theorem mBindIte {W L A B : Type} (p : Prop) [Decidable p]
+    (a b : M W L A) (k : A → M W L B) :
+    (if p then a >>= k else b >>= k) = ((if p then a else b) >>= k) := by
+  by_cases h : p <;> simp [h]
+
+private theorem mPureBind {W L A B : Type} (v : A) (next : A → M W L B) :
+    ((pure v : M W L A) >>= next) = next v := rfl
+
+private theorem ctxInt {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (ctx : Bool) {t : IntTy} (n : JInt t) :
+    JuliaLean.base.boot.intV ((observeContexts core).inContext ctx) n =
+      JuliaLean.base.boot.intV (core ctx) n := rfl
+
+private theorem ctxCore {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (ctx : Bool) (s : String) :
+    JuliaLean.base.boot.coreV ((observeContexts core).inContext ctx) s =
+      JuliaLean.base.boot.coreV (core ctx) s := rfl
+
+private theorem ctxCall {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (ctx : Bool) (f : Value L) (xs : List (Value L)) :
+    ((observeContexts core).inContext ctx).call f xs = observe ctx (.call f xs) := rfl
+
+private theorem ctxField {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (ctx : Bool) (obj field : Value L) :
+    ((observeContexts core).inContext ctx).getfield obj field = observe ctx (.getfield obj field) := rfl
+
+private theorem mPureRun {W L A : Type} (v : A) (world : W) :
+    (pure v : M W L A).run world = some (.ok (.ok v, world)) := rfl
+
+private def MTracks {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (action : M (World W L) L A) : Prop :=
+  Tracks core allowed budget action.run
+
+private theorem m_pure {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (value : A) :
+    MTracks core allowed budget (pure value) :=
+  tracks_pure core allowed budget (Except.ok (ε := JuliaLean.base.range.Exc) value)
+
+private theorem m_native {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (action : JuliaLean.base.range.JlX A) :
+    MTracks core allowed budget (liftNative action) :=
+  tracks_pure core allowed budget action
+
+private theorem m_runtime {W L A : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (action : CoreM (World W L) L A)
+    (safe : Tracks core allowed budget action) :
+    MTracks core allowed budget (liftRuntime action) := by
+  change Tracks core allowed budget (action >>= fun v => pure (Except.ok (ε := JuliaLean.base.range.Exc) v))
+  apply tracks_bind core allowed budget _ _ safe
+  intro value
+  exact tracks_pure core allowed budget (Except.ok (ε := JuliaLean.base.range.Exc) value)
+
+private theorem m_bind {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat)
+    (action : M (World W L) L A) (next : A → M (World W L) L B)
+    (first : MTracks core allowed budget action)
+    (second : ∀ value, MTracks core allowed budget (next value)) :
+    MTracks core allowed budget (action >>= next) := by
+  unfold MTracks
+  rw [ExceptT.run_bind]
+  apply tracks_bind core allowed budget _ _ first
+  intro result
+  cases result with
+  | error error => exact tracks_pure core allowed budget (Except.error (α := B) error)
+  | ok value => exact second value
+
+private theorem m_observe {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (context : Bool)
+    (event : JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations.Event L) :
+    MTracks core allowed budget (liftRuntime (observe context event)) :=
+  m_runtime core allowed budget _ (tracks_observe core allowed budget context event)
+
+private theorem m_bind_assoc {W L A B C : Type} (action : M W L A)
+    (next : A → M W L B) (last : B → M W L C) :
+    ((action >>= next) >>= last) = (action >>= fun value => next value >>= last) := by
+  funext world
+  change ((action >>= next) >>= last).run world = (action >>= fun v => next v >>= last).run world
+  simp only [nativeBindRun]
+  rcases action.run world with _ | (failure | ⟨error | value, after⟩) <;> rfl
+
+private theorem m_runtime_bind {W L A B : Type} (action : CoreM W L A)
+    (next : A → CoreM W L B) :
+    liftRuntime (action >>= next) =
+      (liftRuntime action >>= fun value => liftRuntime (next value)) := by
+  funext world
+  change (liftRuntime (action >>= next)).run world = (liftRuntime action >>= fun v => liftRuntime (next v)).run world
+  simp only [nativeBindRun, liftRuntimeRun, nativeCoreBind]
+  rcases action world with _ | (failure | ⟨value, after⟩) <;> rfl
+
+private theorem m_checked {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat) (context : Bool)
+    (function : Value L) (arguments : List (Value L)) (permit : allowed function) :
+    MTracks core allowed budget
+      (liftRuntime (observe context (.call function arguments)) >>= fun value =>
+        liftRuntime (JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext
+          (core context) value)) := by
+  rw [← m_runtime_bind]
+  exact m_runtime core allowed budget _
+    (checked_tracks core allowed budget context function arguments permit)
+
+private theorem m_guard {W L A B : Type} (core : Bool → CoreOps (World W L) L)
+    (allowed : Value L → Prop) (budget : Nat)
+    (action : CoreM (World W L) L A) (next : A → M (World W L) L B)
+    (first : Tracks core allowed (budget + 1) action)
+    (decreases : ∀ before value after, action before = some (.ok (value, after)) →
+      after.replies.length < before.replies.length)
+    (second : ∀ value, MTracks core allowed budget (next value)) :
+    MTracks core allowed (budget + 1) (liftRuntime action >>= next) := by
+  change Tracks core allowed (budget + 1)
+    ((liftRuntime action >>= next).run)
+  have normalized : (liftRuntime action >>= next).run =
+      (action >>= fun value => (next value).run) := by
+    funext before
+    simp only [nativeBindRun, liftRuntimeRun, nativeCoreBind]
+    rcases action before with _ | (failure | ⟨value, after⟩) <;> rfl
+  rw [normalized]
+  exact tracks_guard core allowed budget action _ first decreases second
+
+private theorem accumulation_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (context : Bool) (budget : Nat)
+    (ready outer index previous : Value L) (shift : JInt .i64) :
+    Tracks core allowed budget
+      (accumulate ((observeContexts core).inContext context) bindings
+        ready outer index shift previous) := by
+  unfold accumulate
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro value
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro boolean
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro word
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro shifted
+  exact tracks_observe core allowed budget _ _
+
+private theorem wordBody_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (budget : Nat) (ready outer : Value L)
+    (j : JInt .i64) (state : Value L × Value L) :
+    MTracks core allowed budget
+      (wordBody ((observeContexts core).inContext false) bindings ready outer j state) := by
+  unfold wordBody
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro index
+  apply m_bind core allowed budget _ _
+    (m_runtime core allowed budget _
+      (accumulation_tracks core allowed bindings false budget ready outer index state.2 _))
+  intro word
+  exact m_pure core allowed budget _
+
+private theorem remainingBody_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (budget : Nat) (ready outer index : Value L)
+    (state : State L) :
+    Tracks core allowed budget
+      (remainingBody ((observeContexts core).inContext false) bindings ready outer index state) := by
+  unfold remainingBody
+  apply tracks_bind core allowed budget _ _
+    (accumulation_tracks core allowed bindings false budget ready outer index state.remain _)
+  intro word
+  exact tracks_pure core allowed budget _
+
+private theorem nativeIndex_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (budget : Nat) (range : JuliaLean.base.range.UnitRange (JInt .i64))
+    (counter : JInt .i64) :
+    MTracks core allowed budget
+      (JuliaLean.base.range.getindexUnitRangeOverflowSafe
+        (m := M (World W L) L) (fun _ => pure (JInt.lit .i64 1))
+        (fun x y => pure (JuliaLean.base.int.sub x y))
+        (fun x y => pure (JuliaLean.base.int.add x y))
+        (fun _ _ _ => pure true)
+        (fun _ _ => throw (JuliaLean.base.range.Exc.jl .boundsError))
+        (fun value => pure value) range
+        (JuliaLean.base.int.add counter (JInt.lit .i64 1))) := by
+  rw [nativeIndex_eq]
+  exact m_pure core allowed budget _
+
+private theorem nativeInner_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (ready outer : Value L) (budget : Nat) :
+    ∀ range count counter state,
+      MTracks core allowed budget
+        (nativeInner range count counter state
+          (wordBody ((observeContexts core).inContext false) bindings ready outer)) := by
+  induction budget with
+  | zero =>
+    intro range count counter state before bound
+    have empty : before.replies = [] :=
+      List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [nativeInner.eq_def]
+    cases enters : JuliaLean.base.int.lt counter count with
+    | false =>
+      simpa [enters, Traced, mPureRun] using trace_refl before
+    | true =>
+      simp [enters, Traced, nativeIndex_eq, nativeBindRun, mPureRun, wordBody, liftRuntimeRun,
+        observeContexts, observe, empty]
+  | succ budget ih =>
+    intro range count counter state
+    rw [nativeInner.eq_def]
+    cases enters : JuliaLean.base.int.lt counter count with
+    | false =>
+      simpa only [enters, Bool.false_eq_true, ite_false] using
+        m_pure core allowed (budget + 1) state
+    | true =>
+      simp only [enters, ite_true]
+      apply m_bind core allowed (budget + 1) _ _
+        (nativeIndex_tracks core allowed (budget + 1) range counter)
+      intro index
+      unfold wordBody
+      rw [m_bind_assoc]
+      apply m_guard core allowed budget _ _
+        (tracks_observe core allowed (budget + 1) false _)
+        (observe_decreases false _)
+      intro nextIndex
+      rw [m_bind_assoc]
+      apply m_bind core allowed budget _ _
+        (m_runtime core allowed budget _
+          (accumulation_tracks core allowed bindings false budget
+            ready outer nextIndex state.2 _))
+      intro word
+      change MTracks core allowed budget
+        (nativeInner range count (JuliaLean.base.int.add counter (JInt.lit .i64 1))
+          (nextIndex, word)
+          (wordBody ((observeContexts core).inContext false) bindings ready outer))
+      exact ih range count _ (nextIndex, word)
+
+private theorem m_bind_return {W L A : Type} (action : M W L A) :
+    (action >>= pure) = action := nativePureBind action
+
+private theorem nativeOuter_zero_done {W L S : Type}
+    (range : JuliaLean.base.range.UnitRange (JInt .i64)) (state : S)
+    (body : JInt .i64 → S → M W L S) :
+    nativeOuter range
+      { start := JInt.lit .i64 0, stop := JInt.lit .i64 0 }
+      (some (JInt.lit .i64 0)) state body = pure state := by
+  rw [nativeOuter.eq_def] <;> rfl
+
+private theorem nativeOuter_zero {W L S : Type}
+    (range : JuliaLean.base.range.UnitRange (JInt .i64)) (state : S)
+    (body : JInt .i64 → S → M W L S) :
+    nativeOuter range
+      { start := JInt.lit .i64 0, stop := JInt.lit .i64 0 }
+      none state body =
+      (do
+        let count ← liftNative (nativeLength range)
+        if JuliaLean.base.int.lt (JInt.lit .i64 0) count then
+          nativeInner range count (JInt.lit .i64 0) state body
+        else pure state) := by
+  rw [nativeOuter.eq_def]
+  change (do
+    let count ← liftNative (nativeLength range)
+    let next ← if JuliaLean.base.int.lt (JInt.lit .i64 0) count then
+        nativeInner range count (JInt.lit .i64 0) state body
+      else pure state
+    nativeOuter range
+      { start := JInt.lit .i64 0, stop := JInt.lit .i64 0 }
+      (some (JInt.lit .i64 0)) next body) = _
+  simp only [nativeOuter_zero_done, m_bind_return]
+
+private theorem nativeFold_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (budget : Nat) (ready outer : Value L)
+    (start stop : JInt .i64) (state : Value L × Value L) :
+    MTracks core allowed budget
+      (nativeFold start stop state
+        (wordBody ((observeContexts core).inContext false) bindings ready outer)) := by
+  unfold nativeFold
+  apply m_bind core allowed budget _ _ (m_native core allowed budget _)
+  intro range
+  change MTracks core allowed budget
+    (nativeOuter range
+      { start := JInt.lit .i64 0, stop := JInt.lit .i64 0 }
+      none state (wordBody ((observeContexts core).inContext false) bindings ready outer))
+  rw [nativeOuter_zero]
+  apply m_bind core allowed budget _ _ (m_native core allowed budget _)
+  intro count
+  split
+  · exact nativeInner_tracks core allowed bindings ready outer budget range count _ state
+  · exact m_pure core allowed budget state
+
+private theorem fullWords_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (permit : allowed bindings.lessEqual)
+    (ready outer axis chunks : Value L) (context : Bool) (budget : Nat) :
+    ∀ index state,
+      MTracks core allowed budget
+        (fullWords (observeContexts core) bindings ready outer axis chunks index state context) := by
+  induction budget with
+  | zero =>
+    intro index state before bound
+    have empty : before.replies = [] :=
+      List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [fullWords.eq_def]
+    simp [Traced, nativeBindRun, liftRuntimeRun, ctxCall, observe, empty]
+  | succ budget ih =>
+    intro index state
+    rw [fullWords.eq_def]
+    apply m_guard core allowed budget _ _
+      (tracks_observe core allowed (budget + 1) context _) (observe_decreases context _)
+    intro last
+    apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+    intro stop
+    rw [← m_bind_assoc]
+    apply m_bind core allowed budget _ _
+      (m_checked core allowed budget context bindings.lessEqual [index, stop] permit)
+    intro flag
+    cases flag with
+    | false => exact m_pure core allowed budget _
+    | true =>
+      apply m_bind core allowed budget _ _
+        (nativeFold_tracks core allowed bindings budget ready outer _ _ _)
+      rintro ⟨nextIndex, word⟩
+      apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+      intro ignored
+      exact ih nextIndex _
+
+private theorem rowRange_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (less : allowed bindings.simd.less) (budget : Nat)
+    (ready axis outer index : Value L) (current : State L) :
+    MTracks core allowed budget (do
+      let rangeStart ← liftRuntime
+        (((observeContexts core).inContext false).call bindings.simd.add
+          [index, JuliaLean.base.boot.intV
+            ((observeContexts core).inContext false) (JInt.lit .i64 1)])
+      let rangeStop ← liftRuntime
+        (((observeContexts core).inContext false).call bindings.last [axis])
+      let range ← liftRuntime
+        (((observeContexts core).inContext false).call bindings.colon [rangeStart, rangeStop])
+      liftRuntime (JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold
+        ((observeContexts core).inContext false) bindings.simd
+        range current (remainingBody ((observeContexts core).inContext false)
+          bindings ready outer))) := by
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro rangeStart
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro rangeStop
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro range
+  apply m_runtime core allowed budget
+  exact fold_tracks core allowed false bindings.simd less _
+    (fun count index state => remainingBody_tracks core allowed bindings count
+      ready outer index state) budget range current
+
+private theorem rowTail_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (greater : allowed bindings.greater)
+    (lessEqual : allowed bindings.lessEqual) (less : allowed bindings.simd.less)
+    (budget : Nat) (bc ready axis chunks outer start : Value L) (state : State L)
+    (context chunksPossible : Bool) :
+    MTracks core allowed budget (do
+      let (index, current) ← if chunksPossible then do
+          let dimensionsAgain ← liftRuntime
+            (((observeContexts core).inContext context).call bindings.ndims [bc])
+          let moreThanOne ← liftRuntime
+            (((observeContexts core).inContext context).call bindings.greater
+              [dimensionsAgain, JuliaLean.base.boot.intV
+                ((observeContexts core).inContext context) (JInt.lit .i64 1)])
+          let flush ← liftRuntime
+            (JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext
+              ((observeContexts core).inContext context) moreThanOne)
+          let (index, current) ← if flush &&
+              !(JuliaLean.base.int.eq state.bitst (JInt.lit .i64 0)) then do
+            let (nextIndex, word) ← nativeFold state.bitst (JInt.lit .i64 63)
+              (start, state.remain)
+              (wordBody ((observeContexts core).inContext false) bindings ready outer)
+            let nextChunk := JuliaLean.base.int.add state.indc (JInt.lit .i64 1)
+            let _ ← liftRuntime
+              (((observeContexts core).inContext false).call bindings.setindex
+                [chunks, word, JuliaLean.base.boot.intV
+                  ((observeContexts core).inContext false) nextChunk])
+            pure (nextIndex,
+              { indc := nextChunk
+                bitst := JInt.lit .i64 0
+                remain := JuliaLean.base.boot.intV
+                  ((observeContexts core).inContext context) (JInt.lit .u64 0) })
+          else pure (start, state)
+          fullWords (observeContexts core) bindings ready outer axis chunks index current context
+        else pure (start, state)
+      let rangeStart ← liftRuntime
+        (((observeContexts core).inContext false).call bindings.simd.add
+          [index, JuliaLean.base.boot.intV
+            ((observeContexts core).inContext false) (JInt.lit .i64 1)])
+      let rangeStop ← liftRuntime
+        (((observeContexts core).inContext false).call bindings.last [axis])
+      let range ← liftRuntime
+        (((observeContexts core).inContext false).call bindings.colon [rangeStart, rangeStop])
+      liftRuntime (JuliaLean.base.broadcast.Models2Group5.SimdLoop.fold
+        ((observeContexts core).inContext false) bindings.simd
+        range current (remainingBody ((observeContexts core).inContext false)
+          bindings ready outer))) := by
+  cases chunksPossible with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, mPureBind]
+    exact rowRange_tracks core allowed bindings less budget ready axis outer start state
+  | true =>
+    simp only [Bool.true_eq, ite_true]
+    apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+    intro dimensionsAgain
+    rw [← m_bind_assoc]
+    apply m_bind core allowed budget _ _
+      (m_checked core allowed budget context bindings.greater
+        [dimensionsAgain, JuliaLean.base.boot.intV (core context) (JInt.lit .i64 1)] greater)
+    intro flush
+    split
+    · apply m_bind core allowed budget _ _
+        (nativeFold_tracks core allowed bindings budget ready outer _ _ _)
+      rintro ⟨nextIndex, word⟩
+      apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+      intro ignored
+      simp only [mPureBind]
+      apply m_bind core allowed budget _ _
+        (fullWords_tracks core allowed bindings lessEqual ready outer axis chunks
+          context budget nextIndex
+          { indc := JuliaLean.base.int.add state.indc (JInt.lit .i64 1)
+            bitst := JInt.lit .i64 0
+            remain := JuliaLean.base.boot.intV (core context) (JInt.lit .u64 0) })
+      rintro ⟨finalIndex, finalState⟩
+      exact rowRange_tracks core allowed bindings less budget ready axis outer
+        finalIndex finalState
+    · simp only [mPureBind]
+      apply m_bind core allowed budget _ _
+        (fullWords_tracks core allowed bindings lessEqual ready outer axis chunks
+          context budget start state)
+      rintro ⟨finalIndex, finalState⟩
+      exact rowRange_tracks core allowed bindings less budget ready axis outer
+        finalIndex finalState
+
+private theorem row_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L)
+    (equal : allowed bindings.equal) (greaterEqual : allowed bindings.greaterEqual)
+    (greater : allowed bindings.greater) (lessEqual : allowed bindings.lessEqual)
+    (less : allowed bindings.simd.less) (budget : Nat)
+    (bc ready axis chunks outer : Value L) (state : State L) (context : Bool) :
+    MTracks core allowed budget
+      (row (observeContexts core) bindings bc ready axis chunks outer state context) := by
+  unfold row
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro first
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro start
+  apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+  intro dimensions
+  rw [← m_bind_assoc]
+  apply m_bind core allowed budget _ _
+    (m_checked core allowed budget context bindings.equal
+      [dimensions, JuliaLean.base.boot.intV (core context) (JInt.lit .i64 1)] equal)
+  intro oneDimensional
+  cases oneDimensional with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false]
+    apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+    intro length
+    apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+    intro available
+    rw [← m_bind_assoc]
+    apply m_bind core allowed budget _ _
+      (m_checked core allowed budget context bindings.greaterEqual
+        [JuliaLean.base.boot.intV (core context) state.bitst, available] greaterEqual)
+    intro chunksPossible
+    exact rowTail_tracks core allowed bindings greater lessEqual less budget
+      bc ready axis chunks outer start state context chunksPossible
+  | true =>
+    simp only [ite_true]
+    apply m_bind core allowed budget
+    · exact m_pure core allowed budget true
+    · intro chunksPossible
+      exact rowTail_tracks core allowed bindings greater lessEqual less budget
+        bc ready axis chunks outer start state context chunksPossible
+
+private theorem outerLoop_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L)
+    (equal : allowed bindings.equal) (greaterEqual : allowed bindings.greaterEqual)
+    (greater : allowed bindings.greater) (lessEqual : allowed bindings.lessEqual)
+    (less : allowed bindings.simd.less) (budget : Nat)
+    (bc ready axis chunks out : Value L) (context : Bool) :
+    ∀ next state, MTracks core allowed budget
+      (outerLoop (observeContexts core) bindings bc ready axis chunks out next state context) := by
+  induction budget with
+  | zero =>
+    intro next state before bound
+    have empty : before.replies = [] :=
+      List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [outerLoop.eq_def]
+    cases done : (core context).same next (JuliaLean.base.boot.nothingV (core context)) with
+    | false =>
+      simp [Traced, nativeBindRun, liftRuntimeRun, ctxField, observe, empty, sameNothing_observe, done]
+    | true =>
+      simpa [Traced, mPureRun, sameNothing_observe, done] using trace_refl before
+  | succ budget ih =>
+    intro next state
+    rw [outerLoop.eq_def]
+    cases done : (core context).same next (JuliaLean.base.boot.nothingV (core context)) with
+    | true =>
+      simpa only [sameNothing_observe, done, ite_true] using m_pure core allowed (budget + 1) state
+    | false =>
+      simp only [sameNothing_observe, done, Bool.false_eq_true, ite_false]
+      apply m_guard core allowed budget _ _
+        (tracks_observe core allowed (budget + 1) context _) (observe_decreases context _)
+      intro outer
+      apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+      intro iteratorState
+      apply m_bind core allowed budget _ _
+        (row_tracks core allowed bindings equal greaterEqual greater lessEqual less
+          budget bc ready axis chunks outer state context)
+      intro current
+      apply m_bind core allowed budget _ _ (m_observe core allowed budget _ _)
+      intro following
+      exact ih following current
+
+private theorem checkAxes_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : JuliaLean.base.broadcast.Models2Group5.PlainCopy.Bindings L)
+    (equal : allowed bindings.equal) (budget : Nat)
+    (dest bc : Value L) (context : Bool) :
+    Tracks core allowed budget
+      (JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes
+        ((observeContexts core).inContext context) bindings dest bc) := by
+  unfold JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro destAxes
+  apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+  intro sourceAxes
+  rw [← bind_assoc]
+  apply tracks_bind core allowed budget _ _
+    (checked_tracks core allowed budget context bindings.equal [destAxes, sourceAxes] equal)
+  intro flag
+  cases flag with
+  | true => exact tracks_pure core allowed budget ()
+  | false =>
+    apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+    intro destAgain
+    apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+    intro sourceAgain
+    apply tracks_bind core allowed budget _ _ (tracks_observe core allowed budget _ _)
+    intro ignored
+    exact tracks_pure core allowed budget ()
+
+private def Allowed {L : Type} (bindings : Bindings L) (function : Value L) : Prop :=
+  function = bindings.equal ∨ function = bindings.isChunked ∨
+    function = bindings.greaterEqual ∨ function = bindings.greater ∨
+    function = bindings.lessEqual ∨ function = bindings.simd.less
+
+private theorem copy_tracks {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (budget : Nat) (dest bc : Value L) (context : Bool) :
+    MTracks core (Allowed bindings) budget
+      (copy (observeContexts core) bindings dest bc context) := by
+  have equal : Allowed bindings bindings.equal := Or.inl rfl
+  have chunked : Allowed bindings bindings.isChunked := Or.inr (Or.inl rfl)
+  have greaterEqual : Allowed bindings bindings.greaterEqual := Or.inr (Or.inr (Or.inl rfl))
+  have greater : Allowed bindings bindings.greater := Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+  have lessEqual : Allowed bindings bindings.lessEqual := Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+  have less : Allowed bindings bindings.simd.less := Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))
+  unfold copy
+  apply m_bind core (Allowed bindings) budget _ _
+    (m_runtime core (Allowed bindings) budget _
+      (checkAxes_tracks core (Allowed bindings) bindings.toBindings equal budget dest bc context))
+  intro ignored
+  rw [← m_bind_assoc]
+  apply m_bind core (Allowed bindings) budget _ _
+    (m_checked core (Allowed bindings) budget context bindings.isChunked [dest, bc] chunked)
+  intro isChunked
+  cases isChunked with
+  | true => exact m_observe core (Allowed bindings) budget _ _
+  | false =>
+    apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+    intro dimensions
+    rw [← m_bind_assoc]
+    apply m_bind core (Allowed bindings) budget _ _
+      (m_checked core (Allowed bindings) budget context bindings.equal
+        [dimensions, JuliaLean.base.boot.intV (core context) (JInt.lit .i64 0)] equal)
+    intro scalar
+    cases scalar with
+    | true =>
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro value
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro ignored
+      exact m_pure core (Allowed bindings) budget dest
+    | false =>
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro ready
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro axes
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro axis
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro tail
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro out
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro chunks
+      apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+      intro next
+      apply m_bind core (Allowed bindings) budget _ _
+        (outerLoop_tracks core (Allowed bindings) bindings equal greaterEqual greater lessEqual less
+          budget bc ready axis chunks out context next _)
+      intro final
+      split
+      · apply m_bind core (Allowed bindings) budget _ _ (m_observe core (Allowed bindings) budget _ _)
+        intro ignored
+        exact m_pure core (Allowed bindings) budget dest
+      · exact m_pure core (Allowed bindings) budget dest
+
+private def OnlyReturns {W L : Type} (dest : Value L)
+    (action : M (World W L) L (Value L)) : Prop :=
+  ∀ before returned after,
+    action.run before = some (.ok (.ok returned, after)) → returned = dest
+
+private theorem only_pure {W L : Type} (dest : Value L) :
+    OnlyReturns (W := W) dest (pure dest) := by
+  intro before returned after success
+  change some (.ok (.ok dest, before)) =
+    (some (.ok (.ok returned, after)) : Option
+      (Except (Value L × World W L)
+        (Except JuliaLean.base.range.Exc (Value L) × World W L))) at success
+  simp only [Option.some.injEq, Except.ok.injEq, Prod.mk.injEq] at success
+  exact success.1.symm
+
+private theorem only_bind {W L A : Type} (dest : Value L)
+    (action : M (World W L) L A) (next : A → M (World W L) L (Value L))
+    (second : ∀ value, OnlyReturns dest (next value)) :
+    OnlyReturns dest (action >>= next) := by
+  intro before returned after success
+  rw [nativeBindRun] at success
+  cases first : action.run before with
+  | none => simp [first] at success
+  | some answer =>
+    cases answer with
+    | error failure => simp [first] at success
+    | ok pair =>
+      rcases pair with ⟨result, middle⟩
+      cases result with
+      | error error => simp [first, pure_apply] at success
+      | ok value =>
+        exact second value middle returned after (by simpa only [first] using success)
+
+private def Escapes {W L : Type} (bindings : Bindings L) (dest bc : Value L)
+    (context : Bool) (before : World W L) (returned : Value L) (after : World W L) : Prop :=
+  returned = dest ∨
+    ∃ (used : List (Reply W L)) (payload : W) (events : List (ContextEvent L)),
+      before.replies = used ++ [.returned returned payload] ++ after.replies ∧
+      AllReturned used ∧ after.payload = payload ∧
+      after.events = before.events ++ events ++ [call context bindings.chunkedCopy [dest, bc]] ∧
+      events.length = used.length
+
+private def EscapeAction {W L : Type} (bindings : Bindings L)
+    (dest bc : Value L) (context : Bool) (action : M (World W L) L (Value L)) : Prop :=
+  ∀ before returned after,
+    action.run before = some (.ok (.ok returned, after)) →
+      Escapes bindings dest bc context before returned after
+
+private theorem escape_of_only {W L : Type} (bindings : Bindings L)
+    (dest bc : Value L) (context : Bool) (action : M (World W L) L (Value L))
+    (only : OnlyReturns dest action) : EscapeAction bindings dest bc context action := by
+  intro before returned after success
+  exact Or.inl (only before returned after success)
+
+private theorem escape_bind {W L A : Type}
+    (core : Bool → CoreOps (World W L) L) (allowed : Value L → Prop)
+    (bindings : Bindings L) (dest bc : Value L) (context : Bool)
+    (action : M (World W L) L A) (next : A → M (World W L) L (Value L))
+    (firstSafe : ∀ budget, MTracks core allowed budget action)
+    (second : ∀ value, EscapeAction bindings dest bc context (next value)) :
+    EscapeAction bindings dest bc context (action >>= next) := by
+  intro before returned after success
+  rw [nativeBindRun] at success
+  cases first : action.run before with
+  | none => simp [first] at success
+  | some answer =>
+    cases answer with
+    | error failure => simp [first] at success
+    | ok pair =>
+      rcases pair with ⟨result, middle⟩
+      cases result with
+      | error error => simp [first, pure_apply] at success
+      | ok value =>
+        have firstTrace : SuccessTrace before middle := by
+          simpa only [first, Traced] using
+            firstSafe before.replies.length before (Nat.le_refl _)
+        have continuation := second value middle returned after
+          (by simpa only [first] using success)
+        rcases continuation with same | chunked
+        · exact Or.inl same
+        · rcases firstTrace with ⟨used₁, events₁, hr₁, good₁, he₁, hl₁, hp₁⟩
+          rcases chunked with ⟨used₂, payload, events₂, hr₂, good₂, hp₂, he₂, hl₂⟩
+          right
+          refine ⟨used₁ ++ used₂, payload, events₁ ++ events₂, ?_,
+            returned_append _ _ good₁ good₂, hp₂, ?_, ?_⟩
+          · rw [hr₁, hr₂]
+            simp only [List.append_assoc]
+          · rw [he₂, he₁]
+            simp only [List.append_assoc]
+          · simp only [List.length_append, hl₁, hl₂]
+
+private theorem escape_chunked {W L : Type} (bindings : Bindings L)
+    (dest bc : Value L) (context : Bool) :
+    EscapeAction (W := W) bindings dest bc context
+      (liftRuntime (observe context (.call bindings.chunkedCopy [dest, bc]))) := by
+  intro before returned after success
+  rcases before with ⟨initial, replies, history⟩
+  cases replies with
+  | nil => simp [liftRuntime, observe, bind, pure] at success
+  | cons reply remaining =>
+    cases reply with
+    | diverged => simp [liftRuntime, observe, bind, pure] at success
+    | thrown error payload => simp [liftRuntime, observe, bind, pure] at success
+    | returned actual payload =>
+      simp only [liftRuntime, observe, bind, pure, Option.some.injEq,
+        Except.ok.injEq, Prod.mk.injEq] at success
+      rcases success with ⟨rfl, rfl⟩
+      right
+      refine ⟨[], payload, [], rfl, ?_, rfl, ?_, rfl⟩
+      · intro reply member
+        cases member
+      · simp [call]
+
+private theorem copy_escapes {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (dest bc : Value L) (context : Bool) :
+    EscapeAction bindings dest bc context
+      (copy (observeContexts core) bindings dest bc context) := by
+  unfold copy
+  apply escape_bind core (Allowed bindings) bindings dest bc context
+  · intro budget
+    exact m_runtime core (Allowed bindings) budget _
+      (checkAxes_tracks core (Allowed bindings) bindings.toBindings (Or.inl rfl)
+        budget dest bc context)
+  · intro ignored
+    rw [← m_bind_assoc]
+    apply escape_bind core (Allowed bindings) bindings dest bc context
+    · intro budget
+      exact m_checked core (Allowed bindings) budget context bindings.isChunked
+        [dest, bc] (Or.inr (Or.inl rfl))
+    · intro chunked
+      cases chunked with
+      | true => exact escape_chunked bindings dest bc context
+      | false =>
+        apply escape_of_only bindings dest bc context
+        apply only_bind
+        intro dimensions
+        apply only_bind
+        intro scalar
+        apply only_bind
+        intro flag
+        cases flag with
+        | true =>
+          apply only_bind
+          intro value
+          apply only_bind
+          intro ignored
+          exact only_pure dest
+        | false =>
+          apply only_bind
+          intro ready
+          apply only_bind
+          intro axes
+          apply only_bind
+          intro axis
+          apply only_bind
+          intro tail
+          apply only_bind
+          intro out
+          apply only_bind
+          intro chunks
+          apply only_bind
+          intro next
+          apply only_bind
+          intro final
+          split
+          · apply only_bind
+            intro ignored
+            exact only_pure dest
+          · exact only_pure dest
+
+private theorem outcomeAccounting : OutcomeAccountingContract := by
+  intro W L core bindings dest bc context initial history replies
+  have traced := copy_tracks core bindings replies.length dest bc context
+    ⟨initial, replies, history⟩ (Nat.le_refl _)
+  cases outcome : (copy (observeContexts core) bindings dest bc context).run
+      ⟨initial, replies, history⟩ with
+  | none => trivial
+  | some answer =>
+    cases answer with
+    | error failure =>
+      rcases failure with ⟨error, after⟩
+      have trace : ErrorTrace core (Allowed bindings)
+          ⟨initial, replies, history⟩ error after := by
+        simpa only [outcome, Traced] using traced
+      rcases trace with ordinary | conditional
+      · exact Or.inl ordinary
+      · right
+        rcases conditional with ⟨used, bad, function, arguments, payload, events, boundscheck,
+          hr, good, hp, he, hl, permit, flag, err⟩
+        refine ⟨used, bad, function, arguments, payload, events, boundscheck,
+          hr, good, hp, he, hl, permit, ?_, err⟩
+        cases bad <;> first | exact flag | trivial
+    | ok pair =>
+      rcases pair with ⟨result, after⟩
+      cases result with
+      | error error =>
+        have trace : SuccessTrace ⟨initial, replies, history⟩ after := by
+          simpa only [outcome, Traced] using traced
+        rcases trace with ⟨used, events, hr, good, he, hl, hp⟩
+        refine ⟨used, events, hr, good, he, hl, ?_⟩
+        have last := payloadAfter_last initial used good
+        cases hlast : used.getLast? with
+        | none =>
+          simp only [hlast] at last ⊢
+          exact hp.trans last
+        | some reply =>
+          cases reply with
+          | returned value payload =>
+            simp only [hlast] at last ⊢
+            exact hp.trans last
+          | thrown error payload => simp only [hlast] at last
+          | diverged => simp only [hlast] at last
+      | ok returned =>
+        exact copy_escapes core bindings dest bc context
+          ⟨initial, replies, history⟩ returned after outcome
+
+end JuliaLean.Proofs.base.broadcast.BitCopyTraceSectionE
+
+namespace JuliaLean.Proofs.base.broadcast.BitCopyPlanSectionE
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Reply Event)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.PlainCopy (observeContexts)
+open JuliaLean.Proofs.base.broadcast.BitCopyTraceSectionE
+open JuliaLean.Proofs.base.broadcast.TopicSectionE.BitCopyArithmetic
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag)
+
+private inductive Prefix {W L A : Type} :
+    M (World W L) L A → List (Reply W L) → List (ContextEvent L) →
+      M (World W L) L A → Prop where
+  | stop (action : M (World W L) L A) : Prefix action [] [] action
+  | step (context : Bool) (event : Event L) (value : Value L) (payload : W)
+      (next : Value L → M (World W L) L A)
+      (successful : List (Reply W L)) (events : List (ContextEvent L))
+      (rest : M (World W L) L A)
+      (tail : Prefix (next value) successful events rest) :
+      Prefix (liftRuntime (observe context event) >>= next)
+        (.returned value payload :: successful) (⟨context, event⟩ :: events) rest
+
+private theorem prefix_length {W L A : Type}
+    {action rest : M (World W L) L A} {successful : List (Reply W L)}
+    {events : List (ContextEvent L)} (trace : Prefix action successful events rest) :
+    successful.length = events.length := by
+  induction trace with
+  | stop => rfl
+  | step _ _ _ _ _ _ _ _ _ ih => simpa using congrArg Nat.succ ih
+
+private theorem prefix_run {W L A : Type}
+    {action rest : M (World W L) L A} {successful : List (Reply W L)}
+    {events : List (ContextEvent L)} (trace : Prefix action successful events rest) :
+    ∀ (initial : W) (history : List (ContextEvent L)) (suffix : List (Reply W L)),
+      action.run ⟨initial, successful ++ suffix, history⟩ =
+        rest.run ⟨payloadAfter initial successful, suffix, history ++ events⟩ := by
+  induction trace with
+  | stop action =>
+    intro initial history suffix
+    simp [payloadAfter]
+  | step context event value payload next successful events rest tail ih =>
+    intro initial history suffix
+    have h := ih payload (history ++ [⟨context, event⟩]) suffix
+    rw [List.append_assoc] at h
+    simpa [nativeBindRun, liftRuntimeRun, observe, pure_apply, payloadAfter] using h
+
+private theorem prefix_failures {W L A : Type}
+    {action rest : M (World W L) L A} {successful : List (Reply W L)}
+    {events : List (ContextEvent L)} (trace : Prefix action successful events rest) :
+    ∀ (initial : W) (history : List (ContextEvent L)) (suffix : List (Reply W L)),
+      RuntimeFailurePrefixes action successful events initial history suffix := by
+  induction trace with
+  | stop action =>
+    intro initial history suffix
+    constructor <;> intro position <;> exact Fin.elim0 position
+  | step context event value payload next successful events rest tail ih =>
+    intro initial history suffix
+    constructor
+    · intro position error failureWorld
+      rcases position with ⟨position, bound⟩
+      cases position with
+      | zero =>
+        simp [nativeBindRun, liftRuntimeRun, observe, pure_apply, call]
+      | succ position =>
+        have valid : position < successful.length := by simpa using bound
+        have later := (ih payload (history ++ [⟨context, event⟩]) suffix).1
+          ⟨position, valid⟩ error failureWorld
+        simpa [nativeBindRun, liftRuntimeRun, observe, pure_apply,
+          List.take, List.drop, List.append_assoc] using later
+    · intro position
+      rcases position with ⟨position, bound⟩
+      cases position with
+      | zero =>
+        simp [nativeBindRun, liftRuntimeRun, observe, pure_apply, call]
+      | succ position =>
+        have valid : position < successful.length := by simpa using bound
+        have later := (ih payload (history ++ [⟨context, event⟩]) suffix).2
+          ⟨position, valid⟩
+        simpa [nativeBindRun, liftRuntimeRun, observe, pure_apply,
+          List.take, List.drop, List.append_assoc] using later
+
+private theorem prefix_append {W L A : Type}
+    {action middle rest : M (World W L) L A}
+    {firstReplies secondReplies : List (Reply W L)}
+    {firstEvents secondEvents : List (ContextEvent L)}
+    (first : Prefix action firstReplies firstEvents middle)
+    (second : Prefix middle secondReplies secondEvents rest) :
+    Prefix action (firstReplies ++ secondReplies) (firstEvents ++ secondEvents) rest := by
+  revert second
+  induction first with
+  | stop => intro second; exact second
+  | step context event value payload next successful events middle tail ih =>
+    intro second
+    exact Prefix.step context event value payload next _ _ rest (ih second)
+
+private theorem prefix_bind {W L A B : Type}
+    {action rest : M (World W L) L A} {successful : List (Reply W L)}
+    {events : List (ContextEvent L)} (trace : Prefix action successful events rest)
+    (next : A → M (World W L) L B) :
+    Prefix (action >>= next) successful events (rest >>= next) := by
+  induction trace with
+  | stop => exact Prefix.stop _
+  | step context event value payload continuation successful events rest tail ih =>
+    rw [m_bind_assoc]
+    exact Prefix.step context event value payload _ _ _ _ ih
+
+private theorem prefix_bind_append {W L A B : Type}
+    {action : M (World W L) L A} {next : A → M (World W L) L B}
+    {rest : M (World W L) L B} {returned : A}
+    {firstReplies secondReplies : List (Reply W L)}
+    {firstEvents secondEvents : List (ContextEvent L)}
+    (first : Prefix action firstReplies firstEvents (pure returned))
+    (second : Prefix (next returned) secondReplies secondEvents rest) :
+    Prefix (action >>= next) (firstReplies ++ secondReplies)
+      (firstEvents ++ secondEvents) rest :=
+  prefix_append (prefix_bind first next) second
+
+private theorem successes_succ {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    successes (count + 1) values worlds =
+      successes count values worlds ++ [.returned (values count) (worlds count)] := by
+  simp [successes, List.range_succ]
+
+private theorem successes_add {W L : Type} (left right : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    successes (left + right) values worlds =
+      successes left values worlds ++
+        successes right (fun index => values (left + index))
+          (fun index => worlds (left + index)) := by
+  induction right with
+  | zero => simp [successes]
+  | succ right ih =>
+    rw [Nat.add_succ, successes_succ, ih, successes_succ]
+    simp only [List.append_assoc]
+
+private theorem payloadAfter_successes {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) (initial : W) :
+    payloadAfter initial (successes (count + 1) values worlds) = worlds count := by
+  rw [successes_succ]
+  simp [payloadAfter, List.foldl_append]
+
+private theorem prefix_finishes {W L A : Type}
+    (action : M (World W L) L A) (values : Nat → Value L) (worlds : Nat → W)
+    (events : List (ContextEvent L)) (returned : A) (count : Nat)
+    (length : events.length = count) (positive : 0 < count)
+    (trace : Prefix action (successes count values worlds) events (pure returned)) :
+    ∀ (initial : W) (history : List (ContextEvent L)) (suffix : List (Reply W L)),
+      Finishes action values worlds initial history suffix events returned := by
+  intro initial history suffix
+  unfold Finishes
+  simp only [length]
+  refine ⟨positive, ?_, prefix_failures trace initial history suffix⟩
+  rw [prefix_run trace initial history suffix]
+  cases count with
+  | zero => omega
+  | succ count =>
+    rw [payloadAfter_successes] <;> rfl
+
+private def wordEvents {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer index previous : Value L) (j : JInt .i64)
+    (values : Nat → Value L) : List (ContextEvent L) :=
+  [call false bindings.simd.add [index, JuliaLean.base.boot.intV (core false) (JInt.lit .i64 1)],
+   call false bindings.getindex [ready, values 0, outer],
+   call false bindings.convert [JuliaLean.base.boot.coreV (core false) "Bool", values 1],
+   call false (JuliaLean.base.boot.coreV (core false) "UInt64") [values 2],
+   call false bindings.shiftLeft [values 3, JuliaLean.base.boot.intV (core false) j],
+   call false bindings.bitOr [previous, values 4]]
+
+private theorem wordBody_prefix {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer index previous : Value L) (j : Nat)
+    (bound : j < 64) (values : Nat → Value L) (worlds : Nat → W) :
+    Prefix (wordBody ((observeContexts core).inContext false) bindings ready outer
+      (JInt.lit .i64 (j : Int)) (index, previous))
+      (successes 6 values worlds)
+      (wordEvents core bindings ready outer index previous (JInt.lit .i64 (j : Int)) values)
+      (pure (values 0, values 5)) := by
+  have masked : JuliaLean.base.int.band (JInt.lit .i64 (j : Int)) (JInt.lit .i64 63) =
+      JInt.lit .i64 (j : Int) := by
+    rw [mask63, small_literal_value j (by omega), Int.emod_eq_of_lt (by omega) (by omega)]
+  unfold wordBody accumulate
+  rw [masked]
+  simp only [m_runtime_bind, m_bind_assoc]
+  simp only [successes, List.range_succ, List.range_zero, List.map_append,
+    List.map_cons, List.map_nil, List.nil_append, List.append_nil, wordEvents]
+  repeat apply Prefix.step
+  exact Prefix.stop _
+
+private theorem finiteNativeFold_succRight {W L S : Type}
+    (start count : Nat) (state : S) (body : JInt .i64 → S → M W L S) :
+    finiteZeroFold start (count + 1) state body =
+      (do
+        let current ← finiteZeroFold start count state body
+        body (JInt.lit .i64 ((start + count : Nat) : Int)) current) := by
+  have hz : (JInt.lit .i64 0).val = 0 := rfl
+  induction count generalizing start state with
+  | zero =>
+    simp only [finiteZeroFold, JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.finiteNativeFold,
+      hz, Int.zero_add, Nat.add_zero, mPureBind, m_bind_return]
+  | succ count ih =>
+    simp only [finiteZeroFold, JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.finiteNativeFold,
+      hz, Int.zero_add]
+    rw [m_bind_assoc]
+    apply congrArg (fun next => body (JInt.lit .i64 (start : Int)) state >>= next)
+    funext next
+    have step := ih (start + 1) next
+    simp only [finiteZeroFold, JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.finiteNativeFold,
+      hz, Int.zero_add] at step
+    rw [step, show start + 1 + count = start + (count + 1) by omega]
+
+private def chunkState {L : Type} (index zero : Value L) (values : Nat → Value L)
+    (count : Nat) : Value L × Value L :=
+  (if count = 0 then index else values (3 + 6 * count - 6),
+   if count = 0 then zero else values (3 + 6 * count - 1))
+
+private def chunkEvents {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer index zero : Value L)
+    (values : Nat → Value L) (count : Nat) : List (ContextEvent L) :=
+  (List.range count).flatMap (fun k =>
+    wordEvents core bindings ready outer
+      (chunkState index zero values k).1 (chunkState index zero values k).2
+      (JInt.lit .i64 (k : Int)) (fun i => values (3 + 6 * k + i)))
+
+private theorem chunkEvents_succ {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (ready outer index zero : Value L) (values : Nat → Value L) (count : Nat) :
+    chunkEvents core bindings ready outer index zero values (count + 1) =
+      chunkEvents core bindings ready outer index zero values count ++
+        wordEvents core bindings ready outer
+          (chunkState index zero values count).1 (chunkState index zero values count).2
+          (JInt.lit .i64 (count : Int)) (fun i => values (3 + 6 * count + i)) := by
+  simp [chunkEvents, List.range_succ, List.flatMap_append]
+
+private theorem chunkEvents_length {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (ready outer index zero : Value L) (values : Nat → Value L) (count : Nat) :
+    (chunkEvents core bindings ready outer index zero values count).length = 6 * count := by
+  induction count with
+  | zero => rfl
+  | succ count ih =>
+    rw [chunkEvents_succ, List.length_append, ih]
+    simp [wordEvents, Nat.mul_add]
+
+private theorem chunkFold_prefix {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (ready outer index zero : Value L) (values : Nat → Value L) (worlds : Nat → W)
+    (count : Nat) (bound : count ≤ 64) :
+    Prefix (finiteZeroFold 0 count (index, zero)
+      (wordBody ((observeContexts core).inContext false) bindings ready outer))
+      (successes (6 * count) (fun i => values (3 + i)) (fun i => worlds (3 + i)))
+      (chunkEvents core bindings ready outer index zero values count)
+      (pure (chunkState index zero values count)) := by
+  revert bound
+  induction count with
+  | zero => intro bound; exact Prefix.stop _
+  | succ count ih =>
+    intro bound
+    have prior := ih (by omega)
+    have last := wordBody_prefix core bindings ready outer
+      (chunkState index zero values count).1 (chunkState index zero values count).2
+      count (by omega) (fun i => values (3 + 6 * count + i))
+        (fun i => worlds (3 + 6 * count + i))
+    have joined := prefix_bind_append
+      (next := wordBody ((observeContexts core).inContext false) bindings ready outer
+        (JInt.lit .i64 (count : Int))) prior last
+    rw [finiteNativeFold_succRight]
+    have countEq : 6 * (count + 1) = 6 * count + 6 := by omega
+    have indexEq : 3 + 6 * (count + 1) - 6 = 3 + 6 * count := by omega
+    have wordEq : 3 + 6 * (count + 1) - 1 = 3 + 6 * count + 5 := by omega
+    rw [countEq, successes_add, chunkEvents_succ]
+    have nonzero : count + 1 ≠ 0 := by omega
+    simpa only [chunkState, nonzero, ite_false,
+      indexEq, wordEq, Nat.zero_add, Nat.add_zero, Nat.add_assoc] using joined
+
+private def guardEvents {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (axis index : Value L) (context : Bool)
+    (values : Nat → Value L) : List (ContextEvent L) :=
+  [call context bindings.last [axis],
+   call context bindings.subtract [values 0, JuliaLean.base.boot.intV (core context) (JInt.lit .i64 64)],
+   call context bindings.lessEqual [index, values 1]]
+
+private def fullWordsTail {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) (test : Value L) :
+    M (World W L) L (Value L × State L) := do
+  let current := (observeContexts core).inContext context
+  let inbounds := (observeContexts core).inContext false
+  if ← liftRuntime (JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext current test) then
+    let (nextIndex, word) ← nativeFold (JInt.lit .i64 0) (JInt.lit .i64 63)
+      (index, JuliaLean.base.boot.intV current (JInt.lit .u64 0))
+      (wordBody inbounds bindings ready outer)
+    let nextChunk := JuliaLean.base.int.add state.indc (JInt.lit .i64 1)
+    let _ ← liftRuntime (inbounds.call bindings.setindex
+      [chunks, word, JuliaLean.base.boot.intV inbounds nextChunk])
+    fullWords (observeContexts core) bindings ready outer axis chunks nextIndex
+      { state with indc := nextChunk } context
+  else pure (index, state)
+
+private theorem fullWords_unfold {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) :
+    fullWords (observeContexts core) bindings ready outer axis chunks index state context =
+      (do
+        let last ← liftRuntime (observe context (.call bindings.last [axis]))
+        let stop ← liftRuntime (observe context (.call bindings.subtract
+          [last, JuliaLean.base.boot.intV (core context) (JInt.lit .i64 64)]))
+        let test ← liftRuntime (observe context (.call bindings.lessEqual [index, stop]))
+        fullWordsTail core bindings ready outer axis chunks index state context test) := by
+  rw [fullWords.eq_def] <;> rfl
+
+private theorem fullWordsTail_true {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) (test : Value L)
+    (flag : predicateFlag (core context) test = some true) :
+    fullWordsTail core bindings ready outer axis chunks index state context test =
+      (do
+        let (nextIndex, word) ← nativeFold (JInt.lit .i64 0) (JInt.lit .i64 63)
+          (index, JuliaLean.base.boot.intV (core context) (JInt.lit .u64 0))
+          (wordBody ((observeContexts core).inContext false) bindings ready outer)
+        let nextChunk := JInt.lit .i64 (state.indc.val + 1)
+        let _ ← liftRuntime (observe false (.call bindings.setindex
+          [chunks, word, JuliaLean.base.boot.intV (core false) nextChunk]))
+        fullWords (observeContexts core) bindings ready outer axis chunks nextIndex
+          { state with indc := nextChunk } context) := by
+  have observedFlag : predicateFlag ((observeContexts core).inContext context) test = some true := flag
+  simp only [fullWordsTail, booleanContext_cases, observedFlag, liftRuntimePure, mPureBind,
+    ite_true, add_one, ctxInt, ctxCall]
+
+private theorem fullWordsTail_false {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) (test : Value L)
+    (flag : predicateFlag (core context) test = some false) :
+    fullWordsTail core bindings ready outer axis chunks index state context test = pure (index, state) := by
+  have observedFlag : predicateFlag ((observeContexts core).inContext context) test = some false := flag
+  simp only [fullWordsTail, booleanContext_cases, observedFlag, liftRuntimePure, mPureBind,
+    Bool.false_eq_true, ite_false]
+
+private theorem guard_prefix {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) (values : Nat → Value L) (worlds : Nat → W) :
+    Prefix (fullWords (observeContexts core) bindings ready outer axis chunks index state context)
+      (successes 3 values worlds) (guardEvents core bindings axis index context values)
+      (fullWordsTail core bindings ready outer axis chunks index state context (values 2)) := by
+  rw [fullWords_unfold]
+  simp only [successes, List.range_succ, List.range_zero, List.map_append,
+    List.map_cons, List.map_nil, List.nil_append, List.append_nil, guardEvents]
+  repeat apply Prefix.step
+  exact Prefix.stop _
+
+private def oneChunkEvents {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) (values : Nat → Value L) : List (ContextEvent L) :=
+  guardEvents core bindings axis index context values ++
+    chunkEvents core bindings ready outer index
+      (JuliaLean.base.boot.intV (core context) (JInt.lit .u64 0)) values 64 ++
+    [call false bindings.setindex [chunks, values 386,
+       JuliaLean.base.boot.intV (core false) (JInt.lit .i64 (state.indc.val + 1))],
+     call context bindings.last [axis],
+     call context bindings.subtract [values 388,
+       JuliaLean.base.boot.intV (core context) (JInt.lit .i64 64)],
+     call context bindings.lessEqual [values 381, values 389]]
+
+private theorem oneChunkEvents_length {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (ready outer axis chunks index : Value L) (state : State L) (context : Bool)
+    (values : Nat → Value L) :
+    (oneChunkEvents core bindings ready outer axis chunks index state context values).length = 391 := by
+  simp only [oneChunkEvents, List.length_append, chunkEvents_length,
+    guardEvents, List.length_cons, List.length_nil]
+
+private theorem oneChunkReplies {W L : Type} (values : Nat → Value L) (worlds : Nat → W) :
+    successes 391 values worlds =
+      successes 3 values worlds ++
+      successes 384 (fun i => values (3 + i)) (fun i => worlds (3 + i)) ++
+      [.returned (values 387) (worlds 387)] ++
+      successes 3 (fun i => values (388 + i)) (fun i => worlds (388 + i)) := by
+  rw [successes_add 3 388, successes_add 384 4, successes_add 1 3]
+  simp only [List.append_assoc, ← Nat.add_assoc] <;> rfl
+
+private theorem oneChunk_prefix {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer axis chunks index : Value L)
+    (state : State L) (context : Bool) (values : Nat → Value L) (worlds : Nat → W)
+    (flag : predicateFlag (core context) (values 2) = some true) :
+    Prefix (fullWords (observeContexts core) bindings ready outer axis chunks index state context)
+      (successes 391 values worlds)
+      (oneChunkEvents core bindings ready outer axis chunks index state context values)
+      (fullWordsTail core bindings ready outer axis chunks (values 381)
+        { state with indc := JInt.lit .i64 (state.indc.val + 1) } context (values 390)) := by
+  let zero := JuliaLean.base.boot.intV (core context) (JInt.lit .u64 0)
+  have initial := guard_prefix core bindings ready outer axis chunks index state context values worlds
+  have body := chunkFold_prefix core bindings ready outer index zero values worlds 64 (by decide)
+  rw [← wholeRange_fold] at body
+  change Prefix (nativeFold (JInt.lit .i64 0) (JInt.lit .i64 63) (index, zero)
+      (wordBody ((observeContexts core).inContext false) bindings ready outer))
+    (successes 384 (fun i => values (3 + i)) (fun i => worlds (3 + i)))
+    (chunkEvents core bindings ready outer index zero values 64)
+    (pure (values 381, values 386)) at body
+  have afterBody : Prefix
+      (do
+        let _ ← liftRuntime (observe false (.call bindings.setindex
+          [chunks, values 386, JuliaLean.base.boot.intV (core false)
+            (JInt.lit .i64 (state.indc.val + 1))]))
+        fullWords (observeContexts core) bindings ready outer axis chunks (values 381)
+          { state with indc := JInt.lit .i64 (state.indc.val + 1) } context)
+      ([.returned (values 387) (worlds 387)] ++
+        successes 3 (fun i => values (388 + i)) (fun i => worlds (388 + i)))
+      ([call false bindings.setindex [chunks, values 386,
+          JuliaLean.base.boot.intV (core false) (JInt.lit .i64 (state.indc.val + 1))]] ++
+        guardEvents core bindings axis (values 381) context (fun i => values (388 + i)))
+      (fullWordsTail core bindings ready outer axis chunks (values 381)
+        { state with indc := JInt.lit .i64 (state.indc.val + 1) } context (values 390)) := by
+    apply Prefix.step
+    exact guard_prefix core bindings ready outer axis chunks (values 381)
+      { state with indc := JInt.lit .i64 (state.indc.val + 1) } context
+      (fun i => values (388 + i)) (fun i => worlds (388 + i))
+  have remaining := prefix_bind_append
+    (next := fun result : Value L × Value L => do
+      let _ ← liftRuntime (observe false (.call bindings.setindex
+        [chunks, result.2, JuliaLean.base.boot.intV (core false)
+          (JInt.lit .i64 (state.indc.val + 1))]))
+      fullWords (observeContexts core) bindings ready outer axis chunks result.1
+        { state with indc := JInt.lit .i64 (state.indc.val + 1) } context)
+    body afterBody
+  rw [← fullWordsTail_true core bindings ready outer axis chunks index state context (values 2) flag]
+    at remaining
+  have joined := prefix_append initial remaining
+  rw [oneChunkReplies]
+  simpa only [oneChunkEvents, guardEvents, List.append_assoc, List.cons_append, List.nil_append, zero,
+    show 388 + 0 = 388 by rfl, show 388 + 1 = 389 by rfl] using joined
+
+private theorem oneFullChunk : OneFullChunkContract := by
+  intro W L core bindings ready outer axis chunks index state context
+    values worlds initial history suffix
+  dsimp only
+  intro first
+  change predicateFlag (core context) (values 2) = some true at first
+  change RuntimeFailurePrefixes
+      (fullWords (observeContexts core) bindings ready outer axis chunks index state context)
+      (successes 391 values worlds)
+      (oneChunkEvents core bindings ready outer axis chunks index state context values)
+      initial history suffix ∧
+    (predicateFlag (core context) (values 390) = some false →
+      Finishes
+        (fullWords (observeContexts core) bindings ready outer axis chunks index state context)
+        values worlds initial history suffix
+        (oneChunkEvents core bindings ready outer axis chunks index state context values)
+        (values 381, { state with indc := JInt.lit .i64 (state.indc.val + 1) }))
+  have trace := oneChunk_prefix core bindings ready outer axis chunks index state context
+    values worlds first
+  constructor
+  · exact prefix_failures trace initial history suffix
+  · intro last
+    rw [fullWordsTail_false core bindings ready outer axis chunks (values 381)
+      { state with indc := JInt.lit .i64 (state.indc.val + 1) } context (values 390) last] at trace
+    exact prefix_finishes _ values worlds _ _ 391
+      (oneChunkEvents_length core bindings ready outer axis chunks index state context values)
+      (by decide) trace initial history suffix
+
+private theorem wordBody_masked_prefix {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (ready outer index previous : Value L) (j : JInt .i64)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    Prefix (wordBody ((observeContexts core).inContext false) bindings ready outer j (index, previous))
+      (successes 6 values worlds)
+      (wordEvents core bindings ready outer index previous (JInt.lit .i64 (j.val % 64)) values)
+      (pure (values 0, values 5)) := by
+  unfold wordBody accumulate
+  rw [mask63]
+  simp only [m_runtime_bind, m_bind_assoc]
+  simp only [successes, List.range_succ, List.range_zero, List.map_append,
+    List.map_cons, List.map_nil, List.nil_append, List.append_nil, wordEvents]
+  repeat apply Prefix.step
+  exact Prefix.stop _
+
+private def remainingEvents {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (bindings : Bindings L) (ready outer index : Value L) (state : State L)
+    (values : Nat → Value L) : List (ContextEvent L) :=
+  [call false bindings.getindex [ready, index, outer],
+   call false bindings.convert [JuliaLean.base.boot.coreV (core false) "Bool", values 0],
+   call false (JuliaLean.base.boot.coreV (core false) "UInt64") [values 1],
+   call false bindings.shiftLeft [values 2, JuliaLean.base.boot.intV (core false)
+     (JInt.lit .i64 (state.bitst.val % 64))],
+   call false bindings.bitOr [state.remain, values 3]]
+
+private theorem remainingBody_prefix {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (ready outer index : Value L) (state : State L)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    Prefix (liftRuntime (remainingBody ((observeContexts core).inContext false)
+      bindings ready outer index state))
+      (successes 5 values worlds) (remainingEvents core bindings ready outer index state values)
+      (pure ({ indc := state.indc
+               bitst := JInt.lit .i64 (state.bitst.val + 1)
+               remain := values 4 } : State L)) := by
+  unfold remainingBody accumulate
+  rw [mask63, add_one]
+  simp only [m_runtime_bind, m_bind_assoc]
+  simp only [successes, List.range_succ, List.range_zero, List.map_append,
+    List.map_cons, List.map_nil, List.nil_append, List.append_nil, remainingEvents]
+  repeat apply Prefix.step
+  exact Prefix.stop _
+
+private theorem bodyRegisters : BodyRegistersContract := by
+  constructor
+  · intro W L core bindings ready outer index previous j values worlds initial history suffix
+    exact prefix_finishes _ values worlds _ _ 6 rfl (by decide)
+      (wordBody_masked_prefix core bindings ready outer index previous j values worlds)
+      initial history suffix
+  · intro W L core bindings ready outer index state values worlds initial history suffix
+    exact prefix_finishes _ values worlds _ _ 5 rfl (by decide)
+      (remainingBody_prefix core bindings ready outer index state values worlds)
+      initial history suffix
+
+private theorem fullWordGuard : FullWordGuardContract := by
+  intro W L core bindings ready outer axis chunks index state context
+    values worlds initial history suffix
+  have trace := guard_prefix core bindings ready outer axis chunks index state context values worlds
+  constructor
+  · exact prefix_failures trace initial history suffix
+  · intro last
+    change predicateFlag (core context) (values 2) = some false at last
+    rw [fullWordsTail_false core bindings ready outer axis chunks index state context (values 2) last]
+      at trace
+    exact prefix_finishes _ values worlds _ _ 3 rfl (by decide) trace initial history suffix
+
+end JuliaLean.Proofs.base.broadcast.BitCopyPlanSectionE
+
+namespace JuliaLean.Proofs.base.broadcast.BitCopyEntrySectionE
+
+open JuliaLean.Proofs.base.broadcast.BitCopyTraceSectionE
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (pure_apply)
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Reply)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.PlainCopy (observeContexts)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs (predicateFlag)
+
+private theorem booleanContext_cases {W L : Type} (core : CoreOps W L)
+    (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem outer_when_done {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (bc ready axis chunks out next : Value L) (state : State L) (boundscheck : Bool)
+    (done : (core boundscheck).same next (JuliaLean.base.boot.nothingV (core boundscheck)) = true) :
+    outerLoop (observeContexts core) bindings bc ready axis chunks out next state boundscheck =
+      pure state := by
+  rw [outerLoop.eq_def]
+  simp only [sameNothing_observe, done, ite_true]
+
+private theorem forallFinSucc {n : Nat} (p : Fin (n + 1) → Prop) :
+    (∀ i, p i) ↔ p 0 ∧ ∀ i : Fin n, p i.succ := by
+  constructor
+  · intro h
+    exact ⟨h 0, fun i => h i.succ⟩
+  · rintro ⟨h0, hs⟩ i
+    exact Fin.cases h0 hs i
+
+private theorem successesLength {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    (successes count values worlds).length = count := by
+  simp [successes]
+
+private theorem forallMappedRange {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (p : Fin ((List.range count).map
+      (fun index => Reply.returned (values index) (worlds index))).length → Prop) :
+    (∀ i, p i) ↔ ∀ i : Fin count,
+      p ⟨i.val, by simpa using i.isLt⟩ := by
+  constructor
+  · intro h i
+    exact h ⟨i.val, by simpa using i.isLt⟩
+  · intro h i
+    exact h ⟨i.val, by simpa using i.isLt⟩
+
+attribute [local simp] forallMappedRange
+
+attribute [local simp] successesLength
+private theorem ctxAsBool {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (leaf : L) :
+    ((observeContexts core).inContext context).asBool leaf = (core context).asBool leaf := rfl
+
+attribute [local simp] ctxAsBool
+
+attribute [local simp] forallFinSucc
+
+private theorem entryBranches : EntryBranchesContract := by
+  intro W L core bindings dest bc boundscheck values worlds initial history suffix
+  dsimp only
+  constructor
+  · simp +zetaDelta [RuntimeFailurePrefixes, successes, copy,
+      JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+      nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, call,
+      List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ,
+      List.range_zero, List.map_append, List.map_cons, List.map_nil, List.length_append,
+      List.append_nil, nativeCoreBind, pure_apply, List.append_assoc]
+  · intro axesOK
+    constructor
+    · simp +zetaDelta [RuntimeFailurePrefixes, successes, copy,
+        JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+        nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, booleanContext_cases, predicateFlag,
+        axesOK, call, List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+    · cases chunked : predicateFlag (core boundscheck) (values 3) with
+      | none =>
+          simp only [predicateFlag] at chunked
+          simp only [chunked]
+      | some flag =>
+          cases flag with
+          | true =>
+              simp only [predicateFlag] at chunked
+              simp +zetaDelta [Finishes, RuntimeFailurePrefixes, successes, copy,
+                JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+                nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, booleanContext_cases, predicateFlag,
+                axesOK, chunked, call, List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ,
+                nativeCoreBind, pure_apply, List.append_assoc]
+          | false =>
+              simp only [predicateFlag] at chunked
+              simp only [chunked]
+              constructor
+              · simp +zetaDelta [RuntimeFailurePrefixes, successes, copy,
+                  JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+                  nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, booleanContext_cases, predicateFlag,
+                  axesOK, chunked, call, List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ,
+                  nativeCoreBind, pure_apply, List.append_assoc]
+              · cases scalar : predicateFlag (core boundscheck) (values 5) with
+                | none =>
+                    simp only [predicateFlag] at scalar
+                    simp only [scalar]
+                | some flag =>
+                    cases flag with
+                    | true =>
+                        simp only [predicateFlag] at scalar
+                        simp +zetaDelta [Finishes, RuntimeFailurePrefixes, successes, copy,
+                          JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+                          nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, booleanContext_cases,
+                          predicateFlag, axesOK, chunked, scalar, call,
+                          List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+                    | false =>
+                        simp only [predicateFlag] at scalar
+                        simp only [scalar]
+                        constructor
+                        · simp +zetaDelta [RuntimeFailurePrefixes, successes, copy,
+                            JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+                            nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, booleanContext_cases,
+                            predicateFlag, axesOK, chunked, scalar, call,
+                            List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+                        · intro done
+                          have stopped := outer_when_done core bindings bc (values 6)
+                            (values 8) (values 11) (values 10) (values 12)
+                            { indc := JInt.lit .i64 0, bitst := JInt.lit .i64 0,
+                              remain := JuliaLean.base.boot.intV (core boundscheck) (JInt.lit .u64 0) }
+                            boundscheck done
+                          have zero : JuliaLean.base.int.eq
+                              (JInt.lit .i64 0) (JInt.lit .i64 0) = true := rfl
+                          simp +zetaDelta [Finishes, RuntimeFailurePrefixes, successes, copy,
+                            JuliaLean.base.broadcast.Models2Group5.PlainCopy.checkAxes,
+                            nativeBindRun, liftRuntimeRun, mPureRun, ctxCall, ctxInt, ctxCore, ctxField, observe, booleanContext_cases,
+                            predicateFlag, axesOK, chunked, scalar, stopped, done, sameNothing_observe,
+                            zero, call, List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ,
+                            nativeCoreBind, pure_apply, List.append_assoc]
+
+end JuliaLean.Proofs.base.broadcast.BitCopyEntrySectionE
+
+namespace JuliaLean.Proofs.base.broadcast.BitCopyAppendSectionE
+
+open JuliaLean.Proofs.base.broadcast.BitCopyTraceSectionE
+
+open JuliaLean
+open JuliaLean.base.expr (Value)
+open JuliaLean.base.boot (CoreOps CoreM)
+open JuliaLean.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy
+open JuliaLean.Proofs.base.broadcast.Models2Group5.ForwardObservations (Reply)
+open JuliaLean.Proofs.base.broadcast.Models2Group5.IndexAccess.ContextObservations
+open JuliaLean.Proofs.base.broadcast.Models2Group5.PlainCopy (observeContexts)
+open JuliaLean.Derived.Topic11.Group10.CombineProofs (bind_run)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs (pure_apply)
+open JuliaLean.Derived.Topic11.Group10.EvaluationProofs.BoundsProofs
+  (predicateFlag throw_apply)
+
+private theorem bit_booleanContext_cases {W L : Type} (core : CoreOps W L)
+    (value : Value L) :
+    JuliaLean.base.broadcast.Models2Group5.CheckedBounds.booleanContext core value =
+      match predicateFlag core value with
+      | some flag => pure flag
+      | none => JuliaLean.base.boot.throwTypeError core "if" ""
+          (JuliaLean.base.boot.coreV core "Bool") value := by
+  cases value <;> rfl
+
+private theorem bit_exceptionLayers : ExceptionLayerContract := by
+  constructor
+  · intro W L A action world
+    cases h : action world with
+    | none => simp [liftRuntime, h, bind, pure]
+    | some result =>
+      cases result with
+      | error failure => simp [liftRuntime, h, bind, pure]
+      | ok pair =>
+        rcases pair with ⟨value, after⟩
+        simp [liftRuntime, h, bind, pure]
+  · intro W L A action world
+    rfl
+
+private theorem forallFinSucc {n : Nat} (p : Fin (n + 1) → Prop) :
+    (∀ i, p i) ↔ p 0 ∧ ∀ i : Fin n, p i.succ := by
+  constructor
+  · intro h
+    exact ⟨h 0, fun i => h i.succ⟩
+  · rintro ⟨h0, hs⟩ i
+    exact Fin.cases h0 hs i
+
+private theorem successesLength {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W) :
+    (successes count values worlds).length = count := by
+  simp [successes]
+
+private theorem forallMappedRange {W L : Type} (count : Nat)
+    (values : Nat → Value L) (worlds : Nat → W)
+    (p : Fin ((List.range count).map
+      (fun index => Reply.returned (values index) (worlds index))).length → Prop) :
+    (∀ i, p i) ↔ ∀ i : Fin count,
+      p ⟨i.val, by simpa using i.isLt⟩ := by
+  constructor
+  · intro h i
+    exact h ⟨i.val, by simpa using i.isLt⟩
+  · intro h i
+    exact h ⟨i.val, by simpa using i.isLt⟩
+
+attribute [local simp] forallMappedRange
+
+attribute [local simp] successesLength
+private theorem ctxAsBool {W L : Type} (core : Bool → CoreOps (World W L) L)
+    (context : Bool) (leaf : L) :
+    ((observeContexts core).inContext context).asBool leaf = (core context).asBool leaf := rfl
+
+attribute [local simp] ctxAsBool
+attribute [local simp] sameNothing_observe
+
+attribute [local simp] forallFinSucc
+
+private theorem bit_accumulation : AccumulationContract := by
+  intro W L core bindings ready outer index previous shift values worlds initial history suffix
+  simp only [ReturnsLast, FailurePrefixes, successes, List.length_map, List.length_range]
+  simp [ReturnsLast, FailurePrefixes, successes, accumulate, ctxCall, ctxInt, ctxCore, ctxField, observe,
+    call, List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+
+private theorem bit_outerLoop_done {W L : Type}
+    (core : Bool → CoreOps (World W L) L) (bindings : Bindings L)
+    (bc ready axis chunks out next : Value L) (state : State L) (boundscheck : Bool)
+    (h : (core boundscheck).same next (JuliaLean.base.boot.nothingV (core boundscheck)) = true) :
+    outerLoop (observeContexts core) bindings bc ready axis chunks out next state boundscheck =
+      pure state := by
+  rw [outerLoop.eq_def]
+  simp only [sameNothing_observe, h, ite_true]
+
+private theorem bit_fullWordGuard : FullWordGuardContract :=
+  JuliaLean.Proofs.base.broadcast.BitCopyPlanSectionE.fullWordGuard
+
+private theorem bit_rowEntry : RowEntryContract := by
+  intro W L core bindings bc ready axis chunks outer state boundscheck
+    values worlds initial history suffix
+  dsimp only
+  cases flag : predicateFlag (core boundscheck) (values 3) with
+  | none =>
+    simp only [predicateFlag] at flag
+    simp +zetaDelta [RuntimeFailurePrefixes, successes, row, nativeBindRun, liftRuntimeRun, mPureRun,
+      ctxCall, ctxInt, ctxCore, ctxField, observe, bit_booleanContext_cases, predicateFlag, flag, call,
+      List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+  | some flagValue =>
+    cases flagValue <;> simp only [predicateFlag] at flag <;>
+      simp +zetaDelta [RuntimeFailurePrefixes, successes, row, nativeBindRun, liftRuntimeRun, mPureRun,
+        ctxCall, ctxInt, ctxCore, ctxField, observe, bit_booleanContext_cases, predicateFlag, flag, call,
+        List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+
+private theorem bit_outerEntry : OuterEntryContract := by
+  intro W L core bindings bc ready axis chunks out next state boundscheck
+    values worlds initial history suffix
+  dsimp only
+  rw [outerLoop.eq_def]
+  cases done : (core boundscheck).same next (JuliaLean.base.boot.nothingV (core boundscheck)) <;>
+    simp +zetaDelta [RuntimeFailurePrefixes, successes, row, nativeBindRun, liftRuntimeRun, mPureRun,
+      ctxCall, ctxInt, ctxCore, ctxField, observe, done, call,
+      List.length_map, List.length_range, List.length_cons, List.length_nil, List.range_succ, List.range_zero, List.map_append, List.map_cons,
+      List.map_nil, List.length_append, List.append_nil, Fin.forall_fin_succ, nativeCoreBind, pure_apply, List.append_assoc]
+
+end JuliaLean.Proofs.base.broadcast.BitCopyAppendSectionE
+
+namespace JuliaLean.Proofs.base.broadcast.TopicSectionE
+
+theorem broadcast_copyto_bitarray_runtime_proven :
+    JuliaLean.Proofs.base.broadcast.Models2Group5.BitCopy.RuntimeContract :=
+  ⟨BitCopyAppendSectionE.bit_exceptionLayers,
+   BitCopyAppendSectionE.bit_accumulation,
+   BitCopyPlanSectionE.bodyRegisters,
+   BitCopyPlanSectionE.fullWordGuard,
+   BitCopyPlanSectionE.oneFullChunk,
+   BitCopyAppendSectionE.bit_rowEntry,
+   BitCopyAppendSectionE.bit_outerEntry,
+   BitCopyEntrySectionE.entryBranches,
+   BitCopyTraceSectionE.outcomeAccounting,
+   TopicSectionD.broadcast_copyto_plain_runtime_proven.1⟩
+
+end JuliaLean.Proofs.base.broadcast.TopicSectionE
+
+namespace JuliaLean.Proofs.base.broadcast
+
+/-- Broadcast runtime properties. -/
+def entriesModels2Group5 : List JuliaLean.Registry.Entry :=
+    Models2Group5.DefaultStyle.proposedEntries
+    ++ Models2Group5.Constructors.entryProposals
+    ++ Models2Group5.ShortCircuit.entryProposals
+    ++ Models2Group5.StyleConversion.entryProposals
+    ++ Models2Group5.Similar.proposedEntries
+    ++ Models2Group5.Forward.entryProposals
+    ++ Models2Group5.Iteration.proposedEntries
+    ++ Models2Group5.IteratorSize.proposedEntries
+    ++ Models2Group5.CombineStyles.proposedEntries
+    ++ Models2Group5.ResultStyle.proposedEntries
+    ++ Models2Group5.ResultJoin.proposedEntries
+    ++ Models2Group5.CombineAxes.proposedEntries
+    ++ Models2Group5.AxisTypes.proposedEntries
+    ++ Models2Group5.NewIndex.proposedEntries
+    ++ Models2Group5.Remap.proposedEntries
+    ++ Models2Group5.IndexForward.proposedEntries
+    ++ Models2Group5.IndexAccess.proposedEntries
+    ++ Models2Group5.CheckedBounds.proposedEntries
+    ++ Models2Group5.Extrusion.proposedEntries
+    ++ Models2Group5.BroadcastEvaluation.proposedEntries
+    ++ Models2Group5.Gather.proposedEntries
+    ++ Models2Group5.Evalf.proposedEntries
+    ++ Models2Group5.ScalarBroadcastable.proposedEntries
+    ++ Models2Group5.Collectable.proposedEntries
+    ++ Models2Group5.RuntimeTypes.proposedEntries
+    ++ Models2Group5.EltypeSampling.proposedEntries
+    ++ Models2Group5.EltypeInference.proposedEntries
+    ++ Models2Group5.MaterialForward.proposedEntries
+    ++ Models2Group5.MaterialRecursion.proposedEntries
+    ++ Models2Group5.CopyNarrowing.proposedEntries
+    ++ Models2Group5.CopyDispatch.proposedEntries
+    ++ Models2Group5.Preprocessing.proposedEntries
+    ++ Models2Group5.SimdLoop.proposedEntries
+    ++ Models2Group5.PlainCopy.proposedEntries
+    ++ Models2Group5.BitCopy.proposedEntries
+    ++ Models2Group5.ChunkClosures.proposedEntries
+    ++ Models2Group5.ChunkedCheck.proposedEntries
+    ++ Models2Group5.LiftFunctions.proposedEntries
+    ++ Models2Group5.IthChunk.proposedEntries
+    ++ Models2Group5.ChunkedCopy.proposedEntries
+    ++ Models2Group5.NonleafCopy.proposedEntries
+    ++ Models2Group5.TupleCopy.proposedEntries
+    ++ Models2Group5.RangeRuntime.proposedEntries
+    ++ Models2Group5.CartesianRanges.proposedEntries
+    ++ Models2Group5.MaskedForward.proposedEntries
+    ++ Models2Group5.MaskedFill.proposedEntries
+    ++ Models2Group5.SyntaxBoundary.proposedEntries
+    ++ Models2Group5.KeywordBroadcast.proposedEntries
+
+end JuliaLean.Proofs.base.broadcast

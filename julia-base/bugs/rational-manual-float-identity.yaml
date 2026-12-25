@@ -67,5 +67,5 @@ duplicates:
     - "issues: float rational double rounding"
     - "PRs: float rational double rounding"
 lean:
-  property: JuliaLean.Statements.rational.Round11.manual_float_identity
-  theorem: JuliaLean.Proofs.base.rational.Round11.manual_float_identity_refuted
+  property: JuliaLean.Statements.rational.Layer11.manual_float_identity
+  theorem: JuliaLean.Proofs.base.rational.Layer11.manual_float_identity_refuted

@@ -1,5 +1,7 @@
 import JuliaLean.base.abstractdict
+import JuliaLean.Proofs.base.abstractdict.IdMapBug
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/abstractdict.jl`
@@ -109,25 +111,87 @@ def GetBangValueSpec : Prop :=
     | none => ∃ updated, getBangValue ops convertKey convertValue d k v = .ok (v, updated) ∧
         ops.get updated k = some v
 
-/-- `merge!` overwrites old values; `mergewith!` combines each value already present. -/
-def MergeApplySpec : Prop :=
-  ∀ (T D K V : Type) (ops : DictOps T D K V) (keyEq : K → K → Bool)
-    (d : D) (others : List (Other T K V)) (merged : D),
-    mergeBang ops d others = .ok merged →
-      ∀ k, ops.get merged k =
-        (others.flatMap fun other => other.pairs).foldl
-          (fun old pair => if keyEq k pair.1 then some pair.2 else old) (ops.get d k)
+/-- Replays the selected destination insertions, including their conversions and first error. -/
+def mergePairsBy (ops : DictOps T D K V) (value : D → K × V → V) :
+    List (K × V) → D → Result D
+  | [], d => .ok d
+  | pair :: rest, d => match ops.setindex d (value d pair) pair.1 with
+    | .error err => .error err
+    | .ok next => mergePairsBy ops value rest next
 
+def mergeSourcesBy (ops : DictOps T D K V) (prepare : D → Other T K V → D)
+    (value : D → K × V → V) : List (Other T K V) → D → Result D
+  | [], d => .ok d
+  | other :: rest, d => match mergePairsBy ops value other.pairs (prepare d other) with
+    | .error err => .error err
+    | .ok next => mergeSourcesBy ops prepare value rest next
+
+/-- Lookup laws for destinations with pure conversion into their stored key and value types. -/
+structure MergeStorageLaws (ops : DictOps T D K V) (keyEq : K → K → Bool)
+    (storeKey : K → K) (storeValue : V → V) : Prop where
+  inserted : ∀ d v k out, ops.setindex d v k = .ok out →
+    ∀ q, ops.get out q = if keyEq q (storeKey k) then some (storeValue v) else ops.get d q
+  sizehint_preserves : ∀ d n, ops.get (ops.sizehint d n) = ops.get d
+
+def mergeLookupUpdate (keyEq : K → K → Bool) (storeKey : K → K) (storeValue : V → V)
+    (value : (K → Option V) → K × V → V) (old : K → Option V) (pair : K × V) :
+    K → Option V :=
+  fun q => if keyEq q (storeKey pair.1) then some (storeValue (value old pair)) else old q
+
+/-- Merge reserves where supported and assigns each emitted pair through the destination. -/
+def MergeApplySpec : Prop :=
+  ∀ (T D K V : Type) (ops : DictOps T D K V) (d : D) (others : List (Other T K V)),
+    mergeBang ops d others =
+      mergeSourcesBy ops (fun state other =>
+        if ops.hasLength state && other.hasLength then
+          ops.sizehint state (ops.length state + other.pairs.length)
+        else state) (fun _ pair => pair.2) others d ∧
+    ∀ (keyEq : K → K → Bool) (storeKey : K → K) (storeValue : V → V),
+      MergeStorageLaws ops keyEq storeKey storeValue →
+      ∀ merged, mergeBang ops d others = .ok merged →
+        ops.get merged = (others.flatMap fun other => other.pairs).foldl
+          (mergeLookupUpdate keyEq storeKey storeValue (fun _ pair => pair.2)) (ops.get d)
+
+/-- Combine reads at each original source key before the destination converts and stores. -/
 def MergeWithApplySpec : Prop :=
-  ∀ (T D K V : Type) (ops : DictOps T D K V) (keyEq : K → K → Bool)
-    (combine : V → V → V) (d : D) (others : List (Other T K V)) (merged : D),
-    mergewithBang ops combine d others = .ok merged →
-      ∀ k, ops.get merged k =
-        (others.flatMap fun other => other.pairs).foldl
-          (fun old pair =>
-            if keyEq k pair.1 then
-              some (match old with | some value => combine value pair.2 | none => pair.2)
-            else old) (ops.get d k)
+  ∀ (T D K V : Type) (ops : DictOps T D K V) (combine : V → V → V)
+    (d : D) (others : List (Other T K V)),
+    let value := fun (get : K → Option V) (pair : K × V) =>
+      match get pair.1 with | some old => combine old pair.2 | none => pair.2
+    mergewithBang ops combine d others =
+      mergeSourcesBy ops (fun state _ => state) (fun state => value (ops.get state)) others d ∧
+    ∀ (keyEq : K → K → Bool) (storeKey : K → K) (storeValue : V → V),
+      MergeStorageLaws ops keyEq storeKey storeValue →
+      ∀ merged, mergewithBang ops combine d others = .ok merged →
+        ops.get merged = (others.flatMap fun other => other.pairs).foldl
+          (mergeLookupUpdate keyEq storeKey storeValue value) (ops.get d)
+
+private theorem mergePairsBy_fold (ops : DictOps T D K V) (value : D → K × V → V)
+    (pairs : List (K × V)) (d : D) :
+    pairs.foldlM (fun state pair => ops.setindex state (value state pair) pair.1) d =
+      mergePairsBy ops value pairs d := by
+  induction pairs generalizing d with
+  | nil => rfl
+  | cons pair rest ih =>
+    simp only [List.foldlM_cons, mergePairsBy, Bind.bind, Except.bind]
+    cases ops.setindex d (value d pair) pair.1 with
+    | error err => rfl
+    | ok next => exact ih next
+
+private theorem mergeSourcesBy_fold (ops : DictOps T D K V)
+    (prepare : D → Other T K V → D) (value : D → K × V → V)
+    (others : List (Other T K V)) (d : D) :
+    others.foldlM (fun state other => other.pairs.foldlM
+      (fun acc pair => ops.setindex acc (value acc pair) pair.1) (prepare state other)) d =
+        mergeSourcesBy ops prepare value others d := by
+  induction others generalizing d with
+  | nil => rfl
+  | cons other rest ih =>
+    simp only [List.foldlM_cons, mergeSourcesBy, Bind.bind, Except.bind]
+    rw [mergePairsBy_fold ops value other.pairs (prepare d other)]
+    cases mergePairsBy ops value other.pairs (prepare d other) with
+    | error err => rfl
+    | ok next => exact ih next
 
 /-- The three filter methods keep exactly the pairs accepted by `f`. -/
 def FilterSemanticsSpec : Prop :=
@@ -225,6 +289,18 @@ def MapValuesAndMergeOnceSpec : Prop :=
       ∀ k v, ops.get d k = some v → ops.get d' k = some (f v)) ∧
     (mergewithBang2 ops combine d (ops.other d) = .ok merged →
       ∀ k v, ops.get d k = some v → ops.get merged k = some (combine v v))
+
+/-- The stored-value guarantee includes conversion on assignment and live `IdDict` iteration. -/
+def MapStoredValuesAndMergeOnceSpec : Prop :=
+  (∀ (T D K V : Type) (ops : DictOps T D K V) (d mapped merged : D)
+      (f : V → V) (combine : V → V → V) (stored : V → V),
+    (∀ state k v out, ops.setindex state v k = .ok out → ops.get out k = some (stored v)) →
+    (mapValuesAD ops f ⟨d⟩ = .ok (mapped, ⟨d⟩) →
+      ∀ k v, ops.get d k = some v → ops.get mapped k = some (stored (f v))) ∧
+    (mergewithBang2 ops combine d (ops.other d) = .ok merged →
+      ∀ k v, ops.get d k = some v → ops.get merged k = some (stored (combine v v)))) ∧
+  JuliaLean.DictsCov.IdDictMapOnce
+
 def DictsMergeSpec : Prop := MergeApplySpec ∧ MergeWithApplySpec
 
 /-- Curried and callable merge forms preserve their explicit combiner. -/
@@ -289,7 +365,7 @@ private def entry (id : String) (juliaFns : List String) (statement source : Str
 
 end JuliaLean.Proofs.base.abstractdict
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean.Proofs.base.abstractdict JuliaLean.base.abstractdict
 
 theorem DictscovAbstractdictL15_proven : JuliaLean.Proofs.base.abstractdict.KeyTypeErrorFields := by
@@ -404,9 +480,9 @@ theorem foundation_get_immutable_failure :
       ⟨fun (k : Nat) => .ok k⟩ ⟨fun (v : Nat) => .ok v⟩ true 2 3 =
       .error (.methodError "setindex!") := rfl
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 
 open JuliaLean.base.abstractdict JuliaLean.Proofs.base.abstractdict
 
@@ -568,9 +644,9 @@ theorem DictsImmutabledictIsequal_refuted :
   have impossible : true = false := bad
   cases impossible
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean.base.abstractdict JuliaLean.Proofs.base.abstractdict
 
 theorem ad_fold_perm {A U : Type} (combine : U → U → U) (value : A → U)
@@ -664,9 +740,9 @@ theorem AbstractdictIndexing_proven : JuliaLean.Proofs.base.abstractdict.Indexin
   · intro T D K V A ops d tuple k1 k2 ks v
     exact ⟨rfl, rfl, fun _ => rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean.base.abstractdict
 
 theorem ad_foldlM_observe {A D E S : Type} (step : D → A → Except E D)
@@ -850,9 +926,9 @@ theorem ad_merge_self_single_visit (ops : DictOps T D K V) (keyEq : K → K → 
     (fun state pair hp => by rw [after_distinct pair hp] <;> rfl)] at result
   simpa only [same_key, lookup, ite_true] using result
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean.base.abstractdict
 
 theorem ad_filter_lookup_fold (ops : DictOps T D K V) (keyEq : K → K → Bool)
@@ -888,7 +964,7 @@ theorem ad_filter_lookup_fold (ops : DictOps T D K V) (keyEq : K → K → Bool)
         have hn : state = next := Except.ok.inj (by
           simpa only [hf, Bool.false_eq_true, ite_false] using h)
         subst next
-        simp only [hf, Bool.false_eq_true, ite_false]
+        simp only [Bool.false_eq_true, ite_false]
       | true =>
         have hs : ops.setindex state pair.2 pair.1 = .ok next := by
           simpa only [hf, ite_true] using h
@@ -908,8 +984,8 @@ theorem ad_filter_rejected_keys_fold {K V S : Type}
   | cons pair rest ih =>
     simp only [List.foldl_cons]
     rw [ih]
-    cases hf : f pair <;>
-      simp only [hf, Bool.false_eq_true, ite_false, ite_true,
+    cases f pair <;>
+      simp only [Bool.false_eq_true, ite_false, ite_true,
         List.foldl_append, List.foldl_cons, List.foldl_nil]
 
 theorem ad_filter_bang_lookup_fold (ops : DictOps T D K V) (keyEq : K → K → Bool)
@@ -949,7 +1025,7 @@ theorem ad_filter_one_pass_lookup_fold (ops : DictOps T D K V) (keyEq : K → K 
     have hn : state = next := Except.ok.inj (by
       simpa only [hf, Bool.not_true, Bool.false_eq_true, ite_false] using h)
     subst next
-    simp only [hf, ite_true]
+    simp only [ite_true]
 
 theorem ad_filter_mutating_lookups_agree (ops : DictOps T D K V) (keyEq : K → K → Bool)
     (delete_lookup : ∀ d k out, ops.delete d k = .ok out →
@@ -961,21 +1037,383 @@ theorem ad_filter_mutating_lookups_agree (ops : DictOps T D K V) (keyEq : K → 
   rw [ad_filter_bang_lookup_fold ops keyEq delete_lookup f d twoPass htwo q,
     ad_filter_one_pass_lookup_fold ops keyEq delete_lookup f d onePass hone q]
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
 namespace JuliaLean.Proofs.base.abstractdict
 
 open JuliaLean.base.abstractdict JuliaLean.Registry
+open JuliaLean.Derived.Topic4.Group15 (ceLookup ceInsert ceDictOps
+  foundationImmutableOps foundation_get_immutable_failure)
+
+private def mixedCopyOps : DictOps Unit (Bool × List (Bool × Nat)) Bool Nat where
+  pairs d := d.2
+  get d := ceLookup (if d.1 then (· == ·) else fun _ _ => true) d.2
+  setindex d v k := .ok (d.1, ceInsert (if d.1 then (· == ·) else fun _ _ => true) k v d.2)
+  delete d k := .ok (d.1, d.2.filter (fun pair => !(if d.1 then k == pair.1 else true)))
+  emptyT d _ _ := .ok (d.1, [])
+  emptyBang d := .ok (d.1, [])
+  length d := d.2.length
+  sizehint d _ := d
+  hasLength _ := true
+  typeOf d := ⟨if d.1 then "IdDict{Any,Int64}" else "Dict{Any,Int64}", (), ()⟩
+
+theorem abstractdictEmptyCopy_refuted : ¬ EmptyCopySpec := by
+  intro claim
+  have bad :=
+    (claim Unit (Bool × List (Bool × Nat)) Bool Nat mixedCopyOps
+      (true, []) (true, []) (true, [])).2.2
+      false (false, [(false, 1)]) (true, [(false, 1)]) rfl true
+  change (none : Option Nat) = some 1 at bad
+  cases bad
+
+theorem dictsGetbangValue_refuted : ¬ GetBangValueSpec := by
+  intro claim
+  have bad := claim Unit Bool Nat Nat foundationImmutableOps true 2 3
+    ⟨fun k => .ok k⟩ ⟨fun v => .ok v⟩ (fun _ => rfl) (fun _ => rfl)
+  change ∃ updated,
+    getBangValue foundationImmutableOps
+      ⟨fun (k : Nat) => .ok k⟩ ⟨fun (v : Nat) => .ok v⟩ true 2 3 =
+        .ok (3, updated) ∧ foundationImmutableOps.get updated 2 = some 3 at bad
+  obtain ⟨updated, hrun, _⟩ := bad
+  rw [foundation_get_immutable_failure] at hrun
+  cases hrun
+
+theorem abstractdictFilterSemantics_refuted : ¬ FilterSemanticsSpec := by
+  intro claim
+  have bad :=
+    (claim Unit (List (Bool × Unit)) Bool Unit
+      (ceDictOps (fun _ _ => true) true "Dict{Any,Nothing}")
+      (fun pair => pair.1) [(true, ())] [(true, ())]).2.1 rfl false () rfl
+  change (some () : Option Unit) = none at bad
+  cases bad
+
+/-- The two value tags stand for `Int(1)` and `Float64(1)`, respectively. -/
+private def convertingMapOps : DictOps Unit Bool Unit Bool where
+  pairs d := if d then [((), false)] else []
+  get d _ := if d then some false else none
+  setindex _ _ _ := .ok true
+  delete _ _ := .ok false
+  emptyT _ _ _ := .ok false
+  emptyBang _ := .ok false
+  length d := if d then 1 else 0
+  sizehint d _ := d
+  hasLength _ := true
+  typeOf _ := ⟨"Dict{Symbol,Int64}", (), ()⟩
+
+theorem dictscovIddictMapRehash_refuted : ¬ MapValuesAndMergeOnceSpec := by
+  intro claim
+  have bad :=
+    (claim Unit Bool Unit Bool convertingMapOps true true true
+      (fun _ => true) (fun _ _ => false)).1 rfl () false rfl
+  change (some false : Option Bool) = some true at bad
+  cases bad
+
+theorem dictscovIddictMapRehash_runtime_refuted : ¬ MapStoredValuesAndMergeOnceSpec := by
+  intro claim
+  exact JuliaLean.DictsCov.idDictMapOnce_refuted claim.2
+
+section ReasonableTier
+open JuliaLean.Reasonable
+open JuliaLean.Derived.Topic4.Group15 (ceImmutableOneOps ceImmutableFilterFails
+  CeOneKey ceOneIdentity ceIdOneOps ceValueOneOps ceTwoIdentityKeys ceDictFromId
+  ceMergeIdCollapses CeArrayKey cePersistentOps ceArrayDictOps cePersistentOne ceArrayDictOne
+  ceRepeatedImmutableOps ceTwoSymbolDictOps ceRepeatedImmutable ceTwoSymbolDict)
+
+def EmptyCopySpecReasonable : Prop :=
+  ∀ (T D K V : Type) (ops : DictOps T D K V) (d empty copied : D),
+    ReasonableInt ((ops.pairs d).length : Int) →
+    ReasonableInt ((ops.pairs empty).length : Int) →
+    ReasonableInt ((ops.pairs copied).length : Int) →
+    (emptyAD ops d = .ok empty →
+      ops.pairs empty = [] ∧
+      (ops.typeOf empty).K = (ops.typeOf d).K ∧
+      (ops.typeOf empty).V = (ops.typeOf d).V) ∧
+    (copyAD ops d = .ok copied →
+      ∀ k, ops.get copied k = ops.get d k) ∧
+    ∀ (same : Bool) (src result : D),
+      ReasonableInt ((ops.pairs src).length : Int) →
+      copyBangAD ops same d src = .ok result →
+        if same then result = d else ∀ k, ops.get result k = ops.get src k
+
+theorem emptyCopySpecReasonable_weaken : EmptyCopySpec → EmptyCopySpecReasonable := by
+  intro h T D K V ops d empty copied _ _ _
+  exact ⟨(h T D K V ops d empty copied).1, (h T D K V ops d empty copied).2.1,
+    fun same src result _ => (h T D K V ops d empty copied).2.2 same src result⟩
+
+theorem emptyCopySpecReasonable_refuted : ¬ EmptyCopySpecReasonable := by
+  intro claim
+  have bad :=
+    (claim Unit (Bool × List (Bool × Nat)) Bool Nat mixedCopyOps
+      (true, []) (true, []) (true, []) (by decide) (by decide) (by decide)).2.2
+      false (false, [(false, 1)]) (true, [(false, 1)]) (by decide) rfl true
+  change (none : Option Nat) = some 1 at bad
+  cases bad
+
+def GetBangValueSpecReasonable : Prop :=
+  ∀ (T D K V : Type) (ops : DictOps T D K V) (d : D) (k : K) (v : V)
+    (convertKey : KeyConversion K K) (convertValue : ValueConversion V V),
+    ReasonableInt ((ops.pairs d).length : Int) →
+    (∀ key, convertKey.convert key = .ok key) →
+    (∀ value, convertValue.convert value = .ok value) →
+    match ops.get d k with
+    | some old => getBangValue ops convertKey convertValue d k v = .ok (old, d)
+    | none => ∃ updated, getBangValue ops convertKey convertValue d k v = .ok (v, updated) ∧
+        ops.get updated k = some v
+
+theorem getBangValueSpecReasonable_weaken : GetBangValueSpec → GetBangValueSpecReasonable := by
+  intro h T D K V ops d k v ck cv _
+  exact h T D K V ops d k v ck cv
+
+theorem getBangValueSpecReasonable_refuted : ¬ GetBangValueSpecReasonable := by
+  intro claim
+  have bad := claim Unit Bool Nat Nat foundationImmutableOps true 2 3
+    ⟨fun k => .ok k⟩ ⟨fun v => .ok v⟩ (by decide) (fun _ => rfl) (fun _ => rfl)
+  change ∃ updated,
+    getBangValue foundationImmutableOps
+      ⟨fun (k : Nat) => .ok k⟩ ⟨fun (v : Nat) => .ok v⟩ true 2 3 =
+        .ok (3, updated) ∧ foundationImmutableOps.get updated 2 = some 3 at bad
+  obtain ⟨updated, hrun, _⟩ := bad
+  rw [foundation_get_immutable_failure] at hrun
+  cases hrun
+
+def FilterSemanticsSpecReasonable : Prop :=
+  ∀ (T D K V : Type) (ops : DictOps T D K V) (f : K × V → Bool)
+    (d filtered : D),
+    ReasonableInt ((ops.pairs d).length : Int) →
+    ReasonableInt ((ops.pairs filtered).length : Int) →
+    (filterAD ops f d = .ok filtered →
+      ∀ k v, ops.get d k = some v →
+        ops.get filtered k = if f (k, v) then some v else none) ∧
+    (filterBangAD ops f d = .ok filtered →
+      ∀ k v, ops.get d k = some v →
+        ops.get filtered k = if f (k, v) then some v else none) ∧
+    (filterInOnePassAD ops f d = .ok filtered →
+      ∀ k v, ops.get d k = some v →
+        ops.get filtered k = if f (k, v) then some v else none)
+
+theorem filterSemanticsSpecReasonable_weaken :
+    FilterSemanticsSpec → FilterSemanticsSpecReasonable := by
+  intro h T D K V ops f d filtered _ _
+  exact h T D K V ops f d filtered
+
+theorem filterSemanticsSpecReasonable_refuted : ¬ FilterSemanticsSpecReasonable := by
+  intro claim
+  have bad :=
+    (claim Unit (List (Bool × Unit)) Bool Unit
+      (ceDictOps (fun _ _ => true) true "Dict{Any,Nothing}")
+      (fun pair => pair.1) [(true, ())] [(true, ())] (by decide) (by decide)).2.1 rfl false () rfl
+  change (some () : Option Unit) = none at bad
+  cases bad
+
+def FilterCopyNothrowSpecReasonable : Prop :=
+  ∀ (T D K V : Type) (ops : DictOps T D K V) (d : D) (f : K × V → Bool),
+    ReasonableInt ((ops.pairs d).length : Int) →
+    (∃ filtered, filterAD ops f d = .ok filtered) ∧
+    (∃ copied, copyAD ops d = .ok copied)
+
+theorem filterCopyNothrowSpecReasonable_weaken :
+    FilterCopyNothrowSpec → FilterCopyNothrowSpecReasonable := by
+  intro h T D K V ops d f _
+  exact h T D K V ops d f
+
+theorem filterCopyNothrowSpecReasonable_refuted : ¬ FilterCopyNothrowSpecReasonable := by
+  intro h
+  obtain ⟨filtered, hf⟩ := (h Unit (List (Unit × Unit)) Unit Unit
+    ceImmutableOneOps [((), ())] (fun _ => true) (by decide)).1
+  rw [ceImmutableFilterFails] at hf
+  cases hf
+
+def DictEqualitySymmetricSpecReasonable : Prop :=
+  ∀ (T D E K V : Type) (lops : DictOps T D K V) (rops : DictOps T E K V)
+    (lIsId rIsId : Bool) (valueEq : V → V → Truth) (l : D) (r : E),
+    ReasonableInt ((lops.pairs l).length : Int) →
+    ReasonableInt ((rops.pairs r).length : Int) →
+    (∀ a b, valueEq a b = valueEq b a) →
+    equalAD lops rops lIsId rIsId valueEq l r =
+      equalAD rops lops rIsId lIsId (fun a b => valueEq b a) r l
+
+theorem dictEqualitySymmetricSpecReasonable_weaken :
+    DictEqualitySymmetricSpec → DictEqualitySymmetricSpecReasonable := by
+  intro h T D E K V lops rops lIsId rIsId valueEq l r _ _
+  exact h T D E K V lops rops lIsId rIsId valueEq l r
+
+theorem dictEqualitySymmetricSpecReasonable_refuted : ¬ DictEqualitySymmetricSpecReasonable := by
+  intro h
+  have bad := h Unit (List (CeArrayKey × Unit)) (List (CeArrayKey × Unit))
+    CeArrayKey Unit cePersistentOps ceArrayDictOps false false (fun _ _ => .yes)
+    cePersistentOne ceArrayDictOne (by decide) (by decide) (fun _ _ => rfl)
+  have impossible : Truth.yes = Truth.no := bad
+  cases impossible
+
+def DictBothEqualitySymmetricSpecReasonable : Prop :=
+  ∀ (T D E K V : Type) (lops : DictOps T D K V) (rops : DictOps T E K V)
+    (same : D → E → Bool) (sameReverse : E → D → Bool)
+    (lIsId rIsId : Bool) (valueEq : V → V → Bool) (l : D) (r : E),
+    ReasonableInt ((lops.pairs l).length : Int) →
+    ReasonableInt ((rops.pairs r).length : Int) →
+    (∀ a b, valueEq a b = valueEq b a) →
+    equalAD lops rops lIsId rIsId (fun a b => boolTruth (valueEq a b)) l r =
+      equalAD rops lops rIsId lIsId (fun a b => boolTruth (valueEq b a)) r l ∧
+    isequalAD lops rops same lIsId rIsId valueEq l r =
+      isequalAD rops lops sameReverse rIsId lIsId (fun a b => valueEq b a) r l
+
+theorem dictBothEqualitySymmetricSpecReasonable_weaken :
+    DictBothEqualitySymmetricSpec → DictBothEqualitySymmetricSpecReasonable := by
+  intro h T D E K V lops rops same sameReverse lIsId rIsId valueEq l r _ _
+  exact h T D E K V lops rops same sameReverse lIsId rIsId valueEq l r
+
+theorem dictBothEqualitySymmetricSpecReasonable_refuted :
+    ¬ DictBothEqualitySymmetricSpecReasonable := by
+  intro h
+  have bad := (h Unit (List (Bool × Unit)) (List (Bool × Unit)) Bool Unit
+    ceRepeatedImmutableOps ceTwoSymbolDictOps (fun _ _ => false) (fun _ _ => false)
+    false false (fun _ _ => true) ceRepeatedImmutable ceTwoSymbolDict
+    (by decide) (by decide) (fun _ _ => rfl)).2
+  have impossible : true = false := bad
+  cases impossible
+
+def MergeKeepsIdKeysSpecReasonable : Prop :=
+  ∀ (T D E K V : Type) (ops : DictOps T D K V) (dops : DictOps T E K V)
+    (promote : T → T → T) (dictOf : T → T → D → Result E)
+    (isIdDict : D → Bool) (identity : K → K → Bool) (d : D),
+    ReasonableInt ((ops.pairs d).length : Int) →
+    isIdDict d = true →
+    (ops.pairs d).Pairwise (fun a b => identity a.1 b.1 = false) →
+    ∃ merged, mergeAD ops dops promote dictOf d [] = .ok merged ∧
+      (dops.pairs merged).length = (ops.pairs d).length
+
+theorem mergeKeepsIdKeysSpecReasonable_weaken :
+    MergeKeepsIdKeysSpec → MergeKeepsIdKeysSpecReasonable := by
+  intro h T D E K V ops dops promote dictOf isIdDict identity d _
+  exact h T D E K V ops dops promote dictOf isIdDict identity d
+
+theorem mergeKeepsIdKeysSpecReasonable_refuted : ¬ MergeKeepsIdKeysSpecReasonable := by
+  intro h
+  have distinct : (ceIdOneOps.pairs ceTwoIdentityKeys).Pairwise
+      (fun a b => ceOneIdentity a.1 b.1 = false) := by decide
+  obtain ⟨merged, hm, hn⟩ := h Unit (List (CeOneKey × Unit)) (List (CeOneKey × Unit))
+    CeOneKey Unit ceIdOneOps ceValueOneOps (fun _ _ => ()) ceDictFromId
+    (fun _ => true) ceOneIdentity ceTwoIdentityKeys (by decide) rfl distinct
+  rw [ceMergeIdCollapses] at hm
+  cases hm
+  have bad : (1 : Nat) = 2 := hn
+  cases bad
+
+def IdDictMapOnceReasonable : Prop :=
+  ∀ (keyhash : Int → Nat) (ops : List JuliaLean.DictsCov.EqTable.Op) (f : Int → Int) (k v : Int),
+    ReasonableInt (ops.length : Int) →
+    (∀ op ∈ ops, (match op with
+      | .set k v => decide (ReasonableInt k ∧ ReasonableInt v)
+      | .del k => decide (ReasonableInt k)) = true) →
+    ReasonableInt k → ReasonableInt v →
+    (k, v) ∈ JuliaLean.DictsCov.EqTable.pairsOf (JuliaLean.DictsCov.EqTable.run keyhash ops) →
+    (JuliaLean.DictsCov.EqTable.mapValues JuliaLean.DictsCov.EqTable.IdD.iterate
+        JuliaLean.DictsCov.EqTable.IdD.setindex keyhash f
+        ((JuliaLean.DictsCov.EqTable.run keyhash ops).ht.length + 1)
+        (JuliaLean.DictsCov.EqTable.run keyhash ops) 0).get keyhash k = some (f v) ∧
+      (JuliaLean.DictsCov.EqTable.mergewithSelf JuliaLean.DictsCov.EqTable.IdD.iterate
+        JuliaLean.DictsCov.EqTable.IdD.setindex JuliaLean.DictsCov.EqTable.IdD.get keyhash (· + ·)
+        ((JuliaLean.DictsCov.EqTable.run keyhash ops).ht.length + 1)
+        (JuliaLean.DictsCov.EqTable.run keyhash ops) 0).get keyhash k = some (v + v)
+
+def MapStoredValuesAndMergeOnceSpecReasonable : Prop :=
+  (∀ (T D K V : Type) (ops : DictOps T D K V) (d mapped merged : D)
+      (f : V → V) (combine : V → V → V) (stored : V → V),
+    ReasonableInt ((ops.pairs d).length : Int) →
+    (∀ state k v out, ops.setindex state v k = .ok out → ops.get out k = some (stored v)) →
+    (mapValuesAD ops f ⟨d⟩ = .ok (mapped, ⟨d⟩) →
+      ∀ k v, ops.get d k = some v → ops.get mapped k = some (stored (f v))) ∧
+    (mergewithBang2 ops combine d (ops.other d) = .ok merged →
+      ∀ k v, ops.get d k = some v → ops.get merged k = some (stored (combine v v)))) ∧
+  IdDictMapOnceReasonable
+
+theorem mapStoredValuesAndMergeOnceSpecReasonable_weaken :
+    MapStoredValuesAndMergeOnceSpec → MapStoredValuesAndMergeOnceSpecReasonable := by
+  intro h
+  refine ⟨fun T D K V ops d mapped merged f combine stored _ =>
+      h.1 T D K V ops d mapped merged f combine stored,
+    fun keyhash ops f k v _ _ _ _ => h.2 keyhash ops f k v⟩
+
+theorem mapStoredValuesAndMergeOnceSpecReasonable_refuted :
+    ¬ MapStoredValuesAndMergeOnceSpecReasonable := by
+  intro claim
+  have h1 := (claim.2 JuliaLean.DictsCov.exHash JuliaLean.DictsCov.exOps (· + 10) 25 2
+    (by decide) (by decide) (by decide) (by decide)
+    (by rw [JuliaLean.DictsCov.ex_pairs]; decide)).1
+  rw [JuliaLean.DictsCov.ex_map] at h1
+  exact absurd h1 (by decide)
+
+end ReasonableTier
+
+private theorem merge_lookup (ops : DictOps T D K V) (keyEq : K → K → Bool)
+    (storeKey : K → K) (storeValue : V → V)
+    (laws : MergeStorageLaws ops keyEq storeKey storeValue)
+    (prepare : D → Other T K V → D)
+    (hprepare : ∀ d other, ops.get (prepare d other) = ops.get d)
+    (value : (K → Option V) → K × V → V)
+    (others : List (Other T K V)) (d out : D)
+    (success : others.foldlM (fun state other => other.pairs.foldlM
+      (fun acc pair => ops.setindex acc (value (ops.get acc) pair) pair.1)
+      (prepare state other)) d = .ok out) :
+    ops.get out = (others.flatMap fun other => other.pairs).foldl
+      (mergeLookupUpdate keyEq storeKey storeValue value) (ops.get d) := by
+  let update := mergeLookupUpdate keyEq storeKey storeValue value
+  have result := JuliaLean.Derived.Topic4.Group15.ad_foldlM_observe
+    (fun state (other : Other T K V) => other.pairs.foldlM
+      (fun acc pair => ops.setindex acc (value (ops.get acc) pair) pair.1)
+      (prepare state other)) ops.get
+    (fun old other => other.pairs.foldl update old) (by
+      intro state other next h
+      have step := JuliaLean.Derived.Topic4.Group15.ad_foldlM_observe
+        (fun acc pair => ops.setindex acc (value (ops.get acc) pair) pair.1) ops.get update (by
+          intro acc pair result hset
+          funext q
+          exact laws.inserted acc _ pair.1 result hset q)
+        other.pairs (prepare state other) next h
+      rw [hprepare] at step
+      exact step)
+    others d out success
+  simpa only [List.foldl_flatMap, update] using result
+
+theorem dictsMerge_proven : DictsMergeSpec := by
+  constructor
+  · intro T D K V ops d others
+    let prepare := fun state (other : Other T K V) =>
+      if ops.hasLength state && other.hasLength then
+        ops.sizehint state (ops.length state + other.pairs.length)
+      else state
+    refine ⟨mergeSourcesBy_fold ops prepare (fun _ pair => pair.2) others d, ?_⟩
+    intro keyEq storeKey storeValue laws out success
+    exact merge_lookup ops keyEq storeKey storeValue laws prepare (by
+      intro state other
+      dsimp only [prepare]
+      split
+      · exact laws.sizehint_preserves state _
+      · rfl) (fun _ pair => pair.2) others d out success
+  · intro T D K V ops combine d others
+    let value := fun (get : K → Option V) (pair : K × V) =>
+      match get pair.1 with | some old => combine old pair.2 | none => pair.2
+    have loop : mergewithBang ops combine d others =
+        others.foldlM (fun state other => other.pairs.foldlM
+          (fun acc pair => ops.setindex acc (value (ops.get acc) pair) pair.1) state) d := by
+      unfold mergewithBang
+      simp only [JuliaLean.Derived.Topic4.Group15.ad_mergewith_step_eq, value]
+    refine ⟨loop.trans (mergeSourcesBy_fold ops (fun state _ => state)
+      (fun state => value (ops.get state)) others d), ?_⟩
+    intro keyEq storeKey storeValue laws out success
+    rw [loop] at success
+    exact merge_lookup ops keyEq storeKey storeValue laws (fun state _ => state)
+      (fun _ _ => rfl) value others d out success
 
 def entries : List Entry := [
   { (entry "dictscov-abstractdict-l15" ["KeyTypeError(K, key)"]
     "KeyTypeError records the dict-key operation, expected type, and received key."
-    "invariant; base/abstractdict.jl:15" ``KeyTypeErrorFields) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.DictscovAbstractdictL15_proven },
+    "invariant; base/abstractdict.jl:15" ``KeyTypeErrorFields) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.DictscovAbstractdictL15_proven },
   { (entry "abstractdict-membership"
     ["haskey(d::AbstractDict, k)", "in(p::Pair, a::AbstractDict, valcmp=(==))",
       "in(p, a::AbstractDict)", "in(k, v::KeySet)"]
     "Dictionary membership tests key presence and compares a pair's value only when its key exists."
-    "membership invariant; base/abstractdict.jl:19-33,73" ``MembershipSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictMembership_proven },
+    "membership invariant; base/abstractdict.jl:19-33,73" ``MembershipSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictMembership_proven },
   { (entry "abstractdict-iterator-semantics"
     ["iterate(v::Union{KeySet,ValueIterator}, state...)", "keys(a::AbstractDict)",
       "values(a::AbstractDict)", "pairs(collection)", "pairs(a::AbstractDict)",
@@ -983,7 +1421,7 @@ def entries : List Entry := [
       "length(v::Union{KeySet,ValueIterator})", "isempty(v::Union{KeySet,ValueIterator})"]
     "Key and value views preserve pair order and state, and dictionary summaries report the correct count."
     "keys, values, pairs and summary docstrings; base/abstractdict.jl:35-43,53-69,84-92,109-118,135-180"
-    ``IteratorSemanticsSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictIteratorSemantics_proven },
+    ``IteratorSemanticsSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictIteratorSemantics_proven },
   { (entry "abstractdict-type-queries"
     ["_tt2(::Type{Pair{A,B}})", "eltype(::Type{ValueIterator{D}})",
       "keytype(::Type{<:AbstractDict{K}})", "keytype(a::AbstractDict)",
@@ -991,93 +1429,131 @@ def entries : List Entry := [
       "eltype(::Type{<:AbstractDict{K,V}})"]
     "Dictionary key, value, and pair element types match the declared type parameters."
     "keytype, valtype and values docstrings; base/abstractdict.jl:62-63,299-325,490-502"
-    ``DictTypeQueriesSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictTypeQueries_proven },
+    ``DictTypeQueriesSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictTypeQueries_proven },
   { (entry "abstractdict-empty-copy" ["empty(a::AbstractDict)",
       "empty(a::AbstractDict, ::Type{V})", "copy(a::AbstractDict)",
       "copy!(dst::AbstractDict, src::AbstractDict)"]
-    "Empty dictionaries preserve requested types, copies preserve lookups, and copy! replaces destination contents."
-    "empty docstring; copy invariants; base/abstractdict.jl:183-201" ``EmptyCopySpec) with status := .todo, thm := none, notes := "Statement gap: copying stored pairs between Dict and IdDict need not preserve alias lookups because key equivalence differs; require compatible key equivalence or state preservation of stored pairs. No Julia defect claimed." },
+    "Empty dictionaries preserve requested types; copy and copy! preserve the source lookup result at every query key."
+    "empty docstring; copy invariants; base/abstractdict.jl:183-201" ``EmptyCopySpec) with
+    status := .refuted, thm := some ``abstractdictEmptyCopy_refuted,
+    rprop := some ``EmptyCopySpecReasonable, rweaken := some ``emptyCopySpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``emptyCopySpecReasonable_refuted,
+    issue := "none; the claim about lookups across different key relations is a statement defect",
+    notes := "copy!(IdDict{Any,Int}(), Dict{Any,Int}(a => 1)) copies the stored pair, while a separate vector b with isequal(a,b) remains absent from the identity dictionary." },
   { (entry "abstractdict-indexing"
     ["getindex(t::AbstractDict{<:Any,V}, key)", "getindex(t::AbstractDict, k1, k2, ks...)",
       "setindex!(t::AbstractDict, v, k1, k2, ks...)", "push!(t::AbstractDict, p::Pair)"]
     "Indexing returns stored values or raises KeyError, and tuple indexing and push! use the corresponding key-value pair."
     "KeyError docstring and indexing behavior; base/abstractdict.jl:5-9,547-558,570"
-    ``IndexingAllSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictIndexing_proven },
+    ``IndexingAllSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictIndexing_proven },
   { (entry "dicts-getbang-value"
     ["get!(t::AbstractDict, key, default)",
       "get!(default::Callable, t::AbstractDict{K,V}, key)"]
-    "get! returns the stored value, or converts, stores, and returns the default."
-    "get! behavior; base/abstractdict.jl:560-568" ``GetBangValueSpec) with status := .todo, thm := none, notes := "Statement gap: the universal includes immutable dictionaries whose missing-key insertion fails; require successful insertion with its lookup law or specify propagation of insertion errors. No Julia defect claimed." },
+    "With identity conversions, get! returns an existing value or successfully stores and returns the default for every AbstractDict."
+    "get! behavior; base/abstractdict.jl:560-568" ``GetBangValueSpec) with
+    status := .refuted, thm := some ``dictsGetbangValue_refuted,
+    rprop := some ``GetBangValueSpecReasonable, rweaken := some ``getBangValueSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``getBangValueSpecReasonable_refuted,
+    issue := "none; the unconditional insertion success claim is a statement defect",
+    notes := "get!(Base.ImmutableDict(1 => 2), 2, 3) reaches unsupported setindex!, which throws MethodError." },
   { (entry "dicts-merge"
     ["merge!(d::AbstractDict, others::AbstractDict...)",
       "mergewith!(combine, d::AbstractDict, others::AbstractDict...)",
       "mergewith!(combine, d1::AbstractDict, d2::AbstractDict)"]
     "merge! overwrites with source pairs; mergewith! combines values for keys already present."
-    "merge! and mergewith! docstrings; base/abstractdict.jl:203-293" ``DictsMergeSpec) with status := .todo, thm := none, notes := "Statement gap: keyEq is arbitrary and is not passed to mergeBang or mergewithBang; connect the comparator to insertion, reservation and lookup laws before proving the claim." },
+    "merge! and mergewith! docstrings; base/abstractdict.jl:203-293" ``DictsMergeSpec) with
+    status := .proven, thm := some ``dictsMerge_proven,
+    notes := "The selected-call result uses destination insertion and its errors. The lookup fold uses the actual stored key and value under the destination's pure-conversion laws." },
   { (entry "abstractdict-merge-overloads"
     ["mergewith!(combine)", "merge!(combine::Callable, args...)",
       "mergewith(combine)"]
     "Curried mergewith! and mergewith preserve the combiner, and callable merge! delegates to mergewith!."
     "mergewith! compatibility and curry docstrings; base/abstractdict.jl:237-249,295-297,365-376,406"
-    ``MergeOverloadsSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictMergeOverloads_proven },
+    ``MergeOverloadsSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictMergeOverloads_proven },
   { (entry "abstractdict-promotion" ["promoteK(K)", "promoteV(V)",
       "promoteK(K, d, ds...)", "promoteV(V, d, ds...)"]
     "Key and value type promotion folds dictionary type parameters from left to right."
-    "type invariant; base/abstractdict.jl:409-412" ``PromoteTypesSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictPromotion_proven },
+    "type invariant; base/abstractdict.jl:409-412" ``PromoteTypesSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictPromotion_proven },
   { (entry "abstractdict-filter-semantics"
     ["filter!(f, d::AbstractDict)", "filter_in_one_pass!(f, d::AbstractDict)",
       "filter(f, d::AbstractDict)"]
-    "Each filter method keeps exactly the key-value pairs accepted by its predicate."
-    "filter! and filter docstrings; base/abstractdict.jl:419-488" ``FilterSemanticsSpec) with status := .todo, thm := none, notes := "Statement gap: the predicate tests queried lookup aliases rather than stored keys; true and Int(1) alias in Dict but can be distinguished by the predicate. Require predicate invariance or specify stored pairs." },
+    "The three filters preserve a lookup exactly when the predicate accepts the query key paired with its old value."
+    "filter! and filter docstrings; base/abstractdict.jl:419-488" ``FilterSemanticsSpec) with
+    status := .refuted, thm := some ``abstractdictFilterSemantics_refuted,
+    rprop := some ``FilterSemanticsSpecReasonable, rweaken := some ``filterSemanticsSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``filterSemanticsSpecReasonable_refuted,
+    issue := "none; the use of the lookup key as the predicate input is a statement defect",
+    notes := "The generic filter! tests the stored true key in Dict{Any,Nothing}(true => nothing), so a predicate accepting true by identity preserves the pair and the lookup at integer 1." },
   { (entry "dictscov-immutable-filter-copy"
     ["filter(f, d::AbstractDict)", "copy(a::AbstractDict)"]
     "filter and copy return a dictionary for every AbstractDict, including ImmutableDict."
     "filter docstring and copy behavior; base/abstractdict.jl:197,461-478"
-    ``FilterCopyNothrowSpec) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.DictscovImmutableFilterCopy_refuted, issue := "Related JuliaLang/julia#22738 (open) discusses merge returning Dict for identity dictionaries. PR #40893 (merged) changes mutating mergewith! performance. No exact key-loss duplicate established." },
+    ``FilterCopyNothrowSpec) with
+    status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group15.DictscovImmutableFilterCopy_refuted,
+    rprop := some ``FilterCopyNothrowSpecReasonable, rweaken := some ``filterCopyNothrowSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``filterCopyNothrowSpecReasonable_refuted,
+    issue := "Related JuliaLang/julia#22738 (open) discusses merge returning Dict for identity dictionaries. PR #40893 (merged) changes mutating mergewith! performance. No exact key-loss duplicate established." },
   { (entry "dicts-persistentdict-eq-asymmetric"
     ["==(::AbstractDict, ::AbstractDict)"]
     "== between AbstractDicts is symmetric."
     "== docstring base/operators.jl:116; base/abstractdict.jl:518-533"
-    ``DictEqualitySymmetricSpec) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.DictsPersistentdictEqAsymmetric_refuted, issue := "No exact duplicate established by completed narrow and broad queries. PR #52193 (merged) establishes identity-key semantics; #54740 and #53982 are related." },
+    ``DictEqualitySymmetricSpec) with
+    status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group15.DictsPersistentdictEqAsymmetric_refuted,
+    rprop := some ``DictEqualitySymmetricSpecReasonable, rweaken := some ``dictEqualitySymmetricSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``dictEqualitySymmetricSpecReasonable_refuted,
+    issue := "No exact duplicate established by completed narrow and broad queries. PR #52193 (merged) establishes identity-key semantics; #54740 and #53982 are related." },
   { (entry "dicts-immutabledict-isequal"
     ["isequal(::AbstractDict, ::AbstractDict)", "==(::AbstractDict, ::AbstractDict)"]
     "isequal and == between AbstractDicts are symmetric."
     "isequal docstring base/operators.jl:152; base/abstractdict.jl:504-533"
-    ``DictBothEqualitySymmetricSpec) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.DictsImmutabledictIsequal_refuted, issue := "Duplicate of JuliaLang/julia#64137 (open). Same repeated-key equality asymmetry; existing issue also covers hash disagreement." },
+    ``DictBothEqualitySymmetricSpec) with
+    status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group15.DictsImmutabledictIsequal_refuted,
+    rprop := some ``DictBothEqualitySymmetricSpecReasonable, rweaken := some ``dictBothEqualitySymmetricSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``dictBothEqualitySymmetricSpecReasonable_refuted,
+    issue := "Duplicate of JuliaLang/julia#64137 (open). Same repeated-key equality asymmetry; existing issue also covers hash disagreement." },
   { (entry "hashops-unordered-hash"
     ["hash(a::AbstractDict, h::UInt)"]
     "Permuting an AbstractDict's pairs does not change its hash for any seed."
     "hash docstring base/hashing.jl:12-20; base/abstractdict.jl:538-545"
-    ``HashPermutationSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.HashopsUnorderedHash_proven },
+    ``HashPermutationSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.HashopsUnorderedHash_proven },
   { (entry "abstractdict-sizehint" ["sizehint!(d::AbstractDict, n)"]
     "The generic sizehint! fallback returns the same dictionary."
-    "fallback invariant; base/abstractdict.jl:535-536" ``SizeHintFallbackSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictSizehint_proven },
+    "fallback invariant; base/abstractdict.jl:535-536" ``SizeHintFallbackSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictSizehint_proven },
   { (entry "abstractdict-conversion"
     ["convert(::Type{T}, x::T)", "convert(::Type{T}, x::AbstractDict)"]
     "Conversion preserves an existing dictionary or rejects a key collision that reduces its length."
-    "conversion behavior; base/abstractdict.jl:572-581" ``ConversionSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictConversion_proven },
+    "conversion behavior; base/abstractdict.jl:572-581" ``ConversionSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictConversion_proven },
   { (entry "abstractdict-table-size" ["_tablesz(x::T) where T <: Integer"]
     "The table size is 16 below 16 and otherwise follows the top-set-bit shift."
-    "table-size invariant; base/abstractdict.jl:584" ``TableSizeSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictTableSize_proven },
+    "table-size invariant; base/abstractdict.jl:584" ``TableSizeSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictTableSize_proven },
   { (entry "abstractdict-grow-to" ["_throw_dict_kv_error()", "grow_to!(dest::AbstractDict, itr)",
       "grow_to!(dest::AbstractDict{K,V}, itr, st)"]
     "Invalid dictionary-constructor iterators raise the documented ArgumentError; empty input leaves the destination unchanged."
-    "constructor invariant; base/abstractdict.jl:588-634" ``GrowToBoundarySpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.AbstractdictGrowTo_proven },
+    "constructor invariant; base/abstractdict.jl:588-634" ``GrowToBoundarySpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group15.AbstractdictGrowTo_proven },
   { (entry "dictscov-merge-iddict"
     ["merge(d::AbstractDict, others::AbstractDict...)", "mergewith(combine, d::AbstractDict, others::AbstractDict...)",
       "_typeddict(d::AbstractDict, others::AbstractDict...)"]
     "Merging an IdDict retains every key distinct by identity."
-    "merge docstring; base/abstractdict.jl:327-417" ``MergeKeepsIdKeysSpec) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.DictscovMergeIddict_refuted, issue := "Related JuliaLang/julia#22738 (open) discusses merge returning Dict for identity dictionaries. PR #40893 (merged) changes mutating mergewith! performance. No exact key-loss duplicate established." },
+    "merge docstring; base/abstractdict.jl:327-417" ``MergeKeepsIdKeysSpec) with
+    status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group15.DictscovMergeIddict_refuted,
+    rprop := some ``MergeKeepsIdKeysSpecReasonable, rweaken := some ``mergeKeepsIdKeysSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``mergeKeepsIdKeysSpecReasonable_refuted,
+    issue := "Related JuliaLang/julia#22738 (open) discusses merge returning Dict for identity dictionaries. PR #40893 (merged) changes mutating mergewith! performance. No exact key-loss duplicate established." },
   { (entry "dictscov-iddict-map-rehash"
     ["map!(f, iter::ValueIterator)", "mergewith!(combine, d1::AbstractDict, d2::AbstractDict)"]
-    "map! transforms every value once, and merging a dictionary with itself combines each value once."
-    "map! and mergewith! docstrings; base/abstractdict.jl:243-244,650-681"
-    ``MapValuesAndMergeOnceSpec) with status := .todo, thm := none, notes := "Statement gap: unrestricted DictOps lacks insertion/lookup and unique traversal laws. Existing bugs/dictscov-iddict-map-rehash.yaml and repro/dictscov-iddict-map-rehash.jl concern real rehash behavior under the older JuliaLean.DictsCov.IdDictMapOnce model; they do not settle this proposition." }
+    "map! transforms each original value once, and self-merge combines each original value with itself once, storing each result through the destination's conversion."
+    "map! and mergewith! docstrings; base/abstractdict.jl:243-244,288-293,650-681; base/iddict.jl:79-91,139-145"
+    ``MapStoredValuesAndMergeOnceSpec) with
+    status := .refuted, thm := some ``dictscovIddictMapRehash_runtime_refuted,
+    rprop := some ``MapStoredValuesAndMergeOnceSpecReasonable, rweaken := some ``mapStoredValuesAndMergeOnceSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``mapStoredValuesAndMergeOnceSpecReasonable_refuted,
+    issue := "none found; see bugs/dictscov-iddict-map-rehash.yaml",
+    notes := "The first IdDict assignment after 24 deletions moves an unvisited key behind the iteration position. The saved reproducer uses Int values throughout, so conversion does not explain either skipped update. The separate dictscovIddictMapRehash_refuted theorem records the conversion counterexample to the unconverted-value formula." }
 ]
 
 end JuliaLean.Proofs.base.abstractdict
 
-namespace JuliaLean.ChatGPT.Batch8.Group3
+namespace JuliaLean.Derived.Topic8.Group3
 open JuliaLean.Proofs.base.abstractdict JuliaLean.base.abstractdict
 
 /-- The value-type empty overload delegates its explicit requested type unchanged. -/
@@ -1140,4 +1616,4 @@ theorem adBase_copy_bang_empty_failure (ops : DictOps T D K V) (d src : D)
     copyBangAD ops false d src = .error error := by
   simp only [copyBangAD, Bool.false_eq_true, ite_false, failure, Bind.bind, Except.bind]
 
-end JuliaLean.ChatGPT.Batch8.Group3
+end JuliaLean.Derived.Topic8.Group3

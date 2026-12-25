@@ -1,4 +1,4 @@
-# Differential oracle for JuliaLean/Tuples/Validation.lean: prints the same
+# Differential oracle for JuliaLean/Proofs/base/tuple/validation.lean: prints the same
 # cases in the same format as `JuliaLean.Tuples.Validation.differential`.
 fmt(x::Integer) = string(BigInt(x))
 fmt(x::Bool) = x ? "true" : "false"

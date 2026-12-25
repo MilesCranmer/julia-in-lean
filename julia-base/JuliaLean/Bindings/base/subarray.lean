@@ -1,7 +1,7 @@
 import JuliaLean.base.subarray
 import JuliaLean.base.multidimensional
 
-/-! Proposal only. View construction uses the installed source constructors and
+/-! View construction uses the installed source constructors and
 layout dispatchers. Parent references remain unchanged. Foreign array, index,
 bounds and reshape operations stay explicit and have no assumed laws. -/
 namespace JuliaLean.Bindings.base.subarray

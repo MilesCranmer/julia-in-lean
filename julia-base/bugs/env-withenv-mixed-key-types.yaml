@@ -1,0 +1,74 @@
+id: env-withenv-mixed-key-types
+title: "withenv rejects mixed AbstractString key types"
+priority: P2
+kind: wrong-exception
+area: Env
+files: [base/env.jl]
+functions: ["withenv(::Any, ::Pair...)"]
+summary: |
+  withenv accepts several environment pairs only when every key has the same concrete
+  string type. Combining an ordinary String key with a SubString key throws MethodError,
+  although each key works independently and both satisfy the documented string contract.
+likelihood: |
+  Environment variable names are often obtained by parsing configuration text, which
+  naturally produces SubString values, then combined with literal String keys. The failure
+  occurs before the callback and needs only two ordinary variables.
+maybe_intended: |
+  The method explicitly bounds keys by AbstractString, ENV accepts both key types, and the
+  docstring describes zero or more var=>val pairs without requiring one concrete key type.
+  Requiring homogeneous keys provides no semantic benefit because restoration already
+  iterates over each pair separately.
+reproducer: |
+  key_parent = "xxWITHENV_DEMO_B"
+  key_sub = SubString(key_parent, 3)
+
+  control = withenv("WITHENV_DEMO_A" => "one", "WITHENV_DEMO_B" => "two") do
+      (ENV["WITHENV_DEMO_A"], ENV["WITHENV_DEMO_B"])
+  end
+  println("String key control = ", control)
+
+  try
+      withenv("WITHENV_DEMO_A" => "one", key_sub => "two") do
+          println("mixed key values = ", (ENV["WITHENV_DEMO_A"], ENV[key_sub]))
+      end
+  catch err
+      println("mixed key error type = ", nameof(typeof(err)))
+      err isa MethodError && println("REPRODUCED env-withenv-mixed-key-types")
+  end
+output:
+  release: |
+    String key control = ("one", "two")
+    mixed key error type = MethodError
+    REPRODUCED env-withenv-mixed-key-types
+  nightly: |
+    String key control = ("one", "two")
+    mixed key error type = MethodError
+    REPRODUCED env-withenv-mixed-key-types
+reproduced: {release: true, nightly: true}
+expected: |
+  withenv sets both variables for the callback and restores both afterward, regardless of
+  whether each AbstractString key is a String or SubString.
+promised_by: |
+  base/env.jl:265-271 documents withenv(f, kv::Pair...) and says it accepts zero or more
+  "var"=>val arguments. The implementation signature at line 277 admits AbstractString
+  keys, and ENV's AbstractDict interface accepts both keys in the reproducer.
+cause: |
+  base/env.jl:277 binds one type parameter T across the full vararg as
+  keyvals::Pair{T}..., so dispatch requires every pair's key to have the same concrete type.
+  The Dict{T,Any} restoration table on line 278 reinforces the unnecessary restriction.
+possible_fix: |
+  Accept Pair{<:AbstractString}... and store prior values in a dictionary that can hold
+  heterogeneous AbstractString keys, or restore from a per-pair collection.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "withenv mixed AbstractString keys"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "withenv SubString key MethodError"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "withenv Pair type parameter AbstractString"'
+  notes: |
+    Searches found no exact issue or pull request.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

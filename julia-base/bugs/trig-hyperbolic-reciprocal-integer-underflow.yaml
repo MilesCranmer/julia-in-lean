@@ -1,0 +1,80 @@
+id: trig-hyperbolic-reciprocal-integer-underflow
+title: "sech and csch return zero for Int64(711) despite representable Float64 results"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/special/trig.jl, base/math.jl, base/special/hyperbolic.jl]
+functions: ["sech(::Int64)", "csch(::Int64)"]
+summary: |
+  sech(Int64(711)) and csch(Int64(711)) both return 0.0. Evaluating each
+  function at 711.0 agrees with its BigFloat reciprocal reference rounded
+  to Float64: 3.293467350449585e-309 in both cases.
+likelihood: |
+  The demonstrated case is an Int64 input whose Float64 hyperbolic denominator
+  overflows while the reciprocal still rounds to a positive subnormal. Both
+  functions agree with their references at Int64(1).
+maybe_intended: |
+  The generic reciprocal formula is mathematically correct, but inverting
+  the overflowed denominator discards a representable result. The Float64
+  methods already preserve the subnormal result for the same numeric input.
+reproducer: |
+  setprecision(BigFloat, 256) do
+      for (f, denom) in ((sech, cosh), (csch, sinh))
+          x = Int64(711)
+          got = f(x)
+          float_control = f(Float64(x))
+          expected = Float64(inv(denom(BigFloat(x))))
+          small = f(Int64(1))
+          small_expected = Float64(inv(denom(BigFloat(1))))
+          println("$f(711) = ", got, "; $f(711.0) = ", float_control, "; expected = ", expected)
+          println("$f(1) = ", small, "; expected = ", small_expected)
+          @assert got === 0.0 && 0 < expected < floatmin(Float64)
+          @assert isapprox(float_control, expected; rtol=1e-12)
+          @assert isapprox(small, small_expected; rtol=1e-12)
+      end
+      println("REPRODUCED trig-hyperbolic-reciprocal-integer-underflow")
+  end
+output:
+  release: |
+    sech(711) = 0.0; sech(711.0) = 3.293467350449585e-309; expected = 3.293467350449585e-309
+    sech(1) = 0.6480542736638855; expected = 0.6480542736638853
+    csch(711) = 0.0; csch(711.0) = 3.293467350449585e-309; expected = 3.293467350449585e-309
+    csch(1) = 0.8509181282393216; expected = 0.8509181282393216
+    REPRODUCED trig-hyperbolic-reciprocal-integer-underflow
+  nightly: |
+    sech(711) = 0.0; sech(711.0) = 3.293467350449585e-309; expected = 3.293467350449585e-309
+    sech(1) = 0.6480542736638855; expected = 0.6480542736638853
+    csch(711) = 0.0; csch(711.0) = 3.293467350449585e-309; expected = 3.293467350449585e-309
+    csch(1) = 0.8509181282393216; expected = 0.8509181282393216
+    REPRODUCED trig-hyperbolic-reciprocal-integer-underflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Both integer calls should return positive Float64 values close to the
+  reciprocals evaluated in 256-bit BigFloat and then rounded to Float64.
+promised_by: |
+  base/special/trig.jl:1404-1406 and 1418-1424 at f755f49a document sech
+  and csch as the hyperbolic secant and cosecant for Number inputs, with
+  return type float(T).
+cause: |
+  The generic Number method in base/special/trig.jl:1424 takes inv of cosh
+  or sinh. The Real fallback in base/math.jl:1322-1329 converts the integer
+  within cosh or sinh, where the Float64 denominator overflows
+  (base/special/hyperbolic.jl:74-76 and 119-121). Taking inv of Inf returns
+  0.0. The Float64 sech and csch methods at lines 127-140 instead use a
+  scaled exponential that avoids materializing the denominator.
+possible_fix: |
+  Dispatch integer inputs through sech(float(x)) and csch(float(x)) so the
+  scaled reciprocal methods run when conversion produces Float64.
+duplicates:
+  issues:
+    - {number: 29840, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia "sech" "overflow"'
+  notes: |
+    No exact duplicate identified. Issue 29840 concerns NaNs instead of
+    rounded zeros for complex reciprocal trig and hyperbolic functions.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native result.

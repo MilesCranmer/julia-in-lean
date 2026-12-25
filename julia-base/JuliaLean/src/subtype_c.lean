@@ -5220,7 +5220,11 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
           return .bottom
         if let some vv := varval then
           let sub? ← (try pure (some (← substituteVar n T (subOps n T) ilb vb.var vv))
-                      catch _ => pure none : CM (Option Val))
+                      catch e =>
+                        if e == "recursion budget exhausted" ||
+                            e.startsWith "no recorded layout for concrete type " then
+                          throw e
+                        else pure none : CM (Option Val))
           match sub? with
           | some s => btemp := { btemp with lb := s }
           | none => res := .bottom
@@ -10194,7 +10198,11 @@ def intersect (n : Nat) (T : Types) (x0 y0 : Val) (param : ParamPos)
         else
           let dtName := x.name?.getD ""
           let applied? ← (try instDatatypeInner n T (subOps n T) dtName newparams.toList true 0
-                          catch _ => pure none : CM (Option Val))
+                          catch e =>
+                            if e == "recursion budget exhausted" ||
+                                e.startsWith "no recorded layout for concrete type " then
+                              throw e
+                            else pure none : CM (Option Val))
           return applied?.getD .bottom
       if param == .invariant then
         return .bottom

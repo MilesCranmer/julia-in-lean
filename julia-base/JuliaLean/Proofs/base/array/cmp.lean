@@ -129,7 +129,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -210,7 +210,7 @@ def BitIntegerEqualitySpec : Prop :=
         (fun ref => pure (bytePtr ref.1)) (fun a => pure (JInt.wrap .i64 a.2.prod))
         codec.elementSize byteMemcmp (fun _ => pure ()) (pa, da) (pb, db)).run heap =
         .ok (decide (xs = ys), heap))
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -244,7 +244,7 @@ set_option maxHeartbeats 1000000
 namespace solArrayGrow
 open JuliaLean JuliaLean.base.array
 open JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 open JuliaLean.Proofs.base.array.opusGrowth
 set_option maxHeartbeats 1000000
 attribute [local irreducible] JInt.wrap
@@ -277,72 +277,72 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayBytes
+namespace DerivedTopic1.ArrayBytes
 open JuliaLean JuliaLean.base.pointer JuliaLean.base.cmem
 
 /-- Lexicographic comparison of bytes, including the proper-prefix case. -/
-def batch1_byteLex : List Byte → List Byte → Int
+def topic1_byteLex : List Byte → List Byte → Int
   | [], [] => 0
   | [], _ :: _ => -1
   | _ :: _, [] => 1
   | x :: xs, y :: ys =>
-      if x.val < y.val then -1 else if y.val < x.val then 1 else batch1_byteLex xs ys
+      if x.val < y.val then -1 else if y.val < x.val then 1 else topic1_byteLex xs ys
 
 /-- Comparison of the common-length byte prefix. -/
-def batch1_bytePrefix : List Byte → List Byte → Int
+def topic1_bytePrefix : List Byte → List Byte → Int
   | [], _ => 0
   | _, [] => 0
   | x :: xs, y :: ys =>
-      if x.val < y.val then -1 else if y.val < x.val then 1 else batch1_bytePrefix xs ys
+      if x.val < y.val then -1 else if y.val < x.val then 1 else topic1_bytePrefix xs ys
 
-def batch1_lengthCmp (xs ys : List Byte) : Int :=
+def topic1_lengthCmp (xs ys : List Byte) : Int :=
   if xs.length < ys.length then -1 else if ys.length < xs.length then 1 else 0
 
-theorem batch1_bytePrefix_cases (xs ys : List Byte) :
-    batch1_bytePrefix xs ys = -1 ∨ batch1_bytePrefix xs ys = 0 ∨
-      batch1_bytePrefix xs ys = 1 := by
+theorem topic1_bytePrefix_cases (xs ys : List Byte) :
+    topic1_bytePrefix xs ys = -1 ∨ topic1_bytePrefix xs ys = 0 ∨
+      topic1_bytePrefix xs ys = 1 := by
   induction xs generalizing ys with
   | nil => exact Or.inr (Or.inl rfl)
   | cons x xs ih =>
     cases ys with
     | nil => exact Or.inr (Or.inl rfl)
     | cons y ys =>
-      unfold batch1_bytePrefix
+      unfold topic1_bytePrefix
       split
       · exact Or.inl rfl
       · split
         · exact Or.inr (Or.inr rfl)
         · exact ih ys
 
-theorem batch1_byte_compare_decompose (xs ys : List Byte) :
-    (if batch1_bytePrefix xs ys < 0 then -1 else
-      if batch1_bytePrefix xs ys > 0 then 1 else batch1_lengthCmp xs ys) =
-      batch1_byteLex xs ys := by
+theorem topic1_byte_compare_decompose (xs ys : List Byte) :
+    (if topic1_bytePrefix xs ys < 0 then -1 else
+      if topic1_bytePrefix xs ys > 0 then 1 else topic1_lengthCmp xs ys) =
+      topic1_byteLex xs ys := by
   induction xs generalizing ys with
-  | nil => cases ys <;> simp only [batch1_bytePrefix, batch1_byteLex, batch1_lengthCmp,
+  | nil => cases ys <;> simp only [topic1_bytePrefix, topic1_byteLex, topic1_lengthCmp,
       List.length_nil, List.length_cons, Int.lt_irrefl, Nat.lt_irrefl, ite_false, Nat.zero_lt_succ, ite_true]
   | cons x xs ih =>
     cases ys with
-    | nil => simp only [batch1_bytePrefix, batch1_byteLex, batch1_lengthCmp,
+    | nil => simp only [topic1_bytePrefix, topic1_byteLex, topic1_lengthCmp,
         List.length_nil, List.length_cons, Int.lt_irrefl, ite_false, Nat.not_lt_zero,
         Nat.zero_lt_succ, ite_true]
     | cons y ys =>
       by_cases hxy : x.val < y.val
-      · simp only [batch1_bytePrefix, batch1_byteLex, hxy, ite_true, show (-1 : Int) < 0 from by decide]
+      · simp only [topic1_bytePrefix, topic1_byteLex, hxy, ite_true, show (-1 : Int) < 0 from by decide]
       · by_cases hyx : y.val < x.val
-        · simp only [batch1_bytePrefix, batch1_byteLex, hxy, hyx, ite_false, ite_true,
+        · simp only [topic1_bytePrefix, topic1_byteLex, hxy, hyx, ite_false, ite_true,
             show ¬ (1 : Int) < 0 from by decide, show (1 : Int) > 0 from by decide]
-        · simpa only [batch1_bytePrefix, batch1_byteLex, batch1_lengthCmp, hxy, hyx,
+        · simpa only [topic1_bytePrefix, topic1_byteLex, topic1_lengthCmp, hxy, hyx,
             ite_false, List.length_cons, Nat.add_lt_add_iff_right] using ih ys
 
-theorem batch1_readBytes_length (heap : ByteHeap) (address size : Nat) :
+theorem topic1_readBytes_length (heap : ByteHeap) (address size : Nat) :
     (heap.readBytes address size).length = size := by
   induction size generalizing address with
   | zero => rfl
   | succ size ih =>
     simp only [ByteHeap.readBytes, List.length_cons, ih]
 
-theorem batch1_readBytes_mod (heap : ByteHeap) (size : Nat) :
+theorem topic1_readBytes_mod (heap : ByteHeap) (size : Nat) :
     ∀ a b, a % 2 ^ 64 = b % 2 ^ 64 → heap.readBytes a size = heap.readBytes b size := by
   induction size with
   | zero => intros; rfl
@@ -354,9 +354,9 @@ theorem batch1_readBytes_mod (heap : ByteHeap) (size : Nat) :
     · exact ih (a + 1) (b + 1) (by
         rw [Nat.add_mod a 1, Nat.add_mod b 1, h])
 
-theorem batch1_cMemcmp_prefix (heap : ByteHeap) (na nb : Nat) :
+theorem topic1_cMemcmp_prefix (heap : ByteHeap) (na nb : Nat) :
     ∀ a b, (StandardC.cMemcmp heap a b (min na nb)).val =
-      batch1_bytePrefix (heap.readBytes a na) (heap.readBytes b nb) := by
+      topic1_bytePrefix (heap.readBytes a na) (heap.readBytes b nb) := by
   induction na generalizing nb with
   | zero => intros; rfl
   | succ na ih =>
@@ -365,7 +365,7 @@ theorem batch1_cMemcmp_prefix (heap : ByteHeap) (na nb : Nat) :
     | zero => rfl
     | succ nb =>
       rw [show min (na + 1) (nb + 1) = min na nb + 1 from by omega]
-      simp only [ByteHeap.readBytes, batch1_bytePrefix, StandardC.cMemcmp]
+      simp only [ByteHeap.readBytes, topic1_bytePrefix, StandardC.cMemcmp]
       by_cases heq : heap.readByte a = heap.readByte b
       · have hv : (heap.readByte a).val = (heap.readByte b).val := congrArg Subtype.val heq
         simp only [heq, Int.lt_irrefl, ite_false, ite_true]
@@ -378,15 +378,15 @@ theorem batch1_cMemcmp_prefix (heap : ByteHeap) (na nb : Nat) :
         · have hgt : (heap.readByte b).val < (heap.readByte a).val := by omega
           simp only [hlt, hgt, ite_false, ite_true, StandardC.i32Lit]
 
-theorem batch1_u64_nat_mod (n : Nat) :
+theorem topic1_u64_nat_mod (n : Nat) :
     (JInt.wrap .u64 (n : Int)).val.toNat = n % 2 ^ 64 := by
   change ((n : Int) % (18446744073709551616 : Int)).toNat = n % 18446744073709551616
   omega
 
 
 /-- A zero comparison of equally long byte sequences characterizes equality. -/
-theorem batch1_bytePrefix_zero_iff (xs ys : List Byte) (hl : xs.length = ys.length) :
-    batch1_bytePrefix xs ys = 0 ↔ xs = ys := by
+theorem topic1_bytePrefix_zero_iff (xs ys : List Byte) (hl : xs.length = ys.length) :
+    topic1_bytePrefix xs ys = 0 ↔ xs = ys := by
   induction xs generalizing ys with
   | nil =>
     have hy : ys = [] := List.length_eq_zero_iff.mp hl.symm
@@ -400,7 +400,7 @@ theorem batch1_bytePrefix_zero_iff (xs ys : List Byte) (hl : xs.length = ys.leng
         simp only [List.length_cons] at hl
         omega
       by_cases hxy : x.val < y.val
-      · simp only [batch1_bytePrefix, hxy, ite_true]
+      · simp only [topic1_bytePrefix, hxy, ite_true]
         constructor
         · intro h; omega
         · intro h
@@ -408,7 +408,7 @@ theorem batch1_bytePrefix_zero_iff (xs ys : List Byte) (hl : xs.length = ys.leng
           change x.val = y.val at he
           omega
       · by_cases hyx : y.val < x.val
-        · simp only [batch1_bytePrefix, hxy, hyx, ite_false, ite_true]
+        · simp only [topic1_bytePrefix, hxy, hyx, ite_false, ite_true]
           constructor
           · intro h; omega
           · intro h
@@ -417,11 +417,11 @@ theorem batch1_bytePrefix_zero_iff (xs ys : List Byte) (hl : xs.length = ys.leng
             omega
         · have he : x = y := Subtype.ext (by omega)
           subst y
-          simp only [batch1_bytePrefix, Int.lt_irrefl, ite_false, List.cons.injEq,
+          simp only [topic1_bytePrefix, Int.lt_irrefl, ite_false, List.cons.injEq,
             true_and, ih ys hl']
 
 /-- Every codec for a nontrivial machine-integer type has positive byte width. -/
-theorem batch1_codec_size_pos (t : IntTy) (codec : ByteCodec (JInt t)) :
+theorem topic1_codec_size_pos (t : IntTy) (codec : ByteCodec (JInt t)) :
     0 < codec.elementSize.val.toNat := by
   by_cases h : 0 < codec.elementSize.val.toNat
   · exact h
@@ -436,7 +436,7 @@ theorem batch1_codec_size_pos (t : IntTy) (codec : ByteCodec (JInt t)) :
   exact False.elim (hn he)
 
 /-- A fixed-width invertible encoding is injective on equally long element lists. -/
-theorem batch1_codec_lists_injective {T : Type} (codec : ByteCodec T)
+theorem topic1_codec_lists_injective {T : Type} (codec : ByteCodec T)
     (xs ys : List T) (hl : xs.length = ys.length)
     (he : xs.flatMap codec.encode = ys.flatMap codec.encode) : xs = ys := by
   induction xs generalizing ys with
@@ -462,7 +462,7 @@ theorem batch1_codec_lists_injective {T : Type} (codec : ByteCodec T)
       subst y
       have htail := List.append_cancel_left he
       exact congrArg (List.cons x) (ih ys hl' htail)
-end ChatGPTBatch1.ArrayBytes
+end DerivedTopic1.ArrayBytes
 end
 end JuliaLean.Proofs.base.array
 
@@ -478,30 +478,30 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Array
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayBytes
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayFilter
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayRange
+namespace DerivedTopic1.Array
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayBytes
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayFilter
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayRange
 
 
 
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
-open JuliaLean.Proofs.base.array.round6b (IntegerArgument bytePointer)
+open JuliaLean.Proofs.base.array.layer6b (IntegerArgument bytePointer)
 
 attribute [local irreducible] JInt.wrap wrapInt
 
-theorem batch1_iMin_val (a b : I) : (min a b).val = min a.val b.val := by
+theorem topic1_iMin_val (a b : I) : (min a b).val = min a.val b.val := by
   change (if a.val ≤ b.val then a else b).val = _
   by_cases h : a.val ≤ b.val
   · rw [if_pos h, Int.min_eq_left h]
   · rw [if_neg h, Int.min_eq_right (by omega)]
 
-theorem batch1_iMin_subtype (a b : I) : @min I Subtype.instMin a b = min a b := by
+theorem topic1_iMin_subtype (a b : I) : @min I Subtype.instMin a b = min a b := by
   apply Subtype.ext
-  rw [opusGrowth.imin_val', batch1_iMin_val]
-end ChatGPTBatch1.Array
+  rw [opusGrowth.imin_val', topic1_iMin_val]
+end DerivedTopic1.Array
 end
 end JuliaLean.Proofs.base.array
 
@@ -517,17 +517,17 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Array
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayBytes
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayFilter
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayRange
+namespace DerivedTopic1.Array
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayBytes
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayFilter
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayRange
 
 
 
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
-open JuliaLean.Proofs.base.array.round6b (IntegerArgument bytePointer)
+open JuliaLean.Proofs.base.array.layer6b (IntegerArgument bytePointer)
 
 attribute [local irreducible] JInt.wrap wrapInt
 
@@ -535,68 +535,68 @@ attribute [local irreducible] JInt.wrap wrapInt
 open JuliaLean.base.pointer JuliaLean.base.cmem
 
 /-- Reading through a wrapped pointer is the same modular byte sequence. -/
-theorem batch1_readBytes_bytePtr (heap : ByteHeap) (a n : Nat) :
-    heap.readBytes (pointerAddress (round4.bytePtr a)) n = heap.readBytes a n := by
-  apply batch1_readBytes_mod
+theorem topic1_readBytes_bytePtr (heap : ByteHeap) (a n : Nat) :
+    heap.readBytes (pointerAddress (layer4.bytePtr a)) n = heap.readBytes a n := by
+  apply topic1_readBytes_mod
   change (JInt.wrap .u64 (a : Int)).val.toNat % 2 ^ 64 = a % 2 ^ 64
-  rw [batch1_u64_nat_mod, Nat.mod_mod]
+  rw [topic1_u64_nat_mod, Nat.mod_mod]
 
 /-- The concrete memcmp wrapper compares precisely the common prefix. -/
-theorem batch1_byteMemcmp_run (heap : ByteHeap) (a b : Nat × Nat)
+theorem topic1_byteMemcmp_run (heap : ByteHeap) (a b : Nat × Nat)
     (ha : a.2 < 2 ^ 63) (hb : b.2 < 2 ^ 63) :
-    (round4.byteMemcmp (round4.bytePtr a.1) (round4.bytePtr b.1)
+    (layer4.byteMemcmp (layer4.bytePtr a.1) (layer4.bytePtr b.1)
       (min (JInt.wrap .i64 a.2) (JInt.wrap .i64 b.2))).run heap =
-      .ok (JInt.wrap .i64 (batch1_bytePrefix (heap.readBytes a.1 a.2)
+      .ok (JInt.wrap .i64 (topic1_bytePrefix (heap.readBytes a.1 a.2)
         (heap.readBytes b.1 b.2)), heap) := by
   have hva : (JInt.wrap .i64 (a.2 : Int)).val = a.2 := ival_wrap _ (by omega)
   have hvb : (JInt.wrap .i64 (b.2 : Int)).val = b.2 := ival_wrap _ (by omega)
   have hvmin : (min (JInt.wrap .i64 (a.2 : Int)) (JInt.wrap .i64 (b.2 : Int))).val =
       (min a.2 b.2 : Nat) := by
-    rw [batch1_iMin_val, hva, hvb]
+    rw [topic1_iMin_val, hva, hvb]
     omega
   have hsize : (JInt.wrap .u64
       (min (JInt.wrap .i64 (a.2 : Int)) (JInt.wrap .i64 (b.2 : Int))).val).val.toNat =
       min a.2 b.2 := by
-    rw [hvmin, batch1_u64_nat_mod]
+    rw [hvmin, topic1_u64_nat_mod]
     exact Nat.mod_eq_of_lt (by omega)
   change Except.ok (JInt.wrap .i64
-    (StandardC.cMemcmp heap (pointerAddress (round4.bytePtr a.1))
-      (pointerAddress (round4.bytePtr b.1))
+    (StandardC.cMemcmp heap (pointerAddress (layer4.bytePtr a.1))
+      (pointerAddress (layer4.bytePtr b.1))
       (JInt.wrap .u64
         (min (JInt.wrap .i64 (a.2 : Int)) (JInt.wrap .i64 (b.2 : Int))).val).val.toNat).val,
     heap) = _
-  rw [hsize, batch1_cMemcmp_prefix, batch1_readBytes_bytePtr, batch1_readBytes_bytePtr]
+  rw [hsize, topic1_cMemcmp_prefix, topic1_readBytes_bytePtr, topic1_readBytes_bytePtr]
 
 /-- The C byte comparison and the length comparison compose to lexicographic order. -/
 theorem MultidimcovArrayV2CmpBytes_proven :
-    JuliaLean.Proofs.base.array.round4.ByteArrayComparisonSpec := by
+    JuliaLean.Proofs.base.array.layer4.ByteArrayComparisonSpec := by
   intro heap a b ha hb _ _
   have hva : (JInt.wrap .i64 (a.2 : Int)).val = a.2 := ival_wrap _ (by omega)
   have hvb : (JInt.wrap .i64 (b.2 : Int)).val = b.2 := ival_wrap _ (by omega)
-  have hmem := batch1_byteMemcmp_run heap a b ha hb
-  have hprefix := batch1_bytePrefix_cases (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2)
-  have hpval : (JInt.wrap .i64 (batch1_bytePrefix (heap.readBytes a.1 a.2)
+  have hmem := topic1_byteMemcmp_run heap a b ha hb
+  have hprefix := topic1_bytePrefix_cases (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2)
+  have hpval : (JInt.wrap .i64 (topic1_bytePrefix (heap.readBytes a.1 a.2)
       (heap.readBytes b.1 b.2))).val =
-      batch1_bytePrefix (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2) :=
+      topic1_bytePrefix (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2) :=
     ival_wrap _ (by rcases hprefix with h | h | h <;> rw [h] <;> omega)
   have hcmpLength : JuliaLean.base.operators.cmpInteger
       (fun x y : I => decide (x.val < y.val))
       (fun x y : I => decide (x.val < y.val))
       (JInt.wrap .i64 a.2) (JInt.wrap .i64 b.2) =
-      batch1_lengthCmp (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2) := by
+      topic1_lengthCmp (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2) := by
     simp only [JuliaLean.base.operators.cmpInteger, hva, hvb,
-      batch1_lengthCmp, batch1_readBytes_length, Int.ofNat_lt]
+      topic1_lengthCmp, topic1_readBytes_length, Int.ofNat_lt]
     by_cases hab : a.2 < b.2
     · simp only [hab, decide_true, ite_true, JuliaLean.base.operators.ifelseValue]
     · by_cases hba : b.2 < a.2
       · simp only [hab, hba, decide_false, decide_true, ite_false, ite_true,
           JuliaLean.base.operators.ifelseValue]
       · simp only [hab, hba, decide_false, ite_false, JuliaLean.base.operators.ifelseValue]
-  refine Eq.trans (b := Except.ok (JInt.wrap .i64 (batch1_byteLex (heap.readBytes a.1 a.2)
+  refine Eq.trans (b := Except.ok (JInt.wrap .i64 (topic1_byteLex (heap.readBytes a.1 a.2)
     (heap.readBytes b.1 b.2)), heap)) ?_ ?_
-  · simp only [cmpBytes, pure_bind, batch1_stateBind_run, batch1_iMin_subtype,
+  · simp only [cmpBytes, pure_bind, topic1_stateBind_run, topic1_iMin_subtype,
       hmem, hpval, hcmpLength]
-    have hdecomp := batch1_byte_compare_decompose
+    have hdecomp := topic1_byte_compare_decompose
       (heap.readBytes a.1 a.2) (heap.readBytes b.1 b.2)
     split
     · rw [if_pos ‹_›] at hdecomp
@@ -620,7 +620,7 @@ theorem MultidimcovArrayV2CmpBytes_proven :
       | nil => rfl
       | cons y ys =>
         change (if x.val < y.val then (-1 : Int) else
-            if y.val < x.val then 1 else batch1_byteLex xs ys) =
+            if y.val < x.val then 1 else topic1_byteLex xs ys) =
           (if x.val < y.val then (-1 : Int) else if y.val < x.val then 1 else _)
         by_cases hxy : x.val < y.val
         · simp only [hxy, ite_true]
@@ -631,11 +631,11 @@ theorem MultidimcovArrayV2CmpBytes_proven :
 
 
 /-- The byte count of a valid typed array agrees with exact natural multiplication. -/
-theorem batch1_codec_byte_count (t : IntTy) (codec : ByteCodec (JInt t))
+theorem topic1_codec_byte_count (t : IntTy) (codec : ByteCodec (JInt t))
     (xs : List (JInt t)) (hn : xs.length * codec.elementSize.val.toNat < 2 ^ 63) :
     codec.elementSize * JInt.wrap .i64 (xs.length : Int) =
       JInt.wrap .i64 (xs.length * codec.elementSize.val.toNat : Nat) := by
-  have hpos := batch1_codec_size_pos t codec
+  have hpos := topic1_codec_size_pos t codec
   have hle := Nat.le_mul_of_pos_right xs.length hpos
   have hlen : (JInt.wrap .i64 (xs.length : Int)).val = xs.length := ival_wrap _ (by omega)
   change JInt.wrap .i64 (codec.elementSize.val * (JInt.wrap .i64 (xs.length : Int)).val) =
@@ -644,49 +644,49 @@ theorem batch1_codec_byte_count (t : IntTy) (codec : ByteCodec (JInt t))
   rw [hlen, Int.natCast_mul, Int.toNat_of_nonneg codec.size_nonnegative, Int.mul_comm]
 
 /-- With equal element counts, memcmp is zero exactly for equal values. -/
-theorem batch1_bit_compare_run (t : IntTy) (codec : ByteCodec (JInt t))
+theorem topic1_bit_compare_run (t : IntTy) (codec : ByteCodec (JInt t))
     (heap : ByteHeap) (pa pb : Nat) (xs ys : List (JInt t))
     (hl : xs.length = ys.length)
     (hn : xs.length * codec.elementSize.val.toNat < 2 ^ 63)
-    (hx : round4.StoresValues codec heap pa xs)
-    (hy : round4.StoresValues codec heap pb ys) :
-    (do let c ← round4.byteMemcmp (round4.bytePtr pa) (round4.bytePtr pb)
+    (hx : layer4.StoresValues codec heap pa xs)
+    (hy : layer4.StoresValues codec heap pb ys) :
+    (do let c ← layer4.byteMemcmp (layer4.bytePtr pa) (layer4.bytePtr pb)
           (codec.elementSize * JInt.wrap .i64 (xs.length : Int))
-        pure (c.val == 0) : round4.ByteM Bool).run heap = .ok (decide (xs = ys), heap) := by
+        pure (c.val == 0) : layer4.ByteM Bool).run heap = .ok (decide (xs = ys), heap) := by
   let n := xs.length * codec.elementSize.val.toNat
   let as' := heap.readBytes pa n
   let bs' := heap.readBytes pb n
-  have hm : (round4.byteMemcmp (round4.bytePtr pa) (round4.bytePtr pb)
+  have hm : (layer4.byteMemcmp (layer4.bytePtr pa) (layer4.bytePtr pb)
       (codec.elementSize * JInt.wrap .i64 (xs.length : Int))).run heap =
-      .ok (JInt.wrap .i64 (batch1_bytePrefix as' bs'), heap) := by
-    rw [batch1_codec_byte_count t codec xs hn]
+      .ok (JInt.wrap .i64 (topic1_bytePrefix as' bs'), heap) := by
+    rw [topic1_codec_byte_count t codec xs hn]
     have hmin : min (JInt.wrap .i64 (n : Int)) (JInt.wrap .i64 (n : Int)) =
         JInt.wrap .i64 (n : Int) := by
       apply Subtype.ext
-      rw [batch1_iMin_val, Int.min_self]
-    simpa only [hmin] using batch1_byteMemcmp_run heap (pa, n) (pb, n) hn hn
-  have h0 : batch1_bytePrefix as' bs' = 0 ↔ xs = ys := by
-    have he := batch1_bytePrefix_zero_iff as' bs' (by
-      simp only [as', bs', batch1_readBytes_length])
+      rw [topic1_iMin_val, Int.min_self]
+    simpa only [hmin] using topic1_byteMemcmp_run heap (pa, n) (pb, n) hn hn
+  have h0 : topic1_bytePrefix as' bs' = 0 ↔ xs = ys := by
+    have he := topic1_bytePrefix_zero_iff as' bs' (by
+      simp only [as', bs', topic1_readBytes_length])
     apply he.trans
     constructor
     · intro hb
-      apply batch1_codec_lists_injective codec xs ys hl
-      unfold round4.StoresValues at hx hy
+      apply topic1_codec_lists_injective codec xs ys hl
+      unfold layer4.StoresValues at hx hy
       rw [← hl] at hy
       exact hx.symm.trans (hb.trans hy)
     · intro heq
-      unfold round4.StoresValues at hx hy
+      unfold layer4.StoresValues at hx hy
       rw [← hl] at hy
       exact hx.trans ((congrArg (List.flatMap codec.encode) heq).trans hy.symm)
-  have hp := batch1_bytePrefix_cases as' bs'
-  have hv : (JInt.wrap .i64 (batch1_bytePrefix as' bs')).val = batch1_bytePrefix as' bs' :=
+  have hp := topic1_bytePrefix_cases as' bs'
+  have hv : (JInt.wrap .i64 (topic1_bytePrefix as' bs')).val = topic1_bytePrefix as' bs' :=
     ival_wrap _ (by rcases hp with hp | hp | hp <;> rw [hp] <;> omega)
-  have hz : ((JInt.wrap .i64 (batch1_bytePrefix as' bs')).val == 0) = decide (xs = ys) := by
+  have hz : ((JInt.wrap .i64 (topic1_bytePrefix as' bs')).val == 0) = decide (xs = ys) := by
     apply Bool.eq_iff_iff.mpr
     simp only [beq_iff_eq, decide_eq_true_eq, hv]
     exact h0
-  change (match (round4.byteMemcmp (round4.bytePtr pa) (round4.bytePtr pb)
+  change (match (layer4.byteMemcmp (layer4.bytePtr pa) (layer4.bytePtr pb)
       (codec.elementSize * JInt.wrap .i64 (xs.length : Int))).run heap with
     | .error e => Except.error e
     | .ok (c, after) => Except.ok (c.val == 0, after)) = _
@@ -695,9 +695,9 @@ theorem batch1_bit_compare_run (t : IntTy) (codec : ByteCodec (JInt t))
 
 /-- Both bit-integer equality methods agree with shape and element equality. -/
 theorem MultidimcovArrayV2EqBitint_proven :
-    JuliaLean.Proofs.base.array.round4.BitIntegerEqualitySpec := by
+    JuliaLean.Proofs.base.array.layer4.BitIntegerEqualitySpec := by
   intro t codec heap pa pb da db xs ys hxda hydb hxn hyn hx hy _ _
-  have hpos := batch1_codec_size_pos t codec
+  have hpos := topic1_codec_size_pos t codec
   have hleX := Nat.le_mul_of_pos_right xs.length hpos
   have hleY := Nat.le_mul_of_pos_right ys.length hpos
   have hvx : (JInt.wrap .i64 (da.prod : Int)).val = xs.length := by
@@ -709,13 +709,13 @@ theorem MultidimcovArrayV2EqBitint_proven :
   constructor
   · by_cases hd : da = db
     · have hl : xs.length = ys.length := by rw [hxda, hydb, hd]
-      have hcmp := batch1_bit_compare_run t codec heap pa pb xs ys hl hxn hx hy
+      have hcmp := topic1_bit_compare_run t codec heap pa pb xs ys hl hxn hx hy
       have hshape : decide (da = db) = true := decide_eq_true hd
       simp only [equalBitInteger2171, pure_bind, hshape, ite_true]
       rw [← hxda]
       simpa only [hd, true_and] using hcmp
     · simp only [equalBitInteger2171, pure_bind, hd, decide_false, Bool.false_eq_true,
-        ite_false, false_and, batch1_statePure_run]
+        ite_false, false_and, topic1_statePure_run]
   · intro _ _
     by_cases hl : xs.length = ys.length
     · have hi : JInt.wrap .i64 (da.prod : Int) = JInt.wrap .i64 (db.prod : Int) := by
@@ -723,7 +723,7 @@ theorem MultidimcovArrayV2EqBitint_proven :
         rw [hvx, hvy, hl]
       simp only [equalBitIntegerVector, pure_bind]
       rw [if_pos hi, ← hxda]
-      exact batch1_bit_compare_run t codec heap pa pb xs ys hl hxn hx hy
+      exact topic1_bit_compare_run t codec heap pa pb xs ys hl hxn hx hy
     · have hi : JInt.wrap .i64 (da.prod : Int) ≠ JInt.wrap .i64 (db.prod : Int) := by
         intro he
         have he' := congrArg Subtype.val he
@@ -731,8 +731,8 @@ theorem MultidimcovArrayV2EqBitint_proven :
         exact hl (by omega)
       have hxy : xs ≠ ys := fun he => hl (congrArg List.length he)
       simp only [equalBitIntegerVector, pure_bind, hi, ite_false, hxy, decide_false,
-        batch1_statePure_run]
-end ChatGPTBatch1.Array
+        topic1_statePure_run]
+end DerivedTopic1.Array
 end
 end JuliaLean.Proofs.base.array
 
@@ -773,7 +773,7 @@ def entriesCmp1 : List JuliaLean.Registry.Entry := [
     juliaFns := ["cmp(a::Array{UInt8,1}, b::Array{UInt8,1})"],
     statement := "`cmp(a::Vector{UInt8}, b::Vector{UInt8})` (array.jl:2156; `cmp` docstring in operators.jl: \"Return -1, 0, or 1 depending on whether `x` is less than, equal to, or greater than `y`\") for byte vectors of lengths `a.2`, `b.2` whose data start at bytes `a.1`, `b.1`: the result is the lexicographic comparison of the two byte sequences, a proper prefix ordering first, through cmem.jl's `memcmp` over cmem.lean's C library and operators.jl's `cmp` of the lengths; the heap is unchanged.",
     source := "base/array.jl:2156", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.ByteArrayComparisonSpec, thm := some ``ChatGPTBatch1.Array.MultidimcovArrayV2CmpBytes_proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.ByteArrayComparisonSpec, thm := some ``DerivedTopic1.Array.MultidimcovArrayV2CmpBytes_proven,
     notes := "" }
 ]
 def entriesCmp2 : List JuliaLean.Registry.Entry := [
@@ -781,7 +781,7 @@ def entriesCmp2 : List JuliaLean.Registry.Entry := [
     juliaFns := ["==(a::Array{<:BitInteger}, b::Array{<:BitInteger})", "==(a::Vector{<:BitInteger}, b::Vector{<:BitInteger})"],
     statement := "`==(a::Arr, b::Arr) where {Arr <: BitIntegerArray}` and its one-dimensional method (array.jl:2171, 2188; \"use memcmp for == on bit integer types\"), against the documented array equality (`==` docstring in operators.jl and abstractarray.jl: arrays are equal when they have the same shape and equal elements). For arrays of any BitInteger width whose elements are stored in the byte heap through the type's byte representation (`ByteCodec`, the runtime layout, which has no Lean model; its own laws say the encoding has exactly `sizeof(T)` bytes and is invertible), with cmem.jl's `memcmp` over cmem.lean's C library: the result is `true` exactly when the shapes (for the vector method, lengths) agree and the element values agree.",
     source := "base/array.jl:2171", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round4.BitIntegerEqualitySpec, thm := some ``ChatGPTBatch1.Array.MultidimcovArrayV2EqBitint_proven,
+    prop := ``JuliaLean.Proofs.base.array.layer4.BitIntegerEqualitySpec, thm := some ``DerivedTopic1.Array.MultidimcovArrayV2EqBitint_proven,
     notes := "" }
 ]
 def entriesCmp3 : List JuliaLean.Registry.Entry := [

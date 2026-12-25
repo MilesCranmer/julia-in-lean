@@ -1,0 +1,68 @@
+id: iterators-zip-filter-stateful-consumes
+title: "zip consumes a Stateful iterator hidden behind Filter when another Filter is empty"
+priority: P2
+kind: wrong-result
+area: Iterators
+files: [base/iterators.jl]
+functions: ["iterate(::Zip)", "_zip_iterate_all", "iterate(::Filter, state...)", "isdone"]
+summary: |
+  Zipping filter(isodd, Stateful([1,2,3])) with filter(isodd, Int[]) yields no rows,
+  but consumes 1 from the stateful source. Its remainder is [2,3]. Zipping the Stateful
+  source directly with an empty vector correctly leaves [1,2,3]. This contradicts zip's
+  explicit promise that stateful iterators do not advance when another iterator finishes.
+likelihood: |
+  Moderate: composing lazy filters, zip, and a stateful stream or parser is ordinary.
+  An empty filtered peer silently discards one accepted element from the live source,
+  so subsequent processing starts at the wrong position.
+maybe_intended: |
+  Completion is hard to predict for arbitrary filtered iterators without evaluating the
+  predicate. However, both wrappers here are Base filters over sources whose exhaustion
+  is directly knowable, and zip's documented state-preservation guarantee states no
+  exception for lazy wrappers.
+reproducer: |
+  source = Iterators.Stateful([1, 2, 3])
+  rows = collect(zip(Iterators.filter(isodd, source), Iterators.filter(isodd, Int[])))
+  remaining = collect(source)
+  @assert isempty(rows) && remaining == [2, 3]
+  println("REPRODUCED iterators-zip-filter-stateful-consumes")
+output:
+  release: |
+    filtered zip rows = Tuple{Int64, Int64}[]
+    filtered source remaining = [2, 3]
+    direct zip rows = Tuple{Int64, Int64}[]
+    direct source remaining = [1, 2, 3]
+    REPRODUCED iterators-zip-filter-stateful-consumes
+  nightly: |
+    filtered zip rows = Tuple{Int64, Int64}[]
+    filtered source remaining = [2, 3]
+    direct zip rows = Tuple{Int64, Int64}[]
+    direct source remaining = [1, 2, 3]
+    REPRODUCED iterators-zip-filter-stateful-consumes
+reproduced: {release: true, nightly: true}
+expected: |
+  zip returns no rows and leaves the stateful source untouched at [1,2,3], just as the
+  direct-Stateful control does.
+promised_by: |
+  The zip docstring at base/iterators.jl:343-348 says zip orders calls so stateful
+  iterators do not advance when another iterator finishes in the current iteration.
+  Stateful's purpose and examples at lines 1529-1560 are to preserve the remaining
+  iteration after partial consumption.
+cause: |
+  Filter has iterate methods at base/iterators.jl:578-592 but no isdone method, so both
+  filters report missing completion status. _zip_iterate_all at lines 448-470 takes the
+  all-missing fast path and iterates left to right. The left filter pops 1 from Stateful
+  before the right empty filter returns nothing, and zip cannot roll back that mutation.
+possible_fix: |
+  Preserve lookahead/completion information through Filter when its source is stateful,
+  so zip can detect an exhausted peer before consuming another source. If the protocol
+  cannot support that guarantee for lazy wrappers, narrow the zip documentation and
+  provide a state-preserving wrapper composition that does.
+duplicates:
+  issues:
+    - {number: 6224, state: closed, relation: related}
+  prs:
+    - {number: 63733, state: merged, relation: related}
+  queries: ["issues: zip Filter Stateful consumes", "issues: zip stateful advance", "issues: filtered stateful iterator zip", "prs: zip Stateful filter", "prs: zip stateful advance"]
+lean:
+  property: ""
+  theorem: ""

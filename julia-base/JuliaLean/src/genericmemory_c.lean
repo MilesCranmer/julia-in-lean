@@ -748,7 +748,7 @@ def dictUnsetEffects (l : DictLayout) (index0 : Nat) : List Effect :=
             simp [memoryrefUnsetProgram, hb, hu, hp, hdt, l.unlocked,
               pure, Except.pure, bind, Except.bind] at he)
 
-/-- Replacement for dict.round2's rt parameter. On the source domain (1 ≤ index ≤
+/-- Replacement for dict.layer2's rt parameter. On the source domain (1 ≤ index ≤
 size), C memoryrefAt points to index-1; all Option indices remain one-based. -/
 def dictMemoryrefUnset {α : Type} (layout : DictLayout) (index : Nat) :
     StateM (Nat → Option α) Unit :=

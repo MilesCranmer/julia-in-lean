@@ -1,0 +1,94 @@
+id: pkg-versionrange-wildcard-lower-print-roundtrip
+title: "Pkg.Types.VersionRange with wildcard lower bound prints \"0 -\" and all three upper tuple fields, corrupting string/show round-trip and silently dropping versions"
+priority: P1
+kind: wrong-result
+area: Pkg
+files: [stdlib/Pkg/src/Versions.jl]
+functions:
+  - "Base.print(::IO, ::Pkg.Versions.VersionRange)"
+  - "Base.show(::IO, ::Pkg.Versions.VersionRange)"
+  - "Pkg.Versions.VersionRange"
+summary: |
+  In `stdlib/Pkg/src/Versions.jl:159-176`, `Base.print(io::IO, r::VersionRange)` handles a
+  wildcard lower bound (`m == 0`, e.g. `VersionRange("* - 1.2")` or `VersionRange("* - 1")`) via:
+  ```julia
+  elseif m == 0
+      print(io, "0 -")
+      join(io, r.upper.t, '.')
+  ```
+  This has two defects:
+  1. It omits the space after `"-"` (printing `"0 -1.2.0"` and `"0 -1.0.0"`).
+  2. It prints all three fields of `r.upper.t` (which zero-pads omitted components) instead of
+     `r.upper.t[1:n]`, silently turning a 1- or 2-component upper bound (`1.*.*` / `1.2.*`) into
+     an exact 3-component upper bound (`1.0.0` / `1.2.0`).
+  Consequently, both `VersionRange(string(r))` and `eval(Meta.parse(repr(r)))` silently shrink
+  the version set: `v"1.2.5" in VersionRange("* - 1.2")` is `true`, whereas
+  `v"1.2.5" in VersionRange(string(VersionRange("* - 1.2")))` is `false` (and similarly
+  `v"1.3.0"` is dropped from `VersionRange("* - 1")`).
+likelihood: |
+  Affects any `VersionRange` with a wildcard lower bound (`* - X` or `* - X.Y`) serialized via
+  `string`/`print`/`show` (for example in registry/manifest diagnostics, tests, or round-tripped
+  compatibility specifications).
+maybe_intended: ""
+reproducer: |
+  using Pkg
+  r = Pkg.Types.VersionRange("* - 1.2")
+  s = string(r)                 # => "0 -1.2.0" (missing space, padded to 3 components)
+  r2 = Pkg.Types.VersionRange(s)
+  println(v"1.2.5" in r, " vs ", v"1.2.5" in r2) # => true vs false
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    r12 = VersionRange("0 -1.2.0") -> string = "0 -1.2.0" -> reparsed = VersionRange("0 - 1.2.0")
+    v"1.2.5" in r12 = true, in reparsed = false
+    r1  = VersionRange("0 -1.0.0") -> string = "0 -1.0.0" -> reparsed = VersionRange("0 - 1.0.0")
+    v"1.3.0" in r1  = true, in reparsed = false
+    control = VersionRange("0.5 - 1.2") -> string = "0.5 - 1.2" -> equal = true
+    REPRODUCED pkg-versionrange-wildcard-lower-print-roundtrip
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    r12 = VersionRange("0 -1.2.0") -> string = "0 -1.2.0" -> reparsed = VersionRange("0 - 1.2.0")
+    v"1.2.5" in r12 = true, in reparsed = false
+    r1  = VersionRange("0 -1.0.0") -> string = "0 -1.0.0" -> reparsed = VersionRange("0 - 1.0.0")
+    v"1.3.0" in r1  = true, in reparsed = false
+    control = VersionRange("0.5 - 1.2") -> string = "0.5 - 1.2" -> equal = true
+    REPRODUCED pkg-versionrange-wildcard-lower-print-roundtrip
+reproduced: {release: true, nightly: true}
+expected: |
+  `string(VersionRange("* - 1.2"))` should print `"0 - 1.2"` (or `"* - 1.2"`), and
+  `VersionRange(string(r))` / `eval(Meta.parse(repr(r)))` should preserve exact version
+  membership (`v"1.2.5" in r2 == true`, `v"1.3.0" in r1_rt == true`).
+promised_by: |
+  `Base.show(io::IO, r::VersionRange)` (`stdlib/Pkg/src/Versions.jl:177`) prints
+  `VersionRange("$(r)")`, promising a parseable round-trip representation matching `r`'s version
+  set, consistent with the `else` branch at lines 170-174 which uses `r.upper.t[1:n]` and `" - "`.
+cause: |
+  In `stdlib/Pkg/src/Versions.jl:163-165`:
+  ```julia
+  elseif m == 0
+      print(io, "0 -")
+      join(io, r.upper.t, '.')
+  ```
+  Both the trailing space in `"0 - "` and the slice `[1:n]` on `r.upper.t` were omitted.
+possible_fix: |
+  Change lines 164-165 of `stdlib/Pkg/src/Versions.jl` to:
+  ```julia
+  print(io, "0 - ")
+  join(io, r.upper.t[1:n], '.')
+  ```
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia VersionRange "0 -" OR semver_spec'
+    - 'JuliaLang/Pkg.jl VersionRange "0 -" OR "r.upper.t"'
+  notes: |
+    No duplicate issue found in JuliaLang/julia or JuliaLang/Pkg.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgVersionRangeWildcardPrintRoundtrip.VersionRangePrintRoundtripSound
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgVersionRangeWildcardPrintRoundtrip.VersionRangePrintRoundtripSound_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgVersionRangeWildcardPrintRoundtrip.VersionRangePrintRoundtripSound_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgVersionRangeWildcardPrintRoundtrip.VersionRangePrintRoundtripSoundReasonable_refuted
+    Also proved `witness_wildcard_1_2_drops_1_2_5` and `control_explicit_lower_0_5_to_1_2_roundtrips`
+    in JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

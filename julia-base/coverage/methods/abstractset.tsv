@@ -1,6 +1,6 @@
 file	line	endline	name	signature	status	entry	note
 base/abstractset.jl	3	3	eltype	eltype(::Type{<:AbstractSet{T}}) where {T}	modelled	bitsetscov-abstractset-basic	Reviewed line by line against pinned f755f49 source.
-base/abstractset.jl	4	4	sizehint!	sizehint!(s::AbstractSet, n)	todo		sizehintAbstractSet mirrors the source; no registry property states it yet.
+base/abstractset.jl	4	4	sizehint!	sizehint!(s::AbstractSet, n)	modelled	abstractset-sizehint-identity	Verified the fallback returns the original collection for every argument type.
 base/abstractset.jl	6	9	copy!	copy!(dst::AbstractSet, src::AbstractSet)	modelled	bitsetscov-abstractset-basic	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	55	55	union	union	excluded		no-behaviour: function declaration without a method body.
 base/abstractset.jl	57	57	union	union(s, sets...)	modelled	bitsetscov-abstractset-union-finite-capacity	Reviewed line by line against pinned f755f49 source.
@@ -31,7 +31,7 @@ base/abstractset.jl	309	309	⊇	⊇	excluded		no-behaviour: function declaration
 base/abstractset.jl	335	352	issubset	issubset(a, b)	modelled	bitsetscov-abstractset-subset	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	367	367	hasfastin	hasfastin(::Type)	modelled	bitsetscov-abstractset-subset	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	368	368	hasfastin	hasfastin(::Union{Type{<:AbstractSet},Type{<:AbstractDict},Type{<:AbstractRange}})	modelled	bitsetscov-abstractset-subset	Reviewed line by line against pinned f755f49 source.
-base/abstractset.jl	369	369	hasfastin	hasfastin(x)	todo		hasFastinValue mirrors the source; no registry property states it yet.
+base/abstractset.jl	369	369	hasfastin	hasfastin(x)	modelled	abstractset-hasfastin-value-type	Verified hasFastinValue forwards to the type-level membership classification.
 base/abstractset.jl	371	371	⊇	⊇(a, b)	modelled	bitsetscov-abstractset-subset	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	384	384	issubset	issubset(a)	modelled	bitsetscov-abstractset-subset	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	397	397	⊇	⊇(a)	modelled	bitsetscov-abstractset-subset	Reviewed line by line against pinned f755f49 source.
@@ -58,7 +58,7 @@ base/abstractset.jl	549	549	issetequal	issetequal(a)	modelled	bitsetscov-abstrac
 base/abstractset.jl	572	584	isdisjoint	isdisjoint(a, b)	modelled	bitsetscov-abstractset-disjoint-filter	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	573	579	_isdisjoint	_isdisjoint(a, b)	modelled	bitsetscov-abstractset-disjoint-filter	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	586	595	isdisjoint	isdisjoint(a::AbstractRange{T}, b::AbstractRange{T}) where T	modelled	bitsetscov-abstractset-disjoint-filter	Reviewed line by line against pinned f755f49 source.
-base/abstractset.jl	608	608	isdisjoint	isdisjoint(a)	todo		isdisjointFix2 mirrors the source; no registry property states it yet.
+base/abstractset.jl	608	608	isdisjoint	isdisjoint(a)	modelled	abstractset-isdisjoint-partial-application	Verified isdisjointFix2 fixes the second argument and preserves errors.
 base/abstractset.jl	610	610	_overlapping_range_isdisjoint	_overlapping_range_isdisjoint(a::AbstractRange{T}, b::AbstractRange{T}) where T	modelled	bitsetscov-abstractset-disjoint-filter	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	612	618	_overlapping_range_isdisjoint	_overlapping_range_isdisjoint(a::AbstractRange{T}, b::AbstractRange{T}) where T<:Integer	modelled	bitsetscov-abstractset-disjoint-filter	Reviewed line by line against pinned f755f49 source.
 base/abstractset.jl	622	622	==	==(a::AbstractSet, b::AbstractSet)	modelled	bitsetscov-abstractset-issetequal	Reviewed line by line against pinned f755f49 source.

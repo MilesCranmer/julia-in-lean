@@ -1,0 +1,87 @@
+id: multidimensional-cartesian-line-membership
+covers: [multidimensional-cartesian-range-membership-native-geometry]
+title: "CartesianIndex range membership rejects both endpoints after coordinate overflow"
+priority: P2
+kind: wrong-result
+area: Multidim
+files: [base/multidimensional.jl, base/array.jl, base/range.jl]
+functions: ["in(::CartesianIndex, ::AbstractRange{CartesianIndex})"]
+summary: |
+  A two-element StepRangeLen of CartesianIndex values rejects both elements in
+  membership tests, including first(r). The first coordinate is typemax(Int);
+  adding the unit step wraps the second coordinate to typemin(Int). Indexing,
+  first, last, and iteration still return the two coordinates, but membership
+  returns false for each. The corresponding nonwrapping range accepts its first
+  element.
+likelihood: |
+  This requires a native coordinate at the integer boundary. The range has
+  only two elements and needs no large allocation.
+maybe_intended: |
+  Coordinate arithmetic wraps as ordinary Int arithmetic does. A membership
+  test that rejects a value returned by indexing is inconsistent with that
+  representation even if an overflowing coordinate progression is unusual.
+reproducer: |
+  x = CartesianIndex(typemax(Int))
+  r = StepRangeLen(x, CartesianIndex(1), 2)
+  collect(r)
+  first(r) in r
+  last(r) in r
+  control = StepRangeLen(CartesianIndex(1), CartesianIndex(1), 2)
+  first(control) in control
+output:
+  release: |
+    elements = CartesianIndex{1}[CartesianIndex(9223372036854775807), CartesianIndex(-9223372036854775808)]
+    first element is in range = false
+    last element is in range = false
+    control elements = CartesianIndex{1}[CartesianIndex(1), CartesianIndex(2)]
+    control first element is in range = true
+    REPRODUCED multidimensional-cartesian-line-membership
+  nightly: |
+    elements = CartesianIndex{1}[CartesianIndex(9223372036854775807), CartesianIndex(-9223372036854775808)]
+    first element is in range = false
+    last element is in range = false
+    control elements = CartesianIndex{1}[CartesianIndex(1), CartesianIndex(2)]
+    control first element is in range = true
+    REPRODUCED multidimensional-cartesian-line-membership
+reproduced: {release: true, nightly: true}
+expected: |
+  Both indexed elements belong to the range: first(r) in r and last(r) in r
+  should return true.
+promised_by: |
+  Collection membership agrees with the values produced by iteration.
+  Here r[1] == first(r), r[2] == last(r), and collect(r) contains both.
+cause: |
+  base/multidimensional.jl:193-208 determines the element position by calling
+  findfirst on the scalar range f[i]:st[i]:l[i]. The last coordinate has
+  wrapped below the first coordinate while the step is positive, so this
+  reconstructed scalar range is empty and membership returns false before
+  checking the CartesianIndex range itself. The nonwrapping control reconstructs
+  1:1:2 and succeeds. This is independent of the CartesianIndices length
+  overflow report: the StepRangeLen has the correct stored length, two.
+possible_fix: |
+  Determine a candidate position using the length and coordinate arithmetic
+  of the original range without reconstructing an empty scalar range from
+  wrapped endpoints, then validate the indexed candidate.
+duplicates:
+  issues:
+    - {number: 59032, state: open, relation: related}
+    - {number: 43336, state: open, relation: related}
+  queries: ["CartesianIndex range membership overflow", "CartesianIndex StepRangeLen in overflow", "CartesianIndex first in range false", "CartesianIndex typemax membership", "CartesianIndex wrapped StepRangeLen", "multidimensional range membership overflow"]
+  search_notes: |
+    Refreshed on 2026-11-19. Six focused issue and PR searches found no direct
+    report. Issue #59032 discusses detecting wrapping StepRangeLen construction;
+    #43336 discusses zero coordinate steps in CartesianIndex colon ranges.
+    Neither reports this two-element membership example.
+lean:
+  property: JuliaLean.Proofs.base.multidimensional.Models1Group5.lineMembershipSpec
+  theorem: JuliaLean.Derived.Topic11.Group13.MultidimensionalCartesianLineMembership_refuted
+current:
+  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
+  reproduced: true
+  output: |
+    elements = CartesianIndex{1}[CartesianIndex(9223372036854775807), CartesianIndex(-9223372036854775808)]
+    first element is in range = false
+    last element is in range = false
+    control elements = CartesianIndex{1}[CartesianIndex(1), CartesianIndex(2)]
+    control first element is in range = true
+    REPRODUCED multidimensional-cartesian-line-membership

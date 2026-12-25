@@ -74,4 +74,7 @@ duplicates:
     - intersect dimension product
 lean:
   property: JuliaLean.Proofs.base.iterators.ProductIntersect
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorscovProductIntersectArity_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorscovProductIntersectArity_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.ProductIntersectReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)

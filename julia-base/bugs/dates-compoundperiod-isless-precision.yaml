@@ -1,0 +1,103 @@
+id: dates-compoundperiod-isless-precision
+title: "CompoundPeriod isless loses nanoseconds after about 104 days"
+priority: P2
+kind: wrong-result
+area: Dates
+files: [stdlib/Dates/src/periods.jl, base/operators.jl]
+functions: ["isless(::CompoundPeriod, ::CompoundPeriod)", "tons(::CompoundPeriod)", "sort"]
+summary: |
+  CompoundPeriod(Day(200)) and the same duration plus one nanosecond are not
+  isequal, yet isless returns false in both directions. sort therefore accepts
+  either order as sorted and can leave the longer duration before the shorter
+  one. A four-nanosecond difference at the same duration remains visible.
+likelihood: |
+  Durations of months expressed as fixed days are ordinary. The failure starts
+  once total nanoseconds exceed Float64's exact-integer range, around 104 days,
+  and only requires a fine component such as a nanosecond or microsecond.
+maybe_intended: |
+  CompoundPeriod includes calendar periods whose nanosecond lengths are only
+  approximate, so some cross-calendar comparisons are inherently conventional.
+  This example contains only fixed periods with an exact duration. The isless
+  contract requires one direction to be true whenever isequal is false.
+reproducer: |
+  using Dates
+
+  shorter = Dates.CompoundPeriod(Day(200))
+  longer = Dates.CompoundPeriod(Day(200), Nanosecond(1))
+  resolvable = Dates.CompoundPeriod(Day(200), Nanosecond(4))
+  small_shorter = Dates.CompoundPeriod(Day(1))
+  small_longer = Dates.CompoundPeriod(Day(1), Nanosecond(1))
+
+  println("shorter == longer = ", shorter == longer)
+  println("isequal(shorter, longer) = ", isequal(shorter, longer))
+  println("isless(shorter, longer) = ", isless(shorter, longer))
+  println("isless(longer, shorter) = ", isless(longer, shorter))
+  println("isless(shorter, resolvable) = ", isless(shorter, resolvable))
+  println("small-duration control = ", isless(small_shorter, small_longer))
+  println("sort([longer, shorter]) = ", sort([longer, shorter]))
+  println("tons(shorter) = ", Dates.tons(shorter), "; tons(longer) = ", Dates.tons(longer))
+
+  if !isequal(shorter, longer) && !isless(shorter, longer) && !isless(longer, shorter) &&
+          isless(shorter, resolvable) && isless(small_shorter, small_longer)
+      println("REPRODUCED dates-compoundperiod-isless-precision")
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    shorter == longer = false
+    isequal(shorter, longer) = false
+    isless(shorter, longer) = false
+    isless(longer, shorter) = false
+    isless(shorter, resolvable) = true
+    small-duration control = true
+    sort([longer, shorter]) = Dates.CompoundPeriod[200 days, 1 nanosecond, 200 days]
+    tons(shorter) = 1.728e16; tons(longer) = 1.728e16
+    REPRODUCED dates-compoundperiod-isless-precision
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    shorter == longer = false
+    isequal(shorter, longer) = false
+    isless(shorter, longer) = false
+    isless(longer, shorter) = false
+    isless(shorter, resolvable) = true
+    small-duration control = true
+    sort([longer, shorter]) = Dates.CompoundPeriod[200 days, 1 nanosecond, 200 days]
+    tons(shorter) = 1.728e16; tons(longer) = 1.728e16
+    REPRODUCED dates-compoundperiod-isless-precision
+reproduced: {release: true, nightly: true}
+expected: |
+  isless(shorter, longer) should be true. Sorting [longer, shorter] should put
+  the exactly shorter fixed duration first.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/operators.jl:167-169 and 205-220 require exactly one of isequal(x, y),
+  isless(x, y), and isless(y, x) to be true when isless is defined. The latter
+  method is also documented as sort's default total order.
+cause: |
+  stdlib/Dates/src/periods.jl:451 compares CompoundPeriods through tons(x).
+  Line 465 converts every component's nanosecond count to Float64 before
+  summing. At 200 days, adjacent Float64 values are four nanoseconds apart, so
+  adding one nanosecond leaves the same 1.728e16 value and both comparisons fail.
+possible_fix: |
+  Compare CompoundPeriods containing only FixedPeriod components with an exact
+  Int128 nanosecond sum. Int128 can hold the full sum of all Int64-valued fixed
+  components. Keep a separately documented policy for Month, Quarter, and Year,
+  whose conversion to nanoseconds is conventional rather than exact.
+duplicates:
+  issues:
+    - {number: 32389, state: closed, relation: related}
+  prs:
+    - {number: 37392, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "CompoundPeriod isless precision"'
+    - 'repo:JuliaLang/julia "CompoundPeriod ordering Float64"'
+    - 'repo:JuliaLang/julia "CompoundPeriod nanosecond isless"'
+    - 'repo:JuliaLang/julia "CompoundPeriod tons"'
+  notes: |
+    Issue #32389 and PR #37392 introduced CompoundPeriod comparisons through
+    tons. The discussion mentions overflow at very large durations, but no exact
+    report of ordinary-duration Float64 precision loss was found.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

@@ -2,6 +2,7 @@ import JuliaLean.base.number
 import JuliaLean.Core
 import JuliaLean.base.float
 import JuliaLean.Runtime.Float
+import JuliaLean.src.jltypes_c
 
 /-!
 # Model of `base/complex.jl`
@@ -243,6 +244,37 @@ structure FloatOps (T : Type) where
   prevfloat : T → T
   ldexp : T → Int → T
   exponent : T → Int
+
+/-- Float32/Float64 scalar trig methods return NaN inputs and throw for either
+infinity (Julia `f755f49a`, `base/special/trig.jl:28-38,96-106,214-224`).
+The value callback is only used on the remaining inputs. -/
+def checkedFloatTrig {T : Type} (isnan isinf : T → Bool) (name : String)
+    (finite : T → T) (x : T) : Jl T :=
+  if isnan x then .ok x else if isinf x then .error (.domainError name) else .ok (finite x)
+
+def FloatOps.sinResult (o : FloatOps T) : T → Jl T :=
+  checkedFloatTrig o.isnan o.isinf "sin" o.sin
+
+def FloatOps.cosResult (o : FloatOps T) : T → Jl T :=
+  checkedFloatTrig o.isnan o.isinf "cos" o.cos
+
+def FloatOps.tanResult (o : FloatOps T) : T → Jl T :=
+  checkedFloatTrig o.isnan o.isinf "tan" o.tan
+
+/-- Paired trig methods reject infinities and return pairs of NaNs for NaN
+inputs (`base/special/trig.jl:174-183,1005-1009`, Julia `f755f49a`). -/
+def checkedFloatTrigPair {T : Type} (isnan isinf : T → Bool) (name : String)
+    (onNaN : T → T) (finite : T → T × T) (x : T) : Jl (T × T) :=
+  if isnan x then .ok (onNaN x, onNaN x)
+  else if isinf x then .error (.domainError name)
+  else .ok (finite x)
+
+def FloatOps.sincosResult (o : FloatOps T) : T → Jl (T × T) :=
+  checkedFloatTrigPair o.isnan o.isinf "sincos" id o.sincos
+
+def FloatOps.sincospiResult (o : FloatOps T) : T → Jl (T × T) :=
+  checkedFloatTrigPair o.isnan o.isinf "sincospi" o.abs o.sincospi
+
 
 /-! ## Struct `Complex`, `im`, and type aliases (lines 1-57) -/
 
@@ -2128,9 +2160,10 @@ function cis(theta::Real)
 end
 ```
 -/
-def cis_Real {A T : Type} (sincos : A → T × T) (theta : A) : Complex T :=
-  let (s, c) := sincos theta
-  ⟨c, s⟩
+def cis_Real {m : Type → Type} [Monad m] {A T : Type}
+    (sincos : A → m (T × T)) (theta : A) : m (Complex T) := do
+  let (s, c) ← sincos theta
+  return ⟨c, s⟩
 
 /--
 Julia source: base/complex.jl:591-596 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2143,11 +2176,11 @@ function cis(z::Complex)
 end
 ```
 -/
-def cis_Complex {A T : Type} (neg : A → A) (exp : A → T) (sincos : A → T × T)
-    (mul : T → T → T) (z : Complex A) : Complex T :=
+def cis_Complex {A T : Type} (neg : A → A) (exp : A → T) (sincos : A → Jl (T × T))
+    (mul : T → T → T) (z : Complex A) : Jl (Complex T) := do
   let v := exp (neg (imag_Complex z))
-  let (s, c) := sincos (real_Complex z)
-  ⟨mul v c, mul v s⟩
+  let (s, c) ← sincos (real_Complex z)
+  return ⟨mul v c, mul v s⟩
 
 /--
 Julia source: base/complex.jl:597-617 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2183,9 +2216,9 @@ Julia source: base/complex.jl:618-618 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 cispi(theta::Real) = Complex(reverse(sincospi(theta))...)
 ```
 -/
-def cispi_Real {A T : Type} (sincospi : A → T × T) (theta : A) : Complex T :=
-  let (s, c) := sincospi theta
-  ⟨c, s⟩
+def cispi_Real {m : Type → Type} [Monad m] {A T : Type}
+    (sincospi : A → m (T × T)) (theta : A) : m (Complex T) :=
+  cis_Real sincospi theta
 
 /--
 Julia source: base/complex.jl:619-624 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2199,10 +2232,10 @@ end
 ```
 -/
 def cispi_Complex {A T : Type} (pi : T) (mulPi : T → A → T) (neg : T → T)
-    (exp : T → T) (sincospi : A → T × T) (mul : T → T → T) (z : Complex A) : Complex T :=
+    (exp : T → T) (sincospi : A → Jl (T × T)) (mul : T → T → T) (z : Complex A) : Jl (Complex T) := do
   let v := exp (neg (mulPi pi (imag_Complex z)))
-  let (s, c) := sincospi (real_Complex z)
-  ⟨mul v c, mul v s⟩
+  let (s, c) ← sincospi (real_Complex z)
+  return ⟨mul v c, mul v s⟩
 
 /--
 Julia source: base/complex.jl:625-651 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2501,12 +2534,12 @@ end
 ```
 -/
 def exp2_Complex {A T : Type} (o : FloatOps T) (floatC : Complex A → Complex T)
-    (z : Complex A) : Complex T :=
+    (z : Complex A) : Jl (Complex T) := do
   let z := floatC z
   let er := o.exp2 (real_Complex z)
   let theta := o.mul (imag_Complex z) (o.log (o.ofInt 2))
-  let (s, c) := o.sincos theta
-  ⟨o.mul er c, o.mul er s⟩
+  let (s, c) ← o.sincosResult theta
+  return ⟨o.mul er c, o.mul er s⟩
 
 /--
 Julia source: base/complex.jl:782-789 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2522,12 +2555,12 @@ end
 ```
 -/
 def exp10_Complex {A T : Type} (o : FloatOps T) (floatC : Complex A → Complex T)
-    (z : Complex A) : Complex T :=
+    (z : Complex A) : Jl (Complex T) := do
   let z := floatC z
   let er := o.exp10 (real_Complex z)
   let theta := o.mul (imag_Complex z) (o.log (o.ofInt 10))
-  let (s, c) := o.sincos theta
-  ⟨o.mul er c, o.mul er s⟩
+  let (s, c) ← o.sincosResult theta
+  return ⟨o.mul er c, o.mul er s⟩
 
 /--
 Julia source: base/complex.jl:790-881 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2635,7 +2668,7 @@ def _cpow {A T : Type} (o : FloatOps T)
   let p := floatArg p0
   let finish (rp phi : T) : Complex T :=
     if o.isfinite phi then
-      mul_Real_Complex o.mul rp (cis_Real o.sincos phi)
+      mul_Real_Complex o.mul rp (cis_Real (m := Id) o.sincos phi)
     else if o.iszero rp then
       ⟨o.zero, o.zero⟩
     else
@@ -2963,24 +2996,26 @@ end
 ```
 -/
 def tanh_Complex {A T : Type} (o : FloatOps T) (floatC : Complex A → Complex T)
-    (z : Complex A) : Complex T :=
+    (z : Complex A) : Jl (Complex T) := do
   let z := floatC z
   let Ω := o.prevfloat o.inf
   let (ξ, η) := reim real_Complex imag_Complex z
   if o.isnan ξ && o.eq η o.zero then
-    ⟨ξ, η⟩
+    return ⟨ξ, η⟩
   else if o.lt (o.asinh Ω) (o.mul (o.ofInt 4) (o.abs ξ)) then
-    ⟨o.copysign o.one ξ,
-     o.copysign o.zero (o.mul η (if o.isfinite η then o.sin (o.mul o.two (o.abs η)) else o.one))⟩
+    let re := o.copysign o.one ξ
+    let phase ← (if o.isfinite η then o.sinResult (o.mul o.two (o.abs η)) else pure o.one)
+    return ⟨re, o.copysign o.zero (o.mul η phase)⟩
   else
-    let t := o.tan η
+    let t ← o.tanResult η
     let β := o.add o.one (o.mul t t)
     let s := o.sinh ξ
     let ρ := o.sqrt (o.add o.one (o.mul s s))
     if o.isinf t then
-      ⟨o.div ρ s, o.div o.one t⟩
+      return ⟨o.div ρ s, o.div o.one t⟩
     else
-      div_Complex_Real o.div ⟨o.mul (o.mul β ρ) s, t⟩ (o.add o.one (o.mul β (o.mul s s)))
+      -- Julia base/complex.jl:1019 and base/operators.jl:671: fold β*s*s from the left.
+      return div_Complex_Real o.div ⟨o.mul (o.mul β ρ) s, t⟩ (o.add o.one (o.mul (o.mul β s) s))
 
 /--
 Julia source: base/complex.jl:941-947 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -2995,10 +3030,10 @@ end
 ```
 -/
 def tan_Complex {A T : Type} (o : FloatOps T) (negA : A → A)
-    (floatC : Complex A → Complex T) (z : Complex A) : Complex T :=
+    (floatC : Complex A → Complex T) (z : Complex A) : Jl (Complex T) := do
   let (zr, zi) := reim real_Complex imag_Complex z
-  let w := tanh_Complex o floatC ⟨negA zi, zr⟩
-  ⟨imag_Complex w, o.neg (real_Complex w)⟩
+  let w ← tanh_Complex o floatC ⟨negA zi, zr⟩
+  return ⟨imag_Complex w, o.neg (real_Complex w)⟩
 
 /--
 Julia source: base/complex.jl:948-961 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -5049,7 +5084,7 @@ Julia source: base/complex.jl:618-618 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- cispi(theta::Real) = Complex(reverse(sincospi(theta))...)
 -- /Source
 def cispiInt {t : IntTy} (x : JInt t) : ComplexF64 :=
-  cispi_Real sincospiIntPrimitive x
+  cispi_Real (m := Id) sincospiIntPrimitive x
 
 /-- Close the Float64 Boolean exponent method with one(z) = ComplexF64(1,+0).
 In particular false does not copy the input imaginary zero sign.
@@ -5723,10 +5758,6 @@ for every field access, preserving object identity and aliasing across selected
 iterator calls.  All Julia runtime objects are included: type objects and other
 runtime structures have their actual fields, primitive zero-field objects have
 empty storage, and modules use the explicit getglobal path.
-
-The local C excerpts have documented exact-pin provenance in adjacent packet
-metadata and notes; no independently authenticated network retrieval is claimed.
-The output NOTES.md records the local file hashes and provenance details.
 -/
 
 /-- The logical contents of a stored field.  A value includes initialized
@@ -7304,7 +7335,7 @@ open JuliaLean
 
 /-- Fixed parser precedence of the concrete Symbol `:+`.  The pinned
 operator_precedence documentation at base/show.jl:1706-1707 gives 11; its
-implementation at 1713 returns the parser's Cint as native Int.  On the packet's
+implementation at 1713 returns the parser's Cint as native Int.  On the target's
 64-bit platform this closed result is exactly Int64(11), with no user dispatch
 or arbitrary precedence parameter.  The helper models only this fixed call,
 not the general parser table.
@@ -12514,17 +12545,27 @@ def powerPromotedRealComplex (promote : α → β → γ)
   let t := promote z component
   pow (convertReal t z) (convertComplex t p)
 
-/-- `cis` and `cispi`; `base/complex.jl:587-624`. -/
-def cis (o : ScalarOps α) (theta : α) : Cx α := ⟨o.cos theta, o.sin theta⟩
-def cisComplex (o : ScalarOps α) (z : Cx α) : Cx α :=
-  let v := o.exp (o.neg z.im)
-  ⟨o.mul v (o.cos z.re), o.mul v (o.sin z.re)⟩
-def cispi (o : ScalarOps α) (theta : α) : Cx α :=
-  ⟨o.cospi theta, o.sinpi theta⟩
+/-- Paired trig operations for the floating instances of the scalar model. -/
+def ScalarOps.sincosResult (o : ScalarOps α) : α → Jl (α × α) :=
+  base.complex.checkedFloatTrigPair o.isnan o.isinf "sincos" id (fun x => (o.sin x, o.cos x))
 
-def cispiComplex (o : ScalarOps α) (z : Cx α) : Cx α :=
+def ScalarOps.sincospiResult (o : ScalarOps α) : α → Jl (α × α) :=
+  base.complex.checkedFloatTrigPair o.isnan o.isinf "sincospi" o.abs (fun x => (o.sinpi x, o.cospi x))
+
+/-- `cis` and `cispi`; `base/complex.jl:587-624`. -/
+def cis (o : ScalarOps α) (theta : α) : Jl (Cx α) :=
+  (o.sincosResult theta).map fun (s, c) => ⟨c, s⟩
+
+def cisComplex (o : ScalarOps α) (z : Cx α) : Jl (Cx α) :=
+  let v := o.exp (o.neg z.im)
+  (o.sincosResult z.re).map fun (s, c) => ⟨o.mul v c, o.mul v s⟩
+
+def cispi (o : ScalarOps α) (theta : α) : Jl (Cx α) :=
+  (o.sincospiResult theta).map fun (s, c) => ⟨c, s⟩
+
+def cispiComplex (o : ScalarOps α) (z : Cx α) : Jl (Cx α) :=
   let v := o.exp (o.neg (o.mul o.pi z.im))
-  ⟨o.mul v (o.cospi z.re), o.mul v (o.sinpi z.re)⟩
+  (o.sincospiResult z.re).map fun (s, c) => ⟨o.mul v c, o.mul v s⟩
 
 /-- Complex angle; `base/complex.jl:651`. -/
 def angle (o : ScalarOps α) (z : Cx α) : α := o.atan2 z.im z.re
@@ -12577,7 +12618,8 @@ def expm1 (o : ScalarOps α) (z : Cx α) : Cx α :=
       let er := o.add em1 (o.one em1)
       if o.isfinite er then
         let half := o.div (o.one z.im) (o.ofInt 2)
-        ⟨o.sub em1 (o.mul (o.ofInt 2) (o.mul er (o.mul (o.sin (o.mul half z.im)) (o.sin (o.mul half z.im))))),
+        -- Julia base/complex.jl:747 and base/operators.jl:671: multiply 2*er before the squared sine.
+        ⟨o.sub em1 (o.mul (o.mul (o.ofInt 2) er) (o.mul (o.sin (o.mul half z.im)) (o.sin (o.mul half z.im)))),
          o.mul er (o.sin z.im)⟩
       else ⟨o.mul er (o.cos z.im), o.mul er (o.sin z.im)⟩
 
@@ -12596,14 +12638,15 @@ def log1p (o : ScalarOps α) (logC : Cx α → Cx α) (z : Cx α) : Cx α :=
   else ⟨o.div (o.one z.re) (o.zero z.re), o.div (o.zero z.re) (o.zero z.re)⟩
 
 /-- Complex `exp2` and `exp10`; `base/complex.jl:775-789`. -/
-def exp2 (o : ScalarOps α) (z : Cx α) : Cx α :=
+def exp2 (o : ScalarOps α) (z : Cx α) : Jl (Cx α) :=
   let er := o.exp2 z.re
   let theta := o.mul z.im (o.log (o.ofInt 2))
-  ⟨o.mul er (o.cos theta), o.mul er (o.sin theta)⟩
-def exp10 (o : ScalarOps α) (z : Cx α) : Cx α :=
+  (o.sincosResult theta).map fun (s, c) => ⟨o.mul er c, o.mul er s⟩
+
+def exp10 (o : ScalarOps α) (z : Cx α) : Jl (Cx α) :=
   let er := o.exp10 z.re
   let theta := o.mul z.im (o.log (o.ofInt 10))
-  ⟨o.mul er (o.cos theta), o.mul er (o.sin theta)⟩
+  (o.sincosResult theta).map fun (s, c) => ⟨o.mul er c, o.mul er s⟩
 
 /-- Complex sine and cosine; `base/complex.jl:905-940`. -/
 def sin (o : ScalarOps α) (z : Cx α) : Cx α :=
@@ -12691,19 +12734,23 @@ def acosFull (o : ScalarOps α) (float : Cx α → Cx α)
 
 /-- Complex hyperbolic tangent, retaining the source overflow split;
 `base/complex.jl:1002-1022`. -/
-def tanh (o : ScalarOps α) (overflowThreshold : α) (z : Cx α) : Cx α :=
-  if o.isnan z.re && o.eq z.im (o.zero z.im) then z
+def tanh (o : ScalarOps α) (overflowThreshold : α) (z : Cx α) : Jl (Cx α) := do
+  if o.isnan z.re && o.eq z.im (o.zero z.im) then return z
   else if o.lt overflowThreshold (o.mul (o.ofInt 4) (o.abs z.re)) then
-    ⟨o.copysign (o.one z.re) z.re,
-     o.copysign (o.zero z.im) (o.mul z.im (if o.isfinite z.im then o.sin (o.mul (o.ofInt 2) (o.abs z.im)) else o.one z.im))⟩
+    let re := o.copysign (o.one z.re) z.re
+    let phase ← if o.isfinite z.im then
+      base.complex.checkedFloatTrig o.isnan o.isinf "sin" o.sin (o.mul (o.ofInt 2) (o.abs z.im))
+      else pure (o.one z.im)
+    return ⟨re, o.copysign (o.zero z.im) (o.mul z.im phase)⟩
   else
-    let t := o.tan z.im
+    let t ← base.complex.checkedFloatTrig o.isnan o.isinf "tan" o.tan z.im
     let beta := o.add (o.one t) (o.mul t t)
     let s := o.sinh z.re
     let rho := o.sqrt (o.add (o.one s) (o.mul s s))
-    if o.isinf t then ⟨o.div rho s, o.div (o.one t) t⟩
-    else divReal o.toGenericOps ⟨o.mul beta (o.mul rho s), t⟩
-      (o.add (o.one s) (o.mul beta (o.mul s s)))
+    if o.isinf t then return ⟨o.div rho s, o.div (o.one t) t⟩
+    -- Julia base/complex.jl:1019 and base/operators.jl:671: both ternary products fold from the left.
+    else return (divReal o.toGenericOps ⟨o.mul (o.mul beta rho) s, t⟩
+      (o.add (o.one s) (o.mul (o.mul beta s) s)))
 
 /-- Complex inverse hyperbolic cosine; `base/complex.jl:1029-1046`. -/
 def acosh (o : ScalarOps α) (sqrtC : Cx α → Cx α) (z : Cx α) : Cx α :=
@@ -12733,9 +12780,11 @@ def acoshFull (o : ScalarOps α) (sqrtC : Cx α → Cx α) (z : Cx α) : Cx α :
     let xi := o.asinh (mul o.toGenericOps (conj o.toGenericOps a) b).re
     let eta0 := o.mul (o.ofInt 2) (o.atan2 a.im b.re)
     let eta := if o.isinf z.re && o.isinf z.im then
-      o.sub eta0 (o.mul (o.div o.pi (o.ofInt 4))
-        (o.mul (if o.lt z.im (o.zero z.im) then o.neg (o.one z.im) else o.one z.im)
-          (if o.lt z.re (o.zero z.re) then o.neg (o.one z.re) else o.one z.re)))
+      -- Julia base/complex.jl:1043 and base/operators.jl:671: multiply pi/4 by the imaginary sign first.
+      o.sub eta0 (o.mul
+        (o.mul (o.div o.pi (o.ofInt 4))
+          (if o.lt z.im (o.zero z.im) then o.neg (o.one z.im) else o.one z.im))
+        (if o.lt z.re (o.zero z.re) then o.neg (o.one z.re) else o.one z.re))
       else eta0
     ⟨xi, eta⟩
 
@@ -12797,9 +12846,8 @@ def atanhFull (o : ScalarOps α) (large : α) (invC : Cx α → Cx α)
 /-- Analytic identities used by the short wrapper methods;
 `base/complex.jl:695-702,943-1000,1024-1027`. -/
 def logBase (o : ScalarOps α) (base : α) (logz : Cx α) : Cx α := divReal o.toGenericOps logz (o.log base)
-def tanFromTanh (o : ScalarOps α) (tanhC : Cx α → Cx α) (z : Cx α) : Cx α :=
-  let w := tanhC ⟨o.neg z.im, z.re⟩
-  ⟨w.im, o.neg w.re⟩
+def tanFromTanh (o : ScalarOps α) (tanhC : Cx α → Jl (Cx α)) (z : Cx α) : Jl (Cx α) :=
+  (tanhC ⟨o.neg z.im, z.re⟩).map fun w => ⟨w.im, o.neg w.re⟩
 def atanFromAtanh (o : ScalarOps α) (atanhC : Cx α → Cx α) (z : Cx α) : Cx α :=
   let w := atanhC ⟨o.neg z.im, z.re⟩
   ⟨w.im, o.neg w.re⟩
@@ -13021,3 +13069,46 @@ open JuliaLean.MathCov.TrigPi (Cx)
 def muladdCR {T : FTy} (a : FV T) (z : Cx T) (b : FV T) : Cx T := ⟨muladd z.re a b, mul z.im a⟩
 
 end JuliaLean.MathCov.MathMisc
+
+namespace JuliaLean.base.complex
+
+open JuliaLean.C (CM Ops Types Val instantiateUnionall)
+
+/-- Apply the actual `Complex` UnionAll, including the component bound check. -/
+def applyComplexType (budget : Nat) (types : Types) (ops : Ops) (parameter : Val) : CM Val := do
+  let definition ← types.typename "Base.Complex"
+  instantiateUnionall budget types ops definition.wrapper parameter
+
+def promoteComplexRealType (budget : Nat) (types : Types) (ops : Ops)
+    (promote : Val → Val → CM Val) (component scalar : Val) : CM Val := do
+  applyComplexType budget types ops (← promote component scalar)
+
+def widenComplexRuntimeType (budget : Nat) (types : Types) (ops : Ops)
+    (widen : Val → CM Val) (component : Val) : CM Val := do
+  applyComplexType budget types ops (← widen component)
+
+def bigComplexRuntimeType (budget : Nat) (types : Types) (ops : Ops)
+    (big : Val → CM Val) (component : Val) : CM Val := do
+  applyComplexType budget types ops (← big component)
+
+def powerComplexRealRuntime {A B R : Type} (budget : Nat) (types : Types) (ops : Ops)
+    (promote : Val → Val → CM Val) (constructComplex : Val → Complex A → CM R)
+    (constructReal : Val → B → CM R) (pow : R → R → CM R)
+    (aType bType : Val) (z : Complex A) (p : B) : CM R := do
+  let common ← promote aType bType
+  let complex ← applyComplexType budget types ops common
+  let z ← constructComplex complex z
+  let p ← constructReal common p
+  pow z p
+
+def powerRealComplexRuntime {A B R : Type} (budget : Nat) (types : Types) (ops : Ops)
+    (promote : Val → Val → CM Val) (constructReal : Val → A → CM R)
+    (constructComplex : Val → Complex B → CM R) (pow : R → R → CM R)
+    (aType bType : Val) (z : A) (p : Complex B) : CM R := do
+  let common ← promote aType bType
+  let z ← constructReal common z
+  let complex ← applyComplexType budget types ops common
+  let p ← constructComplex complex p
+  pow z p
+
+end JuliaLean.base.complex

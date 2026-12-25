@@ -1,5 +1,6 @@
 import JuliaLean.CRuntime.WorldStop.C11
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 namespace JuliaLean.CRuntime.WorldStop
 
@@ -296,6 +297,33 @@ theorem stoppedWorldExcludesCriticalExecution_refuted :
   rw [replay, canonicalOutcome_violation.1] at noCritical
   cases noCritical
 
+def stoppedWorldExcludesCriticalExecutionReasonable : Prop :=
+  ∀ n (s : Machine n),
+    JuliaLean.Reasonable.ReasonableInt (n : Int) →
+    SourceReachableCheckpoint s →
+    ∀ schedule : List (Scheduled n),
+      JuliaLean.Reasonable.ReasonableInt (schedule.length : Int) →
+      let out := run s schedule
+      out.candidate.defined = true → PlatformTraceContract out →
+      out.criticalDuringGC = false
+
+theorem stoppedWorldExcludesCriticalExecutionReasonable_weaken :
+    stoppedWorldExcludesCriticalExecution → stoppedWorldExcludesCriticalExecutionReasonable :=
+  fun h n s _ hr schedule _ => h n s hr schedule
+
+theorem stoppedWorldExcludesCriticalExecutionReasonable_refuted :
+    ¬ stoppedWorldExcludesCriticalExecutionReasonable := by
+  intro h
+  have replay : run canonicalCheckpoint cachedPointerSchedule = canonicalOutcome :=
+    canonicalOutcome_source.symm
+  have noCritical := h 3 canonicalCheckpoint (by decide) canonicalCheckpoint_sourceReachable
+    cachedPointerSchedule (by decide)
+    (by rw [replay]; exact canonicalOutcome_defined)
+    (by rw [replay]; exact canonicalOutcome_platform)
+  change (run canonicalCheckpoint cachedPointerSchedule).criticalDuringGC = false at noCritical
+  rw [replay, canonicalOutcome_violation.1] at noCritical
+  cases noCritical
+
 def entries : List JuliaLean.Registry.Entry := [
   { id := "cruntime-world-stop-execution-safety"
     juliaFile := "src/safepoint.c"
@@ -306,6 +334,10 @@ def entries : List JuliaLean.Registry.Entry := [
     refutationEvidence := .modelCounterexample
     prop := ``stoppedWorldExcludesCriticalExecution
     thm := some ``stoppedWorldExcludesCriticalExecution_refuted
+    rprop := some ``stoppedWorldExcludesCriticalExecutionReasonable
+    rweaken := some ``stoppedWorldExcludesCriticalExecutionReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``stoppedWorldExcludesCriticalExecutionReasonable_refuted
     issue := "none found (queries: jl_safepoint_resume_thread GC; cached safepoint pointer; resume thread during GC); #62863 related outcome through cancellation/reset, not established as duplicate"
     notes := "One 167-source-step, 88-event global C11-defined trace begins at an assumed PublicAPIEntry, reaches the stopped checkpoint after 137 steps, and completes a cached page-3 check during the modeled collection phase. The model does not prove startup or adoption reachability of that entry, does not classify arbitrary client heap execution, and assumes every modeled protection event succeeds. No native Julia failure has been demonstrated." },
   { id := "cruntime-world-stop-raw-unsafe-window"

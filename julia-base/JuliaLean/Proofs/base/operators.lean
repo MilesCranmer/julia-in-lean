@@ -1,3 +1,4 @@
+import Std
 import JuliaLean.base.operators
 import JuliaLean.base.int
 import JuliaLean.base.float
@@ -9,6 +10,7 @@ import JuliaLean.src.runtime_intrinsics_c
 import JuliaLean.Proofs.base.float
 import JuliaLean.Proofs.base.int
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Specifications of `base/operators.jl`
@@ -363,6 +365,59 @@ theorem widenNoLoss_refuted : ¬ WidenNoLoss := by
           (JuliaLean.base.int.widenTo .u16 (JInt.lit .u8 255)).val)).val =
         (JInt.lit .u8 0).val - (JInt.lit .u8 255).val := by
     simpa [WidenNoLoss, JuliaLean.base.operators.widenValue,
+      JuliaLean.base.int.widenType, JuliaLean.base.int.widen_UInt8,
+      JuliaLean.base.int.widenTo, JInt.wrap] using hsub
+  have hvalue :
+      (JuliaLean.base.int.sub
+        (JInt.wrap .u16
+          (JuliaLean.base.int.widenTo .u16 (JInt.lit .u8 0)).val)
+        (JInt.wrap .u16
+          (JuliaLean.base.int.widenTo .u16 (JInt.lit .u8 255)).val)).val = 65281 := by
+    decide
+  have hexpected : (JInt.lit .u8 0).val - (JInt.lit .u8 255).val = -255 := by
+    decide
+  rw [hvalue, hexpected] at hsub'
+  omega
+
+def WidenNoLossReasonable : Prop :=
+  ∀ (t : IntTy) (x y : JInt t),
+    JuliaLean.Reasonable.ReasonableJInt x → JuliaLean.Reasonable.ReasonableJInt y →
+    let wx := JuliaLean.base.operators.widenValue
+      (fun input : Σ t : IntTy, JInt t => JuliaLean.base.int.widenType input.1)
+      (fun target input =>
+        (target, match target with
+          | none => input.2.val
+          | some wide => (JuliaLean.base.int.widenTo wide input.2).val))
+      (fun input => input) ⟨t, x⟩
+    let wy := JuliaLean.base.operators.widenValue
+      (fun input : Σ t : IntTy, JInt t => JuliaLean.base.int.widenType input.1)
+      (fun target input =>
+        (target, match target with
+          | none => input.2.val
+          | some wide => (JuliaLean.base.int.widenTo wide input.2).val))
+      (fun input => input) ⟨t, y⟩
+    let widenedAdd := match wx.1 with
+      | none => wx.2 + wy.2
+      | some wide => (JuliaLean.base.int.add (JInt.wrap wide wx.2) (JInt.wrap wide wy.2)).val
+    let widenedSub := match wx.1 with
+      | none => wx.2 - wy.2
+      | some wide => (JuliaLean.base.int.sub (JInt.wrap wide wx.2) (JInt.wrap wide wy.2)).val
+    widenedAdd = x.val + y.val ∧ widenedSub = x.val - y.val
+
+theorem WidenNoLossReasonable_weaken : WidenNoLoss → WidenNoLossReasonable :=
+  fun h t x y _ _ => h t x y
+
+theorem WidenNoLossReasonable_refuted : ¬ WidenNoLossReasonable := by
+  intro h
+  have hsub := (h .u8 (JInt.lit .u8 0) (JInt.lit .u8 255) (by decide) (by decide)).2
+  have hsub' :
+      (JuliaLean.base.int.sub
+        (JInt.wrap .u16
+          (JuliaLean.base.int.widenTo .u16 (JInt.lit .u8 0)).val)
+        (JInt.wrap .u16
+          (JuliaLean.base.int.widenTo .u16 (JInt.lit .u8 255)).val)).val =
+        (JInt.lit .u8 0).val - (JInt.lit .u8 255).val := by
+    simpa [WidenNoLossReasonable, JuliaLean.base.operators.widenValue,
       JuliaLean.base.int.widenType, JuliaLean.base.int.widen_UInt8,
       JuliaLean.base.int.widenTo, JInt.wrap] using hsub
   have hvalue :
@@ -3585,7 +3640,7 @@ _stable_typeof@1004: Internal type-tag selection for defined versus free type va
 
 end JuliaLean.Proofs.base.operators
 
-namespace JuliaLean.Proofs.base.operators.Archive20261101
+namespace JuliaLean.Proofs.base.operators.ArchiveSectionA
 
 open JuliaLean JuliaLean.base.operators JuliaLean.Proofs.base.operators
 
@@ -3601,19 +3656,19 @@ def CompositionAssociativePublic : Prop :=
     composedCall m (composeTwo (.composed (composeTwo f g)) h) args kw =
       composedCall m (composeTwo f (.composed (composeTwo g h))) args kw
 
-end JuliaLean.Proofs.base.operators.Archive20261101
+end JuliaLean.Proofs.base.operators.ArchiveSectionA
 
-namespace JuliaLean.ChatGPT.Batch6.Group2
+namespace JuliaLean.Derived.Topic6.Group2
 
 /-- Parenthesizing a composition either way has the same public call behavior. -/
 theorem OperatorsCompositionUnwrapping_proven :
-    JuliaLean.Proofs.base.operators.Archive20261101.CompositionAssociativePublic := by
+    JuliaLean.Proofs.base.operators.ArchiveSectionA.CompositionAssociativePublic := by
   intro F T V σ m f g h args kw _ _
   simp [JuliaLean.base.operators.composedCall, JuliaLean.base.operators.composeTwo,
     JuliaLean.base.operators.composed, JuliaLean.base.operators.unwrapComposed,
     JuliaLean.base.operators.unwrapComposedAny, List.append_assoc]
 
-end JuliaLean.ChatGPT.Batch6.Group2
+end JuliaLean.Derived.Topic6.Group2
 
 namespace JuliaLean.Proofs.base.operators
 
@@ -3635,6 +3690,8 @@ def entries : List Entry := [
     statement := "After widening any two fixed-width integers of one type, their sum and difference equal the mathematical results without overflow or precision loss.",
     source := "widen docstring base/operators.jl:955-964", status := .refuted,
     prop := ``WidenNoLoss, thm := some ``widenNoLoss_refuted,
+    rprop := some ``WidenNoLossReasonable, rweaken := some ``WidenNoLossReasonable_weaken,
+    rstatus := .refuted, rthm := some ``WidenNoLossReasonable_refuted,
     issue := "none found (queries: widen UInt; widen unsigned; widen subtraction; guaranteed not to overflow widen)",
     notes := "widen(UInt8(0)) - widen(typemax(UInt8)) is UInt16(65281), not -255, on both versions. The implementation may be intended; then the docstring overpromises." },
   { id := "operators-cmp-result-range", juliaFile := "base/operators.jl",
@@ -3839,8 +3896,8 @@ def entries : List Entry := [
     juliaFns := ["∘", "(c::ComposedFunction)(x...; kw...)"],
     statement := "Parenthesizing a composition either way gives the same observable result or error for every callable and argument list.",
     source := "base/operators.jl:1125-1129,1137-1138", status := .proven,
-    prop := ``JuliaLean.Proofs.base.operators.Archive20261101.CompositionAssociativePublic,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.OperatorsCompositionUnwrapping_proven }
+    prop := ``JuliaLean.Proofs.base.operators.ArchiveSectionA.CompositionAssociativePublic,
+    thm := some ``JuliaLean.Derived.Topic6.Group2.OperatorsCompositionUnwrapping_proven }
 ]
 
 end JuliaLean.Proofs.base.operators
@@ -4305,6 +4362,548 @@ theorem boolPrimitiveAlgebra_proven : BoolPrimitiveAlgebra := by
   intro Other S UserError ops value world
   cases value <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
+theorem genericIsequalProtocol_proven : GenericIsequalProtocol := by
+  intro A B Other S U ops x y world
+  have singletonSplit {T : Type} (before after : List T) (call only : T)
+      (h : [only] = before ++ call :: after) :
+      before = [] ∧ call = only ∧ after = [] := by
+    cases before with
+    | nil => simpa [List.cons.injEq, Eq.comm] using h
+    | cons first rest =>
+      have hl := congrArg List.length h
+      simp at hl
+  cases ha : ops.equal x y world with
+  | ok value after =>
+    cases value with
+    | bool answer =>
+      simp only [isequal, observedEqualityOps, observeCall, bind, EStateM.bind,
+        ha, List.nil_append, assertBool, pure, EStateM.pure]
+      refine ⟨⟨⟨⟨[], rfl⟩, fun _ => rfl, ⟨rfl, True.intro⟩, rfl, ?_⟩,
+        ?_, ?_⟩, rfl, ?_⟩
+      · intro before later call error h he
+        obtain ⟨rfl, rfl, rfl⟩ := singletonSplit before later call _ h
+        contradiction
+      · intro before later call value h he hbad
+        obtain ⟨rfl, rfl, rfl⟩ := singletonSplit before later call _ h
+        have hv := Except.ok.inj he
+        subst value
+        exact False.elim hbad
+      · intro error h
+        contradiction
+      · intro value final h
+        cases h
+        exact ⟨⟨.equality x y, .ok (.bool answer), world, after⟩,
+          List.mem_singleton_self _, rfl⟩
+    | other value =>
+      simp only [isequal, observedEqualityOps, observeCall, bind, EStateM.bind,
+        ha, List.nil_append, assertBool, throwThe, MonadExceptOf.throw]
+      refine ⟨⟨⟨⟨[], rfl⟩, ?_, ⟨rfl, True.intro⟩, rfl, ?_⟩,
+        ?_, ?_⟩, rfl, ?_⟩
+      · intro h
+        contradiction
+      · intro before later call error h he
+        obtain ⟨rfl, rfl, rfl⟩ := singletonSplit before later call _ h
+        contradiction
+      · intro before later call observed h _ _
+        obtain ⟨rfl, rfl, rfl⟩ := singletonSplit before later call _ h
+        exact ⟨rfl, rfl⟩
+      · intro error h
+        cases Option.some.inj h
+        exact Or.inr ⟨rfl, ⟨.equality x y, .ok (.other value), world, after⟩,
+          List.mem_singleton_self _, .other value, rfl, True.intro⟩
+      · intro answer final h
+        cases h
+  | error error after =>
+    simp only [isequal, observedEqualityOps, observeCall, bind, EStateM.bind,
+      ha, List.nil_append]
+    refine ⟨⟨⟨⟨[], rfl⟩, ?_, ⟨rfl, True.intro⟩, rfl, ?_⟩,
+      ?_, ?_⟩, rfl, ?_⟩
+    · intro h
+      contradiction
+    · intro before later call e h he
+      obtain ⟨rfl, rfl, rfl⟩ := singletonSplit before later call _ h
+      exact ⟨rfl, congrArg some (Except.error.inj he)⟩
+    · intro before later call value h he
+      obtain ⟨rfl, rfl, rfl⟩ := singletonSplit before later call _ h
+      contradiction
+    · intro e h
+      exact Or.inl ⟨⟨.equality x y, .error error, world, after⟩,
+        List.mem_singleton_self _, congrArg Except.error (Option.some.inj h)⟩
+    · intro answer final h
+      cases h
+
+private theorem traceSplitCons {T : Type} (first : T) (rest before after : List T)
+    (call : T) :
+    (first :: rest = before ++ call :: after) ↔
+      (before = [] ∧ first = call ∧ rest = after) ∨
+      (∃ initialPart, before = first :: initialPart ∧ rest = initialPart ++ call :: after) := by
+  constructor
+  · intro h
+    cases before with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at h
+      exact Or.inl ⟨rfl, h.1, h.2⟩
+    | cons head tail =>
+      simp only [List.cons_append, List.cons.injEq] at h
+      exact Or.inr ⟨tail, by rw [h.1], h.2⟩
+  · rintro (⟨rfl, rfl, rfl⟩ | ⟨initialPart, rfl, h⟩)
+    · rfl
+    · simpa only [List.cons_append] using congrArg (List.cons first) h
+
+private theorem signPartition_proven {A B Other S U : Type}
+    (ops : SignOps (EStateM (Error U) S) A B Other) (x : A) (y : B) (world : S) :
+    SignPartition ops x y world := by
+  unfold SignPartition SignTrichotomy SameEffects
+  cases leftRun : ops.signLeft x world with
+  | error error after =>
+    simp [signequal, signless, complementedSigns, bind, EStateM.bind, leftRun,
+      resultState, resultError]
+  | ok value middle =>
+    cases value with
+    | other value =>
+      simp [signequal, signless, complementedSigns, bind, EStateM.bind, leftRun,
+        complementBoolResult, assertBool, pure, EStateM.pure,
+        throwThe, MonadExceptOf.throw, resultState, resultError]
+    | bool left =>
+      cases rightRun : ops.signRight y middle with
+      | error error after =>
+        simp [signequal, signless, complementedSigns, bind, EStateM.bind, leftRun,
+          rightRun, complementBoolResult, assertBool, pure, EStateM.pure,
+          resultState, resultError]
+      | ok value after =>
+        cases value with
+        | other value =>
+          simp [signequal, signless, complementedSigns, bind, EStateM.bind, leftRun,
+            rightRun, complementBoolResult, assertBool, pure, EStateM.pure,
+            throwThe, MonadExceptOf.throw, resultState, resultError]
+        | bool right =>
+          cases left <;> cases right <;>
+            simp [signequal, signless, complementedSigns, bind, EStateM.bind, leftRun,
+              rightRun, complementBoolResult, assertBool, pure, EStateM.pure,
+              boolEqual, JuliaLean.base.operators.bitAnd, resultState, resultError]
+
+theorem signEqualProtocol_proven : SignEqualProtocol := by
+  intro A B Other S U ops x y world
+  have partition := signPartition_proven ops x y world
+  cases leftRun : ops.signLeft x world with
+  | error error after =>
+    simp [or_imp, exists_imp, signequal, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+      ComparisonProtocol, OrderedProtocol, callWord, operandCall, traceOf,
+      resultState, resultError, resultSucceeded, WorldChain, WorldConservation,
+      FailureIsTerminal, AssertionIsTerminal, ErrorsHaveSource, traceSplitCons,
+      partition] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok value middle =>
+    cases value with
+    | other value =>
+      simp [or_imp, exists_imp, signequal, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+        assertBool, throwThe, MonadExceptOf.throw, ComparisonProtocol, OrderedProtocol,
+        callWord, operandCall, traceOf, resultState, resultError, resultSucceeded,
+        WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+        ErrorsHaveSource, signAssertionBad, traceSplitCons, partition] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+    | bool left =>
+      cases rightRun : ops.signRight y middle with
+      | error error after =>
+        simp [or_imp, exists_imp, signequal, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+          rightRun, assertBool, pure, EStateM.pure, ComparisonProtocol, OrderedProtocol,
+          callWord, operandCall, traceOf, resultState, resultError, resultSucceeded,
+          WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+          ErrorsHaveSource, signAssertionBad, traceSplitCons, partition] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> injections <;> subst_vars <;> simp_all
+      | ok value after =>
+        cases value <;>
+          simp [or_imp, exists_imp, signequal, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+            rightRun, assertBool, pure, EStateM.pure, throwThe, MonadExceptOf.throw,
+            ComparisonProtocol, OrderedProtocol, callWord, operandCall, traceOf,
+            resultState, resultError, resultSucceeded, WorldChain, WorldConservation,
+            FailureIsTerminal, AssertionIsTerminal, ErrorsHaveSource,
+            signAssertionBad, traceSplitCons, partition] <;>
+            (repeat' first | intro _ | apply And.intro) <;>
+            subst_vars <;> injections <;> subst_vars <;> simp_all
+
+theorem signLessProtocol_proven : SignLessProtocol := by
+  intro A B Other S U ops x y world
+  have partition := signPartition_proven ops x y world
+  cases leftRun : ops.signLeft x world with
+  | error error after =>
+    simp [or_imp, exists_imp, signless, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+      ComparisonProtocol, OrderedProtocol, callWord, operandCall, traceOf,
+      resultState, resultError, resultSucceeded, WorldChain, WorldConservation,
+      FailureIsTerminal, AssertionIsTerminal, ErrorsHaveSource, traceSplitCons,
+      partition] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok value middle =>
+    cases value with
+    | other value =>
+      simp [or_imp, exists_imp, signless, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+        assertBool, throwThe, MonadExceptOf.throw, ComparisonProtocol, OrderedProtocol,
+        callWord, operandCall, traceOf, resultState, resultError, resultSucceeded,
+        WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+        ErrorsHaveSource, signAssertionBad, traceSplitCons, partition] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+    | bool left =>
+      cases rightRun : ops.signRight y middle with
+      | error error after =>
+        simp [or_imp, exists_imp, signless, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+          rightRun, assertBool, pure, EStateM.pure, ComparisonProtocol, OrderedProtocol,
+          callWord, operandCall, traceOf, resultState, resultError, resultSucceeded,
+          WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+          ErrorsHaveSource, signAssertionBad, traceSplitCons, partition] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> injections <;> subst_vars <;> simp_all
+      | ok value after =>
+        cases value with
+        | other value =>
+          simp [or_imp, exists_imp, signless, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+            rightRun, assertBool, pure, EStateM.pure, throwThe, MonadExceptOf.throw,
+            ComparisonProtocol, OrderedProtocol, callWord, operandCall, traceOf,
+            resultState, resultError, resultSucceeded, WorldChain, WorldConservation,
+            FailureIsTerminal, AssertionIsTerminal, ErrorsHaveSource,
+            signAssertionBad, traceSplitCons, partition] <;>
+            (repeat' first | intro _ | apply And.intro) <;>
+            subst_vars <;> injections <;> subst_vars <;> simp_all
+        | bool right =>
+          cases left <;> cases right <;>
+            simp [or_imp, exists_imp, signless, observedSignOps, observeCall, bind, EStateM.bind, leftRun,
+              rightRun, assertBool, pure, EStateM.pure, ComparisonProtocol,
+              OrderedProtocol, callWord, operandCall, traceOf, resultState,
+              resultError, resultSucceeded, WorldChain, WorldConservation,
+              FailureIsTerminal, AssertionIsTerminal, ErrorsHaveSource,
+              signAssertionBad, traceSplitCons, partition,
+              JuliaLean.base.operators.bitAnd] <;>
+              (repeat' first | intro _ | apply And.intro) <;>
+              subst_vars <;> injections <;> subst_vars <;> simp_all
+
+private theorem observeCall_singleForwarded {Event R S U : Type} (event : Event)
+    (action : EStateM (Error U) S R) (world : S) :
+    SingleForwarded world event (observeCall event action (world, [])) := by
+  cases h : action world with
+  | ok value final =>
+    simp only [observeCall, h, List.nil_append]
+    refine ⟨rfl, ⟨rfl, True.intro⟩, rfl, ?_, ?_, ?_⟩
+    · intro before after call error hsplit hout
+      rcases (traceSplitCons _ _ _ _ _).mp hsplit with ⟨_, rfl, _⟩ | ⟨part, _, hs⟩
+      · cases hout
+      · cases part <;> cases hs
+    · intro error he
+      cases he
+    · intro returned state hr
+      cases hr
+      exact ⟨_, List.mem_singleton_self _, rfl⟩
+  | error error final =>
+    simp only [observeCall, h, List.nil_append]
+    refine ⟨rfl, ⟨rfl, True.intro⟩, rfl, ?_, ?_, ?_⟩
+    · intro before after call failure hsplit hout
+      rcases (traceSplitCons _ _ _ _ _).mp hsplit with ⟨_, rfl, rfl⟩ | ⟨part, _, hs⟩
+      · exact ⟨rfl, congrArg some (Except.error.inj hout)⟩
+      · cases part <;> cases hs
+    · intro failure he
+      exact Or.inl ⟨_, List.mem_singleton_self _, congrArg Except.error (Option.some.inj he)⟩
+    · intro returned state hr
+      cases hr
+
+theorem boolDispatchProtocol_proven : BoolDispatchProtocol := by
+  intro Other S U ops x y world
+  constructor
+  · cases x
+    · exact ⟨rfl, rfl, rfl⟩
+    · exact observeCall_singleForwarded _ _ _
+  · cases x <;> cases y
+    · exact ⟨⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩⟩
+    all_goals exact ⟨observeCall_singleForwarded _ _ _, observeCall_singleForwarded _ _ _⟩
+
+private def prependComparisonTrace {A B Other R S U : Type}
+    (prior : List (CallObservation (CallEvent A B Other) (Value Other) S U)) :
+    ComparisonObservation S A B Other R U → ComparisonObservation S A B Other R U
+  | .ok value state => .ok value (state.1, prior ++ state.2)
+  | .error error state => .error error (state.1, prior ++ state.2)
+
+private theorem prependComparisonTrace_append {A B Other R S U : Type}
+    (left right : List (CallObservation (CallEvent A B Other) (Value Other) S U))
+    (result : ComparisonObservation S A B Other R U) :
+    prependComparisonTrace left (prependComparisonTrace right result) =
+      prependComparisonTrace (left ++ right) result := by
+  cases result <;> simp only [prependComparisonTrace, List.append_assoc]
+
+private theorem callWord_cons_operand {A B Other S U : Type}
+    (call : CallObservation (CallEvent A B Other) (Value Other) S U)
+    (trace : List (CallObservation (CallEvent A B Other) (Value Other) S U)) :
+    callWord operandCall (call :: trace) =
+      (operandCall call.event).toList ++ callWord operandCall trace := by
+  unfold callWord
+  rw [List.filterMap_cons]
+  cases operandCall call.event <;> rfl
+
+private theorem comparisonProtocol_prepend {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} {word : List (OperandCall A B)}
+    {call : CallObservation (CallEvent A B Other) (Value Other) S U}
+    {result : ComparisonObservation S A B Other R U} {value : Value Other}
+    (hout : call.outcome = .ok value) (hvalid : ¬ bad call.event value)
+    (h : ComparisonProtocol call.after bad word result) :
+    ComparisonProtocol call.before bad ((operandCall call.event).toList ++ word)
+      (prependComparisonTrace [call] result) := by
+  have htrace : traceOf (prependComparisonTrace [call] result) = call :: traceOf result := by
+    cases result <;> rfl
+  have hstate : (resultState (prependComparisonTrace [call] result)).1 =
+      (resultState result).1 := by cases result <;> rfl
+  have herror : resultError (prependComparisonTrace [call] result) = resultError result := by
+    cases result <;> rfl
+  have hsuccess : resultSucceeded (prependComparisonTrace [call] result) =
+      resultSucceeded result := by cases result <;> rfl
+  rcases h with ⟨⟨⟨suffix, hprefix⟩, hfull, hchain, hfinal, hfails⟩, hassert, hsource⟩
+  refine ⟨⟨⟨suffix, ?_⟩, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+  · rw [htrace, callWord_cons_operand, List.append_assoc, hprefix]
+  · intro hok
+    rw [hsuccess] at hok
+    rw [htrace, callWord_cons_operand, hfull hok]
+  · rw [htrace]
+    exact ⟨rfl, hchain⟩
+  · unfold WorldConservation at hfinal ⊢
+    rw [hstate, htrace]
+    by_cases hnil : traceOf result = []
+    · rw [hnil] at hfinal ⊢
+      exact hfinal
+    · rw [List.getLast?_cons_of_ne_nil hnil]
+      cases hl : (traceOf result).getLast? with
+      | none => exact (hnil (List.getLast?_eq_none_iff.mp hl)).elim
+      | some last => simpa only [hl, Option.map_some, Option.getD_some] using hfinal
+  · intro before after failed error hsplit herr
+    rw [htrace] at hsplit
+    rw [herror]
+    rcases (traceSplitCons _ _ _ _ _).mp hsplit with ⟨_, rfl, _⟩ | ⟨part, _, hpart⟩
+    · rw [hout] at herr
+      cases herr
+    · exact hfails part after failed error hpart herr
+  · intro before after asserted returned hsplit hok hbad
+    rw [htrace] at hsplit
+    rw [herror]
+    rcases (traceSplitCons _ _ _ _ _).mp hsplit with ⟨_, rfl, _⟩ | ⟨part, _, hpart⟩
+    · rw [hout] at hok
+      cases Except.ok.inj hok
+      exact (hvalid hbad).elim
+    · exact hassert part after asserted returned hpart hok hbad
+  · intro error herr
+    rw [herror] at herr
+    rw [htrace]
+    rcases hsource error herr with ⟨failed, hmem, he⟩ | ⟨he, asserted, hmem, v, hv, hbad⟩
+    · exact Or.inl ⟨failed, List.mem_cons_of_mem _ hmem, he⟩
+    · exact Or.inr ⟨he, asserted, List.mem_cons_of_mem _ hmem, v, hv, hbad⟩
+
+private theorem comparisonProtocol_terminal {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} (word : List (OperandCall A B))
+    (call : CallObservation (CallEvent A B Other) (Value Other) S U)
+    (error : Error U)
+    (h : call.outcome = .error error ∨
+      error = .inl .typeError ∧ ∃ value, call.outcome = .ok value ∧ bad call.event value) :
+    ComparisonProtocol (R := R) call.before bad ((operandCall call.event).toList ++ word)
+      (.error error (call.after, [call])) := by
+  refine ⟨⟨⟨word, ?_⟩, False.elim, ⟨rfl, True.intro⟩, rfl, ?_⟩, ?_, ?_⟩
+  · change callWord operandCall [call] ++ word = _
+    rw [callWord_cons_operand]
+    simp only [callWord, List.filterMap_nil, List.append_nil]
+  · intro before after failed e hsplit he
+    rcases (traceSplitCons _ _ _ _ _).mp hsplit with ⟨_, rfl, rfl⟩ | ⟨part, _, hs⟩
+    · rcases h with he' | ⟨_, v, hv, _⟩
+      · exact ⟨rfl, congrArg some (Except.error.inj (he'.symm.trans he))⟩
+      · rw [hv] at he
+        cases he
+    · cases part <;> cases hs
+  · intro before after asserted returned hsplit he _
+    rcases (traceSplitCons _ _ _ _ _).mp hsplit with ⟨_, rfl, rfl⟩ | ⟨part, _, hs⟩
+    · rcases h with he' | ⟨he', _⟩
+      · rw [he'] at he
+        cases he
+      · exact ⟨rfl, congrArg some he'⟩
+    · cases part <;> cases hs
+  · intro e he
+    cases Option.some.inj he
+    rcases h with h | ⟨h, v, hv, hbad⟩
+    · exact Or.inl ⟨call, List.mem_singleton_self _, h⟩
+    · exact Or.inr ⟨h, call, List.mem_singleton_self _, v, hv, hbad⟩
+
+/-- Check a continuation against the remaining operand calls independently of
+the trace already recorded by the enclosing expression. -/
+private def ComparisonRun {A B Other R S U : Type}
+    (bad : CallEvent A B Other → Value Other → Prop) (word : List (OperandCall A B))
+    (action : ComparisonObserved S A B Other U R) : Prop :=
+  ∀ world prior, ∃ result,
+    action (world, prior) = prependComparisonTrace prior result ∧
+    ComparisonProtocol world bad word result
+
+private theorem comparisonRun_pure {A B Other R S U : Type}
+    (bad : CallEvent A B Other → Value Other → Prop) (value : R) :
+    ComparisonRun (S := S) (U := U) bad [] (pure value) := by
+  intro world prior
+  refine ⟨.ok value (world, []), by simp [pure, EStateM.pure, prependComparisonTrace],
+    ⟨⟨⟨[], rfl⟩, fun _ => rfl, True.intro, rfl, ?_⟩, ?_, ?_⟩⟩
+  · intro before after call error hs _
+    cases before <;> cases hs
+  · intro before after call returned hs _ _
+    cases before <;> cases hs
+  · intro error he
+    cases he
+
+private theorem comparisonRun_call {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} (event : CallEvent A B Other)
+    (action : EStateM (Error U) S (Value Other)) (word : List (OperandCall A B))
+    (next : Value Other → ComparisonObserved S A B Other U R)
+    (hnext : ∀ value, ¬ bad event value → ComparisonRun bad word (next value))
+    (hbad : ∀ value, bad event value → ∀ world prior,
+      next value (world, prior) = .error (.inl .typeError) (world, prior)) :
+    ComparisonRun bad ((operandCall event).toList ++ word) (observeCall event action >>= next) := by
+  classical
+  intro world prior
+  cases h : action world with
+  | error error final =>
+    let call : CallObservation (CallEvent A B Other) (Value Other) S U :=
+      ⟨event, .error error, world, final⟩
+    exact ⟨.error error (final, [call]), by simp only [bind, EStateM.bind, observeCall, h,
+      prependComparisonTrace, call], comparisonProtocol_terminal word call error (Or.inl rfl)⟩
+  | ok value middle =>
+    let call : CallObservation _ _ _ U := ⟨event, .ok value, world, middle⟩
+    by_cases hv : bad event value
+    · refine ⟨.error (.inl .typeError) (middle, [call]), ?_,
+        comparisonProtocol_terminal word call _ (Or.inr ⟨rfl, value, rfl, hv⟩)⟩
+      simp only [bind, EStateM.bind, observeCall, h, hbad value hv, prependComparisonTrace, call]
+    · obtain ⟨result, hresult, hr⟩ := hnext value hv middle (prior ++ [call])
+      refine ⟨prependComparisonTrace [call] result, ?_, comparisonProtocol_prepend rfl hv hr⟩
+      simp only [bind, EStateM.bind, observeCall, h, prependComparisonTrace_append]
+      exact hresult
+
+private theorem comparisonRun_call_unchecked {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} (event : CallEvent A B Other)
+    (action : EStateM (Error U) S (Value Other)) (word : List (OperandCall A B))
+    (next : Value Other → ComparisonObserved S A B Other U R)
+    (safe : ∀ value, ¬ bad event value)
+    (hnext : ∀ value, ComparisonRun bad word (next value)) :
+    ComparisonRun bad ((operandCall event).toList ++ word) (observeCall event action >>= next) :=
+  comparisonRun_call event action word next (fun value _ => hnext value)
+    (fun value h => (safe value h).elim)
+
+private theorem comparisonRun_start {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} {word : List (OperandCall A B)}
+    {action : ComparisonObserved S A B Other U R}
+    (h : ComparisonRun bad word action) (hn : word ≠ []) (world : S) :
+    ComparisonProtocol world bad word (action (world, [])) ∧
+      traceOf (action (world, [])) ≠ [] := by
+  obtain ⟨result, hr, hp⟩ := h world []
+  have hnil : prependComparisonTrace [] result = result := by
+    cases result <;> rfl
+  rw [hr, hnil]
+  refine ⟨hp, ?_⟩
+  intro ht
+  cases result with
+  | ok value final =>
+    have hw := hp.1.2.1 (by trivial)
+    rw [ht] at hw
+    exact hn hw.symm
+  | error error final =>
+    rcases hp.2.2 error rfl with ⟨call, hm, _⟩ | ⟨_, call, hm, _, _, _⟩
+    all_goals
+      rw [ht] at hm
+      cases hm
+
+private theorem comparisonRun_bindNot {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} {word : List (OperandCall A B)}
+    (ops : BoolOps (EStateM (Error U) S) Other) (arg : Value Other)
+    (next : Value Other → ComparisonObserved S A B Other U R)
+    (safe : ∀ arg value, ¬ bad (.negate arg) value)
+    (hnext : ∀ value, ComparisonRun bad word (next value)) :
+    ComparisonRun bad word (notValue (observedBoolOps ops) arg >>= next) := by
+  cases arg with
+  | bool bit => exact hnext (.bool (!bit))
+  | other arg => exact comparisonRun_call_unchecked (.negate arg) _ word next (safe arg) hnext
+
+private theorem comparisonRun_bindAnd {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} {word : List (OperandCall A B)}
+    (ops : BoolOps (EStateM (Error U) S) Other) (left right : Value Other)
+    (next : Value Other → ComparisonObserved S A B Other U R)
+    (safe : ∀ left right value, ¬ bad (.conjunction left right) value)
+    (hnext : ∀ value, ComparisonRun bad word (next value)) :
+    ComparisonRun bad word (andValue (observedBoolOps ops) left right >>= next) := by
+  cases left <;> cases right
+  · exact hnext (.bool (JuliaLean.base.operators.bitAnd _ _))
+  all_goals exact comparisonRun_call_unchecked (.conjunction _ _) _ word next (safe _ _) hnext
+
+private theorem comparisonRun_bindOr {A B Other R S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop} {word : List (OperandCall A B)}
+    (ops : BoolOps (EStateM (Error U) S) Other) (left right : Value Other)
+    (next : Value Other → ComparisonObserved S A B Other U R)
+    (safe : ∀ left right value, ¬ bad (.disjunction left right) value)
+    (hnext : ∀ value, ComparisonRun bad word (next value)) :
+    ComparisonRun bad word (orValue (observedBoolOps ops) left right >>= next) := by
+  cases left <;> cases right
+  · exact hnext (.bool (JuliaLean.base.operators.bitOr _ _))
+  all_goals exact comparisonRun_call_unchecked (.disjunction _ _) _ word next (safe _ _) hnext
+
+private theorem comparisonRun_or {A B Other S U : Type}
+    {bad : CallEvent A B Other → Value Other → Prop}
+    (ops : BoolOps (EStateM (Error U) S) Other) (left right : Value Other)
+    (safe : ∀ left right value, ¬ bad (.disjunction left right) value) :
+    ComparisonRun bad [] (orValue (observedBoolOps ops) left right) := by
+  simpa only [bind_pure] using
+    comparisonRun_bindOr ops left right pure safe (comparisonRun_pure bad)
+
+theorem floatFloatIsequalProtocol_proven : FloatFloatIsequalProtocol := by
+  intro A B Other S U ops x y world
+  refine comparisonRun_start ?_ (List.cons_ne_nil _ _) world
+  unfold isequalFloatFloat observedFloatEqualOps
+  refine comparisonRun_call_unchecked (.nanLeft x) (ops.nanLeft x)
+    [.nanRight y, .signEqual x y, .equality x y] _ (fun _ => id) ?_
+  intro leftNan
+  refine comparisonRun_call_unchecked (.nanRight y) (ops.nanRight y)
+    [.signEqual x y, .equality x y] _ (fun _ => id) ?_
+  intro rightNan
+  refine comparisonRun_bindAnd ops.boolOps leftNan rightNan _ (fun _ _ _ => id) ?_
+  intro bothNan
+  refine comparisonRun_call_unchecked (.signEqual x y) (ops.signEqual x y)
+    [.equality x y] _ (fun _ => id) ?_
+  intro sameSign
+  refine comparisonRun_call (.equality x y) (ops.equal x y) [] _ ?_ ?_
+  · intro value valid
+    cases value with
+    | other value => exact (valid True.intro).elim
+    | bool equalBool =>
+      refine comparisonRun_bindAnd ops.boolOps sameSign (.bool equalBool) _ (fun _ _ _ => id) ?_
+      intro signedEqual
+      exact comparisonRun_or ops.boolOps bothNan signedEqual (fun _ _ _ => id)
+  · intro value invalid world prior
+    cases value with
+    | other value => rfl
+    | bool equalBool => exact False.elim invalid
+
+theorem realFloatIsequalProtocol_proven : RealFloatIsequalProtocol :=
+  floatFloatIsequalProtocol_proven
+
+theorem floatFloatIslessProtocol_proven : FloatFloatIslessProtocol := by
+  intro A B Other S U ops x y world
+  refine comparisonRun_start ?_ (List.cons_ne_nil _ _) world
+  unfold islessFloatFloat observedFloatLessOps
+  refine comparisonRun_call_unchecked (.nanLeft x) (ops.nanLeft x)
+    [.nanRight y, .signLess x y, .less x y] _ (fun _ => id) ?_
+  intro leftNan
+  refine comparisonRun_bindNot ops.boolOps leftNan _ (fun _ _ => id) ?_
+  intro leftOrdered
+  refine comparisonRun_call_unchecked (.nanRight y) (ops.nanRight y)
+    [.signLess x y, .less x y] _ (fun _ => id) ?_
+  intro rightNan
+  refine comparisonRun_call_unchecked (.signLess x y) (ops.signLess x y)
+    [.less x y] _ (fun _ => id) ?_
+  intro signsLess
+  refine comparisonRun_bindOr ops.boolOps rightNan signsLess _ (fun _ _ _ => id) ?_
+  intro rightOrSign
+  refine comparisonRun_bindAnd ops.boolOps leftOrdered rightOrSign _ (fun _ _ _ => id) ?_
+  intro orderedPart
+  refine comparisonRun_call_unchecked (.less x y) (ops.less x y) [] _ (fun _ => id) ?_
+  intro numericLess
+  exact comparisonRun_or ops.boolOps orderedPart numericLess (fun _ _ _ => id)
+
 end JuliaLean.Proofs.base.operators.Models2Group15
 
 namespace JuliaLean.Proofs.base.operators
@@ -4316,40 +4915,40 @@ def Models2Group15.entriesInitial15 : List Entry := [
     juliaFns := ["isequal(x, y)"],
     statement := "Generic isequal makes exactly one equality call with the original operands, preserves its Boolean answer and visible state, propagates selected errors, and rejects non-Bool results with TypeError.",
     source := "base/operators.jl:196; doc/src/manual/types.md:67-83; invariant of observed dispatch and Bool assertion",
-    status := .todo, prop := ``Models2Group15.GenericIsequalProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.GenericIsequalProtocol, thm := ``Models2Group15.genericIsequalProtocol_proven },
   { id := "operators-signequal-partition", juliaFile := "base/operators.jl",
     juliaFns := ["signequal(x, y)"],
     statement := "The internal sign-equality helper checks signs left to right with exact assertion/error effects and participates in a three-way partition of the two sampled sign bits without assumptions on signbit methods.",
     source := "base/operators.jl:198-199; doc/src/manual/types.md:67-83; internal sign partition invariant",
-    status := .todo, prop := ``Models2Group15.SignEqualProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.SignEqualProtocol, thm := ``Models2Group15.signEqualProtocol_proven },
   { id := "operators-signless-partition", juliaFile := "base/operators.jl",
     juliaFns := ["signless(x, y)"],
     statement := "The internal sign-order helper eagerly checks both signs unless an error or assertion stops it, shares the sign partition and effects, and can return true only for a negative first sign and nonnegative second sign.",
     source := "base/operators.jl:198-199; doc/src/manual/mathematical-operations.md:472-480; internal sign order invariant",
-    status := .todo, prop := ``Models2Group15.SignLessProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.SignLessProtocol, thm := ``Models2Group15.signLessProtocol_proven },
   { id := "operators-isequal-floatfloat-effects", juliaFile := "base/operators.jl",
     juliaFns := ["isequal(x::AbstractFloat, y::AbstractFloat)"],
     statement := "Float equality's operand-query projection is an ordered prefix of NaN-left, NaN-right, sign-equality, and equality and is complete on success; observed failures terminate unchanged, worlds form a continuous chain, and equality has the specified Bool assertion.",
     source := "base/operators.jl:201; eager evaluation and explicit Bool assertion invariant",
-    status := .todo, prop := ``Models2Group15.FloatFloatIsequalProtocol, thm := none,
+    status := .proven, prop := ``Models2Group15.FloatFloatIsequalProtocol, thm := some ``Models2Group15.floatFloatIsequalProtocol_proven,
     notes := "Independent invariant, not an exhaustive semantic specification: Boolean-operation events are projected out of the call-order condition." },
   { id := "operators-isequal-realfloat-effects", juliaFile := "base/operators.jl",
     juliaFns := ["isequal(x::Real, y::AbstractFloat)"],
     statement := "Mixed Real/AbstractFloat equality preserves separately typed operand identities in its ordered operand-query prefix, completes that projection on success, propagates observed failures unchanged, keeps worlds continuous, and checks the equality Bool assertion.",
     source := "base/operators.jl:202; eager evaluation and explicit Bool assertion invariant",
-    status := .todo, prop := ``Models2Group15.RealFloatIsequalProtocol, thm := none,
+    status := .proven, prop := ``Models2Group15.RealFloatIsequalProtocol, thm := some ``Models2Group15.realFloatIsequalProtocol_proven,
     notes := "Independent invariant, not an exhaustive semantic specification: Boolean-operation events are projected out of the call-order condition." },
   { id := "operators-isless-floatfloat-effects", juliaFile := "base/operators.jl",
     juliaFns := ["isless(x::AbstractFloat, y::AbstractFloat)"],
     statement := "Float isless preserves the ordered NaN-left, NaN-right, sign-order, and less-than operand-query prefix and completes it on success; worlds are continuous, every returned error has an observed call origin, and every observed failure terminates unchanged.",
     source := "base/operators.jl:240; eager evaluation and exception-origin invariant",
-    status := .todo, prop := ``Models2Group15.FloatFloatIslessProtocol, thm := none,
+    status := .proven, prop := ``Models2Group15.FloatFloatIslessProtocol, thm := some ``Models2Group15.floatFloatIslessProtocol_proven,
     notes := "Independent invariant, not an exhaustive semantic specification: Boolean-operation events are projected out of the call-order condition, and no predicate Bool assertion is assumed." },
   { id := "operators-boolean-dispatch-boundary", juliaFile := "base/operators.jl",
     juliaFns := ["isequal(x::AbstractFloat, y::AbstractFloat)", "isequal(x::Real, y::AbstractFloat)", "isless(x::AbstractFloat, y::AbstractFloat)"],
     statement := "The required Boolean-dispatch helpers invoke no user code for concrete Bool arguments; every non-Bool selected operation forwards one call with unchanged operands, returned object, visible state, and exception.",
     source := "base/operators.jl:201-202,240; necessary concrete callees base/essentials.jl:1294 and base/bool.jl:14-15",
-    status := .todo, prop := ``Models2Group15.BoolDispatchProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.BoolDispatchProtocol, thm := some ``Models2Group15.boolDispatchProtocol_proven },
   { id := "operators-boolean-primitive-algebra", juliaFile := "base/operators.jl",
     juliaFns := ["isequal(x::AbstractFloat, y::AbstractFloat)", "isequal(x::Real, y::AbstractFloat)", "isless(x::AbstractFloat, y::AbstractFloat)"],
     statement := "The necessary concrete Bool helpers satisfy double-negation, conjunction/disjunction idempotence, contradiction with the complement, and excluded middle, for both Bool values and arbitrary surrounding state/other-type dispatch.",
@@ -4693,13 +5292,124 @@ theorem islessRealObservationProtocol_proven : IslessRealObservationProtocol := 
   intro A B R S U ops x y initial
   exact observeCall_forward _ _ _
 
+theorem notEqualObservationProtocol_proven : NotEqualObservationProtocol := by
+  intro A B Other S U ops x y initial
+  cases equalRun : ops.equal x y initial with
+  | error error after =>
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.notEqual, comparisonObserveNotEqual,
+      observeCall, bind, EStateM.bind, equalRun, traceOf, resultState, resultError,
+      resultSucceeded, ComparisonWorldChain, WorldConservation, FailureIsTerminal,
+      ErrorsHaveSource, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok value middle =>
+    cases value with
+    | bool bit =>
+      cases bit <;>
+        simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.notEqual, comparisonObserveNotEqual,
+          JuliaLean.base.operators.Models2Group15.notValue, observeCall, bind,
+          EStateM.bind, equalRun, pure, EStateM.pure, traceOf, resultState,
+          resultError, resultSucceeded, ComparisonWorldChain, WorldConservation,
+          FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> simp_all
+    | other other =>
+      cases negateRun : ops.boolOps.notOther other middle <;>
+        simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.notEqual, comparisonObserveNotEqual,
+          JuliaLean.base.operators.Models2Group15.notValue, comparisonObserveBool,
+          observeCall, bind, EStateM.bind, equalRun, negateRun, traceOf, resultState,
+          resultError, resultSucceeded, ComparisonWorldChain, WorldConservation,
+          FailureIsTerminal, ErrorsHaveSource, ComparisonLastOutcome, traceSplitCons] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> simp_all
+
+theorem lessEqualObservationProtocol_proven : LessEqualObservationProtocol := by
+  intro A B Other S U ops x y initial
+  cases lessRun : ops.less x y initial with
+  | error error after =>
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.lessEqual, comparisonObserveLessEqual,
+      observeCall, bind, EStateM.bind, lessRun, traceOf, resultState, resultError,
+      ComparisonWorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+      traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok left middle =>
+    cases equalRun : ops.equal x y middle with
+    | error error after =>
+      simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.lessEqual, comparisonObserveLessEqual,
+        observeCall, bind, EStateM.bind, lessRun, equalRun, traceOf, resultState,
+        resultError, ComparisonWorldChain, WorldConservation, FailureIsTerminal,
+        ErrorsHaveSource, traceSplitCons] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+    | ok right after =>
+      cases left with
+      | bool left =>
+        cases right with
+        | bool right =>
+          cases left <;> cases right <;>
+            simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.lessEqual,
+              comparisonObserveLessEqual, JuliaLean.base.operators.Models2Group15.orValue,
+              JuliaLean.base.operators.bitOr, observeCall, bind, EStateM.bind,
+              lessRun, equalRun, pure, EStateM.pure, traceOf, resultState, resultError,
+              ComparisonWorldChain, WorldConservation, FailureIsTerminal,
+              ErrorsHaveSource, traceSplitCons] <;>
+              (repeat' first | intro _ | apply And.intro) <;>
+              subst_vars <;> injections <;> subst_vars <;> simp_all
+        | other right =>
+          cases orRun : ops.boolOps.orOther (.bool left) (.other right) after <;>
+            simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.lessEqual,
+              comparisonObserveLessEqual, JuliaLean.base.operators.Models2Group15.orValue,
+              comparisonObserveBool, observeCall, bind, EStateM.bind,
+              lessRun, equalRun, orRun, traceOf, resultState, resultError,
+              ComparisonWorldChain, WorldConservation, FailureIsTerminal,
+              ErrorsHaveSource, ComparisonLastOutcome, traceSplitCons] <;>
+              (repeat' first | intro _ | apply And.intro) <;>
+              subst_vars <;> injections <;> subst_vars <;> simp_all
+      | other left =>
+        cases orRun : ops.boolOps.orOther (.other left) right after <;>
+          simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.lessEqual,
+            comparisonObserveLessEqual, JuliaLean.base.operators.Models2Group15.orValue,
+            comparisonObserveBool, observeCall, bind, EStateM.bind,
+            lessRun, equalRun, orRun, traceOf, resultState, resultError,
+            ComparisonWorldChain, WorldConservation, FailureIsTerminal,
+            ErrorsHaveSource, ComparisonLastOutcome, traceSplitCons] <;>
+            (repeat' first | intro _ | apply And.intro) <;>
+            subst_vars <;> injections <;> subst_vars <;> simp_all
+
+theorem greaterObservationProtocol_proven : GreaterObservationProtocol := by
+  intro A B Other R S U ops x y initial
+  cases leftRun : ops.unorderedLeft x initial
+  case' ok left middle =>
+    cases left
+    case' bool left =>
+      cases left
+      case' true => cases finalRun : ops.lessForward x y middle
+      case' false =>
+        cases rightRun : ops.unorderedRight y middle
+        case' ok right after =>
+          cases right
+          case' bool right =>
+            cases right
+            case' true => cases finalRun : ops.lessForward x y after
+            case' false => cases finalRun : ops.lessBackward y x after
+  all_goals
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.isgreater,
+      comparisonObserveGreater, comparisonObserveCall, bind, EStateM.bind,
+      JuliaLean.base.operators.Models2Group15.assertBool, throwThe, MonadExceptOf.throw, leftRun, *,
+      pure, EStateM.pure, traceOf, resultState, resultError,
+      ComparisonWorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+      ErrorsHaveSource, comparisonGreaterBadAssertion, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> (try injections) <;> subst_vars <;> try simp_all
+
 /-- Registry additions for the five completed comparison models. -/
 def entriesComparison15 : List JuliaLean.Registry.Entry := [
   { id := "operators-isgreater-effects", juliaFile := "base/operators.jl",
     juliaFns := ["isgreater(x, y)"],
     statement := "For arbitrary stateful and throwing dispatch methods, isgreater checks only reached unordered predicates, chooses one justified ordering direction with the original arguments, preserves its unrestricted result, and introduces no unrecorded state changes or errors except terminal TypeError for a non-Bool condition.",
     source := "base/operators.jl:252-295; doc/src/manual/control-flow.md (short-circuit evaluation); doc/src/manual/types.md:67-83",
-    status := .todo, prop := ``GreaterObservationProtocol, thm := none },
+    status := .proven, prop := ``GreaterObservationProtocol, thm := some ``greaterObservationProtocol_proven },
   { id := "operators-isunordered-float-effects", juliaFile := "base/operators.jl",
     juliaFns := ["isunordered(x::AbstractFloat)"],
     statement := "AbstractFloat isunordered calls the selected isnan exactly once on its operand and preserves its arbitrary result, exception, and world transition without adding a Bool assertion.",
@@ -4708,13 +5418,13 @@ def entriesComparison15 : List JuliaLean.Registry.Entry := [
   { id := "operators-not-equal-effects", juliaFile := "base/operators.jl",
     juliaFns := ["!=(x, y)"],
     statement := "Generic != calls equality once, complements a Bool result without custom dispatch, or passes a non-Bool result unchanged to one selected negation and preserves its outcome; all call arguments, effects, and errors are retained without assumed callee laws.",
-    source := "base/operators.jl:319-338; base/essentials.jl:1294", status := .todo,
-    prop := ``NotEqualObservationProtocol, thm := none },
+    source := "base/operators.jl:319-338; base/essentials.jl:1294", status := .proven,
+    prop := ``NotEqualObservationProtocol, thm := ``notEqualObservationProtocol_proven },
   { id := "operators-less-equal-effects", juliaFile := "base/operators.jl",
     juliaFns := ["<=(x, y)"],
     statement := "Generic <= evaluates < and then == eagerly on the original arguments, returns false for two Bool outcomes exactly when both are false, otherwise calls the selected disjunction once with those outcomes in order, and preserves all effects and exceptions.",
-    source := "base/operators.jl:446-467; base/bool.jl:15", status := .todo,
-    prop := ``LessEqualObservationProtocol, thm := none },
+    source := "base/operators.jl:446-467; base/bool.jl:15", status := .proven,
+    prop := ``LessEqualObservationProtocol, thm := ``lessEqualObservationProtocol_proven },
   { id := "operators-isless-real-effects", juliaFile := "base/operators.jl",
     juliaFns := ["isless(x::Real, y::Real)"],
     statement := "Real/Real isless forwards one < call on the original ordered pair and preserves its unrestricted result, exception, and world transition, with no Bool assertion or callee correctness assumption.",
@@ -4916,7 +5626,6 @@ theorem afoldlOneIdentityAlgebraic_proven : AfoldlOneIdentityAlgebraic := by
   intro A O O' op op'
   exact ⟨⟨fun _ _ h => h, fun _ => rfl⟩, fun _ => rfl⟩
 
-/-- Additive declarations only; these properties remain unproved. -/
 def entriesPure15 : List JuliaLean.Registry.Entry := [
   { id := "operators-typeeq-parent-category", juliaFile := "base/operators.jl",
     juliaFns := ["supertype(::TypeEq)"],
@@ -5194,6 +5903,265 @@ def MinmaxConservation : Prop :=
         (call.outcome = .ok (.bool true) →
           value = (Sum.inr y, Sum.inl x)))
 
+theorem cmpByProtocol_proven : CmpByProtocol := by
+  intro F A B Cond Other S U ops function x y initial
+  cases forwardRun : ops.callForward function x y initial with
+  | error error after =>
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpBy, observeCmpBy15,
+      comparisonObserveCall, bind, EStateM.bind, forwardRun, CmpShortControl15,
+      CmpConservation15, cmpPhases15, cmpBad15, traceOf, resultState, resultError,
+      WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+      ErrorsHaveSource, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok forward middle =>
+    cases forward with
+    | other other =>
+      simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpBy, observeCmpBy15,
+        comparisonObserveCall, bind, EStateM.bind, forwardRun, assertBool,
+        throwThe, MonadExceptOf.throw, CmpShortControl15, CmpConservation15,
+        cmpPhases15, cmpBad15, traceOf, resultState, resultError, WorldChain,
+        WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+        ErrorsHaveSource, traceSplitCons] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+    | bool before =>
+      cases before with
+      | true =>
+        simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpBy, observeCmpBy15,
+          comparisonObserveCall, bind, EStateM.bind, forwardRun, assertBool,
+          pure, EStateM.pure, CmpShortControl15, CmpConservation15,
+          cmpPhases15, cmpBad15, traceOf, resultState, resultError, WorldChain,
+          WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+          ErrorsHaveSource, traceSplitCons] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> injections <;> subst_vars <;> simp_all
+      | false =>
+        cases backwardRun : ops.callBackward function y x middle with
+        | error error after =>
+          simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpBy, observeCmpBy15,
+            comparisonObserveCall, bind, EStateM.bind, forwardRun, backwardRun,
+            assertBool, pure, EStateM.pure, CmpShortControl15, CmpConservation15,
+            cmpPhases15, cmpBad15, traceOf, resultState, resultError, WorldChain,
+            WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+            ErrorsHaveSource, traceSplitCons] <;>
+            (repeat' first | intro _ | apply And.intro) <;>
+            subst_vars <;> injections <;> subst_vars <;> simp_all
+        | ok backward after =>
+          cases backward with
+          | bool bit =>
+            cases bit <;>
+              simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpBy, observeCmpBy15,
+                comparisonObserveCall, bind, EStateM.bind, forwardRun, backwardRun,
+                assertBool, choose, JuliaLean.base.operators.ifelseValue,
+                pure, EStateM.pure, CmpShortControl15, CmpConservation15,
+                cmpPhases15, cmpBad15, traceOf, resultState, resultError, WorldChain,
+                WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+                ErrorsHaveSource, traceSplitCons] <;>
+                (repeat' first | intro _ | apply And.intro) <;>
+                subst_vars <;> injections <;> subst_vars <;> simp_all
+          | other condition =>
+            cases selectRun :
+                ops.ifelseOps.other condition (.integer cmpOne) (.integer cmpZero) after <;>
+              simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpBy, observeCmpBy15,
+                observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+                forwardRun, backwardRun, selectRun, assertBool, choose,
+                pure, EStateM.pure, CmpShortControl15, CmpConservation15,
+                cmpPhases15, cmpBad15, traceOf, resultState, resultError, WorldChain,
+                WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+                ErrorsHaveSource, traceSplitCons] <;>
+                (repeat' first | intro _ | apply And.intro) <;>
+                subst_vars <;> injections <;> subst_vars <;> simp_all
+
+theorem cmpProtocol_proven : CmpProtocol := by
+  intro A B Cond Other S U ops x y initial
+  exact cmpByProtocol_proven Unit A B Cond Other S U
+    { callForward := fun _ => ops.lessForward
+      callBackward := fun _ => ops.lessBackward
+      ifelseOps := ops.ifelseOps } () x y initial
+
+theorem cmpIntegerProtocol_proven : CmpIntegerProtocol := by
+  intro A B Cond Other S U ops x y initial
+  cases forwardRun : ops.lessForward x y initial with
+  | error error after =>
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+      comparisonObserveCall, bind, EStateM.bind, forwardRun, CmpConservation15,
+      cmpPhases15, traceOf, resultState, resultError, WorldChain, WorldConservation,
+      FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok forward middle =>
+    cases backwardRun : ops.lessBackward y x middle with
+    | error error after =>
+      simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+        comparisonObserveCall, bind, EStateM.bind, forwardRun, backwardRun,
+        CmpConservation15, cmpPhases15, traceOf, resultState, resultError, WorldChain,
+        WorldConservation, FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+    | ok backward after =>
+      cases forward with
+      | bool forward =>
+        cases backward with
+        | bool backward =>
+          cases forward <;> cases backward <;>
+            simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+              comparisonObserveCall, bind, EStateM.bind, forwardRun, backwardRun,
+              choose, JuliaLean.base.operators.ifelseValue, pure, EStateM.pure,
+              CmpConservation15, cmpPhases15, traceOf, resultState, resultError,
+              WorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+              traceSplitCons] <;>
+              (repeat' first | intro _ | apply And.intro) <;>
+              subst_vars <;> simp_all
+        | other backward =>
+          cases innerRun :
+              ops.ifelseOps.other backward (.integer cmpOne) (.integer cmpZero) after with
+          | error error final =>
+            simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+              observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+              forwardRun, backwardRun, innerRun, choose, CmpConservation15,
+              cmpPhases15, traceOf, resultState, resultError, WorldChain,
+              WorldConservation, FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+              (repeat' first | intro _ | apply And.intro) <;>
+              subst_vars <;> simp_all
+          | ok inner final =>
+            cases inner with
+            | integer inner =>
+              cases forward <;>
+                simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+                  observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+                  forwardRun, backwardRun, innerRun, choose,
+                  JuliaLean.base.operators.ifelseValue, pure, EStateM.pure,
+                  CmpConservation15, cmpPhases15, traceOf, resultState, resultError,
+                  WorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+                  traceSplitCons] <;>
+                  (repeat' first | intro _ | apply And.intro) <;>
+                  subst_vars <;> simp_all
+            | other inner =>
+              cases outerRun :
+                  ops.ifelseOps.boolOther forward (.integer cmpMinusOne) (.other inner) final <;>
+                simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+                  observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+                  forwardRun, backwardRun, innerRun, outerRun, choose,
+                  CmpConservation15, cmpPhases15, traceOf, resultState, resultError,
+                  WorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+                  traceSplitCons] <;>
+                  (repeat' first | intro _ | apply And.intro) <;>
+                  subst_vars <;> injections <;> subst_vars <;> simp_all
+      | other forward =>
+        cases backward with
+        | bool backward =>
+          cases backward with
+          | false =>
+            cases outerRun :
+                ops.ifelseOps.other forward (.integer cmpMinusOne) (.integer cmpZero) after <;>
+              simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+                observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+                forwardRun, backwardRun, outerRun, choose,
+                JuliaLean.base.operators.ifelseValue, pure, EStateM.pure,
+                CmpConservation15, cmpPhases15, traceOf, resultState, resultError,
+                WorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+                traceSplitCons] <;>
+                (repeat' first | intro _ | apply And.intro) <;>
+                subst_vars <;> simp_all
+          | true =>
+            cases outerRun :
+                ops.ifelseOps.other forward (.integer cmpMinusOne) (.integer cmpOne) after <;>
+              simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+                observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+                forwardRun, backwardRun, outerRun, choose,
+                JuliaLean.base.operators.ifelseValue, pure, EStateM.pure,
+                CmpConservation15, cmpPhases15, traceOf, resultState, resultError,
+                WorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+                traceSplitCons] <;>
+                (repeat' first | intro _ | apply And.intro) <;>
+                subst_vars <;> simp_all
+        | other backward =>
+          cases innerRun :
+              ops.ifelseOps.other backward (.integer cmpOne) (.integer cmpZero) after with
+          | error error final =>
+            simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+              observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+              forwardRun, backwardRun, innerRun, choose, CmpConservation15,
+              cmpPhases15, traceOf, resultState, resultError, WorldChain,
+              WorldConservation, FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+              (repeat' first | intro _ | apply And.intro) <;>
+              subst_vars <;> simp_all
+          | ok inner final =>
+            cases outerRun :
+                ops.ifelseOps.other forward (.integer cmpMinusOne) inner final <;>
+              simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.cmpInteger, observeCmp15,
+                observeIfelse15, comparisonObserveCall, bind, EStateM.bind,
+                forwardRun, backwardRun, innerRun, outerRun, choose,
+                CmpConservation15, cmpPhases15, traceOf, resultState, resultError,
+                WorldChain, WorldConservation, FailureIsTerminal, ErrorsHaveSource,
+                traceSplitCons] <;>
+                (repeat' first | intro _ | apply And.intro) <;>
+                subst_vars <;> simp_all
+
+theorem chooseDispatchConservation_proven : ChooseDispatchConservation := by
+  intro Cond Other S U ops condition yes no initial
+  cases condition with
+  | other condition =>
+    cases selectRun : ops.other condition yes no initial <;>
+      simp [or_imp, exists_imp, choose, observeIfelse15, comparisonObserveCall, selectRun, OrderedProtocol,
+        callWord, traceOf, resultState, resultError, resultSucceeded, WorldChain,
+        WorldConservation, FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+  | bool condition =>
+    cases yes with
+    | other yes =>
+      cases selectRun : ops.boolOther condition (.other yes) no initial <;>
+        simp [or_imp, exists_imp, choose, observeIfelse15, comparisonObserveCall, selectRun, OrderedProtocol,
+          callWord, traceOf, resultState, resultError, resultSucceeded, WorldChain,
+          WorldConservation, FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> simp_all
+    | integer yes =>
+      cases no with
+      | other no =>
+        cases selectRun : ops.boolOther condition (.integer yes) (.other no) initial <;>
+          simp [or_imp, exists_imp, choose, observeIfelse15, comparisonObserveCall, selectRun, OrderedProtocol,
+            callWord, traceOf, resultState, resultError, resultSucceeded, WorldChain,
+            WorldConservation, FailureIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+            (repeat' first | intro _ | apply And.intro) <;>
+            subst_vars <;> simp_all
+      | integer no =>
+        cases condition <;>
+          simp [choose, JuliaLean.base.operators.ifelseValue, pure, EStateM.pure,
+            traceOf, resultState]
+
+theorem minmaxConservation_proven : MinmaxConservation := by
+  intro A B Other S U ops x y initial
+  cases comparisonRun : ops.lessBackward y x initial with
+  | error error after =>
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.minmax, observeCall, bind,
+      EStateM.bind, comparisonRun, OrderedProtocol, callWord, traceOf, resultState,
+      resultError, resultSucceeded, WorldChain, WorldConservation, FailureIsTerminal,
+      AssertionIsTerminal, ErrorsHaveSource, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> simp_all
+  | ok value after =>
+    cases value with
+    | other other =>
+      simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.minmax, observeCall, bind,
+        EStateM.bind, comparisonRun, assertBool, throwThe, MonadExceptOf.throw,
+        OrderedProtocol, callWord, traceOf, resultState, resultError, resultSucceeded,
+        WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+        ErrorsHaveSource, traceSplitCons] <;>
+        (repeat' first | intro _ | apply And.intro) <;>
+        subst_vars <;> simp_all
+    | bool bit =>
+      cases bit <;>
+        simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.minmax, observeCall, bind,
+          EStateM.bind, comparisonRun, assertBool, pure, EStateM.pure,
+          OrderedProtocol, callWord, traceOf, resultState, resultError, resultSucceeded,
+          WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+          ErrorsHaveSource, traceSplitCons] <;>
+          (repeat' first | intro _ | apply And.intro) <;>
+          subst_vars <;> injections <;> subst_vars <;> simp_all
+
 end JuliaLean.Proofs.base.operators.Models2Group15
 
 namespace JuliaLean.Proofs.base.operators
@@ -5204,29 +6172,29 @@ def Models2Group15.entriesCmp15 : List Entry := [
   { id := "operators-cmp-control-effects", juliaFile := "base/operators.jl",
     juliaFns := ["cmp(x, y)"], source := "base/operators.jl:526",
     statement := "Short cmp preserves operand identity, observable call order and state/error effects; its first Bool controls reverse-query reachability, and native signs or actual selection results are conserved.",
-    status := .todo, prop := ``Models2Group15.CmpProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.CmpProtocol, thm := ``Models2Group15.cmpProtocol_proven },
   { id := "operators-cmpby-control-effects", juliaFile := "base/operators.jl",
     juliaFns := ["cmp(lt, x, y)"], source := "base/operators.jl:534",
     statement := "Comparator cmp additionally preserves the supplied comparator identity in both argument orders, with complete short-circuit, state, exception and result-origin observations.",
-    status := .todo, prop := ``Models2Group15.CmpByProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.CmpByProtocol, thm := ``Models2Group15.cmpByProtocol_proven },
   { id := "operators-cmpinteger-eager-effects", juliaFile := "base/operators.jl",
     juliaFns := ["cmp(x::Integer, y::Integer)"], source := "base/operators.jl:537",
     statement := "Integer cmp evaluates both comparisons eagerly, preserves observed condition and branch provenance, retains arbitrary open-ifelse results/errors, and restricts signs only when no open selection was observed.",
-    status := .todo, prop := ``Models2Group15.CmpIntegerProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.CmpIntegerProtocol, thm := ``Models2Group15.cmpIntegerProtocol_proven },
   { id := "operators-ifelse-dispatch-conservation", juliaFile := "base/operators.jl",
     juliaFns := ["ifelse dependency of cmp"], source := "base/operators.jl:526-537",
     statement := "Bool selection closes only for two native integer branches; all other condition/branch cases make one argument-preserving open dispatch and conserve its full state, error and result.",
-    status := .todo, prop := ``Models2Group15.ChooseDispatchConservation, thm := none },
+    status := .proven, prop := ``Models2Group15.ChooseDispatchConservation, thm := ``Models2Group15.chooseDispatchConservation_proven },
   { id := "operators-minmax-pair-conservation", juliaFile := "base/operators.jl",
     juliaFns := ["minmax(x, y)"], source := "base/operators.jl:588",
     statement := "minmax returns an identity-preserving permutation of its operands selected by one observed reversed Bool query, with exact failure origin and complete state continuity.",
-    status := .todo, prop := ``Models2Group15.MinmaxConservation, thm := none }
+    status := .proven, prop := ``Models2Group15.MinmaxConservation, thm := ``Models2Group15.minmaxConservation_proven }
 ]
 
 end JuliaLean.Proofs.base.operators
 
 
-/- Reconstructed independent fold properties after transient workspace loss.
+/- Independent fold properties.
    These declarations introduce no Julia implementation and no proofs.
    Append after PropertyDraft15's observation infrastructure. -/
 
@@ -5381,13 +6349,545 @@ def GeneratedNaryProtocol : Prop :=
       (JuliaLean.base.operators.Models2Group15.naryOperator
         (observedFoldOps ops) operator a b c arguments (world, []))
 
-/-- Additive registry entries; the independent properties remain unproved. -/
+open JuliaLean.base.operators.Models2Group15
+
+/-- A nonnegative native integer in range retains its mathematical value. -/
+theorem afoldl_nat_val {n : Nat}
+    (hn : n ≤ (IntTy.max .i64).toNat) :
+    (JInt.lit .i64 (Int.ofNat n)).val = Int.ofNat n := by
+  change wrapInt .i64 (Int.ofNat n) = Int.ofNat n
+  apply wrapInt_of_inRange
+  change n ≤ 9223372036854775807 at hn
+  change (-9223372036854775808 : Int) ≤ Int.ofNat n ∧
+    Int.ofNat n ≤ 9223372036854775807
+  simp only [Int.ofNat_eq_natCast]
+  omega
+
+theorem afoldl_length_val {V : Type} (args : Arguments V) :
+    (argumentLength args).val = Int.ofNat args.values.length :=
+  afoldl_nat_val args.sizeFits
+
+theorem afoldl_length_eq_nat {V : Type} (args : Arguments V) (n : Nat)
+    (hn : n ≤ (IntTy.max .i64).toNat) :
+    (argumentLength args = JInt.lit .i64 (Int.ofNat n)) ↔
+      args.values.length = n := by
+  rw [Subtype.ext_iff, afoldl_length_val, afoldl_nat_val hn]
+  exact Int.ofNat_inj
+
+/-- Incrementing a native index is exact while its successor is in range. -/
+theorem afoldl_nat_add_one {n : Nat}
+    (hn : n + 1 ≤ (IntTy.max .i64).toNat) :
+    JInt.lit .i64 (Int.ofNat n) + JInt.lit .i64 1 =
+      JInt.lit .i64 (Int.ofNat (n + 1)) := by
+  apply Subtype.ext
+  change wrapInt .i64
+      ((JInt.lit .i64 (Int.ofNat n)).val + (JInt.lit .i64 1).val) =
+    (JInt.lit .i64 (Int.ofNat (n + 1))).val
+  have hone : (JInt.lit .i64 1).val = 1 := by decide
+  rw [afoldl_nat_val (n := n) (Nat.le_trans (Nat.le_succ n) hn),
+    hone, afoldl_nat_val hn]
+  have hcast : Int.ofNat n + 1 = Int.ofNat (n + 1) := by
+    simp only [Int.ofNat_eq_natCast, Int.natCast_add, Int.ofNat_one]
+  rw [hcast]
+  exact afoldl_nat_val hn
+
+private theorem afoldl_getElem?_of_drop {V : Type} (values : List V)
+    (k : Nat) (value : V) (rest : List V)
+    (hdrop : values.drop k = value :: rest) :
+    values[k]? = some value := by
+  induction values generalizing k with
+  | nil => simp at hdrop
+  | cons head tail ih =>
+    cases k with
+    | zero =>
+      simp only [List.drop_zero] at hdrop
+      cases hdrop
+      rfl
+    | succ k => exact ih k hdrop
+
+private theorem afoldl_argumentAt_ok {m : Type → Type} [Monad m]
+    [MonadExceptOf TupleError m] {V : Type} (args : Arguments V)
+    (index : JInt .i64) (value : V)
+    (hlookup : getindexInt args.values index = .ok value) :
+    argumentAt (m := m) args index = pure value := by
+  simp only [argumentAt, hlookup]
+
+/-- Every executed tuple lookup addresses the next element of the suffix. -/
+theorem afoldl_argumentAt_of_drop {m : Type → Type} [Monad m]
+    [MonadExceptOf TupleError m] {V : Type}
+    (args : Arguments V) (k : Nat) (value : V) (rest : List V)
+    (hdrop : args.values.drop k = value :: rest) :
+    argumentAt (m := m) args (JInt.lit .i64 (Int.ofNat (k + 1))) =
+      pure value := by
+  have hlength := congrArg (fun xs : List V => xs.length) hdrop
+  simp only [List.length_drop, List.length_cons] at hlength
+  have hklen : k + 1 ≤ args.values.length := by
+    apply Nat.lt_of_sub_pos
+    rw [hlength]
+    exact Nat.zero_lt_succ rest.length
+  have hk : k + 1 ≤ (IntTy.max .i64).toNat :=
+    Nat.le_trans hklen args.sizeFits
+  have hpositive : (1 : Int) ≤ Int.ofNat (k + 1) :=
+    Int.ofNat_le.mpr (Nat.succ_le_succ (Nat.zero_le k))
+  have hindex : (Int.ofNat (k + 1) - 1).toNat = k := by
+    simp only [Int.ofNat_eq_natCast, Int.natCast_add, Int.ofNat_one,
+      Int.add_sub_cancel, Int.toNat_natCast]
+  have hlookup : getindexInt args.values
+      (JInt.lit .i64 (Int.ofNat (k + 1))) = .ok value := by
+    change getfield args.values
+      (JInt.lit .i64 (Int.ofNat (k + 1))).val = .ok value
+    rw [afoldl_nat_val hk]
+    unfold getfield
+    rw [ite_eq_left hpositive, hindex,
+      afoldl_getElem?_of_drop args.values k value rest hdrop]
+  exact afoldl_argumentAt_ok args _ value hlookup
+
+/-- The native-index tail is extensionally the fold over its remaining suffix.
+The executable tail itself is unchanged. -/
+theorem afoldlTail_eq_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf TupleError m] {F V : Type}
+    (ops : FoldOps m F V) (op : F) (args : Arguments V)
+    (rest : List V) (k : Nat) (accumulator : V)
+    (hdrop : args.values.drop k = rest) (hk : k ≤ args.values.length) :
+    afoldlTail ops op args rest.length
+        (JInt.lit .i64 (Int.ofNat (k + 1))) accumulator =
+      rest.foldlM (ops.apply op) accumulator := by
+  induction rest generalizing k accumulator with
+  | nil => simp [afoldlTail]
+  | cons value rest ih =>
+    have hlength := congrArg (fun xs : List V => xs.length) hdrop
+    simp only [List.length_drop, List.length_cons] at hlength
+    have hk1 : k + 1 ≤ args.values.length := by omega
+    have hbound : k + 1 ≤ (IntTy.max .i64).toNat :=
+      Nat.le_trans hk1 args.sizeFits
+    have hnext : args.values.drop (k + 1) = rest := by
+      have := congrArg (fun xs : List V => xs.drop 1) hdrop
+      simpa [List.drop_drop, Nat.add_comm] using this
+    simp only [List.length_cons, afoldlTail,
+      afoldl_argumentAt_of_drop args k value rest hdrop, pure_bind,
+      List.foldlM_cons]
+    apply bind_congr
+    intro next
+    by_cases hend : JInt.lit .i64 (Int.ofNat (k + 1)) = argumentLength args
+    · rw [ite_eq_left hend]
+      have hlen : args.values.length = k + 1 :=
+        (afoldl_length_eq_nat args (k + 1) hbound).mp hend.symm
+      have hnil : rest = [] := by
+        have : rest.length = 0 := by omega
+        exact List.length_eq_zero_iff.mp this
+      simp [hnil]
+    · rw [ite_eq_right hend]
+      have hlen : args.values.length ≠ k + 1 := by
+        intro h
+        exact hend ((afoldl_length_eq_nat args (k + 1) hbound).mpr h).symm
+      have hbound2 : k + 1 + 1 ≤ (IntTy.max .i64).toNat := by
+        have := args.sizeFits
+        omega
+      rw [afoldl_nat_add_one hbound2]
+      exact ih (k + 1) next hnext hk1
+
+/-- A source stage is correct whenever its continuation consumes the next suffix.
+The strict inequality is available only on the branch that actually indexes. -/
+theorem afoldl_stage_eq_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf TupleError m] {F V : Type}
+    (ops : FoldOps m F V) (op : F) (args : Arguments V)
+    (k : Nat) (accumulator : V) (continuation : V → m V)
+    (hk : k ≤ args.values.length)
+    (hcontinuation : k < args.values.length → ∀ next,
+      continuation next =
+        (args.values.drop (k + 1)).foldlM (ops.apply op) next) :
+    (if argumentLength args = JInt.lit .i64 (Int.ofNat k) then
+      pure accumulator
+    else do
+      let value ← argumentAt args (JInt.lit .i64 (Int.ofNat (k + 1)))
+      let next ← ops.apply op accumulator value
+      continuation next) =
+      (args.values.drop k).foldlM (ops.apply op) accumulator := by
+  simp only [afoldl_length_eq_nat args k (Nat.le_trans hk args.sizeFits)]
+  cases hdrop : args.values.drop k with
+  | nil =>
+    have hlen : args.values.length = k := by
+      have := List.drop_eq_nil_iff.mp hdrop
+      omega
+    simp [hlen]
+  | cons value rest =>
+    have hlength := congrArg List.length hdrop
+    simp only [List.length_drop, List.length_cons] at hlength
+    have hlt : k < args.values.length := by omega
+    have hne : args.values.length ≠ k := by omega
+    have hnext : args.values.drop (k + 1) = rest := by
+      have := congrArg (List.drop 1) hdrop
+      simpa [List.drop_drop, Nat.add_comm] using this
+    simp only [ite_eq_right hne, afoldl_argumentAt_of_drop args k value rest hdrop,
+      pure_bind, List.foldlM_cons]
+    apply bind_congr
+    intro next
+    simpa only [hnext] using hcontinuation hlt next
+
+/-- The final endpoint test and the native tail consume exactly the suffix. -/
+theorem afoldl_finish_eq_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf TupleError m] {F V : Type}
+    (ops : FoldOps m F V) (op : F) (args : Arguments V)
+    (k : Nat) (accumulator : V) (hk : k ≤ args.values.length) :
+    (if argumentLength args = JInt.lit .i64 (Int.ofNat k) then
+      pure accumulator
+    else
+      afoldlTail ops op args (args.values.length - k)
+        (JInt.lit .i64 (Int.ofNat (k + 1))) accumulator) =
+      (args.values.drop k).foldlM (ops.apply op) accumulator := by
+  simp only [afoldl_length_eq_nat args k (Nat.le_trans hk args.sizeFits)]
+  split
+  · rename_i hlen
+    rw [List.drop_eq_nil_of_le (by omega)]
+    rfl
+  · simpa only [List.length_drop] using
+      afoldlTail_eq_foldlM ops op args (args.values.drop k) k accumulator rfl hk
+
+/-- All 31 literal stages and the recursive native tail equal the
+standard monadic fold. This theorem does not alter the executable model. -/
+theorem afoldlMany_eq_foldlM {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf TupleError m] {F V : Type}
+    (ops : FoldOps m F V) (op : F) (args : Arguments V) (initial : V) :
+    afoldlMany ops op initial args =
+      args.values.foldlM (ops.apply op) initial := by
+  unfold afoldlMany
+  change _ = (args.values.drop 0).foldlM (ops.apply op) initial
+  apply afoldl_stage_eq_foldlM ops op args 0 initial _ (by omega)
+  intro h0 a1
+  apply afoldl_stage_eq_foldlM ops op args 1 a1 _ (by omega)
+  intro h1 a2
+  apply afoldl_stage_eq_foldlM ops op args 2 a2 _ (by omega)
+  intro h2 a3
+  apply afoldl_stage_eq_foldlM ops op args 3 a3 _ (by omega)
+  intro h3 a4
+  apply afoldl_stage_eq_foldlM ops op args 4 a4 _ (by omega)
+  intro h4 a5
+  apply afoldl_stage_eq_foldlM ops op args 5 a5 _ (by omega)
+  intro h5 a6
+  apply afoldl_stage_eq_foldlM ops op args 6 a6 _ (by omega)
+  intro h6 a7
+  apply afoldl_stage_eq_foldlM ops op args 7 a7 _ (by omega)
+  intro h7 a8
+  apply afoldl_stage_eq_foldlM ops op args 8 a8 _ (by omega)
+  intro h8 a9
+  apply afoldl_stage_eq_foldlM ops op args 9 a9 _ (by omega)
+  intro h9 a10
+  apply afoldl_stage_eq_foldlM ops op args 10 a10 _ (by omega)
+  intro h10 a11
+  apply afoldl_stage_eq_foldlM ops op args 11 a11 _ (by omega)
+  intro h11 a12
+  apply afoldl_stage_eq_foldlM ops op args 12 a12 _ (by omega)
+  intro h12 a13
+  apply afoldl_stage_eq_foldlM ops op args 13 a13 _ (by omega)
+  intro h13 a14
+  apply afoldl_stage_eq_foldlM ops op args 14 a14 _ (by omega)
+  intro h14 a15
+  apply afoldl_stage_eq_foldlM ops op args 15 a15 _ (by omega)
+  intro h15 a16
+  apply afoldl_stage_eq_foldlM ops op args 16 a16 _ (by omega)
+  intro h16 a17
+  apply afoldl_stage_eq_foldlM ops op args 17 a17 _ (by omega)
+  intro h17 a18
+  apply afoldl_stage_eq_foldlM ops op args 18 a18 _ (by omega)
+  intro h18 a19
+  apply afoldl_stage_eq_foldlM ops op args 19 a19 _ (by omega)
+  intro h19 a20
+  apply afoldl_stage_eq_foldlM ops op args 20 a20 _ (by omega)
+  intro h20 a21
+  apply afoldl_stage_eq_foldlM ops op args 21 a21 _ (by omega)
+  intro h21 a22
+  apply afoldl_stage_eq_foldlM ops op args 22 a22 _ (by omega)
+  intro h22 a23
+  apply afoldl_stage_eq_foldlM ops op args 23 a23 _ (by omega)
+  intro h23 a24
+  apply afoldl_stage_eq_foldlM ops op args 24 a24 _ (by omega)
+  intro h24 a25
+  apply afoldl_stage_eq_foldlM ops op args 25 a25 _ (by omega)
+  intro h25 a26
+  apply afoldl_stage_eq_foldlM ops op args 26 a26 _ (by omega)
+  intro h26 a27
+  apply afoldl_stage_eq_foldlM ops op args 27 a27 _ (by omega)
+  intro h27 a28
+  apply afoldl_stage_eq_foldlM ops op args 28 a28 _ (by omega)
+  intro h28 a29
+  apply afoldl_stage_eq_foldlM ops op args 29 a29 _ (by omega)
+  intro h29 a30
+  apply afoldl_stage_eq_foldlM ops op args 30 a30 _ (by omega)
+  intro h30 a31
+  exact afoldl_finish_eq_foldlM ops op args 31 a31 (by omega)
+
+/-- A proof-side operation on observations, not an executable Julia model. -/
+def afoldlPrefixRun {F V S UserError : Type}
+    (pref : List (FoldLog F V S UserError))
+    (result : FoldRun F V S UserError) : FoldRun F V S UserError :=
+  match result with
+  | .ok value state => .ok value (state.1, pref ++ state.2)
+  | .error error state => .error error (state.1, pref ++ state.2)
+
+@[simp] theorem afoldlPrefixRun_trace {F V S UserError : Type}
+    (pref : List (FoldLog F V S UserError))
+    (result : FoldRun F V S UserError) :
+    traceOf (afoldlPrefixRun pref result) = pref ++ traceOf result := by
+  cases result <;> rfl
+
+@[simp] theorem afoldlPrefixRun_world {F V S UserError : Type}
+    (pref : List (FoldLog F V S UserError))
+    (result : FoldRun F V S UserError) :
+    (resultState (afoldlPrefixRun pref result)).1 = (resultState result).1 := by
+  cases result <;> rfl
+
+@[simp] theorem afoldlPrefixRun_error {F V S UserError : Type}
+    (pref : List (FoldLog F V S UserError))
+    (result : FoldRun F V S UserError) :
+    resultError (afoldlPrefixRun pref result) = resultError result := by
+  cases result <;> rfl
+
+@[simp] theorem afoldlPrefixRun_succeeded {F V S UserError : Type}
+    (pref : List (FoldLog F V S UserError))
+    (result : FoldRun F V S UserError) :
+    resultSucceeded (afoldlPrefixRun pref result) = resultSucceeded result := by
+  cases result <;> rfl
+
+@[simp] theorem afoldlPrefixRun_nil {F V S UserError : Type}
+    (result : FoldRun F V S UserError) :
+    afoldlPrefixRun [] result = result := by
+  cases result with
+  | ok value state => cases state; rfl
+  | error error state => cases state; rfl
+
+theorem afoldlPrefixRun_append {F V S UserError : Type}
+    (left right : List (FoldLog F V S UserError))
+    (result : FoldRun F V S UserError) :
+    afoldlPrefixRun (left ++ right) result =
+      afoldlPrefixRun left (afoldlPrefixRun right result) := by
+  cases result <;> simp [afoldlPrefixRun, List.append_assoc]
+
+/-- An inductive certificate of the observed execution. Its constructors
+record arbitrary successful values, thrown errors, and world transitions;
+they impose no correctness or algebraic assumption on a selected method. -/
+inductive AfoldlTrace {F V S UserError : Type} (function : F) :
+    V → List V → S → FoldRun F V S UserError → Prop where
+  | done (initial : V) (world : S) :
+      AfoldlTrace function initial [] world (.ok initial (world, []))
+  | fail (initial argument : V) (arguments : List V)
+      (world nextWorld : S) (error : Error UserError) :
+      AfoldlTrace function initial (argument :: arguments) world
+        (.error error (nextWorld,
+          [⟨⟨function, initial, argument⟩, .error error, world, nextWorld⟩]))
+  | step (initial argument next : V) (arguments : List V)
+      (world nextWorld : S) (result : FoldRun F V S UserError)
+      (tail : AfoldlTrace function next arguments nextWorld result) :
+      AfoldlTrace function initial (argument :: arguments) world
+        (afoldlPrefixRun
+          [⟨⟨function, initial, argument⟩, .ok next, world, nextWorld⟩] result)
+
+private theorem afoldl_getLast_cons_cons {α : Type} (first second : α)
+    (rest : List α) :
+    (first :: second :: rest).getLast? = (second :: rest).getLast? := by
+  rfl
+
+private theorem afoldl_empty_no_call {α : Type}
+    (before after : List α) (call : α) :
+    ([] : List α) ≠ before ++ call :: after := by
+  cases before <;> simp
+
+private theorem afoldl_singleton_split {α : Type} {only call : α}
+    {before after : List α} (h : [only] = before ++ call :: after) :
+    before = [] ∧ call = only ∧ after = [] := by
+  cases before with
+  | nil => simpa using h.symm
+  | cons head tail =>
+      have htail : [] = tail ++ call :: after := (List.cons.inj h).2
+      exact False.elim (afoldl_empty_no_call tail after call htail)
+
+theorem afoldlTrace_protocol {F V S UserError : Type} {function : F}
+    {initial : V} {arguments : List V} {world : S}
+    {result : FoldRun F V S UserError}
+    (execution : AfoldlTrace function initial arguments world result) :
+    FoldExecutionProtocol function initial arguments world result := by
+  induction execution with
+  | done initial world =>
+      refine ⟨?_, ?_, ?_⟩
+      · refine ⟨⟨[], rfl⟩, (fun _ => rfl), trivial, rfl, ?_⟩
+        intro before after call error htrace houtcome
+        exact False.elim (afoldl_empty_no_call before after call htrace)
+      · intro error herror
+        cases herror
+      · refine ⟨trivial, ?_, rfl⟩
+        intro before after first second htrace
+        exact False.elim
+          (afoldl_empty_no_call before (second :: after) first htrace)
+  | fail initial argument arguments world nextWorld error =>
+      let call : FoldLog F V S UserError :=
+        ⟨⟨function, initial, argument⟩, .error error, world, nextWorld⟩
+      refine ⟨?_, ?_, ?_⟩
+      · refine ⟨⟨arguments.map (fun value => (function, value)), rfl⟩,
+          (fun h => False.elim h), ⟨rfl, trivial⟩, rfl, ?_⟩
+        intro before after failed thrown htrace houtcome
+        have hs : before = [] ∧ failed = call ∧ after = [] :=
+          afoldl_singleton_split htrace
+        rcases hs with ⟨rfl, rfl, rfl⟩
+        exact ⟨rfl, congrArg some (Except.error.inj houtcome)⟩
+      · intro thrown herror
+        have heq : error = thrown := Option.some.inj herror
+        subst thrown
+        exact Or.inl ⟨call, List.mem_cons_self, rfl⟩
+      · refine ⟨rfl, ?_, trivial⟩
+        intro before after first second htrace
+        have hs : second :: after = [] := (afoldl_singleton_split htrace).2.2
+        cases hs
+  | step initial argument next arguments world nextWorld result tail ih =>
+      let call : FoldLog F V S UserError :=
+        ⟨⟨function, initial, argument⟩, .ok next, world, nextWorld⟩
+      rcases ih with ⟨hordered, herrors, hacc⟩
+      rcases hordered with ⟨hprefix, hcomplete, hworld, hconserve, hterminal⟩
+      rcases hacc with ⟨hfirst, hadjacent, hlast⟩
+      have htrace :
+          traceOf (afoldlPrefixRun [call] result) = call :: traceOf result := by
+        simp
+      refine ⟨?_, ?_, ?_⟩
+      · refine ⟨?_, ?_, ?_, ?_, ?_⟩
+        · obtain ⟨suffix, hsuffix⟩ := hprefix
+          refine ⟨suffix, ?_⟩
+          simpa only [afoldlPrefixRun_trace, callWord, List.singleton_append,
+            List.filterMap_cons, List.cons_append, List.nil_append, List.map_cons] using
+            congrArg (List.cons (function, argument)) hsuffix
+        · intro hsucceeded
+          have htail := hcomplete (by simpa using hsucceeded)
+          simpa only [afoldlPrefixRun_trace, callWord, List.singleton_append,
+            List.filterMap_cons, List.map_cons] using
+            congrArg (List.cons (function, argument)) htail
+        · rw [htrace]
+          exact ⟨rfl, hworld⟩
+        · unfold WorldConservation at hconserve ⊢
+          rw [afoldlPrefixRun_world, htrace]
+          cases hrest : traceOf result with
+          | nil => simpa [hrest, call] using hconserve
+          | cons first rest =>
+              simpa only [hrest, afoldl_getLast_cons_cons, List.getLast?_cons,
+                Option.map_some, Option.getD_some] using hconserve
+        · intro before after failed thrown hsplit houtcome
+          rw [htrace] at hsplit
+          cases before with
+          | nil =>
+              have hhead : call = failed := (List.cons.inj hsplit).1
+              subst failed
+              cases houtcome
+          | cons first before =>
+              have htail : traceOf result = before ++ failed :: after :=
+                (List.cons.inj hsplit).2
+              have hresult := hterminal before after failed thrown htail houtcome
+              simpa using hresult
+      · intro error herror
+        have hsource := herrors error (by simpa using herror)
+        rcases hsource with ⟨failed, hmem, houtcome⟩ | ⟨_, failed, _, value, _, hfalse⟩
+        · exact Or.inl ⟨failed, by simp [hmem], houtcome⟩
+        · exact False.elim hfalse
+      · refine ⟨?_, ?_, ?_⟩
+        · rw [htrace]
+        · intro before after first second hsplit
+          rw [htrace] at hsplit
+          cases before with
+          | nil =>
+              rcases List.cons.inj hsplit with ⟨hhead, hrest⟩
+              subst first
+              have hnext : second.event.accumulator = next := by
+                simpa only [hrest] using hfirst
+              change Except.ok next = Except.ok second.event.accumulator
+              exact congrArg Except.ok hnext.symm
+          | cons head before =>
+              exact hadjacent before after first second (List.cons.inj hsplit).2
+        · cases result with
+          | error error state => trivial
+          | ok value state =>
+              rcases state with ⟨finalWorld, trace⟩
+              cases trace with
+              | nil =>
+                  change value = next at hlast
+                  change Except.ok next = Except.ok value
+                  exact congrArg Except.ok hlast.symm
+              | cons first rest =>
+                  simpa only [afoldlPrefixRun, traceOf, resultState,
+                    List.singleton_append, afoldl_getLast_cons_cons, List.getLast?_cons,
+                    Option.getD_some] using hlast
+
+theorem afoldl_foldlM_trace_aux {F V S UserError : Type}
+    (ops : FoldOps (EStateM (Error UserError) S) F V) (function : F)
+    (arguments : List V) (initial : V) (world : S)
+    (prior : List (FoldLog F V S UserError)) :
+    ∃ result : FoldRun F V S UserError,
+      AfoldlTrace function initial arguments world result ∧
+      (arguments.foldlM ((observedFoldOps ops).apply function) initial) (world, prior) =
+        afoldlPrefixRun prior result := by
+  induction arguments generalizing initial world prior with
+  | nil =>
+      refine ⟨.ok initial (world, []), .done initial world, ?_⟩
+      simp [List.foldlM, afoldlPrefixRun]
+      rfl
+  | cons argument arguments ih =>
+      cases hcall : ops.apply function initial argument world with
+      | error error nextWorld =>
+          let call : FoldLog F V S UserError :=
+            ⟨⟨function, initial, argument⟩, .error error, world, nextWorld⟩
+          refine ⟨.error error (nextWorld, [call]),
+            .fail initial argument arguments world nextWorld error, ?_⟩
+          simp [List.foldlM, observedFoldOps, observeCall, Bind.bind, EStateM.bind,
+            hcall, afoldlPrefixRun, call]
+      | ok next nextWorld =>
+          let call : FoldLog F V S UserError :=
+            ⟨⟨function, initial, argument⟩, .ok next, world, nextWorld⟩
+          obtain ⟨result, htrace, hresult⟩ := ih next nextWorld (prior ++ [call])
+          refine ⟨afoldlPrefixRun [call] result,
+            .step initial argument next arguments world nextWorld result htrace, ?_⟩
+          simpa only [List.foldlM_cons, observedFoldOps, observeCall,
+            Bind.bind, EStateM.bind, hcall, afoldlPrefixRun_append] using hresult
+
+theorem afoldl_foldlM_trace {F V S UserError : Type}
+    (ops : FoldOps (EStateM (Error UserError) S) F V) (function : F)
+    (arguments : List V) (initial : V) (world : S) :
+    AfoldlTrace function initial arguments world
+      ((arguments.foldlM ((observedFoldOps ops).apply function) initial) (world, [])) := by
+  obtain ⟨result, htrace, hresult⟩ :=
+    afoldl_foldlM_trace_aux ops function arguments initial world []
+  rw [afoldlPrefixRun_nil] at hresult
+  rw [hresult]
+  exact htrace
+
+theorem afoldl_foldlM_protocol {F V S UserError : Type}
+    (ops : FoldOps (EStateM (Error UserError) S) F V) (function : F)
+    (arguments : List V) (initial : V) (world : S) :
+    FoldExecutionProtocol function initial arguments world
+      ((arguments.foldlM ((observedFoldOps ops).apply function) initial) (world, [])) := by
+  exact afoldlTrace_protocol (afoldl_foldlM_trace ops function arguments initial world)
+
+/-- The executable satisfies the complete observation protocol. -/
+theorem afoldlProtocol_proven : AfoldlProtocol := by
+  intro F V S UserError ops function initial arguments world
+  rw [afoldlMany_eq_foldlM]
+  exact afoldl_foldlM_protocol ops function arguments.values initial world
+
+theorem generatedNaryProtocol_proven : GeneratedNaryProtocol := by
+  intro V S UserError ops operator a b c arguments world
+  have tail (value : V) :
+      (if arguments.values.isEmpty then
+        pure (JuliaLean.base.operators.afoldlOne operator value)
+       else afoldlMany (observedFoldOps ops) operator value arguments) =
+      arguments.values.foldlM ((observedFoldOps ops).apply operator) value := by
+    cases h : arguments.values with
+    | nil => simp [h, JuliaLean.base.operators.afoldlOne]
+    | cons head rest => simp only [h, List.isEmpty_cons, Bool.false_eq_true, if_false,
+        afoldlMany_eq_foldlM]
+  unfold naryOperator
+  simp only [tail, List.foldlM_cons]
+  exact afoldl_foldlM_protocol ops operator (b :: c :: arguments.values) a world
+
+/-- Additive registry entries for the fold protocols. -/
 def entriesFold15 : List JuliaLean.Registry.Entry := [
   { id := "operators-afoldl-ordered-accumulation", juliaFile := "base/operators.jl",
     juliaFns := ["afoldl(op, a, bs...)"],
     statement := "For every bounded argument pack and arbitrary effectful binary method, afoldl visits the original arguments once in order on success, threads actual accumulator identities, preserves every world transition and terminal error, and returns the last actual result or the initial accumulator for an empty pack.",
     source := "base/operators.jl:617-663; unrolled and loop branches share the ordered accumulation invariant",
-    status := .todo, prop := ``AfoldlProtocol, thm := none },
+    status := .proven, prop := ``AfoldlProtocol, thm := some ``afoldlProtocol_proven },
   { id := "operators-generated-operators-binary-fold", juliaFile := "base/operators.jl",
     juliaFns := ["+(a, b, c, xs...)", "+%(a, b, c, xs...)",
       "*(a, b, c, xs...)", "*%(a, b, c, xs...)", "&(a, b, c, xs...)",
@@ -5395,7 +6895,7 @@ def entriesFold15 : List JuliaLean.Registry.Entry := [
       "max(a, b, c, xs...)", "kron(a, b, c, xs...)"],
     statement := "Each generated n-ary operator makes only ordered binary calls on b, c, and the remaining arguments; actual results form an accumulator chain beginning at a, with exact state/error propagation and returned-object conservation, without algebraic assumptions on the selected binary method.",
     source := "base/operators.jl:666-676; generator comment requires only two-argument calls",
-    status := .todo, prop := ``GeneratedNaryProtocol, thm := none }
+    status := .proven, prop := ``GeneratedNaryProtocol, thm := some ``generatedNaryProtocol_proven }
 ]
 
 end JuliaLean.Proofs.base.operators.Models2Group15
@@ -5906,6 +7406,24 @@ private theorem quotientPairSequence {A B Quot Rem S U : Type}
         cases outcome
         exact ⟨_, _, rfl, rfl, rfl⟩
 
+theorem mod1Conservation_proven : Mod1Conservation := by
+  intro A Rem Other S U ops x y initial
+  cases modRun : ops.modulus x y initial
+  case' ok rem middle =>
+    cases zeroRun : ops.iszero rem middle
+    case' ok test _ =>
+      cases test
+      case' bool bit => cases bit
+  all_goals
+    simp [or_imp, exists_imp, JuliaLean.base.operators.Models2Group15.mod1,
+      JuliaLean.base.operators.mod1, observeMod1, comparisonObserveCall,
+      bind, EStateM.bind, assertBool, throwThe, MonadExceptOf.throw, modRun, *, pure, EStateM.pure,
+      OrderedProtocol, callWord, mod1Phase, traceOf, resultState, resultSucceeded,
+      resultError, WorldChain, WorldConservation, FailureIsTerminal, AssertionIsTerminal,
+      ErrorsHaveSource, mod1BadAssertion, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> (try injections) <;> subst_vars <;> try simp_all
+
 theorem cldmodPairConservation_proven : CldmodPairConservation := by
   intro A B Quot Rem S U ops x y initial
   exact quotientPairSequence (.cld x y) (.mod1 x y) (ops.cld x y) (ops.mod1 x y) initial
@@ -6015,6 +7533,32 @@ theorem widenBottomRejectionFrame_proven : WidenBottomRejectionFrame := by
   intro Arg R Out S U bottom slurp continuation initial
   exact ⟨rfl, rfl, fun h => h, rfl⟩
 
+theorem composedTypedPreparation_proven : ComposedTypedPreparation := by
+  intro Ty S U Values Invalid ops O I outer inner initial
+  cases outer
+  case' accepted =>
+    cases inner
+    case' rejected raw =>
+      cases innerRun : ops.convert I raw initial
+      case' ok prepared _ => cases prepared
+  case' rejected raw =>
+    cases outerRun : ops.convert O raw initial
+    case' ok prepared middle =>
+      cases prepared <;> cases inner
+      all_goals try
+        rename_i innerRaw
+        cases innerRun : ops.convert I innerRaw middle
+        case' ok preparedInner _ => cases preparedInner
+  all_goals
+    simp [or_imp, exists_imp, composedTyped, observeComposedConstructor, comparisonObserveCall,
+      prepareField, finishField, bind, EStateM.bind, *, pure, EStateM.pure,
+      throwThe, MonadExceptOf.throw, OrderedProtocol, callWord, fieldConversionWord,
+      traceOf, resultState, resultSucceeded, resultError, WorldChain, WorldConservation,
+      FailureIsTerminal, ErrorsHaveSource, constructorRejected, StoredFieldOrigin,
+      traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> (try injections) <;> subst_vars <;> try simp_all
+
 end JuliaLean.Proofs.base.operators.Models2Group15
 
 namespace JuliaLean.Proofs.base.operators
@@ -6026,7 +7570,7 @@ def Models2Group15.entriesPostShift15 : List Entry := [
     juliaFns := ["mod1(x::T, y::T) where {T<:Real}"],
     statement := "mod1 sends the actual modulus result to iszero and conserves either the original divisor or that remainder according to the observed Bool, with exact call arguments/order, no intermediate world writes, terminal arbitrary dispatch errors, and TypeError only for a reached non-Bool condition.",
     source := "base/operators.jl:890-914; doc/src/manual/control-flow.md:181-190",
-    status := .todo, prop := ``Models2Group15.Mod1Conservation, thm := none,
+    status := .proven, prop := ``Models2Group15.Mod1Conservation, thm := some ``Models2Group15.mod1Conservation_proven,
     notes := "No modulus or iszero correctness laws; the remainder type is unrestricted. Depends on the installed mod1 composition and the registered assertBool behavior." },
   { id := "operators-cldmod1-pair-conservation", juliaFile := "base/operators.jl",
     juliaFns := ["cldmod1(x, y)"],
@@ -6070,7 +7614,7 @@ def Models2Group15.entriesPostShift15 : List Entry := [
     juliaFns := ["Returns{V}(value) where {V}"],
     statement := "Typed Returns construction retains an admitted original without conversion, otherwise makes one conversion with unchanged type/input, stores only its admitted observed value, and preserves effects/errors before a concrete field TypeError when admission fails.",
     source := "base/operators.jl:1031; base/essentials.jl:1468-1488; doc/src/manual/conversion-and-promotion.md:101-110",
-    status := .todo, prop := ``Models2Group15.ReturnsTypedAdmission, thm := none,
+    status := .proven, prop := ``Models2Group15.ReturnsTypedAdmission, thm := some `JuliaLean.Proofs.base.operators.Models2Group15.returnsTypedAdmission_proven,
     notes := "Admission includes abstract, union, and Any field types; no law constrains custom conversion results or exceptions." },
   { id := "operators-returns-call-extensionality", juliaFile := "base/operators.jl",
     juliaFns := ["(obj::Returns)(@nospecialize(args...); @nospecialize(kw...))"],
@@ -6082,7 +7626,7 @@ def Models2Group15.entriesPostShift15 : List Entry := [
     juliaFns := ["ComposedFunction{O, I}(outer, inner) where {O, I}"],
     statement := "Typed ComposedFunction prepares needed outer and inner conversions in order before field checks, keeps admitted originals and each field's own observed conversion value, and lets only an actual conversion exception truncate preparation; a wrong-type outer result still permits inner conversion and its effects/errors.",
     source := "base/operators.jl:1121; base/essentials.jl:1468-1488; doc/src/manual/conversion-and-promotion.md:101-110",
-    status := .todo, prop := ``Models2Group15.ComposedTypedPreparation, thm := none,
+    status := .proven, prop := ``Models2Group15.ComposedTypedPreparation, thm := some ``Models2Group15.composedTypedPreparation_proven,
     notes := "No conversion correctness laws. Arbitrary world and user exceptions remain observable; assertion checks are deliberately deferred until both field expressions have been prepared." }
 ]
 
@@ -6442,6 +7986,32 @@ theorem unwrapFallbackSingleton_proven : UnwrapFallbackSingleton := by
         congrArg Except.error (Option.some.inj h)⟩
     · intro values final h; contradiction
 
+theorem showNegatedIOProtocol_proven : ShowNegatedIOProtocol := by
+  intro IO Inner Printed R S U ops io value initial
+  cases opening : ops.printChar io '!' initial
+  case' ok _ middle => cases closing : ops.showPart io value.inner middle
+  all_goals
+    simp [or_imp, exists_imp, showNegatedComposed, observeShowNegated, comparisonObserveCall,
+      bind, EStateM.bind, opening, *, DisplaySequenceProtocol, OrderedProtocol, callWord,
+      traceOf, resultState, resultSucceeded, resultError, WorldChain, WorldConservation,
+      FailureIsTerminal, ErrorsHaveSource, EncodedLastOutcome, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> (try injections) <;> subst_vars <;> simp_all
+
+theorem showNestedIOProtocol_proven : ShowNestedIOProtocol := by
+  intro IO Outer Inner Shown Printed S U ops io value initial
+  cases opening : ops.printChar io '(' initial
+  case' ok _ middle =>
+    cases showing : ops.«show» io value middle
+    case' ok _ after => cases closing : ops.printChar io ')' after
+  all_goals
+    simp [or_imp, exists_imp, showNestedComposed, observeShowNested, comparisonObserveCall,
+      bind, EStateM.bind, opening, *, DisplaySequenceProtocol, OrderedProtocol, callWord,
+      traceOf, resultState, resultSucceeded, resultError, WorldChain, WorldConservation,
+      FailureIsTerminal, ErrorsHaveSource, EncodedLastOutcome, traceSplitCons] <;>
+      (repeat' first | intro _ | apply And.intro) <;>
+      subst_vars <;> (try injections) <;> subst_vars <;> simp_all
+
 end JuliaLean.Proofs.base.operators.Models2Group15
 
 namespace JuliaLean.Proofs.base.operators
@@ -6488,7 +8058,7 @@ def Models2Group15.entriesCallable15 : List Entry := [
     juliaFns := ["show(io::IO, c::ComposedFunction{typeof(!)})"],
     statement := "Negated composition prints ! then shows the original inner field through _showcomposed, retaining the same IO despite arbitrary print results and forwarding the final outcome with all errors and state changes.",
     source := "base/operators.jl:1147-1150",
-    status := .todo, prop := ``Models2Group15.ShowNegatedIOProtocol, thm := none,
+    status := .proven, prop := ``Models2Group15.ShowNegatedIOProtocol, thm := some ``Models2Group15.showNegatedIOProtocol_proven,
     notes := "Unit fixes canonical !; IO, inner field, print result, and final result remain unrestricted." },
   { id := "operators-showcomposed-fallback-forwarding", juliaFile := "base/operators.jl",
     juliaFns := ["_showcomposed(io::IO, x)"],
@@ -6499,7 +8069,7 @@ def Models2Group15.entriesCallable15 : List Entry := [
     juliaFns := ["_showcomposed(io::IO, f::ComposedFunction)"],
     statement := "Nested composition brackets selected show with opening/closing prints on the same IO, ignores arbitrary intermediate return values, and returns the closing print's observed outcome while preserving early errors and mutation.",
     source := "base/operators.jl:1156",
-    status := .todo, prop := ``Models2Group15.ShowNestedIOProtocol, thm := none },
+    status := .proven, prop := ``Models2Group15.ShowNestedIOProtocol, thm := some ``Models2Group15.showNestedIOProtocol_proven },
   { id := "operators-show-nested-negated-forwarding", juliaFile := "base/operators.jl",
     juliaFns := ["_showcomposed(io::IO, f::ComposedFunction{typeof(!)})"],
     statement := "Nested negated display forwards its exact IO and composed value to one show call, preserving its unrestricted outcome and all state changes without extra print calls.",
@@ -6533,3 +8103,169 @@ def entriesModels2Group15 : List JuliaLean.Registry.Entry :=
   Models2Group15.entriesCallable15
 
 end JuliaLean.Proofs.base.operators
+
+
+namespace JuliaLean.Proofs.base.operators.Models2Group15
+
+open JuliaLean
+open JuliaLean.base.tuple
+open JuliaLean.base.operators
+open JuliaLean.base.operators.Models2Group15
+
+theorem returnsTypedAdmission_proven : ReturnsTypedAdmission := by
+  intro Ty S UserError Values Invalid ops T input initial
+  cases input with
+  | accepted original =>
+      have hrun :
+          returnsTyped (observeReturnsConstructor ops) T
+              (.accepted original) (initial, []) =
+            .ok ⟨T, original⟩ (initial, []) := rfl
+      simp only [hrun, traceOf, resultState]
+      refine ⟨True.intro, rfl, ?_, ?_, ?_, ?_, ?_⟩
+      · intro before after call error htrace herror
+        change [] = before ++ call :: after at htrace
+        cases before <;> cases htrace
+      · intro before after call value htrace hout hbad
+        change [] = before ++ call :: after at htrace
+        cases before <;> cases htrace
+      · intro error herror
+        cases herror
+      · intro returned final hreturn
+        cases hreturn
+        rfl
+      · refine ⟨True.intro, True.intro, ?_⟩
+        intro returned final hreturn
+        cases hreturn
+        rfl
+
+  | rejected original =>
+      cases hconvert : ops.convert T original initial with
+      | ok converted world =>
+          cases converted with
+          | accepted stored =>
+              let call :
+                  CallObservation
+                    (ConstructorArgument Ty Invalid)
+                    (ConstructorDatum Ty Values Invalid)
+                    S UserError :=
+                ⟨⟨T, original⟩, .ok ⟨T, .accepted stored⟩,
+                  initial, world⟩
+              have hrun :
+                  returnsTyped (observeReturnsConstructor ops) T
+                      (.rejected original) (initial, []) =
+                    .ok ⟨T, stored⟩ (world, [call]) := by
+                simp only [JuliaLean.base.operators.Models2Group15.returnsTyped, prepareField, finishField,
+                  observeReturnsConstructor, comparisonObserveCall,
+                  bind, pure, EStateM.bind, EStateM.pure,
+                  hconvert, List.nil_append] <;> rfl
+              simp only [hrun, traceOf, resultState]
+              refine ⟨⟨rfl, True.intro⟩, rfl,
+                ?_, ?_, ?_, ?_, ?_⟩
+              · intro before after observed error htrace herror
+                change [call] = before ++ observed :: after at htrace
+                obtain ⟨rfl, rfl, rfl⟩ :=
+                  singleton_decomposition before after observed call htrace
+                cases herror
+              · intro before after observed value htrace hout hbad
+                change [call] = before ++ observed :: after at htrace
+                obtain ⟨rfl, rfl, rfl⟩ :=
+                  singleton_decomposition before after observed call htrace
+                -- Substituting the whole datum avoids dependent casts.
+                have hv :
+                    (⟨T, .accepted stored⟩ :
+                      ConstructorDatum Ty Values Invalid) = value :=
+                  Except.ok.inj hout
+                subst value
+                exact False.elim hbad
+              · intro error herror
+                cases herror
+              · intro returned final hreturn
+                cases hreturn
+                rfl
+              · refine ⟨rfl, ?_⟩
+                intro returned final hreturn
+                cases hreturn
+                exact ⟨call, List.mem_singleton_self _, rfl⟩
+
+          | rejected invalidResult =>
+              let call :
+                  CallObservation
+                    (ConstructorArgument Ty Invalid)
+                    (ConstructorDatum Ty Values Invalid)
+                    S UserError :=
+                ⟨⟨T, original⟩, .ok ⟨T, .rejected invalidResult⟩,
+                  initial, world⟩
+              have hrun :
+                  returnsTyped (observeReturnsConstructor ops) T
+                      (.rejected original) (initial, []) =
+                    .error (.inl .typeError) (world, [call]) := by
+                simp only [JuliaLean.base.operators.Models2Group15.returnsTyped, prepareField, finishField,
+                  observeReturnsConstructor, comparisonObserveCall,
+                  bind, pure, EStateM.bind, EStateM.pure,
+                  hconvert, List.nil_append] <;> rfl
+              simp only [hrun, traceOf, resultState]
+              refine ⟨⟨rfl, True.intro⟩, rfl,
+                ?_, ?_, ?_, ?_, ?_⟩
+              · intro before after observed error htrace herror
+                change [call] = before ++ observed :: after at htrace
+                obtain ⟨rfl, rfl, rfl⟩ :=
+                  singleton_decomposition before after observed call htrace
+                cases herror
+              · intro before after observed value htrace hout hbad
+                change [call] = before ++ observed :: after at htrace
+                obtain ⟨rfl, rfl, rfl⟩ :=
+                  singleton_decomposition before after observed call htrace
+                exact ⟨rfl, rfl⟩
+              · intro error herror
+                have he :
+                    (.inl .typeError : Error UserError) = error :=
+                  Option.some.inj herror
+                subst error
+                exact Or.inr
+                  ⟨rfl, call, List.mem_singleton_self _,
+                    ⟨T, .rejected invalidResult⟩, rfl, True.intro⟩
+              · intro returned final hreturn
+                cases hreturn
+              · refine ⟨rfl, ?_⟩
+                intro returned final hreturn
+                cases hreturn
+
+      | error error world =>
+          let call :
+              CallObservation
+                (ConstructorArgument Ty Invalid)
+                (ConstructorDatum Ty Values Invalid)
+                S UserError :=
+            ⟨⟨T, original⟩, .error error, initial, world⟩
+          have hrun :
+              returnsTyped (observeReturnsConstructor ops) T
+                  (.rejected original) (initial, []) =
+                .error error (world, [call]) := by
+            simp only [JuliaLean.base.operators.Models2Group15.returnsTyped, prepareField, finishField,
+              observeReturnsConstructor, comparisonObserveCall,
+              bind, pure, EStateM.bind, EStateM.pure,
+              hconvert, List.nil_append] <;> rfl
+          simp only [hrun, traceOf, resultState]
+          refine ⟨⟨rfl, True.intro⟩, rfl,
+            ?_, ?_, ?_, ?_, ?_⟩
+          · intro before after observed thrown htrace herror
+            change [call] = before ++ observed :: after at htrace
+            obtain ⟨rfl, rfl, rfl⟩ :=
+              singleton_decomposition before after observed call htrace
+            exact ⟨rfl, congrArg some (Except.error.inj herror)⟩
+          · intro before after observed value htrace hout hbad
+            change [call] = before ++ observed :: after at htrace
+            obtain ⟨rfl, rfl, rfl⟩ :=
+              singleton_decomposition before after observed call htrace
+            cases hout
+          · intro thrown herror
+            exact Or.inl
+              ⟨call, List.mem_singleton_self _,
+                congrArg Except.error (Option.some.inj herror)⟩
+          · intro returned final hreturn
+            cases hreturn
+          · refine ⟨rfl, ?_⟩
+            intro returned final hreturn
+            cases hreturn
+
+end JuliaLean.Proofs.base.operators.Models2Group15

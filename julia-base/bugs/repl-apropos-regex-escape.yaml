@@ -1,0 +1,87 @@
+id: repl-apropos-regex-escape
+title: "REPL.apropos(::IO, ::AbstractString) interpolates query after \\Q without escaping \\E, crashing with PCRE compilation error on \\E( and enabling regex injection / silent mis-search"
+priority: P1
+kind: crash
+area: REPL
+files: [stdlib/REPL/src/docview.jl]
+functions:
+  - "REPL.apropos"
+summary: |
+  In `stdlib/REPL/src/docview.jl:1000`, `apropos(io::IO, string)` implements literal
+  case-insensitive docstring search as `apropos(io, Regex("\\Q$string", "i"))` without
+  escaping `\E` inside `string` (unlike `Base.wrap_string` in `base/regex.jl:881`, which
+  splits `\E` across `\Q...\E` groups via `replace(s, raw"\E" => raw"\\E\QE")`).
+  In PCRE2, `\E` terminates `\Q` literal quoting and is consumed, so any query string
+  containing `\E` breaks out of literal search:
+  1. **Crash**: `apropos("\\E(")` throws `ErrorException("PCRE compilation error: missing closing parenthesis at offset 5")`.
+  2. **Silent wrong search (regex injection)**: `apropos("zzz_no_such_doc_999\\E|println")`
+     exits `\Q`, parses `|println` as regex alternation, and returns unrelated docstrings
+     matching `println`.
+  3. **Silent wrong literal match**: `apropos("print\\Eln")` silently drops `\E` and matches
+     docstrings containing `"println"` instead of literal `"print\\Eln"`.
+likelihood: |
+  Realistic whenever a user searches Julia documentation for regex escape syntax (such as
+  `\Q...\E`, `\E`, or literal regex examples in docstrings), LaTeX commands, or Windows paths
+  containing `\E` via `apropos("...")` or REPL help mode (`help?> "..."`).
+maybe_intended: ""
+reproducer: |
+  using REPL
+  REPL.apropos(IOBuffer(), "\\E(")                          # => PCRE compilation error
+  io = IOBuffer(); REPL.apropos(io, "zzz_no_such_doc_999\\E|println")
+  String(take!(io))                                         # => matches println docs!
+  io = IOBuffer(); REPL.apropos(io, "print\\Eln")
+  String(take!(io))                                         # => matches println docs!
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    apropos("\\E(") => PCRE compilation error: missing closing parenthesis at offset 5
+    apropos("zzz_no_such_doc_999\\E|println") matched println => true (775 bytes vs 0 bytes)
+    apropos("print\\Eln") matched println => true
+    REPRODUCED repl-apropos-regex-escape
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    apropos("\\E(") => PCRE compilation error: missing closing parenthesis at offset 5
+    apropos("zzz_no_such_doc_999\\E|println") matched println => true (819 bytes vs 0 bytes)
+    apropos("print\\Eln") matched println => true
+    REPRODUCED repl-apropos-regex-escape
+reproduced: {release: true, nightly: true}
+expected: |
+  `apropos(io, s::AbstractString)` should perform a literal case-insensitive substring search
+  for `s` without failing PCRE compilation or interpreting characters after `\E` as regex
+  syntax: `apropos(io, "\\E(")` and `apropos(io, "zzz_no_such_doc_999\\E|println")` should
+  return no false matches and never throw a PCRE compilation error.
+promised_by: |
+  `Base.Docs.apropos` docstring (`base/docs/Docs.jl`) and `stdlib/REPL/src/docview.jl:1000`,
+  where `\Q` is explicitly added to treat `string` as a literal case-insensitive search pattern
+  (matching `Base.wrap_string` in `base/regex.jl:880-881`).
+cause: |
+  In `stdlib/REPL/src/docview.jl:1000`:
+  ```julia
+  apropos(io::IO, string) = apropos(io, Regex("\\Q$string", "i"))
+  ```
+  `string` is interpolated directly after `\Q` without escaping embedded `\E` sequences,
+  allowing any `\E` in `string` to close `\Q` and resume PCRE metacharacter parsing.
+possible_fix: |
+  Escape `\E` before interpolating into `\Q...\E`, exactly as `Base.wrap_string` already does
+  at `base/regex.jl:881`:
+  ```julia
+  apropos(io::IO, string) = apropos(io, Regex(string("\\Q", replace(string, raw"\E" => raw"\\E\QE"), "\\E"), "i"))
+  ```
+  (or construct the case-insensitive regex via `r""i * string`).
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia apropos "\\Q" OR "\\E"'
+    - 'JuliaLang/julia apropos'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplAproposRegexEscape.AproposLiteralSearchSound
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplAproposRegexEscape.AproposLiteralSearchSound_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplAproposRegexEscape.AproposLiteralSearchSound_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplAproposRegexEscape.AproposLiteralSearchSoundReasonable_refuted
+    Also proved `witness_crash_unmatched_paren`, `witness_regex_injection_alternation`,
+    `witness_dropped_backslash_E`, and `control_normal_string` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

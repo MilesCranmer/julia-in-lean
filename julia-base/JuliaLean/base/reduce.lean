@@ -2130,8 +2130,8 @@ namespace JuliaLean.base.reduce.Models2Group7
 
 open JuliaLean
 
-/-! Additive models for the first source-ordered operators.
-The packet runtime uses native Int64/UInt64, as do the installed Core/int models.
+/-! Models for the first source-ordered operators.
+The target runtime uses native Int64/UInt64, as do the installed Core/int models.
 SmallInteger includes every signed/unsigned 8-, 16-, and 32-bit value.
 The two arms of Real ⊕ Other are semantic runtime-type tags: the latter contains
 all non-Real results, including custom objects. The callback monad retains state,

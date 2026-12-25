@@ -4,6 +4,7 @@ import JuliaLean.base.array
 import JuliaLean.base.abstractarray
 import JuliaLean.base.indices
 import JuliaLean.base.multidimensional
+import JuliaLean.base.iobuffer
 
 /-!
 # Model of `base/permuteddimsarray.jl`
@@ -685,6 +686,12 @@ def mapreducedimProduct [Monad m] [MonadExceptOf Error m]
   let _ ← mapreducedim f op c (parent a)
   pure b
 
+inductive DisplayArg (N : Nat) where
+  | text (value : String)
+  | permutation (value : TupleN Index N)
+  | character (value : Char)
+  | elementType
+
 /--
 Julia source: base/permuteddimsarray.jl:369-375 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
@@ -698,19 +705,48 @@ end
 ```
 -/
 
+def showargBody [Monad m] {T A IO P R V : Type} {N : Nat}
+    (printOne : IO → DisplayArg N → m P)
+    (printMany : IO → List (DisplayArg N) → m V)
+    (showParent : IO → A → Bool → m R)
+    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit := do
+  let _ ← printOne io (.text "PermutedDimsArray(")
+  let _ ← showParent io a.parent false
+  let _ ← printMany io [.text ", ", .permutation a.perm, .character ')']
+  if toplevel then
+    let _ ← printMany io [.text " with eltype ", .elementType]
+    pure ()
+  else pure ()
+
+def showargNative {m : Type → Type} [Monad m] {E : Type} [MonadExceptOf E m]
+    {T A IO R : Type} {N : Nat}
+    (lock unlock : IO → m Unit) (printOne : IO → DisplayArg N → m Unit)
+    (showParent : IO → A → Bool → m R)
+    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit :=
+  showargBody printOne (JuliaLean.base.iobuffer.printArgs (E := E) lock unlock printOne)
+    showParent io a toplevel
+
 def showarg [Monad m] {T A IO : Type} {N : Nat}
     (print : IO → String → m IO) (showParent : IO → A → Bool → m IO)
     (renderPerm : TupleN Index N → String)
     (showEltype : IO → PermutedDimsArray T A N → m IO)
-    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit := do
-  let io ← print io "PermutedDimsArray("
-  let io ← showParent io a.parent false
-  let io ← print io (", " ++ renderPerm a.perm ++ ")")
-  if toplevel then
-    let io ← print io " with eltype "
-    let _ ← showEltype io a
-    pure ()
-  else pure ()
+    (io : IO) (a : PermutedDimsArray T A N) (toplevel : Bool) : m Unit :=
+  showargBody
+    (fun io arg => match arg with
+      | .text value => print io value
+      | .permutation value => print io (renderPerm value)
+      | .character value => print io (String.singleton value)
+      | .elementType => showEltype io a)
+    (fun io args => do
+      for arg in args do
+        let _ ← match arg with
+          | .text value => print io value
+          | .permutation value => print io (renderPerm value)
+          | .character value => print io (String.singleton value)
+          | .elementType => showEltype io a
+        pure ()
+      pure ())
+    showParent io a toplevel
 
 end JuliaLean.base.permuteddimsarray
 
@@ -752,3 +788,83 @@ def pdaNewTyped (t : IntTy) (perm : List (JInt t)) (N : Nat) : Jl (List Int) := 
   pdaNew (perm.map (·.val)) N
 
 end JuliaLean.ReinterpretArrays
+
+namespace JuliaLean.base.permuteddimsarray
+
+open JuliaLean.base.combinatorics in
+/-- `isperm` dispatch for native integer tuples, `base/combinatorics.jl:87-101`. -/
+def nativeIsperm (values : List Index) : Bool :=
+  match values with
+  | [] => isperm_Tuple0
+  | [x] => isperm_Tuple1 x
+  | [x,y] => isperm_Tuple2 x y
+  | xs =>
+    if 32 ≤ xs.length then
+      isperm_Any32 ⟨List.length, id, fun x n => decide (0 < x.val ∧ x.val ≤ (n : Int)),
+        fun x => x.val.toNat⟩ xs
+    else isperm_Tuple (fun x i => x.val == (i : Int)) xs
+
+private def tupleIndex {α : Type} (values : List α) (i : Int) : Result α :=
+  if i < 1 then .error .boundsError
+  else match values[(i - 1).toNat]? with
+    | some x => .ok x
+    | none => .error .boundsError
+
+private def allResult {α : Type} (test : α → Result Bool) : List α → Result Bool
+  | [] => .ok true
+  | x :: xs => do
+    if ← test x then allResult test xs else pure false
+
+/-- The second check of the inner constructor indexes both permutation tuples
+in Julia's one-based order, stopping at the first failed equality. -/
+def nativeInverses {N : Nat} (perm iperm : TupleN Index N) : Result Bool :=
+  allResult (fun (d : Nat) => do
+    let p ← tupleIndex perm.values ((d : Int) + 1)
+    let q ← tupleIndex iperm.values p.val
+    pure (q.val == (d : Int) + 1)) (List.range N)
+
+/-- The `NTuple{N,Int}` specialization of the inner constructor at lines 12-17. -/
+def nativeConstructor {T A : Type} {N : Nat} (render : TupleN Index N → String)
+    (data : A) (perm iperm : TupleN Index N) : Result (PermutedDimsArray T A N) := do
+  if !nativeIsperm perm.values then
+    throw (.argumentError (render perm ++ " is not a valid permutation of dimensions 1:" ++ toString N))
+  if !(← nativeInverses perm iperm) then
+    throw (.argumentError (render perm ++ " and " ++ render iperm ++ " must be inverses"))
+  pure ⟨data, perm, iperm⟩
+
+/-- `Base.unaliascopy` (line 54) with native tuple checks on reconstruction. -/
+def nativeUnaliascopy {T A : Type} {N : Nat} (copy : A → Result A)
+    (render : TupleN Index N → String) (a : PermutedDimsArray T A N) :
+    Result (PermutedDimsArray T A N) := do
+  let data ← copy a.parent
+  nativeConstructor render data a.perm a.iperm
+
+/-- Shared source body of the two dimensional reduction overloads. -/
+def nativeMapreducedim [Monad m] [MonadExceptOf Error m]
+    {T S A B F Op : Type} {N : Nat} (render : TupleN Index N → String)
+    (reduce : F → Op → PermutedDimsArray T B N → A → m Unit)
+    (f : F) (op : Op) (b : B) (a : PermutedDimsArray S A N) : m B := do
+  match nativeConstructor render b a.iperm a.perm with
+  | .error e => throw e
+  | .ok c =>
+    reduce f op c a.parent
+    pure b
+
+/-- The commutative reduction at lines 358-362 has independent element types
+for the source and destination. -/
+def nativeMapreducedimCommutative [Monad m] [MonadExceptOf Error m]
+    {T S A B F Op : Type} {N : Nat} [CommutativeOp Op] (render : TupleN Index N → String)
+    (reduce : F → Op → PermutedDimsArray T B N → A → m Unit)
+    (f : F) (op : Op) (b : B) (a : PermutedDimsArray S A N) : m B :=
+  nativeMapreducedim render reduce f op b a
+
+/-- The product specialization at lines 363-367 passes the source-element
+identity and allows a different destination element type. -/
+def nativeMapreducedimProduct [Monad m] [MonadExceptOf Error m]
+    {T S A B Op : Type} {N : Nat} [ProductOp Op] [RealOrComplex S]
+    (render : TupleN Index N → String)
+    (reduce : (S → S) → Op → PermutedDimsArray T B N → A → m Unit)
+    (op : Op) (b : B) (a : PermutedDimsArray S A N) : m B :=
+  nativeMapreducedim render reduce id op b a
+
+end JuliaLean.base.permuteddimsarray

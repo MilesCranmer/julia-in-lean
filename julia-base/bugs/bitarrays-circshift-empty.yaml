@@ -43,5 +43,8 @@ duplicates:
     - {number: 54294, state: closed, relation: related}
   queries: ["issues: circshift", "issues: circshift DivideError", "issues: circshift BitVector", "issues: circshift! BitVector", "prs: BitVector circshift", "prs: circshift empty"]
 lean:
-  property: JuliaLean.Proofs.base.bitarray.Round2.CircshiftEmptyAgrees
-  theorem: JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2.BitarraysCircshiftEmpty_refuted
+  property: JuliaLean.Proofs.base.bitarray.Layer2.CircshiftEmptyAgrees
+  theorem: JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2.BitarraysCircshiftEmpty_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.Proofs.base.bitarray.Layer2.CircshiftEmptyAgreesReasonable_refuted (`JuliaLean/Proofs/base/bitarray/shift.lean`)

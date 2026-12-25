@@ -1,0 +1,131 @@
+id: complex-exp-intermediate-overflow
+title: "Complex exp and expm1 overflow representable components through intermediate products"
+priority: P2
+kind: wrong-result
+area: Complex
+files: [base/complex.jl, base/special/exp.jl]
+functions: ["exp(::Complex)", "expm1(::Complex)"]
+summary: |
+  exp(709.9 + 1.0im) and expm1 of the same ordinary input return Inf + Inf*im,
+  although the true Float64 components are finite: about 1.092e308 and
+  1.701e308. The scalar magnitude overflows, but multiplying it by cos(1) and
+  sin(1) should bring both final components below floatmax.
+  Other witnesses show the same premature scalar overflow with separated
+  scales: exp(710.0 + 1.0e-308im) returns Inf + Inf*im although its true
+  imaginary component is about 2.234, and expm1(709.5 + 1.0e-200im) returns
+  a NaN real component although the true real component is about 1.355e308.
+  Avoidable intermediate overflow corrupts either component in both expm1
+  branches as well as both components of exp.
+likelihood: |
+  The strongest witness uses ordinary finite values, 709.9 + 1.0im. Its real
+  part is near the exponential overflow boundary, but neither component is
+  extreme and both output components fit Float64. The separated-scale cases
+  require smaller imaginary values, but the ordinary witness makes the bug
+  relevant to routine complex exponential calculations near overflow.
+maybe_intended: |
+  No. Overflow of one component does not imply overflow of the other. BigFloat
+  evaluation followed by component-wise conversion gives Inf for the real part
+  and a finite Float64 for the imaginary part. Julia already special-cases an
+  exactly zero imaginary input to avoid a spurious NaN from Inf * 0.
+reproducer: |
+  setprecision(BigFloat, 256)
+  z0 = complex(709.9, 1.0)
+  exp(z0)                        # Inf + Inf*im
+  ComplexF64(exp(Complex{BigFloat}(z0))) # both components finite
+  expm1(z0)                      # Inf + Inf*im
+  z = complex(710.0, 1e-308)
+  exp(z)                         # Inf + Inf*im, finite true imaginary part
+  z2 = complex(709.5, 1e-200)
+  expm1(z2)                      # NaN real, finite true real part
+output:
+  release: |
+    exp(710.0 + 1.0e-308im) = Inf + Inf*im; BigFloat imag = 2.233994766161711; BigFloat real = Inf
+    exp(709.0 + 1.0e-300im) = 8.218407461554972e307 + 8.218407461554973e7im; BigFloat imag = 8.218407461554973e7; BigFloat real = 8.218407461554972e307
+    exp(710.0 + 1.0e-300im) = Inf + Inf*im; BigFloat imag = 2.2339947661617112e8; BigFloat real = Inf
+    exp(709.9 + 1.0im) = Inf + Inf*im; BigFloat imag = 1.7009511788556363e308; BigFloat real = 1.092168192007999e308
+    expm1(710.0 + 1.0e-308im) = Inf + Inf*im; BigFloat imag = 2.233994766161711; BigFloat real = Inf
+    expm1(709.0 + 1.0e-300im) = 8.218407461554972e307 + 8.218407461554973e7im; BigFloat imag = 8.218407461554973e7; BigFloat real = 8.218407461554972e307
+    expm1(710.0 + 1.0e-300im) = Inf + Inf*im; BigFloat imag = 2.2339947661617112e8; BigFloat real = Inf
+    expm1(709.9 + 1.0im) = Inf + Inf*im; BigFloat imag = 1.7009511788556363e308; BigFloat real = 1.092168192007999e308
+    expm1(709.5 + 1.0e-200im) = NaN + 1.354986319314633e108im; BigFloat = 1.3549863193146328e308 + 1.354986319314633e108im; exp = 1.3549863193146328e308 + 1.354986319314633e108im
+    expm1(709.5 + 1.0e-100im) = -Inf + 1.3549863193146328e208im; BigFloat = 1.3549863193146328e308 + 1.3549863193146328e208im
+    expm1(709.0 + 1.0e-100im) = 8.218407461554972e307 + 8.218407461554973e207im
+    REPRODUCED complex-exp-intermediate-overflow
+  nightly: |
+    exp(710.0 + 1.0e-308im) = Inf + Inf*im; BigFloat imag = 2.233994766161711; BigFloat real = Inf
+    exp(709.0 + 1.0e-300im) = 8.218407461554972e307 + 8.218407461554973e7im; BigFloat imag = 8.218407461554973e7; BigFloat real = 8.218407461554972e307
+    exp(710.0 + 1.0e-300im) = Inf + Inf*im; BigFloat imag = 2.2339947661617112e8; BigFloat real = Inf
+    exp(709.9 + 1.0im) = Inf + Inf*im; BigFloat imag = 1.7009511788556363e308; BigFloat real = 1.092168192007999e308
+    expm1(710.0 + 1.0e-308im) = Inf + Inf*im; BigFloat imag = 2.233994766161711; BigFloat real = Inf
+    expm1(709.0 + 1.0e-300im) = 8.218407461554972e307 + 8.218407461554973e7im; BigFloat imag = 8.218407461554973e7; BigFloat real = 8.218407461554972e307
+    expm1(710.0 + 1.0e-300im) = Inf + Inf*im; BigFloat imag = 2.2339947661617112e8; BigFloat real = Inf
+    expm1(709.9 + 1.0im) = Inf + Inf*im; BigFloat imag = 1.7009511788556363e308; BigFloat real = 1.092168192007999e308
+    expm1(709.5 + 1.0e-200im) = NaN + 1.354986319314633e108im; BigFloat = 1.3549863193146328e308 + 1.354986319314633e108im; exp = 1.3549863193146328e308 + 1.354986319314633e108im
+    expm1(709.5 + 1.0e-100im) = -Inf + 1.3549863193146328e208im; BigFloat = 1.3549863193146328e308 + 1.3549863193146328e208im
+    expm1(709.0 + 1.0e-100im) = 8.218407461554972e307 + 8.218407461554973e207im
+    REPRODUCED complex-exp-intermediate-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  For z = 709.9 + 1.0im, both components should remain finite, approximately
+  1.092168192007999e308 + 1.7009511788556363e308im. For the zr = 710
+  separated-scale cases, the real component may be Inf but the imaginary
+  component should remain finite. For zr = 709.5, expm1 should retain its
+  finite real component, matching BigFloat and exp.
+promised_by: |
+  The exp docstring at base/special/exp.jl:335-348 defines exp(x) as e^x and
+  explicitly demonstrates complex input. The expm1 docstring at lines 495-500
+  defines expm1(x) as an accurate computation of e^x - 1. Component overflow
+  should follow the represented complex result, rather than an avoidable
+  intermediate scalar overflow.
+cause: |
+  base/complex.jl:704-723 computes er = exp(zr) before multiplying it by
+  sin(zi) and cos(zi). For zr = 710, er is Inf, so er * sin(zi) becomes Inf
+  even when the exact product is finite. The non-finite branch of expm1 at
+  lines 741-751 repeats the same multiplication after erm1 + 1 overflows.
+  The finite branch at lines 745-748 computes
+  `erm1 - 2 * er * sin(0.5 * zi)^2` left to right. At zr = 709.5, `2 * er`
+  overflows before multiplication by the tiny squared sine, yielding NaN when
+  that square underflows to zero and -Inf when it remains nonzero, although the
+  completed subtraction is finite.
+possible_fix: |
+  Scale exp(zr) into an exponent and mantissa, combine the small trigonometric
+  factors before restoring the scale, and overflow each output component only
+  when its final magnitude exceeds Float64. glibc's cexp implementation uses
+  this strategy by subtracting a safe exponent threshold and scaling sin and
+  cos before the final multiplication:
+  https://github.com/bminor/glibc/blob/master/math/s_cexp_template.c
+duplicates:
+  issues:
+    - {number: 5521, state: closed, relation: related}
+  prs:
+    - {number: 6539, state: merged, relation: related}
+  queries:
+    - "complex exp overflow"
+    - "exp Complex Inf imaginary"
+    - "cexp scaling"
+    - "complex exponential overflow scaling"
+    - "expm1 complex overflow"
+    - "exp(Complex overflow"
+    - "complex exp intermediate overflow"
+    - "complex exponential"
+    - "exp(1000"
+    - "Inf+NaN*im"
+    - "exp overflow imaginary"
+    - "expm1 complex"
+    - "complex exp 709.9"
+    - "complex exp finite components overflow"
+    - "exp complex magnitude overflow components"
+    - "cexp finite components overflow"
+  notes: |
+    No direct duplicate was found, including in searches for the ordinary
+    709.9 + 1.0im witness. Issue #5521 fixed the
+    exactly-zero case exp(1000 + 0im), which had returned a NaN imaginary
+    component; it did not address nonzero components. PR #6539 added the current
+    complex expm1 formulation and discussed cancellation, not overflow scaling.
+    glibc bug 13892 records the corresponding cexp overflow problem.
+lean:
+  property: JuliaLean.Proofs.base.complex.ExponentialOverflow.NoIntermediateOverflow
+  theorem: JuliaLean.Proofs.base.complex.ExponentialOverflow.complexExpIntermediateOverflow_refuted
+  notes: |
+    Compiled reasonable-input refutation, with complex(710.0, ldexp(1.0, -500)):
+    - JuliaLean.Proofs.base.complex.ExponentialOverflow.noIntermediateOverflowReasonable_refuted

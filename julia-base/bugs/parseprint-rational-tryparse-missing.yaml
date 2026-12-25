@@ -1,0 +1,79 @@
+id: parseprint-rational-tryparse-missing
+title: "tryparse has no method for Rational types even though parse supports them"
+priority: P2
+kind: wrong-exception
+area: ParsePrint
+files: [base/parse.jl, base/rational.jl]
+functions: ["tryparse(::Type{Rational{T}}, ::AbstractString)", "parse(::Type{Rational{T}}, ::AbstractString)"]
+summary: |
+  tryparse(Rational{Int}, "1//2") and tryparse(Rational{BigInt}, "1//2")
+  throw MethodError, although parse returns 1//2 and the tryparse docstring promises
+  the same parsing operation with nothing for invalid input. Invalid Rational input
+  also throws MethodError rather than returning nothing.
+likelihood: |
+  Data readers commonly use tryparse when a field may be absent or malformed.
+  Rational fields cannot use the same generic path as integer, floating-point, and
+  complex fields, even for ordinary values such as 1//2.
+maybe_intended: |
+  No. Rational parsing was added in PR #44550, but the corresponding tryparse
+  method was omitted. The public tryparse contract does not exclude Rational.
+reproducer: |
+  function outcome(f)
+      try
+          repr(f())
+      catch e
+          "throws " * string(typeof(e))
+      end
+  end
+
+  for T in (Rational{Int}, Rational{BigInt})
+      valid_parse = outcome(() -> parse(T, "1//2"))
+      valid_tryparse = outcome(() -> tryparse(T, "1//2"))
+      invalid_tryparse = outcome(() -> tryparse(T, "bad"))
+      println(T, ": parse valid = ", valid_parse,
+              "; tryparse valid = ", valid_tryparse,
+              "; tryparse invalid = ", invalid_tryparse)
+      @assert valid_parse == "1//2"
+      @assert valid_tryparse == "throws MethodError"
+      @assert invalid_tryparse == "throws MethodError"
+  end
+  println("REPRODUCED parseprint-rational-tryparse-missing")
+output:
+  release: |
+    Rational{Int64}: parse valid = 1//2; tryparse valid = throws MethodError; tryparse invalid = throws MethodError
+    Rational{BigInt}: parse valid = 1//2; tryparse valid = throws MethodError; tryparse invalid = throws MethodError
+    REPRODUCED parseprint-rational-tryparse-missing
+  nightly: |
+    Rational{Int64}: parse valid = 1//2; tryparse valid = throws MethodError; tryparse invalid = throws MethodError
+    Rational{BigInt}: parse valid = 1//2; tryparse valid = throws MethodError; tryparse invalid = throws MethodError
+    REPRODUCED parseprint-rational-tryparse-missing
+reproduced: {release: true, nightly: true}
+expected: |
+  Valid strings should return the parsed Rational, and invalid strings should
+  return nothing, matching tryparse for the other numeric types.
+promised_by: |
+  base/parse.jl:241-245 documents tryparse as "Like parse" and says it returns
+  either the requested value or nothing for an invalid number. base/rational.jl:167-176
+  defines parse for Rational{T}.
+cause: |
+  base/rational.jl:167-176 adds only a parse(::Type{Rational{T}}, ::AbstractString)
+  method. The tryparse methods in base/parse.jl cover Integer and Complex types,
+  but there is no Rational method or fallback that can use the Rational parser.
+possible_fix: |
+  Add a Rational tryparse method that parses the numerator and denominator with
+  tryparse(T, ...), returns nothing when either component is invalid, and applies
+  the same slash validation and normalization as parse.
+duplicates:
+  issues: []
+  prs:
+    - {number: 44550, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "tryparse" "Rational"'
+    - 'repo:JuliaLang/julia "tryparse Rational" MethodError'
+  notes: |
+    No exact issue or pull request was identified. PR #44550 added parse for
+    Rational but did not discuss or add tryparse.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

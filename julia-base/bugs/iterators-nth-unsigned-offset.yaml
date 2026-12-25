@@ -59,3 +59,6 @@ duplicates:
 lean:
   property: JuliaLean.Iterators.NthAnyIntegerType
   theorem: JuliaLean.Proofs.base.iterators.nthAnyIntegerType_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.NthAnyIntegerTypeReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)

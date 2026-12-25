@@ -1,0 +1,97 @@
+id: test-macro-kwarg-unvalidated
+title: "@test fails to validate kwarg assignments before indexing kw.args[1]/[2], silently passing failing tests on `broken(true)`/`broken && true`/`skip(true)` and crashing with FieldError/BoundsError"
+priority: P1
+kind: wrong-result
+area: Test
+files: [stdlib/Test/src/Test.jl]
+functions:
+  - "Test.@test"
+summary: |
+  In `stdlib/Test/src/Test.jl:536-541`, `macro test(ex, kws...)` extracts the special `broken`,
+  `skip`, and `context` options before calling `test_expr!` by unconditionally indexing `kw.args[1]`
+  and `kw.args[2]` without checking `isa(kw, Expr) && kw.head === :(=)` (even though both
+  `test_expr!` at line 452 and `macro test_broken` at line 603 perform that exact check!).
+  Consequently:
+  1. **Silent wrong test outcome (false pass)**: any non-assignment expression whose `kw.args[1]`
+     happens to be `:broken` or `:skip` is silently treated as `broken=val` or `skip=val`, turning
+     a failing test into a passing `Test.Broken` / `Skipped` result:
+     - `@test 1 == 2 broken(true)` (`Expr(:call, :broken, true)`) silently passes as `Test.Broken`!
+     - `@test 1 == 2 broken && true` (`Expr(:&&, :broken, true)`) silently passes as `Test.Broken`!
+     - `@test 1 == 2 skip(true)` (`Expr(:call, :skip, true)`) silently skips the failing test!
+  2. **Uncaught macro-expansion crashes**:
+     - `@test 1 == 1 foo` crashes with `FieldError(Symbol, :args)` instead of `"invalid test macro call"`.
+     - `@test 1 == 2 broken()` crashes with `BoundsError(Any[:broken], (2,))` on `kw.args[2]`.
+likelihood: |
+  Realistic in test suites when users accidentally write `@test expr broken && cond`,
+  `@test expr broken(cond)`, `@test expr skip(cond)`, or pass a bare symbol flag `@test expr broken`
+  or `@test expr foo`: instead of rejecting the syntax error, `@test` silently suppresses real test
+  failures or throws raw `FieldError`/`BoundsError` from macro internals.
+maybe_intended: ""
+reproducer: |
+  using Test
+  @test 1 == 2 broken(true)    # => Test Broken (passes silently!)
+  @test 1 == 2 broken && true  # => Test Broken (passes silently!)
+  @test 1 == 2 skip(true)      # => Test Broken / Skipped (passes silently!)
+  @test 1 == 1 foo             # => LoadError(..., FieldError(Symbol, :args))
+  @test 1 == 2 broken()        # => LoadError(..., BoundsError(Any[:broken], (2,)))
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    @test 1 == 2 broken(true)   => Test.Broken (test)
+    @test 1 == 2 broken && true => Test.Broken (test)
+    @test 1 == 2 skip(true)     => Test.Broken (skipped)
+    @test 1 == 1 foo            => FieldError: FieldError(Symbol, :args)
+    @test 1 == 2 broken()       => BoundsError: BoundsError(Any[:broken], (2,))
+    REPRODUCED test-macro-kwarg-unvalidated
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    @test 1 == 2 broken(true)   => Test.Broken (test)
+    @test 1 == 2 broken && true => Test.Broken (test)
+    @test 1 == 2 skip(true)     => Test.Broken (skipped)
+    @test 1 == 1 foo            => FieldError: FieldError(Symbol, :args)
+    @test 1 == 2 broken()       => BoundsError: BoundsError(Any[:broken], (2,))
+    REPRODUCED test-macro-kwarg-unvalidated
+reproduced: {release: true, nightly: true}
+expected: |
+  All five malformed `@test` invocations (`broken(true)`, `broken && true`, `skip(true)`, `foo`,
+  `broken()`) should be rejected at macro-expansion time with
+  `ErrorException("invalid test macro call: @test ...")`, matching `test_expr!` and `@test_broken`.
+promised_by: |
+  `Test.@test` docstring (`stdlib/Test/src/Test.jl:463-468`), which documents only `key=val` keyword
+  arguments (`broken=true`, `skip=true`, `context=ctx`, `f(args...) key=val...`), together with
+  `test_expr!` (`stdlib/Test/src/Test.jl:448-459`) and `macro test_broken`
+  (`stdlib/Test/src/Test.jl:603-604`), both of which explicitly require `isa(kw, Expr) && kw.head === :(=)`.
+cause: |
+  In `stdlib/Test/src/Test.jl:538-541`:
+  ```julia
+  broken = [kw.args[2] for kw in kws if kw.args[1] === :broken]
+  skip = [kw.args[2] for kw in kws if kw.args[1] === :skip]
+  context = [kw.args[2] for kw in kws if kw.args[1] === :context]
+  kws = filter(kw -> kw.args[1] ∉ (:skip, :broken, :context), kws)
+  ```
+  none of the comprehensions or `filter` check `isa(kw, Expr) && kw.head === :(=) && length(kw.args) == 2`
+  before accessing `kw.args[1]` and `kw.args[2]`, unlike `macro test_broken` at line 603.
+possible_fix: |
+  Guard each extraction in `macro test` (`stdlib/Test/src/Test.jl:538-541`) with
+  `isa(kw, Expr) && kw.head === :(=)` (exactly as `macro test_broken` already does at lines 603-604),
+  so any non-assignment argument flows into `test_expr!("@test", ex, kws...)` and produces a clean
+  `"invalid test macro call"` error.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "@test" "broken" "kw.args" OR "broken(" OR "skip("'
+    - 'JuliaLang/julia "@test" "no field args" OR "FieldError" "broken" OR "kw.args[1]"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. Issue #55484 discusses design extensibility
+    of valid `key=val` kwargs in `@test`, not missing `isa(kw, Expr) && kw.head === :(=)` validation.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.TestMacroKwargUnvalidated.TestMacroRejectsNonAssignKws
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.TestMacroKwargUnvalidated.TestMacroRejectsNonAssignKws_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.TestMacroKwargUnvalidated.TestMacroRejectsNonAssignKws_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.TestMacroKwargUnvalidated.TestMacroRejectsNonAssignKwsReasonable_refuted
+    Also proved `witness_broken_call_silently_passes`, `witness_broken_and_silently_passes`,
+    `witness_skip_call_silently_skips`, `witness_bare_sym_fielderror`,
+    `witness_broken_zeroarg_boundserror`, and `control_valid_and_other_kw` in
+    JuliaLean/Proofs/Bugs/DatesTestShow.lean.

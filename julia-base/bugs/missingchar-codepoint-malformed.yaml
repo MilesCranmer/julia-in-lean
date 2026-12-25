@@ -125,3 +125,12 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.char.CodepointThrowsExactlyMalformed
   theorem: JuliaLean.Proofs.base.char.refute_codepoint_malformed
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.char.CodepointThrowsExactlyMalformedReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.CharAddInt64Reasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.CharSubInt64Reasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.NumericFromCharReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.SmallIntegerConversionsReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.RemainderCodepointReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.CharDifferenceCodepointReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)

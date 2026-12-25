@@ -1,4 +1,4 @@
-# Oracle for JuliaLean/MathFuncs/CheckRem2pi.lean: prints `<index> <op> <result>` for
+# Oracle for JuliaLean/Proofs/base/special/rem2pi/Check.lean: prints `<index> <op> <result>` for
 # rem_pio2_kernel, paynehanek, rem2pi (all rounding modes) and mod2pi on the same corpus.
 
 step(s::UInt64) = s * 0x5851f42d4c957f2d + 0x14057b7ef767814f

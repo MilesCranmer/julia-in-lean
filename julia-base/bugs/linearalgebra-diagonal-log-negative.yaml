@@ -1,0 +1,71 @@
+id: linearalgebra-diagonal-log-negative
+title: "log of a real Diagonal with a negative entry throws instead of returning a complex logarithm"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/diagonal.jl, stdlib/LinearAlgebra/src/dense.jl]
+functions: ["log(::Diagonal)", "log(::AbstractMatrix)"]
+summary: |
+  log(Diagonal([-1.0, 2.0])) throws DomainError from scalar real log. The equal
+  dense and Symmetric matrices return a complex matrix logarithm whose first
+  diagonal entry is pi*im.
+likelihood: |
+  Diagonal is the standard compact representation for diagonal matrices, and
+  negative diagonal entries occur in indefinite systems and spectral methods.
+  A representation change should not turn an available matrix logarithm into an error.
+maybe_intended: |
+  No. The generic matrix-logarithm path explicitly promotes negative real
+  diagonal entries to complex, and the matrix logarithm exists for this input.
+reproducer: |
+  Stored at repro/linearalgebra-diagonal-log-negative.jl. Run with
+  `julia repro/linearalgebra-diagonal-log-negative.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    log(D) = throws DomainError: DomainError with -1.0:
+    log was called with a negative real argument but will only return a complex result if called with a complex argument. Try log(Complex(x)).
+    log(Matrix(D))[1,1] = 0.0 + 3.141592653589793im
+    log(Symmetric(Matrix(D)))[1,1] = 0.0 + 3.141592653589793im
+    REPRODUCED linearalgebra-diagonal-log-negative
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    log(D) = throws DomainError: DomainError with -1.0:
+    log was called with a negative real argument but will only return a complex result if called with a complex argument. Try log(Complex(x)).
+    log(Matrix(D))[1,1] = 0.0 + 3.141592653589793im
+    log(Symmetric(Matrix(D)))[1,1] = 0.0 + 3.141592653589793im
+    REPRODUCED linearalgebra-diagonal-log-negative
+reproduced: {release: true, nightly: true}
+expected: |
+  log(Diagonal([-1.0, 2.0])) returns the complex diagonal logarithm, agreeing
+  with the dense and Symmetric representations.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  dense.jl:962-989 explicitly applies log(complex(x)) when a real diagonal matrix
+  has a negative entry. diagonal.jl:995-1003 provides the conflicting specialization.
+cause: |
+  diagonal.jl generates log(D::Diagonal) as Diagonal(log.(D.diag)). Broadcasting
+  the real scalar log cannot promote a negative entry, so it throws before the
+  matrix-function domain handling in dense.jl can run.
+possible_fix: |
+  Give real Diagonal matrices the same negative-entry promotion as the dense
+  diagonal fast path, applying log composed with complex when needed.
+duplicates:
+  issues:
+    - {number: 1193, state: closed, relation: related}
+    - {number: 1926, state: closed, relation: related}
+  prs:
+    - {number: 1156, state: merged, relation: related}
+    - {number: 1203, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl log Diagonal negative DomainError'
+    - 'repo:JuliaLang/LinearAlgebra.jl Diagonal matrix log complex result'
+    - 'repo:JuliaLang/julia log Diagonal negative'
+  notes: |
+    No exact duplicate was identified. Issue 1193 and PR 1203 concern sqrt and
+    the dense diagonal fast path. Issue 1926 concerns inverse trigonometric and
+    hyperbolic functions. PR 1156 added dense diagonal log specialization but
+    did not change log(::Diagonal).
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

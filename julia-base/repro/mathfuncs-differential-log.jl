@@ -1,4 +1,4 @@
-# Differential oracle for JuliaLean/MathFuncs/CheckLog.lean: prints `<index> <op> <result>`
+# Differential oracle for JuliaLean/Proofs/base/special/log/Check.lean: prints `<index> <op> <result>`
 # for log, log2, log10, log1p and Base.Math._log_ext. Optional ARGS: start count.
 
 lcg(s::UInt64) = s * 0x5851f42d4c957f2d + 0x14057b7ef767814f

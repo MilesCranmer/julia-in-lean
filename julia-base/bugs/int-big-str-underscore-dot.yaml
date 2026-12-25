@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.int.BigStrSourceUnderscoreDot
   theorem: JuliaLean.Proofs.base.int.bigStrSourceUnderscoreDot_refuted
+  notes: |
+    JuliaLean.Proofs.base.int.BigStrSourceUnderscoreDotReasonable_refuted
+    (`JuliaLean/Proofs/base/int.lean`) compiles with the same witness.

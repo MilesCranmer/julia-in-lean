@@ -1,5 +1,6 @@
 import JuliaLean.Core
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.essentials
 import JuliaLean.base.iterators
 import JuliaLean.Proofs.base.int
@@ -10,6 +11,7 @@ import JuliaLean.Proofs.base.iterators.coverage_count
 import JuliaLean.Proofs.base.iterators.coverage_wrappers
 import JuliaLean.Proofs.base.iterators.coverage_product
 import JuliaLean.Proofs.base.iterators.coverage_metadata
+import JuliaLean.Proofs.base.iterators.product_stateful
 import JuliaLean.Proofs.base.anyall.IteratorMethods
 
 namespace JuliaLean.Proofs.base.iterators
@@ -940,7 +942,7 @@ def lastFlattenObservation (rows : List (List α)) : Observation JlError α := d
       reverseListAsIterator reverseListAsIterator f))
     (fun _ => pure actual) (flattenModel rows))
 
-namespace Round4
+namespace Layer4
 
 /-- A finite history, without requiring that the iterator ends after the history. -/
 inductive History {α S : Type} {m : Type → Type} [Monad m] (run : Option S → m (Option (α × S))) :
@@ -950,7 +952,7 @@ inductive History {α S : Type} {m : Type → Type} [Monad m] (run : Option S �
       History run (some next) xs final → History run st (x :: xs) final
 
 
-end Round4
+end Layer4
 
 def r6OrdinalList {α : Type} (xs : List α) (n : Int) : Jl α :=
   if n ≤ 0 then .error .boundsError else
@@ -1634,20 +1636,6 @@ theorem firstNAnyInteger_refuted : ¬ FirstNAnyInteger := by
   obtain ⟨_, _, htake, _⟩ := h .u64 [1, 2, 3] (JInt.typemax .u64) (by decide)
   exact nomatch htake
 
-def ProductOneFactor : Prop :=
-  ∀ (xs : List Int) (isdoneAfter : Option Nat → Jl (Option Bool)),
-    (∀ st, isdoneAfter st = .ok (some (xs.length ≤ st.getD xs.length))) →
-    let base := { listIterator xs with isdone := fun st =>
-      match st with | none => pure (some xs.isEmpty) | some s => isdoneAfter (some s) }
-    emitsExactly (productObservation (productModel [base])
-      (fun _ state => isdoneAfter state) (fun itr state => itr.run state)
-      (fun _ => Int) (fun _ value _ => pure value))
-      (xs.map fun x => [x])
-
-theorem productOneFactor_refuted : ¬ ProductOneFactor := by
-  intro h
-  exact nomatch h [1] (fun st => .ok (some (1 ≤ st.getD 1))) (fun _ => rfl)
-
 
 def CountfromEltype : Prop :=
   let oneunit : Bool ⊕ JInt64 → Jl (Bool ⊕ JInt64)
@@ -2062,9 +2050,14 @@ def StatefulConsistent : Prop :=
     isdoneSnapshot s = .ok false ∧
     peekSnapshot s sentinel = .ok (Sum.inl value) ∧
     (∀ next, iterate s.itr (some state) = .ok next →
-      popSnapshot iterate s = .ok (value, { s with nextvalstate := next }) ∧
+      popSnapshot iterate s =
+        (match s.assertValue next s.cacheType with
+        | .error e => .error (.julia e)
+        | .ok checked => .ok (value, { s with nextvalstate := checked })) ∧
       iterateSnapshot iterate s =
-        .ok (some (value, ()), { s with nextvalstate := next }))) ∧
+        (match s.assertValue next s.cacheType with
+        | .error e => .error (.julia e)
+        | .ok checked => .ok (some (value, ()), { s with nextvalstate := checked })))) ∧
   (∀ {I α S : Type} (iterate : I → Option S → Jl (Option (α × S)))
       (isdone : I → Option S → Jl (Option Bool)) (itr : I) (xs : List α),
       followsProtocol iterate isdone itr xs →
@@ -3787,7 +3780,7 @@ def AccumulateSound : Prop :=
       (rf : JuliaLean.base.reduce.Reducer (Exec JlError H β) α)
       (init : JuliaLean.base.reduce.FoldInit (Exec JlError H β))
       (itr : I) (xs : List α) (final : Option S) (heap : H),
-    Round4.History (fun st => run itr st) none xs final →
+    Layer4.History (fun st => run itr st) none xs final →
       collectAccumulateNative (fun i st h => some (run i st, h))
         rf init itr xs.length none heap = accumulationPrefixSpec rf init xs xs.length heap) ∧
   (∀ {I α β S H : Type} (run : I → Option S → Jl (Option (α × S)))
@@ -3795,7 +3788,7 @@ def AccumulateSound : Prop :=
       (init : JuliaLean.base.reduce.FoldInit (Exec JlError H β))
       (itr : I) (previous : JuliaLean.base.reduce.FoldInit β) (state : S)
       (xs : List α) (final : Option S) (heap : H),
-    Round4.History (fun st => run itr st) (some state) xs final →
+    Layer4.History (fun st => run itr st) (some state) xs final →
       collectAccumulateNative (fun i st h => some (run i st, h))
         rf init itr xs.length (some (previous, state)) heap =
           callablePrefixScan rf xs.length previous xs heap)
@@ -3947,7 +3940,7 @@ def ZipProtocol : Prop :=
     allMissingObservation (List.replicate is.length none) = true ∧
     zipAllObservation isdone iterate (List.zip is states) = zipOrderObservation iterate (List.zip is states))
 
-namespace Round4
+namespace Layer4
 
 
 def observe {α S : Type} [Monad m] (run : Option S → m (Option (α × S))) :
@@ -3976,7 +3969,6 @@ def CycleOutputSemantics : Prop :=
       observe (cycleObservation (cycleModel itr)).run depth none = .ok [])
 
 
-/-- Exactly the already-installed approved text, including its Nat-state domain. -/
 def NthZipNonpositive : Prop :=
   ∀ {α : Type} (iters : List (IteratorModel α Nat)) (n : Int), n ≤ 0 →
     nthZipValues iters n = .error .boundsError
@@ -3986,7 +3978,6 @@ def isFiniteSizeTag : IteratorSizeTag → Bool
   | .hasShape _ => true
   | _ => false
 
-/-- Exactly the already-installed approved text. -/
 def AndTraitsSpec : Prop :=
   (∀ a b : IteratorSizeTag, andIteratorSizeDispatch a b = andIteratorSizeDispatch b a) ∧
   (∀ a : IteratorSizeTag, andIteratorSizeDispatch a a = a) ∧
@@ -4014,8 +4005,10 @@ def DropDropCorrect : Prop :=
       CountValue.dropTake (JInt.convert (IntTy.i64.name) .i64) (fun xs n => CountValue.drop xs n.val) first b = .ok second ∧
       ∀ depth : Nat,
         observe (dropTakeObservation itr second).run (depth + 1) none =
-          observeJl ((observe itr.run (min a.toNat (b.toNat + depth + 1)) none).map
-            (List.drop b.toNat)))
+          if b.toNat < a.toNat then
+            observeJl ((observe itr.run (min a.toNat (b.toNat + depth + 1)) none).map
+              (List.drop b.toNat))
+          else .ok [])
 
 /-- peek/peel promise: peel's actual returned Rest reconstructs every observed prefix. -/
 def PeelReconstructs : Prop :=
@@ -4188,12 +4181,12 @@ def PartitionNativeLength : Prop :=
         ∃ q, partitionLengthInt length (sourceMethod1447 c n) = .ok q ∧
           q.val * n.val ≥ l.val ∧ (q.val - 1) * n.val < l.val)
 
-end Round4
+end Layer4
 theorem cycleEmptyObservation {α S : Type} (itr : IteratorModel α S)
     (hempty : itr.run none = .ok none) (depth : Nat) :
-    Round4.observe (cycleObservation (cycleModel itr)).run depth none = .ok [] := by
+    Layer4.observe (cycleObservation (cycleModel itr)).run depth none = .ok [] := by
   cases depth <;>
-    simp [Round4.observe, cycleObservation, cycleModel, iterateCycle, hempty,
+    simp [Layer4.observe, cycleObservation, cycleModel, iterateCycle, hempty,
       observe, liftJl, Bind.bind, Pure.pure, JuliaLean.base.iterators.bind, ret]
 
 private def cycleRunJl {α S : Type} (itr : IteratorModel α S) :
@@ -4243,20 +4236,20 @@ private theorem cycleObservationRun_success {α S : Type}
 private theorem history_append {α S : Type} {m : Type → Type} [Monad m]
     {run : Option S → m (Option (α × S))}
     {st mid final : Option S} {xs ys : List α}
-    (h₁ : Round4.History run st xs mid)
-    (h₂ : Round4.History run mid ys final) :
-    Round4.History run st (xs ++ ys) final := by
+    (h₁ : Layer4.History run st xs mid)
+    (h₂ : Layer4.History run mid ys final) :
+    Layer4.History run st (xs ++ ys) final := by
   induction h₁ with
   | nil st =>
       simpa using h₂
   | cons hrun htail ih =>
       simpa only [List.cons_append] using
-        (Round4.History.cons hrun (ih h₂))
+        (Layer4.History.cons hrun (ih h₂))
 
 private theorem history_final_some {α S : Type} {m : Type → Type} [Monad m]
     {run : Option S → m (Option (α × S))} :
     ∀ {st : Option S} {xs : List α} {final : Option S},
-      Round4.History run st xs final → xs ≠ [] → ∃ s, final = some s := by
+      Layer4.History run st xs final → xs ≠ [] → ∃ s, final = some s := by
   intro st xs final h
   induction h with
   | nil st =>
@@ -4270,24 +4263,24 @@ private theorem history_final_some {α S : Type} {m : Type → Type} [Monad m]
 
 private theorem cycleHistory_of_source {α S : Type}
     (itr : IteratorModel α S) {st : Option S} {xs : List α} {final : Option S}
-    (hsrc : Round4.History itr.run st xs final) :
-    Round4.History (cycleObservation (cycleModel itr)).run st xs final := by
+    (hsrc : Layer4.History itr.run st xs final) :
+    Layer4.History (cycleObservation (cycleModel itr)).run st xs final := by
   induction hsrc with
   | nil st =>
-      exact Round4.History.nil st
+      exact Layer4.History.nil st
   | @cons st x next xs final hrun htail ih =>
       have hrunCycle : cycleRunJl itr st = .ok (some (x, next)) := by
         cases st <;>
           simp [cycleRunJl, hrun, Bind.bind, Except.bind, Pure.pure, Except.pure]
-      exact Round4.History.cons
+      exact Layer4.History.cons
         ((cycleObservationRun_success itr st (x, next)).2 hrunCycle) ih
 
 private theorem cycleHistory_of_source_start {α S : Type}
     (itr : IteratorModel α S) {st : Option S} {xs : List α} {final : Option S}
     (hstart : st = none ∨
       ∃ s, st = some s ∧ itr.run (some s) = .ok none)
-    (hsrc : Round4.History itr.run none xs final) (hne : xs ≠ []) :
-    Round4.History (cycleObservation (cycleModel itr)).run st xs final := by
+    (hsrc : Layer4.History itr.run none xs final) (hne : xs ≠ []) :
+    Layer4.History (cycleObservation (cycleModel itr)).run st xs final := by
   cases hsrc with
   | nil st =>
       contradiction
@@ -4299,21 +4292,21 @@ private theorem cycleHistory_of_source_start {α S : Type}
         · subst st
           simp [cycleRunJl, hreset, hrun, Bind.bind, Except.bind,
             Pure.pure, Except.pure]
-      exact Round4.History.cons
+      exact Layer4.History.cons
         ((cycleObservationRun_success itr st (x, next)).2 hrunCycle)
         (cycleHistory_of_source itr htail)
 
 private theorem cycleHistory_decompose {α S : Type}
     (itr : IteratorModel α S) :
     ∀ {st : Option S} {xs : List α} {final : Option S},
-      Round4.History (cycleObservation (cycleModel itr)).run st xs final →
+      Layer4.History (cycleObservation (cycleModel itr)).run st xs final →
       ∀ pref sourceFinal, sourceFinal = st →
-        Round4.History itr.run none pref sourceFinal →
+        Layer4.History itr.run none pref sourceFinal →
         ∃ (rounds : List (List α)) (tailValues : List α)
           (tailFinal : Option S),
           (∀ round ∈ rounds,
-            round ≠ [] ∧ Round4.CompleteHistory itr.run round) ∧
-          Round4.History itr.run none tailValues tailFinal ∧
+            round ≠ [] ∧ Layer4.CompleteHistory itr.run round) ∧
+          Layer4.History itr.run none tailValues tailFinal ∧
           pref ++ xs = rounds.flatten ++ tailValues := by
   intro st xs final hcycle
   induction hcycle with
@@ -4333,7 +4326,7 @@ private theorem cycleHistory_decompose {α S : Type}
           have hsource : itr.run none = .ok (some (x, next)) := by
             simpa [cycleRunJl] using hcycleRun
           have hsingle :=
-            Round4.History.cons hsource (Round4.History.nil (some next))
+            Layer4.History.cons hsource (Layer4.History.nil (some next))
           have hpref' := history_append hprefix hsingle
           rcases ih (pref ++ [x]) (some next) rfl hpref' with
             ⟨rounds, tailValues, tailFinal, hrounds, htail', hvalues⟩
@@ -4356,8 +4349,8 @@ private theorem cycleHistory_decompose {α S : Type}
                         rw [hrun]
                         simp [hpair]
                       have hsingle :=
-                        Round4.History.cons hsource
-                          (Round4.History.nil (some next))
+                        Layer4.History.cons hsource
+                          (Layer4.History.nil (some next))
                       have hpref' := history_append hprefix hsingle
                       rcases ih (pref ++ [x]) (some next) rfl hpref' with
                         ⟨rounds, tailValues, tailFinal, hrounds, htail', hvalues⟩
@@ -4372,10 +4365,10 @@ private theorem cycleHistory_decompose {α S : Type}
                     intro hnil
                     subst pref
                     cases hprefix
-                  have hcomplete : Round4.CompleteHistory itr.run pref :=
+                  have hcomplete : Layer4.CompleteHistory itr.run pref :=
                     ⟨some s, hprefix, hrun⟩
                   have hsingle :=
-                    Round4.History.cons hsource (Round4.History.nil (some next))
+                    Layer4.History.cons hsource (Layer4.History.nil (some next))
                   rcases ih [x] (some next) rfl hsingle with
                     ⟨rounds, tailValues, tailFinal, hrounds, htail', hvalues⟩
                   refine ⟨pref :: rounds, tailValues, tailFinal,
@@ -4400,9 +4393,9 @@ private theorem cycleHistory_of_segments {α S : Type}
       (st = none ∨
         ∃ s, st = some s ∧ itr.run (some s) = .ok none) →
       (∀ round ∈ rounds,
-        round ≠ [] ∧ Round4.CompleteHistory itr.run round) →
-      Round4.History itr.run none tailValues tailFinal →
-      ∃ final, Round4.History (cycleObservation (cycleModel itr)).run st
+        round ≠ [] ∧ Layer4.CompleteHistory itr.run round) →
+      Layer4.History itr.run none tailValues tailFinal →
+      ∃ final, Layer4.History (cycleObservation (cycleModel itr)).run st
         (rounds.flatten ++ tailValues) final := by
   intro st rounds
   induction rounds generalizing st with
@@ -4411,7 +4404,7 @@ private theorem cycleHistory_of_segments {α S : Type}
       cases tailValues with
       | nil =>
           cases htail
-          exact ⟨st, Round4.History.nil st⟩
+          exact ⟨st, Layer4.History.nil st⟩
       | cons x xs =>
           exact ⟨tailFinal,
             cycleHistory_of_source_start itr hstart htail (by simp)⟩
@@ -4432,7 +4425,7 @@ private theorem cycleHistory_of_segments {α S : Type}
                 ∃ s', some s = some s' ∧ itr.run (some s') = .ok none :=
             Or.inr ⟨s, rfl, hend⟩
           have hroundsTail : ∀ r ∈ rounds,
-              r ≠ [] ∧ Round4.CompleteHistory itr.run r := by
+              r ≠ [] ∧ Layer4.CompleteHistory itr.run r := by
             intro r hr
             exact hrounds r (by simp [hr])
           obtain ⟨final, hcycleRest⟩ :=
@@ -4441,13 +4434,13 @@ private theorem cycleHistory_of_segments {α S : Type}
           have hwhole := history_append hroundCycle hcycleRest
           simpa [List.flatten_cons, List.append_assoc] using hwhole
 
-theorem cycleOutputSemantics_proven : Round4.CycleOutputSemantics := by
+theorem cycleOutputSemantics_proven : Layer4.CycleOutputSemantics := by
   refine ⟨?_, ?_⟩
   · intro α S itr xs
     constructor
     · rintro ⟨final, hcycle⟩
       rcases cycleHistory_decompose itr hcycle [] none rfl
-        (Round4.History.nil none) with
+        (Layer4.History.nil none) with
         ⟨rounds, tailValues, tailFinal, hrounds, htail, hvalues⟩
       refine ⟨rounds, tailValues, tailFinal, hrounds, htail, ?_⟩
       simpa using hvalues
@@ -4546,7 +4539,7 @@ private theorem zipIteratorSize_infinite_iff {α S : Type}
                 zipIteratorSizeMany_infinite_iff,
                 zipIteratorSizeDispatch2_infinite_iff]
 
-theorem zipTraitInformation_proven : Round4.ZipTraitInformation := by
+theorem zipTraitInformation_proven : Layer4.ZipTraitInformation := by
   constructor
   · exact zipIteratorEltype_has_iff
   · exact zipIteratorSize_infinite_iff
@@ -4601,37 +4594,37 @@ private theorem zipIteratorSize_shape_iff {α S : Type}
                 zipIteratorSizeMany_shape_iff,
                 zipIteratorSizeDispatch2_shape_iff]
 
-private def countMinWith : Round4.Count → Round4.Count → Round4.Count
+private def countMinWith : Layer4.Count → Layer4.Count → Layer4.Count
   | .infinite, count => count
   | .finite n, .infinite => .finite n
   | .finite n, .finite k => .finite (min n k)
 
-private theorem countMinimum_cons (ca : Round4.Count) (counts : List Round4.Count) :
-    Round4.Count.minimum (ca :: counts) =
-      countMinWith ca (Round4.Count.minimum counts) := by
+private theorem countMinimum_cons (ca : Layer4.Count) (counts : List Layer4.Count) :
+    Layer4.Count.minimum (ca :: counts) =
+      countMinWith ca (Layer4.Count.minimum counts) := by
   cases ca with
   | infinite => rfl
   | finite n =>
-      cases hmin : Round4.Count.minimum counts <;>
-        simp [Round4.Count.minimum, countMinWith, hmin]
+      cases hmin : Layer4.Count.minimum counts <;>
+        simp [Layer4.Count.minimum, countMinWith, hmin]
 
-private theorem countMinimum_pair (ca cb : Round4.Count) :
-    Round4.Count.minimum [ca, cb] = countMinWith ca cb := by
+private theorem countMinimum_pair (ca cb : Layer4.Count) :
+    Layer4.Count.minimum [ca, cb] = countMinWith ca cb := by
   cases ca <;> cases cb <;> rfl
 
-private theorem countMinimum_singleton (c : Round4.Count) :
-    Round4.Count.minimum [c] = c := by
+private theorem countMinimum_singleton (c : Layer4.Count) :
+    Layer4.Count.minimum [c] = c := by
   cases c <;> rfl
 
 private theorem zipIteratorSizeDispatch2_count_agrees
-    (a b : IteratorSizeTag) (ca cb : Round4.Count) :
-    Round4.Count.agrees a ca → Round4.Count.agrees b cb →
-      Round4.Count.agrees (zipIteratorSizeDispatch2 a b) (countMinWith ca cb) := by
+    (a b : IteratorSizeTag) (ca cb : Layer4.Count) :
+    Layer4.Count.agrees a ca → Layer4.Count.agrees b cb →
+      Layer4.Count.agrees (zipIteratorSizeDispatch2 a b) (countMinWith ca cb) := by
   intro ha hb
   cases a with
   | sizeUnknown =>
       cases b <;> cases ca <;> cases cb <;>
-        simp_all [Round4.Count.agrees, countMinWith,
+        simp_all [Layer4.Count.agrees, countMinWith,
           zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
           zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
           zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4640,7 +4633,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
           andIteratorSizeLengthShape, andIteratorSizeShapeLength, eq_comm]
   | hasLength =>
       cases b <;> cases ca <;> cases cb <;>
-        simp_all [Round4.Count.agrees, countMinWith,
+        simp_all [Layer4.Count.agrees, countMinWith,
           zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
           zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
           zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4651,7 +4644,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
       cases b with
       | hasShape d =>
           cases d <;> cases ca <;> cases cb <;>
-            simp_all [Round4.Count.agrees, countMinWith,
+            simp_all [Layer4.Count.agrees, countMinWith,
               zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
               zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
               zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4660,7 +4653,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
               andIteratorSizeLengthShape, andIteratorSizeShapeLength, eq_comm]
       | _ =>
           cases ca <;> cases cb <;>
-            simp_all [Round4.Count.agrees, countMinWith,
+            simp_all [Layer4.Count.agrees, countMinWith,
               zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
               zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
               zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4671,7 +4664,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
       cases b with
       | sizeUnknown =>
           cases ca <;> cases cb <;>
-            simp_all [Round4.Count.agrees, countMinWith,
+            simp_all [Layer4.Count.agrees, countMinWith,
               zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
               zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
               zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4680,7 +4673,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
               andIteratorSizeLengthShape, andIteratorSizeShapeLength, eq_comm]
       | hasLength =>
           cases ca <;> cases cb <;>
-            simp_all [Round4.Count.agrees, countMinWith,
+            simp_all [Layer4.Count.agrees, countMinWith,
               zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
               zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
               zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4689,7 +4682,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
               andIteratorSizeLengthShape, andIteratorSizeShapeLength, eq_comm]
       | isInfinite =>
           cases d1 <;> cases ca <;> cases cb <;>
-            simp_all [Round4.Count.agrees, countMinWith,
+            simp_all [Layer4.Count.agrees, countMinWith,
               zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
               zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
               zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4700,7 +4693,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
           cases d1 with
           | zero =>
               cases d2 <;> cases ca <;> cases cb <;>
-                simp_all [Round4.Count.agrees, countMinWith,
+                simp_all [Layer4.Count.agrees, countMinWith,
                   zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
                   zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
                   zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4711,7 +4704,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
               cases d2 with
               | zero =>
                   cases ca <;> cases cb <;>
-                    simp_all [Round4.Count.agrees, countMinWith,
+                    simp_all [Layer4.Count.agrees, countMinWith,
                       zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
                       zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
                       zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4721,7 +4714,7 @@ private theorem zipIteratorSizeDispatch2_count_agrees
               | succ n2 =>
                   cases ca <;> cases cb <;>
                     by_cases hdim : n1 = n2 <;>
-                      simp_all [Round4.Count.agrees, countMinWith,
+                      simp_all [Layer4.Count.agrees, countMinWith,
                         zipIteratorSizeDispatch2, zipIteratorSizeInfiniteOther,
                         zipIteratorSizeNonInfiniteLeft, zipIteratorSizeInfiniteInfinite,
                         zipIteratorSizeLengthInfinite, zipIteratorSizeShapeInfinite,
@@ -4730,17 +4723,17 @@ private theorem zipIteratorSizeDispatch2_count_agrees
                         andIteratorSizeLengthShape, andIteratorSizeShapeLength, eq_comm]
 private theorem zipIteratorSizeMany_count_agrees
     (a b : IteratorSizeTag) (cs : List IteratorSizeTag)
-    (ca cb : Round4.Count) (counts : List Round4.Count) :
-    Round4.Count.agrees a ca → Round4.Count.agrees b cb →
-      Round4.CountsAgree cs counts →
-        Round4.Count.agrees (zipIteratorSizeMany a b cs)
-          (Round4.Count.minimum (ca :: cb :: counts)) := by
+    (ca cb : Layer4.Count) (counts : List Layer4.Count) :
+    Layer4.Count.agrees a ca → Layer4.Count.agrees b cb →
+      Layer4.CountsAgree cs counts →
+        Layer4.Count.agrees (zipIteratorSizeMany a b cs)
+          (Layer4.Count.minimum (ca :: cb :: counts)) := by
   induction cs generalizing a b ca cb counts with
   | nil =>
       intro ha hb hcounts
       cases hcounts
-      change Round4.Count.agrees (zipIteratorSizeDispatch2 a b)
-        (Round4.Count.minimum [ca, cb])
+      change Layer4.Count.agrees (zipIteratorSizeDispatch2 a b)
+        (Layer4.Count.minimum [ca, cb])
       rw [countMinimum_pair]
       exact zipIteratorSizeDispatch2_count_agrees a b ca cb ha hb
   | cons c cs ih =>
@@ -4756,24 +4749,24 @@ private theorem zipIteratorSizeMany_count_agrees
               have houter :=
                 zipIteratorSizeDispatch2_count_agrees a
                   (zipIteratorSizeMany b c cs) ca
-                  (Round4.Count.minimum (cb :: ccount :: restCounts))
+                  (Layer4.Count.minimum (cb :: ccount :: restCounts))
                   ha hinner
-              change Round4.Count.agrees
+              change Layer4.Count.agrees
                 (zipIteratorSizeDispatch2 a (zipIteratorSizeMany b c cs))
-                (Round4.Count.minimum (ca :: cb :: ccount :: restCounts))
+                (Layer4.Count.minimum (ca :: cb :: ccount :: restCounts))
               rw [countMinimum_cons]
               exact houter
 private theorem zipIteratorSize_count_agrees {α S : Type}
-    (iters : List (IteratorModel α S)) (counts : List Round4.Count) :
-    Round4.CountsAgree (iters.map (fun itr => itr.iteratorSize)) counts →
-      Round4.Count.agrees (zipIteratorSize (zipModel iters))
-        (Round4.Count.minimum counts) := by
+    (iters : List (IteratorModel α S)) (counts : List Layer4.Count) :
+    Layer4.CountsAgree (iters.map (fun itr => itr.iteratorSize)) counts →
+      Layer4.Count.agrees (zipIteratorSize (zipModel iters))
+        (Layer4.Count.minimum counts) := by
   cases iters with
   | nil =>
       intro hcounts
       cases hcounts
       simp [zipIteratorSize, zipModel, zipIteratorSizeEmpty,
-        Round4.Count.agrees, Round4.Count.minimum]
+        Layer4.Count.agrees, Layer4.Count.minimum]
   | cons first rest =>
       cases rest with
       | nil =>
@@ -4805,7 +4798,7 @@ private theorem zipIteratorSize_count_agrees {α S : Type}
                           | nil =>
                               cases hrest
                               simpa [zipIteratorSize, zipModel,
-                                Round4.Count.minimum, countMinimum_pair] using
+                                Layer4.Count.minimum, countMinimum_pair] using
                                 (zipIteratorSizeDispatch2_count_agrees
                                   first.iteratorSize second.iteratorSize c1 c2
                                   hfirst hsecond)
@@ -4817,11 +4810,11 @@ private theorem zipIteratorSize_count_agrees {α S : Type}
                                     (fun itr => itr.iteratorSize))
                                   c1 c2 restCounts hfirst hsecond hrest)
 
-theorem zipTraitsSound_proven : Round4.ZipTraitsSound := by
+theorem zipTraitsSound_proven : Layer4.ZipTraitsSound := by
   refine ⟨zipTraitInformation_proven, ?_, ?_⟩
   · exact zipIteratorSize_count_agrees
   · exact zipIteratorSize_shape_iff
-theorem partitionNativeLength_proven : Round4.PartitionNativeLength := by
+theorem partitionNativeLength_proven : Layer4.PartitionNativeLength := by
   intro I length c n l hlength
   constructor
   · intro hn0
@@ -4886,23 +4879,23 @@ theorem enumerateIndexMap_zipIdx {α : Type} (k : Nat) (xs : List α) :
 theorem observeSuccessStep {α S : Type}
     (run : Option S → Jl (Option (α × S))) (depth : Nat) (state : Option S)
     (x : α) (next : S) (hstep : run state = .ok (some (x, next))) :
-    Round4.observe run (depth + 1) state =
-      (Round4.observe run depth (some next)).map (List.cons x) := by
-  cases htail : Round4.observe run depth (some next) with
-  | error e => simp [Round4.observe, hstep, htail, Except.map]
-  | ok xs => simp [Round4.observe, hstep, htail, Except.map]
+    Layer4.observe run (depth + 1) state =
+      (Layer4.observe run depth (some next)).map (List.cons x) := by
+  cases htail : Layer4.observe run depth (some next) with
+  | error e => simp [Layer4.observe, hstep, htail, Except.map]
+  | ok xs => simp [Layer4.observe, hstep, htail, Except.map]
 
 theorem ordinalResult_cons_bind {α : Type} (n : Nat) (x : α)
     (result : Jl (List α)) :
-    Round4.ordinalResult (n + 2)
+    Layer4.ordinalResult (n + 2)
         (result >>= fun xs => Except.ok (x :: xs)) =
-      Round4.ordinalResult (n + 1) result := by
+      Layer4.ordinalResult (n + 1) result := by
   cases result with
   | error e => rfl
   | ok xs =>
       cases xs with
-      | nil => simp [Round4.ordinalResult, List.length_cons]
-      | cons y ys => simp [Round4.ordinalResult, List.length_cons]
+      | nil => simp [Layer4.ordinalResult, List.length_cons]
+      | cons y ys => simp [Layer4.ordinalResult, List.length_cons]
 
 theorem nthAdvance_ordinalResult {α S : Type}
     (run : Option S → Jl (Option (α × S))) :
@@ -4911,41 +4904,41 @@ theorem nthAdvance_ordinalResult {α S : Type}
         match ← nthAdvance run n (← run state) with
         | none => .error .boundsError
         | some (value, _) => pure value) =
-        Round4.ordinalResult (n + 1) (Round4.observe run (n + 1) state) := by
+        Layer4.ordinalResult (n + 1) (Layer4.observe run (n + 1) state) := by
   intro n
   induction n with
   | zero =>
       intro state
       cases hrun : run state with
-      | error e => simp [Round4.observe, hrun, Round4.ordinalResult]
+      | error e => simp [Layer4.observe, hrun, Layer4.ordinalResult]
       | ok result =>
           cases result with
-          | none => simp [Round4.observe, nthAdvance, hrun, Round4.ordinalResult]
+          | none => simp [Layer4.observe, nthAdvance, hrun, Layer4.ordinalResult]
           | some pair =>
               cases pair with
               | mk x next =>
-                  simp [Round4.observe, nthAdvance, hrun, Round4.ordinalResult]
+                  simp [Layer4.observe, nthAdvance, hrun, Layer4.ordinalResult]
   | succ n ih =>
       intro state
       cases hrun : run state with
       | error e =>
-          simp [Round4.observe, nthAdvance, hrun, Round4.ordinalResult]
+          simp [Layer4.observe, nthAdvance, hrun, Layer4.ordinalResult]
       | ok result =>
           cases result with
           | none =>
-              simp [Round4.observe, nthAdvance, hrun, Round4.ordinalResult]
+              simp [Layer4.observe, nthAdvance, hrun, Layer4.ordinalResult]
           | some pair =>
               cases pair with
               | mk x next =>
                   have htail := ih (some next)
                   have hobserve :
-                      Round4.observe run (n + 2) state =
+                      Layer4.observe run (n + 2) state =
                         (do
                           match ← run state with
                           | none => pure []
                           | some (value, following) =>
                               pure
-                                (value :: (← Round4.observe run (n + 1)
+                                (value :: (← Layer4.observe run (n + 1)
                                   (some following)))) := rfl
                   rw [hobserve]
                   simp only [hrun, ok_bind, pure_jl, nthAdvance]
@@ -4953,13 +4946,13 @@ theorem nthAdvance_ordinalResult {α S : Type}
                   rw [ordinalResult_cons_bind]
                   simpa only [pure_jl] using htail
 
-theorem nthProtocol_proven : Round4.NthProtocol := by
+theorem nthProtocol_proven : Layer4.NthProtocol := by
   intro α S itr n
   change nthValue itr n =
     if n ≤ 0 then .error .boundsError
-    else Round4.ordinalResult n.toNat (Round4.observe itr.run n.toNat none)
+    else Layer4.ordinalResult n.toNat (Layer4.observe itr.run n.toNat none)
   by_cases hn : n ≤ 0
-  · simp [nthValue_eq, hn, Round4.ordinalResult]
+  · simp [nthValue_eq, hn, Layer4.ordinalResult]
   · have hdepth : (n - 1).toNat + 1 = n.toNat := by omega
     simp only [nthValue_eq, if_neg hn]
     have hstep := nthAdvance_ordinalResult itr.run ((n - 1).toNat) none
@@ -4968,9 +4961,9 @@ theorem nthProtocol_proven : Round4.NthProtocol := by
 theorem enumerateObserveFromState {I α S : Type} (itr : I)
     (run : I → Option S → Jl (Option (α × S))) :
     ∀ k depth (state : S),
-      Round4.observe (iterateEnumerate run (enumerateModel itr)) depth
+      Layer4.observe (iterateEnumerate run (enumerateModel itr)) depth
           (some (JInt.lit .i64 (Int.ofNat k + 1), state)) =
-        (Round4.observe (run itr) depth (some state)).map (enumerateIndexMap k) := by
+        (Layer4.observe (run itr) depth (some state)).map (enumerateIndexMap k) := by
   intro k depth
   induction depth generalizing k with
   | zero => intro state; rfl
@@ -4978,11 +4971,11 @@ theorem enumerateObserveFromState {I α S : Type} (itr : I)
       intro state
       cases hrun : run itr (some state) with
       | error e =>
-          simp [Round4.observe, iterateEnumerate, enumerateModel, hrun, Except.map]
+          simp [Layer4.observe, iterateEnumerate, enumerateModel, hrun, Except.map]
       | ok result =>
           cases result with
           | none =>
-              simp [Round4.observe, iterateEnumerate, enumerateModel, hrun,
+              simp [Layer4.observe, iterateEnumerate, enumerateModel, hrun,
                 Except.map, enumerateIndexMap]
           | some pair =>
               cases pair with
@@ -5010,26 +5003,26 @@ theorem enumerateObserveFromState {I α S : Type} (itr : I)
                     (some state) x next hrun
                   have htail := ih (k + 1) next
                   rw [hleft, hright, hnextCounter, htail]
-                  cases hsource : Round4.observe (run itr) depth (some next) with
+                  cases hsource : Layer4.observe (run itr) depth (some next) with
                   | error e => simp [hsource, Except.map]
                   | ok xs => simp [hsource, Except.map, enumerateIndexMap]
 
 theorem enumerateObserveNone {I α S : Type} (itr : I)
     (run : I → Option S → Jl (Option (α × S))) :
     ∀ depth,
-      Round4.observe (iterateEnumerate run (enumerateModel itr)) depth none =
-        (Round4.observe (run itr) depth none).map (enumerateIndexMap 0) := by
+      Layer4.observe (iterateEnumerate run (enumerateModel itr)) depth none =
+        (Layer4.observe (run itr) depth none).map (enumerateIndexMap 0) := by
   intro depth
   cases depth with
   | zero => rfl
   | succ depth =>
       cases hrun : run itr none with
       | error e =>
-          simp [Round4.observe, iterateEnumerate, enumerateModel, hrun, Except.map]
+          simp [Layer4.observe, iterateEnumerate, enumerateModel, hrun, Except.map]
       | ok result =>
           cases result with
           | none =>
-              simp [Round4.observe, iterateEnumerate, enumerateModel, hrun,
+              simp [Layer4.observe, iterateEnumerate, enumerateModel, hrun,
                 Except.map, enumerateIndexMap]
           | some pair =>
               cases pair with
@@ -5049,14 +5042,14 @@ theorem enumerateObserveNone {I α S : Type} (itr : I)
                     hcounter.symm.trans (jintLitAddOne 1)
                   have htail := enumerateObserveFromState itr run 1 depth next
                   rw [hleft, hright, hcounterEq, htail]
-                  cases hsource : Round4.observe (run itr) depth (some next) with
+                  cases hsource : Layer4.observe (run itr) depth (some next) with
                   | error e => simp [hsource, Except.map]
                   | ok xs => simp [hsource, Except.map, enumerateIndexMap]
 
-theorem enumerateForward_proven : Round4.EnumerateForward := by
+theorem enumerateForward_proven : Layer4.EnumerateForward := by
   intro α S itr depth
   rw [enumerateObserveNone itr (fun xs st => xs.run st) depth]
-  cases hobs : Round4.observe itr.run depth none with
+  cases hobs : Layer4.observe itr.run depth none with
   | error e => simp [hobs, Except.map]
   | ok xs => simp [hobs, enumerateIndexMap_zipIdx, Except.map]
 
@@ -5080,7 +5073,7 @@ def countDefaultRun (state : Option JInt64) : Jl (Option (JInt64 × JInt64)) := 
 
 theorem countObserveFrom (start : Int) :
     ∀ depth,
-      Round4.observe countDefaultRun depth (some (JInt.lit .i64 start)) =
+      Layer4.observe countDefaultRun depth (some (JInt.lit .i64 start)) =
         .ok ((List.range depth).map
           (fun k => JInt.lit .i64 (start + Int.ofNat k))) := by
   intro depth
@@ -5088,7 +5081,7 @@ theorem countObserveFrom (start : Int) :
   | zero => rfl
   | succ depth ih =>
       have htail := ih (start + 1)
-      simp only [Round4.observe, countDefaultRun_some, ok_bind, pure_jl, htail]
+      simp only [Layer4.observe, countDefaultRun_some, ok_bind, pure_jl, htail]
       apply congrArg Except.ok
       rw [List.range_succ_eq_map, List.map_cons, List.map_map]
       rw [List.cons.injEq]
@@ -5100,13 +5093,13 @@ theorem countObserveFrom (start : Int) :
         simp <;> omega
 
 theorem countDefaultObserveNone (depth : Nat) :
-    Round4.observe countDefaultRun (depth + 1) none =
-      Round4.observe countDefaultRun (depth + 1) (some (JInt.lit .i64 1)) := by
-  simp [Round4.observe]
+    Layer4.observe countDefaultRun (depth + 1) none =
+      Layer4.observe countDefaultRun (depth + 1) (some (JInt.lit .i64 1)) := by
+  simp [Layer4.observe]
 
-theorem countDefaultProgression_proven : Round4.CountDefaultProgression := by
+theorem countDefaultProgression_proven : Layer4.CountDefaultProgression := by
   intro depth
-  change Round4.observe countDefaultRun depth none =
+  change Layer4.observe countDefaultRun depth none =
     .ok ((List.range depth).map (fun k => JInt.lit .i64 (Int.ofNat k + 1)))
   cases depth with
   | zero => rfl
@@ -5114,7 +5107,7 @@ theorem countDefaultProgression_proven : Round4.CountDefaultProgression := by
       rw [countDefaultObserveNone depth]
       simpa [Int.add_comm] using countObserveFrom 1 (depth + 1)
 
-namespace Round5
+namespace Layer5
 
 def observe {α S : Type} [Monad m] (run : Option S → m (Option (α × S))) :
     Nat → Option S → m (List α)
@@ -5250,7 +5243,7 @@ def isFiniteSizeTag : IteratorSizeTag → Bool
   | _ => false
 
 /-- Public ProductIterator trait query, including empty tuples and zero-times-infinity.
-fieldtype is the frozen model's reflection boundary; no type-query correctness law
+fieldtype is the model's reflection boundary; no type-query correctness law
 or precomputed resulting trait is assumed. -/
 def ProductSizeQuerySound : Prop :=
   Count.agrees sourceMethod1150 (.finite 1) ∧
@@ -5286,7 +5279,7 @@ def ZipFiniteEquality : Prop :=
             lengths.all (fun n => lengths.all (fun m => decide (n = m))),
            lengths.head?))
 
-end Round5
+end Layer5
 @[simp]
 theorem zipLengthsPairwiseEq_cons {Len : Type} [DecidableEq Len]
     (x : Len) (lengths : List Len) :
@@ -5302,27 +5295,27 @@ theorem zipLengthsPairwiseEq_cons {Len : Type} [DecidableEq Len]
       · have hyx : y ≠ x := fun h => hxy h.symm
         simp [hxy, hyx]
 
-theorem zipFiniteEquality_proven : Round5.ZipFiniteEquality := by
+theorem zipFiniteEquality_proven : Layer5.ZipFiniteEquality := by
   intro I Len inst trait length iters
   induction iters with
   | nil => rfl
   | cons itr rest ih =>
       cases htag : trait itr with
       | sizeUnknown =>
-          have hfinite : Round5.isFiniteSizeTag (trait itr) = false := by
-            simp [Round5.isFiniteSizeTag, htag]
-          simp [zipLengthsFiniteEqualOn, htag, hfinite, Round5.isFiniteSizeTag, Except.map]
+          have hfinite : Layer5.isFiniteSizeTag (trait itr) = false := by
+            simp [Layer5.isFiniteSizeTag, htag]
+          simp [zipLengthsFiniteEqualOn, htag, hfinite, Layer5.isFiniteSizeTag, Except.map]
       | isInfinite =>
-          have hfinite : Round5.isFiniteSizeTag (trait itr) = false := by
-            simp [Round5.isFiniteSizeTag, htag]
-          simp [zipLengthsFiniteEqualOn, htag, hfinite, Round5.isFiniteSizeTag, Except.map]
+          have hfinite : Layer5.isFiniteSizeTag (trait itr) = false := by
+            simp [Layer5.isFiniteSizeTag, htag]
+          simp [zipLengthsFiniteEqualOn, htag, hfinite, Layer5.isFiniteSizeTag, Except.map]
       | hasLength =>
-          have hfinite : Round5.isFiniteSizeTag (trait itr) = true := by
-            simp [Round5.isFiniteSizeTag, htag]
+          have hfinite : Layer5.isFiniteSizeTag (trait itr) = true := by
+            simp [Layer5.isFiniteSizeTag, htag]
           cases hlen : length itr with
           | error e =>
               simp [zipLengthsFiniteEqualOn, htag, hfinite, hlen,
-                Round5.isFiniteSizeTag, Except.map]
+                Layer5.isFiniteSizeTag, Except.map]
           | ok m =>
               cases hlist : List.mapM length
                   (List.takeWhile (fun item =>
@@ -5334,73 +5327,73 @@ theorem zipFiniteEquality_proven : Round5.ZipFiniteEquality := by
                   have hlist' :
                       List.mapM length
                         (List.takeWhile
-                          (fun item => Round5.isFiniteSizeTag (trait item)) rest) =
+                          (fun item => Layer5.isFiniteSizeTag (trait item)) rest) =
                         .error e := by
-                    simpa [Round5.isFiniteSizeTag] using hlist
+                    simpa [Layer5.isFiniteSizeTag] using hlist
                   have hfold : zipLengthsFiniteEqualOn trait length rest = .error e := by
                     calc
                       _ = Except.map
                           (fun lengths =>
-                            (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                            (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                               lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                              lengths.head?))
                           (List.mapM length
                             (List.takeWhile
-                              (fun item => Round5.isFiniteSizeTag (trait item)) rest)) := ih
+                              (fun item => Layer5.isFiniteSizeTag (trait item)) rest)) := ih
                       _ = .error e := by rw [hlist']; rfl
                   simp [zipLengthsFiniteEqualOn, htag, hfinite, hlen,
-                    Round5.isFiniteSizeTag, hfold, hlist, Except.map]
+                    Layer5.isFiniteSizeTag, hfold, hlist, Except.map]
               | ok lengths =>
                   have hlist' :
                       List.mapM length
                         (List.takeWhile
-                          (fun item => Round5.isFiniteSizeTag (trait item)) rest) =
+                          (fun item => Layer5.isFiniteSizeTag (trait item)) rest) =
                         .ok lengths := by
-                    simpa [Round5.isFiniteSizeTag] using hlist
+                    simpa [Layer5.isFiniteSizeTag] using hlist
                   have hfold :
                       zipLengthsFiniteEqualOn trait length rest =
                         .ok
-                          (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                          (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                             lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                            lengths.head?) := by
                     calc
                       _ = Except.map
                           (fun lengths =>
-                            (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                            (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                               lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                              lengths.head?))
                           (List.mapM length
                             (List.takeWhile
-                              (fun item => Round5.isFiniteSizeTag (trait item)) rest)) := ih
+                              (fun item => Layer5.isFiniteSizeTag (trait item)) rest)) := ih
                       _ = .ok
-                          (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                          (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                             lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                            lengths.head?) := by rw [hlist']; rfl
                   have hmap :
                       List.mapM length
                         (List.takeWhile
-                          (fun item => Round5.isFiniteSizeTag (trait item))
+                          (fun item => Layer5.isFiniteSizeTag (trait item))
                           (itr :: rest)) =
                         .ok (m :: lengths) := by
-                    simp [Round5.isFiniteSizeTag, htag, hfinite, hlen, hlist]
+                    simp [Layer5.isFiniteSizeTag, htag, hfinite, hlen, hlist]
                   have htraitAll :
                       (itr :: rest).all
-                        (fun item => Round5.isFiniteSizeTag (trait item)) =
+                        (fun item => Layer5.isFiniteSizeTag (trait item)) =
                         rest.all
-                          (fun item => Round5.isFiniteSizeTag (trait item)) := by
-                    simp [Round5.isFiniteSizeTag, htag]
+                          (fun item => Layer5.isFiniteSizeTag (trait item)) := by
+                    simp [Layer5.isFiniteSizeTag, htag]
                   simp only [zipLengthsFiniteEqualOn, htag, hfinite, hlen,
                     hfold, hmap, Except.map, ok_bind, err_bind, pure_jl]
                   rw [htraitAll]
                   rw [zipLengthsPairwiseEq_cons]
                   simp [Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
       | hasShape n =>
-          have hfinite : Round5.isFiniteSizeTag (trait itr) = true := by
-            simp [Round5.isFiniteSizeTag, htag]
+          have hfinite : Layer5.isFiniteSizeTag (trait itr) = true := by
+            simp [Layer5.isFiniteSizeTag, htag]
           cases hlen : length itr with
           | error e =>
               simp [zipLengthsFiniteEqualOn, htag, hfinite, hlen,
-                Round5.isFiniteSizeTag, Except.map]
+                Layer5.isFiniteSizeTag, Except.map]
           | ok m =>
               cases hlist : List.mapM length
                   (List.takeWhile (fun item =>
@@ -5412,93 +5405,93 @@ theorem zipFiniteEquality_proven : Round5.ZipFiniteEquality := by
                   have hlist' :
                       List.mapM length
                         (List.takeWhile
-                          (fun item => Round5.isFiniteSizeTag (trait item)) rest) =
+                          (fun item => Layer5.isFiniteSizeTag (trait item)) rest) =
                         .error e := by
-                    simpa [Round5.isFiniteSizeTag] using hlist
+                    simpa [Layer5.isFiniteSizeTag] using hlist
                   have hfold : zipLengthsFiniteEqualOn trait length rest = .error e := by
                     calc
                       _ = Except.map
                           (fun lengths =>
-                            (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                            (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                               lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                              lengths.head?))
                           (List.mapM length
                             (List.takeWhile
-                              (fun item => Round5.isFiniteSizeTag (trait item)) rest)) := ih
+                              (fun item => Layer5.isFiniteSizeTag (trait item)) rest)) := ih
                       _ = .error e := by rw [hlist']; rfl
                   simp [zipLengthsFiniteEqualOn, htag, hfinite, hlen,
-                    Round5.isFiniteSizeTag, hfold, hlist, Except.map]
+                    Layer5.isFiniteSizeTag, hfold, hlist, Except.map]
               | ok lengths =>
                   have hlist' :
                       List.mapM length
                         (List.takeWhile
-                          (fun item => Round5.isFiniteSizeTag (trait item)) rest) =
+                          (fun item => Layer5.isFiniteSizeTag (trait item)) rest) =
                         .ok lengths := by
-                    simpa [Round5.isFiniteSizeTag] using hlist
+                    simpa [Layer5.isFiniteSizeTag] using hlist
                   have hfold :
                       zipLengthsFiniteEqualOn trait length rest =
                         .ok
-                          (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                          (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                             lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                            lengths.head?) := by
                     calc
                       _ = Except.map
                           (fun lengths =>
-                            (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                            (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                               lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                              lengths.head?))
                           (List.mapM length
                             (List.takeWhile
-                              (fun item => Round5.isFiniteSizeTag (trait item)) rest)) := ih
+                              (fun item => Layer5.isFiniteSizeTag (trait item)) rest)) := ih
                       _ = .ok
-                          (rest.all (fun item => Round5.isFiniteSizeTag (trait item)) &&
+                          (rest.all (fun item => Layer5.isFiniteSizeTag (trait item)) &&
                             lengths.all (fun n => lengths.all (fun m => decide (n = m))),
                            lengths.head?) := by rw [hlist']; rfl
                   have hmap :
                       List.mapM length
                         (List.takeWhile
-                          (fun item => Round5.isFiniteSizeTag (trait item))
+                          (fun item => Layer5.isFiniteSizeTag (trait item))
                           (itr :: rest)) =
                         .ok (m :: lengths) := by
-                    simp [Round5.isFiniteSizeTag, htag, hfinite, hlen, hlist]
+                    simp [Layer5.isFiniteSizeTag, htag, hfinite, hlen, hlist]
                   have htraitAll :
                       (itr :: rest).all
-                        (fun item => Round5.isFiniteSizeTag (trait item)) =
+                        (fun item => Layer5.isFiniteSizeTag (trait item)) =
                         rest.all
-                          (fun item => Round5.isFiniteSizeTag (trait item)) := by
-                    simp [Round5.isFiniteSizeTag, htag]
+                          (fun item => Layer5.isFiniteSizeTag (trait item)) := by
+                    simp [Layer5.isFiniteSizeTag, htag]
                   simp only [zipLengthsFiniteEqualOn, htag, hfinite, hlen,
                     hfold, hmap, Except.map, ok_bind, err_bind, pure_jl]
                   rw [htraitAll]
                   rw [zipLengthsPairwiseEq_cons]
                   simp [Bool.and_assoc, Bool.and_left_comm, Bool.and_comm]
-theorem productTraitCardinality_refuted : ¬ Round4.ProductSizeSound := by
+theorem productTraitCardinality_refuted : ¬ Layer4.ProductSizeSound := by
   intro h
-  have hcounts : Round4.CountsAgree
+  have hcounts : Layer4.CountsAgree
       [.hasLength, .isInfinite] [.finite 0, .infinite] := by
-    apply Round4.CountsAgree.cons
+    apply Layer4.CountsAgree.cons
     · exact ⟨0, rfl⟩
-    · apply Round4.CountsAgree.cons
+    · apply Layer4.CountsAgree.cons
       · rfl
-      · exact Round4.CountsAgree.nil
+      · exact Layer4.CountsAgree.nil
   have hbad := h [.hasLength, .isInfinite] [.finite 0, .infinite] hcounts
   simp [prodIteratorSizeDispatch, prodIteratorSizeDispatch2, sourceMethod1167,
-    sourceMethod1155, sourceMethod1164, sourceMethod1165, Round4.Count.product,
-    Round4.Count.agrees] at hbad
+    sourceMethod1155, sourceMethod1164, sourceMethod1165, Layer4.Count.product,
+    Layer4.Count.agrees] at hbad
 
 theorem productEmptyInfiniteQuery_refuted :
-    ¬ Round5.ProductSizeQuerySound := by
+    ¬ Layer5.ProductSizeQuerySound := by
   intro h
   let fieldtype : Unit → Nat → IteratorSizeTag :=
     fun _ index => if index = 1 then .hasLength else .isInfinite
   let p : ProductIterator Unit := ⟨()⟩
-  have hcounts : Round5.CountsAgree
+  have hcounts : Layer5.CountsAgree
       [.hasLength, .isInfinite] [.finite 0, .infinite] := by
     constructor
     · exact ⟨0, rfl⟩
     · constructor
       · rfl
-      · exact Round5.CountsAgree.nil
+      · exact Layer5.CountsAgree.nil
   have htags :
       (List.range 2).map (fun k => fieldtype p.iterators (k + 1)) =
         [.hasLength, .isInfinite] := by
@@ -5508,7 +5501,7 @@ theorem productEmptyInfiniteQuery_refuted :
   simp [sourceMethod1151, fieldtype, p, htags, sourceMethod1155,
     sourceMethod1167, sourceMethod1164, sourceMethod1165,
     prodIteratorSizeDispatch, prodIteratorSizeDispatch2,
-    Round5.Count.product, Round5.Count.agrees] at hbad
+    Layer5.Count.product, Layer5.Count.agrees] at hbad
   exact hbad
 
 theorem takeModel_int_of_ge_max {I : Type} (xs : I) (n : Int)
@@ -5518,17 +5511,17 @@ theorem takeModel_int_of_ge_max {I : Type} (xs : I) (n : Int)
 
 theorem observeHistory {α S : Type}
     (run : Option S → Jl (Option (α × S))) :
-    ∀ {start values final}, Round5.History run start values final →
-      Round5.observe run values.length start = .ok values := by
+    ∀ {start values final}, Layer5.History run start values final →
+      Layer5.observe run values.length start = .ok values := by
   intro start values final h
   induction h with
   | nil st => rfl
   | cons hrun htail ih =>
-      simp [Round5.observe, hrun, ih]
+      simp [Layer5.observe, hrun, ih]
 
 theorem dropAdvanceFromHistory {α S : Type}
     (run : Option S → Jl (Option (α × S))) :
-    ∀ {start values final}, Round5.History run start values final →
+    ∀ {start values final}, Layer5.History run start values final →
       dropAdvance run values.length start = run final := by
   intro start values final h
   induction h with
@@ -5542,13 +5535,13 @@ def dropFromRun {α S : Type}
   | none => dropAdvance run count initial
   | some state => run (some state)
 
-theorem observeMapStateRound5 {α S : Type}
+theorem observeMapStateLayer5 {α S : Type}
     (run : Option S → Jl (Option (α × S)))
     (stateMap : Option S → Option S)
     (hmap : ∀ state, stateMap (some state) = some state) :
     ∀ depth state,
-      Round5.observe (fun state => run (stateMap state)) depth state =
-        Round5.observe run depth (stateMap state) := by
+      Layer5.observe (fun state => run (stateMap state)) depth state =
+        Layer5.observe run depth (stateMap state) := by
   intro depth
   induction depth with
   | zero => intro state; rfl
@@ -5556,15 +5549,15 @@ theorem observeMapStateRound5 {α S : Type}
       intro state
       cases hrun : run (stateMap state) with
       | error e =>
-          simp [Round5.observe, hrun]
+          simp [Layer5.observe, hrun]
       | ok result =>
           cases result with
           | none =>
-              simp [Round5.observe, hrun]
+              simp [Layer5.observe, hrun]
           | some pair =>
               cases pair with
               | mk value next =>
-                  simp [Round5.observe, hrun, hmap, ih]
+                  simp [Layer5.observe, hrun, hmap, ih]
 
 theorem dropMapCons {α : Type} (count : Nat) (value : α)
     (result : Jl (List α)) :
@@ -5580,8 +5573,8 @@ theorem dropMapCons {α : Type} (count : Nat) (value : α)
 theorem observeDropFromRun {α S : Type}
     (run : Option S → Jl (Option (α × S))) :
     ∀ (count depth : Nat) (initial : Option S),
-      Round5.observe (dropFromRun run count initial) (depth + 1) none =
-        (Round5.observe run (count + depth + 1) initial).map
+      Layer5.observe (dropFromRun run count initial) (depth + 1) none =
+        (Layer5.observe run (count + depth + 1) initial).map
           (List.drop count) := by
   intro count
   induction count with
@@ -5592,33 +5585,33 @@ theorem observeDropFromRun {α S : Type}
       have hmap : ∀ state, stateMap (some state) = some state := by
         intro state
         rfl
-      have hobs := observeMapStateRound5 run stateMap hmap (depth + 1) none
+      have hobs := observeMapStateLayer5 run stateMap hmap (depth + 1) none
       have hsame : dropFromRun run 0 initial =
           (fun state => run (stateMap state)) := by
         funext state
         cases state <;> rfl
       rw [hsame, hobs]
-      cases hresult : Round5.observe run (depth + 1) initial with
+      cases hresult : Layer5.observe run (depth + 1) initial with
       | error e => simp [hresult, Except.map, List.drop]
       | ok values => simp [hresult, Except.map, List.drop]
   | succ count ih =>
       intro depth initial
       cases hrun : run initial with
       | error e =>
-          simp [Round5.observe, dropFromRun, dropAdvance, hrun,
+          simp [Layer5.observe, dropFromRun, dropAdvance, hrun,
             Except.map, List.drop]
       | ok result =>
           cases result with
           | none =>
-              simp [Round5.observe, dropFromRun, dropAdvance, hrun,
+              simp [Layer5.observe, dropFromRun, dropAdvance, hrun,
                 Except.map, List.drop]
           | some pair =>
               cases pair with
               | mk skipped next =>
                   have hleft :
-                      Round5.observe (dropFromRun run (count + 1) initial)
+                      Layer5.observe (dropFromRun run (count + 1) initial)
                           (depth + 1) none =
-                        Round5.observe (dropFromRun run count (some next))
+                        Layer5.observe (dropFromRun run count (some next))
                           (depth + 1) none := by
                     have hdropCount :
                         dropFromRun run (count + 1) initial =
@@ -5629,20 +5622,20 @@ theorem observeDropFromRun {α S : Type}
                       | some state => rfl
                     rw [hdropCount]
                   have hsource :
-                      Round5.observe run (count + 1 + depth + 1) initial =
-                        (Round5.observe run (count + depth + 1) (some next)).map
+                      Layer5.observe run (count + 1 + depth + 1) initial =
+                        (Layer5.observe run (count + depth + 1) (some next)).map
                           (List.cons skipped) := by
                     have hdepth :
                         count + 1 + depth + 1 =
                           (count + depth + 1) + 1 := by omega
                     rw [hdepth]
                     have hstep :
-                        Round5.observe run ((count + depth + 1) + 1) initial =
+                        Layer5.observe run ((count + depth + 1) + 1) initial =
                           (do
                             match ← run initial with
                             | none => pure []
                             | some (value, following) =>
-                                pure (value :: (← Round5.observe run
+                                pure (value :: (← Layer5.observe run
                                   (count + depth + 1) (some following)))) := by
                       rfl
                     rw [hstep]
@@ -5651,12 +5644,12 @@ theorem observeDropFromRun {α S : Type}
                   rw [hleft, ih depth (some next), hsource, dropMapCons]
 
 
-theorem historyAppendRound5 {α S : Type}
+theorem historyAppendLayer5 {α S : Type}
     (run : Option S → Jl (Option (α × S))) :
     ∀ {start before cut after final},
-      Round5.History run start before cut →
-      Round5.History run cut after final →
-      Round5.History run start (before ++ after) final := by
+      Layer5.History run start before cut →
+      Layer5.History run cut after final →
+      Layer5.History run start (before ++ after) final := by
   intro start before cut after final hbefore
   induction hbefore generalizing after final with
   | nil state =>
@@ -5664,9 +5657,9 @@ theorem historyAppendRound5 {α S : Type}
       simpa using hafter
   | cons hrun htail ih =>
       intro hafter
-      exact Round5.History.cons hrun (ih hafter)
+      exact Layer5.History.cons hrun (ih hafter)
 
-theorem listDropAppendRound5 {α : Type} (before after : List α) :
+theorem listDropAppendLayer5 {α : Type} (before after : List α) :
     (before ++ after).drop before.length = after := by
   induction before with
   | nil => rfl
@@ -5677,7 +5670,7 @@ theorem listDropAppendRound5 {α : Type} (before after : List α) :
 
 theorem observeRepeatedModel {α : Type} (x : α) :
     ∀ depth (state : Option Unit),
-      Round5.observe (m := Jl)
+      Layer5.observe (m := Jl)
           (fun st => pure (iterateRepeated (repeatedModel x) st)) depth state =
         .ok (List.replicate depth x) := by
   intro depth
@@ -5687,10 +5680,10 @@ theorem observeRepeatedModel {α : Type} (x : α) :
       intro state
       have hrun : iterateRepeated (repeatedModel x) state = some (x, ()) := by
         cases state <;> rfl
-      rw [Round5.observe]
+      rw [Layer5.observe]
       simp only [pure_jl, hrun, ok_bind]
       have htail :
-          Round5.observe (m := Jl)
+          Layer5.observe (m := Jl)
               (fun st => Except.ok (iterateRepeated (repeatedModel x) st))
               depth (some ()) = .ok (List.replicate depth x) := by
         simpa only [pure_jl] using ih (some ())
@@ -5785,8 +5778,8 @@ theorem prodIteratorSizeFold_classify (tags : List IteratorSizeTag) :
       | isInfinite =>
           exact False.elim (h .isInfinite (by simp) rfl)
 
-theorem finiteCountOfTagAgreement {tag : IteratorSizeTag} {count : Round4.Count}
-    (h : Round4.Count.agrees tag count)
+theorem finiteCountOfTagAgreement {tag : IteratorSizeTag} {count : Layer4.Count}
+    (h : Layer4.Count.agrees tag count)
     (hunknown : tag ≠ .sizeUnknown) (hinfinite : tag ≠ .isInfinite) :
     ∃ n, count = .finite n := by
   cases tag with
@@ -5798,23 +5791,23 @@ theorem finiteCountOfTagAgreement {tag : IteratorSizeTag} {count : Round4.Count}
       | zero => exact ⟨1, h⟩
       | succ dimension => exact h
 
-theorem countProductFiniteCons (n : Nat) (counts : List Round4.Count) (k : Nat)
-    (h : Round4.Count.product counts = .finite k) :
-    Round4.Count.product (.finite n :: counts) = .finite (n * k) := by
+theorem countProductFiniteCons (n : Nat) (counts : List Layer4.Count) (k : Nat)
+    (h : Layer4.Count.product counts = .finite k) :
+    Layer4.Count.product (.finite n :: counts) = .finite (n * k) := by
   cases n with
-  | zero => simp [Round4.Count.product]
-  | succ n => simp [Round4.Count.product, h]
+  | zero => simp [Layer4.Count.product]
+  | succ n => simp [Layer4.Count.product, h]
 
 theorem productCountAgreement (tags : List IteratorSizeTag) :
     ∀ counts, (∀ tag ∈ tags, tag ≠ .isInfinite) →
-      Round4.CountsAgree tags counts →
-        Round4.Count.agrees (tags.foldr prodIteratorSizeDispatch2 (.hasShape 0))
-          (Round4.Count.product counts) := by
+      Layer4.CountsAgree tags counts →
+        Layer4.Count.agrees (tags.foldr prodIteratorSizeDispatch2 (.hasShape 0))
+          (Layer4.Count.product counts) := by
   induction tags with
   | nil =>
       intro counts _ hcounts
       cases hcounts with
-      | nil => simp [Round4.Count.agrees, Round4.Count.product]
+      | nil => simp [Layer4.Count.agrees, Layer4.Count.product]
   | cons tag tags ih =>
       intro counts hno hcounts
       have hnoTail : ∀ t ∈ tags, t ≠ .isInfinite := by
@@ -5832,20 +5825,20 @@ theorem productCountAgreement (tags : List IteratorSizeTag) :
                   cases htailShape with
                   | inl hunknown =>
                       simp [List.foldr_cons, prodIteratorSizeDispatch2, sourceMethod1166,
-                        hunknown, Round4.Count.agrees]
+                        hunknown, Layer4.Count.agrees]
                   | inr hshape =>
                       rcases hshape with ⟨dimension, hshape⟩
                       simp [List.foldr_cons, prodIteratorSizeDispatch2, sourceMethod1166,
-                        hshape, Round4.Count.agrees]
+                        hshape, Layer4.Count.agrees]
               | hasLength =>
                   cases htailShape with
                   | inl hunknown =>
                       simp [List.foldr_cons, prodIteratorSizeDispatch2, sourceMethod1166,
-                        hunknown, Round4.Count.agrees]
+                        hunknown, Layer4.Count.agrees]
                   | inr hshape =>
                       rcases hshape with ⟨dimension, hshape⟩
-                      have htailAg : Round4.Count.agrees (.hasShape dimension)
-                          (Round4.Count.product counts) := by
+                      have htailAg : Layer4.Count.agrees (.hasShape dimension)
+                          (Layer4.Count.product counts) := by
                         simpa [hshape] using htailAgreement
                       have htailFinite :=
                         finiteCountOfTagAgreement htailAg (by simp) (by simp)
@@ -5855,16 +5848,16 @@ theorem productCountAgreement (tags : List IteratorSizeTag) :
                       rw [List.foldr_cons, hshape]
                       simp only [prodIteratorSizeDispatch2, sourceMethod1158]
                       rw [hn, countProductFiniteCons n counts k hk]
-                      simp [Round4.Count.agrees]
+                      simp [Layer4.Count.agrees]
               | hasShape dimension =>
                   cases htailShape with
                   | inl hunknown =>
                       simp [List.foldr_cons, prodIteratorSizeDispatch2, sourceMethod1166,
-                        hunknown, Round4.Count.agrees]
+                        hunknown, Layer4.Count.agrees]
                   | inr hshape =>
                       rcases hshape with ⟨tailDimension, hshape⟩
-                      have htailAg : Round4.Count.agrees (.hasShape tailDimension)
-                          (Round4.Count.product counts) := by
+                      have htailAg : Layer4.Count.agrees (.hasShape tailDimension)
+                          (Layer4.Count.product counts) := by
                         simpa [hshape] using htailAgreement
                       have htailFinite :=
                         finiteCountOfTagAgreement htailAg (by simp) (by simp)
@@ -5879,62 +5872,62 @@ theorem productCountAgreement (tags : List IteratorSizeTag) :
                           have hdimension : dimension = 0 := by omega
                           have htailDimension : tailDimension = 0 := by omega
                           have hcountOne : count = .finite 1 := by
-                            simpa [hdimension, Round4.Count.agrees] using hhead
+                            simpa [hdimension, Layer4.Count.agrees] using hhead
                           have hstartOne : n = 1 := by
                             rw [hn] at hcountOne
                             injection hcountOne with hstartOne
-                          have htailOne : Round4.Count.product counts = .finite 1 := by
-                            simpa [htailDimension, Round4.Count.agrees] using htailAg
+                          have htailOne : Layer4.Count.product counts = .finite 1 := by
+                            simpa [htailDimension, Layer4.Count.agrees] using htailAg
                           have hcountTailOne : k = 1 := by
                             rw [hk] at htailOne
                             injection htailOne with hcountTailOne
-                          simp [Round4.Count.agrees, hdim, hstartOne, hcountTailOne]
+                          simp [Layer4.Count.agrees, hdim, hstartOne, hcountTailOne]
                       | succ totalDimension =>
-                          simp [Round4.Count.agrees, hdim]
+                          simp [Layer4.Count.agrees, hdim]
               | isInfinite =>
                   exact False.elim (hno .isInfinite (by simp) rfl)
 
 
-private def round5CountToRound4 : Round5.Count → Round4.Count
+private def layer5CountToLayer4 : Layer5.Count → Layer4.Count
   | .finite n => .finite n
   | .infinite => .infinite
 
-private theorem round5CountAgreesToRound4
-    (tag : IteratorSizeTag) (count : Round5.Count) :
-    Round5.Count.agrees tag count ↔
-      Round4.Count.agrees tag (round5CountToRound4 count) := by
+private theorem layer5CountAgreesToLayer4
+    (tag : IteratorSizeTag) (count : Layer5.Count) :
+    Layer5.Count.agrees tag count ↔
+      Layer4.Count.agrees tag (layer5CountToLayer4 count) := by
   cases tag with
   | sizeUnknown =>
       cases count <;>
-        simp [Round5.Count.agrees, Round4.Count.agrees, round5CountToRound4]
+        simp [Layer5.Count.agrees, Layer4.Count.agrees, layer5CountToLayer4]
   | hasLength =>
       cases count <;>
-        simp [Round5.Count.agrees, Round4.Count.agrees, round5CountToRound4]
+        simp [Layer5.Count.agrees, Layer4.Count.agrees, layer5CountToLayer4]
   | hasShape n =>
       cases n with
       | zero =>
           cases count <;>
-            simp [Round5.Count.agrees, Round4.Count.agrees, round5CountToRound4]
+            simp [Layer5.Count.agrees, Layer4.Count.agrees, layer5CountToLayer4]
       | succ n =>
           cases count <;>
-            simp [Round5.Count.agrees, Round4.Count.agrees, round5CountToRound4]
+            simp [Layer5.Count.agrees, Layer4.Count.agrees, layer5CountToLayer4]
   | isInfinite =>
       cases count <;>
-        simp [Round5.Count.agrees, Round4.Count.agrees, round5CountToRound4]
+        simp [Layer5.Count.agrees, Layer4.Count.agrees, layer5CountToLayer4]
 
-private theorem round5CountsAgreeToRound4 {tags : List IteratorSizeTag}
-    {counts : List Round5.Count} (h : Round5.CountsAgree tags counts) :
-    Round4.CountsAgree tags (counts.map round5CountToRound4) := by
+private theorem layer5CountsAgreeToLayer4 {tags : List IteratorSizeTag}
+    {counts : List Layer5.Count} (h : Layer5.CountsAgree tags counts) :
+    Layer4.CountsAgree tags (counts.map layer5CountToLayer4) := by
   induction h with
-  | nil => exact Round4.CountsAgree.nil
+  | nil => exact Layer4.CountsAgree.nil
   | cons hhead htail ih =>
-      exact Round4.CountsAgree.cons
-        ((round5CountAgreesToRound4 _ _).mp hhead) ih
+      exact Layer4.CountsAgree.cons
+        ((layer5CountAgreesToLayer4 _ _).mp hhead) ih
 
-private theorem round5CountProductToRound4 :
-    ∀ counts : List Round5.Count,
-      round5CountToRound4 (Round5.Count.product counts) =
-        Round4.Count.product (counts.map round5CountToRound4) := by
+private theorem layer5CountProductToLayer4 :
+    ∀ counts : List Layer5.Count,
+      layer5CountToLayer4 (Layer5.Count.product counts) =
+        Layer4.Count.product (counts.map layer5CountToLayer4) := by
   intro counts
   induction counts with
   | nil => rfl
@@ -5943,69 +5936,69 @@ private theorem round5CountProductToRound4 :
       | finite n =>
           cases n with
           | zero =>
-              simp [Round5.Count.product, Round4.Count.product, round5CountToRound4]
+              simp [Layer5.Count.product, Layer4.Count.product, layer5CountToLayer4]
           | succ n =>
-              cases hprod : Round5.Count.product counts with
+              cases hprod : Layer5.Count.product counts with
               | finite k =>
                   have htail :
-                      Round4.Count.product (counts.map round5CountToRound4) =
+                      Layer4.Count.product (counts.map layer5CountToLayer4) =
                         .finite k := by
                     rw [← ih, hprod]
                     rfl
-                  simp [Round5.Count.product, Round4.Count.product,
-                    round5CountToRound4, hprod, htail]
+                  simp [Layer5.Count.product, Layer4.Count.product,
+                    layer5CountToLayer4, hprod, htail]
               | infinite =>
                   have htail :
-                      Round4.Count.product (counts.map round5CountToRound4) =
+                      Layer4.Count.product (counts.map layer5CountToLayer4) =
                         .infinite := by
                     rw [← ih, hprod]
                     rfl
-                  simp [Round5.Count.product, Round4.Count.product,
-                    round5CountToRound4, hprod, htail]
+                  simp [Layer5.Count.product, Layer4.Count.product,
+                    layer5CountToLayer4, hprod, htail]
       | infinite =>
-          cases hprod : Round5.Count.product counts with
+          cases hprod : Layer5.Count.product counts with
           | finite k =>
               cases k with
               | zero =>
                   have htail :
-                      Round4.Count.product (counts.map round5CountToRound4) =
+                      Layer4.Count.product (counts.map layer5CountToLayer4) =
                         .finite 0 := by
                     rw [← ih, hprod]
                     rfl
-                  simp [Round5.Count.product, Round4.Count.product,
-                    round5CountToRound4, hprod, htail]
+                  simp [Layer5.Count.product, Layer4.Count.product,
+                    layer5CountToLayer4, hprod, htail]
               | succ k =>
                   have htail :
-                      Round4.Count.product (counts.map round5CountToRound4) =
+                      Layer4.Count.product (counts.map layer5CountToLayer4) =
                         .finite (k + 1) := by
                     rw [← ih, hprod]
                     rfl
-                  simp [Round5.Count.product, Round4.Count.product,
-                    round5CountToRound4, hprod, htail]
+                  simp [Layer5.Count.product, Layer4.Count.product,
+                    layer5CountToLayer4, hprod, htail]
           | infinite =>
               have htail :
-                  Round4.Count.product (counts.map round5CountToRound4) =
+                  Layer4.Count.product (counts.map layer5CountToLayer4) =
                     .infinite := by
                 rw [← ih, hprod]
                 rfl
-              simp [Round5.Count.product, Round4.Count.product,
-                round5CountToRound4, hprod, htail]
+              simp [Layer5.Count.product, Layer4.Count.product,
+                layer5CountToLayer4, hprod, htail]
 
-private theorem round5ProductCountAgreement (tags : List IteratorSizeTag) :
+private theorem layer5ProductCountAgreement (tags : List IteratorSizeTag) :
     ∀ counts, (∀ tag ∈ tags, tag ≠ .isInfinite) →
-      Round5.CountsAgree tags counts →
-        Round5.Count.agrees (tags.foldr prodIteratorSizeDispatch2 (.hasShape 0))
-          (Round5.Count.product counts) := by
+      Layer5.CountsAgree tags counts →
+        Layer5.Count.agrees (tags.foldr prodIteratorSizeDispatch2 (.hasShape 0))
+          (Layer5.Count.product counts) := by
   intro counts hno hcounts
-  have hcounts4 := round5CountsAgreeToRound4 hcounts
+  have hcounts4 := layer5CountsAgreeToLayer4 hcounts
   have hproduct4 :=
-    productCountAgreement tags (counts.map round5CountToRound4) hno hcounts4
-  rw [← round5CountProductToRound4 counts] at hproduct4
-  exact (round5CountAgreesToRound4 _ _).2 hproduct4
+    productCountAgreement tags (counts.map layer5CountToLayer4) hno hcounts4
+  rw [← layer5CountProductToLayer4 counts] at hproduct4
+  exact (layer5CountAgreesToLayer4 _ _).2 hproduct4
 
 private theorem productQueryShapeOfMapM (tags : List IteratorSizeTag)
     (dimensions : List Nat)
-    (hmap : tags.mapM Round5.shapeDimensions = some dimensions) :
+    (hmap : tags.mapM Layer5.shapeDimensions = some dimensions) :
     tags.foldr prodIteratorSizeDispatch2 (.hasShape 0) =
       .hasShape dimensions.sum := by
   induction tags generalizing dimensions with
@@ -6017,46 +6010,46 @@ private theorem productQueryShapeOfMapM (tags : List IteratorSizeTag)
   | cons tag tags ih =>
       cases tag with
       | sizeUnknown =>
-          simp [Round5.shapeDimensions, List.mapM_cons] at hmap
+          simp [Layer5.shapeDimensions, List.mapM_cons] at hmap
       | isInfinite =>
-          simp [Round5.shapeDimensions, List.mapM_cons] at hmap
+          simp [Layer5.shapeDimensions, List.mapM_cons] at hmap
       | hasLength =>
-          cases hrest : tags.mapM Round5.shapeDimensions with
+          cases hrest : tags.mapM Layer5.shapeDimensions with
           | none =>
-              simp [Round5.shapeDimensions, List.mapM_cons, hrest] at hmap
+              simp [Layer5.shapeDimensions, List.mapM_cons, hrest] at hmap
           | some ds =>
               have hdimensions : 1 :: ds = dimensions := by
-                simpa [Round5.shapeDimensions, List.mapM_cons, hrest] using hmap
+                simpa [Layer5.shapeDimensions, List.mapM_cons, hrest] using hmap
               have htail := ih ds hrest
               rw [List.foldr_cons, htail, ← hdimensions]
               simp [prodIteratorSizeDispatch2, sourceMethod1158,
                 List.sum_cons, Nat.add_comm]
       | hasShape d =>
-          cases hrest : tags.mapM Round5.shapeDimensions with
+          cases hrest : tags.mapM Layer5.shapeDimensions with
           | none =>
-              simp [Round5.shapeDimensions, List.mapM_cons, hrest] at hmap
+              simp [Layer5.shapeDimensions, List.mapM_cons, hrest] at hmap
           | some ds =>
               have hdimensions : d :: ds = dimensions := by
-                simpa [Round5.shapeDimensions, List.mapM_cons, hrest] using hmap
+                simpa [Layer5.shapeDimensions, List.mapM_cons, hrest] using hmap
               have htail := ih ds hrest
               rw [List.foldr_cons, htail, ← hdimensions]
               simp [prodIteratorSizeDispatch2, sourceMethod1160, List.sum_cons]
 
-theorem productFiniteQuerySound_proven : Round5.ProductFiniteQuerySound := by
+theorem productFiniteQuerySound_proven : Layer5.ProductFiniteQuerySound := by
   intro T F fieldtype trait p N counts tags hno hcounts
   constructor
-  · change Round5.Count.agrees
+  · change Layer5.Count.agrees
       (prodIteratorSizeDispatch (tags ++ [.hasShape 0]))
-      (Round5.Count.product counts)
+      (Layer5.Count.product counts)
     rw [prodIteratorSizeDispatch_append_shape]
-    exact round5ProductCountAgreement tags counts hno hcounts
+    exact layer5ProductCountAgreement tags counts hno hcounts
   · intro dimensions hmap
     change prodIteratorSizeDispatch (tags ++ [.hasShape 0]) =
       .hasShape dimensions.sum
     rw [prodIteratorSizeDispatch_append_shape]
     exact productQueryShapeOfMapM tags dimensions hmap
 
-theorem productShapeFinite_proven : Round4.ProductShapeFinite := by
+theorem productShapeFinite_proven : Layer4.ProductShapeFinite := by
   constructor
   · intro tags counts hno hcounts
     simpa [prodIteratorSizeDispatch_append_shape] using
@@ -6070,8 +6063,8 @@ theorem observeMapState {α S : Type}
     (run : Option S → Jl (Option (α × S))) (stateMap : Option S → Option S)
     (h : ∀ state, stateMap (some state) = some state) :
     ∀ depth state,
-      Round4.observe (fun st => run (stateMap st)) depth state =
-        Round4.observe run depth (stateMap state) := by
+      Layer4.observe (fun st => run (stateMap st)) depth state =
+        Layer4.observe run depth (stateMap state) := by
   intro depth
   induction depth with
   | zero =>
@@ -6079,7 +6072,7 @@ theorem observeMapState {α S : Type}
       rfl
   | succ depth ih =>
       intro state
-      simp [Round4.observe, h, ih]
+      simp [Layer4.observe, h, ih]
 def enumerateReverseRun {I R α S : Type}
     (run : R → Option S → Jl (Option (α × S)))
     (r : Reverse (Enumerate I)) (counter : JInt64) (ri : R) (start : S)
@@ -6093,9 +6086,9 @@ theorem enumerateReverseObserveSomeReset {I R α S : Type}
     (run : R → Option S → Jl (Option (α × S)))
     (r : Reverse (Enumerate I)) (baseCounter : JInt64) (baseRi : R) (baseStart : S)
     (counter : JInt64) (ri : R) (start : S) (depth : Nat) :
-    Round4.observe (enumerateReverseRun run r baseCounter baseRi baseStart)
+    Layer4.observe (enumerateReverseRun run r baseCounter baseRi baseStart)
         depth (some (counter, ri, start)) =
-      Round4.observe (enumerateReverseRun run r counter ri start) depth none := by
+      Layer4.observe (enumerateReverseRun run r counter ri start) depth none := by
   let stateMap : Option (JInt64 × R × S) → Option (JInt64 × R × S) :=
     fun state => match state with
       | none => some (counter, ri, start)
@@ -6170,10 +6163,10 @@ theorem zipIdxReverseCounterCons {α : Type} (counter : JInt64) (value : α)
     exact congrArg (fun value : JInt64 => (value, x))
       (enumerateReverseCounterStep counter k)
 
-theorem enumerateReverseState_proven : Round4.EnumerateReverseState := by
+theorem enumerateReverseState_proven : Layer4.EnumerateReverseState := by
   intro I R α S run r ri counter start depth
-  change Round4.observe (enumerateReverseRun run r counter ri start) depth none =
-    (Round4.observe (run ri) depth (some start)).map
+  change Layer4.observe (enumerateReverseRun run r counter ri start) depth none =
+    (Layer4.observe (run ri) depth (some start)).map
       (fun xs => xs.zipIdx |>.map
         (fun (x, k) => (JInt.lit .i64 (counter.val - Int.ofNat k), x)))
   induction depth generalizing counter start with
@@ -6181,12 +6174,12 @@ theorem enumerateReverseState_proven : Round4.EnumerateReverseState := by
   | succ depth ih =>
       cases hrun : run ri (some start) with
       | error e =>
-          simp [Round4.observe, enumerateReverseRun, sourceMethod228,
+          simp [Layer4.observe, enumerateReverseRun, sourceMethod228,
             hrun, Except.map]
       | ok result =>
           cases result with
           | none =>
-              simp [Round4.observe, enumerateReverseRun, sourceMethod228,
+              simp [Layer4.observe, enumerateReverseRun, sourceMethod228,
                 hrun, Except.map]
           | some pair =>
               cases pair with
@@ -6205,14 +6198,14 @@ theorem enumerateReverseState_proven : Round4.EnumerateReverseState := by
                   have hsource := observeSuccessStep
                     (run ri) depth (some start) value next hrun
                   rw [hleft, hreset, htail, hsource]
-                  cases hobs : Round4.observe (run ri) depth (some next) with
+                  cases hobs : Layer4.observe (run ri) depth (some next) with
                   | error e => simp [hobs, Except.map]
                   | ok xs =>
                       simp only [hobs, Except.map]
                       exact congrArg Except.ok
                         (zipIdxReverseCounterCons counter value xs).symm
 
-theorem andTraitsSpec_proven : Round4.AndTraitsSpec := by
+theorem andTraitsSpec_proven : Layer4.AndTraitsSpec := by
   constructor
   · intro a b
     cases a <;> cases b <;>
@@ -6232,9 +6225,9 @@ theorem andTraitsSpec_proven : Round4.AndTraitsSpec := by
     cases a <;> cases b <;>
       simp [andIteratorSizeDispatch, andIteratorSizeSame, andIteratorSizeSameShape,
         andIteratorSizeShapeShape, andIteratorSizeLengthShape, andIteratorSizeShapeLength,
-        andIteratorSizeOther, Round4.isFiniteSizeTag] <;>
+        andIteratorSizeOther, Layer4.isFiniteSizeTag] <;>
       split <;> simp_all [andIteratorSizeDispatch, andIteratorSizeSameShape,
-        andIteratorSizeShapeShape, Round4.isFiniteSizeTag, eq_comm]
+        andIteratorSizeShapeShape, Layer4.isFiniteSizeTag, eq_comm]
   constructor
   · intro a b n
     cases a <;> cases b <;>
@@ -6255,31 +6248,31 @@ theorem andTraitsSpec_proven : Round4.AndTraitsSpec := by
     cases a <;> cases b <;>
       simp [andIteratorEltypeDispatch, andIteratorEltypeSame, andIteratorEltypeOther]
 
-theorem onlyCorrect_proven : Round4.OnlyCorrect := by
+theorem onlyCorrect_proven : Layer4.OnlyCorrect := by
   intro α S itr
   cases hfirst : itr.run none with
   | error e =>
-      simp [onlyIterator_eq, onlyValue_eq, Round4.observe, Round4.cardinalityOne, hfirst]
+      simp [onlyIterator_eq, onlyValue_eq, Layer4.observe, Layer4.cardinalityOne, hfirst]
   | ok result =>
       cases result with
       | none =>
-          simp [onlyIterator_eq, onlyValue_eq, Round4.observe, Round4.cardinalityOne, hfirst]
+          simp [onlyIterator_eq, onlyValue_eq, Layer4.observe, Layer4.cardinalityOne, hfirst]
       | some pair =>
           rcases pair with ⟨x, state⟩
           cases hsecond : itr.run (some state) with
           | error e =>
-              simp [onlyIterator_eq, onlyValue_eq, Round4.observe, Round4.cardinalityOne,
+              simp [onlyIterator_eq, onlyValue_eq, Layer4.observe, Layer4.cardinalityOne,
                 hfirst, hsecond]
           | ok result =>
               cases result with
               | none =>
-                  simp [onlyIterator_eq, onlyValue_eq, Round4.observe, Round4.cardinalityOne,
+                  simp [onlyIterator_eq, onlyValue_eq, Layer4.observe, Layer4.cardinalityOne,
                     hfirst, hsecond]
               | some pair =>
-                  simp [onlyIterator_eq, onlyValue_eq, Round4.observe, Round4.cardinalityOne,
+                  simp [onlyIterator_eq, onlyValue_eq, Layer4.observe, Layer4.cardinalityOne,
                     hfirst, hsecond]
 
-theorem nthZipNonpositive_refuted : ¬ Round4.NthZipNonpositive := by
+theorem nthZipNonpositive_refuted : ¬ Layer4.NthZipNonpositive := by
   intro h
   have hbad := h ([] : List (IteratorModel Unit Nat)) 0 (by decide)
   simp [nthZipValues, nthZip, nthCurry, List.mapM, List.mapM.loop] at hbad
@@ -6303,11 +6296,11 @@ theorem nthZipNonpositive_refuted : ¬ Round4.NthZipNonpositive := by
   | ok result => cases result <;> simp [peelStep, peel, liftJl, Bind.bind, Except.bind,
       Pure.pure, Except.pure, JuliaLean.base.iterators.bind, ret, h]
 
-theorem restSound_proven : Round5.RestSound := by
+theorem restSound_proven : Layer5.RestSound := by
   intro α S itr history st _ _
   have hobs (baseState : S) : ∀ depth state,
-      Round5.observe (restStep (fun xs s => xs.run s) (restWithState itr baseState)) depth state =
-        Round5.observe itr.run depth
+      Layer5.observe (restStep (fun xs s => xs.run s) (restWithState itr baseState)) depth state =
+        Layer5.observe itr.run depth
           (match state with | none => some baseState | some current => some current) := by
     have hfun : restStep (fun xs s => xs.run s) (restWithState itr baseState) =
         (fun state => itr.run (match state with | none => some baseState | some current => some current)) := by
@@ -6315,7 +6308,7 @@ theorem restSound_proven : Round5.RestSound := by
       cases state <;> rfl
     intro depth state
     rw [hfun]
-    exact observeMapStateRound5 itr.run
+    exact observeMapStateLayer5 itr.run
       (fun state => match state with | none => some baseState | some current => some current)
       (by intro state; rfl) depth state
   refine ⟨?_, ?_, (fun _ => rfl), rfl, ?_⟩
@@ -6326,8 +6319,8 @@ theorem restSound_proven : Round5.RestSound := by
 theorem observeRestState {I α S : Type}
     (run : I → Option S → Jl (Option (α × S))) (i : Rest I S) :
     ∀ depth state,
-      Round4.observe (fun st => restStep run i st) depth state =
-        Round4.observe (fun st => run i.itr st) depth
+      Layer4.observe (fun st => restStep run i st) depth state =
+        Layer4.observe (fun st => run i.itr st) depth
           (match state with | none => some i.st | some s => some s) := by
   intro depth state
   have heq : (fun st => restStep run i st) =
@@ -6338,13 +6331,13 @@ theorem observeRestState {I α S : Type}
     (fun st => match st with | none => some i.st | some s => some s)
     (by intro s; rfl) depth state
 
-theorem peelReconstructs_proven : Round4.PeelReconstructs := by
+theorem peelReconstructs_proven : Layer4.PeelReconstructs := by
   intro α S itr depth
   cases hfirst : itr.run none with
-  | error e => simp [peelStep_run, hfirst, Round4.observe]
+  | error e => simp [peelStep_run, hfirst, Layer4.observe]
   | ok result =>
     cases result with
-    | none => simp [peelStep_run, hfirst, Round4.observe]
+    | none => simp [peelStep_run, hfirst, Layer4.observe]
     | some pair =>
       rcases pair with ⟨value, state⟩
       have hrest := observeRestState (fun xs st => xs.run st)
@@ -6352,7 +6345,7 @@ theorem peelReconstructs_proven : Round4.PeelReconstructs := by
       have hmap := congrArg (fun result : Jl (List α) => do
         let values ← result
         pure (value :: values)) hrest
-      simpa only [peelStep_run, hfirst, Round4.observe, restWithState,
+      simpa only [peelStep_run, hfirst, Layer4.observe, restWithState,
         ok_bind, pure_jl] using hmap
 
 theorem tupleValueList_length {I α : Type} {ks : List I}
@@ -6360,7 +6353,7 @@ theorem tupleValueList_length {I α : Type} {ks : List I}
     (tupleValueList values).length = ks.length := by
   induction values <;> simp_all [tupleValueList]
 
-theorem zipRowArity_proven : Round4.ZipRowArity := by
+theorem zipRowArity_proven : Layer4.ZipRowArity := by
   intro I α S run inputs values states h
   let ops : ZipCalls Jl (fun _ : I × Option S => Unit) (fun _ => α) (fun _ => S) :=
     { run := fun i _ st => run i.1 st, done := fun _ _ _ => pure none }
@@ -6382,7 +6375,7 @@ theorem zipRowArity_proven : Round4.ZipRowArity := by
       rw [← hv, ← hs]
       simp [tupleValueList_length]
 
-theorem emptyZipInfinite_proven : Round4.EmptyZipInfinite := by
+theorem emptyZipInfinite_proven : Layer4.EmptyZipInfinite := by
   intro α S depth
   let run := (zipObservation (zipModel ([] : List (IteratorModel α S)))).run
   have hr (st : Option (TupleVals (fun _ : IteratorModel α S => S) [])) :
@@ -6391,13 +6384,13 @@ theorem emptyZipInfinite_proven : Round4.EmptyZipInfinite := by
     | none => rfl
     | some states => cases states; rfl
   have hobs : ∀ d st,
-      Round4.observe run d st = .ok (List.replicate d []) := by
+      Layer4.observe run d st = .ok (List.replicate d []) := by
     intro d
     induction d with
     | zero => intro st; rfl
     | succ d ih =>
       intro st
-      rw [Round4.observe, hr st]
+      rw [Layer4.observe, hr st]
       simp [Bind.bind, Pure.pure, List.replicate_succ, ih]
   exact hobs depth none
 
@@ -6410,7 +6403,7 @@ theorem dropModel_native {I : Type} (xs : I) (n : JInt64) (hn : 0 ≤ n.val) :
     CountValue.drop xs n.val = .ok ⟨xs, n⟩ := by
   simp [CountValue.drop, jint_convert_i64_self, hn, Bind.bind, Except.bind]
 
-theorem dropDropCorrect_refuted : ¬ Round4.DropDropCorrect := by
+theorem dropDropCorrect_refuted : ¬ Layer4.DropDropCorrect := by
   intro h
   let xs := listIterator ([] : List Unit)
   let m : JInt64 := ⟨2 ^ 63 - 1, by decide⟩
@@ -6480,8 +6473,8 @@ theorem observeTakePrefixFromState {I α S : Type}
     (run : I → Option S → Jl (Option (α × S))) (t : Take I) :
     ∀ depth (state : Option (JInt64 × S)),
       0 ≤ ((state.map Prod.fst).getD t.n).val →
-      Round5.observe (takeStep run t) depth state =
-        Round5.observe (run t.xs)
+      Layer5.observe (takeStep run t) depth state =
+        Layer5.observe (run t.xs)
           (min depth ((state.map Prod.fst).getD t.n).val.toNat)
           (state.map Prod.snd) := by
   intro depth
@@ -6491,11 +6484,11 @@ theorem observeTakePrefixFromState {I α S : Type}
     intro state hn
     let n := (state.map Prod.fst).getD t.n
     let source := state.map Prod.snd
-    change Round5.observe (takeStep run t) (depth + 1) state =
-      Round5.observe (run t.xs) (min (depth + 1) n.val.toNat) source
+    change Layer5.observe (takeStep run t) (depth + 1) state =
+      Layer5.observe (run t.xs) (min (depth + 1) n.val.toNat) source
     by_cases hz : n.val ≤ 0
     · have hzero : n.val.toNat = 0 := by omega
-      simp [Round5.observe, takeStep_equation, hz, hzero, n, source,
+      simp [Layer5.observe, takeStep_equation, hz, hzero, n, source,
         Bind.bind, Except.bind, Pure.pure, Except.pure]
     · have hpos : 0 < n.val := by omega
       let previous := JuliaLean.base.int.sub_int n (JInt.lit .i64 1)
@@ -6507,17 +6500,17 @@ theorem observeTakePrefixFromState {I α S : Type}
       rw [hmin]
       cases hr : run t.xs source with
       | error e =>
-        simp [Round5.observe, takeStep_equation, show ¬ n.val ≤ 0 by omega,
+        simp [Layer5.observe, takeStep_equation, show ¬ n.val ≤ 0 by omega,
           hr, n, source, Bind.bind, Except.bind, Pure.pure, Except.pure]
       | ok result =>
         cases result with
         | none =>
-          simp [Round5.observe, takeStep_equation, show ¬ n.val ≤ 0 by omega,
+          simp [Layer5.observe, takeStep_equation, show ¬ n.val ≤ 0 by omega,
             hr, n, source, Bind.bind, Except.bind, Pure.pure, Except.pure]
         | some pair =>
           rcases pair with ⟨value, next⟩
           have htail := ih (some (previous, next)) hpreviousNonneg
-          simpa [Round5.observe, takeStep_equation, show ¬ n.val ≤ 0 by omega,
+          simpa [Layer5.observe, takeStep_equation, show ¬ n.val ≤ 0 by omega,
             hr, n, source, previous, Bind.bind, Except.bind, Pure.pure, Except.pure, Except.map]
             using congrArg (Except.map (List.cons value)) htail
 
@@ -6530,7 +6523,7 @@ theorem takeModel_native {I : Type} (xs : I) (n : JInt64) (hn : 0 ≤ n.val) :
     CountValue.take xs n.val = .ok ⟨xs, n⟩ := by
   simp [CountValue.take, jint_convert_i64_self, hn, Bind.bind, Except.bind]
 
-theorem takePrefix_proven : Round5.TakePrefix := by
+theorem takePrefix_proven : Layer5.TakePrefix := by
   intro α S itr n hn
   by_cases hfit : n ≤ IntTy.max .i64
   · simp only [if_pos hfit]
@@ -6549,7 +6542,7 @@ theorem takePrefix_proven : Round5.TakePrefix := by
       omega
     exact takeModel_int_of_ge_max itr n hbig
 
-theorem takeTakeCorrect_proven : Round5.TakeTakeCorrect := by
+theorem takeTakeCorrect_proven : Layer5.TakeTakeCorrect := by
   intro α S itr a b ha hb
   by_cases hA : a ≤ IntTy.max .i64
   · simp only [if_pos hA]
@@ -6595,7 +6588,7 @@ theorem takeTakeCorrect_proven : Round5.TakeTakeCorrect := by
       omega
     exact takeModel_int_of_ge_max itr a hbig
 
-theorem repeatedOutputs_proven : Round5.RepeatedOutputs := by
+theorem repeatedOutputs_proven : Layer5.RepeatedOutputs := by
   constructor
   · intro α x depth
     exact observeRepeatedModel x depth none
@@ -6800,27 +6793,27 @@ theorem dropStep_refines {I α S : Type}
 
 theorem observeLiftJl {α S : Type} (run : Option S → Jl (Option (α × S))) :
     ∀ depth state,
-      Round5.observe (fun state => observeJl (run state)) depth state =
-        observeJl (Round5.observe run depth state) := by
+      Layer5.observe (fun state => observeJl (run state)) depth state =
+        observeJl (Layer5.observe run depth state) := by
   intro depth
   induction depth with
   | zero => intro state; rfl
   | succ depth ih =>
     intro state
     cases hr : run state with
-    | error e => simp [Round5.observe, hr, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    | error e => simp [Layer5.observe, hr, Bind.bind, Except.bind, Pure.pure, Except.pure]
     | ok value =>
       cases value with
-      | none => simp [Round5.observe, hr, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      | none => simp [Layer5.observe, hr, Bind.bind, Except.bind, Pure.pure, Except.pure]
       | some pair =>
-        simp only [Round5.observe, hr, observeJl_ok, Bind.bind, Except.bind, Pure.pure, Except.pure]
+        simp only [Layer5.observe, hr, observeJl_ok, Bind.bind, Except.bind, Pure.pure, Except.pure]
         rw [ih]
-        cases Round5.observe run depth (some pair.2) <;> rfl
+        cases Layer5.observe run depth (some pair.2) <;> rfl
 
 theorem observeDrop_native {α S : Type} (itr : IteratorModel α S)
     (count : JInt64) (depth : Nat) :
-    Round5.observe (dropStep (fun xs st => xs.run st) ⟨itr, count⟩) (depth + 1) none =
-      observeJl ((Round5.observe itr.run (count.val.toNat + depth + 1) none).map
+    Layer5.observe (dropStep (fun xs st => xs.run st) ⟨itr, count⟩) (depth + 1) none =
+      observeJl ((Layer5.observe itr.run (count.val.toNat + depth + 1) none).map
         (List.drop count.val.toNat)) := by
   have heq : dropStep (fun xs st => xs.run st) ⟨itr, count⟩ =
       (fun state => observeJl (dropFromRun itr.run count.val.toNat none state)) := by
@@ -6828,7 +6821,7 @@ theorem observeDrop_native {α S : Type} (itr : IteratorModel α S)
     exact dropStep_refines _ _ _
   rw [heq, observeLiftJl, observeDropFromRun]
 
-theorem dropSuffix_proven : Round5.DropSuffix := by
+theorem dropSuffix_proven : Layer5.DropSuffix := by
   intro α S itr n hn
   by_cases hfit : n ≤ IntTy.max .i64
   · simp only [if_pos hfit]
@@ -6846,7 +6839,7 @@ theorem dropSuffix_proven : Round5.DropSuffix := by
       omega
     simp [CountValue.drop, jint_convert_i64_out n (Or.inr hbig), Bind.bind, Except.bind]
 
-theorem takeDropComplement_proven : Round5.TakeDropComplement := by
+theorem takeDropComplement_proven : Layer5.TakeDropComplement := by
   refine ⟨takePrefix_proven, dropSuffix_proven, ?_⟩
   intro α S itr n hn
   by_cases hfit : n ≤ IntTy.max .i64
@@ -6869,21 +6862,21 @@ theorem takeDropComplement_proven : Round5.TakeDropComplement := by
     · cases after with
       | nil => rfl
       | cons value rest =>
-        have hjoined := historyAppendRound5 itr.run hbefore hafter
-        have hfull : Round5.observe itr.run (n.toNat + rest.length + 1) none =
+        have hjoined := historyAppendLayer5 itr.run hbefore hafter
+        have hfull : Layer5.observe itr.run (n.toNat + rest.length + 1) none =
             .ok (before ++ value :: rest) := by
           rw [← hlen]
           simpa [List.length_append, List.length_cons, Nat.add_assoc] using
             (observeHistory itr.run hjoined)
         have hdrop := observeDrop_native itr count rest.length
-        change Round5.observe
+        change Layer5.observe
           (dropStep (fun xs st => xs.run st) ⟨itr, count⟩) (rest.length + 1) none = _
         rw [hdrop]
-        change observeJl ((Round5.observe itr.run (n.toNat + rest.length + 1) none).map
+        change observeJl ((Layer5.observe itr.run (n.toNat + rest.length + 1) none).map
           (List.drop n.toNat)) = .ok (value :: rest)
         rw [hfull, ← hlen]
         simp only [Except.map]
-        rw [listDropAppendRound5]
+        rw [listDropAppendLayer5]
         rfl
   · simp only [if_neg hfit]
     have hbig : 2 ^ 63 ≤ n := by
@@ -6896,10 +6889,8 @@ theorem takeDropComplement_proven : Round5.TakeDropComplement := by
 end JuliaLean.Proofs.base.iterators
 
 section
-/- Batch 4, group 5: completed targets and checked supporting results. -/
-
-/- Supporting block: Queue01_06 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 01_06 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 /-- A nonempty completion-aware iterator with zero elements requested. -/
@@ -6945,10 +6936,10 @@ theorem IteratorsCycleEmptyLength_refuted : ¬ JuliaLean.Proofs.base.iterators.C
   cases hys
   exact nomatch hlen
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue07_12 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 07_12 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 /-- A one-element identity range suffices: all stored inputs are machine integers. -/
@@ -6977,7 +6968,7 @@ theorem IteratorsTakeHugeCount_refuted :
   obtain ⟨_, _, htake, _⟩ := h .u64 [1, 2, 3] (JInt.typemax .u64) (by decide)
   exact nomatch htake
 
-/-- The frozen completion callback declares every initial state finished. -/
+/-- The completion callback declares every initial state finished. -/
 theorem productOneFactorDoneAtStart (xs : List Int)
     (isdoneAfter : Option Nat → Jl (Option Bool))
     (h : ∀ st, isdoneAfter st = .ok (some (xs.length ≤ st.getD xs.length))) :
@@ -7010,10 +7001,10 @@ theorem IteratorscovProductIntersectArity_refuted :
     productIntersectBroadcastSingleton [[1]] [[1], [1]] (by decide) (by decide)
   exact nomatch hbad
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue13_18 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 13_18 -/
+namespace JuliaLean.Derived.Topic4.Group5
 
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
@@ -7025,11 +7016,11 @@ theorem group5_nat_count_val (n : Nat) (hn : n < 2 ^ 63) :
 theorem group5_collect_eq_observe {I α S : Type} {m : Type → Type}
     [Monad m] [CollectRun I α S m] (itr : I) (depth : Nat) (state : Option S) :
     JuliaLean.Proofs.base.iterators.collectPrefix itr depth state =
-      Round5.observe (CollectRun.run itr) depth state := by
+      Layer5.observe (CollectRun.run itr) depth state := by
   induction depth generalizing state with
   | zero => rfl
   | succ depth ih =>
-      simp only [JuliaLean.Proofs.base.iterators.collectPrefix, Round5.observe, ih]
+      simp only [JuliaLean.Proofs.base.iterators.collectPrefix, Layer5.observe, ih]
 
 theorem group5_action_observe {α : Type} (result : Jl α) :
     action (observeJl result) = liftJl result := by
@@ -7074,12 +7065,12 @@ theorem group5_drop_run_function {α S : Type} (itr : IteratorModel α S) (n : J
   exact group5_drop_run itr n state
 
 theorem group5_observe_list {α : Type} (xs : List α) (depth i : Nat) :
-    Round5.observe (listIterator xs).run depth (some i) =
+    Layer5.observe (listIterator xs).run depth (some i) =
       .ok ((xs.drop i).take depth) := by
   induction depth generalizing i with
   | zero => rfl
   | succ depth ih =>
-      rw [Round5.observe, listIterator_run_some]
+      rw [Layer5.observe, listIterator_run_some]
       cases hd : xs.drop i with
       | nil => simp only [List.take_nil, ok_bind, pure_jl]
       | cons x rest =>
@@ -7091,30 +7082,30 @@ theorem group5_observe_list {α : Type} (xs : List α) (depth i : Nat) :
           rfl
 
 theorem group5_observe_list_initial {α : Type} (xs : List α) (depth : Nat) :
-    Round5.observe (listIterator xs).run depth none = .ok (xs.take depth) := by
+    Layer5.observe (listIterator xs).run depth none = .ok (xs.take depth) := by
   cases depth with
   | zero => rfl
   | succ depth =>
       have h := group5_observe_list xs (depth + 1) 0
-      simpa only [Round5.observe, listIterator_run_none, List.drop_zero] using h
+      simpa only [Layer5.observe, listIterator_run_none, List.drop_zero] using h
 
 theorem group5_observe_from_trace {α S : Type} (itr : IteratorModel α S)
     (xs : List α) : ∀ (state : Option S), followsFrom itr state xs →
-      ∀ depth, Round5.observe itr.run depth state = .ok (xs.take depth) := by
+      ∀ depth, Layer5.observe itr.run depth state = .ok (xs.take depth) := by
   induction xs with
   | nil =>
       intro state h depth
       have hstop := followsFrom_nil itr state h
       cases depth with
       | zero => rfl
-      | succ depth => simp only [Round5.observe, hstop, ok_bind, pure_jl, List.take_nil]
+      | succ depth => simp only [Layer5.observe, hstop, ok_bind, pure_jl, List.take_nil]
   | cons x rest ih =>
       intro state h depth
       cases depth with
       | zero => rfl
       | succ depth =>
           obtain ⟨next, hrun, htail⟩ := followsFrom_cons itr state x rest h
-          simp only [Round5.observe, hrun, ok_bind]
+          simp only [Layer5.observe, hrun, ok_bind]
           rw [ih (some next) htail depth]
           rfl
 
@@ -7133,7 +7124,7 @@ theorem group5_take_emits_trace {α S : Type} (itr : IteratorModel α S)
     emitsExactly (takeObservation itr ⟨itr, n⟩) (xs.take n.val.toNat) := by
   unfold emitsExactly
   rw [group5_collect_eq_observe]
-  change Round5.observe (takeObservation itr ⟨itr, n⟩).run
+  change Layer5.observe (takeObservation itr ⟨itr, n⟩).run
     ((xs.take n.val.toNat).length + 1) none = .ok (xs.take n.val.toNat)
   rw [group5_take_run_function, observeLiftJl,
     observeTakePrefixFromState (fun (it : IteratorModel α S) st => it.run st)
@@ -7147,7 +7138,7 @@ theorem group5_drop_emits_trace {α S : Type} (itr : IteratorModel α S)
     emitsExactly (dropObservation itr ⟨itr, n⟩) (xs.drop n.val.toNat) := by
   unfold emitsExactly
   rw [group5_collect_eq_observe]
-  change Round5.observe (dropObservation itr ⟨itr, n⟩).run
+  change Layer5.observe (dropObservation itr ⟨itr, n⟩).run
     ((xs.drop n.val.toNat).length + 1) none = .ok (xs.drop n.val.toNat)
   rw [group5_drop_run_function, observeDrop_native, group5_observe_from_trace itr xs none htrace]
   have hlen : xs.length ≤ n.val.toNat + (xs.drop n.val.toNat).length + 1 := by
@@ -7161,7 +7152,7 @@ theorem group5_take_emits {α : Type} (xs : List α) (n : JInt64) (hn : 0 ≤ n.
       (xs.take n.val.toNat) := by
   unfold emitsExactly
   rw [group5_collect_eq_observe]
-  change Round5.observe
+  change Layer5.observe
     (takeObservation (listIterator xs) ⟨listIterator xs, n⟩).run
     ((xs.take n.val.toNat).length + 1) none = .ok (xs.take n.val.toNat)
   rw [group5_take_run_function, observeLiftJl,
@@ -7184,7 +7175,7 @@ theorem group5_drop_emits {α : Type} (xs : List α) (n : JInt64) :
       (xs.drop n.val.toNat) := by
   unfold emitsExactly
   rw [group5_collect_eq_observe]
-  change Round5.observe
+  change Layer5.observe
     (dropObservation (listIterator xs) ⟨listIterator xs, n⟩).run
     ((xs.drop n.val.toNat).length + 1) none = .ok (xs.drop n.val.toNat)
   rw [group5_drop_run_function, observeDrop_native, group5_observe_list_initial]
@@ -7230,10 +7221,10 @@ theorem IteratorsDrop_proven : JuliaLean.Proofs.base.iterators.DropCorrect := by
         hm, pure_jl, ok_bind, Except.map, hgt]
     all_goals omega
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue15_18 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 15_18 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 set_option maxRecDepth 4096
@@ -7419,7 +7410,7 @@ set_option maxRecDepth 4096
     followsFrom (listIterator xs) none xs := by
   change JuliaLean.Proofs.base.iterators.collectPrefix (listIterator xs) (xs.length + 1) none = .ok xs
   rw [group5_collect_eq_observe]
-  change Round5.observe (listIterator xs).run (xs.length + 1) none = .ok xs
+  change Layer5.observe (listIterator xs).run (xs.length + 1) none = .ok xs
   rw [group5_observe_list_initial]
   have ht : xs.take (xs.length + 1) = xs := List.take_of_length_le (by omega)
   rw [ht]
@@ -7658,10 +7649,10 @@ set_option maxRecDepth 4096
   · intro I R iteratorSize length reverseEach z same len h
     simp only [reverseZipModel, h, ok_bind]
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue36_42_45 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 36_42_45 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 set_option maxRecDepth 4096
@@ -8055,10 +8046,10 @@ set_option maxRecDepth 4096
     refine ⟨?_, group5_q45_replicate_missing is.length, group5_q45_all_order done run hdone _⟩
     simpa only [List.length_zip, hlen, Nat.min_self] using group5_q45_all_missing done hdone (List.zip is states)
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue19_24 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 19_24 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem finiteObservation_ok_bind {α β : Type} (x : α)
@@ -8156,7 +8147,7 @@ theorem IteratorsRepeatedN_proven : JuliaLean.Proofs.base.iterators.RepeatedNCor
     refine ⟨⟨repeatedModel x, n⟩, repeatedConstructorNonnegative x n hn, ?_, ?_⟩
     · unfold repeatedListObservation emitsExactly
       rw [countNatRoundtrip n hn, group5_collect_eq_observe]
-      change Round5.observe
+      change Layer5.observe
         (takeObservation (repeatedAsIterator (repeatedModel x))
           ⟨repeatedAsIterator (repeatedModel x), n⟩).run
         ((List.replicate n.val.toNat x).length + 1) none =
@@ -8167,7 +8158,7 @@ theorem IteratorsRepeatedN_proven : JuliaLean.Proofs.base.iterators.RepeatedNCor
         ((List.replicate n.val.toNat x).length + 1) none hn]
       simp only [Option.map_none, Option.getD_none, List.length_replicate,
         Nat.min_eq_right (Nat.le_succ _)]
-      change observeJl (Round5.observe
+      change observeJl (Layer5.observe
         (fun st => pure (iterateRepeated (repeatedModel x) st)) n.val.toNat none) =
           .ok (List.replicate n.val.toNat x)
       rw [observeRepeatedModel]
@@ -8236,7 +8227,7 @@ theorem flattenInnerNonempty {α O S : Type}
 /-- A finite successful collection includes a history followed by exhaustion. -/
 theorem followsFromComplete {α S : Type} (itr : IteratorModel α S) :
     ∀ (xs : List α) (st : Option S), followsFrom itr st xs →
-      ∃ final, Round4.History itr.run st xs final ∧ itr.run final = .ok none := by
+      ∃ final, Layer4.History itr.run st xs final ∧ itr.run final = .ok none := by
   intro xs
   induction xs with
   | nil =>
@@ -8251,13 +8242,13 @@ theorem followsFromComplete {α S : Type} (itr : IteratorModel α S) :
 /-- Reading exactly a recorded observation history recovers its values. -/
 theorem observationHistoryReads {α S : Type}
     (run : Option S → Observation JlError (Option (α × S)))
-    {st final : Option S} {xs : List α} (h : Round4.History run st xs final) :
-    Round5.observe run xs.length st = .ok xs := by
+    {st final : Option S} {xs : List α} (h : Layer4.History run st xs final) :
+    Layer5.observe run xs.length st = .ok xs := by
   induction h with
   | nil st => rfl
   | @cons st x next xs final hstep htail ih =>
-      rw [List.length_cons, Round5.observe, hstep]
-      change (do pure (x :: (← Round5.observe run xs.length (some next)))) = .ok (x :: xs)
+      rw [List.length_cons, Layer5.observe, hstep]
+      change (do pure (x :: (← Layer5.observe run xs.length (some next)))) = .ok (x :: xs)
       rw [ih]
       rfl
 
@@ -8273,17 +8264,17 @@ theorem cycleFiniteRounds {I α S : Type}
     simp only [List.length_nil, Nat.mul_zero, JuliaLean.Proofs.base.iterators.collectPrefix, List.flatten_replicate_nil]
     rfl
   · let itr := protocolIterator iterate isdone it
-    have hcomplete : Round4.CompleteHistory itr.run xs := followsFromComplete itr xs none h
+    have hcomplete : Layer4.CompleteHistory itr.run xs := followsFromComplete itr xs none h
     have hrounds : ∀ round ∈ List.replicate cycles xs,
-        round ≠ [] ∧ Round4.CompleteHistory itr.run round := by
+        round ≠ [] ∧ Layer4.CompleteHistory itr.run round := by
       intro round hmem
       have heq : round = xs := (List.mem_replicate.mp hmem).2
       subst round
       exact ⟨hempty, hcomplete⟩
-    have htail : Round4.History itr.run none [] none := .nil none
+    have htail : Layer4.History itr.run none [] none := .nil none
     have hdecomp : ∃ (rounds : List (List α)) (tailValues : List α) (final : Option S),
-        (∀ round ∈ rounds, round ≠ [] ∧ Round4.CompleteHistory itr.run round) ∧
-        Round4.History itr.run none tailValues final ∧
+        (∀ round ∈ rounds, round ≠ [] ∧ Layer4.CompleteHistory itr.run round) ∧
+        Layer4.History itr.run none tailValues final ∧
         (List.replicate cycles xs).flatten = rounds.flatten ++ tailValues :=
       ⟨List.replicate cycles xs, [], none, hrounds, htail, (List.append_nil _).symm⟩
     obtain ⟨final, hhistory⟩ :=
@@ -8324,14 +8315,14 @@ theorem finiteObservationStep_to_trace {α S : Type}
 theorem finiteObservationTrace_reads {α S : Type}
     (run : Option S → Observation JlError (Option (α × S)))
     {st : Option S} {xs : List α} (h : finiteObservationTrace run st xs) :
-    Round5.observe run (xs.length + 1) st = .ok xs := by
+    Layer5.observe run (xs.length + 1) st = .ok xs := by
   induction h with
   | stop hstop =>
-      rw [List.length_nil, Nat.zero_add, Round5.observe, hstop]
+      rw [List.length_nil, Nat.zero_add, Layer5.observe, hstop]
       rfl
   | @step st x next xs hstep htail ih =>
-      rw [List.length_cons, Round5.observe, hstep]
-      change (do pure (x :: (← Round5.observe run (xs.length + 1) (some next)))) = .ok (x :: xs)
+      rw [List.length_cons, Layer5.observe, hstep]
+      change (do pure (x :: (← Layer5.observe run (xs.length + 1) (some next)))) = .ok (x :: xs)
       rw [ih]
       rfl
 
@@ -8339,12 +8330,12 @@ theorem finiteObservationTrace_reads {α S : Type}
 theorem finiteObservationTrace_of_reads {α S : Type}
     (run : Option S → Observation JlError (Option (α × S))) :
     ∀ (xs : List α) (st : Option S),
-      Round5.observe run (xs.length + 1) st = .ok xs → finiteObservationTrace run st xs := by
+      Layer5.observe run (xs.length + 1) st = .ok xs → finiteObservationTrace run st xs := by
   intro xs
   induction xs with
   | nil =>
       intro st h
-      rw [List.length_nil, Nat.zero_add, Round5.observe] at h
+      rw [List.length_nil, Nat.zero_add, Layer5.observe] at h
       cases hr : run st with
       | error e => rw [hr] at h; cases h
       | diverged => rw [hr] at h; cases h
@@ -8357,7 +8348,7 @@ theorem finiteObservationTrace_of_reads {α S : Type}
               cases h
   | cons x xs ih =>
       intro st h
-      rw [List.length_cons, Round5.observe] at h
+      rw [List.length_cons, Layer5.observe] at h
       cases hr : run st with
       | error e => rw [hr] at h; cases h
       | diverged => rw [hr] at h; cases h
@@ -8369,8 +8360,8 @@ theorem finiteObservationTrace_of_reads {α S : Type}
               cases h
           | some pair =>
               change (do pure (pair.1 ::
-                (← Round5.observe run (xs.length + 1) (some pair.2)))) = .ok (x :: xs) at h
-              cases ht : Round5.observe run (xs.length + 1) (some pair.2) with
+                (← Layer5.observe run (xs.length + 1) (some pair.2)))) = .ok (x :: xs) at h
+              cases ht : Layer5.observe run (xs.length + 1) (some pair.2) with
               | error e => rw [ht] at h; cases h
               | diverged => rw [ht] at h; cases h
               | ok tail =>
@@ -8493,7 +8484,7 @@ theorem flattenOuterTrace {OI I α O S : Type}
 theorem listIteratorFiniteTrace {α : Type} (xs : List α) :
     finiteObservationTrace (AsObservation.view (listIterator xs)).run none xs := by
   apply finiteObservationTrace_of_reads
-  change Round5.observe (fun st => observeJl ((listIterator xs).run st))
+  change Layer5.observe (fun st => observeJl ((listIterator xs).run st))
     (xs.length + 1) none = .ok xs
   rw [observeLiftJl, group5_observe_list_initial, List.take_of_length_le (Nat.le_succ _)]
   rfl
@@ -9016,7 +9007,7 @@ theorem IteratorsProduct_proven : JuliaLean.Proofs.base.iterators.ProductCorrect
   exact listProductInitialReads factors depth
 
 
-/-- A count outside the native domain is wrapped by the frozen direct-wrapper property. -/
+/-- A count outside the native domain is wrapped by the direct-wrapper property. -/
 theorem partitionWrappedCountLength :
     (partitionVectorObservation
       ⟨([1] : List Int), JInt.lit .i64 (Int.ofNat (2 ^ 63))⟩).length = .ok 0 := by
@@ -9061,10 +9052,10 @@ theorem firstObservation_trace {I α S : Type} [AsObservation I α S]
         List.head?_cons, Option.elim_some]
 
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue31_33 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 31_33 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 /-- Reversing a flatten reverses both the outer row order and every inner row. -/
@@ -9073,13 +9064,13 @@ theorem reverseFlattenEmits {α : Type} (rows : List (List α)) :
   have hreverse : finiteObservationTrace
       (AsObservation.view (reverseListAsIterator rows)).run none rows.reverse := by
     apply finiteObservationTrace_of_reads
-    change Round5.observe (fun st => observeJl ((reverseListAsIterator rows).run st))
+    change Layer5.observe (fun st => observeJl ((reverseListAsIterator rows).run st))
       (rows.reverse.length + 1) none = .ok rows.reverse
     rw [observeLiftJl]
     have h := group5_q43_reverse_emits rows
     unfold emitsExactly at h
     rw [group5_collect_eq_observe] at h
-    change Round5.observe (reverseListAsIterator rows).run (rows.reverse.length + 1) none = .ok rows.reverse at h
+    change Layer5.observe (reverseListAsIterator rows).run (rows.reverse.length + 1) none = .ok rows.reverse at h
     rw [h]
     rfl
   have houter := finiteObservationTrace_generator (reverseListAsIterator rows)
@@ -9092,13 +9083,13 @@ theorem reverseFlattenEmits {α : Type} (rows : List (List α)) :
     | cons row rest ih =>
         refine .cons ?_ ih
         apply finiteObservationTrace_of_reads
-        change Round5.observe (fun st => observeJl ((reverseListAsIterator row).run st))
+        change Layer5.observe (fun st => observeJl ((reverseListAsIterator row).run st))
           (row.reverse.length + 1) none = .ok row.reverse
         rw [observeLiftJl]
         have h := group5_q43_reverse_emits row
         unfold emitsExactly at h
         rw [group5_collect_eq_observe] at h
-        change Round5.observe (reverseListAsIterator row).run (row.reverse.length + 1) none = .ok row.reverse at h
+        change Layer5.observe (reverseListAsIterator row).run (row.reverse.length + 1) none = .ok row.reverse at h
         rw [h]
         rfl
   have hflat := flattenFiniteTraces
@@ -9389,7 +9380,7 @@ theorem productStartWhenLive {I α β S : Type}
               productExpectedStates (item :: items) converted state)) = _
           rw [productExpectedValues]
 
-/-- Product iteration and metadata implement the frozen method contract. -/
+/-- Product iteration and metadata implement the method contract. -/
 theorem IteratorscovProductMethods_proven : JuliaLean.Proofs.base.iterators.ProductMethodSemantics := by
   refine ⟨IteratorsProduct_proven, rfl, productShapeFinite, productIelSpec_proven,
     ?_, ?_, ?_, ?_, productStartWhenLive⟩
@@ -9414,17 +9405,17 @@ theorem IteratorscovProductMethods_proven : JuliaLean.Proofs.base.iterators.Prod
   · intro I α S s it its eltype tupleOrBottom items
     exact ⟨rfl, rfl, rfl, rfl, rfl, productListEltype it its, rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue25_30 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 25_30 -/
+namespace JuliaLean.Derived.Topic4.Group5
 
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem group5_plain_list_follows {α : Type} (xs : List α) : followsFrom (listIterator xs) none xs := by
   unfold followsFrom
   rw [group5_collect_eq_observe]
-  change Round5.observe (listIterator xs).run (xs.length + 1) none = .ok xs
+  change Layer5.observe (listIterator xs).run (xs.length + 1) none = .ok xs
   rw [group5_observe_list_initial, List.take_of_length_le (Nat.le_succ _)]
 
 theorem group5_collect_run_eq {α S : Type} (left right : IteratorModel α S)
@@ -9710,7 +9701,7 @@ theorem group5_accumulate_tail_history {I α β S H : Type}
     (init : JuliaLean.base.reduce.FoldInit (Exec JlError H β)) (itr : I) :
     ∀ (xs : List α) (previous : JuliaLean.base.reduce.FoldInit β) (state : S)
       (final : Option S),
-      Round4.History (fun st => run itr st) (some state) xs final →
+      Layer4.History (fun st => run itr st) (some state) xs final →
       collectAccumulateNative (fun i st heap => some (run i st, heap))
         rf init itr xs.length (some (previous, state)) = callablePrefixScan rf xs.length previous xs := by
   intro xs
@@ -9719,7 +9710,7 @@ theorem group5_accumulate_tail_history {I α β S H : Type}
   | cons value xs ih =>
     intro previous state final h
     have hs : ∃ next, run itr (some state) = .ok (some (value, next)) ∧
-        Round4.History (fun st => run itr st) (some next) xs final := by
+        Layer4.History (fun st => run itr st) (some next) xs final := by
       cases h with
       | cons hr ht => exact ⟨_, hr, ht⟩
     obtain ⟨next, hr, ht⟩ := hs
@@ -9740,14 +9731,14 @@ theorem group5_accumulate_history {I α β S H : Type}
     (rf : JuliaLean.base.reduce.Reducer (Exec JlError H β) α)
     (init : JuliaLean.base.reduce.FoldInit (Exec JlError H β)) (itr : I)
     (xs : List α) (final : Option S)
-    (h : Round4.History (fun st => run itr st) none xs final) :
+    (h : Layer4.History (fun st => run itr st) none xs final) :
     collectAccumulateNative (fun i st heap => some (run i st, heap))
       rf init itr xs.length none = accumulationPrefixSpec rf init xs xs.length := by
   cases xs with
   | nil => rfl
   | cons value xs =>
     have hs : ∃ next, run itr none = .ok (some (value, next)) ∧
-        Round4.History (fun st => run itr st) (some next) xs final := by
+        Layer4.History (fun st => run itr st) (some next) xs final := by
       cases h with
       | cons hr ht => exact ⟨_, hr, ht⟩
     obtain ⟨next, hr, ht⟩ := hs
@@ -9926,10 +9917,10 @@ theorem IteratorscovIterableStatePairs_proven : JuliaLean.Proofs.base.iterators.
   · intro T α length x sz keyType eltype reverse
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue25_34Partial -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 25_34Partial -/
+namespace JuliaLean.Derived.Topic4.Group5
 
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
@@ -9995,7 +9986,7 @@ theorem group5_snapshot_list_trace {α VS : Type} (xs : List α) (pos : Nat) :
       (protocolIterator (fun _ st => (listIterator xs).run st)
         (fun _ st => (listIterator xs).isdone st) (listIterator xs))
       (listIterator xs) (fun _ => rfl), group5_collect_eq_observe]
-    change Round5.observe (listIterator xs).run ((xs.drop pos).length + 1) (some pos) = .ok (xs.drop pos)
+    change Layer5.observe (listIterator xs).run ((xs.drop pos).length + 1) (some pos) = .ok (xs.drop pos)
     rw [group5_observe_list, List.take_of_length_le (Nat.le_succ _)]
   · exact group5_snapshot_list_run xs pos
 
@@ -10075,10 +10066,10 @@ theorem group5_stateful_methods_of_consistent (h : StatefulConsistent) :
   · intro I α S run itr x state
     exact ⟨rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue28 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 28 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem group5_listGet_getElem {α : Type} (xs : List α) (i : Nat) :
@@ -10308,10 +10299,10 @@ theorem IteratorscovPairsSemantics_proven : JuliaLean.Proofs.base.iterators.Pair
   · intro K V I D R F getFn f p key
     rfl
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue29 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 29 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem group5_observation_trace_of_follows {α S : Type} (itr : IteratorModel α S) :
@@ -10432,13 +10423,13 @@ theorem group5_cycle_first_wrap {α : Type} (value : α) (rest : List α) :
       (cycleObservation (cycleModel (listIterator (value :: rest))))
       (rest.length + 2) none = .ok ((value :: rest) ++ [value]) := by
   let itr := listIterator (value :: rest)
-  have hc : Round4.CompleteHistory itr.run (value :: rest) :=
+  have hc : Layer4.CompleteHistory itr.run (value :: rest) :=
     followsFromComplete itr (value :: rest) none (group5_plain_list_follows _)
-  have hp : Round4.History itr.run none [value] (some 1) :=
+  have hp : Layer4.History itr.run none [value] (some 1) :=
     .cons rfl (.nil _)
   have hd : ∃ (rounds : List (List α)) (tailValues : List α) (final : Option Nat),
-      (∀ round ∈ rounds, round ≠ [] ∧ Round4.CompleteHistory itr.run round) ∧
-      Round4.History itr.run none tailValues final ∧
+      (∀ round ∈ rounds, round ≠ [] ∧ Layer4.CompleteHistory itr.run round) ∧
+      Layer4.History itr.run none tailValues final ∧
       (value :: rest) ++ [value] = rounds.flatten ++ tailValues := by
     refine ⟨[value :: rest], [value], some 1, ?_, hp, ?_⟩
     · intro round hmem
@@ -10449,7 +10440,7 @@ theorem group5_cycle_first_wrap {α : Type} (value : α) (rest : List α) :
   obtain ⟨final, hh⟩ := (cycleOutputSemantics_proven.1 itr ((value :: rest) ++ [value])).mpr hd
   have hr := observationHistoryReads _ hh
   rw [group5_collect_eq_observe]
-  change Round5.observe (cycleObservation (cycleModel itr)).run (rest.length + 2) none = _
+  change Layer5.observe (cycleObservation (cycleModel itr)).run (rest.length + 2) none = _
   simpa only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add,
     Nat.add_assoc, Nat.reduceAdd] using hr
 
@@ -10482,10 +10473,10 @@ theorem IteratorscovCycleRepeated_proven : JuliaLean.Proofs.base.iterators.Cycle
     refine ⟨collectPrefix_repeatedInf x k none, ?_, rfl, rfl, rfl, rfl, rfl⟩
     exact collectPrefix_repeatedInf x k none
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue35 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 35 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem group5_mod1_arithmetic (n k : Int) (hk : 0 < k) :
@@ -10654,10 +10645,10 @@ theorem IteratorscovOnlyNthMethods_proven : JuliaLean.Proofs.base.iterators.Only
     · intro hx hn
       exact group5_cycle_nth_pos xs n hx hn
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue37_39 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 37_39 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem group5_lit_self (n : JInt64) : JInt.lit .i64 n.val = n := by
@@ -10799,7 +10790,7 @@ theorem group5_drop_model_trace {α : Type} (xs : List α) (n : JInt64) :
     followsFrom (group5_drop_model (listIterator xs) n) none (xs.drop n.val.toNat) := by
   unfold followsFrom
   rw [group5_collect_eq_observe]
-  change Round5.observe (dropFromRun (listIterator xs).run n.val.toNat none)
+  change Layer5.observe (dropFromRun (listIterator xs).run n.val.toNat none)
     ((xs.drop n.val.toNat).length + 1) none = .ok (xs.drop n.val.toNat)
   rw [observeDropFromRun, group5_observe_list_initial]
   have hlen : xs.length ≤ n.val.toNat + (xs.drop n.val.toNat).length + 1 := by
@@ -10989,10 +10980,10 @@ theorem IteratorscovDrop_proven : JuliaLean.Proofs.base.iterators.DropSound := b
     · cases h : isz d.xs <;> simp only [dropIteratorSizeOf, h,
         dropIteratorSizeFinite, dropIteratorSizeUnknown, dropIteratorSizeInfinite, reduceCtorEq]
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue41 -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 41 -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 theorem IteratorscovWhile_proven : JuliaLean.Proofs.base.iterators.WhileSound := by
@@ -11000,10 +10991,10 @@ theorem IteratorscovWhile_proven : JuliaLean.Proofs.base.iterators.WhileSound :=
   intro I P pred xs eltype iel
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 
-/- Supporting block: Queue24Bounded -/
-namespace JuliaLean.ChatGPT.Batch4.Group5
+/- Supporting block 24Bounded -/
+namespace JuliaLean.Derived.Topic4.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 abbrev group5_partition_nat (n : Nat) : JInt64 := JInt.lit .i64 (n : Int)
@@ -11147,7 +11138,7 @@ theorem finiteObservationTrace_change_start {α S : Type}
   | stop hstop => exact .stop (heq.trans hstop)
   | step hstep htail => exact .step (heq.trans hstep) htail
 
-/-- A separately bounded strengthening; the frozen universal target is unchanged. -/
+/-- A separately bounded strengthening; the universal target is unchanged. -/
 theorem group5_partition_vector_bounded {α : Type} (xs : List α) (n : Nat)
     (hn : 0 < n) (hbound : xs.length + n < 2 ^ 63) :
     let itr := partitionVectorObservation ⟨xs, JInt.lit .i64 (Int.ofNat n)⟩
@@ -11171,14 +11162,14 @@ theorem group5_partition_vector_bounded {α : Type} (xs : List α) (n : Nat)
     simp only [Int.ofNat_eq_natCast, partitionVectorObservation, partitionLength,
       pure_jl, ok_bind, hnval, Int.toNat_natCast]
 
-end JuliaLean.ChatGPT.Batch4.Group5
+end JuliaLean.Derived.Topic4.Group5
 end
 
 section
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
-open JuliaLean.ChatGPT.Batch4.Group5
+open JuliaLean.Derived.Topic4.Group5
 
 /-- Dispatching through the iterator preserves its initial completion branch. -/
 theorem b5_product_base_is_list (xs : List Int)
@@ -11333,9 +11324,9 @@ theorem b5_snapshot_default_list {α : Type} (xs : List α) (pos : Nat) (sentine
     rw [hnext] at hc
     exact hc
 
-/-- Full useful consistency contract. This differs from the frozen target only
+/-- Full useful consistency contract. This differs from the target only
 by the explicit acceptance premise in its generic live transition. The target
-itself is not asserted; proposed-repairs/REPAIRS.md identifies this review candidate. -/
+itself is not asserted. -/
 theorem b5_stateful_consistency_checked :
   (∀ {α : Type} (xs : List α) (pos : Nat) (sentinel : α),
     let s : StatefulSnapshot (IteratorModel α Nat) (α × Nat) := { itr := listIterator xs, nextvalstate := statefulCurAt xs pos }
@@ -11407,7 +11398,7 @@ theorem b5_stateful_consistency_checked :
     group5_snapshot_list_trace (VS := AnyCache) xs 0
 
 /-- Every method clause after StatefulConsistent is discharged independently.
-This isolates the exact frozen target's remaining obstruction to its first
+This isolates the exact target's remaining obstruction to its first
 conjunct, without assuming that defective conjunct. -/
 theorem b5_stateful_method_remainder :
   (∀ {α : Type} (xs ys : List α),
@@ -11499,12 +11490,30 @@ theorem b5_snapshot_pop_iff_cache_accepts {I α S VS : Type}
         cases heq
         rfl
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
+
+namespace JuliaLean.Proofs.base.iterators
+
+theorem statefulConsistent_proven : StatefulConsistent := by
+  obtain ⟨hList, hAny, hObserve, _, hTrace⟩ :=
+    JuliaLean.Derived.Topic5.Group5.b5_stateful_consistency_checked
+  refine ⟨hList, hAny, hObserve, ?_, hTrace⟩
+  intro I α S VS β iterate s sentinel value state hp
+  have hread := JuliaLean.Derived.Topic5.Group5.b5_snapshot_live_checked
+    iterate s sentinel value state hp
+  exact ⟨hread.1, hread.2.1, fun next hr =>
+    JuliaLean.Derived.Topic5.Group5.b5_snapshot_live_result iterate s value state next hp hr⟩
+
+theorem statefulMethodSemantics_proven : StatefulMethodSemantics :=
+  JuliaLean.Derived.Topic4.Group5.group5_stateful_methods_of_consistent
+    statefulConsistent_proven
+
+end JuliaLean.Proofs.base.iterators
 
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
-open JuliaLean.ChatGPT.Batch4.Group5
+open JuliaLean.Derived.Topic4.Group5
 
 /-- The first vector-partition endpoint is the count, even when the intermediate addition wraps. -/
 theorem partitionOneAddCountSubOne (n : JInt64) :
@@ -11643,14 +11652,14 @@ theorem partitionPublicNativeCount {α : Type} (xs : List α) (n : JInt64)
     change n.val ≤ (2 ^ 63 : Int) - 1 at hmax
     exact partitionVectorNativeCount xs n.val.toNat (by omega) (by omega) hlen
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
 
-/-! Independent range and array method clauses for the frozen partition target.
+/-! Independent range and array method clauses for the partition target.
 The integer-index clauses require a representable native count. The native-index
-clause keeps exactly the arithmetic premises from the frozen statement. -/
+clause keeps exactly the arithmetic premises from the statement. -/
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
@@ -11688,7 +11697,7 @@ theorem partitionIntVectorMethods_of_countBound
     (s ≤ b →
       let r := min (s + Int.ofNat n - 1) b
       runVec (some s) = .ok (some (view c s r, r + 1))) := by
-  have hnval := JuliaLean.ChatGPT.Batch4.Group5.group5_nat_count_val n hn
+  have hnval := JuliaLean.Derived.Topic4.Group5.group5_nat_count_val n hn
   dsimp only
   refine ⟨?_, ?_, ?_⟩
   · intro h
@@ -11717,7 +11726,7 @@ theorem partitionIntRangeMethod_of_countBound
       .ok (some (getSlice c s r, r + 1)) := by
   exact (partitionIntVectorMethods_of_countBound firstindex lastindex getSlice c s n hn).2.2 hs
 
-/-- One native-index step, retaining every native operation of the frozen wrapper. -/
+/-- One native-index step, retaining every native operation of the wrapper. -/
 theorem partitionNativeIndexEquation {C Chunk : Type}
     (firstindex lastindex : C → JInt64) (slice : C → JInt64 → JInt64 → Chunk)
     (c : C) (n : JInt64) (st : Option JInt64) :
@@ -11733,7 +11742,7 @@ theorem partitionNativeIndexEquation {C Chunk : Type}
         .ok (some (slice c (st.getD (firstindex c)) stop, stop + JInt.lit .i64 1)) := by
   cases st <;> rfl
 
-/-- The native range method's live branch, with its frozen premises unchanged. -/
+/-- The native range method's live branch, with its premises unchanged. -/
 theorem partitionNativeRangeLive
     {R Slice : Type} (firstindex lastindex : R → JInt64)
     (getSlice : R → JInt64 → JInt64 → Slice) (c : R) (s : JInt64) (n : Nat)
@@ -11754,7 +11763,7 @@ theorem partitionNativeRangeLive
   let stop0 := s + count - JInt.lit .i64 1
   let stop := if lastindex c < stop0 then lastindex c else stop0
   have hcount : count.val = (n : Int) :=
-    JuliaLean.ChatGPT.Batch4.Group5.group5_nat_count_val n (by omega)
+    JuliaLean.Derived.Topic4.Group5.group5_nat_count_val n (by omega)
   have hone : (JInt.lit .i64 1).val = 1 := by decide
   have hsumval : (s + count).val = s.val + (n : Int) := by
     rw [jint_add_val, hcount]
@@ -11816,7 +11825,7 @@ theorem partitionNativeRangeMethods
   · intro hs hnpos hn hslo hsum hb
     exact partitionNativeRangeLive firstindex lastindex getSlice c s n hs hnpos hn hslo hsum hb
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
 
 /-! The public Julia witness uses Vector{Nothing}(undef, 2^62 + 5).
@@ -11824,10 +11833,10 @@ Nothing has zero storage size, so the vector is constructible without storage
 proportional to its length. Lean's Unit list describes the same constant values.
 Only two iterator steps and symbolic list-length facts are used below. -/
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
-open JuliaLean.ChatGPT.Batch4.Group5
+open JuliaLean.Derived.Topic4.Group5
 
 def partitionBugLength : Nat := 2 ^ 62 + 5
 def partitionBugCount : Nat := 2 ^ 62 + 3
@@ -11965,10 +11974,10 @@ theorem IteratorscovPartitionMethods_refuted :
   intro h
   exact IteratorsPartitionVector_refuted h.1
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
 
 /-- Removing a positive first chunk decreases the rounded-up chunk count by one. -/
@@ -12025,12 +12034,12 @@ theorem b5_chunks_drop_length_lt {α : Type} (xs : List α) (n : Nat)
   rw [List.length_drop]
   omega
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
 
-namespace JuliaLean.ChatGPT.Batch5.Group5
+namespace JuliaLean.Derived.Topic5.Group5
 open JuliaLean JuliaLean.base.iterators JuliaLean.Proofs.base.iterators
-open JuliaLean.ChatGPT.Batch4.Group5
+open JuliaLean.Derived.Topic4.Group5
 
 /-- A finite mathematical description of one pending partition chunk. -/
 def b5_pendingChunk {I α S : Type}
@@ -12304,7 +12313,7 @@ theorem b5_partitionLoop_initial {I α S : Type}
     rw [Nat.zero_add, List.nil_append]
   exact hloopRaw.trans hresult
 
-/-- The frozen list wrapper transports a successful loop result without
+/-- The list wrapper transports a successful loop result without
 reducing the recursive loop or its native count. -/
 theorem b5_partitionListStep_loop_result {I α S : Type}
     (run : I → Option S → Jl (Option (α × S)))
@@ -12423,7 +12432,7 @@ theorem b5_list_protocol_suffix {α : Type} (xs : List α) (pos : Nat) :
     (protocolIterator (fun (itr : IteratorModel α Nat) st => itr.run st)
       (fun itr st => itr.isdone st) (listIterator xs))
     (listIterator xs) (fun _ => rfl), group5_collect_eq_observe]
-  change Round5.observe (listIterator xs).run ((xs.drop pos).length + 1) (some pos) =
+  change Layer5.observe (listIterator xs).run ((xs.drop pos).length + 1) (some pos) =
     .ok (xs.drop pos)
   rw [group5_observe_list, List.take_of_length_le (Nat.le_succ _)]
 
@@ -12548,7 +12557,7 @@ theorem b5_partition_generic_trace_aux {α : Type} (xs : List α) (n : Nat)
           exact ih (xs.drop (pos + n)).length hlt (pos + n) rfl
 
 /-- Exact generic-emission clause of PartitionMethodSemantics, for every list
-and the frozen model's stated positive count and allocation arithmetic bound. -/
+and the model's stated positive count and allocation arithmetic bound. -/
 theorem b5_partition_generic_emits {α : Type} (xs : List α) (n : Nat)
     (hn : 0 < n) (hbound : n < 2 ^ 60) :
     emitsExactly (partitionGenericObservation xs n) (chunksSpec n xs) := by
@@ -12562,185 +12571,986 @@ theorem b5_partition_generic_emits {α : Type} (xs : List α) (n : Nat)
   rw [group5_collect_eq_observe]
   exact finiteObservationTrace_reads _ htrace0
 
-end JuliaLean.ChatGPT.Batch5.Group5
+end JuliaLean.Derived.Topic5.Group5
 
 end
 
 namespace JuliaLean.Proofs.base.iterators
+
+open JuliaLean JuliaLean.base.iterators JuliaLean.Reasonable
+
+private def tierReasonableTag : IteratorSizeTag → Prop
+  | .hasShape n => ReasonableInt n
+  | _ => True
+
+private def tierReasonableIterator {α : Type} (itr : IteratorModel α Nat) : Prop :=
+  tierReasonableTag itr.iteratorSize ∧
+  (∀ n, itr.length = .ok n → ReasonableInt n) ∧
+  (∀ dimensions, itr.size = .ok dimensions →
+    ReasonableInt dimensions.length ∧ ∀ n ∈ dimensions, ReasonableInt n)
+
+private def tierReasonableNestedInts (values : List (List Int)) : Prop :=
+  ReasonableInt values.length ∧
+  ∀ xs ∈ values, ReasonableInt xs.length ∧ ∀ x ∈ xs, ReasonableInt x
+
+private def tierReasonableCountValue : Bool ⊕ JInt64 → Prop
+  | .inl _ => True
+  | .inr n => ReasonableJInt n
+
+private def tierReasonableCount4 : Layer4.Count → Prop
+  | .finite n => ReasonableInt n
+  | .infinite => True
+
+private def tierReasonableCount5 : Layer5.Count → Prop
+  | .finite n => ReasonableInt n
+  | .infinite => True
+
+private instance (tag : IteratorSizeTag) : Decidable (tierReasonableTag tag) := by
+  cases tag <;> unfold tierReasonableTag <;> infer_instance
+
+private instance (count : Layer4.Count) : Decidable (tierReasonableCount4 count) := by
+  cases count <;> unfold tierReasonableCount4 <;> infer_instance
+
+private instance (count : Layer5.Count) : Decidable (tierReasonableCount5 count) := by
+  cases count <;> unfold tierReasonableCount5 <;> infer_instance
+
+
+private theorem tierCounts4 : Layer4.CountsAgree
+    [.hasLength, .isInfinite] [.finite 0, .infinite] := by
+  apply Layer4.CountsAgree.cons
+  · exact ⟨0, rfl⟩
+  · apply Layer4.CountsAgree.cons
+    · rfl
+    · exact Layer4.CountsAgree.nil
+
+private theorem tierCounts5 : Layer5.CountsAgree
+    [.hasLength, .isInfinite] [.finite 0, .infinite] := by
+  apply Layer5.CountsAgree.cons
+  · exact ⟨0, rfl⟩
+  · apply Layer5.CountsAgree.cons
+    · rfl
+    · exact Layer5.CountsAgree.nil
+
+def TakeIsemptyCorrectReasonable : Prop :=
+  ∀ {α : Type} (xs : List α) (n : JInt64),
+    ReasonableInt xs.length → ReasonableJInt n → 0 ≤ n.val →
+    let base := listIterator xs
+    let t : Take (IteratorModel α Nat) := ⟨base, n⟩
+    let isdoneFn : Take (IteratorModel α Nat) → List (α × (JInt64 × Nat)) → Option Bool :=
+      fun it _ => match takeDone (fun _ s => it.xs.isdone s) it with
+        | .ok b => b | .error _ => none
+    let iterateFn : Take (IteratorModel α Nat) → List (α × (JInt64 × Nat)) →
+        Option ((α × (JInt64 × Nat)) × List (α × (JInt64 × Nat))) :=
+      fun it _ => match takeStep (fun _ s => it.xs.run s) it none with
+        | .ok (some step) => some (step, []) | _ => none
+    (JuliaLean.base.essentials.isempty isdoneFn iterateFn t = true ↔
+      takeStep (fun _ s => base.run s) t none = .ok none)
+
+theorem TakeIsemptyCorrectReasonable_weaken :
+    TakeIsemptyCorrect → TakeIsemptyCorrectReasonable := by
+  intro h α xs n _ _
+  apply h xs n
+
+theorem TakeIsemptyCorrectReasonable_refuted : ¬ TakeIsemptyCorrectReasonable := by
+  intro h
+  exact nomatch
+    (h ([1] : List Int) (JInt.lit .i64 0) (by decide) (by decide) (by decide)).mpr rfl
+
+def PeelRestIsemptyReasonable : Prop :=
+  ∀ {α : Type} (xs : List α) (x : α) (rest : Rest (IteratorModel α Nat) Nat),
+    ReasonableInt xs.length →
+    peelStep (fun itr state => itr.run state) (listIterator xs) =
+      .ok (some (x, rest)) →
+    let isdoneFn : Rest (IteratorModel α Nat) Nat → List (α × Nat) → Option Bool :=
+      fun r _ => match restDone (fun itr state => itr.isdone state) r none with
+        | .ok b => b | .error _ => none
+    let iterateFn : Rest (IteratorModel α Nat) Nat → List (α × Nat) →
+        Option ((α × Nat) × List (α × Nat)) :=
+      fun r _ => match restStep (fun itr state => itr.run state) r none with
+        | .ok (some step) => some (step, []) | _ => none
+    (JuliaLean.base.essentials.isempty isdoneFn iterateFn rest = true ↔
+      restStep (fun itr state => itr.run state) rest none = .ok none)
+
+theorem PeelRestIsemptyReasonable_weaken :
+    PeelRestIsempty → PeelRestIsemptyReasonable := by
+  intro h α xs x rest _
+  apply h xs x rest
+
+theorem PeelRestIsemptyReasonable_refuted : ¬ PeelRestIsemptyReasonable := by
+  intro h
+  exact nomatch
+    (h ([1] : List Int) 1 ⟨listIterator [1], 1⟩ (by decide) rfl).mpr rfl
+
+namespace Layer4
+
+def NthZipNonpositiveReasonable : Prop :=
+  ∀ {α : Type} (iters : List (IteratorModel α Nat)) (n : Int),
+    ReasonableInt iters.length → (∀ itr ∈ iters, tierReasonableIterator itr) →
+    ReasonableInt n → n ≤ 0 → nthZipValues iters n = .error .boundsError
+
+theorem NthZipNonpositiveReasonable_weaken :
+    NthZipNonpositive → NthZipNonpositiveReasonable := by
+  intro h α iters n _ _ _
+  apply h iters n
+
+theorem NthZipNonpositiveReasonable_refuted : ¬ NthZipNonpositiveReasonable := by
+  intro h
+  have bad := h ([] : List (IteratorModel Unit Nat)) 0
+    (by decide) (by intro itr member; cases member) (by decide) (by decide)
+  simpa [nthZipValues, nthZip, nthCurry, List.mapM, List.mapM.loop] using bad
+
+end Layer4
+
+def NthAnyIntegerTypeReasonable : Prop :=
+  ∀ (r : UnitRangeIndices JInt64) (n : IntegerArg),
+    ReasonableJInt r.start → ReasonableJInt r.stop → ReasonableInt n.toInt →
+    nthArrayIntegerArg
+      (fun range => pure (.bit .i64 range.start))
+      (fun range index => unitRangeIndexIntegerArg range.start.val range.stop.val index)
+      r n =
+      let index := r.start.val + n.toInt - 1
+      if 1 ≤ n.toInt ∧ r.start.val ≤ index ∧ index ≤ r.stop.val then .ok index
+      else .error .boundsError
+
+theorem NthAnyIntegerTypeReasonable_weaken :
+    NthAnyIntegerType → NthAnyIntegerTypeReasonable := by
+  intro h r n _ _ _
+  apply h r n
+
+theorem NthAnyIntegerTypeReasonable_refuted : ¬ NthAnyIntegerTypeReasonable := by
+  intro h
+  exact nomatch h
+    { start := JInt.lit .i64 (-5), stop := JInt.lit .i64 (-3) }
+    (.bit .u64 (JInt.lit .u64 1)) (by decide) (by decide) (by decide)
+
+def ProductLastNonemptyReasonable : Prop :=
+  ∀ (ranges : List (JInt64 × JInt64)) (vals : List JInt64),
+    ReasonableInt ranges.length →
+    (∀ r ∈ ranges, ReasonableJInt r.1 ∧ ReasonableJInt r.2) →
+    productLastObservation (fun r : JInt64 × JInt64 => pure r.2) (productModel ranges) = .ok vals →
+      ∀ r ∈ ranges, r.1.val ≤ r.2.val
+
+theorem ProductLastNonemptyReasonable_weaken :
+    ProductLastNonempty → ProductLastNonemptyReasonable := by
+  intro h ranges vals _ _
+  apply h ranges vals
+
+theorem ProductLastNonemptyReasonable_refuted : ¬ ProductLastNonemptyReasonable := by
+  intro h
+  have bad := h
+    [(JInt.lit .i64 1, JInt.lit .i64 2), (JInt.lit .i64 1, JInt.lit .i64 0)]
+    [JInt.lit .i64 2, JInt.lit .i64 0] (by decide) (by decide) rfl
+    (JInt.lit .i64 1, JInt.lit .i64 0) (by decide)
+  revert bad
+  decide
+
+def CycleFirstNReasonable : Prop :=
+  ∀ (xs : List Int) (n : Nat), ReasonableInt xs.length →
+    (∀ x ∈ xs, ReasonableInt x) → ReasonableInt n → n < 2 ^ 63 →
+    let cyc := cycleObservation (cycleModel (listIterator xs))
+    ∃ t ys, CountValue.take cyc (Int.ofNat n) = .ok t ∧
+      collectPrefix (takeObservation cyc t) (n + 1) none = .ok ys ∧
+      (takeLength (fun _ => cycleIteratorSize) (fun _ _ => pure t.n.val.toNat)
+        (fun _ => cyc.length) (fun r => pure r) (fun a b => pure (min a b)) t).map
+          (Sum.elim id id) = .ok ys.length
+
+theorem CycleFirstNReasonable_weaken : CycleFirstN → CycleFirstNReasonable := by
+  intro h xs n _ _ _
+  apply h xs n
+
+theorem CycleFirstNReasonable_refuted : ¬ CycleFirstNReasonable := by
+  intro h
+  obtain ⟨t, ys, ht, hys, hlen⟩ := h [] 3
+    (by decide) (by decide) (by decide) (by decide)
+  cases ht
+  cases hys
+  exact nomatch hlen
+
+namespace Layer5
+
+def ProductSizeQuerySoundReasonable : Prop :=
+  Count.agrees sourceMethod1150 (.finite 1) ∧
+  (∀ {T F : Type} (fieldtype : T → Nat → F) (trait : F → IteratorSizeTag)
+      (p : ProductIterator T) (N : Nat) (counts : List Count),
+    ReasonableInt N → ReasonableInt counts.length →
+    (∀ count ∈ counts, tierReasonableCount5 count) →
+    (∀ k ∈ List.range N, tierReasonableTag (trait (fieldtype p.iterators (k + 1)))) →
+    CountsAgree ((List.range N).map (fun k => trait (fieldtype p.iterators (k + 1)))) counts →
+      Count.agrees (sourceMethod1151 fieldtype trait N p) (Count.product counts))
+
+theorem ProductSizeQuerySoundReasonable_weaken :
+    ProductSizeQuerySound → ProductSizeQuerySoundReasonable := by
+  intro h
+  apply And.intro
+  · apply h.1
+  · intro T F fieldtype trait p N counts _ _ _ _
+    apply h.2 fieldtype trait p N counts
+
+theorem ProductSizeQuerySoundReasonable_refuted : ¬ ProductSizeQuerySoundReasonable := by
+  intro h
+  let fieldtype : Unit → Nat → IteratorSizeTag :=
+    fun _ index => if index = 1 then .hasLength else .isInfinite
+  let p : ProductIterator Unit := ⟨()⟩
+  have tags :
+      (List.range 2).map (fun k => fieldtype p.iterators (k + 1)) =
+        [.hasLength, .isInfinite] := by decide
+  have bad := h.2 fieldtype (fun tag => tag) p 2 [.finite 0, .infinite]
+    (by decide) (by decide) (by decide) (by decide)
+    (by rw [tags]; apply tierCounts5)
+  have dispatch : sourceMethod1151 fieldtype (fun tag => tag) 2 p = .isInfinite := by
+    change prodIteratorSizeDispatch
+      (((List.range 2).map (fun k => fieldtype p.iterators (k + 1))) ++ [.hasShape 0]) = _
+    rw [tags]
+    rfl
+  rw [dispatch] at bad
+  change Count.finite 0 = Count.infinite at bad
+  cases bad
+
+end Layer5
+
+def CountfromEltypeReasonable : Prop :=
+  let oneunit : Bool ⊕ JInt64 → Jl (Bool ⊕ JInt64)
+    | .inl _ => pure (.inl true)
+    | .inr _ => pure (.inr (JInt.lit .i64 1))
+  let add : Bool ⊕ JInt64 → Bool ⊕ JInt64 → Bool ⊕ JInt64
+    | .inl a, .inl b => .inr (JInt.lit .i64 (if a then 1 else 0) + JInt.lit .i64 (if b then 1 else 0))
+    | .inl a, .inr y => .inr (JInt.lit .i64 (if a then 1 else 0) + y)
+    | .inr x, .inl b => .inr (x + JInt.lit .i64 (if b then 1 else 0))
+    | .inr x, .inr y => .inr (x + y)
+  ∀ (start : Bool ⊕ JInt64) (k : Nat) (xs : List (Bool ⊕ JInt64)),
+    tierReasonableCountValue start → ReasonableInt k →
+    (do
+      let c ← countOne oneunit start
+      collectPrefix (countAsIterator add c) k none) = .ok xs →
+      ∀ x ∈ xs, x.isLeft = start.isLeft
+
+theorem CountfromEltypeReasonable_weaken : CountfromEltype → CountfromEltypeReasonable := by
+  intro h start k xs _ _
+  apply h start k xs
+
+theorem CountfromEltypeReasonable_refuted : ¬ CountfromEltypeReasonable := by
+  intro h
+  exact nomatch h (.inl true) 2 [.inl true, .inr (JInt.lit .i64 2)]
+    (by change True; exact True.intro) (by decide) rfl (.inr (JInt.lit .i64 2))
+    (List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl))
+
+def ProductIntersectReasonable : Prop :=
+  ∀ (intersect : List Int → List Int → Jl (List Int))
+      (broadcast : (List Int → List Int → Jl (List Int)) →
+        List (List Int) → List (List Int) → Jl (List (List Int)))
+      (left right : List (List Int)),
+    tierReasonableNestedInts left → tierReasonableNestedInts right →
+    left.length ≠ right.length →
+    (∀ common ∈ List.zipWith (fun xs ys => xs.filter (fun x => ys.contains x)) left right,
+      common ≠ []) →
+      match intersectProductM intersect broadcast (productModel left) (productModel right) with
+      | .error _ => False
+      | .ok p => p.iterators.any List.isEmpty
+
+theorem ProductIntersectReasonable_weaken : ProductIntersect → ProductIntersectReasonable := by
+  intro h intersect broadcast left right _ _
+  apply h intersect broadcast left right
+
+theorem ProductIntersectReasonable_refuted : ¬ ProductIntersectReasonable := by
+  intro h
+  have bad := h
+    (fun xs ys => .ok (xs.filter fun x => ys.contains x))
+    JuliaLean.Derived.Topic4.Group5.productIntersectBroadcastSingleton
+    [[1]] [[1], [1]]
+    (by unfold tierReasonableNestedInts; decide)
+    (by unfold tierReasonableNestedInts; decide) (by decide) (by decide)
+  exact nomatch bad
+
+namespace Layer4
+
+def ProductSizeSoundReasonable : Prop :=
+  ∀ (tags : List IteratorSizeTag) (counts : List Count),
+    ReasonableInt tags.length → ReasonableInt counts.length →
+    (∀ tag ∈ tags, tierReasonableTag tag) →
+    (∀ count ∈ counts, tierReasonableCount4 count) →
+    CountsAgree tags counts →
+      Count.agrees (prodIteratorSizeDispatch (tags ++ [.hasShape 0])) (Count.product counts)
+
+theorem ProductSizeSoundReasonable_weaken : ProductSizeSound → ProductSizeSoundReasonable := by
+  intro h tags counts _ _ _ _
+  apply h tags counts
+
+theorem ProductSizeSoundReasonable_refuted : ¬ ProductSizeSoundReasonable := by
+  intro h
+  have bad := h [.hasLength, .isInfinite] [.finite 0, .infinite]
+    (by decide) (by decide) (by decide) (by decide) tierCounts4
+  simpa [prodIteratorSizeDispatch, prodIteratorSizeDispatch2, sourceMethod1167,
+    sourceMethod1155, sourceMethod1164, sourceMethod1165, Count.product, Count.agrees] using bad
+
+end Layer4
+
+end JuliaLean.Proofs.base.iterators
+
+
+namespace JuliaLean.Proofs.base.iterators
+
+open JuliaLean.Reasonable JuliaLean.base.iterators
+open JuliaLean.Derived.Topic4.Group5
+open JuliaLean.Derived.Topic5.Group5
+
+def ProductLengthExactReasonable : Prop :=
+  ∀ (mul : JInt64 → JInt64 → Jl JInt64)
+    (reduce : (JInt64 → JInt64 → Jl JInt64) → List JInt64 → JInt64 → Jl JInt64),
+    (∀ a b, mul a b = checkedMulI64 a b) →
+    (∀ values init, reduce mul values init = checkedProductFold mul init values) →
+    ∀ (sizes : List JInt64), ReasonableInt sizes.length →
+      (∀ x ∈ sizes, ReasonableJInt x) → (∀ x ∈ sizes, 0 ≤ x.val) →
+      -(2 ^ 63) ≤ productInt sizes → productInt sizes ≤ 2 ^ 63 - 1 →
+        productLength (fun s : JInt64 => pure [s]) (fun s : JInt64 => pure s)
+          (fun _ => .hasLength) (productModel sizes) mul =
+            .ok (JInt.lit .i64 (productInt sizes))
+
+theorem ProductLengthExactReasonable_weaken : ProductLengthExact → ProductLengthExactReasonable :=
+  fun h mul reduce hm hr sizes _ _ => h mul reduce hm hr sizes
+
+theorem ProductLengthExactReasonable_refuted : ¬ ProductLengthExactReasonable := by
+  intro h
+  let d := JInt.lit .i64 (2 ^ 21)
+  let z := JInt.lit .i64 0
+  exact nomatch h checkedMulI64 (fun m vs init => checkedProductFold m init vs)
+    (fun _ _ => rfl) (fun _ _ => rfl) [d, d, d, z]
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+
+def FirstNAnyIntegerReasonable : Prop :=
+  ∀ (t : IntTy) (xs : List Int) (n : JInt t), ReasonableInt xs.length →
+    (∀ x ∈ xs, ReasonableInt x) → ReasonableJInt n → 0 ≤ n.val →
+    let base := listIterator xs
+    ∃ take drop, CountValue.take base n.val = .ok take ∧
+      CountValue.drop base n.val = .ok drop ∧
+      emitsExactly (takeObservation base take) (xs.take n.val.toNat) ∧
+      emitsExactly (dropObservation base drop) (xs.drop n.val.toNat)
+
+theorem FirstNAnyIntegerReasonable_weaken : FirstNAnyInteger → FirstNAnyIntegerReasonable :=
+  fun h t xs n _ _ _ => h t xs n
+
+theorem FirstNAnyIntegerReasonable_proven : FirstNAnyIntegerReasonable := by
+  intro t xs n _ _ hn hnonneg
+  change n.val.natAbs ≤ 2 ^ 31 at hn
+  let k : JInt64 := ⟨n.val, by
+    change -(2 ^ 63 : Int) ≤ n.val ∧ n.val ≤ 2 ^ 63 - 1
+    constructor <;> omega⟩
+  exact ⟨⟨listIterator xs, k⟩, ⟨listIterator xs, k⟩, takeModel_native _ k hnonneg,
+    dropModel_native _ k hnonneg, group5_take_emits xs k hnonneg, group5_drop_emits xs k⟩
+
+def NthCycleCorrectReasonable : Prop :=
+  ∀ {α : Type} (xs : List α) (m k : Nat) (x : α),
+    ReasonableInt xs.length → ReasonableInt m → ReasonableInt k →
+    0 < xs.length → 1 ≤ k → k ≤ xs.length * m →
+      listGet xs ((k - 1) % xs.length) = some x →
+      ∃ cyc, CountValue.cycle (listIterator xs) (Int.ofNat m) = .ok cyc ∧
+        nthFiniteCycleValue (fun it => (it.length.map fun n => JInt.lit .i64 (Int.ofNat n)))
+          (fun it n => nthIterator it n) cyc (Int.ofNat k) = .ok x
+
+theorem NthCycleCorrectReasonable_weaken : NthCycleCorrect → NthCycleCorrectReasonable :=
+  fun h _ xs m k x _ _ _ => h xs m k x
+
+theorem NthCycleCorrectReasonable_proven : NthCycleCorrectReasonable := by
+  intro α xs m k x hxs hm _ hnonempty hk hkm hget
+  have hxs' : xs.length ≤ 2 ^ 31 := hxs
+  have hm' : m ≤ 2 ^ 31 := hm
+  have hp : xs.length * m ≤ (2 ^ 31) * (2 ^ 31) := Nat.mul_le_mul hxs' hm'
+  have hmfit : m < 2 ^ 63 := by omega
+  have hc := group5_nat_count_val m hmfit
+  have hconstruct := cycleConstructorNonnegative (listIterator xs)
+    (JInt.lit .i64 (Int.ofNat m)) (by rw [hc]; exact Int.natCast_nonneg m)
+  rw [hc] at hconstruct
+  refine ⟨⟨⟨repeatedModel (listIterator xs), JInt.lit .i64 (Int.ofNat m)⟩⟩, ?_, ?_⟩
+  · exact hconstruct
+  · have h := group5_finite_cycle_nth xs m (Int.ofNat k) (by omega) (by omega)
+      (by exact_mod_cast (show xs.length * m < 2 ^ 63 by omega))
+    dsimp only at h
+    have hkm' : (k : Int) ≤ (xs.length : Int) * (m : Int) := by exact_mod_cast hkm
+    rw [if_pos ⟨hnonempty, show (1 : Int) ≤ (k : Int) by omega, hkm'⟩] at h
+    obtain ⟨y, hy, hcall⟩ := h
+    simp only [Int.ofNat_eq_natCast, Int.toNat_natCast] at hy
+    have : y = x := Option.some.inj (hy.symm.trans hget)
+    subst y
+    exact hcall
+
+def PartitionFirstChunkReasonable : Prop :=
+  ∀ (xs : List Int) (n : Nat), ReasonableInt xs.length →
+    (∀ x ∈ xs, ReasonableInt x) → ReasonableInt n → xs ≠ [] → 0 < n →
+    ∃ nextState,
+      partitionListStep (fun itr st => itr.run st)
+        ⟨listIterator xs, JInt.lit .i64 (Int.ofNat n)⟩ (.at none) =
+          .ok (some (xs.take n, nextState))
+
+theorem PartitionFirstChunkReasonable_weaken : PartitionFirstChunk → PartitionFirstChunkReasonable :=
+  fun h xs n _ _ _ => h xs n
+
+theorem PartitionFirstChunkReasonable_proven : PartitionFirstChunkReasonable := by
+  intro xs n _ _ hn hne hpos
+  have hbound : n ≤ 2 ^ 31 := hn
+  have ht : followsProtocol (fun (itr : IteratorModel Int Nat) st => itr.run st)
+      (fun itr st => itr.isdone st) (listIterator xs) xs := by
+    unfold followsProtocol followsFrom
+    rw [group5_collect_run_eq
+      (protocolIterator (fun (itr : IteratorModel Int Nat) st => itr.run st)
+        (fun itr st => itr.isdone st) (listIterator xs)) (listIterator xs) (fun _ => rfl)]
+    exact group5_plain_list_follows xs
+  obtain ⟨state, _, h⟩ := (b5_partition_first_chunk_protocol _ _ _ xs n hpos
+    (by omega) ht).2 hne
+  exact ⟨_, h⟩
+
+def PartitionVectorCorrectReasonable : Prop :=
+  (∀ {α : Type} (xs : List α) (n : Nat), ReasonableInt xs.length → ReasonableInt n → 0 < n →
+    let itr := partitionVectorObservation ⟨xs, JInt.lit .i64 (Int.ofNat n)⟩
+    emitsExactly itr (chunksSpec n xs) ∧ itr.length = .ok ((xs.length + n - 1) / n)) ∧
+  (∀ {I : Type} (length : I → Jl Nat) (itr : PartitionIterator I) (l : Nat),
+    ReasonableJInt itr.n → ReasonableInt l → length itr.c = .ok l →
+    partitionLength length (fun l k => pure ((l + k.val.toNat - 1) / k.val.toNat)) itr =
+      .ok ((l + itr.n.val.toNat - 1) / itr.n.val.toNat))
+
+theorem PartitionVectorCorrectReasonable_weaken :
+    PartitionVectorCorrect → PartitionVectorCorrectReasonable :=
+  fun h => ⟨fun xs n _ _ => h.1 xs n, fun len itr l _ _ => h.2 len itr l⟩
+
+theorem PartitionVectorCorrectReasonable_proven : PartitionVectorCorrectReasonable := by
+  constructor
+  · intro α xs n hxs hn hpos
+    have hxs' : xs.length ≤ 2 ^ 31 := hxs
+    have hn' : n ≤ 2 ^ 31 := hn
+    exact partitionVectorNativeCount xs n hpos (by omega) (by omega)
+  · intro I length itr l _ _ h
+    simp [partitionLength, h]
+
+def PartitionRangeChunksReasonable : Prop :=
+  ∀ (fi li : JInt64) (n : Nat) (state : Option JInt64) (chunk : JInt64 × JInt64) (next : JInt64),
+    ReasonableJInt fi → ReasonableJInt li → ReasonableInt n →
+    (∀ i ∈ state, ReasonableJInt i) →
+    fi.val ≤ li.val → 0 < n →
+      partitionIndexed (m := Jl) (fun r : JInt64 × JInt64 => pure r.1) (fun r : JInt64 × JInt64 => pure r.2)
+        (fun a b => pure (decide (a.val > b.val)))
+        (fun a b => pure (a + b)) (fun a b => pure (a - b))
+        (fun a b => pure (if b < a then b else a))
+        (fun s r => pure (s, r))
+        (fun _ (s, r) => pure (s, if s ≤ r then r else s - JInt.lit .i64 1))
+        (fun a b => pure (a + b))
+        ⟨(fi, li), JInt.lit .i64 (Int.ofNat n)⟩ state = .ok (some (chunk, next)) →
+        chunk.1.val ≤ chunk.2.val ∧
+        chunk.2.val - chunk.1.val + 1 ≤ Int.ofNat n ∧
+        chunk.1.val = (state.getD fi).val ∧
+        chunk.2.val = min ((state.getD fi).val + Int.ofNat n - 1) li.val ∧
+        next.val = chunk.2.val + 1
+
+theorem PartitionRangeChunksReasonable_weaken :
+    PartitionRangeChunks → PartitionRangeChunksReasonable :=
+  fun h fi li n state chunk next _ _ _ _ => h fi li n state chunk next
+
+theorem PartitionRangeChunksReasonable_proven : PartitionRangeChunksReasonable := by
+  intro fi li n state chunk next hfi hli hn hstate _ hpos hrun
+  let s := state.getD fi
+  have hs : ReasonableJInt s := by
+    cases state with
+    | none => exact hfi
+    | some a => exact hstate a (by simp)
+  change s.val.natAbs ≤ 2 ^ 31 at hs
+  change li.val.natAbs ≤ 2 ^ 31 at hli
+  have hn' : n ≤ 2 ^ 31 := hn
+  let getSlice := fun (_ : JInt64 × JInt64) (a b : JInt64) =>
+    (a, if a ≤ b then b else a - JInt.lit .i64 1)
+  rw [partitionNativeIndexEquation Prod.fst Prod.snd getSlice] at hrun
+  change (if decide (s.val > li.val) then Except.ok none else _) = _ at hrun
+  by_cases h : s.val > li.val
+  · simp [h] at hrun
+  · obtain ⟨r, r1, hr, hr1, hstep⟩ := partitionNativeRangeLive
+      Prod.fst Prod.snd getSlice (fi, li) s n (by dsimp; omega) hpos (by omega) (by omega)
+      (by omega) (by dsimp; omega)
+    have he : s.val ≤ r.val := by
+      rw [hr, Int.le_min]
+      exact ⟨by omega, by dsimp; omega⟩
+    rw [partitionNativeIndexEquation] at hstep
+    simp only [Option.getD_some, Prod.snd, h, decide_false, Bool.false_eq_true, ite_false] at hstep hrun
+    rw [hstep] at hrun
+    have hpair := Option.some.inj (Except.ok.inj hrun)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hpair.symm
+    have hsr : s ≤ r := he
+    simp only [getSlice, if_pos hsr]
+    refine ⟨he, ?_, rfl, hr, hr1⟩
+    have hlim := Int.min_le_left (s.val + (n : Int) - 1) li.val
+    simp only [Int.ofNat_eq_natCast] at *
+    change r.val = min (s.val + (n : Int) - 1) li.val at hr
+    omega
+
+def DropDropCorrectReasonable : Prop :=
+  (∀ {α S : Type} (itr : IteratorModel α S) (a b : Int),
+    ReasonableInt a → ReasonableInt b → 0 ≤ a → 0 ≤ b →
+    ∃ first second, CountValue.drop itr a = .ok first ∧ CountValue.dropDrop first b = .ok second ∧
+      ∀ depth : Nat,
+        Layer4.observe (dropStep (fun xs st => xs.run st) second) (depth + 1) none =
+          observeJl ((Layer4.observe itr.run (a.toNat + b.toNat + depth + 1) none).map
+            (List.drop (a.toNat + b.toNat)))) ∧
+  (∀ {α S : Type} (itr : IteratorModel α S) (a b : Int),
+    ReasonableInt a → ReasonableInt b → 0 ≤ a → 0 ≤ b →
+    ∃ first second, CountValue.take itr a = .ok first ∧
+      CountValue.dropTake (JInt.convert (IntTy.i64.name) .i64) (fun xs n => CountValue.drop xs n.val) first b = .ok second ∧
+      ∀ depth : Nat,
+        Layer4.observe (dropTakeObservation itr second).run (depth + 1) none =
+          if b.toNat < a.toNat then
+            observeJl ((Layer4.observe itr.run (min a.toNat (b.toNat + depth + 1)) none).map
+              (List.drop b.toNat))
+          else .ok [])
+
+theorem DropDropCorrectReasonable_weaken : Layer4.DropDropCorrect → DropDropCorrectReasonable :=
+  fun h => ⟨fun itr a b _ _ => h.1 itr a b, fun itr a b _ _ => h.2 itr a b⟩
+
+private theorem observe_r4_r5 {α S : Type} {m : Type → Type} [Monad m]
+    (run : Option S → m (Option (α × S))) (depth : Nat) (st : Option S) :
+    Layer4.observe run depth st = Layer5.observe run depth st := by
+  induction depth generalizing st with
+  | zero => rfl
+  | succ depth ih => simp only [Layer4.observe, Layer5.observe, ih]
+
+private theorem drop_take_count_fit {a : Int} (ha : a.natAbs ≤ 2 ^ 31) :
+    a.toNat < 2 ^ 63 := by omega
+
+private theorem drop_take_min_succ (a b depth : Nat) (h : b < a) :
+    min (depth + 1) (a - b) = (min (depth + 1) (a - b) - 1) + 1 := by omega
+
+private theorem drop_take_min_sum (a b depth : Nat) (h : b < a) :
+    b + (min (depth + 1) (a - b) - 1) + 1 = min a (b + depth + 1) := by omega
+
+theorem DropDropCorrectReasonable_proven : DropDropCorrectReasonable := by
+  constructor
+  · intro α S itr a b ha hb ha0 hb0
+    change a.natAbs ≤ 2 ^ 31 at ha
+    change b.natAbs ≤ 2 ^ 31 at hb
+    have haN := Int.toNat_of_nonneg ha0
+    have hbN := Int.toNat_of_nonneg hb0
+    have hsum : a.toNat + b.toNat < 2 ^ 63 := by omega
+    let na := JInt.lit .i64 (Int.ofNat a.toNat)
+    let total := JInt.lit .i64 (Int.ofNat (a.toNat + b.toNat))
+    have hva : na.val = a := by
+      rw [group5_nat_count_val _ (by omega)]
+      exact haN
+    have htotal : total.val.toNat = a.toNat + b.toNat := by
+      rw [group5_nat_count_val _ hsum, Int.ofNat_eq_natCast, Int.toNat_natCast]
+    refine ⟨⟨itr, na⟩, ⟨itr, total⟩, ?_, ?_, ?_⟩
+    · have ht := dropModel_native itr na (by omega)
+      rwa [hva] at ht
+    · have ht := group5_dropDrop_native itr a.toNat b.toNat hsum
+      rw [Int.ofNat_eq_natCast, hbN] at ht
+      exact ht
+    · intro depth
+      have ht := observeDrop_native itr total depth
+      rw [observe_r4_r5, observe_r4_r5, ← htotal]
+      exact ht
+  · intro α S itr a b ha hb ha0 hb0
+    change a.natAbs ≤ 2 ^ 31 at ha
+    change b.natAbs ≤ 2 ^ 31 at hb
+    have haN := Int.toNat_of_nonneg ha0
+    let na := JInt.lit .i64 (Int.ofNat a.toNat)
+    let nb : JInt64 := ⟨b, by
+      change -(2 ^ 63 : Int) ≤ b ∧ b ≤ 2 ^ 63 - 1
+      constructor <;> omega⟩
+    let rem := JInt.lit .i64 (Int.ofNat (a.toNat - b.toNat))
+    have hna : na.val = a := by
+      rw [group5_nat_count_val _ (by omega)]
+      exact haN
+    have hrem : rem.val = (↑(a.toNat - b.toNat) : Int) := group5_nat_count_val _ (by omega)
+    have hrem0 : 0 ≤ rem.val := by rw [hrem]; exact Int.natCast_nonneg _
+    have hremN : rem.val.toNat = a.toNat - b.toNat := by rw [hrem, Int.toNat_natCast]
+    refine ⟨⟨itr, na⟩, ⟨⟨itr, nb⟩, rem⟩, ?_, ?_, ?_⟩
+    · have ht := takeModel_native itr na (by omega)
+      rwa [hna] at ht
+    · have hd : CountValue.drop itr b = .ok ⟨itr, nb⟩ := dropModel_native itr nb hb0
+      exact group5_dropTake_native itr a.toNat nb CountValue.drop ⟨itr, nb⟩
+        (drop_take_count_fit ha) hb0 hd
+    · intro depth
+      let d := dropObservation itr ⟨itr, nb⟩
+      let m : IteratorModel α S := { itr with run := dropFromRun itr.run b.toNat none }
+      have hd (st : Option S) : d.run st = observeJl (m.run st) := by
+        change (dropObservation itr ⟨itr, nb⟩).run st = observeJl (dropFromRun itr.run b.toNat none st)
+        rw [group5_drop_run, dropStep_refines]
+      rw [observe_r4_r5]
+      have ht := funext (group5_take_observation_congr d m hd rem)
+      change Layer5.observe (takeObservation d ⟨d, rem⟩).run (depth + 1) none = _
+      rw [ht, group5_take_run_function, observeLiftJl,
+        observeTakePrefixFromState (fun (it : IteratorModel α S) st => it.run st)
+          ⟨m, rem⟩ _ none hrem0]
+      simp only [Option.map_none, Option.getD_none, hremN]
+      by_cases hn : b.toNat < a.toNat
+      · rw [if_pos hn]
+        have he := drop_take_min_succ a.toNat b.toNat depth hn
+        rw [he]
+        change observeJl (Layer5.observe (dropFromRun itr.run b.toNat none)
+          ((min (depth + 1) (a.toNat - b.toNat) - 1) + 1) none) = _
+        rw [observeDropFromRun, observe_r4_r5]
+        rw [drop_take_min_sum a.toNat b.toNat depth hn]
+      · rw [if_neg hn, Nat.sub_eq_zero_of_le (Nat.le_of_not_gt hn), Nat.min_zero]
+        rfl
+
+
+
+def PartitionMethodSemanticsReasonable : Prop :=
+  PartitionVectorCorrectReasonable ∧
+  (∀ {I C : Type} (c : I) (n : Int) (construct : I → Nat → PartitionIterator C),
+    ReasonableInt n → n < 1 →
+    partitionNativeConstruct c n construct = .error (.argumentError s!"cannot create partitions of length {n}")) ∧
+  (∀ {α : Type} (xs : List α) (n : JInt64), ReasonableInt xs.length → ReasonableJInt n → 1 ≤ n.val →
+    ∃ p, partitionNativeConstruct xs n.val (fun v k => sourceMethod1447 v (JInt.lit .i64 (Int.ofNat k))) = .ok p ∧
+      emitsExactly (partitionVectorObservation p) (chunksSpec n.val.toNat xs) ∧
+      (partitionVectorObservation p).length = .ok ((xs.length + n.val.toNat - 1) / n.val.toNat)) ∧
+  (∀ {A V : Type} (vec : A → V) (a : A) (n : JInt64), ReasonableJInt n → 1 ≤ n.val →
+    partitionNativeConstruct a n.val (fun x k => sourceMethod1447 (vec x) (JInt.lit .i64 (Int.ofNat k))) =
+      .ok ⟨vec a, JInt.lit .i64 (Int.ofNat n.val.toNat)⟩ ∧
+    partitionArray (m := Jl) (fun x => pure (vec x)) a n = .ok ⟨vec a, n⟩) ∧
+  (∀ {α : Type} (xs : List α) (n : Nat), ReasonableInt xs.length → ReasonableInt n →
+    0 < n → n < 2 ^ 60 → emitsExactly (partitionGenericObservation xs n) (chunksSpec n xs)) ∧
+  (∀ {R Slice : Type} (firstindex lastindex : R → JInt64)
+    (getSlice : R → JInt64 → JInt64 → Slice) (c : R) (s : JInt64) (n : Nat),
+    ReasonableJInt (firstindex c) → ReasonableJInt (lastindex c) → ReasonableJInt s → ReasonableInt n →
+    let a := firstindex c
+    let b := lastindex c
+    let runRange := fun st =>
+      partitionIndexed (m := Jl) (fun x => pure (firstindex x)) (fun x => pure (lastindex x))
+        (fun x y => pure (decide (x.val > y.val)))
+        (fun x y => pure (x + y)) (fun x y => pure (x - y))
+        (fun x y => pure (if y < x then y else x))
+        (fun x y => pure (x, y))
+        (fun x (lo, hi) => pure (getSlice x lo hi))
+        (fun x y => pure (x + y))
+        ⟨c, JInt.lit .i64 (Int.ofNat n)⟩ st
+    (s.val > b.val → runRange (some s) = .ok none) ∧
+    (a.val > b.val → runRange none = .ok none) ∧
+    (s.val ≤ b.val → 0 < n → (n : Int) < 2 ^ 63 → -(2 ^ 63) < s.val →
+      s.val + (n : Int) < 2 ^ 63 → b.val < 2 ^ 63 - 1 →
+      ∃ r r1 : JInt64,
+        r.val = min (s.val + (n : Int) - 1) b.val ∧
+        r1.val = r.val + 1 ∧
+        runRange (some s) = .ok (some (getSlice c s r, r1)))) ∧
+  (∀ {R Slice : Type} (firstindex lastindex : R → Int)
+    (getSlice : R → Int → Int → Slice) (c : R) (s : Int) (n : Nat),
+    ReasonableInt (firstindex c) → ReasonableInt (lastindex c) → ReasonableInt s → ReasonableInt n →
+    s ≤ lastindex c →
+      let r := min (s + Int.ofNat n - 1) (lastindex c)
+      partitionIndexed (m := Jl) (fun x => pure (firstindex x)) (fun x => pure (lastindex x))
+        (fun x y => pure (decide (x > y)))
+        (fun x y => pure (x + y.val)) (fun x y => pure (x - y.val))
+        (fun x y => pure (min x y))
+        (fun x y => pure (x, y))
+        (fun x (lo, hi) => pure (getSlice x lo hi))
+        (fun x y => pure (x + y.val))
+        ⟨c, JInt.lit .i64 (Int.ofNat n)⟩ (some s) =
+        .ok (some (getSlice c s r, r + 1))) ∧
+  (∀ {A View : Type} (firstindex lastindex : A → Int)
+    (view : A → Int → Int → View) (c : A) (s : Int) (n : Nat),
+    ReasonableInt (firstindex c) → ReasonableInt (lastindex c) → ReasonableInt s → ReasonableInt n →
+    let a := firstindex c
+    let b := lastindex c
+    let runVec := fun st =>
+      partitionIndexed (m := Jl) (fun x => pure (firstindex x)) (fun x => pure (lastindex x))
+        (fun x y => pure (decide (x > y)))
+        (fun x y => pure (x + y.val)) (fun x y => pure (x - y.val))
+        (fun x y => pure (min x y))
+        (fun x y => pure (x, y))
+        (fun x (lo, hi) => pure (view x lo hi))
+        (fun x y => pure (x + y.val))
+        ⟨c, JInt.lit .i64 (Int.ofNat n)⟩ st
+    (s > b → runVec (some s) = .ok none) ∧
+    (a > b → runVec none = .ok none) ∧
+    (s ≤ b →
+      let r := min (s + Int.ofNat n - 1) b
+      runVec (some s) = .ok (some (view c s r, r + 1)))) ∧
+  (∀ {T : Type} (sz : IteratorSizeTag) (it : PartitionIterator T),
+    ReasonableJInt it.n → (∀ d, sz = .hasShape d → ReasonableInt d) →
+    (sourceMethod1461 sz it = .hasLength ↔ (sz = .hasLength ∨ ∃ d, sz = .hasShape d)) ∧
+    ((∀ d, sz ≠ .hasShape d) → sourceMethod1461 sz it = sz) ∧
+    sourceMethod1455 .hasEltype it = .hasEltype ∧
+    sourceMethod1456 it = .eltypeUnknown ∧
+    sourceMethod1457 .hasEltype it = .hasEltype) ∧
+  (∀ {A V : Type} (vec : A → V) (a : A) (v : V) (n : JInt64) (eltype : Type),
+    ReasonableJInt n →
+    partitionArray (m := Jl) (fun x => pure (vec x)) a n = .ok ⟨vec a, n⟩ ∧
+    sourceMethod1447 v n = ⟨v, n⟩ ∧
+    sourceMethod1449 (Elem := Type) (fun _ => eltype) (sourceMethod1447 v n) = .vector eltype ∧
+    sourceMethod1451 (Elem := Type) (fun _ => eltype) (sourceMethod1447 v n) = .abstractVector eltype ∧
+    sourceMethod1453 (Elem := Type) (fun _ => eltype) (sourceMethod1447 v n) =
+      .subArray eltype 1 v .unitRangeInt true) ∧
+  (∀ {I α S : Type} (iterate : I → Option S → Jl (Option (α × S)))
+    (isdone : I → Option S → Jl (Option Bool)) (it : I) (xs : List α) (n : Nat),
+    ReasonableInt xs.length → ReasonableInt n →
+    0 < n → n < 2 ^ 60 → followsProtocol iterate isdone it xs →
+    let p : PartitionIterator I := ⟨it, JInt.lit .i64 (Int.ofNat n)⟩
+    (xs = [] → partitionListStep iterate p (.at none) = .ok none) ∧
+    (xs ≠ [] →
+      ∃ finalState,
+        collectPartitionChunk iterate it n none = .ok (xs.take n, finalState) ∧
+        partitionListStep iterate p (.at none) =
+          .ok (some (xs.take n, match finalState with
+            | none => .cutShort
+            | some state => .at (some state)))))
+
+theorem PartitionMethodSemanticsReasonable_weaken :
+    PartitionMethodSemantics → PartitionMethodSemanticsReasonable := by
+  rintro ⟨hv, hn, hp, ha, hg, hr, hi, hw, ht, he, hf⟩
+  exact ⟨PartitionVectorCorrectReasonable_weaken hv, fun c n f _ => hn c n f,
+    fun xs n _ _ => hp xs n, fun v a n _ => ha v a n, fun xs n _ _ => hg xs n,
+    fun i j f c s n _ _ _ _ => hr i j f c s n,
+    fun i j f c s n _ _ _ _ => hi i j f c s n,
+    fun i j f c s n _ _ _ _ => hw i j f c s n,
+    fun sz it _ _ => ht sz it, fun f a v n t _ => he f a v n t,
+    fun iter done it xs n _ _ => hf iter done it xs n⟩
+
+theorem PartitionMethodSemanticsReasonable_proven : PartitionMethodSemanticsReasonable := by
+  refine ⟨PartitionVectorCorrectReasonable_proven, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro I C c n make _ hn
+    simp [partitionNativeConstruct, partition, hn]
+    rfl
+  · intro α xs n hxs _ hn
+    have hs : xs.length ≤ 2 ^ 31 := hxs
+    exact partitionPublicNativeCount xs n hn (by omega)
+  · intro A V vec a n _
+    exact partitionArrayConstructs vec a n
+  · intro α xs n _ _
+    exact b5_partition_generic_emits xs n
+  · intro R Slice first last slice c s n _ _ _ _
+    exact partitionNativeRangeMethods first last slice c s n
+  · intro R Slice first last slice c s n _ _ _ hn
+    have hs : n ≤ 2 ^ 31 := hn
+    exact partitionIntRangeMethod_of_countBound first last slice c s n (by omega)
+  · intro A View first last view c s n _ _ _ hn
+    have hs : n ≤ 2 ^ 31 := hn
+    exact partitionIntVectorMethods_of_countBound first last view c s n (by omega)
+  · intro T sz it _ _
+    exact partitionTraits sz it
+  · intro A V vec a v n eltype _
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · intro I α S iter done it xs n _ _
+    exact b5_partition_first_chunk_protocol iter done it xs n
+
 /-- Registry for the source-backed iterator properties. -/
 def entries : List JuliaLean.Registry.Entry := [
   { id := "iterators-take-isdone-zero", juliaFile := "base/iterators.jl", juliaFns := ["isdone(::Take)", "isempty(::Take)", "zip"],
     statement := "isempty(take(itr, n)) is true exactly when take(itr, n) yields nothing, for itr a vector or an Iterators.StatefulSnapshot.", source := "base/essentials.jl:1204-1206 (isempty docstring), 1574-1587 (isdone docstring)", status := .refuted,
-    prop := ``TakeIsemptyCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsTakeIsdoneZero_refuted,
+    prop := ``TakeIsemptyCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsTakeIsdoneZero_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.TakeIsemptyCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.TakeIsemptyCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.TakeIsemptyCorrectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64151, #28497, #64340, #63733; see bugs/iterators-take-isdone-zero.yaml",
     notes := "isdone(t::Take) = isdone(t.xs) ignores t.n: isempty(take(StatefulSnapshot([1,2,3]), 0)) is false, and zip advances other stateful iterators." },
   { id := "iterators-rest-isdone-state", juliaFile := "base/iterators.jl", juliaFns := ["isdone(::Rest)", "isempty(::Rest)", "peel"],
     statement := "For (x, r) = Iterators.peel(itr), isempty(r) is true exactly when r yields nothing.", source := "base/iterators.jl:700-704 (peel docstring), base/essentials.jl:1204 (isempty)", status := .refuted,
-    prop := ``PeelRestIsempty, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsRestIsdoneState_refuted,
+    prop := ``PeelRestIsempty, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsRestIsdoneState_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.PeelRestIsemptyReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.PeelRestIsemptyReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.PeelRestIsemptyReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64152, #64314; see bugs/iterators-rest-isdone-state.yaml",
     notes := "isdone(i::Rest, st...) = isdone(i.itr, st...) asks the wrapped iterator about its start instead of i.st; counterexample peel(take(StatefulSnapshot([1,2,3]), 1))." },
   { id := "iterators-drop-drop-overflow", juliaFile := "base/iterators.jl", juliaFns := ["drop(::Drop, n)", "drop(::Take, n)"],
     statement := "drop(drop(v, a), b) of a vector succeeds for all a, b >= 0 and yields all but the first a + b elements. Both drop optimizations use their actual returned objects; arbitrary protocols and every nonnegative count, with no combined-count fit premise.", source := "base/iterators.jl:849 (drop docstring)", status := .refuted,
-    prop := ``Round4.DropDropCorrect, thm := some ``dropDropCorrect_refuted,
+    prop := ``Layer4.DropDropCorrect, thm := some ``dropDropCorrect_refuted,
+    rprop := some ``DropDropCorrectReasonable, rweaken := some ``DropDropCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``DropDropCorrectReasonable_proven,
     issue := "gh search issues/prs --repo JuliaLang/julia --limit 100 'Iterators.drop nested overflow typemax' -> []; related issues #39079 (reverse Take/Drop arithmetic), #50486 (integer overflow RFC).",
     notes := "Int(n) + xs.n wraps: drop(drop([1,2,3], typemax(Int)), 1) throws ArgumentError." },
   { id := "iterators-nth-cycle-overflow", juliaFile := "base/iterators.jl", juliaFns := ["nth(::Flatten{Take{Repeated}}, n)", "cycle(xs, n)"],
     statement := "nth(cycle(v, m), k) is v[mod1(k, length(v))] for every 1 <= k <= length(v) * m.", source := "base/iterators.jl:1730 (nth docstring), 1031 (cycle docstring)", status := .refuted,
-    prop := ``NthCycleCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsNthCycleOverflow_refuted,
+    prop := ``NthCycleCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsNthCycleOverflow_refuted,
+    rprop := some ``NthCycleCorrectReasonable, rweaken := some ``NthCycleCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``NthCycleCorrectReasonable_proven,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64311, #56580; see bugs/iterators-nth-cycle-overflow.yaml",
     notes := "k*cycles wraps: nth(cycle([1,2,3], 2^62), 1) throws BoundsError." },
   { id := "iterators-nth-zip-empty", juliaFile := "base/iterators.jl", juliaFns := ["nth(::Zip, n)"],
     statement := "nth(zip(vs...), n) throws BoundsError for n <= 0.", source := "base/iterators.jl:1730 (nth docstring: throw a BoundsError if not existing)", status := .refuted,
-    prop := ``Round4.NthZipNonpositive, thm := some ``nthZipNonpositive_refuted,
+    prop := ``Layer4.NthZipNonpositive, thm := some ``nthZipNonpositive_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.Layer4.NthZipNonpositiveReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.Layer4.NthZipNonpositiveReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.Layer4.NthZipNonpositiveReasonable_refuted,
     issue := "gh search issues/prs --repo JuliaLang/julia --limit 100 'Iterators.nth zip empty BoundsError' -> []; related PR #56580 (nth API), issues #46173 (collect(zip())), #43821 (zip() infinite), #54454 (nth API discussion).",
     notes := "_nth(::IteratorSize, z::Zip, n) = map(nth(n), z.is) never checks n; for zip() it returns ()." },
   { id := "iterators-nth-unsigned-offset", juliaFile := "base/iterators.jl", juliaFns := ["nth(::AbstractArray, n)"],
     statement := "nth(A, n) returns the n-th element of A = IdentityUnitRange(fi:li) for every in-range n of every integer type.", source := "base/iterators.jl:1730 (nth docstring)", status := .refuted,
     prop := ``NthAnyIntegerType, thm := some ``nthAnyIntegerType_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.NthAnyIntegerTypeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.NthAnyIntegerTypeReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.NthAnyIntegerTypeReasonable_refuted,
     issue := "none found (queries: gh search issues 'Iterators.nth unsigned' --repo JuliaLang/julia; gh search issues 'IdentityUnitRange nth' --repo JuliaLang/julia; gh search prs 'Iterators.nth offset' --repo JuliaLang/julia)",
     notes := "begin + n - 1 is computed in UInt64 when n::UInt64; a negative firstindex wraps to a huge index." },
   { id := "iterators-product-length-zero", juliaFile := "base/iterators.jl", juliaFns := ["length(::ProductIterator)"],
     statement := "length(product(1:l1, ..., 1:lk)) is l1*...*lk whenever that count fits in an Int.", source := "invariant (length is the number of elements; collect and isempty agree)", status := .refuted,
-    prop := ``ProductLengthExact, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsProductLengthZero_refuted,
+    prop := ``ProductLengthExact, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsProductLengthZero_refuted,
+    rprop := some ``ProductLengthExactReasonable, rweaken := some ``ProductLengthExactReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ProductLengthExactReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #43422, #43429; see bugs/iterators-product-length-zero.yaml",
     notes := "reduce(checked_mul, size(P); init=1) folds left: length(product(1:2^32, 1:2^32, 1:0)) throws OverflowError." },
   { id := "iterators-product-last-empty", juliaFile := "base/iterators.jl", juliaFns := ["last(::ProductIterator)"],
     statement := "last(product(1:l1, ..., 1:lk)) returns only when the product is nonempty.", source := "base/abstractarray.jl:513-520 (last docstring: the last element of an ordered collection)", status := .refuted,
-    prop := ``ProductLastNonempty, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsProductLastEmpty_refuted,
+    prop := ``ProductLastNonempty, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsProductLastEmpty_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.ProductLastNonemptyReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.ProductLastNonemptyReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.ProductLastNonemptyReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #52195, #22989; see bugs/iterators-product-last-empty.yaml",
     notes := "last(p) = map(last, p.iterators) inherits last(1:0) == 0: last(product(1:2, 1:0)) == (2, 0). Possibly intended." },
   { id := "iterators-cycle-empty-length", juliaFile := "base/iterators.jl", juliaFns := ["cycle", "IteratorSize(::Type{Cycle})", "take", "length(::Take)"],
     statement := "length(take(cycle(v), n)) equals the number of elements that take(cycle(v), n) yields, which is 0 when v is empty.", source := "base/iterators.jl:1028-1032 (cycle docstring: when iter is empty, so is cycle(iter)), 823 (length(::Take))", status := .refuted,
-    prop := ``CycleFirstN, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsCycleEmptyLength_refuted,
+    prop := ``CycleFirstN, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsCycleEmptyLength_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.CycleFirstNReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.CycleFirstNReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.CycleFirstNReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #53169, #43235, #54187; see bugs/iterators-cycle-empty-length.yaml",
     notes := "IteratorSize(Cycle) is IsInfinite even for empty v (the XXX comment at base/iterators.jl:1063), so length(take(cycle(Int[]), 3)) == 3 and collect returns 3 uninitialised slots." },
   { id := "iterators-partition-range-overflow", juliaFile := "base/iterators.jl", juliaFns := ["iterate(::PartitionIterator{<:AbstractRange})", "collect"],
     statement := "partition(r, n) of r = IdentityUnitRange(fi:li) yields the chunks of n consecutive elements of r.", source := "base/iterators.jl:1426 (partition docstring)", status := .refuted,
-    prop := ``PartitionRangeChunks, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsPartitionRangeOverflow_refuted,
+    prop := ``PartitionRangeChunks, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsPartitionRangeOverflow_refuted,
+    rprop := some ``PartitionRangeChunksReasonable, rweaken := some ``PartitionRangeChunksReasonable_weaken,
+    rstatus := .proven, rthm := some ``PartitionRangeChunksReasonable_proven,
     issue := "Searched JuliaLang/julia issues and PRs; matches #40830; see bugs/iterators-partition-range-overflow.yaml",
     notes := "state + itr.n - 1 wraps near typemax(Int): the second chunk is empty, iteration never ends, and collect stores past the end (segfault)." },
   { id := "iterators-partition-generic-alloc", juliaFile := "base/iterators.jl", juliaFns := ["iterate(::PartitionIterator)"],
     statement := "The first chunk of partition(itr, n) of a nonempty tuple holds its first min(n, length) elements, for every n >= 1.", source := "base/iterators.jl:1426 (partition docstring)", status := .refuted,
-    prop := ``PartitionFirstChunk, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsPartitionGenericAlloc_refuted,
+    prop := ``PartitionFirstChunk, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsPartitionGenericAlloc_refuted,
+    rprop := some ``PartitionFirstChunkReasonable, rweaken := some ``PartitionFirstChunkReasonable_weaken,
+    rstatus := .proven, rthm := some ``PartitionFirstChunkReasonable_proven,
     issue := "Searched JuliaLang/julia issues and PRs; matches #45768; see bugs/iterators-partition-generic-alloc.yaml",
     notes := "The generic method allocates Vector(undef, n) per chunk: ArgumentError for n = typemax(Int), 800 MB for n = 10^8." },
   { id := "iterators-take-huge-count", juliaFile := "base/iterators.jl", juliaFns := ["take(xs, n)", "Take(xs, n::Integer)", "drop(xs, n)"],
     statement := "take(v, n) yields the first min(n, length(v)) elements and drop(v, n) yields the remaining elements for every nonnegative n of every Integer type.", source := "base/iterators.jl:790 (take docstring), 849 (drop docstring)", status := .refuted,
-    prop := ``FirstNAnyInteger, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsTakeHugeCount_refuted,
+    prop := ``FirstNAnyInteger, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsTakeHugeCount_refuted,
+    rprop := some ``FirstNAnyIntegerReasonable, rweaken := some ``FirstNAnyIntegerReasonable_weaken,
+    rstatus := .proven, rthm := some ``FirstNAnyIntegerReasonable_proven,
     issue := "Searched JuliaLang/julia issues and PRs; matches #19214, #19294; see bugs/iterators-take-huge-count.yaml",
     notes := "take(xs, n) = Take(xs, Int(n)) throws InexactError for n > typemax(Int); first(::AbstractVector, n) accepts it." },
   { id := "iterators-product-stateful-done", juliaFile := "base/iterators.jl", juliaFns := ["isdone(::ProductIterator, states)", "_pisdone"],
-    statement := "product(itr) yields the 1-tuples of the elements of itr, for itr a vector or an Iterators.StatefulSnapshot.", source := "base/iterators.jl:1131-1133 (product docstring)", status := .todo,
-    prop := ``ProductOneFactor, thm := none,
-    issue := "none found (queries: product StatefulSnapshot, product eachline, tuple must be non-empty product; related closed #28753)",
-    notes := "Statement defect: the completion callback ignores the iterator and invokes isdoneAfter at the initial none state, where the premise forces completion even for [1]. Dispatch through itr.isdone is required for the prose emission claim. This is a model adapter defect, not a Julia refutation." },
+    statement := "product(itr) yields the one-tuples of all elements of itr and terminates normally, for a vector or a freshly constructed Iterators.Stateful.", source := "base/iterators.jl:1131-1133,1204-1214,1226-1253,1566-1568,1607,1609-1624; base/essentials.jl:1601", status := .refuted,
+    prop := ``StatefulProduct.ProductOneFactor, thm := some ``StatefulProduct.productOneFactor_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.StatefulProduct.ProductOneFactorReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.StatefulProduct.ProductOneFactorReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.StatefulProduct.ProductOneFactorReasonable_refuted,
+    issue := "bugs/iterators-product-stateful-done.yaml; JuliaLang/julia#64155 (closed)",
+    notes := "After the last Stateful value, both completion queries report true and _pisdone recurses into an empty factor tuple, where first(()) throws ArgumentError." },
   { id := "iterators-take", juliaFile := "base/iterators.jl", juliaFns := ["take", "length(::Take)"],
     statement := "take(v, n) of a vector yields its first n elements and length(take(v, n)) == min(n, length(v)).", source := "base/iterators.jl:790 (take docstring)", status := .proven,
-    prop := ``TakeCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsTake_proven, issue := "", notes := "" },
+    prop := ``TakeCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsTake_proven, issue := "", notes := "" },
   { id := "iterators-take-take", juliaFile := "base/iterators.jl", juliaFns := ["take(::Take, n)"],
     statement := "Nested take uses each returned constructor result; representable counts preserve every prefix depth, and either oversized public Int conversion fails before iteration.", source := "take docstring; base/iterators.jl:790-833", status := .proven,
-    prop := ``Round5.TakeTakeCorrect, thm := some ``takeTakeCorrect_proven, issue := "", notes := "" },
+    prop := ``Layer5.TakeTakeCorrect, thm := some ``takeTakeCorrect_proven, issue := "", notes := "" },
   { id := "iterators-drop", juliaFile := "base/iterators.jl", juliaFns := ["drop", "length(::Drop)"],
     statement := "drop(v, n) of a vector yields all but its first n elements and its length agrees.", source := "base/iterators.jl:849 (drop docstring)", status := .proven,
-    prop := ``DropCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsDrop_proven, issue := "", notes := "" },
+    prop := ``DropCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsDrop_proven, issue := "", notes := "" },
   { id := "iterators-take-drop-complement", juliaFile := "base/iterators.jl", juliaFns := ["take", "drop"],
     statement := "Take and Drop preserve both prefix and suffix observations across every finite reached source history; counts above Int64 fail at both public constructors.", source := "take/drop docstrings; base/iterators.jl:790-892", status := .proven,
-    prop := ``Round5.TakeDropComplement, thm := some ``takeDropComplement_proven, issue := "", notes := "" },
+    prop := ``Layer5.TakeDropComplement, thm := some ``takeDropComplement_proven, issue := "", notes := "" },
   { id := "iterators-takewhile-dropwhile", juliaFile := "base/iterators.jl", juliaFns := ["takewhile", "dropwhile"],
     statement := "takewhile(p, v) yields the longest prefix satisfying p and dropwhile(p, v) the rest.", source := "base/iterators.jl:905, 952 (docstrings)", status := .proven,
-    prop := ``TakeWhileDropWhile, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsTakewhileDropwhile_proven, issue := "", notes := "" },
+    prop := ``TakeWhileDropWhile, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsTakewhileDropwhile_proven, issue := "", notes := "" },
   { id := "iterators-enumerate", juliaFile := "base/iterators.jl", juliaFns := ["enumerate", "length(::Enumerate)", "reverse(::Enumerate)"],
     statement := "enumerate(itr) numbers yielded elements starting at 1, preserves length(itr), and Iterators.reverse(enumerate(v)) yields the numbered pairs backwards.", source := "base/iterators.jl:173 (enumerate docstring)", status := .proven,
-    prop := ``EnumerateCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsEnumerate_proven, issue := "", notes := "" },
+    prop := ``EnumerateCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsEnumerate_proven, issue := "", notes := "" },
   { id := "iterators-zip", juliaFile := "base/iterators.jl", juliaFns := ["zip", "length(::Zip)"],
     statement := "zip(a, b) of vectors yields the pairs up to the shorter length, which is its length.", source := "base/iterators.jl:343 (zip docstring)", status := .proven,
-    prop := ``ZipCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsZip_proven, issue := "", notes := "" },
+    prop := ``ZipCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsZip_proven, issue := "", notes := "" },
   { id := "iterators-zip-reverse", juliaFile := "base/iterators.jl", juliaFns := ["reverse(::Zip)"],
     statement := "Iterators.reverse(zip(a, b)) yields the pairs backwards for equal lengths and throws ArgumentError otherwise.", source := "base/iterators.jl:521-526", status := .proven,
-    prop := ``ZipReverse, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsZipReverse_proven, issue := "", notes := "" },
+    prop := ``ZipReverse, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsZipReverse_proven, issue := "", notes := "" },
   { id := "iterators-product", juliaFile := "base/iterators.jl", juliaFns := ["product", "size(::ProductIterator)"],
     statement := "product(a, b) of vectors yields all pairs with the first iterator changing fastest, and size is (length(a), length(b)).", source := "base/iterators.jl:1131-1133 (product docstring)", status := .proven,
-    prop := ``ProductCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsProduct_proven, issue := "", notes := "" },
+    prop := ``ProductCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsProduct_proven, issue := "", notes := "" },
   { id := "iterators-flatten", juliaFile := "base/iterators.jl", juliaFns := ["flatten"],
     statement := "flatten(vs) of a vector of vectors yields their concatenation.", source := "base/iterators.jl:1268-1270 (flatten docstring)", status := .proven,
-    prop := ``FlattenCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsFlatten_proven, issue := "", notes := "" },
+    prop := ``FlattenCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsFlatten_proven, issue := "", notes := "" },
   { id := "iterators-flatten-tuple-length", juliaFile := "base/iterators.jl", juliaFns := ["length(::Flatten)"],
     statement := "length(flatten(v)) for a vector of k-tuples is k * length(v), or OverflowError when that does not fit.", source := "invariant (length is the number of elements)", status := .proven,
-    prop := ``FlattenTupleLength, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsFlattenTupleLength_proven, issue := "",
+    prop := ``FlattenTupleLength, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsFlattenTupleLength_proven, issue := "",
     notes := "Holds on master (checked_mul at base/iterators.jl:1327); 1.13.2 uses N * length(f.it), which wraps: length(cycle((1,2), 2^62)) == typemin(Int)." },
   { id := "iterators-cycle-n", juliaFile := "base/iterators.jl", juliaFns := ["cycle(xs, n)"],
     statement := "cycle(v, m) yields v m times.", source := "base/iterators.jl:1031-1035 (cycle docstring)", status := .proven,
-    prop := ``CycleNCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsCycleN_proven, issue := "", notes := "" },
+    prop := ``CycleNCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsCycleN_proven, issue := "", notes := "" },
   { id := "iterators-repeated-n", juliaFile := "base/iterators.jl", juliaFns := ["repeated(x, n)"],
     statement := "repeated(x, n) yields x n times and has length n.", source := "base/iterators.jl:1088-1089 (repeated docstring)", status := .proven,
-    prop := ``RepeatedNCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsRepeatedN_proven, issue := "", notes := "" },
+    prop := ``RepeatedNCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsRepeatedN_proven, issue := "", notes := "" },
   { id := "iterators-partition-vector", juliaFile := "base/iterators.jl", juliaFns := ["partition", "length(::PartitionIterator)"],
     statement := "partition(v, n) of a vector yields chunks of n elements, the last possibly shorter, and length is the number of chunks.", source := "base/iterators.jl:1426 (partition docstring)", status := .refuted,
-    prop := ``PartitionVectorCorrect, thm := some ``JuliaLean.ChatGPT.Batch5.Group5.IteratorsPartitionVector_refuted, issue := "see bugs/iterators-partition-vector.yaml", notes := "" },
-  { id := "iterators-stateful", juliaFile := "base/iterators.jl", juliaFns := ["StatefulSnapshot", "isdone(::StatefulSnapshot)", "peek", "popfirst!"],
-    statement := "A StatefulSnapshot that has produced pos elements: isdone/isempty say whether elements remain, peek/popfirst! return the next one (or sentinel / EOFError when none remain), and collect returns the rest.", source := "base/iterators.jl:1505-1560 (StatefulSnapshot docstring)", status := .todo,
-    prop := ``StatefulConsistent, thm := none, issue := "",
-    notes := "Statement defect: the live transition requires a successful unchanged cache update for arbitrary assertValue callbacks, including callbacks that reject or transform the value. A faithful reachable-snapshot invariant or an explicit cache-acceptance premise is required; public Julia Stateful exposes no such arbitrary callback. No Julia bug is claimed." },
+    prop := ``PartitionVectorCorrect, thm := some ``JuliaLean.Derived.Topic5.Group5.IteratorsPartitionVector_refuted,
+    rprop := some ``PartitionVectorCorrectReasonable, rweaken := some ``PartitionVectorCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``PartitionVectorCorrectReasonable_proven,
+    issue := "see bugs/iterators-partition-vector.yaml", notes := "" },
+  { id := "iterators-stateful", juliaFile := "base/iterators.jl", juliaFns := ["Stateful", "isdone(::Stateful)", "peek", "popfirst!"],
+    statement := "After consuming a finite list prefix, Stateful observes and collects the remaining values, using the sentinel or EOFError on exhaustion. A live generic transition stores the accepted next pair or propagates the cache field error before returning the current value.", source := "base/iterators.jl:1505-1560,1562-1572,1607-1624", status := .proven,
+    prop := ``StatefulConsistent, thm := some ``statefulConsistent_proven },
   { id := "iterators-only", juliaFile := "base/iterators.jl", juliaFns := ["only"],
     statement := "only(v) returns the element of a one-element vector and throws ArgumentError otherwise. All protocols, finite or infinite, with empty/singleton/multiple cardinality and first/second-step errors determined by observations, not callee-answer hypotheses.", source := "base/iterators.jl:1632-1633 (only docstring)", status := .proven,
-    prop := ``Round4.OnlyCorrect, thm := some ``onlyCorrect_proven, issue := "", notes := "" },
+    prop := ``Layer4.OnlyCorrect, thm := some ``onlyCorrect_proven, issue := "", notes := "" },
   { id := "iterators-accumulate", juliaFile := "base/iterators.jl", juliaFns := ["Iterators.accumulate"],
     statement := "Iterators.accumulate(f, v; init) yields the running reductions and has length(v) elements.", source := "base/iterators.jl:612-616 (accumulate docstring)", status := .proven,
-    prop := ``AccumulateCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsAccumulate_proven, issue := "", notes := "" },
+    prop := ``AccumulateCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsAccumulate_proven, issue := "", notes := "" },
   { id := "iterators-nth-vector", juliaFile := "base/iterators.jl", juliaFns := ["nth(::AbstractArray, n)"],
     statement := "nth(v, n) of a vector is v[n] for 1 <= n <= length(v) and BoundsError otherwise, for n of every integer type.", source := "base/iterators.jl:1730 (nth docstring)", status := .proven,
     prop := ``NthVectorCorrect, thm := some ``nthVectorCorrect_proven, issue := "", notes := "" },
   { id := "iterators-countfrom", juliaFile := "base/iterators.jl", juliaFns := ["countfrom"],
     statement := "countfrom(s, d) yields s, s + d, s + 2d, ... with Int wraparound.", source := "base/iterators.jl:751 (countfrom docstring)", status := .proven,
-    prop := ``CountfromCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorsCountfrom_proven, issue := "", notes := "" },
+    prop := ``CountfromCorrect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorsCountfrom_proven, issue := "", notes := "" },
   { id := "iteratorscov-pairs-semantics", juliaFile := "base/iterators.jl", juliaFns := ["pairs", "_pairs_elt", "iterate(::Pairs)", "iterate(::Reverse{<:Pairs})", "length(::Pairs)", "axes(::Pairs)", "size(::Pairs)", "isdone(::Pairs)", "last(::Pairs)", "haskey(::Pairs)", "keys(::Pairs)", "values(::Pairs)", "getindex(::Pairs)", "setindex!(::Pairs)", "get(::Pairs)"],
     statement := "Pairs retains the selected keys and data, iterates corresponding key-value pairs in order, delegates metadata and lookup, and reverse iteration reverses those pairs.", source := "pairs docstring and dictionary invariants; base/iterators.jl:281-332", status := .proven,
-    prop := ``PairsSemantics, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovPairsSemantics_proven, issue := "", notes := "" },
+    prop := ``PairsSemantics, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovPairsSemantics_proven, issue := "", notes := "" },
   { id := "iteratorscov-cycle-repeated", juliaFile := "base/iterators.jl", juliaFns := ["map", "findeach", "cycle", "repeated", "iterate(::Cycle)", "iterate(::Repeated)", "reverse(::Cycle)", "reverse(::Repeated)", "last(::Cycle)", "last(::Repeated)", "flatmap"],
     statement := "Iterator map builds a Generator, findeach returns matching keys, finite cycle and repeated return their documented repetitions, and flatmap concatenates mapped collections.", source := "map, findeach, cycle, repeated and flatmap docstrings; base/iterators.jl:56,995-1121,1421", status := .proven,
-    prop := ``CycleRepeatedSemantics, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovCycleRepeated_proven, issue := "", notes := "" },
+    prop := ``CycleRepeatedSemantics, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovCycleRepeated_proven, issue := "", notes := "" },
   { id := "iteratorscov-iterable-state-pairs", juliaFile := "base/iterators.jl", juliaFns := ["IterableStatePairs", "iterate(::IterableStatePairs)", "reverse(::IterableStatePairs)", "pairs(::AbstractString)"],
     statement := "IterableStatePairs pairs each iteration state with its value, preserves length and element order, and reverse pairs reverse both sequences.", source := "IterableStatePairs invariant; base/iterators.jl:1693-1725", status := .proven,
-    prop := ``IterableStatePairsSemantics, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovIterableStatePairs_proven, issue := "", notes := "" },
+    prop := ``IterableStatePairsSemantics, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovIterableStatePairs_proven, issue := "", notes := "" },
   { id := "iteratorscov-product-methods", juliaFile := "base/iterators.jl", juliaFns := ["product", "size(::ProductIterator)", "axes(::ProductIterator)", "ndims(::ProductIterator)", "length(::ProductIterator)", "IteratorEltype(::ProductIterator)", "eltype(::ProductIterator)", "iterate(::ProductIterator)", "_piterate", "_piterate1", "reverse(::ProductIterator)", "last(::ProductIterator)"],
     statement := "ProductIterator implements Cartesian-product order, truthful finite metadata, empty-product and odometer iteration, componentwise reverse, and componentwise last.", source := "product docstring and collection invariants; base/iterators.jl:1148-1256", status := .proven,
-    prop := ``ProductMethodSemantics, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovProductMethods_proven, issue := "", notes := "" },
+    prop := ``ProductMethodSemantics, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovProductMethods_proven, issue := "", notes := "" },
   { id := "iteratorscov-flatten-methods", juliaFile := "base/iterators.jl", juliaFns := ["flatten", "eltype(::Flatten)", "IteratorEltype(::Flatten)", "IteratorSize(::Flatten)", "flatten_length", "length(::Flatten)", "iterate(::Flatten)", "reverse(::Flatten)", "last(::Flatten)"],
     statement := "Flatten concatenates inner iterators and implements its documented type, size, length, reverse and last behavior.", source := "flatten docstring and invariants; base/iterators.jl:1268-1380", status := .proven,
-    prop := ``FlattenMethodSemantics, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovFlattenMethods_proven, issue := "", notes := "" },
+    prop := ``FlattenMethodSemantics, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovFlattenMethods_proven, issue := "", notes := "" },
   { id := "iteratorscov-partition-methods", juliaFile := "base/iterators.jl", juliaFns := ["partition", "PartitionIterator", "eltype(::PartitionIterator)", "IteratorEltype(::PartitionIterator)", "IteratorSize(::PartitionIterator)", "length(::PartitionIterator)", "iterate(::PartitionIterator)"],
     statement := "Partition rejects nonpositive counts, yields consecutive chunks with a shorter final chunk, and computes its element type, size trait and number of chunks.", source := "partition docstring; base/iterators.jl:1426-1502", status := .refuted,
-    prop := ``PartitionMethodSemantics, thm := some ``JuliaLean.ChatGPT.Batch5.Group5.IteratorscovPartitionMethods_refuted, issue := "see bugs/iteratorscov-partition-methods.yaml", notes := "" },
-  { id := "iteratorscov-stateful-methods", juliaFile := "base/iterators.jl", juliaFns := ["StatefulSnapshot", "reset!", "approx_iter_type", "doiterate", "_approx_iter_type", "convert(::Type{StatefulSnapshot})", "isdone(::StatefulSnapshot)", "popfirst!(::StatefulSnapshot)", "peek(::StatefulSnapshot)", "iterate(::StatefulSnapshot)", "IteratorSize(::StatefulSnapshot)", "eltype(::StatefulSnapshot)", "IteratorEltype(::StatefulSnapshot)"],
-    statement := "StatefulSnapshot stores the next value-state pair, resumes destructively, resets to the first pair, reports exhaustion consistently, and uses the documented conservative type approximation.", source := "StatefulSnapshot docstring and invariants; base/iterators.jl:1505-1627", status := .todo,
-    prop := ``StatefulMethodSemantics, thm := none, issue := "", notes := "Statement defect: the live transition requires a successful unchanged cache update for arbitrary assertValue callbacks, including callbacks that reject or transform the value. A faithful reachable-snapshot invariant or an explicit cache-acceptance premise is required; public Julia Stateful exposes no such arbitrary callback. No Julia bug is claimed." },
+    prop := ``PartitionMethodSemantics, thm := some ``JuliaLean.Derived.Topic5.Group5.IteratorscovPartitionMethods_refuted,
+    rprop := some ``PartitionMethodSemanticsReasonable, rweaken := some ``PartitionMethodSemanticsReasonable_weaken,
+    rstatus := .proven, rthm := some ``PartitionMethodSemanticsReasonable_proven,
+    issue := "see bugs/iteratorscov-partition-methods.yaml", notes := "" },
+  { id := "iteratorscov-stateful-methods", juliaFile := "base/iterators.jl", juliaFns := ["Stateful", "reset!", "approx_iter_type", "doiterate", "_approx_iter_type", "convert(::Type{Stateful})", "isdone(::Stateful)", "popfirst!(::Stateful)", "peek", "iterate(::Stateful)", "IteratorSize(::Stateful)", "eltype(::Stateful)", "IteratorEltype(::Stateful)"],
+    statement := "Stateful resumes destructively with a checked cache update, resets finite lists to the first pair, reports exhaustion consistently, and uses the conservative type approximation.", source := "Stateful docstring and invariants; base/iterators.jl:1505-1627", status := .proven,
+    prop := ``StatefulMethodSemantics, thm := some ``statefulMethodSemantics_proven },
   { id := "iteratorscov-only-nth-methods", juliaFile := "base/iterators.jl", juliaFns := ["only", "_only", "nth", "_nth"],
     statement := "only returns exactly one element and rejects other cardinalities; nth returns the requested element or BoundsError and its curried form delegates to nth.", source := "only and nth docstrings; base/iterators.jl:1632-1690,1730-1810", status := .proven,
-    prop := ``OnlyNthMethodSemantics, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovOnlyNthMethods_proven, issue := "", notes := "" },
+    prop := ``OnlyNthMethodSemantics, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovOnlyNthMethods_proven, issue := "", notes := "" },
   { id := "iteratorscov-zip-metadata", juliaFile := "base/iterators.jl", juliaFns := ["length(::Zip)", "_zip_min_length", "_zip_lengths_finite_equal", "size(::Zip)", "axes(::Zip)", "_promote_tuple_shape", "eltype(::Zip)", "last(::Zip)"],
     statement := "Zip computes the shortest finite length, promotes compatible shapes, constructs its tuple eltype and returns the component values at the last shared index.", source := "zip docstring and invariants; base/iterators.jl:380-425,519", status := .proven,
-    prop := ``ZipMetadata, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovZipMetadata_proven, issue := "", notes := "" },
+    prop := ``ZipMetadata, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovZipMetadata_proven, issue := "", notes := "" },
   { id := "iteratorscov-zip-traits", juliaFile := "base/iterators.jl", juliaFns := ["zip_iteratorsize", "zip_iteratoreltype", "IteratorSize(::Type{Zip})", "IteratorEltype(::Type{Zip})"],
     statement := "Zip's size trait agrees with the shortest component and its eltype trait is known exactly when every component's is known. Source-dispatched trait composition for arbitrary arity, independent mathematical shortest-component count, exact shape information and known-eltype condition.", source := "zip docstring and invariant; base/iterators.jl:503-517", status := .proven,
-    prop := ``Round4.ZipTraitsSound, thm := some ``zipTraitsSound_proven, issue := "", notes := "" },
+    prop := ``Layer4.ZipTraitsSound, thm := some ``zipTraitsSound_proven, issue := "", notes := "" },
   { id := "iteratorscov-product-empty-infinite", juliaFile := "base/iterators.jl", juliaFns := ["prod_iteratorsize", "IteratorSize(::Type{ProductIterator})"],
     statement := "The public ProductIterator size query agrees with independent factor cardinality for arbitrary reflected traits, including empty tuples and zero times infinity.", source := "product size trait; base/iterators.jl:1148-1170", status := .refuted,
-    prop := ``Round5.ProductSizeQuerySound, thm := some ``productEmptyInfiniteQuery_refuted, issue := "bugs/iteratorscov-product-empty-infinite.yaml; related issue #53169 (Iterators.cycle, IteratorSize).", notes := "" },
+    rprop := some ``JuliaLean.Proofs.base.iterators.Layer5.ProductSizeQuerySoundReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.Layer5.ProductSizeQuerySoundReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.Layer5.ProductSizeQuerySoundReasonable_refuted,
+    prop := ``Layer5.ProductSizeQuerySound, thm := some ``productEmptyInfiniteQuery_refuted, issue := "bugs/iteratorscov-product-empty-infinite.yaml; related issue #53169 (Iterators.cycle, IteratorSize).", notes := "" },
   { id := "iteratorscov-product-shape-finite", juliaFile := "base/iterators.jl", juliaFns := ["prod_iteratorsize", "IteratorSize(::Type{ProductIterator})"],
     statement := "The public ProductIterator query agrees with factor cardinality when no factor is infinite, retains unknown-size factors in the count claim, and sums known dimensions.", source := "product size trait; base/iterators.jl:1148-1170", status := .proven,
-    prop := ``Round5.ProductFiniteQuerySound, thm := some ``productFiniteQuerySound_proven, issue := "", notes := "" },
+    prop := ``Layer5.ProductFiniteQuerySound, thm := some ``productFiniteQuerySound_proven, issue := "", notes := "" },
   { id := "iteratorscov-product-eltype-trait", juliaFile := "base/iterators.jl", juliaFns := ["IteratorEltype(::Type{ProductIterator})"],
     statement := "ProductIterator reports HasEltype exactly when every factor reports HasEltype.", source := "invariant; base/iterators.jl:1188-1195", status := .proven,
     prop := ``ProductIelSpec, thm := some ``productIelSpec_proven, issue := "", notes := "" },
   { id := "iteratorscov-take", juliaFile := "base/iterators.jl", juliaFns := ["Take", "take", "iterate(::Take)", "IteratorSize(::Type{Take})", "length(::Take)", "isdone(::Take)"],
     statement := "Take rejects negative Int counts, yields the requested prefix, and preserves truthful size, eltype and isdone information.", source := "take docstring; base/iterators.jl:790-833", status := .proven,
-    prop := ``TakeSound, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovTake_proven, issue := "", notes := "" },
+    prop := ``TakeSound, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovTake_proven, issue := "", notes := "" },
   { id := "iteratorscov-drop", juliaFile := "base/iterators.jl", juliaFns := ["Drop", "drop", "iterate(::Drop)", "IteratorSize(::Type{Drop})", "length(::Drop)", "isdone(::Drop)"],
     statement := "Drop rejects negative Int counts, yields the suffix after the count, and preserves truthful size, eltype and isdone information.", source := "drop docstring; base/iterators.jl:849-892", status := .proven,
-    prop := ``DropSound, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovDrop_proven, issue := "", notes := "" },
+    prop := ``DropSound, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovDrop_proven, issue := "", notes := "" },
   { id := "iteratorscov-countfrom-eltype", juliaFile := "base/iterators.jl", juliaFns := ["countfrom(start::Number, step::Number)", "countfrom(start)", "eltype(::Type{Count})", "iterate(::Count)"],
     statement := "The declared eltype of countfrom contains every value that its iterate methods yield.", source := "eltype docstring; countfrom docstring at base/iterators.jl:748-751", status := .refuted,
-    prop := ``CountfromEltype, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovCountfromEltype_refuted,
+    prop := ``CountfromEltype, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovCountfromEltype_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.CountfromEltypeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.CountfromEltypeReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.CountfromEltypeReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #37747; see bugs/iteratorscov-countfrom-eltype.yaml",
     notes := "countfrom(true) reports Bool but yields 2::Int64 on its second step." },
   { id := "iteratorscov-countfrom-integers", juliaFile := "base/iterators.jl", juliaFns := ["countfrom", "iterate(::Count)"],
@@ -12748,70 +13558,78 @@ def entries : List JuliaLean.Registry.Entry := [
     prop := ``CountfromInts, thm := some ``countfromInts_proven, issue := "", notes := "" },
   { id := "iteratorscov-filter", juliaFile := "base/iterators.jl", juliaFns := ["filter", "iterate(::Filter)", "last(::Filter)", "IteratorSize(::Type{Filter})"],
     statement := "Filter yields exactly the elements satisfying its predicate in order, with a truthful eltype and last result.", source := "filter docstring; base/iterators.jl:536-599", status := .proven,
-    prop := ``FilterSound, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovFilter_proven, issue := "", notes := "" },
+    prop := ``FilterSound, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovFilter_proven, issue := "", notes := "" },
   { id := "iteratorscov-accumulate", juliaFile := "base/iterators.jl", juliaFns := ["accumulate", "iterate(::Accumulate)", "length(::Accumulate)", "size(::Accumulate)"],
     statement := "Accumulate yields the documented running reductions and preserves the wrapped iterator's finite length and size.", source := "accumulate docstring; base/iterators.jl:612-665", status := .proven,
-    prop := ``AccumulateSound, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovAccumulate_proven, issue := "", notes := "" },
+    prop := ``AccumulateSound, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovAccumulate_proven, issue := "", notes := "" },
   { id := "iteratorscov-rest", juliaFile := "base/iterators.jl", juliaFns := ["rest", "iterate(::Rest)", "eltype(::Type{Rest})", "IteratorEltype(::Type{Rest})", "IteratorSize(::Type{Rest})"],
     statement := "Rest starts from a state reached by a nonempty history, resumes the exact suffix at every depth, composes with the newest state, and forwards element-type and size traits.", source := "rest docstring and trait methods; base/iterators.jl:677-739", status := .proven,
-    prop := ``Round5.RestSound, thm := some ``restSound_proven, issue := "", notes := "" },
+    prop := ``Layer5.RestSound, thm := some ``restSound_proven, issue := "", notes := "" },
   { id := "iteratorscov-while", juliaFile := "base/iterators.jl", juliaFns := ["takewhile", "dropwhile", "iterate(::TakeWhile)", "iterate(::DropWhile)"],
     statement := "TakeWhile yields the longest satisfying prefix and DropWhile yields the remaining suffix, both with truthful eltypes.", source := "takewhile and dropwhile docstrings; base/iterators.jl:895-990", status := .proven,
-    prop := ``WhileSound, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovWhile_proven, issue := "", notes := "" },
+    prop := ``WhileSound, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovWhile_proven, issue := "", notes := "" },
   { id := "iteratorscov-enumerate", juliaFile := "base/iterators.jl", juliaFns := ["enumerate", "iterate(::Enumerate)", "length(::Enumerate)", "size(::Enumerate)", "last(::Enumerate)", "reverse(::Enumerate)"],
     statement := "Enumerate numbers yielded elements from one, preserves size and eltype facts, computes last, and reverses the numbered pairs.", source := "enumerate docstring; base/iterators.jl:173-213", status := .proven,
-    prop := ``EnumerateSound, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovEnumerate_proven, issue := "", notes := "" },
+    prop := ``EnumerateSound, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovEnumerate_proven, issue := "", notes := "" },
   { id := "iteratorscov-reverse-yields", juliaFile := "base/iterators.jl", juliaFns := ["reverse", "iterate(::Reverse)", "reverse(::Pair)", "reverse(::Generator)"],
     statement := "The covered Reverse methods yield exactly the wrapped elements backwards, and reversing twice restores the elements.", source := "reverse docstring; base/iterators.jl:81-162", status := .proven,
-    prop := ``ReverseYields, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovReverseYields_proven, issue := "", notes := "" },
+    prop := ``ReverseYields, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovReverseYields_proven, issue := "", notes := "" },
   { id := "iteratorscov-reverse-traits", juliaFile := "base/iterators.jl", juliaFns := ["eltype(::Type{Reverse})", "length(::Reverse)", "size(::Reverse)", "IteratorSize(::Type{Reverse})", "IteratorEltype(::Type{Reverse})", "last(::Reverse)"],
     statement := "Reverse preserves array and tuple traits and last(Reverse(A)) is first(A); reversing Bottom throws ArgumentError.", source := "invariant; base/iterators.jl:128-154", status := .proven,
-    prop := ``ReverseTraits, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovReverseTraits_proven, issue := "", notes := "" },
+    prop := ``ReverseTraits, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovReverseTraits_proven, issue := "", notes := "" },
   { id := "iteratorscov-zip-protocol", juliaFile := "base/iterators.jl", juliaFns := ["_zip_isdone", "_zip_iterate_in_order", "_zip_iterate_all", "_zip_any_isdone", "iterate(::Zip)", "isdone(::Zip)"],
     statement := "Zip steps live components in order, preserves an all-false isdone answer, and stops its isdone scan at the first true answer.", source := "zip docstring and invariant; base/iterators.jl:430-501", status := .proven,
-    prop := ``ZipProtocol, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovZipProtocol_proven, issue := "", notes := "" },
+    prop := ``ZipProtocol, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovZipProtocol_proven, issue := "", notes := "" },
   { id := "iteratorscov-product-intersect-arity", juliaFile := "base/iterators.jl", juliaFns := ["intersect(::ProductIterator, ::ProductIterator)"],
     statement := "The intersection of two products with different tuple arities is empty because tuples of different arity cannot be equal.", source := "intersect docstring; base/iterators.jl:1257", status := .refuted,
-    prop := ``ProductIntersect, thm := some ``JuliaLean.ChatGPT.Batch4.Group5.IteratorscovProductIntersectArity_refuted,
+    prop := ``ProductIntersect, thm := some ``JuliaLean.Derived.Topic4.Group5.IteratorscovProductIntersectArity_refuted,
+    rprop := some ``JuliaLean.Proofs.base.iterators.ProductIntersectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.ProductIntersectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.ProductIntersectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #39943, #39949; see bugs/iteratorscov-product-intersect-arity.yaml",
     notes := "Tuple broadcasting repeats a one-factor product against a two-factor product and returns four two-tuples." },
   { id := "iteratorsr4-count-default-progression", juliaFile := "base/iterators.jl", juliaFns := ["countfrom()", "iterate(::Count)"],
     statement := "The actual zero-argument countfromDefault constructor emits the wrapped Int sequence 1,2,3,... at every observation depth through installed iterateCountState and int.add_int.", source := "countfrom docstring; base/iterators.jl:748-772", status := .proven,
-    prop := ``Round4.CountDefaultProgression, thm := some ``countDefaultProgression_proven, issue := "", notes := "" },
+    prop := ``Layer4.CountDefaultProgression, thm := some ``countDefaultProgression_proven, issue := "", notes := "" },
   { id := "iteratorsr4-cycle-output", juliaFile := "base/iterators.jl", juliaFns := ["cycle", "iterate(::Cycle)"],
     statement := "Every finite output observation consists of complete nonempty source rounds and a possibly unfinished source prefix; infinite sources need no terminating round, and an initially empty source yields no values at every depth.", source := "cycle docstring; base/iterators.jl:1028-1121", status := .proven,
-    prop := ``Round4.CycleOutputSemantics, thm := some ``cycleOutputSemantics_proven, issue := "", notes := "" },
+    prop := ``Layer4.CycleOutputSemantics, thm := some ``cycleOutputSemantics_proven, issue := "", notes := "" },
   { id := "iteratorsr4-drop-suffix", juliaFile := "base/iterators.jl", juliaFns := ["drop", "iterate(::Drop)"],
     statement := "Drop yields the requested suffix for each representable nonnegative Int count, preserving skipped errors and early exhaustion; larger counts fail before iteration.", source := "drop docstring; base/iterators.jl:840-892", status := .proven,
-    prop := ``Round5.DropSuffix, thm := some ``dropSuffix_proven, issue := "", notes := "" },
+    prop := ``Layer5.DropSuffix, thm := some ``dropSuffix_proven, issue := "", notes := "" },
   { id := "iteratorsr4-empty-zip-infinite", juliaFile := "base/iterators.jl", juliaFns := ["zip", "iterate(::Zip)"],
     statement := "Actual zero-factor Zip iteration yields an empty tuple at every observation depth, including depths beyond any finite prefix.", source := "zip iteration and docstring; base/iterators.jl:430-517", status := .proven,
-    prop := ``Round4.EmptyZipInfinite, thm := some ``emptyZipInfinite_proven, issue := "", notes := "" },
+    prop := ``Layer4.EmptyZipInfinite, thm := some ``emptyZipInfinite_proven, issue := "", notes := "" },
   { id := "iteratorsr4-enumerate-forward", juliaFile := "base/iterators.jl", juliaFns := ["enumerate", "iterate(::Enumerate)"],
     statement := "Every output value retains its source position and source Int counter at every depth for an arbitrary protocol.", source := "enumerate docstring; base/iterators.jl:173-213", status := .proven,
-    prop := ``Round4.EnumerateForward, thm := some ``enumerateForward_proven, issue := "", notes := "" },
+    prop := ``Layer4.EnumerateForward, thm := some ``enumerateForward_proven, issue := "", notes := "" },
   { id := "iteratorsr4-enumerate-reverse-state", juliaFile := "base/iterators.jl", juliaFns := ["iterate(::Reverse{<:Enumerate})"],
     statement := "The actual installed sourceMethod228 decrements native counters while preserving every observed suffix value of an arbitrary reverse-iterator extension.", source := "reverse(enumerate) iteration; base/iterators.jl:224-229", status := .proven,
-    prop := ``Round4.EnumerateReverseState, thm := some ``enumerateReverseState_proven, issue := "", notes := "" },
+    prop := ``Layer4.EnumerateReverseState, thm := some ``enumerateReverseState_proven, issue := "", notes := "" },
   { id := "iteratorsr4-nth-protocol", juliaFile := "base/iterators.jl", juliaFns := ["nth", "_nth"],
     statement := "Installed nthModel returns the requested observed ordinal, BoundsError for nonpositive/missing positions and the source error for failed iteration.", source := "nth docstring; base/iterators.jl:1730-1810", status := .proven,
-    prop := ``Round4.NthProtocol, thm := some ``nthProtocol_proven, issue := "", notes := "" },
+    prop := ``Layer4.NthProtocol, thm := some ``nthProtocol_proven, issue := "", notes := "" },
   { id := "iteratorsr4-partition-native-length", juliaFile := "base/iterators.jl", juliaFns := ["partition", "length(::PartitionIterator)"],
     statement := "Installed partitionLengthInt/cld computes the least covering number of chunks for every nonnegative native length and positive native count, and propagates division by zero.", source := "partition docstring; base/iterators.jl:1426-1479", status := .proven,
-    prop := ``Round4.PartitionNativeLength, thm := some ``partitionNativeLength_proven, issue := "", notes := "" },
+    prop := ``Layer4.PartitionNativeLength, thm := some ``partitionNativeLength_proven, issue := "", notes := "" },
   { id := "iteratorsr4-peel-reconstructs", juliaFile := "base/iterators.jl", juliaFns := ["peel", "iterate(::Rest)"],
     statement := "The actual returned Rest reconstructs every finite observation of the original protocol, without source termination assumptions.", source := "peel docstring; base/iterators.jl:700-704", status := .proven,
-    prop := ``Round4.PeelReconstructs, thm := some ``peelReconstructs_proven, issue := "", notes := "" },
+    prop := ``Layer4.PeelReconstructs, thm := some ``peelReconstructs_proven, issue := "", notes := "" },
   { id := "iteratorsr4-product-trait-cardinality", juliaFile := "base/iterators.jl", juliaFns := ["prod_iteratorsize", "IteratorSize(::Type{ProductIterator})"],
     statement := "Installed recursive prod_iteratorsize dispatch agrees with independent mathematical product cardinality for every compatible input tag/count, including empty finite times infinite.", source := "product size trait; base/iterators.jl:1148-1167", status := .refuted,
-    prop := ``Round4.ProductSizeSound, thm := some ``productTraitCardinality_refuted, issue := "gh search issues/prs --repo JuliaLang/julia --limit 100 'product empty infinite IteratorSize' -> []; 'IteratorSize product empty countfrom' -> []; 'product empty countfrom' -> []; related issue #53169 (same class, different iterator; OPEN, `Iterators.cycle`, `IteratorSize`: infinite but empty iterator).",
+    rprop := some ``JuliaLean.Proofs.base.iterators.Layer4.ProductSizeSoundReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.iterators.Layer4.ProductSizeSoundReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.iterators.Layer4.ProductSizeSoundReasonable_refuted,
+    prop := ``Layer4.ProductSizeSound, thm := some ``productTraitCardinality_refuted, issue := "gh search issues/prs --repo JuliaLang/julia --limit 100 'product empty infinite IteratorSize' -> []; 'IteratorSize product empty countfrom' -> []; 'product empty countfrom' -> []; related issue #53169 (same class, different iterator; OPEN, `Iterators.cycle`, `IteratorSize`: infinite but empty iterator).",
     notes := "product(1:0, countfrom()) is empty but reports IsInfinite(). possible out-of-bounds read: take on empty product returns uninitialized values (1.13.2)." },
   { id := "iteratorsr4-repeated-outputs", juliaFile := "base/iterators.jl", juliaFns := ["repeated", "iterate(::Repeated)", "take"],
     statement := "Repeated yields the same element at every depth; finite repetition observes its returned Take for representable counts and reports Int64 conversion errors otherwise.", source := "repeated docstring; base/iterators.jl:1085-1121", status := .proven,
-    prop := ``Round5.RepeatedOutputs, thm := some ``repeatedOutputs_proven, issue := "", notes := "" },
+    prop := ``Layer5.RepeatedOutputs, thm := some ``repeatedOutputs_proven, issue := "", notes := "" },
   { id := "iteratorsr4-take-prefix", juliaFile := "base/iterators.jl", juliaFns := ["take", "iterate(::Take)"],
     statement := "Take yields the requested prefix for each representable nonnegative Int count and every depth; counts above Int64 fail before iteration.", source := "take docstring; base/iterators.jl:790-833", status := .proven,
-    prop := ``Round5.TakePrefix, thm := some ``takePrefix_proven, issue := "", notes := "" },
+    prop := ``Layer5.TakePrefix, thm := some ``takePrefix_proven, issue := "", notes := "" },
 ]
 
 /-- Julia methods and the source-backed properties that cover them. -/

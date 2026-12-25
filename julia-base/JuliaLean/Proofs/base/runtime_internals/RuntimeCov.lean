@@ -14,11 +14,67 @@ import JuliaLean.Proofs.base.runtime_internals.Methods
 import JuliaLean.Proofs.base.precompilation.runtime_contracts
 import JuliaLean.Proofs.base.precompilation.runtime_orchestration
 import JuliaLean.Proofs.base.initdefs.InitDefsCoverage
+import JuliaLean.Reasonable
 namespace JuliaLean.RuntimeCov
 open JuliaLean.Registry
 open Options CpuId SysInfo InitDefs Client BaseCompiler Layout Fields Modules TypePreds Methods Precompilation
 open PrecompilationMore
 open InitDefsCoverage
+open JuliaLean.Reasonable
+
+def AllCyclesReportedReasonable : Prop :=
+  ∀ (g : Graph) (root a b : Node), ReasonableInt (g.length : Int) →
+    ReasonableInt (root : Int) → ReasonableInt (a : Int) → ReasonableInt (b : Int) →
+    (∀ row ∈ g, ReasonableInt (row.2.length : Int)) →
+    reachable 8 g root a = true → reachable 8 g root b = true →
+    edge g a b = true → edge g b a = true →
+    cycleReported (scanPkg 16 g root ⟨[], [], []⟩).2.cycles a b = true
+
+theorem AllCyclesReportedReasonable_weaken (h : AllCyclesReported) : AllCyclesReportedReasonable :=
+  fun g root a b _ _ _ _ _ => h g root a b
+
+theorem AllCyclesReportedReasonable_refuted : ¬ AllCyclesReportedReasonable := by
+  intro h
+  let g : Graph := [(0, [1]), (1, [0, 2]), (2, [3]), (3, [2])]
+  have bad := h g 0 0 1 (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  change false = true at bad
+  cases bad
+
+private abbrev reasonablePath (s : InitDefs.Str) : Prop := ReasonableInt (s.length : Int)
+
+def DepotPathNoDuplicatesReasonable : Prop :=
+  ∀ (env : Option InitDefs.Str) (sep : Char) (eu : InitDefs.Str → InitDefs.Str)
+    (u b1 b2 : InitDefs.Str),
+    reasonablePath (env.getD []) → reasonablePath u → reasonablePath b1 → reasonablePath b2 →
+    (initDepotPath env sep eu u b1 b2).Nodup
+
+theorem DepotPathNoDuplicatesReasonable_weaken (h : DepotPathNoDuplicates) :
+    DepotPathNoDuplicatesReasonable := fun env sep eu u b1 b2 _ _ _ _ => h env sep eu u b1 b2
+
+theorem DepotPathNoDuplicatesReasonable_refuted : ¬ DepotPathNoDuplicatesReasonable := by
+  intro h
+  have bad := h (some [':', 'u']) ':' id ['u'] ['a'] ['b']
+    (by decide) (by decide) (by decide) (by decide)
+  revert bad
+  decide
+
+def LoadPathNamedEnvReasonable : Prop :=
+  ∀ (e : ExpandEnv) (name : InitDefs.Str),
+    reasonablePath name → ReasonableInt (e.depots.length : Int) →
+    name ∉ [[], ['.'], ['t', 'e', 'm', 'p'], ['s', 't', 'd', 'l', 'i', 'b'], ['s', 'c', 'r', 'i', 'p', 't']] →
+    ¬ (['s', 'c', 'r', 'i', 'p', 't', '/'].isPrefixOf name) → '#' ∉ name →
+    loadPathExpand e ('@' :: name) = namedSearch e name
+
+theorem LoadPathNamedEnvReasonable_weaken (h : LoadPathNamedEnv) : LoadPathNamedEnvReasonable :=
+  fun e name _ _ => h e name
+
+theorem LoadPathNamedEnvReasonable_refuted : ¬ LoadPathNamedEnvReasonable := by
+  intro h
+  have bad := h scriptsEnv ['s', 'c', 'r', 'i', 'p', 't', 's']
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  revert bad
+  decide
 
 /-- Registry entries of this area. -/
 def entries : List Entry := [
@@ -134,6 +190,8 @@ def entries : List Entry := [
     statement := "Every reachable two-node dependency cycle is included in the cycle list used by the precompilation diagnostic."
     source := "base/precompilation.jl:924-992; diagnostic distinguishes cycle members from dependants", status := .refuted
     prop := ``AllCyclesReported, thm := some ``allCyclesReported_refuted
+    rprop := some ``AllCyclesReportedReasonable, rweaken := some ``AllCyclesReportedReasonable_weaken
+    rstatus := .refuted, rthm := some ``AllCyclesReportedReasonable_refuted
     issue := "none found (queries: precompilation circular dependency omitted cycle; scan_deps cycle precompile; excluded_circular_deps_explanation)"
     notes := "Counterexample: X and Y form one cycle, Z and W form another, and X also depends on Z; only the Z-W cycle is reported." },
 
@@ -173,6 +231,8 @@ def entries : List Entry := [
     statement := "init_depot_path produces a DEPOT_PATH without duplicate entries."
     source := "base/initdefs.jl (append_bundled_depot_path! deduplicates)", status := .refuted
     prop := ``DepotPathNoDuplicates, thm := some ``depotPathNoDuplicates_refuted
+    rprop := some ``DepotPathNoDuplicatesReasonable, rweaken := some ``DepotPathNoDuplicatesReasonable_weaken
+    rstatus := .refuted, rthm := some ``DepotPathNoDuplicatesReasonable_refuted
     issue := "none found (queries: JULIA_DEPOT_PATH duplicate; DEPOT_PATH duplicate entries)" },
   { id := "runtimecov-load-path-documented", juliaFile := "base/initdefs.jl"
     juliaFns := ["init_load_path", "parse_load_path"]
@@ -184,6 +244,8 @@ def entries : List Entry := [
     statement := "Named environments other than @script itself, such as @scripts, are looked up as named environments."
     source := "base/initdefs.jl LOAD_PATH docstring (@name entries)", status := .refuted
     prop := ``LoadPathNamedEnv, thm := some ``loadPathNamedEnv_refuted
+    rprop := some ``LoadPathNamedEnvReasonable, rweaken := some ``LoadPathNamedEnvReasonable_weaken
+    rstatus := .refuted, rthm := some ``LoadPathNamedEnvReasonable_refuted
     issue := "none found (queries: @script load path named environment; load_path_expand @script; related issue #55069)" },
   { id := "runtimecov-client", juliaFile := "base/client.jl"
     juliaFns := ["repl_color", "error_color", "warn_color", "info_color", "debug_color", "input_color", "answer_color",

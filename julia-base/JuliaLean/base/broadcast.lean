@@ -6105,9 +6105,9 @@ end JuliaLean.base.broadcast
 namespace JuliaLean.base.broadcast.Models1Group12
 
 /-!
-## Models batch 1, group 12: closed scalar-destination dispatch
+## Closed scalar-destination dispatch
 
-These additions leave all numbered baseline declarations unchanged. Method names
+Method names
 refer to the selected Julia overload; Julia's dispatch itself remains trusted.
 -/
 
@@ -6801,8 +6801,8 @@ def combineEmpty {W L : Type} (ops : DefaultStyle.Ops W L)
 
 /-- Dispatch the splatted style query of base/broadcast.jl:181. A nonempty
 argument tuple dispatches on its unfixed component types, so that selected
-callee is retained at the existing CoreOps.call boundary under the packet's
-dispatch-parameter rule. The zero-argument call has no such type-dependent
+callee is retained at the existing CoreOps.call boundary under the open-dispatch
+rule. The zero-argument call has no such type-dependent
 selection and uses its explicit Base body. Tuple splatting is the slots in
 source order, with no invented element conversion or element evaluation. -/
 -- Source: base/broadcast.jl:181-183 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -6874,7 +6874,7 @@ type, the three property accesses left to right, the selected constructor, and
 then the independently evaluated assertion type. The installed typeassert
 retains its exact TypeError and throw point. Property access and constructor
 calls dispatch on unfixed wrapper/style/type parameters, so they use the
-existing CoreOps.call boundary under the current packet rule. No law about a
+existing CoreOps.call boundary under the open-dispatch rule. No law about a
 custom property or constructor is assumed. The method does not inline the
 separately selected constructor189, whose own new-lowering is a different task.
 No return-field-preservation promise would hold for all allowed dispatchers. -/
@@ -7111,7 +7111,7 @@ structure Bindings (L : Type) where
 /-- The Boolean DefaultArrayStyle allocation adapter. Neither dims nor the
 array rank parameter is narrowed. Although BitArray is a fixed UnionAll type
 binding, the selected similar method also depends on the completely unspecified
-dims type; that dispatched callee remains open under the packet's rule.
+dims type; that dispatched callee remains open under the open-dispatch rule.
 The unused wrapper is retained as an input solely to state noninterference.
 Source reference: base/broadcast.jl:232. -/
 -- Source: base/broadcast.jl:232-233 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -8006,7 +8006,7 @@ open JuliaLean.base.expr (Value)
 open JuliaLean.base.boot (CoreOps CoreM)
 
 /-- Fixed source type bindings, with native Int represented by Core.Int64
-on this packet's 64-bit runtime. Constructor method selection still depends
+on the target's 64-bit runtime. Constructor method selection still depends
 on the unspecified source argument type. Julia source: base/broadcast.jl:543-544. -/
 -- Source: base/broadcast.jl:543-544 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- axistype(a::OneTo, b::OneTo) = OneTo{Int}(a)
@@ -8929,7 +8929,7 @@ passed to newindex; the array reference obtained before remapping is then
 indexed with its returned coordinate. Thus getter/remapper mutations cannot
 cause an invented second b.x read. All Extruded parameters, index types and
 intermediate result types remain unfixed; the selected calls are open under
-the packet rule. The incoming @propagate_inbounds context is retained through
+the open-dispatch rule. The incoming @propagate_inbounds context is retained through
 the existing contextual CoreOps interface. Julia source: base/broadcast.jl:670;
 doc/src/devdocs/boundscheck.md:70-79. -/
 -- Source: base/broadcast.jl:670-670 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -16001,3 +16001,15 @@ def countedBroadcastMul (r : RngLen) (x : Num) (scalarLeft : Bool := false) : Jl
   countedNew element.ty ref stride r.len r.offset
 
 end JuliaLean.Ranges
+
+namespace JuliaLean.base.broadcast.Material
+
+/-- Tuple dispatch for `preprocess_args` (lines 1010-1012), with the distinct
+empty and singleton routes of the source. -/
+def preprocessTuple {m : Type → Type} [Monad m] {D A B : Type}
+    (preprocess : D → A → m B) (destination : D) : List A → m (List B)
+  | [] => pure (m1012 destination)
+  | [x] => m1011 preprocess destination x
+  | x :: y :: tail => m1010 preprocess destination x (y :: tail)
+
+end JuliaLean.base.broadcast.Material

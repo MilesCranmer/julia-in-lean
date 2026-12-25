@@ -60,3 +60,6 @@ duplicates:
 lean:
   property: JuliaLean.Sort.RangeSearchEmptyCorrect
   theorem: JuliaLean.Sort.rangeSearchEmptyCorrect_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.Layer17.RangeSearchEmptyCorrectReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

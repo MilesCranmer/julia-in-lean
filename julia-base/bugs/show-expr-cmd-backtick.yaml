@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.CmdLiteralLexes
   theorem: JuliaLean.Show.cmdLiteralLexes_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.CmdLiteralLexesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

@@ -51,3 +51,6 @@ duplicates:
 lean:
   property: JuliaLean.Multidim.CartesianEqArrays
   theorem: JuliaLean.Multidim.cartesianEqArrays_refuted
+  notes: |
+    JuliaLean.Proofs.base.multidimensional.CartesianEqArraysReasonable_refuted
+    (`JuliaLean/Proofs/base/multidimensional/verified_witnesses.lean`) compiles with the same witness.

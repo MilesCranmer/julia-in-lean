@@ -9,14 +9,10 @@ link fields, list endpoints, and wait-entry owner slots remain explicit in the h
 -/
 
 /-!
-PROPOSAL: mechanical migration of existing unapproved legacy callers only.
-All original registry IDs/statuses are retained; none is approved by this file.
-Existing callback-law, assumed-success, private-subject, detached-list identity,
-generic type and error-state defects remain. Native count comparisons now use
+The statements still assume callback laws and successful calls, and do not
+represent detached-list identity or error states. Native count comparisons use
 the Int64 residue of the mathematical reference count, matching the repaired
-counter type instead of imposing an artificial heap-size bound. The two finite
-observation collectors keep their original Except signatures. These legacy
-formulas are not new public property drafts; see the separate disposition table.
+counter type instead of imposing an artificial heap-size bound.
 -/
 
 namespace JuliaLean.Proofs.base.linked_list
@@ -566,8 +562,8 @@ eltype@162: the concrete type or Any result is its complete behavior and is mirr
 end JuliaLean.Proofs.base.linked_list
 
 
-/-! Group 24: checked linked-list results and reusable finite-chain facts. -/
-namespace JuliaLean.ChatGPT.Batch4.Group24
+/-! Linked-list results and reusable finite-chain facts. -/
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean.base.linked_list JuliaLean.Proofs.base.linked_list
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -2097,9 +2093,9 @@ theorem llSetQueueAlong_chain {α : Type} (h : Heap α) (head : Option NodeId)
 
 
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean.base.linked_list JuliaLean.Proofs.base.linked_list
 
 /-- Replacing one node without changing its queue preserves all owner observations. -/
@@ -2375,9 +2371,9 @@ theorem llIntrusiveAppend : JuliaLean.Proofs.base.linked_list.IntrusiveAppendSpe
   · intro α h q
     exact llAppendSelf h q
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean.base.linked_list JuliaLean.Proofs.base.linked_list
 
 abbrev llDeleteSearch {α : Type} : Heap α → NodeId → NodeId → NodeId →
@@ -2858,13 +2854,12 @@ theorem llPopLinked_of_run {α : Type} {h h' : Heap α} {q q' : LinkedList α}
   simp [popLinked, popIntrusive, run, lookup', bind, ExceptT.bind,
     ExceptT.bindCont, ExceptT.pure, pure, Option.bind, ExceptT.mk]
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
-/-! Completed batch 9 group 17 linked-list properties. -/
 
-namespace JuliaLean.ChatGPT.Batch9.Group17
+namespace JuliaLean.Derived.Topic9.Group17
 open JuliaLean.base.linked_list JuliaLean.Proofs.base.linked_list
-open JuliaLean.ChatGPT.Batch4.Group24
+open JuliaLean.Derived.Topic4.Group24
 
 /-- linked-list-intrusive-pop: Tail removal returns and detaches the tail. -/
 theorem LinkedListIntrusivePop_proven : JuliaLean.Proofs.base.linked_list.IntrusivePopSpec := by
@@ -2950,9 +2945,127 @@ theorem LinkedListBoxedPop_proven : JuliaLean.Proofs.base.linked_list.LinkedPopS
   · intro α h q _ tail
     exact llPopLinkedEmpty h q tail
 
-end JuliaLean.ChatGPT.Batch9.Group17
+end JuliaLean.Derived.Topic9.Group17
 
 namespace JuliaLean.Proofs.base.linked_list
+
+open JuliaLean.base.linked_list
+open JuliaLean.Derived.Topic4.Group24
+
+/- Bounds below are the unfolded ReasonableInt condition on nonnegative inputs.
+   Object identities are bounded conservatively, as are all stored lengths and
+   numeric link metadata. Payloads are opaque and undergo no arithmetic here. -/
+private def llTailOptionalReasonable : Option Nat → Prop
+  | none => True
+  | some n => n ≤ 2 ^ 31
+
+private def llTailSlotReasonable (slot : WaitSlot) : Prop :=
+  llTailOptionalReasonable slot.owner ∧ llTailOptionalReasonable slot.next ∧
+    slot.aux.toNat ≤ 2 ^ 31
+
+private def llTailNodeReasonable {α : Type} (node : HeapNode α) : Prop :=
+  llTailOptionalReasonable node.next ∧ llTailOptionalReasonable node.queue ∧
+    llTailOptionalReasonable node.task ∧ node.slots.length ≤ 2 ^ 31 ∧
+    ∀ slot ∈ node.slots, llTailSlotReasonable slot
+
+private def llTailHeapReasonable {α : Type} (h : Heap α) : Prop :=
+  h.nodes.length ≤ 2 ^ 31 ∧ h.nextNode ≤ 2 ^ 31 ∧ h.nextList ≤ 2 ^ 31 ∧
+    h.tasksWaitingOn.length ≤ 2 ^ 31 ∧
+    (∀ id node, (id, node) ∈ h.nodes → id ≤ 2 ^ 31 ∧ llTailNodeReasonable node) ∧
+    (∀ task node, (task, node) ∈ h.tasksWaitingOn →
+      task ≤ 2 ^ 31 ∧ llTailOptionalReasonable node)
+
+private def llTailListReasonable {α : Type} (q : InvasiveLinkedList α) : Prop :=
+  q.id ≤ 2 ^ 31 ∧ llTailOptionalReasonable q.head ∧ llTailOptionalReasonable q.tail
+
+private def llTailActionReasonable : ListAction → Prop
+  | .push node => node ≤ 2 ^ 31
+  | .pushfirst node => node ≤ 2 ^ 31
+  | .pop => True
+  | .popfirst => True
+  | .delete node => node ≤ 2 ^ 31
+
+private def llTailActionsReasonable (actions : List ListAction) : Prop :=
+  actions.length ≤ 2 ^ 31 ∧ ∀ action ∈ actions, llTailActionReasonable action
+
+private theorem llTailPowerPositive (n : Nat) : 1 ≤ 2 ^ n := by
+  induction n with
+  | zero => decide
+  | succ n ih =>
+      rw [Nat.pow_succ]
+      omega
+
+private theorem llTailSmallReasonable {n : Nat} (small : n ≤ 2) : n ≤ 2 ^ 31 := by
+  have positive := llTailPowerPositive 30
+  have step : 2 ^ 31 = 2 ^ 30 * 2 := Nat.pow_succ 2 30
+  omega
+
+private theorem llTailWitnessHeapReasonable : llTailHeapReasonable llStaleNextHeap := by
+  have zeroBound : 0 ≤ 2 ^ 31 := Nat.zero_le _
+  have oneBound : 1 ≤ 2 ^ 31 := llTailSmallReasonable (by decide)
+  have twoBound : 2 ≤ 2 ^ 31 := llTailSmallReasonable (by decide)
+  refine ⟨twoBound, twoBound, twoBound, zeroBound, ?_, ?_⟩
+  · intro id node member
+    simp only [llStaleNextHeap, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with equal | equal
+    · cases equal
+      refine ⟨zeroBound, oneBound, True.intro, True.intro, zeroBound, ?_⟩
+      intro slot member
+      cases member
+    · cases equal
+      refine ⟨oneBound, True.intro, oneBound, True.intro, zeroBound, ?_⟩
+      intro slot member
+      cases member
+  · intro task node member
+    cases member
+
+private theorem llTailWitnessListReasonable : llTailListReasonable llStaleNextList := by
+  exact ⟨Nat.zero_le _, True.intro, True.intro⟩
+
+private theorem llTailWitnessActionsReasonable : llTailActionsReasonable [.push 0] := by
+  refine ⟨llTailSmallReasonable (by decide), ?_⟩
+  intro action member
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  cases member
+  exact Nat.zero_le _
+
+/-- The action-sequence contract with numeric input bounds added.
+The resulting heap and list are outputs and remain unrestricted. -/
+def LinkedListWellFormedReasonable : Prop :=
+  ∀ {α : Type} (h : Heap α) (q : InvasiveLinkedList α) (actions : List ListAction)
+    (h' : Heap α) (q' : InvasiveLinkedList α),
+    llTailHeapReasonable h → llTailListReasonable q → llTailActionsReasonable actions →
+    intrusiveWellFormed h q →
+    runIntrusiveActions h q actions = some (.ok (h', q')) →
+    intrusiveWellFormed h' q' ∧
+      ∀ (other : InvasiveLinkedList α), llTailListReasonable other →
+        other.id ≠ q'.id → intrusiveWellFormed h' other →
+        ∀ id, id ≤ 2 ^ 31 →
+          id ∈ intrusiveNodes h' q' → id ∉ intrusiveNodes h' other
+
+theorem LinkedListWellFormedReasonable_weaken :
+    LinkedListWellFormed → LinkedListWellFormedReasonable := by
+  intro contract α h q actions h' q' _ _ _ initial run
+  apply And.intro
+  · apply (contract h q actions h' q' initial run).1
+  · intro other _ different otherWellFormed id _ member
+    apply (contract h q actions h' q' initial run).2 other different otherWellFormed id member
+
+theorem LinkedListWellFormedReasonable_refuted : ¬ LinkedListWellFormedReasonable := by
+  intro contract
+  have after :=
+    (contract llStaleNextHeap llStaleNextList [.push 0]
+      llStaleNextHeapAfter llStaleNextListAfter
+      llTailWitnessHeapReasonable llTailWitnessListReasonable
+      llTailWitnessActionsReasonable llStaleNext_initial llStaleNext_action).1
+  apply llStaleNext_tailMismatch
+  exact after.2.2.2.1
+
+theorem LinkedListWellFormed_refuted : ¬ LinkedListWellFormed := by
+  intro contract
+  apply LinkedListWellFormedReasonable_refuted
+  apply LinkedListWellFormedReasonable_weaken
+  apply contract
 
 open JuliaLean.Registry
 def entries : List Entry := [
@@ -2961,18 +3074,24 @@ def entries : List Entry := [
       "popfirst!(::ILLRef)", "list_deletefirst!(::ILLRef)", "_list_deletefirst!"]
     statement := "Every successful sequence of intrusive pushes, pops and identity deletions preserves a unique chain, matching head and tail, consistent next and queue links, and membership in at most one list."
     source := "base/linked_list.jl:3-13,64-142; queue ownership and endpoint invariants"
-    status := .todo, prop := ``LinkedListWellFormed, thm := none, notes := "Prop allows a successful push to retain a stale successor on an unqueued node; its input conditions do not exclude the resulting malformed list." },
+    status := .refuted, refutationEvidence := .runtime,
+    prop := ``LinkedListWellFormed, thm := some ``LinkedListWellFormed_refuted,
+    rprop := some ``LinkedListWellFormedReasonable,
+    rweaken := some ``LinkedListWellFormedReasonable_weaken,
+    rstatus := .refuted, rthm := some ``LinkedListWellFormedReasonable_refuted,
+    issue := "none found (queries: IntrusiveLinkedList stale next; IntrusiveLinkedList push next queue; linked_list push stale successor; IntrusiveLinkedList corruption)",
+    notes := "Pushing a node with queue = nothing and a stale next pointing into another list succeeds, corrupts q.tail, and leaves shared reachability; release 1.13.2 and nightly reproduce (bugs/tasks-linked-list-wellformed.yaml)." },
   { id := "tasks-coverage-linked-generic", juliaFile := "base/linked_list.jl"
     juliaFns := ["IntrusiveLinkedList", "iterate", "isempty", "length", "list_append!!",
       "push!", "pushfirst!", "pop!", "popfirst!", "list_deletefirst!", "_list_deletefirst!"]
     statement := "The intrusive constructor, iteration, emptiness, length, insertion, removal, identity deletion and append preserve their specified head-to-tail node-chain behavior; self-append and duplicate insertion raise errors."
     source := "base/linked_list.jl:3-143; identity order, queue ownership, and self-append error"
-    status := .proven, prop := ``LinkedGenericBodies, thm := some ``JuliaLean.ChatGPT.Batch9.Group17.TasksCoverageLinkedGeneric_proven },
+    status := .proven, prop := ``LinkedGenericBodies, thm := some ``JuliaLean.Derived.Topic9.Group17.TasksCoverageLinkedGeneric_proven },
   { id := "linked-list-intrusive-iterate", juliaFile := "base/linked_list.jl"
     juliaFns := ["iterate(q::IntrusiveLinkedList)", "iterate(q::IntrusiveLinkedList{T}, v::T) where {T}"]
     statement := "Iteration returns every inserted node identity exactly once in next-link order and then stops."
     source := "base/linked_list.jl:24-25"
-    status := .proven, prop := ``IntrusiveIterationSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListIntrusiveIterate },
+    status := .proven, prop := ``IntrusiveIterationSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListIntrusiveIterate },
   { id := "linked-list-intrusive-isempty", juliaFile := "base/linked_list.jl"
     juliaFns := ["isempty(q::IntrusiveLinkedList)", "isempty(qr::ILLRef)"]
     statement := "An intrusive list and its ILLRef report empty exactly when their node chain is empty."
@@ -2982,63 +3101,63 @@ def entries : List Entry := [
     juliaFns := ["length(q::IntrusiveLinkedList)", "length(qr::ILLRef)"]
     statement := "Intrusive list length counts every reachable node with the source's Int64 counter, equal to the node count when representable and using Int64 wrapping otherwise; ILLRef forwards that count."
     source := "base/linked_list.jl:29-37,62"
-    status := .proven, prop := ``IntrusiveLengthSourceSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.intrusiveLengthSourceSpec_proven },
+    status := .proven, prop := ``IntrusiveLengthSourceSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.intrusiveLengthSourceSpec_proven },
   { id := "linked-list-intrusive-push", juliaFile := "base/linked_list.jl"
     juliaFns := ["push!(qr::ILLRef{T}, val::T) where T", "push!(q::IntrusiveLinkedList{T}, val::T) where T"]
     statement := "push! appends a detached node, sets its queue owner, and preserves the chain; pushing an already queued node errors."
     source := "base/linked_list.jl:64-76,112"
-    status := .proven, prop := ``IntrusivePushSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListIntrusivePush },
+    status := .proven, prop := ``IntrusivePushSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListIntrusivePush },
   { id := "linked-list-intrusive-pushfirst", juliaFile := "base/linked_list.jl"
     juliaFns := ["pushfirst!(qr::ILLRef{T}, val::T) where T", "pushfirst!(q::IntrusiveLinkedList{T}, val::T) where T"]
     statement := "pushfirst! prepends a detached node, sets its queue owner, and preserves the chain; pushing an already queued node errors."
     source := "base/linked_list.jl:78-90,113"
-    status := .proven, prop := ``IntrusivePushFirstSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListIntrusivePushfirst },
+    status := .proven, prop := ``IntrusivePushFirstSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListIntrusivePushfirst },
   { id := "linked-list-intrusive-pop", juliaFile := "base/linked_list.jl"
     juliaFns := ["pop!(qr::ILLRef{T}) where {T}", "pop!(q::IntrusiveLinkedList{T}) where T"]
     statement := "pop! returns and detaches the tail node while preserving the remaining chain, and errors on an empty list."
     source := "base/linked_list.jl:92-96,114"
-    status := .proven, prop := ``IntrusivePopSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group17.LinkedListIntrusivePop_proven },
+    status := .proven, prop := ``IntrusivePopSpec, thm := some ``JuliaLean.Derived.Topic9.Group17.LinkedListIntrusivePop_proven },
   { id := "linked-list-intrusive-popfirst", juliaFile := "base/linked_list.jl"
     juliaFns := ["popfirst!(qr::ILLRef{T}) where {T}", "popfirst!(q::IntrusiveLinkedList{T}) where T"]
     statement := "popfirst! returns and detaches the head node while preserving the remaining chain, and errors on an empty list."
     source := "base/linked_list.jl:98-102,115"
-    status := .proven, prop := ``IntrusivePopFirstSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListIntrusivePopfirst },
+    status := .proven, prop := ``IntrusivePopFirstSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListIntrusivePopfirst },
   { id := "linked-list-boxed-iterate", juliaFile := "base/linked_list.jl"
     juliaFns := ["iterate(q::LinkedList)",
       "iterate(q::IntrusiveLinkedList{LLT}, v::LLT) where {LLT<:LinkedListItem}"]
     statement := "LinkedList iteration returns every inserted value once in node order and then stops."
     source := "base/linked_list.jl:163-164"
-    status := .proven, prop := ``LinkedIterationSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListBoxedIterate },
+    status := .proven, prop := ``LinkedIterationSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListBoxedIterate },
   { id := "linked-list-boxed-isempty", juliaFile := "base/linked_list.jl"
     juliaFns := ["isempty(q::IntrusiveLinkedList)"]
     statement := "A LinkedList reports empty exactly when its value sequence is empty."
     source := "base/linked_list.jl:27"
-    status := .proven, prop := ``LinkedIsEmptySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListBoxedIsempty },
+    status := .proven, prop := ``LinkedIsEmptySpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListBoxedIsempty },
   { id := "linked-list-boxed-length", juliaFile := "base/linked_list.jl"
     juliaFns := ["length(q::IntrusiveLinkedList)"]
     statement := "LinkedList length counts every iterated value with the source's Int64 counter, equal to the value count when representable and using Int64 wrapping otherwise."
     source := "base/linked_list.jl:29-37"
-    status := .proven, prop := ``LinkedLengthSourceSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.linkedLengthSourceSpec_proven },
+    status := .proven, prop := ``LinkedLengthSourceSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.linkedLengthSourceSpec_proven },
   { id := "linked-list-boxed-push", juliaFile := "base/linked_list.jl"
     juliaFns := ["push!(q::LinkedList{T}, val::T) where {T}"]
     statement := "LinkedList push! allocates one fresh item node and appends the value with the correct queue owner."
     source := "base/linked_list.jl:165"
-    status := .proven, prop := ``LinkedPushSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListBoxedPush },
+    status := .proven, prop := ``LinkedPushSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListBoxedPush },
   { id := "linked-list-boxed-pushfirst", juliaFile := "base/linked_list.jl"
     juliaFns := ["pushfirst!(q::LinkedList{T}, val::T) where {T}"]
     statement := "LinkedList pushfirst! allocates one fresh item node and prepends the value with the correct queue owner."
     source := "base/linked_list.jl:166"
-    status := .proven, prop := ``LinkedPushFirstSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListBoxedPushfirst },
+    status := .proven, prop := ``LinkedPushFirstSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListBoxedPushfirst },
   { id := "linked-list-boxed-pop", juliaFile := "base/linked_list.jl"
     juliaFns := ["pop!(q::LinkedList)"]
     statement := "LinkedList pop! returns and removes the final value, clears its node links, and errors on an empty list."
     source := "base/linked_list.jl:167"
-    status := .proven, prop := ``LinkedPopSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group17.LinkedListBoxedPop_proven },
+    status := .proven, prop := ``LinkedPopSpec, thm := some ``JuliaLean.Derived.Topic9.Group17.LinkedListBoxedPop_proven },
   { id := "linked-list-boxed-popfirst", juliaFile := "base/linked_list.jl"
     juliaFns := ["popfirst!(q::LinkedList)"]
     statement := "LinkedList popfirst! returns and removes the first value, clears its node links, and errors on an empty list."
     source := "base/linked_list.jl:168"
-    status := .proven, prop := ``LinkedPopFirstSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group24.LinkedListBoxedPopfirst },
+    status := .proven, prop := ``LinkedPopFirstSpec, thm := some ``JuliaLean.Derived.Topic4.Group24.LinkedListBoxedPopfirst },
 ]
 
 end JuliaLean.Proofs.base.linked_list

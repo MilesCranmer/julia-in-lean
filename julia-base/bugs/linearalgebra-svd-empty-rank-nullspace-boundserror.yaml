@@ -1,0 +1,87 @@
+id: linearalgebra-svd-empty-rank-nullspace-boundserror
+title: "rank(F::SVD) and nullspace(F::SVD) crash with BoundsError on empty SVDs (0x0, 0x3, 3x0)"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/svd.jl]
+functions: ["rank(S::SVD; atol, rtol)", "nullspace(F::SVD; atol, rtol)"]
+summary: |
+  In `stdlib/LinearAlgebra/src/svd.jl:275-278`, `rank(S::SVD; atol, rtol)` unconditionally
+  computes `tol = max(atol, rtol*S.S[1])` without checking `isempty(S.S)`. For any empty
+  matrix (`zeros(0, 0)`, `zeros(0, 3)`, `zeros(3, 0)`), `svd(A)` has an empty singular-value
+  vector `S.S`, so `rank(svd(A))` (and `rank(svd(A); rtol=1e-6)`) throws
+  `BoundsError: attempt to access 0-element Vector{Float64} at index [1]`. On master,
+  `nullspace(F::SVD)` (`svd.jl:643-647`) calls `rank(F; atol, rtol)` and fails with the
+  same `BoundsError`. By contrast, `rank(zeros(0, 0)) == 0`, `rank(zeros(0, 3)) == 0`, and
+  `nullspace(zeros(0, 3))` returns the `3×3` identity matrix.
+likelihood: |
+  Any algorithm that precomputes `F = svd(A)` and reuses it for `rank(F)` or `nullspace(F)`
+  crashes whenever `A` has zero rows or zero columns.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  rank(zeros(0, 0))                       # 0
+  rank(svd(zeros(0, 0)))                  # BoundsError at index [1]
+  rank(svd(zeros(0, 3)))                  # BoundsError at index [1]
+  rank(svd(zeros(3, 0)))                  # BoundsError at index [1]
+  rank(svd(zeros(0, 0)); rtol=1e-6)       # BoundsError at index [1]
+  # On Julia master (where nullspace(::SVD) exists):
+  nullspace(svd(zeros(0, 3)))             # BoundsError at index [1]
+output:
+  release: |
+    rank(zeros(0, 0)) = 0
+    rank(svd(zeros(0, 0))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    rank(svd(zeros(0, 3))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    rank(svd(zeros(3, 0))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    rank(svd(zeros(0, 0)); rtol=1e-6) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    REPRODUCED linearalgebra-svd-empty-rank-nullspace-boundserror
+  nightly: |
+    rank(zeros(0, 0)) = 0
+    rank(svd(zeros(0, 0))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    rank(svd(zeros(0, 3))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    rank(svd(zeros(3, 0))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    rank(svd(zeros(0, 0)); rtol=1e-6) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    nullspace(svd(zeros(0, 3))) = BoundsError: BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    REPRODUCED linearalgebra-svd-empty-rank-nullspace-boundserror
+reproduced: {release: true, nightly: true}
+expected: |
+  `rank(svd(A))` should return `0` for any empty matrix `A` (`0×0`, `0×n`, `m×0`), matching
+  `rank(A)`, and `nullspace(svd(A))` should return the `n × n` identity basis (or `copy(F.Vt')`)
+  matching `nullspace(A)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `rank(A::AbstractMatrix)` (`stdlib/LinearAlgebra/src/generic.jl:1130`) explicitly handles
+  empty matrices via `isempty(A) && return 0`, and `rank(S::SVD)` is documented at
+  `stdlib/LinearAlgebra/src/svd.jl:263-274` as computing the numerical rank of the
+  factorized matrix `S`.
+cause: |
+  `stdlib/LinearAlgebra/src/svd.jl:275-278`:
+      function rank(S::SVD; atol::Number=zero(eltype(S.S)), rtol::Real = (min(size(S)...)*eps(real(float(eltype(S))))))
+          tol = max(atol, rtol*S.S[1])
+          count(>(tol), S.S)
+      end
+  Missing `isempty(S.S) && return 0` guard before indexing `S.S[1]`. `nullspace(F::SVD)` at
+  `svd.jl:643-647` delegates directly to `rank(F; atol, rtol)`.
+possible_fix: |
+  Add `isempty(S.S) && return 0` as the first line of `rank(S::SVD; atol, rtol)` (note also
+  that `nullspace(F::SVD)` will need `svd(A; full=true)` or an appropriate fallback for
+  `0×n` thin SVDs where `F.Vt` has 0 rows).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "rank SVD empty OR nullspace SVD empty" --limit 10'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 40'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    Open LinearAlgebra.jl PR #1973 addresses Inf/NaN singular values in `rank`/`nullspace`
+    and still lacks an `isempty(S)` guard in `_rank_svdvals` (crashing whenever `rtol > 0`).
+    PR #1972 only fixed `rank(::QRPivoted)`.
+lean:
+  property: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraSvdEmptyRankNullspaceOob.SvdRankAndNullspaceValid
+  theorem: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraSvdEmptyRankNullspaceOob.svdRankAndNullspaceValid_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraSvdEmptyRankNullspaceOob.svdRankAndNullspaceValid_refuted
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraSvdEmptyRankNullspaceOob.svdRankAndNullspaceValid_reasonable_refuted
+    Sanity & witness theorems: svdRank_2x3_ok, svdRank_empty_oob in
+    JuliaLean/Proofs/Bugs/LinalgEmptyInputs.lean.

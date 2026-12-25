@@ -51,5 +51,9 @@ duplicates:
     - {number: 59869, state: open, relation: related}
   queries: ["issues: count init", "issues: count init BitArray", "issues: bitcount init overflow", "issues: count init UInt8", "prs: bitcount", "prs: count init"]
 lean:
-  property: JuliaLean.BitArrays.CountAgrees
-  theorem: JuliaLean.BitArrays.countAgrees_refuted
+  property: JuliaLean.BitArrays.CountAgreesReasonable
+  theorem: JuliaLean.BitArrays.CountAgreesReasonable_refuted
+  notes: |
+    The full count property for the source-level model is still open. The refutation below covers its reasonable-input version.
+    Compiled reasonable-input refutation:
+    - JuliaLean.BitArrays.CountAgreesReasonable_refuted (`JuliaLean/Proofs/base/bitarray/findnext.lean`)

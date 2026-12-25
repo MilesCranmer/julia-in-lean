@@ -168,9 +168,13 @@ let
 end
 ```
 -/
-def hashUUID (hash : {T : Type} → T → U64 → U64) (uuid : UUID) (h : U64) : U64 :=
+def hashUUIDSelected (hashWord : U64 → U64 → U64)
+    (hashTuple : (U64 × U64) → U64 → U64) (uuid : UUID) (h : U64) : U64 :=
   let uuidHashSeed : U64 := JInt.lit .u64 0xd06fa04f86f11b53
-  hash uuidHashSeed (hash (convertUUIDToTuple2 uuid) h)
+  hashWord uuidHashSeed (hashTuple (convertUUIDToTuple2 uuid) h)
+
+def hashUUID (hash : {T : Type} → T → U64 → U64) (uuid : UUID) (h : U64) : U64 :=
+  hashUUIDSelected (fun word seed => hash word seed) (fun words seed => hash words seed) uuid h
 
 /--
 Julia source: base/uuid.jl:39-39 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027

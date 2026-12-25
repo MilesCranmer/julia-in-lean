@@ -74,3 +74,7 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.char.IsoverlongExactlyOverlong
   theorem: JuliaLean.Proofs.base.char.refute_overlong_encoding
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.char.DecodeOverlongCodepointReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)
+    - JuliaLean.Proofs.base.char.IsoverlongExactlyOverlongReasonable_refuted (`JuliaLean/Proofs/base/char.lean`)

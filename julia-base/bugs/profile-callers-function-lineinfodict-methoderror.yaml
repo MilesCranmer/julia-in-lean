@@ -1,0 +1,77 @@
+id: profile-callers-function-lineinfodict-methoderror
+title: "Profile.callers(func::Function, bt::Vector, lidict::LineInfoDict) is missing and throws MethodError on Profile.retrieve() output"
+priority: P1
+kind: crash
+area: Profile
+files: [stdlib/Profile/src/Profile.jl]
+functions:
+  - "Profile.callers"
+summary: |
+  In `stdlib/Profile/src/Profile.jl:701-702`, the three-argument method
+  `Profile.callers(func::Function, bt::Vector, lidict::LineInfoFlatDict; kwargs...)` restricts
+  `lidict` to `LineInfoFlatDict`, omitting `LineInfoDict`, even though `Profile.retrieve()`
+  returns `(data, lidict::LineInfoDict)`, `Profile.callers(::String, ::Vector, ::LineInfoDict)`
+  exists immediately above at lines 695-699, and 1-argument `Profile.callers(::Function)` works
+  by calling `callers(string(func), retrieve()...)`.
+  Consequently, passing a function object together with the `(data, lidict)` pair obtained from
+  `Profile.retrieve()` crashes with `MethodError`.
+likelihood: |
+  Directly breaks the documented workflow `data, lidict = Profile.retrieve(); Profile.callers(f, data, lidict)`
+  for any user passing a `Function` instead of a `String`.
+maybe_intended: ""
+reproducer: |
+  using Profile
+  sf_sin = Base.StackTraces.StackFrame(:sin, Symbol("trig.jl"), 10, nothing, false, false, 0)
+  sf_caller = Base.StackTraces.StackFrame(:my_caller, Symbol("app.jl"), 20, nothing, false, false, 0)
+  lidict = Profile.LineInfoDict(UInt64(100) => [sf_sin], UInt64(200) => [sf_caller])
+  data = UInt64[100, 200, 0]
+  Profile.callers("sin", data, lidict) # works
+  Profile.callers(sin, data, lidict)   # throws MethodError
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    callers("sin", data, lidict) => Tuple{Int64, Base.StackTraces.StackFrame}[(1, my_caller at app.jl:20)]
+    callers(sin, flat_data, flat_dict) => Tuple{Int64, Base.StackTraces.StackFrame}[(1, my_caller at app.jl:20)]
+    callers(sin, data, lidict) => MethodError: MethodError(Profile.callers, (sin, UInt64[0x0000000000000064, 0x00000000000000c8, 0x0000000000000000], Dict{UInt64, Vector{Base.StackTraces.StackFrame}}(0x0000000000000064 => [sin at trig.jl:10], 0x00000000000000c8 => [my_caller at app.jl:20])), 0x0000000000009958)
+    REPRODUCED profile-callers-function-lineinfodict-methoderror
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    callers("sin", data, lidict) => Tuple{Int64, Base.StackTraces.StackFrame}[(1, my_caller at app.jl:20)]
+    callers(sin, flat_data, flat_dict) => Tuple{Int64, Base.StackTraces.StackFrame}[(1, my_caller at app.jl:20)]
+    callers(sin, data, lidict) => MethodError: MethodError(Profile.callers, (sin, UInt64[0x0000000000000064, 0x00000000000000c8, 0x0000000000000000], Dict{UInt64, Vector{Base.StackTraces.StackFrame}}(0x0000000000000064 => [sin at trig.jl:10], 0x00000000000000c8 => [my_caller at app.jl:20])), 0x000000000000b22a)
+    REPRODUCED profile-callers-function-lineinfodict-methoderror
+reproduced: {release: true, nightly: true}
+expected: |
+  `Profile.callers(sin, data, lidict)` should accept `lidict::LineInfoDict` just as
+  `Profile.callers("sin", data, lidict)` and `Profile.callers(sin)` do, returning
+  `[(1, my_caller at app.jl:20)]`.
+promised_by: |
+  `Profile.callers` docstring (`stdlib/Profile/src/Profile.jl:668-676`), which states
+  "One can optionally supply backtrace `data` obtained from `retrieve`; otherwise, the current
+  internal profile buffer is used", together with `Profile.callers(::Function)` at line 703
+  and `Profile.callers(::String, ::Vector, ::LineInfoDict)` at line 695.
+cause: |
+  Line 701 of `stdlib/Profile/src/Profile.jl` types `lidict` as `LineInfoFlatDict` instead of
+  `Union{LineInfoDict, LineInfoFlatDict}`:
+  ```julia
+  callers(func::Function, bt::Vector, lidict::LineInfoFlatDict; kwargs...) =
+      callers(string(func), bt, lidict; kwargs...)
+  ```
+possible_fix: |
+  Widen the method signature on `stdlib/Profile/src/Profile.jl:701` to
+  `callers(func::Function, bt::Vector, lidict::Union{LineInfoDict, LineInfoFlatDict}; kwargs...) = callers(string(func), bt, lidict; kwargs...)`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "Profile.callers" OR "callers" LineInfoDict'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileCallersFunctionLineInfoDict.CallersAcceptsRetrieveOutput
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileCallersFunctionLineInfoDict.CallersAcceptsRetrieveOutput_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileCallersFunctionLineInfoDict.CallersAcceptsRetrieveOutput_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.ProfileCallersFunctionLineInfoDict.CallersAcceptsRetrieveOutputReasonable_refuted
+    Also proved `witness_function_with_retrieve_dict_methoderror` and
+    `control_string_and_flatdict_succeed` in JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

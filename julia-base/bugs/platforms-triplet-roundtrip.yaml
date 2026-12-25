@@ -67,3 +67,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.TripletRoundtrip
   theorem: JuliaLean.Platforms.tripletRoundtrip_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.TripletRoundtripReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

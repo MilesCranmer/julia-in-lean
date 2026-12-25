@@ -49,3 +49,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.PlainCodeSpan
   theorem: JuliaLean.Markdown.plainCodeSpan_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.PlainCodeSpanReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

@@ -74,4 +74,7 @@ duplicates:
     - "prs: BracketedSort"
 lean:
   property: JuliaLean.Proofs.base.sort.PartialSortEmptyRange
-  theorem: JuliaLean.ChatGPT.Batch4.Group20.SortPartialsortEmptyRange_refuted
+  theorem: JuliaLean.Derived.Topic4.Group20.SortPartialsortEmptyRange_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.PartialSortEmptyRangeReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

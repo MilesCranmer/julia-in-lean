@@ -87,4 +87,7 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.parse.complex_imaginary_minimum.DecimalComponentsAccepted
   theorem: JuliaLean.Proofs.base.parse.complex_imaginary_minimum.decimalComponentsAccepted_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.parse.complex_imaginary_minimum.DecimalComponentsAcceptedReasonable_refuted (`JuliaLean/Proofs/base/parse/complex_imaginary_minimum.lean`)
 covers: []

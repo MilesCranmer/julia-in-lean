@@ -435,7 +435,7 @@ theorem someShowEval_refuted : ¬ SomeShowEval := by
 
 end JuliaLean.Proofs.base.some
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean.Proofs.base.some
 
 theorem SomeTypeConstruction_proven : JuliaLean.Proofs.base.some.SomeTypeObjectSpec := by
@@ -471,7 +471,7 @@ theorem SomeIsequal_proven : JuliaLean.Proofs.base.some.IsequalSomeSpec := by
 theorem MissingcharSomeHashIsequal_proven : JuliaLean.Proofs.base.some.HashSomeIsequal := by
   exact JuliaLean.Proofs.base.some.hashSomeIsequal_proven
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
 namespace JuliaLean.Proofs.base.some
 
@@ -484,42 +484,42 @@ def entries : List Entry := [
     juliaFns := ["Some(::Type{T})"]
     statement := "Some(T) stores T as its payload and has wrapper type Some{Type{T}}.",
     source := "base/some.jl:15",
-    status := .proven, prop := ``SomeTypeObjectSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeTypeConstruction_proven },
+    status := .proven, prop := ``SomeTypeObjectSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeTypeConstruction_proven },
   { id := "some-promote-rule-nothing", juliaFile := "base/some.jl",
     juliaFns := ["promote_rule(::Type{Nothing}, ::Type)"]
     statement := "Promotion of Nothing with any type retains Nothing in the promoted union type.",
     source := "base/some.jl:18",
-    status := .proven, prop := ``PromoteRuleNothingSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomePromoteRuleNothing_proven },
+    status := .proven, prop := ``PromoteRuleNothingSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomePromoteRuleNothing_proven },
   { id := "some-promote-rule-supertype", juliaFile := "base/some.jl",
     juliaFns := ["promote_rule(::Type{>:Nothing}, ::Type)"]
     statement := "The Nothing-bearing promotion rule includes Nothing in its result unless its source check returns Any.",
     source := "base/some.jl:19-25",
-    status := .proven, prop := ``PromoteRuleWithNothingSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomePromoteRuleSupertype_proven },
+    status := .proven, prop := ``PromoteRuleWithNothingSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomePromoteRuleSupertype_proven },
   { id := "some-convert-nothing-union", juliaFile := "base/some.jl",
     juliaFns := ["convert(::Type{T}, ::T) where T>:Nothing", "convert(::Type{T}, x) where T>:Nothing"]
     statement := "Conversion to a type admitting Nothing preserves same-typed values and otherwise converts to the non-Nothing portion of the target.",
     source := "base/some.jl:34-35",
-    status := .proven, prop := ``ConvertNothingSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeConvertNothingUnion_proven },
+    status := .proven, prop := ``ConvertNothingSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeConvertNothingUnion_proven },
   { id := "some-convert-some", juliaFile := "base/some.jl",
     juliaFns := ["convert(::Type{Some{T}}, ::Some{T})", "convert(::Type{Some{T}}, ::Some)"]
     statement := "Conversion to Some{T} preserves an already matching wrapper's payload, and otherwise converts the payload to T before wrapping it.",
     source := "base/some.jl:36-37",
-    status := .proven, prop := ``ConvertSomeSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeConvertSome_proven },
+    status := .proven, prop := ``ConvertSomeSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeConvertSome_proven },
   { id := "some-show-typeinfo", juliaFile := "base/some.jl",
     juliaFns := ["show(::IO, ::Some)"]
     statement := "show uses the payload's representation when IOContext typeinfo equals typeof(x), and includes Some(...) otherwise.",
     source := "base/some.jl:39-47 (show method)",
-    status := .proven, prop := ``ShowSomeSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeShowTypeinfo_proven },
+    status := .proven, prop := ``ShowSomeSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeShowTypeinfo_proven },
   { id := "some-notnothing", juliaFile := "base/some.jl",
     juliaFns := ["notnothing(::Any)", "notnothing(::Nothing)"]
     statement := "notnothing(x) throws ArgumentError exactly when x is nothing, and returns every non-nothing value unchanged.",
     source := "base/some.jl:49-55 (notnothing docstring and methods)",
-    status := .proven, prop := ``NotnothingSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeNotnothing_proven },
+    status := .proven, prop := ``NotnothingSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeNotnothing_proven },
   { id := "some-isnothing", juliaFile := "base/some.jl",
     juliaFns := ["isnothing"]
     statement := "isnothing(x) is true exactly when x is nothing; it does not unwrap nested Some values.",
     source := "base/some.jl:57-67 (isnothing docstring and method)",
-    status := .proven, prop := ``IsnothingSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeIsnothing_proven },
+    status := .proven, prop := ``IsnothingSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeIsnothing_proven },
   { id := "some-something-first", juliaFile := "base/some.jl",
     juliaFns := ["something()", "something(::Nothing, ...)", "something(::Some, ...)", "something(::Any, ...)"]
     statement := "something returns the first non-nothing argument, unwraps one Some, and throws ArgumentError if no value exists.",
@@ -535,17 +535,17 @@ def entries : List Entry := [
     juliaFns := ["==(::Some, ::Some)"]
     statement := "Equality on Some wrappers is reflexive whenever equality on the wrapped values is reflexive.",
     source := "base/some.jl:169 (method); invariant (equality is reflexive)",
-    status := .proven, prop := ``EqSomeSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeEq_proven },
+    status := .proven, prop := ``EqSomeSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeEq_proven },
   { id := "some-isequal", juliaFile := "base/some.jl",
     juliaFns := ["isequal(::Some, ::Some)"]
     statement := "isequal on Some wrappers is reflexive whenever isequal on the wrapped values is reflexive.",
     source := "base/some.jl:170 (method); invariant (isequal is reflexive)",
-    status := .proven, prop := ``IsequalSomeSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.SomeIsequal_proven },
+    status := .proven, prop := ``IsequalSomeSpec, thm := some ``JuliaLean.Derived.Topic4.Group15.SomeIsequal_proven },
   { id := "missingchar-some-hash-isequal", juliaFile := "base/some.jl",
     juliaFns := ["isequal(::Some, ::Some)", "hash(::Some, ::UInt)"]
     statement := "isequal(Some(a), Some(b)) implies hash(Some(a), h) == hash(Some(b), h) whenever the hash contract holds for the wrapped values.",
     source := "invariant (hash docstring: isequal(x,y) implies hash(x)==hash(y))",
-    status := .proven, prop := ``HashSomeIsequal, thm := some ``JuliaLean.ChatGPT.Batch4.Group15.MissingcharSomeHashIsequal_proven },
+    status := .proven, prop := ``HashSomeIsequal, thm := some ``JuliaLean.Derived.Topic4.Group15.MissingcharSomeHashIsequal_proven },
 ]
 
 /-! ## Method to property coverage -/

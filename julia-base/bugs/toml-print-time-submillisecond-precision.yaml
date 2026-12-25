@@ -1,0 +1,67 @@
+id: toml-print-time-submillisecond-precision
+title: "TOML.print drops microsecond and nanosecond fields from Time values"
+priority: P2
+kind: wrong-result
+area: TOML
+files: [base/toml/printer.jl, stdlib/TOML/src/TOML.jl]
+functions:
+  - "printvalue(::Base.TOML.Time)"
+  - "TOML.print"
+summary: |
+  `TOML.print` serializes only the millisecond field of a supported `Dates.Time` value. For
+  example, `Time(12, 34, 56, 789, 123, 456)` prints as `12:34:56.789`, and parsing the
+  output returns `Time(12, 34, 56, 789)`. The microsecond and nanosecond components are
+  silently lost.
+likelihood: |
+  Julia programs that write high-resolution times to TOML lose sub-millisecond precision
+  when saving configuration, measurements, or event timestamps.
+maybe_intended: ""
+reproducer: |
+  using Dates, TOML
+  time = Time(12, 34, 56, 789, 123, 456)
+  text = sprint(io -> TOML.print(io, Dict("time" => time)))
+  parsed = TOML.parse(text)["time"]
+  println("Time = ", repr(time))
+  println("TOML = ", repr(text))
+  println("parsed = ", repr(parsed))
+  println("REPRODUCED toml-print-time-submillisecond-precision")
+output:
+  release: |
+    Time = Time(12, 34, 56, 789, 123, 456)
+    TOML = "time = 12:34:56.789\n"
+    parsed = Time(12, 34, 56, 789)
+    REPRODUCED toml-print-time-submillisecond-precision
+  nightly: |
+    Time = Time(12, 34, 56, 789, 123, 456)
+    TOML = "time = 12:34:56.789\n"
+    parsed = Time(12, 34, 56, 789)
+    REPRODUCED toml-print-time-submillisecond-precision
+reproduced: {release: true, nightly: true}
+expected: |
+  `TOML.print` should emit the full fractional part, `12:34:56.789123456`, so that the
+  supported `Dates.Time` value retains all nine subsecond digits.
+promised_by: |
+  The `TOML.print` docstring in `stdlib/TOML/src/TOML.jl` lists `Dates.Time` as a supported
+  data type for serialization. `Dates.Time` stores millisecond, microsecond, and nanosecond
+  fields, so silently omitting two supported fields loses data.
+cause: |
+  In `base/toml/printer.jl`, `printvalue(::Base.TOML.Time, ...)` emits a fraction only when
+  `value.ms != 0`, then prints only `string(value.ms, pad=3)`. It never emits the `us` or
+  `ns` fields. Thus a time with `ms=789`, `us=123`, and `ns=456` is rendered with only
+  `.789`.
+possible_fix: |
+  Format the complete fractional second from `value.ms`, `value.us`, and `value.ns`, trimming
+  trailing zeroes while retaining at least the existing millisecond precision when needed.
+duplicates:
+  issues: []
+  queries:
+    - "JuliaLang/julia TOML print Time precision nanoseconds"
+    - "JuliaLang/julia TOML Time microseconds truncates"
+  notes: |
+    No matching upstream issue was found.
+lean:
+  property: JuliaLean.Proofs.Bugs.TomlAndVersions.TomlTimeSubmillisecondPrecision.TOMLTimePrintPreservesPrecision
+  theorem: JuliaLean.Proofs.Bugs.TomlAndVersions.TomlTimeSubmillisecondPrecision.TOMLTimePrintPreservesPrecision_refuted
+  notes: |
+    The property and its reasonable-input version both have compiled refutations in
+    `JuliaLean/Proofs/Bugs/TomlAndVersions.lean`.

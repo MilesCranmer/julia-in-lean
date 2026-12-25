@@ -3,7 +3,7 @@ import JuliaLean.Registry.Types
 
 namespace JuliaLean.Proofs.base.logging.logging
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.logging.logging
 
@@ -51,11 +51,11 @@ def LogLevelStrictTotalOrderCorrect : Prop :=
     islessLogLevel level ⟨JInt.wrap .i32 (IntTy.min .i32)⟩ = false ∧
     islessLogLevel ⟨JInt.wrap .i32 (IntTy.max .i32)⟩ level = false)
 
-end Round1
+end Layer1
 
 end JuliaLean.Proofs.base.logging.logging
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.logging.logging
 
 private theorem logLevel_eq_of_value_eq (a b : LogLevel)
@@ -70,7 +70,7 @@ private theorem logLevel_eq_of_value_eq (a b : LogLevel)
 
 /-- concurrencycov-logging-less-level-level-v2 -/
 theorem ConcurrencycovLoggingLessLevelLevelV2_proven :
-    JuliaLean.Proofs.base.logging.logging.Round1.LogLevelStrictTotalOrderCorrect := by
+    JuliaLean.Proofs.base.logging.logging.Layer1.LogLevelStrictTotalOrderCorrect := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro level
     simp only [islessLogLevel, Int.lt_irrefl, decide_false]
@@ -109,7 +109,7 @@ theorem ConcurrencycovLoggingLessLevelLevelV2_proven :
     simp only [islessLogLevel, JInt.wrap, hmin, hmax, decide_eq_false_iff_not]
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 namespace JuliaLean.Proofs.base.logging.logging
 
@@ -119,7 +119,7 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["isless(::LogLevel,::LogLevel)"],
     statement := "Every LogLevel in the complete Int32 range obeys a strict total order, upward adjacency and true minimum/maximum endpoints; includes equality/trichotomy, irreflexivity and transitivity. Source base/logging/logging.jl:125-137; docs111-127 and base/operators.jl:206-224. The only successor bound is the real Int32 maximum, not a narrowed severity range. Uses installed islessLogLevel:74 and no callback laws, constructor/body equivalence or expected comparator.",
     source := "base/logging/logging.jl:125-137; base/operators.jl:206-224",
-    status := .proven, prop := ``Round1.LogLevelStrictTotalOrderCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.ConcurrencycovLoggingLessLevelLevelV2_proven }
+    status := .proven, prop := ``Layer1.LogLevelStrictTotalOrderCorrect, thm := some ``JuliaLean.Derived.Topic4.Group12.ConcurrencycovLoggingLessLevelLevelV2_proven }
 ]
 
 end JuliaLean.Proofs.base.logging.logging

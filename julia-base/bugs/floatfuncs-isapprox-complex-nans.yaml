@@ -1,0 +1,84 @@
+id: floatfuncs-isapprox-complex-nans
+title: "isapprox with nans=true treats any two partially-NaN complex values as equal"
+priority: P2
+kind: wrong-result
+area: FloatFuncs
+files: [base/floatfuncs.jl]
+functions: ["isapprox(::ComplexF64, ::ComplexF64; nans=true)"]
+summary: |
+  isapprox(NaN + 1im, NaN + 2im; nans=true) returns true even though the
+  finite imaginary components differ. It also returns true for
+  NaN + 1im and 2 + NaN*im, whose NaNs occur in different components and whose
+  finite components do not match. The analogous array comparison returns false.
+likelihood: |
+  Partially-NaN complex values arise naturally when numerical operations fail in
+  only one component. The nans=true option is specifically intended for data
+  containing NaNs, so these are direct uses of the documented interface.
+maybe_intended: |
+  Treating corresponding NaN components as equal is useful, but treating every
+  complex value containing any NaN as equal discards all component positions
+  and all finite data. The documented array fallback compares elements
+  component-wise and rejects the analogous pair.
+reproducer: |
+  x = complex(NaN, 1.0)
+  y = complex(NaN, 2.0)
+  z = complex(2.0, NaN)
+
+  same_position = isapprox(x, y; nans=true)
+  different_positions = isapprox(x, z; nans=true)
+  matching = isapprox(x, x; nans=true)
+  array_control = isapprox([NaN, 1.0], [NaN, 2.0]; nans=true)
+
+  println("isapprox(NaN + 1im, NaN + 2im; nans=true) = ", same_position)
+  println("isapprox(NaN + 1im, 2 + NaN*im; nans=true) = ", different_positions)
+  println("matching complex control = ", matching)
+  println("array control = ", array_control)
+
+  @assert same_position && different_positions
+  @assert matching && !array_control
+  println("REPRODUCED floatfuncs-isapprox-complex-nans")
+output:
+  release: |
+    isapprox(NaN + 1im, NaN + 2im; nans=true) = true
+    isapprox(NaN + 1im, 2 + NaN*im; nans=true) = true
+    matching complex control = true
+    array control = false
+    REPRODUCED floatfuncs-isapprox-complex-nans
+  nightly: |
+    isapprox(NaN + 1im, NaN + 2im; nans=true) = true
+    isapprox(NaN + 1im, 2 + NaN*im; nans=true) = true
+    matching complex control = true
+    array control = false
+    REPRODUCED floatfuncs-isapprox-complex-nans
+reproduced: {release: true, nightly: true}
+expected: |
+  Return false when corresponding finite components differ or the NaNs occur in
+  different components. Return true for matching NaN positions and approximately
+  equal finite components.
+promised_by: |
+  base/floatfuncs.jl:166-187 at f755f49a says nans determines whether NaN values
+  are considered equal and describes component-wise fallback when a composite
+  norm is nonfinite. A Complex value has distinct real and imaginary components.
+cause: |
+  base/floatfuncs.jl:230-236 handles every Number with one scalar expression.
+  Its final branch tests only nans && isnan(x) && isnan(y). isnan(::Complex) is
+  true when either component is NaN, so the branch ignores which component is
+  NaN and ignores both remaining finite components.
+possible_fix: |
+  When nans=true and either complex input contains a NaN, compare corresponding
+  real and imaginary components with isapprox and nans=true instead of reducing
+  each whole complex value to one isnan predicate.
+duplicates:
+  issues:
+    - {number: 50380, state: closed, relation: related}
+  prs: []
+  queries:
+    - 'repo:JuliaLang/julia isapprox Complex NaN nans'
+    - 'repo:JuliaLang/julia "isapprox" "nans=true" complex'
+  notes: |
+    No exact duplicate was identified. Issue 50380 concerns integer overflow in
+    isapprox and does not involve NaNs or complex components.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

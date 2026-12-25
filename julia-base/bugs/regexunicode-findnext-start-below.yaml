@@ -66,3 +66,6 @@ duplicates:
 lean:
   property: JuliaLean.RegexUnicode.Core.FindnextBelowBoundsError
   theorem: JuliaLean.RegexUnicode.Core.findnextBelowBoundsError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.RegexUnicode.Core.FindnextBelowBoundsErrorReasonable_refuted (`JuliaLean/Proofs/base/regex/registry.lean`)

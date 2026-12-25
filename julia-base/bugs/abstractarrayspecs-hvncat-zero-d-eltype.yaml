@@ -59,3 +59,7 @@ duplicates:
 lean:
   property: JuliaLean.AbstractArraySpecs.Hvn0ValueSpec
   theorem: JuliaLean.AbstractArraySpecs.hvn0ValueSpec_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.ZeroDimScalarFullReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)
+    - JuliaLean.Proofs.base.abstractarray.ZeroDimNumberFullReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

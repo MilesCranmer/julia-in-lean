@@ -101,3 +101,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatFuncs.FloorSigdigitsNonzero
   theorem: JuliaLean.FloatFuncs.floorSigdigitsNonzero_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.FloatFuncs.FloorSigdigitsNonzeroReasonable_refuted (`JuliaLean/Proofs/base/floatfuncs/FloatFuncs.lean`)

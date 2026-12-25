@@ -1,0 +1,66 @@
+id: sparse-mul-zero-alpha-skips-nonfinite
+title: "Sparse mul! propagates Inf through a zero alpha when dense mul! skips it"
+priority: P2
+kind: wrong-result
+area: SparseArrays
+files: [stdlib/SparseArrays/src/matmul.jl]
+functions: ["_spmatmul!", "mul!(::StridedMatrix, ::SparseMatrixCSCOrSubArray, ::AbstractMatrix, ::Number, ::Number)"]
+summary: |
+  With a stored Inf in a sparse matrix, a zero floating-point alpha, and a
+  finite dense factor, sparse mul! returns NaN while dense mul! leaves the
+  destination unchanged. The sparse kernel multiplies the stored Inf by
+  alpha-scaled input before accumulation; the dense kernel skips zero alpha.
+likelihood: |
+  Numerical algorithms use zero alpha to suppress a product while retaining a
+  destination. A NaN introduced by an otherwise inactive sparse product can
+  poison a later computation without any warning.
+maybe_intended: ""
+reproducer: |
+  Run `julia repro/sparse-mul-zero-alpha-skips-nonfinite.jl` with each pinned Julia version.
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    sparse mul!: [NaN;;] dense mul!: [0.0;;]
+    REPRODUCED sparse-mul-zero-alpha-skips-nonfinite
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    sparse mul!: [NaN;;] dense mul!: [0.0;;]
+    REPRODUCED sparse-mul-zero-alpha-skips-nonfinite
+reproduced: {release: true, nightly: true}
+expected: |
+  Both sparse and dense mul! should leave the zero destination unchanged when
+  alpha is zero, as dense multiplication does.
+promised_by: |
+  SparseArrays src/matmul.jl states that a zero alpha adds nothing and uses
+  `_spmatmul!` to implement sparse-times-dense multiplication. With alpha 0.0,
+  the implementation does not take its Bool-false early return and evaluates
+  the stored-value product.
+cause: |
+  `_spmatmul!` returns early only for `α isa Bool && !α`. For the public call
+  with `α = 0.0`, it computes `B[col,k] * α` and then `muladd(Inf, 0.0, C)`,
+  which is NaN. The dense kernel treats zero alpha as a no-op.
+possible_fix: |
+  Return after applying beta when alpha is any numeric zero, consistently with
+  the documented zero-alpha behavior and dense multiplication.
+duplicates:
+  issues:
+    - {number: 22921, state: closed, relation: related}
+    - {number: 40157, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia sparse mul! alpha zero Inf'
+    - 'repo:JuliaLang/julia sparse mul! 0.0 Inf NaN'
+    - 'repo:JuliaLang/julia sparse dense zero alpha multiplication'
+  notes: |
+    Issues 22921 and 40157 concern sparse/dense multiplication differences for
+    nonfinite values (including custom semirings for #40157). Searches found
+    no exact report for zero floating-point alpha in the SparseArrays mul!
+    kernel; the behavior is distinct from the usual nonfinite-times-implicit-
+    zero discrepancy.
+lean:
+  property: JuliaLean.Proofs.Bugs.SparseAndMapslices.SparseMulZeroAlphaContract
+  theorem: JuliaLean.Proofs.Bugs.SparseAndMapslices.sparseMulZeroAlphaContract_refuted
+  notes: |
+    Both full and reasonable-input refutations are compiled in
+    JuliaLean/Proofs/Bugs/SparseAndMapslices.lean:
+    `sparseMulZeroAlphaContract_refuted` and
+    `sparseMulZeroAlphaContractReasonable_refuted`.

@@ -1,6 +1,7 @@
 import JuliaLean.Proofs.base.docs.Docs
 import JuliaLean.Proofs.base.expr
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.docs.basedocs
 import JuliaLean.base.docs.bindings
 import JuliaLean.base.docs.core
@@ -56,6 +57,21 @@ theorem textHashIsequal_refuted : ¬ TextHashIsequal := by
   have := h signedZeroOps (by intro a b hab; simp [signedZeroOps] at hab; subst hab; rfl) true false 0 rfl
   simp [wrapperHash, signedZeroOps] at this
 
+def TextHashIsequalReasonable : Prop :=
+  ∀ {C : Type} (ops : ContentOps C), (∀ a b, ops.isequal a b = true → ops.hash a = ops.hash b) →
+    ∀ a b (h : Nat), JuliaLean.Reasonable.ReasonableInt (h : Int) →
+      wrapperIsequal ops a b = true → wrapperHash ops a h = wrapperHash ops b h
+
+theorem textHashIsequalReasonable_weaken : TextHashIsequal → TextHashIsequalReasonable := by
+  intro h C ops heq a b seed _
+  exact h ops heq a b seed
+
+theorem textHashIsequalReasonable_refuted : ¬ TextHashIsequalReasonable := by
+  intro h
+  have := h signedZeroOps (by intro a b hab; simp [signedZeroOps] at hab; subst hab; rfl)
+    true false 0 (by decide) rfl
+  simp [wrapperHash, signedZeroOps] at this
+
 /-- `==` of two `HTML`/`Text` of the same type compares their contents with `==`. -/
 def WrapperEqContent : Prop :=
   ∀ {C : Type} (ops : ContentOps C) (a b : C), wrapperEq ops a b = ops.eq a b ∧
@@ -85,7 +101,9 @@ def entries : List Entry := [
     "base/hashing.jl hash contract"
     "none found (queries: HTML hash isequal, Text hash, Docs.Text hash)"
     "Text(-0.0) and Text(0.0) are isequal but have different hashes."
-    ``TextHashIsequal ``textHashIsequal_refuted,
+    ``TextHashIsequal ``textHashIsequal_refuted
+    (some ``TextHashIsequalReasonable) (some ``textHashIsequalReasonable_weaken)
+    (some ``textHashIsequalReasonable_refuted) .refuted,
 ]
 
 end JuliaLean.Proofs.base.docs.utils

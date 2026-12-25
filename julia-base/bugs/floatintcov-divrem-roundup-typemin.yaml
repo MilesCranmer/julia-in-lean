@@ -80,4 +80,8 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.div.BitIntegerDivremProjection
   theorem: JuliaLean.Proofs.base.div.bitIntegerDivremProjection_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.BitIntegerDivremProjectionReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)
+    - JuliaLean.Proofs.base.div.BitIntegerRemainderCorrectReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)
 covers: [div-bitinteger-remainder-equation]

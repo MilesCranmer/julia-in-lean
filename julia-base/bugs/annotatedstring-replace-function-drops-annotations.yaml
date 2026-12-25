@@ -1,0 +1,87 @@
+id: annotatedstring-replace-function-drops-annotations
+title: "replace(::AnnotatedString, pat => f) drops all annotations returned by a replacement function"
+priority: P2
+kind: wrong-result
+area: StringsCovB
+files: [base/strings/annotated_io.jl]
+functions:
+  - "replace(::AnnotatedIOBuffer, ::AnnotatedString, ::Pair...; count)"
+  - "replace(::AnnotatedString, ::Pair...; count)"
+summary: |
+  Replacing a pattern in an `AnnotatedString` with a replacement function `f` that returns
+  an `AnnotatedString` silently drops every annotation on `f`'s return value, whereas passing
+  the exact same `AnnotatedString` directly preserves them:
+  - `replace(AnnotatedString("hello world", [(1:5, :face, :bold)]), "hello" => repl)`
+    with `repl = AnnotatedString("HI", [(1:2, :face, :red)])` returns
+    `AnnotatedString("HI world", [(1:2, :face, :red)])`.
+  - `replace(AnnotatedString("hello world", [(1:5, :face, :bold)]), "hello" => _ -> repl)`
+    returns `AnnotatedString("HI world", [])`.
+  The same loss occurs for regex patterns (`r"hello" => _ -> repl`) and for the
+  `replace(::AnnotatedIOBuffer, ::AnnotatedString, ...)` method.
+likelihood: |
+  Common whenever styled or annotated text is transformed dynamically via `replace`, such as
+  `replace(styled_str, r"..." => s -> styled"{red:$s}")` or a callback that attaches faces,
+  links, or custom metadata to matched substrings.
+maybe_intended: ""
+reproducer: |
+  using Base: AnnotatedString, annotations
+  s = AnnotatedString("hello world", [(1:5, :face, :bold)])
+  repl = AnnotatedString("HI", [(1:2, :face, :red)])
+  replace(s, "hello" => repl)       # AnnotatedString("HI world", [(1:2, :face, :red)])
+  replace(s, "hello" => _ -> repl)  # AnnotatedString("HI world", [])
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    constant replacement: AnnotatedString{String}("HI world", [(1:2, :face, :red)]) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:2, :face, :red))]
+    function replacement: AnnotatedString{String}("HI world", []) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[]
+    regex constant:       AnnotatedString{String}("HI world", [(1:2, :face, :red)]) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:2, :face, :red))]
+    regex function:       AnnotatedString{String}("HI world", []) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[]
+    AnnotatedIOBuffer fn: AnnotatedString{String}("HI world", []) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[]
+    REPRODUCED annotatedstring-replace-function-drops-annotations
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    constant replacement: AnnotatedString{String}("HI world", [(1:2, :face, :red)]) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:2, :face, :red))]
+    function replacement: AnnotatedString{String}("HI world", []) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[]
+    regex constant:       AnnotatedString{String}("HI world", [(1:2, :face, :red)]) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}((1:2, :face, :red))]
+    regex function:       AnnotatedString{String}("HI world", []) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[]
+    AnnotatedIOBuffer fn: AnnotatedString{String}("HI world", []) annots=@NamedTuple{region::UnitRange{Int64}, label::Symbol, value}[]
+    REPRODUCED annotatedstring-replace-function-drops-annotations
+reproduced: {release: true, nightly: true}
+expected: |
+  `replace(s, "hello" => _ -> repl)` returns `AnnotatedString("HI world", [(1:2, :face, :red)])`,
+  preserving annotations on the `AnnotatedString` returned by the replacement function just as
+  `replace(s, "hello" => repl)` does.
+promised_by: |
+  `replace` docstring (base/strings/util.jl:1136-1143) states that a function replacement
+  `pat => f` replaces each match `m` with `f(m)`; `AnnotatedString` docstring
+  (base/strings/annotated.jl:32-35) and `replace(::AnnotatedString, ...)`
+  (base/strings/annotated_io.jl:240-338) preserve annotations on both kept original regions
+  and annotated replacements.
+cause: |
+  In base/strings/annotated_io.jl:254-276, `_replace_once` writes to the raw underlying
+  `out.io::IOBuffer` (which strips annotations from `f(match)`), and then line 267-268 tests
+  `replacement = replacers[ridx]; _isannotated(replacement) || continue`. Because
+  `replacers[ridx]` is the `Function` object rather than the value returned by calling it,
+  `_isannotated(replacement)` is always `false` and the returned annotations are never copied.
+possible_fix: |
+  Write replacements through an `AnnotatedIOBuffer` (or capture the value produced by
+  `_replace` when `replacers[ridx] isa Function`) so annotations on the returned
+  `AnnotatedString`/`AnnotatedChar` are inserted at `destoff` into `newannots`.
+duplicates:
+  issues:
+    - {number: 55401, state: open, relation: related}
+  queries:
+    - "JuliaLang/julia AnnotatedString replace function"
+    - "JuliaLang/julia replace AnnotatedString annotations"
+  notes: |
+    Issue #55401 was opened before `replace(::AnnotatedString, ...)` preserved annotations at
+    all; it does not cover function replacements dropping annotations after constant
+    `AnnotatedString` replacement support was added.
+lean:
+  property: JuliaLean.Proofs.Bugs.StringsAndParsing.AnnotatedReplaceFunctionDropsAnnotations.ReplaceConstFnPreservesAnnotations
+  theorem: JuliaLean.Proofs.Bugs.StringsAndParsing.AnnotatedReplaceFunctionDropsAnnotations.ReplaceConstFnPreservesAnnotations_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.AnnotatedReplaceFunctionDropsAnnotations.ReplaceConstFnPreservesAnnotations_refuted
+    - JuliaLean.Proofs.Bugs.StringsAndParsing.AnnotatedReplaceFunctionDropsAnnotations.ReplaceConstFnPreservesAnnotationsReasonable_refuted
+    Both are in JuliaLean/Proofs/Bugs/StringsAndParsing.lean.

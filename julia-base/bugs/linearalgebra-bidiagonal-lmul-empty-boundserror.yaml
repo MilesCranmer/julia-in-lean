@@ -1,0 +1,104 @@
+id: linearalgebra-bidiagonal-lmul-empty-boundserror
+title: "lmul!(::Bidiagonal, B) on a 0x0 Bidiagonal crashes with BoundsError on 0-element vectors and 0xn matrices"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/bidiag.jl]
+functions: ["lmul!(A::Bidiagonal, B::AbstractVecOrMat)"]
+summary: |
+  In `stdlib/LinearAlgebra/src/bidiag.jl:523-542`, `lmul!(A::Bidiagonal, B::AbstractVecOrMat)`
+  checks `matmul_size_check(size(A), size(B))` and then loops over `k in axes(B, 2)` without
+  checking `isempty(dv)` / `iszero(size(A, 1))`. Whenever `A = Bidiagonal(Float64[], Float64[], :U)`
+  (or `:L`) is `0×0` and `B` is either a `0`-element vector `Float64[]` (where `axes(B, 2) == OneTo(1)`)
+  or a `0 × n` matrix `zeros(0, 3)` (`n ≥ 1`), the loop unconditionally executes
+  `B[end, k] = dv[end] * B[end, k]` (`:U`, `BoundsError` at index `[0]`) or
+  `B[1, k] = dv[1] * B[1, k]` (`:L`, `BoundsError` at index `[1]`). By contrast, `A * B`,
+  `lmul!(Diagonal(Float64[]), B)`, and `lmul!(Diagonal(Float64[]), A)` (which explicitly
+  guards `iszero(size(D, 1)) && return B` at line 548) all succeed cleanly.
+likelihood: |
+  Any in-place banded multiplication `lmul!(B, x)` on a `Bidiagonal` matrix crashes with
+  `BoundsError` on the empty `0×0` / `0`-vector or `0×n` base case. (The neighbouring
+  `rmul!(B::AbstractMatrix, A::Bidiagonal)` at lines 566-577 has the symmetric missing
+  `isempty(dv)` guard at `B[i, 1] *= dv[1]` and `B[i, end] *= dv[end]`, currently masked on
+  rectangular `m × 0` matrices on `f755f49a` by the reversed `matmul_size_check` of
+  LinearAlgebra.jl#1908 / PR #1912.)
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  Bu = Bidiagonal(Float64[], Float64[], :U)
+  Bl = Bidiagonal(Float64[], Float64[], :L)
+  Bu * zeros(0, 3)         # 0x3 Matrix{Float64} (OK)
+  Bu * Float64[]           # 0-element Vector{Float64} (OK)
+  lmul!(Bu, zeros(0, 3))   # BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+  lmul!(Bl, zeros(0, 3))   # BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+  lmul!(Bu, Float64[])     # BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+  lmul!(Bl, Float64[])     # BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+output:
+  release: |
+    lmul!(Bidiagonal(:U), zeros(0, 3)) => BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    lmul!(Bidiagonal(:L), zeros(0, 3)) => BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    lmul!(Bidiagonal(:U), Float64[]) => BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    lmul!(Bidiagonal(:L), Float64[]) => BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    Bu * zeros(0, 3) & Bu * Float64[] ok = true, lmul!(Diagonal(0x0), ...) ok = true
+    REPRODUCED linearalgebra-bidiagonal-lmul-empty-boundserror
+  nightly: |
+    lmul!(Bidiagonal(:U), zeros(0, 3)) => BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    lmul!(Bidiagonal(:L), zeros(0, 3)) => BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    lmul!(Bidiagonal(:U), Float64[]) => BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    lmul!(Bidiagonal(:L), Float64[]) => BoundsError: attempt to access 0-element Vector{Float64} at index [1]
+    Bu * zeros(0, 3) & Bu * Float64[] ok = true, lmul!(Diagonal(0x0), ...) ok = true
+    REPRODUCED linearalgebra-bidiagonal-lmul-empty-boundserror
+reproduced: {release: true, nightly: true}
+expected: |
+  `lmul!(Bidiagonal(Float64[], Float64[], :U/:L), B)` on a conforming `0`-element vector or
+  `0 × n` matrix `B` should return `B` cleanly without throwing `BoundsError`, matching
+  `A * B` and `lmul!(Diagonal(Float64[]), B)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `lmul!(A, B)` computes `A * B` in-place; for valid conforming `0×0` `A` and `0`-vector or
+  `0×n` matrix `B`, `A * B` and `lmul!(Diagonal(Float64[]), B)` both succeed, and
+  `lmul!(D::Diagonal, B::Bidiagonal)` (line 548) explicitly returns early on `iszero(size(D, 1))`.
+cause: |
+  `stdlib/LinearAlgebra/src/bidiag.jl:523-542`:
+      if A.uplo == 'U'
+          for k in axes(B,2)
+              for i in axes(ev,1)
+                  B[i,k] = dv[i] * B[i,k] + ev[i] * B[i+1,k]
+              end
+              B[end,k] = dv[end] * B[end,k]
+          end
+      else
+          for k in axes(B,2)
+              for i in reverse(axes(dv,1)[2:end])
+                  B[i,k] = dv[i] * B[i,k] + ev[i-1] * B[i-1,k]
+              end
+              B[1,k] = dv[1] * B[1,k]
+          end
+      end
+  Missing `isempty(B) && return B` (or `isempty(dv) && return B`) guard before the `k` loops.
+  (The neighbouring `rmul!(B::AbstractMatrix, A::Bidiagonal)` at lines 557-580 similarly omits
+  `isempty(B) && return B` before `B[i, 1] *= dv[1]` / `B[i, end] *= dv[end]`.)
+possible_fix: |
+  Add `isempty(B) && return B` (or `isempty(dv) && return B`) right after `matmul_size_check`
+  in `lmul!(A::Bidiagonal, B::AbstractVecOrMat)` (and symmetrically in `rmul!(B::AbstractMatrix, A::Bidiagonal)`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Bidiagonal rdiv OR Bidiagonal _rdiv OR Bidiagonal lmul empty"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "ldlt empty OR ldiv LDLt empty OR Bidiagonal lmul"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "1908 OR Bidiagonal lmul OR Bidiagonal rmul"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "generic_normInf OR sqrt UpperTriangular empty OR LU Tridiagonal ldiv OR Bidiagonal lmul empty"'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    LinearAlgebra.jl#1908 / PR #1912 fixed only the reversed `matmul_size_check` argument
+    order in `rmul!(::AbstractMatrix, ::Bidiagonal)` and did not add an empty guard to
+    `lmul!` (or `rmul!`).
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalLmulEmptyBoundsError.BidiagLmulTotalOnConforming
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalLmulEmptyBoundsError.bidiagLmulTotalOnConforming_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalLmulEmptyBoundsError.bidiagLmulTotalOnConforming_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraBidiagonalLmulEmptyBoundsError.bidiagLmulTotalOnConforming_reasonable_refuted
+    Witness theorems: bidiag_lmul_upper_empty_boundserror, bidiag_lmul_lower_empty_boundserror in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

@@ -5,6 +5,7 @@ import JuliaLean.base.float
 import JuliaLean.base.ordering
 import JuliaLean.Proofs.base.range
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.abstractdict
 
 namespace JuliaLean.Proofs.base.sort
@@ -287,9 +288,9 @@ def InsortedVectorCorrect : Prop :=
 /-- The elements at one-based positions `lo:hi`. -/
 def seg {α : Type} (l : List α) (lo hi : Int) : List α := (l.drop (lo - 1).toNat).take (hi - lo + 1).toNat
 
-/-- RESTATED (round 3): the five-argument window searches on any `AbstractVector` on any axis
+/-- The five-argument window searches on any `AbstractVector` on any axis
 (`VectorReadLaws`) and every window inside the axis with bounds of any bit-integer type, without
-the round-2 precondition that `lo - 1` and `hi + 1` be representable (the documented contract
+a precondition that `lo - 1` and `hi + 1` be representable (the documented contract
 has none; `UInt8` bounds `1:255` refute it, as for `sort-vector-u8-search-sentinel`). -/
 def WindowSearchCorrect : Prop :=
   ∀ (V α O : Type) (ops : VectorOps V α) (firstIndex lastIndex : V → JInt .i64)
@@ -1664,7 +1665,7 @@ def IEEEFloatPermutationCorrect : Prop :=
       EffectSortpermOrdered (if reverse then fun a b => codec.less b a else codec.less)
         data.toList (result.toList.map Int.toNat)
 
-/-! ## Proofs and Refutations (Batch 1) -/
+/-! ## Proofs and refutations -/
 
 
 theorem u8WindowReadsZero :
@@ -1808,7 +1809,7 @@ theorem forIn_window_check {V α K O E : Type}
       rw [hlt] at hf; cases hf
 
 
-/-! ## Proofs and Refutations (Batch 2: Search and Range Search) -/
+/-! ## Proofs and refutations: Search and Range Search -/
 
 abbrev I64Idx (x : Int) : SearchIndex := searchIndex .i64 x
 
@@ -2524,7 +2525,7 @@ theorem rangeSearchNoOverflowCorrect_int :
 
 
 
-/-! ## Proofs and Refutations (Batch 3) -/
+/-! ## Proofs and refutations -/
 
 theorem negTransOrder_asymm {α : Type} {lt : α → α → Bool}
     (hnt : NegTransOrder lt) {a b : α} (hab : lt a b = true) : lt b a = false := by
@@ -3113,7 +3114,7 @@ theorem printAlgorithmTree_balanced_depth {IO Alg Name Arg E : Type}
                 (balanced_parens_wrap hbbody)
 
 
-/-! ## Proofs and Refutations (Batch 4: BoolSort, CheckSorted, SubArraySort) -/
+/-! ## Proofs and refutations: BoolSort, CheckSorted, SubArraySort -/
 
 theorem toList_eq_take_slice_drop {α : Type} (v : Array α) (lo hi : Int)
     (h1 : 1 ≤ lo) (h2 : lo ≤ hi + 1) :
@@ -3822,7 +3823,7 @@ theorem subArraySortCorrect_aux :
     · simp only [hoffZero, Int.zero_add, Int.ofNat_eq_natCast]
       exact hdrop
 
-/-! ## Proofs and Refutations (Batch 5: Reference Sort, InsertionSort, Legacy Entry Points) -/
+/-! ## Proofs and refutations: Reference Sort, InsertionSort, Legacy Entry Points -/
 
 abbrev SortedPairwise {α : Type} (lt : α → α → Bool) (l : List α) : Prop :=
   l.Pairwise (fun a b => lt b a = false)
@@ -10814,6 +10815,412 @@ def SortpermGenericRunsAgree : Prop :=
         (pureCompare (permutationOrderRef lt values)) () none
         (pureCompare (permutationOrderRef lt values)) scratch
 
+private theorem sp_checked_compare {α : Type} [Inhabited α] (lt : α → α → Bool)
+    (v : Array α) (i j : Int) (hi : 1 ≤ i ∧ i ≤ v.size) (hj : 1 ≤ j ∧ j ≤ v.size) :
+    arrayPermutationOrder (pureCompare lt) v i j = pureCompare (permutationOrderRef lt v) i j := by
+  have hi' : (i - 1).toNat < v.size := by omega
+  have hj' : (j - 1).toNat < v.size := by omega
+  unfold arrayPermutationOrder permutationOrderRef arrayRead
+  simp only [if_pos hi.1, if_pos hj.1, Array.getElem?_eq_getElem hi',
+    Array.getElem?_eq_getElem hj', Option.getD_some, liftSortJl_ok, pureCompare, bind, Except.bind]
+  rfl
+
+private def SortRunAgrees (P : α → Prop) (a b : SortResult α) : Prop :=
+  a = b ∧ ∀ x, b = .ok x → P x
+
+private theorem sortAgreePure {P : α → Prop} {x : α} (hx : P x) :
+    SortRunAgrees P (.ok x) (.ok x) := ⟨rfl,fun _ h => Except.ok.inj h ▸ hx⟩
+
+private theorem sortAgreeBind {P : α → Prop} {Q : β → Prop}
+    {a b : SortResult α} {f g : α → SortResult β} (h : SortRunAgrees P a b)
+    (hf : ∀ x, P x → SortRunAgrees Q (f x) (g x)) :
+    SortRunAgrees Q (a >>= f) (b >>= g) := by
+  rcases h with ⟨rfl,h⟩
+  cases a with
+  | error e => exact ⟨rfl,fun _ h => by cases h⟩
+  | ok x => exact hf x (h x rfl)
+
+private def SortSupport (P : α → Prop) (v : Array α) : Prop :=
+  ∀ x ∈ v.toList, P x
+
+private theorem sortArrayReadSupport {P : α → Prop} {v : Array α}
+    (hv : SortSupport P v) (i : Int) :
+    SortRunAgrees P (liftSortJl (arrayRead v i)) (liftSortJl (arrayRead v i)) := by
+  refine ⟨rfl,?_⟩
+  intro x hx
+  unfold arrayRead at hx
+  split at hx
+  · split at hx
+    · rename_i a ha
+      have he : a = x := Except.ok.inj hx
+      subst x
+      rw [← Array.getElem?_toList] at ha
+      obtain ⟨h,rfl⟩ := List.getElem?_eq_some_iff.mp ha
+      exact hv _ (List.getElem_mem h)
+    · cases hx
+  · cases hx
+
+private theorem sortArrayWriteSupport {P : α → Prop} {v : Array α}
+    (hv : SortSupport P v) {x : α} (hx : P x) (i : Int) :
+    SortRunAgrees (SortSupport P) (liftSortJl (arrayWrite v i x)) (liftSortJl (arrayWrite v i x)) := by
+  refine ⟨rfl,?_⟩
+  intro w hw
+  unfold arrayWrite at hw
+  split at hw
+  · have he : v.set! (i - 1).toNat x = w := Except.ok.inj hw
+    subst w
+    intro y hy
+    rw [Array.toList_set!] at hy
+    obtain ⟨k,hk,hget⟩ := List.mem_iff_getElem.mp hy
+    have hg : (v.toList.set (i - 1).toNat x)[k]? = some y :=
+      List.getElem?_eq_some_iff.mpr ⟨hk,hget⟩
+    rw [List.getElem?_set] at hg
+    split at hg
+    · have hk' : k < v.toList.length := by simpa using hk
+      rw [if_pos (by omega)] at hg
+      exact Option.some.inj hg ▸ hx
+    · obtain ⟨hk',rfl⟩ := List.getElem?_eq_some_iff.mp hg
+      exact hv _ (List.getElem_mem hk')
+  · cases hw
+
+private theorem sortStateAgreeBind {P : α × σ → Prop} {Q : β × σ → Prop}
+    {a b : StateT σ SortResult α} {f g : α → StateT σ SortResult β} {s : σ}
+    (h : SortRunAgrees P (a.run s) (b.run s))
+    (hf : ∀ x t, P (x,t) → SortRunAgrees Q ((f x).run t) ((g x).run t)) :
+    SortRunAgrees Q ((a >>= f).run s) ((b >>= g).run s) :=
+  sortAgreeBind h (fun ⟨x,t⟩ hp => hf x t hp)
+
+private theorem sortStateGetAgree {P : α → Prop} {v : Array α}
+    (hv : SortSupport P v) (i : Int) :
+    SortRunAgrees (fun out : α × Array α => P out.1 ∧ out.2 = v)
+      (((storageMutationOps arrayStorage).get () i).run v)
+      (((storageMutationOps arrayStorage).get () i).run v) :=
+  sortAgreeBind (sortArrayReadSupport hv i) (fun _ hx => sortAgreePure ⟨hx,rfl⟩)
+
+private theorem sortStateSetAgree {P : α → Prop} {v : Array α}
+    (hv : SortSupport P v) {x : α} (hx : P x) (i : Int) :
+    SortRunAgrees (fun out : Unit × Array α => SortSupport P out.2)
+      (((storageMutationOps arrayStorage).set () x i).run v)
+      (((storageMutationOps arrayStorage).set () x i).run v) :=
+  sortAgreeBind (sortArrayWriteSupport hv hx i) (fun _ hw => sortAgreePure hw)
+
+private theorem sortStateCmpAgree {v : Array α} {a b : SortResult Bool} (h : a = b) :
+    SortRunAgrees (fun out : Bool × Array α => out.2 = v)
+      ((StateT.lift a).run v) ((StateT.lift b).run v) :=
+  sortAgreeBind (P := fun _ => True) ⟨h,fun _ _ => trivial⟩ (fun _ _ => sortAgreePure rfl)
+
+private theorem sortInsertionShiftAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b)
+    (lo : Int) (x : α) (hx : P x) :
+    ∀ (fuel : Nat) (j : Int) (v : Array α), SortSupport P v →
+    SortRunAgrees (fun out : Int × Array α => SortSupport P out.2)
+      ((insertionShift (storageMutationOps arrayStorage) (fun (_ : Unit) a b => liftM (lt a b))
+        () () lo x fuel j).run v)
+      ((insertionShift (storageMutationOps arrayStorage) (fun (_ : Unit) a b => liftM (lt' a b))
+        () () lo x fuel j).run v) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro j v hv
+    simp only [insertionShift, storageMutationOps, arrayIndices]
+    by_cases h : lo < j <;> simp only [h, decide_true, decide_false, if_true, Bool.false_eq_true, if_false]
+    · exact ⟨rfl,fun _ h => by cases h⟩
+    · exact sortAgreePure hv
+  | succ fuel ih =>
+    intro j v hv
+    simp only [insertionShift, storageMutationOps, arrayIndices]
+    by_cases h : lo < j <;> simp only [h, decide_true, decide_false, if_true, Bool.false_eq_true, if_false]
+    · apply sortStateAgreeBind (sortStateGetAgree hv (j-1))
+      rintro y w ⟨hy,hw⟩
+      change w = v at hw
+      subst w
+      apply sortStateAgreeBind (sortStateCmpAgree (v := v) (hcmp x y hx hy))
+      intro b w hw
+      change w = v at hw
+      subst w
+      cases b
+      · exact sortAgreePure hv
+      · exact sortStateAgreeBind (sortStateSetAgree hv hy j) (fun _ w hw => ih (j-1) w hw)
+    · exact sortAgreePure hv
+
+private theorem sortInsertionForInAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) (lo : Int) :
+    ∀ (indices : List Int) (v : Array α), SortSupport P v →
+    SortRunAgrees (fun out : PUnit × Array α => SortSupport P out.2)
+      ((forIn indices PUnit.unit fun i _ => do
+        let x ← (storageMutationOps arrayStorage).get () i
+        let j ← insertionShift (storageMutationOps arrayStorage) (fun (_ : Unit) a b => liftM (lt a b))
+          () () lo x ((i-lo).toNat+1) i
+        (storageMutationOps arrayStorage).set () x j
+        pure (.yield PUnit.unit)).run v)
+      ((forIn indices PUnit.unit fun i _ => do
+        let x ← (storageMutationOps arrayStorage).get () i
+        let j ← insertionShift (storageMutationOps arrayStorage) (fun (_ : Unit) a b => liftM (lt' a b))
+          () () lo x ((i-lo).toNat+1) i
+        (storageMutationOps arrayStorage).set () x j
+        pure (.yield PUnit.unit)).run v) := by
+  intro indices
+  induction indices with
+  | nil => intro v hv; exact sortAgreePure hv
+  | cons i indices ih =>
+    intro v hv
+    rw [List.forIn_cons, List.forIn_cons]
+    simp only [bind_assoc]
+    apply sortStateAgreeBind (sortStateGetAgree hv i)
+    rintro x w ⟨hx,hw⟩
+    change w = v at hw
+    subst w
+    apply sortStateAgreeBind (sortInsertionShiftAgrees hcmp lo x hx ((i-lo).toNat+1) i v hv)
+    intro j w hw
+    apply sortStateAgreeBind (sortStateSetAgree hw hx j)
+    intro _ w' hw'
+    simpa only [pure_bind] using ih w' hw'
+
+private theorem sortInsertionAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) (lo hi : Int) (v : Array α)
+    (hv : SortSupport P v) :
+    SortRunAgrees (SortSupport P) (storageInsertion arrayStorage lt v lo hi)
+      (storageInsertion arrayStorage lt' v lo hi) := by
+  unfold storageInsertion insertionSort
+  apply sortAgreeBind
+  · apply sortAgreeBind (sortInsertionForInAgrees hcmp lo (arrayIndexRange (lo+1) hi) v hv)
+    rintro ⟨_,w⟩ hw
+    exact sortAgreePure (P := fun out : Unit × Array α => SortSupport P out.2) hw
+  · rintro ⟨_,w⟩ hw
+    exact sortAgreePure hw
+
+private theorem sortCompareAgrees {lt lt' : α → α → SortResult Bool} {P : α → Prop}
+    (h : ∀ a b, P a → P b → lt a b = lt' a b) {a b : α} (ha : P a) (hb : P b) :
+    SortRunAgrees (fun _ => True) (lt a b) (lt' a b) := ⟨h a b ha hb,fun _ _ => trivial⟩
+
+private theorem sortSelectPivotAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) (lo hi : Int) (v : Array α)
+    (hv : SortSupport P v) :
+    SortRunAgrees (fun out : Array α × α => SortSupport P out.1 ∧ P out.2)
+      (selectPivot (storageQuickOps arrayStorage lt) v lo hi ())
+      (selectPivot (storageQuickOps arrayStorage lt') v lo hi ()) := by
+  let m := lo + (hi-lo)/2
+  unfold selectPivot
+  apply sortAgreeBind (sortArrayReadSupport hv lo)
+  intro l hl
+  apply sortAgreeBind (sortArrayReadSupport hv m)
+  intro mid hm
+  have finish : ∀ w, SortSupport P w → SortRunAgrees
+      (fun out : Array α × α => SortSupport P out.1 ∧ P out.2)
+      (do
+        let a ← liftSortJl (arrayRead w lo)
+        pure (w,a))
+      (do
+        let a ← liftSortJl (arrayRead w lo)
+        pure (w,a)) := by
+    intro w hw
+    exact sortAgreeBind (sortArrayReadSupport hw lo) (fun _ ha => sortAgreePure ⟨hw,ha⟩)
+  have tail : ∀ w, SortSupport P w → SortRunAgrees
+      (fun out : Array α × α => SortSupport P out.1 ∧ P out.2)
+      (do
+        let x ← liftSortJl (arrayRead w hi)
+        let y ← liftSortJl (arrayRead w lo)
+        if ← lt x y then
+          let z ← liftSortJl (arrayRead w m)
+          if ← lt x z then
+            let w ← liftSortJl (arrayWrite w hi y)
+            let w ← liftSortJl (arrayWrite w lo z)
+            let w ← liftSortJl (arrayWrite w m x)
+            let a ← liftSortJl (arrayRead w lo)
+            pure (w,a)
+          else
+            let w ← liftSortJl (arrayWrite w hi y)
+            let w ← liftSortJl (arrayWrite w lo x)
+            let a ← liftSortJl (arrayRead w lo)
+            pure (w,a)
+        else
+          let a ← liftSortJl (arrayRead w lo)
+          pure (w,a))
+      (do
+        let x ← liftSortJl (arrayRead w hi)
+        let y ← liftSortJl (arrayRead w lo)
+        if ← lt' x y then
+          let z ← liftSortJl (arrayRead w m)
+          if ← lt' x z then
+            let w ← liftSortJl (arrayWrite w hi y)
+            let w ← liftSortJl (arrayWrite w lo z)
+            let w ← liftSortJl (arrayWrite w m x)
+            let a ← liftSortJl (arrayRead w lo)
+            pure (w,a)
+          else
+            let w ← liftSortJl (arrayWrite w hi y)
+            let w ← liftSortJl (arrayWrite w lo x)
+            let a ← liftSortJl (arrayRead w lo)
+            pure (w,a)
+        else
+          let a ← liftSortJl (arrayRead w lo)
+          pure (w,a)) := by
+    intro w hw
+    apply sortAgreeBind (sortArrayReadSupport hw hi)
+    intro x hx
+    apply sortAgreeBind (sortArrayReadSupport hw lo)
+    intro y hy
+    apply sortAgreeBind (sortCompareAgrees hcmp hx hy)
+    intro b _
+    cases b
+    · exact finish w hw
+    · apply sortAgreeBind (sortArrayReadSupport hw m)
+      intro z hz
+      apply sortAgreeBind (sortCompareAgrees hcmp hx hz)
+      intro b _
+      cases b
+      · apply sortAgreeBind (sortArrayWriteSupport hw hy hi)
+        intro w' hw'
+        exact sortAgreeBind (sortArrayWriteSupport hw' hx lo) finish
+      · apply sortAgreeBind (sortArrayWriteSupport hw hy hi)
+        intro w' hw'
+        apply sortAgreeBind (sortArrayWriteSupport hw' hz lo)
+        intro w'' hw''
+        exact sortAgreeBind (sortArrayWriteSupport hw'' hx m) finish
+  apply sortAgreeBind (sortCompareAgrees hcmp hl hm)
+  intro b _
+  cases b
+  · simpa only [Bool.false_eq_true, if_false, pure_bind, storageQuickOps,
+      arrayStorage_getindex, arrayStorage_setindex, m] using tail v hv
+  · simp only [if_true]
+    apply sortAgreeBind (sortArrayWriteSupport hv hm lo)
+    intro w hw
+    exact sortAgreeBind (sortArrayWriteSupport hw hl m) tail
+
+private theorem sortScanLeftAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b)
+    (v : Array α) (hv : SortSupport P v) (pivot : α) (hp : P pivot) :
+    ∀ (fuel : Nat) (i : Int) (x : α), P x →
+    SortRunAgrees (fun out : Int × α => P out.2)
+      (partitionScanLeft (storageQuickOps arrayStorage lt) v pivot () fuel i x)
+      (partitionScanLeft (storageQuickOps arrayStorage lt') v pivot () fuel i x) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i x hx
+    unfold partitionScanLeft
+    apply sortAgreeBind (sortCompareAgrees hcmp hx hp)
+    intro b _
+    cases b
+    · exact sortAgreePure hx
+    · exact ⟨rfl,fun _ h => by cases h⟩
+  | succ fuel ih =>
+    intro i x hx
+    unfold partitionScanLeft
+    apply sortAgreeBind (sortCompareAgrees hcmp hx hp)
+    intro b _
+    cases b
+    · exact sortAgreePure hx
+    · exact sortAgreeBind (sortArrayReadSupport hv (i+1)) (fun y hy => ih (i+1) y hy)
+
+private theorem sortScanRightAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b)
+    (v : Array α) (hv : SortSupport P v) (pivot : α) (hp : P pivot) :
+    ∀ (fuel : Nat) (j : Int) (x : α), P x →
+    SortRunAgrees (fun out : Int × α => P out.2)
+      (partitionScanRight (storageQuickOps arrayStorage lt) v pivot () fuel j x)
+      (partitionScanRight (storageQuickOps arrayStorage lt') v pivot () fuel j x) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro j x hx
+    unfold partitionScanRight
+    apply sortAgreeBind (sortCompareAgrees hcmp hp hx)
+    intro b _
+    cases b
+    · exact sortAgreePure hx
+    · exact ⟨rfl,fun _ h => by cases h⟩
+  | succ fuel ih =>
+    intro j x hx
+    unfold partitionScanRight
+    apply sortAgreeBind (sortCompareAgrees hcmp hp hx)
+    intro b _
+    cases b
+    · exact sortAgreePure hx
+    · exact sortAgreeBind (sortArrayReadSupport hv (j-1)) (fun y hy => ih (j-1) y hy)
+
+private theorem sortPartitionLoopAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b)
+    (lo hi : Int) (pivot : α) (hp : P pivot) :
+    ∀ (fuel : Nat) (v : Array α) (i j : Int), SortSupport P v →
+    SortRunAgrees (fun out : Array α × Int => SortSupport P out.1)
+      (partitionVectorLoop (storageQuickOps arrayStorage lt) lo hi pivot () fuel v i j)
+      (partitionVectorLoop (storageQuickOps arrayStorage lt') lo hi pivot () fuel v i j) := by
+  intro fuel
+  induction fuel with
+  | zero => intros; exact ⟨rfl,fun _ h => by cases h⟩
+  | succ fuel ih =>
+    intro v i j hv
+    unfold partitionVectorLoop
+    apply sortAgreeBind (sortArrayReadSupport hv (i+1))
+    intro a ha
+    apply sortAgreeBind (sortScanLeftAgrees hcmp v hv pivot hp (hi-(i+1)).toNat.succ.succ (i+1) a ha)
+    rintro ⟨i',x⟩ hx
+    apply sortAgreeBind (sortArrayReadSupport hv (j-1))
+    intro b hb
+    apply sortAgreeBind (sortScanRightAgrees hcmp v hv pivot hp ((j-1)-lo).toNat.succ.succ (j-1) b hb)
+    rintro ⟨j',y⟩ hy
+    by_cases hlt : i' < j' <;> simp only [storageQuickOps, hlt, decide_true, decide_false,
+      Bool.not_true, Bool.not_false, Bool.false_eq_true, if_true, if_false]
+    · apply sortAgreeBind (sortArrayWriteSupport hv hy i')
+      intro w hw
+      exact sortAgreeBind (sortArrayWriteSupport hw hx j') (fun w' hw' => ih w' i' j' hw')
+    · exact sortAgreePure hv
+
+private theorem sortPartitionAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) (lo hi : Int) (v : Array α)
+    (hv : SortSupport P v) :
+    SortRunAgrees (fun out : Array α × Int => SortSupport P out.1)
+      (partitionVector (storageQuickOps arrayStorage lt) v lo hi ())
+      (partitionVector (storageQuickOps arrayStorage lt') v lo hi ()) := by
+  unfold partitionVector
+  apply sortAgreeBind (sortSelectPivotAgrees hcmp lo hi v hv)
+  rintro ⟨w,p⟩ ⟨hw,hp⟩
+  apply sortAgreeBind (sortPartitionLoopAgrees hcmp lo hi p hp ((hi-lo).toNat+2) w lo hi hw)
+  rintro ⟨w,j⟩ hw
+  apply sortAgreeBind (sortArrayReadSupport hw j)
+  intro y hy
+  apply sortAgreeBind (sortArrayWriteSupport hw hp j)
+  intro w hw
+  apply sortAgreeBind (sortArrayWriteSupport hw hy lo)
+  intro w hw
+  exact sortAgreePure hw
+
+private theorem sortQuickLoopAgrees {P : α → Prop} {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) :
+    ∀ (fuel : Nat) (v : Array α) (lo hi : Int), SortSupport P v →
+    SortRunAgrees (SortSupport P)
+      (quickSortRangeLoop (storageQuickOps arrayStorage lt) () fuel v lo hi)
+      (quickSortRangeLoop (storageQuickOps arrayStorage lt') () fuel v lo hi) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro v lo hi hv
+    simp only [quickSortRangeLoop,storageQuickOps]
+    by_cases hb : lo < hi <;> simp only [hb, decide_true, decide_false, if_true, Bool.false_eq_true, if_false]
+    · exact ⟨rfl,fun _ h => by cases h⟩
+    · exact sortAgreePure hv
+  | succ fuel ih =>
+    intro v lo hi hv
+    simp only [quickSortRangeLoop,storageQuickOps]
+    by_cases hb : lo < hi <;> simp only [hb, decide_true, decide_false, if_true, Bool.false_eq_true, if_false]
+    · by_cases hs : (hi-lo).toNat ≤ 20
+      · simpa only [hs, if_true] using sortInsertionAgrees hcmp lo hi v hv
+      · simp only [hs, if_false]
+        apply sortAgreeBind (sortPartitionAgrees hcmp lo hi v hv)
+        rintro ⟨w,j⟩ hw
+        dsimp only
+        by_cases ht : (j-lo).toNat < (hi-j).toNat <;> simp only [ht, if_true, if_false]
+        · by_cases hl : lo < j-1 <;> simp only [hl, decide_true, decide_false, if_true,
+            Bool.false_eq_true, if_false, pure_bind]
+          · exact sortAgreeBind (ih w lo (j-1) hw) (fun w' hw' => ih w' (j+1) hi hw')
+          · exact ih w (j+1) hi hw
+        · by_cases hr : j+1 < hi <;> simp only [hr, decide_true, decide_false, if_true,
+            Bool.false_eq_true, if_false, pure_bind]
+          · exact sortAgreeBind (ih w (j+1) hi hw) (fun w' hw' => ih w' lo (j-1) hw')
+          · exact ih w lo (j-1) hw
+    · exact sortAgreePure hv
+
 /-- The generic path of `_sortperm` and `sortperm!`: sorting `1:n` by `Perm(order, v)` through
 the source `_sort!` dispatch. -/
 theorem sp_generic (hagree : SortpermGenericRunsAgree) {α : Type} [Inhabited α]
@@ -11726,7 +12133,7 @@ theorem issortedKeywordsCorrect_proven : IssortedKeywordsCorrect := by
   | ok resolved => exact oiOutcome iter itr resolved
 
 end opusIssorted
-namespace Round17
+namespace Layer17
 
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 open JuliaLean.base.abstractdict
@@ -11837,17 +12244,17 @@ def CollectedSortCorrect : Prop :=
       (genericStable (sourceApplyInitialOptimizations algorithm) = true →
         EffectStableWrt effective values result.toList))
 
-end Round17
+end Layer17
 
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.base.sort JuliaLean.base.abstractdict
-open JuliaLean.Proofs.base.sort JuliaLean.Proofs.base.sort.Round17
+open JuliaLean.Proofs.base.sort JuliaLean.Proofs.base.sort.Layer17
 
 /-- The installed collected-sort contract. The target manifest names a different,
-absent declaration; this helper proves the actual statement in `Round17`. -/
-theorem round17CollectedSortCorrect :
-    JuliaLean.Proofs.base.sort.Round17.CollectedSortCorrect := by
+absent declaration; this helper proves the actual statement in `Layer17`. -/
+theorem layer17CollectedSortCorrect :
+    JuliaLean.Proofs.base.sort.Layer17.CollectedSortCorrect := by
   constructor
   · intro T D K V _ dictOps dict numeric pivot lt algorithm reverse scratch hnt hpivot hfull
     obtain ⟨p, hp, rfl⟩ := effect_pure_cases hnt
@@ -11894,10 +12301,10 @@ theorem round17CollectedSortCorrect :
       intro hstable
       exact (effectStableWrt_pure _ _ _).2 (hout.2.2 hstable)
 
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 
 
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
@@ -11907,8 +12314,8 @@ theorem emptyReverseRangeFirst :
       { floor := 0, ceil := 0 } = .ok (JInt.wrap .i64 0) := by
   decide
 
-theorem round17RangeSearchEmptyRefuted :
-    ¬ JuliaLean.Proofs.base.sort.Round17.RangeSearchEmptyCorrect := by
+theorem layer17RangeSearchEmptyRefuted :
+    ¬ JuliaLean.Proofs.base.sort.Layer17.RangeSearchEmptyCorrect := by
   intro h
   have hv : RangeValid (JInt.wrap .i64 1) (JInt.wrap .i64 1)
       (JInt.wrap .i64 0) (JInt.wrap .i64 0) := by
@@ -11933,8 +12340,8 @@ theorem legacyScratchSingleError :
       .error (.jl (.argumentError "Base.Sort._sort! is not defined for this algorithm")) := by
   rfl
 
-theorem round17LegacyQuickSortScratchRefuted :
-    ¬ JuliaLean.Proofs.base.sort.Round17.LegacyQuickSortScratchCorrect := by
+theorem layer17LegacyQuickSortScratchRefuted :
+    ¬ JuliaLean.Proofs.base.sort.Layer17.LegacyQuickSortScratchCorrect := by
   intro h
   obtain ⟨result, hr, _⟩ := h Int intCompare #[1]
     1 1 #[] intCompare_order (by decide) (by decide) (by decide)
@@ -11944,11 +12351,11 @@ theorem round17LegacyQuickSortScratchRefuted :
   rw [herr] at hr
   cases hr
 
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.sort
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
@@ -12049,9 +12456,9 @@ theorem SorttuplescovSortNtupleAlg_refuted : ¬ JuliaLean.Proofs.base.sort.Tuple
     .ok result at hresult
   cases hresult
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
@@ -12190,9 +12597,9 @@ theorem quickEmptyRun {V α : Type} (S : VectorStorage V α)
   simp only [storageQuickOps, hdistance, Nat.zero_add, quickSortRangeLoop,
     hless, Bool.false_eq_true, ↓reduceIte, except_pure_ok]
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 /-- The descending target used by both range counterexamples is small and in bounds. -/
@@ -12281,10 +12688,10 @@ theorem group20_indexOverflowOutcome :
         .error (.jl (.inexactError "Int8")) := by
   decide +kernel
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
 /-! Usable partial results for the sortperm target. -/
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 /-- The complete in-place half of the requested stable-permutation contract. -/
@@ -12318,15 +12725,15 @@ theorem group20_sortpermBang_stable (hagree : SortpermGenericRunsAgree) {α : Ty
     hsize, decide_true, Bool.not_true, Bool.false_eq_true,
     ite_true, ite_false, reduceCtorEq, bind, Except.bind, id_eq, heffective] using hrun
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 
 open JuliaLean.Proofs.base.sort
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 /-- The bounded integer-array kernel contract needed by the public dispatch. -/
@@ -12352,10 +12759,10 @@ def group20_sortpermFastCondition (n : Nat) (minimum maximum : Int) : Bool :=
     decide (difference + 1 < IntTy.min .i64 ∨ IntTy.max .i64 < difference + 1)) &&
     decide (rangeLength < Int.ofNat (n / 2))
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
 /-! Counting-path helper lemmas for the stable sort permutation target. -/
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 open JuliaLean.Proofs.base.int
 
@@ -12547,14 +12954,14 @@ theorem group20_sp_start_rec (xs : List Int) (minimum : Int) (k : Nat) (hk : 0 <
   simp only [Int.natCast_add]
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 /-- One public partial-permutation scratch-initialization step. -/
@@ -12565,7 +12972,7 @@ def group20_initializeInt8Step (index : Int) (indices : Array (JInt .i8)) :
     arrayWrite indices index converted)
   pure (.yield updated)
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
 namespace JuliaLean.Proofs.base.sort
 open JuliaLean.Registry
@@ -12575,7 +12982,7 @@ section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
 
-namespace JuliaLean.ChatGPT.Batch8.Group11
+namespace JuliaLean.Derived.Topic8.Group11
 
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
@@ -12690,7 +13097,7 @@ theorem indexOverflow_no_success (result : List (JInt .i8)) :
   intro h
   cases h
 
-/-- The exact frozen partial-permutation contract fails on a 128-element vector. -/
+/-- The exact partial-permutation contract fails on a 128-element vector. -/
 theorem SortPartialsortpermIndexType_refuted :
     ¬ JuliaLean.Proofs.base.sort.PartialSortpermIndexTypeCorrect := by
   intro h
@@ -12709,10 +13116,10 @@ theorem SortPartialsortpermIndexType_refuted :
     (by rw [Array.length_toList, indexOverflowInput_size]; decide) hbound juliaPivot_bounds
   exact indexOverflow_no_success result hrun
 
-end JuliaLean.ChatGPT.Batch8.Group11
+end JuliaLean.Derived.Topic8.Group11
 
-namespace JuliaLean.ChatGPT.Batch8.Group11
-open JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic8.Group11
+open JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 /-- The top-level core follows the generic path when the forward/integer gate is false. -/
@@ -12773,10 +13180,10 @@ theorem g11_sortpermTop_stable_generic (hagree : SortpermGenericRunsAgree) {α :
   rw [htop, hcore]
   exact hrun
 
-end JuliaLean.ChatGPT.Batch8.Group11
+end JuliaLean.Derived.Topic8.Group11
 
-namespace JuliaLean.ChatGPT.Batch8.Group11
-open JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic8.Group11
+open JuliaLean.Derived.Topic4.Group20
 
 open JuliaLean.Proofs.base.sort
 
@@ -12803,10 +13210,10 @@ theorem sortpermOrderedIntegerTransfer {α : Type} (values : List α) (key : α 
   · intro hequal
     exact hsorted.2 ⟨hlr.symm.trans hequal.1, hrl.symm.trans hequal.2⟩
 
-end JuliaLean.ChatGPT.Batch8.Group11
+end JuliaLean.Derived.Topic8.Group11
 
-namespace JuliaLean.ChatGPT.Batch8.Group11
-open JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic8.Group11
+open JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 theorem g11_integerExtrema_bounds (values : Array Int) (hne : 0 < values.size) :
@@ -12980,11 +13387,11 @@ theorem g11_sortpermStable_of_array_contract
   · rw [heffective]
     exact (effectSortpermOrdered_pure _ _ _).2 hbangOrder
 
-end JuliaLean.ChatGPT.Batch8.Group11
+end JuliaLean.Derived.Topic8.Group11
 
 /-! Counting-path helper lemmas for the stable sort permutation target. -/
-namespace JuliaLean.ChatGPT.Batch8.Group11
-open JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic8.Group11
+open JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 open JuliaLean.Proofs.base.int
 
@@ -13818,10 +14225,10 @@ theorem g11_sp_array_kernel (values : Array Int) (minimum : Int) (m : Nat)
   rw [group20_sp_bind_run, hplace, g11_sp_except_ok_bind, group20_sp_pure_run]
 
 
-end JuliaLean.ChatGPT.Batch8.Group11
+end JuliaLean.Derived.Topic8.Group11
 
-namespace JuliaLean.ChatGPT.Batch8.Group11
-open JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic8.Group11
+open JuliaLean.Derived.Topic4.Group20
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
 theorem g11_sortpermArrayContract : Group20SortpermArrayContract := by
@@ -13838,10 +14245,10 @@ theorem g11_sortpermArrayContract : Group20SortpermArrayContract := by
         (by simpa only [Array.length_toList] using hpermutationSize)
         (by simpa only [Array.length_toList] using hslots)
 
-end JuliaLean.ChatGPT.Batch8.Group11
+end JuliaLean.Derived.Topic8.Group11
 
 end
-namespace JuliaLean.ChatGPT.Batch8.Group10
+namespace JuliaLean.Derived.Topic8.Group10
 
 open JuliaLean JuliaLean.base.sort JuliaLean.Proofs.base.sort
 
@@ -14053,14 +14460,14 @@ theorem MemsafetySortCheckedWindows_proven : JuliaLean.Proofs.base.sort.CheckedW
   · unfold storageIssortedWindow
     simpa only [hcheck, liftSortJl_ok, pureCompare, bind, Except.bind] using hb
   rcases hbounds with hempty | ⟨hlo, hhi⟩
-  · exact ⟨⟨values, JuliaLean.ChatGPT.Batch4.Group20.insertionEmptyRun S (pureCompare p)
+  · exact ⟨⟨values, JuliaLean.Derived.Topic4.Group20.insertionEmptyRun S (pureCompare p)
         values lo hi hempty⟩,
-      ⟨values, JuliaLean.ChatGPT.Batch4.Group20.quickEmptyRun S (pureCompare p) values lo hi
+      ⟨values, JuliaLean.Derived.Topic4.Group20.quickEmptyRun S (pureCompare p) values lo hi
         hempty hcheck⟩⟩
   · by_cases hempty : hi < lo
-    · exact ⟨⟨values, JuliaLean.ChatGPT.Batch4.Group20.insertionEmptyRun S (pureCompare p)
+    · exact ⟨⟨values, JuliaLean.Derived.Topic4.Group20.insertionEmptyRun S (pureCompare p)
           values lo hi hempty⟩,
-        ⟨values, JuliaLean.ChatGPT.Batch4.Group20.quickEmptyRun S (pureCompare p) values lo hi
+        ⟨values, JuliaLean.Derived.Topic4.Group20.quickEmptyRun S (pureCompare p) values lo hi
           hempty hcheck⟩⟩
     · obtain ⟨inserted, hinsertion, _⟩ := insertion_window laws hp values hlo (by omega) hhi
       obtain ⟨quicksorted, hquick, _⟩ := legacyQuick_window laws hp values lo hi hlo
@@ -14075,7 +14482,7 @@ theorem SortPartialsortReversedRange_refuted :
       index ∈ bracketTargetIndices (.ordinal (5 : Int) (-1) 3 3) →
       1 ≤ index ∧ index ≤ (reversedRangeInput.toList.length : Int) := by
     intro index hindex
-    rw [JuliaLean.ChatGPT.Batch4.Group20.group20_descendingIndices] at hindex
+    rw [JuliaLean.Derived.Topic4.Group20.group20_descendingIndices] at hindex
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hindex
     rcases hindex with rfl | rfl | rfl <;> decide
   obtain ⟨result, hrun, _, hselected⟩ := h (Array Int) Int arrayStorage Array.toList
@@ -14127,12 +14534,2960 @@ theorem SorttuplescovPartialquicksortReversedRange_refuted :
 
 
 
-end JuliaLean.ChatGPT.Batch8.Group10
+end JuliaLean.Derived.Topic8.Group10
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort
+
+private theorem batch_forIn_one_active {A D E : Type} [DecidableEq D]
+    (F : D → A → Except E (ForInStep A)) (target : D) (before after : A)
+    (hactive : F target before = .ok (.yield after)) :
+    ∀ ds : List D, ds.Nodup → target ∈ ds →
+      (∀ d ∈ ds, d ≠ target → ∀ current, F d current = .ok (.yield current)) →
+      forIn ds before F = .ok after := by
+  intro ds
+  induction ds with
+  | nil => intro _ hmem; cases hmem
+  | cons d ds ih =>
+    intro hnodup hmem hskip
+    have hnd := List.nodup_cons.mp hnodup
+    by_cases heq : d = target
+    · subst d
+      rw [List.forIn_cons, hactive]
+      apply forIn_skip F ds after
+      intro other hother
+      exact hskip other (List.mem_cons_of_mem target hother)
+        (fun heq => hnd.1 (heq ▸ hother)) after
+    · rw [List.forIn_cons, hskip d List.mem_cons_self heq before]
+      apply ih hnd.2
+      · rcases List.mem_cons.mp hmem with hsame | htail
+        · exact False.elim (heq hsame.symm)
+        · exact htail
+      · intro other hother hne current
+        exact hskip other (List.mem_cons_of_mem d hother) hne current
+
+private theorem batch_nonempty_cons {α : Type} (xs : List α) (h : xs ≠ []) :
+    ∃ x rest, xs = x :: rest := by
+  cases xs with
+  | nil => exact False.elim (h rfl)
+  | cons x rest => exact ⟨x, rest, rfl⟩
+
+private theorem batch_dimension_active {A α Axes Index K : Type} [Inhabited α]
+    (layout : SliceArrayLayout A α Axes Index K) (pivot : Int → Int → Int)
+    (p : α → α → Bool) (array : A) (dimension : Int)
+    (algorithm : Algorithm (BracketSortTarget Int) Int) (reverse : Option Bool)
+    (scratch : Option (Array α))
+    (hlaws : SliceLayoutLaws layout) (hp : NegTransOrder p)
+    (hpivot : ∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi)
+    (hfull : isFullSortAlgorithm algorithm = true)
+    (hvalid : 1 ≤ dimension ∧ dimension ≤ Int.ofNat (layout.ndims array))
+    (havailable : dimension = 1 ∨ layout.axisLength array dimension.toNat < 30 ∨
+      layout.slices array dimension.toNat ≠ []) :
+    ∃ result,
+      sortBangDimensions (sliceArrayOps layout pivot) array dimension algorithm
+        (pureCompare p) () reverse (pureCompare p) scratch false = .ok result ∧
+      layout.axes result = layout.axes array ∧
+      SlicesOutcome (if reverse = some true then fun a b => p b a else p)
+        (genericStable (sourceApplyInitialOptimizations algorithm))
+        (layout.slices array dimension.toNat) (layout.slices result dimension.toNat) := by
+  let ops := sliceArrayOps layout pivot
+  let d := dimension.toNat
+  let alg := sourceApplyInitialOptimizations algorithm
+  let q := if reverse = some true then fun a b => p b a else p
+  have hd1 : 1 ≤ d := by dsimp only [d]; omega
+  have hdcast : Int.ofNat d = dimension := by
+    exact Int.toNat_of_nonneg (Int.le_trans (by decide : (0 : Int) ≤ 1) hvalid.1)
+  have hd2 : d ≤ layout.ndims array := by
+    have hd := hvalid.2
+    rw [← hdcast] at hd
+    exact Int.ofNat_le.mp hd
+  have hq : NegTransOrder q := negTransOrder_effective hp reverse
+  have halg : isFullSortAlgorithm alg = true := isFull_applyInitial algorithm hfull
+  have heffective :
+      (if reverse = some true then fun a b => pureCompare (ε := SortException) p b a
+        else pureCompare (ε := SortException) p) = pureCompare q := by
+    dsimp only [q]
+    rw [pureCompare_swap, pureCompare_ite]
+  obtain ⟨indices, hindices, hcount, hrows, hcurrent⟩ := hlaws array d hd1 hd2
+  have hcart : ops.cartesianIndices array d = .ok indices := by
+    change liftSortJl (layout.cartesianIndices array d) = .ok indices
+    rw [hindices, liftSortJl_ok]
+  have hf : SliceFacts layout array d indices
+      (fun row => ops.sortBang row alg (pureCompare q) scratch)
+      q (genericStable alg) := by
+    refine ⟨hrows, hcount.symm,
+      fun current hax => (hcurrent current hax).2.2.1,
+      fun current hax => (hcurrent current hax).2.2.2.1,
+      fun current hax => (hcurrent current hax).2.2.2.2, ?_⟩
+    intro row
+    obtain ⟨sorted, hsort, hout⟩ := sortVectorBang_sorts
+      (S := arrayStorage) (E := Array.toList) arrayStorage_laws
+      defaultBracketNumerics pivot hq hpivot alg halg row.toArray none scratch
+    refine ⟨sorted, hsort, ?_⟩
+    simpa only [reduceCtorEq, ite_false, List.toList_toArray, alg, applyInitial_idem]
+      using hout
+  let F : Nat → A → SortResult (ForInStep A) := fun j current =>
+    if (Int.ofNat j == dimension) = true then do
+      let selected ← ops.cartesianIndices current j
+      if (j == 1 || decide (ops.size current j < 30)) = true then do
+        let result ← forIn selected current (fun index state => do
+          let view ← ops.getView state j index
+          let sorted ← ops.sortBang view alg (pureCompare q) scratch
+          let next ← ops.setView state j index sorted
+          pure (ForInStep.yield next))
+        pure (ForInStep.yield result)
+      else do
+        let first ← ops.firstIndex selected
+        let firstView ← ops.getView current j first
+        let temporary ← ops.similar firstView
+        let result ← forIn selected (current, temporary) (fun index (state : A × Array α) => do
+          let view ← ops.getView state.1 j index
+          let temporary ← ops.copyInto state.2 view
+          let temporary ← ops.sortBang temporary alg (pureCompare q) scratch
+          let next ← ops.copyFrom state.1 j index temporary
+          pure (ForInStep.yield (next, temporary)))
+        pure (ForInStep.yield result.1)
+    else pure (ForInStep.yield current)
+  have hskip : ∀ j ∈ oneBasedIndices (layout.ndims array), j ≠ d →
+      ∀ current, F j current = .ok (.yield current) := by
+    intro j _ hne current
+    have hneInt : Int.ofNat j ≠ dimension := by
+      intro hsame
+      apply hne
+      exact Int.ofNat.inj (hsame.trans hdcast.symm)
+    have hb : (Int.ofNat j == dimension) = false := beq_eq_false_iff_ne.mpr hneInt
+    simp only [F, hb, Bool.false_eq_true, ite_false, pure, Except.pure]
+  have hactive : ∃ result, F d array = .ok (.yield result) ∧
+      layout.axes result = layout.axes array ∧
+      SlicesOutcome q (genericStable alg)
+        (layout.slices array d) (layout.slices result d) := by
+    by_cases hsmall : d = 1 ∨ layout.axisLength array d < 30
+    · have hb : (d == 1 || decide (ops.size array d < 30)) = true := by
+        rcases hsmall with hsmall | hsmall
+        · simp only [hsmall, beq_self_eq_true, Bool.true_or]
+        · change (d == 1 || decide (layout.axisLength array d < 30)) = true
+          simp only [decide_eq_true hsmall, Bool.or_true]
+      obtain ⟨result, sorted, hloop, haxes, hslices, hout⟩ :=
+        sliceLoopDirect layout pivot alg scratch hf indices 0 array []
+          (by simp) rfl rfl (by simp)
+      refine ⟨result, ?_, haxes, ?_⟩
+      · change (forIn indices array (fun index state => do
+          let view ← ops.getView state d index
+          let sorted ← ops.sortBang view alg (pureCompare q) scratch
+          let next ← ops.setView state d index sorted
+          pure (.yield next))) = .ok result at hloop
+        simp only [F, hdcast, beq_self_eq_true, ite_true, hcart,
+          bind, Except.bind, hb, pure, Except.pure]
+        simp only [bind, Except.bind, pure, Except.pure] at hloop
+        rw [hloop] <;> rfl
+      · simp only [List.drop_zero, List.nil_append] at hslices hout
+        rw [hslices]
+        exact hout
+    · have hnonempty : layout.slices array d ≠ [] := by
+        rcases havailable with hone | hshort | hnonempty
+        · have : d = 1 := by omega
+          exact False.elim (hsmall (Or.inl this))
+        · exact False.elim (hsmall (Or.inr hshort))
+        · exact hnonempty
+      have hb : (d == 1 || decide (ops.size array d < 30)) = false := by
+        change (d == 1 || decide (layout.axisLength array d < 30)) = false
+        simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
+        exact ⟨fun h => hsmall (Or.inl h), fun h => hsmall (Or.inr h)⟩
+      obtain ⟨row, rows, hslice⟩ :=
+        batch_nonempty_cons (layout.slices array d) hnonempty
+      have hindicesNonempty : indices ≠ [] := by
+        intro hempty
+        have hz : (layout.slices array d).length = 0 := by
+          rw [← hcount, hempty]
+          rfl
+        exact hnonempty (List.eq_nil_of_length_eq_zero hz)
+      obtain ⟨first, rest, hidx⟩ := batch_nonempty_cons indices hindicesNonempty
+      have hview : ops.getView array d first = .ok row.toArray := by
+        change (sliceArrayOps layout pivot).getView array d first = .ok row.toArray
+        rw [view_eq layout pivot,
+          hf.view array rfl 0 first row (by rw [hidx]; rfl) (by rw [hslice]; rfl),
+          liftSortJl_ok]
+      have hfirst : ops.firstIndex indices = .ok first := by
+        simp only [ops, sliceArrayOps, hidx]
+      let temp : Array α := Array.replicate row.toArray.size default
+      have htemp : temp.size = layout.axisLength array d := by
+        have hrow := hrows row (by rw [hslice]; exact List.mem_cons_self)
+        simpa only [temp, Array.size_replicate, List.size_toArray] using hrow
+      have hsimilar : ops.similar row.toArray = .ok temp := rfl
+      obtain ⟨result, temp', sorted, hloop, haxes, hslices, hout⟩ :=
+        sliceLoopTemp layout pivot alg scratch hf indices 0 array temp []
+          (by simp) rfl rfl htemp (by simp)
+      refine ⟨result, ?_, haxes, ?_⟩
+      · change (forIn indices (array, temp) (fun index state => do
+          let view ← ops.getView state.1 d index
+          let temporary ← ops.copyInto state.2 view
+          let temporary ← ops.sortBang temporary alg (pureCompare q) scratch
+          let next ← ops.copyFrom state.1 d index temporary
+          pure (.yield (next, temporary)))) = .ok (result, temp') at hloop
+        simp only [F, hdcast, beq_self_eq_true, ite_true, hcart,
+          bind, Except.bind, hb, Bool.false_eq_true, ite_false,
+          hfirst, hview, hsimilar, pure, Except.pure]
+        simp only [bind, Except.bind, pure, Except.pure] at hloop
+        rw [hloop] <;> rfl
+      · simp only [List.drop_zero, List.nil_append] at hslices hout
+        rw [hslices]
+        exact hout
+  obtain ⟨result, hstep, haxes, hout⟩ := hactive
+  have hloop : forIn (oneBasedIndices (layout.ndims array)) array F = .ok result :=
+    batch_forIn_one_active F d array result hstep _
+      (sp_oneBased_nodup _) ((sp_mem_oneBased _ _).2 ⟨hd1, hd2⟩) hskip
+  refine ⟨result, ?_, haxes, hout⟩
+  rw [sortBangDimensions_eq]
+  have hguard : (!(decide (1 ≤ dimension) &&
+      decide (dimension ≤ Int.ofNat (layout.ndims array)))) = false := by
+    simp only [decide_eq_true hvalid.1, decide_eq_true hvalid.2,
+      Bool.true_and, Bool.not_true]
+  simp only [sliceArrayOps, heffective, hguard, Bool.false_eq_true, ite_false]
+  change (forIn (oneBasedIndices (layout.ndims array)) array F >>= fun r => pure r) = .ok result
+  rw [hloop] <;> rfl
+
+private theorem batch_permutation_order_agrees {α : Type} [Inhabited α]
+    (p : α → α → Bool) (values : Array α) (left right : Int)
+    (hl : 1 ≤ left ∧ left ≤ (values.size : Int))
+    (hr : 1 ≤ right ∧ right ≤ (values.size : Int)) :
+    arrayPermutationOrder (pureCompare p) values left right =
+      pureCompare (permutationOrderRef p values) left right := by
+  have hl' : (left - 1).toNat < values.size := by omega
+  have hr' : (right - 1).toNat < values.size := by omega
+  simp only [arrayPermutationOrder, permutationOrderRef, arrayRead,
+    if_pos hl.1, if_pos hr.1, Array.getElem?_eq_getElem hl',
+    Array.getElem?_eq_getElem hr', Option.getD_some, liftSortJl_ok,
+    pureCompare, bind, Except.bind, pure, Except.pure]
+
+
+theorem rangeSearchNoOverflowCorrect_proven : RangeSearchNoOverflowCorrect := by
+  intro t f h l len x rev hvalid hsorted hquery hnonempty
+    hfloorMin hceilMax hfloorOffsetMin hceilOffsetMin hfloorOffsetMax hceilOffsetMax
+  have hfloor : t.min ≤ x.floor ∧ x.floor ≤ t.max :=
+    ⟨hfloorMin, Int.le_trans hquery.1 hceilMax⟩
+  have hceil : t.min ≤ x.ceil ∧ x.ceil ≤ t.max :=
+    ⟨Int.le_trans hfloorMin hquery.1, hceilMax⟩
+  let xf : JInt t := ⟨x.floor, hfloor⟩
+  let xc : JInt t := ⟨x.ceil, hceil⟩
+  have hcf : JInt.convert t.name t x.floor = .ok xf := by
+    simp only [JInt.convert, dif_pos hfloor, xf]
+  have hcc : JInt.convert t.name t x.ceil = .ok xc := by
+    simp only [JInt.convert, dif_pos hceil, xc]
+  obtain ⟨ff, lf, hff, hlf, _, hffContract, hlfContract⟩ :=
+    rangeSearchNoOverflowCorrect_int t f h l len xf rev hvalid hsorted hnonempty
+      hfloorOffsetMin hfloorOffsetMax
+  obtain ⟨fc, lc, hfc, hlc, _, hfcContract, hlcContract⟩ :=
+    rangeSearchNoOverflowCorrect_int t f h l len xc rev hvalid hsorted hnonempty
+      hceilOffsetMin hceilOffsetMax
+  have hxf : xf.val = x.floor := rfl
+  have hxc : xc.val = x.ceil := rfl
+  cases rev with
+  | false =>
+    have hfirst : searchsortedfirstIntegerRange (bitIntegerRealRangeOps t)
+        (fun o a b => .ok (realQueryLtRange o a b)) false (f, h, l, len) x = .ok fc := by
+      simp only [searchsortedfirstIntegerRange, bitIntegerRealRangeOps,
+        bitIntegerRangeOps, realQueryLtRange, rangeLt, id_eq,
+        Bool.false_eq_true, ite_false, hcc, hxc, bind, Except.bind, pure, Except.pure]
+          at hfc ⊢
+      exact hfc
+    have hlast : searchsortedlastIntegerRange (bitIntegerRealRangeOps t)
+        (fun o a b => .ok (realQueryLt o a b)) false (f, h, l, len) x = .ok lf := by
+      simp only [searchsortedlastIntegerRange, bitIntegerRealRangeOps,
+        bitIntegerRangeOps, realQueryLt, rangeLt, id_eq,
+        Bool.false_eq_true, ite_false, hcf, hxf, bind, Except.bind, pure, Except.pure]
+          at hlf ⊢
+      exact hlf
+    refine ⟨fc, lf, hfirst, hlast, ?_, hfcContract, hlfContract⟩
+    simp only [searchsortedIntegerRange, hfirst, hlast, bind, Except.bind,
+      pure, Except.pure]
+  | true =>
+    have hfirst : searchsortedfirstIntegerRange (bitIntegerRealRangeOps t)
+        (fun o a b => .ok (realQueryLtRange o a b)) true (f, h, l, len) x = .ok ff := by
+      simp only [searchsortedfirstIntegerRange, bitIntegerRealRangeOps,
+        bitIntegerRangeOps, realQueryLtRange, rangeLt, id_eq,
+        Bool.true_eq, ite_true, hcf, hxf, bind, Except.bind, pure, Except.pure]
+          at hff ⊢
+      exact hff
+    have hlast : searchsortedlastIntegerRange (bitIntegerRealRangeOps t)
+        (fun o a b => .ok (realQueryLt o a b)) true (f, h, l, len) x = .ok lc := by
+      simp only [searchsortedlastIntegerRange, bitIntegerRealRangeOps,
+        bitIntegerRangeOps, realQueryLt, rangeLt, id_eq,
+        Bool.true_eq, ite_true, hcc, hxc, bind, Except.bind, pure, Except.pure]
+          at hlc ⊢
+      exact hlc
+    refine ⟨ff, lc, hfirst, hlast, ?_, hffContract, hlcContract⟩
+    simp only [searchsortedIntegerRange, hfirst, hlast, bind, Except.bind,
+      pure, Except.pure]
+
+
+theorem multidimensionalMutationCorrect_proven : MultidimensionalMutationCorrect := by
+  intro A α Axes Index K _ layout pivot lt array dimension algorithm reverse scratch
+    hlaws horder hpivot hfull
+  obtain ⟨p, hp, rfl⟩ := effect_pure_cases horder
+  constructor
+  · intro hvalid havailable
+    obtain ⟨result, hrun, haxes, hout⟩ := batch_dimension_active layout pivot p array
+      dimension algorithm reverse scratch hlaws hp hpivot hfull hvalid havailable
+    refine ⟨result, hrun, haxes, ?_⟩
+    rw [pureCompare_swap, pureCompare_ite]
+    exact (effectSlicesOutcome_pure _ _ _ _).2 hout
+  · intro hinvalid
+    rw [sortBangDimensions_eq]
+    have hguard : (!(decide (1 ≤ dimension) &&
+        decide (dimension ≤ Int.ofNat (layout.ndims array)))) = true := by
+      by_cases hlow : 1 ≤ dimension
+      · have hhigh : ¬ dimension ≤ Int.ofNat (layout.ndims array) :=
+          fun hhigh => hinvalid ⟨hlow, hhigh⟩
+        simp only [decide_eq_true hlow, decide_eq_false hhigh,
+          Bool.true_and, Bool.not_false]
+      · simp only [decide_eq_false hlow, Bool.false_and, Bool.not_false]
+    simp only [sliceArrayOps, hguard, ite_true]
+
+
+end JuliaLean.Proofs.base.sort
 
 namespace JuliaLean.Proofs.base.sort
 open JuliaLean.Registry
+
+open JuliaLean.Reasonable JuliaLean.Float JuliaLean.base.sort
+
+private def IsModeledScalar (A : Type) : Prop :=
+  A = Int ∨ A = Nat ∨ A = JuliaLean.Float.F64 ∨ (∃ t : IntTy, A = JInt t) ∨
+    (∃ f : JuliaLean.Promotion.Fmt, A = JuliaLean.Promotion.Fl f)
+
+/-- Restrict represented numeric values independently of the comparator and leave
+external carrier types unrestricted. -/
+private def ReasonableScalar {A : Type} (x : A) : Prop :=
+  (∃ z : Int, HEq x z ∧ ReasonableInt z) ∨
+  (∃ n : Nat, HEq x n ∧ ReasonableInt n) ∨
+  (∃ z : JuliaLean.Float.F64, HEq x z ∧ ReasonableF64 z) ∨
+  (∃ (t : IntTy) (z : JInt t), HEq x z ∧ ReasonableJInt z) ∨
+  (∃ (f : JuliaLean.Promotion.Fmt) (z : JuliaLean.Promotion.Fl f), HEq x z ∧ ReasonableFl z) ∨
+  ¬ IsModeledScalar A
+
+def VectorSearchCorrectReasonable : Prop :=
+  ∀ (V α : Type) (ops : VectorOps V α) (firstIndex lastIndex : V → JInt .i64)
+      (E : V → List α), VectorReadLaws ops firstIndex lastIndex E →
+  (∀ (O : Type) (lt : O → α → α → SortResult Bool) (order : O) (v : V) (x : α),
+    ReasonableJInt (firstIndex v) → ReasonableJInt (lastIndex v) →
+    ReasonableInt (E v).length → ReasonableScalar x → (∀ a ∈ E v, ReasonableScalar a) →
+    EffectNegTransOrder (lt order) → EffectSortedValues (lt order) (E v) →
+    (∃ first, searchsortedfirstOrdering ops firstIndex lastIndex lt v x order =
+        .returned first ∧
+      SearchPartition (readBefore ops (lt order) v x) (firstIndex v).val
+        ((lastIndex v).val + 1) first) ∧
+    (∃ last, searchsortedlastOrdering ops firstIndex lastIndex lt v x order =
+        .returned last ∧
+      SearchPartition (readNotAfter ops (lt order) v x) (firstIndex v).val
+        ((lastIndex v).val + 1) (last + 1))) ∧
+  (∀ (L B O : Type) (orderOf : L → B → Option Bool → O → O) (lt : O → α → α → SortResult Bool) (v : V)
+      (x : α) (less : L) (byFn : B) (rev : Option Bool) (order : O),
+    ReasonableJInt (firstIndex v) → ReasonableJInt (lastIndex v) →
+    ReasonableInt (E v).length → ReasonableScalar x → (∀ a ∈ E v, ReasonableScalar a) →
+    EffectNegTransOrder (lt (orderOf less byFn rev order)) →
+    EffectSortedValues (lt (orderOf less byFn rev order)) (E v) →
+    let o := orderOf less byFn rev order
+    (∃ first, searchsortedfirstKeywords ops firstIndex lastIndex orderOf lt v x less byFn rev
+        order = .returned first ∧
+      SearchPartition (readBefore ops (lt o) v x) (firstIndex v).val ((lastIndex v).val + 1)
+        first) ∧
+    (∃ last, searchsortedlastKeywords ops firstIndex lastIndex orderOf lt v x less byFn rev
+        order = .returned last ∧
+      SearchPartition (readNotAfter ops (lt o) v x) (firstIndex v).val ((lastIndex v).val + 1)
+        (last + 1)))
+
+theorem VectorSearchCorrectReasonable_weaken : VectorSearchCorrect → VectorSearchCorrectReasonable :=
+  fun h V α ops fi li E hw =>
+    ⟨fun O lt o v x _ _ _ _ _ => (h V α ops fi li E hw).1 O lt o v x,
+     fun L B O o lt v x less byFn rev ord _ _ _ _ _ =>
+       (h V α ops fi li E hw).2 L B O o lt v x less byFn rev ord⟩
+
+def SearchsortedEquivalentRangeReasonable : Prop :=
+  ∀ (V α L B O : Type) (ops : VectorOps V α) (firstIndex lastIndex : V → JInt .i64)
+      (E : V → List α), VectorReadLaws ops firstIndex lastIndex E →
+  ∀ (orderOf : L → B → Option Bool → O → O) (lt : O → α → α → SortResult Bool) (v : V) (x : α)
+      (less : L) (byFn : B) (rev : Option Bool) (order : O),
+    ReasonableJInt (firstIndex v) → ReasonableJInt (lastIndex v) →
+    ReasonableInt (E v).length → ReasonableScalar x → (∀ a ∈ E v, ReasonableScalar a) →
+    EffectNegTransOrder (lt (orderOf less byFn rev order)) →
+    EffectSortedValues (lt (orderOf less byFn rev order)) (E v) →
+    let o := orderOf less byFn rev order
+    ∃ first last,
+      searchsortedKeywords ops firstIndex lastIndex orderOf lt v x less byFn rev order =
+        .returned (first, last) ∧
+      SearchPartition (readBefore ops (lt o) v x) (firstIndex v).val ((lastIndex v).val + 1)
+        first ∧
+      SearchPartition (readNotAfter ops (lt o) v x) (firstIndex v).val ((lastIndex v).val + 1)
+        (last + 1) ∧
+      first ≤ last + 1 ∧
+      ∀ index value, ops.read v index = .ok value →
+        ((first ≤ index ∧ index ≤ last) ↔ (lt o value x = .ok false ∧ lt o x value = .ok false))
+
+theorem SearchsortedEquivalentRangeReasonable_weaken : SearchsortedEquivalentRange → SearchsortedEquivalentRangeReasonable :=
+  fun h V α L B O ops fi li E hw o lt v x less byFn rev ord _ _ _ _ _ =>
+    h V α L B O ops fi li E hw o lt v x less byFn rev ord
+
+def InsortedVectorCorrectReasonable : Prop :=
+  ∀ (V α L B O : Type) (ops : VectorOps V α) (firstIndex lastIndex : V → JInt .i64)
+      (E : V → List α), VectorReadLaws ops firstIndex lastIndex E →
+  ∀ (orderOf : L → B → Option Bool → O → O) (lt : O → α → α → SortResult Bool) (v : V) (x : α)
+      (less : L) (byFn : B) (rev : Option Bool) (order : O),
+    ReasonableJInt (firstIndex v) → ReasonableJInt (lastIndex v) →
+    ReasonableInt (E v).length → ReasonableScalar x → (∀ a ∈ E v, ReasonableScalar a) →
+    EffectNegTransOrder (lt (orderOf less byFn rev order)) →
+    EffectSortedValues (lt (orderOf less byFn rev order)) (E v) →
+    let o := orderOf less byFn rev order
+    ∃ found, insortedVector ops firstIndex lastIndex orderOf lt v x less byFn rev order =
+        .returned found ∧
+      (found = true ↔ ∃ y, y ∈ E v ∧ lt o x y = .ok false ∧ lt o y x = .ok false)
+
+
+
+theorem InsortedVectorCorrectReasonable_weaken : InsortedVectorCorrect → InsortedVectorCorrectReasonable :=
+  fun h V α L B O ops fi li E hw o lt v x less byFn rev ord _ _ _ _ _ =>
+    h V α L B O ops fi li E hw o lt v x less byFn rev ord
+
+private theorem searchI64_val {i : Int} (hl : -4294967300 ≤ i) (hr : i ≤ 4294967300) :
+    (I64Idx i).val = i := by
+  have hm : IntTy.min .i64 ≤ -4294967300 := by decide
+  have hx : (4294967300 : Int) ≤ IntTy.max .i64 := by decide
+  exact I64Idx_val (by omega) (by omega)
+
+private theorem searchI64_add {i j : Int} (hi : (I64Idx i).val = i) (hj : (I64Idx j).val = j) :
+    indexAdd (I64Idx i) (I64Idx j) = I64Idx (i+j) := by
+  change I64Idx ((I64Idx i).val + (I64Idx j).val) = _
+  rw [hi, hj]
+
+private theorem searchI64_sub {i j : Int} (hi : (I64Idx i).val = i) (hj : (I64Idx j).val = j) :
+    indexSub (I64Idx i) (I64Idx j) = I64Idx (i-j) := by
+  change I64Idx ((I64Idx i).val - (I64Idx j).val) = _
+  rw [hi, hj]
+
+private theorem searchI64_mid {lo hi : Int} (hl : -2147483650 ≤ lo) (hh : hi ≤ 2147483650)
+    (hle : lo ≤ hi) : indexMidpoint (I64Idx lo) (I64Idx hi) = I64Idx (lo + (hi-lo)/2) := by
+  have hx : (4294967300 : Int) ≤ IntTy.max .i64 := by decide
+  unfold indexMidpoint
+  rw [searchI64_sub (searchI64_val (by omega) (by omega)) (searchI64_val (by omega) (by omega)),
+    half_I64Idx (by omega) (by omega),
+    searchI64_add (searchI64_val (by omega) (by omega)) (searchI64_val (by omega) (by omega))]
+
+private theorem searchCut {p : Int → SortResult Bool} (L : Int) (n : Nat)
+    (htotal : ∀ i, L ≤ i → i < L + n → ∃ b, p i = .ok b)
+    (hmono : ∀ i j, L ≤ i → i ≤ j → j < L+n → p j = .ok true → p i = .ok true) :
+    ∃ r, SearchPartition p L (L+n) r := by
+  induction n with
+  | zero => exact ⟨L, Int.le_refl _, by omega, fun i hl hh => by omega, fun i hl hh => by omega⟩
+  | succ n ih =>
+    obtain ⟨b,hb⟩ := htotal (L+n) (by omega) (by omega)
+    cases b
+    · obtain ⟨r, h₁, h₂, h₃, h₄⟩ := ih (fun i hl hh => htotal i hl (by omega))
+        (fun i j hl hle hh h => hmono i j hl hle (by omega) h)
+      refine ⟨r,h₁,by omega,h₃,?_⟩
+      intro i hi hj
+      by_cases h : i < L+n
+      · exact h₄ i hi h
+      · rw [show i = L+n by omega, hb]
+    · exact ⟨L+(n+1), by omega, by omega,
+        fun i hl hh => hmono i (L+n) hl (by omega) (by omega) hb,
+        fun i hl hh => by omega⟩
+
+private theorem searchSortedPairs {α : Type} {lt : α → α → SortResult Bool}
+    (ho : EffectNegTransOrder lt) : ∀ xs, EffectSortedValues lt xs →
+    xs.Pairwise (fun a b => lt b a = .ok false) := by
+  intro xs
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    cases xs with
+    | nil => simp
+    | cons b bs =>
+      intro h
+      have hab : lt b a = .ok false := h.1
+      have ht := ih h.2
+      refine List.pairwise_cons.mpr ⟨?_,ht⟩
+      intro c hc
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact hab
+      · have hcb := (List.pairwise_cons.mp ht).1 c hc
+        obtain ⟨v,hv⟩ := ho.1 c a
+        cases v
+        · exact hv
+        · rcases ho.2.2.2 c b a hv with hc | hc
+          · rw [hcb] at hc; cases hc
+          · rw [hab] at hc; cases hc
+
+private theorem searchReadSome {V α : Type} {ops : VectorOps V α}
+    {fi li : V → JInt .i64} {E : V → List α} (hw : VectorReadLaws ops fi li E)
+    (v : V) (i : Int) (hl : (fi v).val ≤ i) (hr : i ≤ (li v).val) :
+    ∃ a, ops.read v i = .ok a ∧ (E v)[(i-(fi v).val).toNat]? = some a := by
+  have hlen := (hw v).1
+  have hi : (i-(fi v).val).toNat < (E v).length := by omega
+  refine ⟨(E v)[(i-(fi v).val).toNat]'hi, ?_, List.getElem?_eq_getElem hi⟩
+  rw [(hw v).2, if_pos ⟨hl,hr⟩, List.getElem?_eq_getElem hi]
+
+private theorem searchPairCuts {V α : Type} {ops : VectorOps V α}
+    {fi li : V → JInt .i64} {E : V → List α} (hw : VectorReadLaws ops fi li E)
+    (lt : α → α → SortResult Bool) (v : V) (x : α)
+    (ho : EffectNegTransOrder lt) (hs : EffectSortedValues lt (E v)) :
+    ∃ f l, SearchPartition (readBefore ops lt v x) (fi v).val ((li v).val+1) f ∧
+      SearchPartition (readNotAfter ops lt v x) (fi v).val ((li v).val+1) l ∧ f ≤ l := by
+  have haxis := (hw v).1
+  have hs' := List.pairwise_iff_getElem.mp (searchSortedPairs ho _ hs)
+  have hr (i : Int) (hl : (fi v).val ≤ i) (hh : i < (fi v).val + (E v).length) :=
+    searchReadSome hw v i hl (by omega)
+  have hsij (i j : Int) (a b : α) (hl : (fi v).val ≤ i) (hij : i ≤ j)
+      (ha : (E v)[(i-(fi v).val).toNat]? = some a)
+      (hb : (E v)[(j-(fi v).val).toNat]? = some b) : lt b a = .ok false := by
+    by_cases he : i = j
+    · subst j
+      have e : a = b := Option.some.inj (ha.symm.trans hb)
+      subst b
+      exact ho.2.1 _
+    · obtain ⟨hia, ha⟩ := List.getElem?_eq_some_iff.mp ha
+      obtain ⟨hib, hb⟩ := List.getElem?_eq_some_iff.mp hb
+      rw [← ha, ← hb]
+      exact hs' _ _ hia hib (by omega)
+  obtain ⟨f,hf⟩ := searchCut (p := readBefore ops lt v x) (fi v).val (E v).length
+    (fun i h₁ h₂ => by
+      obtain ⟨a,ha,_⟩ := hr i h₁ h₂
+      simpa [readBefore,ha,bind,Except.bind] using ho.1 a x)
+    (fun i j hl hij hh h => by
+      obtain ⟨a,ha,ha'⟩ := hr i hl (by omega)
+      obtain ⟨b,hb,hb'⟩ := hr j (by omega) hh
+      simp only [readBefore,ha,hb,bind,Except.bind] at h ⊢
+      rcases ho.2.2.2 b a x h with hc | hc
+      · rw [hsij i j a b hl hij ha' hb'] at hc; cases hc
+      · exact hc)
+  obtain ⟨l,hl⟩ := searchCut (p := readNotAfter ops lt v x) (fi v).val (E v).length
+    (fun i h₁ h₂ => by
+      obtain ⟨a,ha,_⟩ := hr i h₁ h₂
+      obtain ⟨b,hb⟩ := ho.1 x a
+      exact ⟨!b, by simp [readNotAfter,ha,hb,bind,Except.bind,pure,Except.pure]⟩)
+    (fun i j h₁ hij h₂ h => by
+      obtain ⟨a,ha,ha'⟩ := hr i h₁ (by omega)
+      obtain ⟨b,hb,hb'⟩ := hr j (by omega) h₂
+      obtain ⟨c,hc⟩ := ho.1 x a
+      cases c
+      · simp [readNotAfter,ha,hc,bind,Except.bind,pure,Except.pure]
+      · rcases ho.2.2.2 x b a hc with hd | hd
+        · simp [readNotAfter,hb,hd,bind,Except.bind,pure,Except.pure] at h
+        · rw [hsij i j a b h₁ hij ha' hb'] at hd; cases hd)
+  have he : (fi v).val + (E v).length = (li v).val + 1 := by omega
+  rw [he] at hf hl
+  refine ⟨f,l,hf,hl,?_⟩
+  apply Int.le_of_not_gt
+  intro hbad
+  obtain ⟨a,ha,_⟩ := hr l hl.1 (by have := hf.2.1; omega)
+  have hleft := hf.2.2.1 l hl.1 (by omega)
+  have hright := hl.2.2.2 l (Int.le_refl _) (by have := hf.2.1; omega)
+  simp only [readBefore,ha,bind,Except.bind] at hleft
+  obtain ⟨b,hb⟩ := ho.1 x a
+  cases b
+  · simp [readNotAfter,ha,hb,bind,Except.bind,pure,Except.pure] at hright
+  · have ha' := ho.2.2.1 a x a hleft hb
+    rw [ho.2.1 a] at ha'; cases ha'
+
+private theorem searchReadCompare {V α O : Type} (ops : VectorOps V α)
+    (lt : O → α → α → SortResult Bool) (o : O) (v : V) (x a : α) (i : Int)
+    (h : ops.read v i = .ok a) :
+    (readBefore ops (lt o) v x i = lt o a x) ∧
+    (readNotAfter ops (lt o) v x i = (lt o x a).map (! ·)) := by
+  rw [readBefore, readNotAfter, h]
+  constructor
+  · rfl
+  · simp only [bind, Except.bind]
+    cases lt o x a <;> rfl
+
+private theorem searchFirstAtCut {V α O : Type} {ops : VectorOps V α}
+    {lt : O → α → α → SortResult Bool} {o : O} {v : V} {x : α} {L H f : Int}
+    (hf : SearchPartition (readBefore ops (lt o) v x) L H f)
+    (read : ∀ i, L ≤ i → i < H → ∃ a, ops.read v i = .ok a) :
+    ∀ (fuel : Nat) (lo hi : Int) (upper : SearchIndex),
+      L ≤ lo → hi ≤ H → -2147483650 ≤ lo → hi ≤ 2147483650 →
+      lo ≤ f → f ≤ hi → hi - lo < (fuel : Int) →
+      firstSearchLoop ops lt o v x fuel (I64Idx lo) upper (I64Idx (hi-lo)) = .returned f := by
+  have h1 : (I64Idx 1).val = 1 := by decide
+  have hx : (4294967300 : Int) ≤ IntTy.max .i64 := by decide
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro lo hi upper hlo hhi hmin hmax hlf hfh hfuel
+    change hi - lo < 0 at hfuel
+    omega
+  | succ fuel ih =>
+    intro lo hi upper hlo hhi hmin hmax hlf hfh hfuel
+    change hi - lo < (fuel : Int) + 1 at hfuel
+    unfold firstSearchLoop
+    rw [searchI64_val (by omega) (by omega)]
+    by_cases he : hi-lo = 0
+    · rw [if_pos he, searchI64_val (by omega) (by omega), show lo = f by omega]
+    · rw [if_neg he, half_I64Idx (by omega) (by omega)]
+      dsimp only
+      rw [searchI64_add (searchI64_val (i := lo) (by omega) (by omega))
+        (searchI64_val (i := (hi-lo)/2) (by omega) (by omega)),
+        searchI64_val (i := lo + (hi-lo)/2) (by omega) (by omega)]
+      generalize hm : lo + (hi-lo)/2 = m
+      obtain ⟨a,ha⟩ := read m (by omega) (by omega)
+      have hc := (searchReadCompare ops lt o v x a m ha).1
+      rw [ha]
+      dsimp only
+      by_cases hmf : m < f
+      · rw [← hc, hf.2.2.1 _ (by omega) hmf]
+        dsimp only
+        rw [searchI64_add (searchI64_val (i := m) (by omega) (by omega)) h1,
+          searchI64_add (searchI64_val (i := (hi-lo)/2) (by omega) (by omega)) h1,
+          searchI64_sub (searchI64_val (i := hi-lo) (by omega) (by omega))
+            (searchI64_val (i := (hi-lo)/2+1) (by omega) (by omega))]
+        rw [show hi-lo-((hi-lo)/2+1) = hi-(m+1) by omega]
+        exact ih (m+1) hi upper (by omega) hhi (by omega) hmax (by omega) hfh (by omega)
+      · rw [← hc, hf.2.2.2 _ (by omega) (by omega)]
+        dsimp only
+        rw [show (hi-lo)/2 = m-lo by omega]
+        exact ih lo m _ hlo (by omega) hmin (by omega) hlf (by omega) (by omega)
+
+private theorem searchLastAtCut {V α O : Type} {ops : VectorOps V α}
+    {lt : O → α → α → SortResult Bool} {o : O} {v : V} {x : α} {L H l : Int}
+    (hl : SearchPartition (readNotAfter ops (lt o) v x) L H l)
+    (read : ∀ i, L ≤ i → i < H → ∃ a, ops.read v i = .ok a)
+    (total : ∀ a b, ∃ q, lt o a b = .ok q) :
+    ∀ (fuel : Nat) (lo hi : Int),
+      L ≤ lo+1 → hi ≤ H → -2147483650 ≤ lo → hi ≤ 2147483650 →
+      lo < l → l ≤ hi → hi - lo ≤ (fuel : Int) →
+      lastSearchLoop ops lt o v x (I64Idx 1) fuel (I64Idx lo) (I64Idx hi) = .returned (l-1) := by
+  have h1 : (I64Idx 1).val = 1 := by decide
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro lo hi hlo hhi hmin hmax hll hli hfuel
+    change hi - lo ≤ 0 at hfuel
+    omega
+  | succ fuel ih =>
+    intro lo hi hlo hhi hmin hmax hll hli hfuel
+    change hi - lo ≤ (fuel : Int) + 1 at hfuel
+    unfold lastSearchLoop
+    rw [searchI64_sub (searchI64_val (by omega) (by omega)) h1,
+      searchI64_val (by omega) (by omega), searchI64_val (by omega) (by omega)]
+    by_cases he : lo = hi-1
+    · rw [if_pos he, show lo = l-1 by omega]
+    · rw [if_neg he, searchI64_mid hmin hmax (by omega)]
+      dsimp only
+      rw [searchI64_val (i := lo + (hi-lo)/2) (by omega) (by omega)]
+      generalize hm : lo + (hi-lo)/2 = m
+      obtain ⟨a,ha⟩ := read m (by omega) (by omega)
+      have hc := (searchReadCompare ops lt o v x a m ha).2
+      rw [ha]
+      dsimp only
+      obtain ⟨q,hq⟩ := total x a
+      rw [hq] at hc ⊢
+      cases q
+      · have hml : m < l := by
+          apply Int.lt_of_not_ge
+          intro h
+          rw [hl.2.2.2 m h (by omega)] at hc
+          cases hc
+        exact ih m hi (by omega) hhi (by omega) hmax hml hli (by omega)
+      · have hlm : l ≤ m := by
+          apply Int.le_of_not_gt
+          intro h
+          rw [hl.2.2.1 m (by omega) h] at hc
+          cases hc
+        exact ih lo m hlo (by omega) hmin (by omega) hll hlm (by omega)
+
+private theorem searchEqualAtCuts {V α O : Type} {ops : VectorOps V α}
+    {lt : O → α → α → SortResult Bool} {o : O} {v : V} {x : α} {L H f l : Int}
+    (hf : SearchPartition (readBefore ops (lt o) v x) L H f)
+    (hl : SearchPartition (readNotAfter ops (lt o) v x) L H l) (hfl : f ≤ l)
+    (read : ∀ i, L ≤ i → i < H → ∃ a, ops.read v i = .ok a)
+    (total : ∀ a b, ∃ q, lt o a b = .ok q) :
+    ∀ (fuel : Nat) (lo hi : Int),
+      L ≤ lo+1 → hi ≤ H → -2147483650 ≤ lo → hi ≤ 2147483650 →
+      lo < f → l ≤ hi → hi - lo ≤ (fuel : Int) →
+      equalSearchLoop ops lt o v x (I64Idx 1) fuel (I64Idx lo) (I64Idx hi) = .returned (f,l-1) := by
+  have h1 : (I64Idx 1).val = 1 := by decide
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro lo hi hlo hhi hmin hmax hll hli hfuel
+    change hi - lo ≤ 0 at hfuel
+    omega
+  | succ fuel ih =>
+    intro lo hi hlo hhi hmin hmax hll hli hfuel
+    change hi - lo ≤ (fuel : Int) + 1 at hfuel
+    unfold equalSearchLoop
+    rw [searchI64_sub (searchI64_val (by omega) (by omega)) h1,
+      searchI64_val (by omega) (by omega), searchI64_val (by omega) (by omega)]
+    by_cases he : lo = hi-1
+    · rw [if_pos he, searchI64_add (searchI64_val (i := lo) (by omega) (by omega)) h1,
+        searchI64_val (i := lo+1) (by omega) (by omega),
+        show lo+1 = f by omega, show hi = l by omega]
+    · rw [if_neg he, searchI64_mid hmin hmax (by omega)]
+      dsimp only
+      rw [searchI64_val (i := lo + (hi-lo)/2) (by omega) (by omega)]
+      generalize hm : lo + (hi-lo)/2 = m
+      obtain ⟨a,ha⟩ := read m (by omega) (by omega)
+      obtain ⟨hc,hd⟩ := searchReadCompare ops lt o v x a m ha
+      rw [ha]
+      dsimp only
+      by_cases hmf : m < f
+      · rw [← hc, hf.2.2.1 _ (by omega) hmf]
+        exact ih m hi (by omega) hhi (by omega) hmax hmf hli (by omega)
+      · rw [← hc, hf.2.2.2 _ (by omega) (by omega)]
+        obtain ⟨q,hq⟩ := total x a
+        rw [hq] at hd ⊢
+        cases q
+        · have hml : m < l := by
+            apply Int.lt_of_not_ge
+            intro h
+            rw [hl.2.2.2 m h (by omega)] at hd
+            cases hd
+          dsimp only
+          have hu : searchIndex (I64Idx m).ty 1 = I64Idx 1 := rfl
+          rw [hu]
+          have vLo := searchI64_val (i := lo) (by omega) (by omega)
+          have vHi := searchI64_val (i := hi) (by omega) (by omega)
+          have vMid := searchI64_val (i := m) (by omega) (by omega)
+          have vFirst := searchI64_val (i := lo+1) (by omega) (by omega)
+          have vUpper := searchI64_val (i := m+1) (by omega) (by omega)
+          rw [searchI64_add vLo h1, searchI64_add vMid h1, searchI64_sub vUpper vFirst]
+          have hfuel' : (m+1)-(lo+1) <
+              Int.ofNat ((I64Idx ((m+1)-(lo+1))).val.toNat+2) := by
+            rw [searchI64_val (by omega) (by omega)]
+            change (m+1)-(lo+1) < (((m+1)-(lo+1)).toNat : Int) + 2
+            omega
+          rw [searchFirstAtCut hf read _ (lo+1) (m+1) _ hlo (by omega) (by omega)
+            (by omega) (by omega) (by omega) hfuel']
+          dsimp only
+          rw [searchI64_sub vMid h1,
+            searchI64_add (searchI64_val (i := hi-1) (by omega) (by omega)) h1,
+            show hi-1+1 = hi by omega]
+          have hb (fuel : Nat) (h : hi-(m-1) ≤ Int.ofNat fuel) :=
+            searchLastAtCut hl read total fuel (m-1) hi (by omega) hhi
+              (by omega) hmax (by omega) hli h
+          rw [searchI64_sub vHi (searchI64_val (i := m-1) (by omega) (by omega))]
+          rw [hb _ (by
+            rw [searchI64_val (i := hi-(m-1)) (by omega) (by omega)]
+            change hi-(m-1) ≤ ((hi-(m-1)).toNat : Int) + 2
+            omega)]
+        · have hlm : l ≤ m := by
+            apply Int.le_of_not_gt
+            intro h
+            rw [hl.2.2.1 m (by omega) h] at hd
+            cases hd
+          exact ih lo m hlo (by omega) hmin (by omega) hll hlm (by omega)
+
+private theorem searchBoundsAtCuts {V α O : Type} {ops : VectorOps V α}
+    {lt : O → α → α → SortResult Bool} {o : O} {v : V} {x : α}
+    (L U : JInt .i64) (hL : ReasonableJInt L) (hU : ReasonableJInt U) {f l : Int}
+    (hf : SearchPartition (readBefore ops (lt o) v x) L.val (U.val+1) f)
+    (hl : SearchPartition (readNotAfter ops (lt o) v x) L.val (U.val+1) l) (hfl : f ≤ l)
+    (read : ∀ i, L.val ≤ i → i < U.val+1 → ∃ a, ops.read v i = .ok a)
+    (total : ∀ a b, ∃ q, lt o a b = .ok q) :
+    searchsortedfirstBounds ops lt o v x L U = .returned f ∧
+    searchsortedlastBounds ops lt o v x L U = .returned (l-1) ∧
+    searchsortedBounds ops lt o v x L U = .returned (f,l-1) := by
+  change L.val.natAbs ≤ 2^31 at hL
+  change U.val.natAbs ≤ 2^31 at hU
+  have h1 : (I64Idx 1).val = 1 := by decide
+  have lI : (⟨.i64,L⟩ : SearchIndex) = I64Idx L.val := by
+    have h : JInt.wrap .i64 L.val = L := Subtype.ext (searchI64_val (by omega) (by omega))
+    exact congrArg (fun w : JInt .i64 => (⟨.i64,w⟩ : SearchIndex)) h.symm
+  have uI : (⟨.i64,U⟩ : SearchIndex) = I64Idx U.val := by
+    have h : JInt.wrap .i64 U.val = U := Subtype.ext (searchI64_val (by omega) (by omega))
+    exact congrArg (fun w : JInt .i64 => (⟨.i64,w⟩ : SearchIndex)) h.symm
+  have fL := hf.1
+  have fU := hf.2.1
+  have lL := hl.1
+  have lU := hl.2.1
+  have vL := searchI64_val (i := L.val) (by omega) (by omega)
+  have vU := searchI64_val (i := U.val) (by omega) (by omega)
+  have vLo := searchI64_val (i := L.val-1) (by omega) (by omega)
+  have vHi := searchI64_val (i := U.val+1) (by omega) (by omega)
+  have vFirstLen := searchI64_val (i := U.val+1-L.val) (by omega) (by omega)
+  have vLastLen := searchI64_val (i := U.val+1-(L.val-1)) (by omega) (by omega)
+  refine ⟨?_, ?_, ?_⟩
+  · unfold searchsortedfirstBounds
+    dsimp only
+    rw [lI, uI, searchI64_add vU h1, searchI64_sub vHi vL]
+    have h := searchFirstAtCut hf read ((I64Idx (U.val+1-L.val)).val.toNat+2)
+      L.val (U.val+1) (I64Idx (U.val+1)) (by omega) (by omega) (by omega) (by omega) fL fU
+    exact h (by
+      rw [vFirstLen]
+      change U.val+1-L.val < ((U.val+1-L.val).toNat : Int) + 2
+      omega)
+  · unfold searchsortedlastBounds
+    dsimp only
+    rw [lI, uI, searchI64_add vU h1, searchI64_sub vL h1, searchI64_sub vHi vLo]
+    have h := searchLastAtCut hl read total ((I64Idx (U.val+1-(L.val-1))).val.toNat+2)
+      (L.val-1) (U.val+1) (by omega) (by omega) (by omega) (by omega) (by omega) lU
+    exact h (by
+      rw [vLastLen]
+      change U.val+1-(L.val-1) ≤ ((U.val+1-(L.val-1)).toNat : Int) + 2
+      omega)
+  · unfold searchsortedBounds
+    dsimp only
+    rw [lI, uI, searchI64_add vU h1, searchI64_sub vL h1, searchI64_sub vHi vLo]
+    have h := searchEqualAtCuts hf hl hfl read total ((I64Idx (U.val+1-(L.val-1))).val.toNat+2)
+      (L.val-1) (U.val+1) (by omega) (by omega) (by omega) (by omega) (by omega) lU
+    exact h (by
+      rw [vLastLen]
+      change U.val+1-(L.val-1) ≤ ((U.val+1-(L.val-1)).toNat : Int) + 2
+      omega)
+
+theorem VectorSearchCorrectReasonable_proven : VectorSearchCorrectReasonable := by
+  intro V α ops fi li E hw
+  suffices h : ∀ (O : Type) (lt : O → α → α → SortResult Bool) (o : O) (v : V) (x : α),
+      ReasonableJInt (fi v) → ReasonableJInt (li v) →
+      EffectNegTransOrder (lt o) → EffectSortedValues (lt o) (E v) →
+      ((∃ first, searchsortedfirstOrdering ops fi li lt v x o = .returned first ∧
+        SearchPartition (readBefore ops (lt o) v x) (fi v).val ((li v).val+1) first) ∧
+       (∃ last, searchsortedlastOrdering ops fi li lt v x o = .returned last ∧
+        SearchPartition (readNotAfter ops (lt o) v x) (fi v).val ((li v).val+1) (last+1))) by
+    constructor
+    · intro O lt o v x hL hU _ _ _ ho hs
+      exact h O lt o v x hL hU ho hs
+    · intro L B O orderOf lt v x less byFn rev o hL hU _ _ _ ho hs
+      exact h O lt (orderOf less byFn rev o) v x hL hU ho hs
+  intro O lt o v x hL hU ho hs
+  obtain ⟨f,l,hf,hl,hfl⟩ := searchPairCuts hw (lt o) v x ho hs
+  have read (i : Int) (hlo : (fi v).val ≤ i) (hhi : i < (li v).val+1) := (searchReadSome hw v i hlo (by omega)).imp (fun _ h => h.1)
+  obtain ⟨hb, hc, _⟩ := searchBoundsAtCuts (o := o) (lt := lt) (fi v) (li v) hL hU
+    hf hl hfl read ho.1
+  have hcut : l-1+1 = l := by omega
+  exact ⟨⟨f,hb,hf⟩,⟨l-1,hc,by simpa only [hcut] using hl⟩⟩
+
+theorem SearchsortedEquivalentRangeReasonable_proven : SearchsortedEquivalentRangeReasonable := by
+  intro V α L B O ops fi li E hw orderOf lt v x less byFn rev ord hL hU _ _ _ ho hs
+  let o := orderOf less byFn rev ord
+  obtain ⟨f,l,hf,hl,hfl⟩ := searchPairCuts hw (lt o) v x ho hs
+  have read (i : Int) (hlo : (fi v).val ≤ i) (hhi : i < (li v).val+1) :=
+    (searchReadSome hw v i hlo (by omega)).imp (fun _ h => h.1)
+  obtain ⟨_, _, he⟩ := searchBoundsAtCuts (o := o) (lt := lt) (fi v) (li v) hL hU
+    hf hl hfl read ho.1
+  have hcut : l-1+1 = l := by omega
+  refine ⟨f,l-1,he,hf,by simpa only [hcut] using hl,by omega,?_⟩
+  intro i a ha
+  have hi : (fi v).val ≤ i ∧ i ≤ (li v).val := by
+    by_cases h : (fi v).val ≤ i ∧ i ≤ (li v).val
+    · exact h
+    · rw [(hw v).2, if_neg h] at ha
+      cases ha
+  obtain ⟨hc,hd⟩ := searchReadCompare ops lt o v x a i ha
+  obtain ⟨b,hb⟩ := ho.1 x a
+  rw [hb] at hd ⊢
+  constructor
+  · intro ⟨hfi,hil⟩
+    have hbefore := hf.2.2.2 i hfi (by omega)
+    have hafter := hl.2.2.1 i hi.1 (by omega)
+    rw [hc] at hbefore
+    rw [hd] at hafter
+    cases b
+    · exact ⟨hbefore,rfl⟩
+    · cases hafter
+  · intro ⟨hbefore,hafter⟩
+    cases hafter
+    constructor
+    · apply Int.le_of_not_gt
+      intro hif
+      have bad := hf.2.2.1 i hi.1 hif
+      rw [hc,hbefore] at bad
+      cases bad
+    · apply Int.le_of_not_gt
+      intro hli
+      have bad := hl.2.2.2 i (by omega) (by omega)
+      rw [hd] at bad
+      cases bad
+
+theorem InsortedVectorCorrectReasonable_proven : InsortedVectorCorrectReasonable := by
+  intro V α L B O ops fi li E hw orderOf lt v x less byFn rev ord hL hU hn hx hv ho hs
+  let o := orderOf less byFn rev ord
+  obtain ⟨f,l,hr,hf,hl,hfl,he⟩ := SearchsortedEquivalentRangeReasonable_proven
+    V α L B O ops fi li E hw orderOf lt v x less byFn rev ord hL hU hn hx hv ho hs
+  refine ⟨decide (f ≤ l), ?_, ?_⟩
+  · unfold insortedVector
+    rw [hr]
+  simp only [decide_eq_true_eq]
+  constructor
+  · intro hfl'
+    obtain ⟨a,ha,ha'⟩ := searchReadSome hw v f hf.1 (by have := hl.2.1; omega)
+    obtain ⟨h₁,h₂⟩ := (he f a ha).mp ⟨Int.le_refl _,hfl'⟩
+    obtain ⟨_,eg⟩ := List.getElem?_eq_some_iff.mp ha'
+    exact ⟨a,eg ▸ List.getElem_mem _,h₂,h₁⟩
+  · rintro ⟨a,ha,h₁,h₂⟩
+    obtain ⟨k,hk,rfl⟩ := List.mem_iff_getElem.mp ha
+    let i : Int := (fi v).val + k
+    have haxis := (hw v).1
+    have hi : (fi v).val ≤ i ∧ i ≤ (li v).val := by dsimp [i]; omega
+    have hread : ops.read v i = .ok (E v)[k] := by
+      rw [(hw v).2, if_pos hi, show (i - (fi v).val).toNat = k by dsimp [i]; omega,
+        List.getElem?_eq_getElem hk]
+    have := (he i _ hread).mpr ⟨h₂,h₁⟩
+    omega
+
+def FloatRangeSearchNoThrowReasonable : Prop :=
+  ∀ (A R X Q O : Type) (ops : RealRangeOps A R X Q Int O JlError)
+      (lt : O → X → R → Jl Bool) (ltRange : O → R → X → Jl Bool)
+      (ltValues : O → R → R → Jl Bool) (order : O) (a : A) (x : X)
+      (values : List R) (rangeValue : R → R → Nat → R)
+      (emptyLast : R → R → R) (isZeroValue : R → Bool)
+      (finiteValue : R → Bool) (finiteQuery : X → Bool)
+      (finiteQuotient : Q → Bool),
+    ReasonableInt (ops.length a) → ReasonableInt values.length →
+    ReasonableScalar (ops.first a) → ReasonableScalar (ops.step a) →
+    ReasonableScalar (ops.last a) → ReasonableScalar x →
+    (∀ v ∈ values, ReasonableScalar v) →
+    RealRangeOpsFaithful ops a x values rangeValue emptyLast isZeroValue
+      finiteValue finiteQuery finiteQuotient →
+    ops.finiteSearch a x →
+    EffectSortedValues (ltValues order) values →
+    RealRangeSearchPredicatesSorted values lt ltRange order x →
+    ∃ first last,
+      searchsortedfirstRealRange ops ltRange order a x = .ok first ∧
+      searchsortedlastRealRange ops lt order a x = .ok last ∧
+      searchsortedRealRange ops lt ltRange order a x (fun f l => (f, l)) =
+        .ok (first, last)
+
+theorem FloatRangeSearchNoThrowReasonable_weaken :
+    FloatRangeSearchNoThrow → FloatRangeSearchNoThrowReasonable :=
+  fun h A R X Q O ops lt ltr ltv order a x values v empty zero fin finX finQ _ _ _ _ _ _ _ =>
+    h A R X Q O ops lt ltr ltv order a x values v empty zero fin finX finQ
+
+section Float16RoundedSearch
+
+open JuliaLean.Promotion JuliaLean.MathCov
+
+private def halfRangeRef : FV .f32 := FP.lit .f32 0x42801000
+private def halfRangeStep : FV .f32 := FP.lit .f32 0x3ca3d70a
+
+private def halfRangeValue (i : Nat) : FV .f16 :=
+  if i = 0 then FP.lit .f16 0x5400 else FP.lit .f16 0x5401
+
+private theorem halfRangeValue_matches (i : Fin 2) :
+    halfRangeValue i.val = FP.conv (T := .f32) (FP.add (T := .f32) halfRangeRef
+      (FP.mul (T := .f32) (FP.ofInt .f32 i.val) halfRangeStep)) := by
+  obtain ⟨i, hi⟩ := i
+  have h : i = 0 ∨ i = 1 := by omega
+  rcases h with rfl | rfl
+  · change halfRangeValue 0 = FP.conv (T := .f32) (FP.add (T := .f32) halfRangeRef
+      (FP.mul (T := .f32) (FP.ofInt .f32 0) halfRangeStep))
+    decide +kernel
+  · change halfRangeValue 1 = FP.conv (T := .f32) (FP.add (T := .f32) halfRangeRef
+      (FP.mul (T := .f32) (FP.ofInt .f32 1) halfRangeStep))
+    decide +kernel
+
+private def halfRangeValues : List (FV .f16) := [halfRangeValue 0, halfRangeValue 1]
+
+private def halfRangeCompare (_ : Unit) (v w : FV .f16) : Jl Bool :=
+  .ok (JuliaLean.base.float.isless_IEEEFloat (T := .f16) v w)
+
+private def halfRangeRound (x : FV .f16) : Jl Int :=
+  if x.isfinite then
+    .ok (FP.unsafeTrunc (T := .f16) .i64 (FP.roundI (T := .f16) x)).val
+  else .error (.inexactError "Int64")
+
+private def halfRangeOps : RealRangeOps Unit (FV .f16) (FV .f16) (FV .f16) Int Unit JlError where
+  requireOneBased _ := .ok ()
+  first _ := halfRangeValue 0
+  step _ := FP.conv (T := .f32) halfRangeStep
+  last _ := halfRangeValue 1
+  length _ := 2
+  zeroIndex := 0
+  oneIndex := 1
+  increment i := i + 1
+  decrement i := i - 1
+  isZero := Fl.iszero
+  subtract := FP.sub (T := .f16)
+  divide := FP.div (T := .f16)
+  addOne x := FP.add (T := .f16) x (FP.ofInt .f16 1)
+  roundInteger := halfRangeRound
+  get _ i := if 1 ≤ i ∧ i ≤ 2 then .ok (halfRangeValue (i - 1).toNat)
+    else .error .boundsError
+  finiteSearch _ x := halfRangeValues.all Fl.isfinite = true ∧ x.isfinite = true
+
+private theorem halfRangeFaithful :
+    RealRangeOpsFaithful halfRangeOps () (halfRangeValue 1) halfRangeValues
+      (fun _ _ => halfRangeValue) (fun f _ => f) Fl.iszero Fl.isfinite Fl.isfinite Fl.isfinite := by
+  refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl, rfl, ?_, Iff.rfl, ?_⟩
+  · intro i
+    exact ⟨rfl, rfl⟩
+  · intro i hlo hhi
+    change i ≤ 2 at hhi
+    have h : i = 1 ∨ i = 2 := by omega
+    rcases h with rfl | rfl
+    · exact ⟨_, rfl, rfl⟩
+    · exact ⟨_, rfl, rfl⟩
+  · intro q hq
+    exact ⟨(FP.unsafeTrunc (T := .f16) .i64 (FP.roundI (T := .f16) q)).val,
+      by simp [halfRangeOps, halfRangeRound, hq]⟩
+
+private theorem halfRangePredicates :
+    RealRangeSearchPredicatesSorted halfRangeValues halfRangeCompare halfRangeCompare () (halfRangeValue 1) := by
+  intro i j a b hij ha hb
+  have hi := (List.getElem?_eq_some_iff.mp ha).1
+  have hj := (List.getElem?_eq_some_iff.mp hb).1
+  change i < 2 at hi
+  change j < 2 at hj
+  have hi' : i = 0 := by omega
+  have hj' : j = 1 := by omega
+  subst i
+  subst j
+  change some (halfRangeValue 0) = some a at ha
+  change some (halfRangeValue 1) = some b at hb
+  obtain rfl := Option.some.inj ha
+  obtain rfl := Option.some.inj hb
+  have hr : halfRangeCompare () (halfRangeValue 1) (halfRangeValue 1) = .ok false := by decide +kernel
+  rw [hr]
+  constructor
+  · intro h
+    cases h
+  · have hback : halfRangeCompare () (halfRangeValue 1) (halfRangeValue 0) = .ok false := by
+      decide +kernel
+    rw [hback]
+    intro h
+    cases h
+
+private theorem reasonableHalf (x : FV .f16) (h : ReasonableFl x) : ReasonableScalar x :=
+  Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, x, HEq.rfl, h⟩))))
+
+theorem FloatRangeSearchNoThrowReasonable_refuted : ¬ FloatRangeSearchNoThrowReasonable := by
+  intro h
+  have hv (v : FV .f16) (hv : v ∈ halfRangeValues) : ReasonableScalar v := by
+    simp only [halfRangeValues, List.mem_cons, List.not_mem_nil, or_false] at hv
+    rcases hv with rfl | rfl <;> exact reasonableHalf _ (by decide +kernel)
+  obtain ⟨i, _, hi, _, _⟩ := h Unit (FV .f16) (FV .f16) (FV .f16) Unit halfRangeOps
+    halfRangeCompare halfRangeCompare halfRangeCompare () () (halfRangeValue 1) halfRangeValues
+    (fun _ _ => halfRangeValue) (fun f _ => f) Fl.iszero Fl.isfinite Fl.isfinite Fl.isfinite
+    (by decide) (by decide) (reasonableHalf _ (by decide +kernel))
+    (reasonableHalf _ (by decide +kernel)) (reasonableHalf _ (by decide +kernel))
+    (reasonableHalf _ (by decide +kernel)) hv halfRangeFaithful
+    ⟨by decide +kernel, by decide +kernel⟩ (by exact ⟨by decide +kernel, True.intro⟩) halfRangePredicates
+  have herror :
+      searchsortedfirstRealRange halfRangeOps halfRangeCompare () () (halfRangeValue 1) =
+        .error .boundsError := by decide +kernel
+  rw [herror] at hi
+  cases hi
+
+end Float16RoundedSearch
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort
+
+private def sortPrefixSupport {α : Type} (P : α → Prop) (v : Array α) (limit : Int) : Prop :=
+  ∀ i, 1 ≤ i → i < limit → ∀ x,
+    liftSortJl (arrayRead v i) = .ok x → P x
+
+private theorem sortPrefixRead {α : Type} {P : α → Prop} {v : Array α} {limit i : Int}
+    (h : sortPrefixSupport P v limit) (hi : 1 ≤ i) (hl : i < limit) :
+    SortRunAgrees P (liftSortJl (arrayRead v i)) (liftSortJl (arrayRead v i)) :=
+  ⟨rfl, h i hi hl⟩
+
+private theorem sortPrefixWrite {α : Type} {P : α → Prop} {v : Array α} {limit : Int}
+    (h : sortPrefixSupport P v limit) {x : α} (hx : P x) :
+    SortRunAgrees (fun w => sortPrefixSupport P w (limit + 1))
+      (liftSortJl (arrayWrite v limit x)) (liftSortJl (arrayWrite v limit x)) := by
+  refine ⟨rfl, ?_⟩
+  intro w hw
+  unfold arrayWrite at hw
+  split at hw
+  · rename_i hbounds
+    have he : v.set! (limit - 1).toNat x = w := Except.ok.inj hw
+    subst w
+    intro j hj hjlim y hy
+    by_cases hji : j = limit
+    · subst j
+      rw [JuliaLean.Derived.Topic4.Group20.group20ArrayReadSet α v limit x
+        hbounds.1 hbounds.2, liftSortJl_ok] at hy
+      exact Except.ok.inj hy ▸ hx
+    · rw [JuliaLean.Derived.Topic4.Group20.group20ArrayReadSetOther α v limit j x
+        hji hbounds.1] at hy
+      exact h j hj (by omega) y hy
+  · cases hw
+
+private theorem sortCopyTempAgrees {α : Type} [Inhabited α] {P : α → Prop}
+    (lt lt' : α → α → SortResult Bool) (v : Array α) (hv : SortSupport P v)
+    (middle origin : Int) :
+    ∀ (fuel : Nat) (temporary : Array α) (i j : Int),
+      origin ≤ j → j ≤ middle + 1 → i = j - origin + 1 →
+      sortPrefixSupport P temporary i →
+      SortRunAgrees (fun out : Array α × Int =>
+        out.2 = middle + 1 ∧ sortPrefixSupport P out.1 (middle - origin + 2))
+        (mergeCopyTempLoop (storageMergeOps arrayStorage lt) v middle fuel temporary i j)
+        (mergeCopyTempLoop (storageMergeOps arrayStorage lt') v middle fuel temporary i j) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro temporary i j hlo hhi hij hs
+    simp only [mergeCopyTempLoop, storageMergeOps]
+    by_cases h : j ≤ middle
+    · simp only [h, decide_true, ↓reduceIte]
+      exact ⟨rfl, fun _ he => by cases he⟩
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      have hj : j = middle + 1 := by omega
+      apply sortAgreePure
+      refine ⟨hj, ?_⟩
+      have hi : i = middle - origin + 2 := by omega
+      simpa only [hi] using hs
+  | succ fuel ih =>
+    intro temporary i j hlo hhi hij hs
+    simp only [mergeCopyTempLoop, storageMergeOps]
+    by_cases h : j ≤ middle
+    · simp only [h, decide_true, ↓reduceIte]
+      apply sortAgreeBind (sortArrayReadSupport hv j)
+      intro x hx
+      apply sortAgreeBind (sortPrefixWrite hs hx)
+      intro updated hu
+      exact ih updated (i + 1) (j + 1) (by omega) (by omega) (by omega) hu
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      have hj : j = middle + 1 := by omega
+      apply sortAgreePure
+      refine ⟨hj, ?_⟩
+      have hi : i = middle - origin + 2 := by omega
+      simpa only [hi] using hs
+
+private theorem sortMergeBothAgrees {α : Type} [Inhabited α] {P : α → Prop}
+    {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b)
+    (temporary : Array α) (limit hi : Int) (ht : sortPrefixSupport P temporary limit) :
+    ∀ (fuel : Nat) (v : Array α) (i j k : Int), SortSupport P v →
+      1 ≤ i → k ≤ j → i + j - k = limit →
+      SortRunAgrees (fun out : Array α × Int × Int × Int =>
+        SortSupport P out.1 ∧ 1 ≤ out.2.1 ∧ out.2.2.2 ≤ out.2.2.1 ∧
+          out.2.1 + out.2.2.1 - out.2.2.2 = limit)
+        (mergeBothLoop (storageMergeOps arrayStorage lt) temporary hi () fuel v i j k)
+        (mergeBothLoop (storageMergeOps arrayStorage lt') temporary hi () fuel v i j k) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro v i j k hv hi1 hkj hinv
+    simp only [mergeBothLoop, storageMergeOps, storageQuickOps]
+    by_cases h : (decide (k < j) && decide (j ≤ hi)) = true
+    · simp only [h, ↓reduceIte]
+      exact ⟨rfl, fun _ he => by cases he⟩
+    · simp only [h, ↓reduceIte]
+      exact sortAgreePure ⟨hv, hi1, hkj, hinv⟩
+  | succ fuel ih =>
+    intro v i j k hv hi1 hkj hinv
+    simp only [mergeBothLoop, storageMergeOps, storageQuickOps]
+    by_cases h : (decide (k < j) && decide (j ≤ hi)) = true
+    · simp only [h, ↓reduceIte]
+      have hkj' : k < j := by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact h.1
+      apply sortAgreeBind (sortArrayReadSupport hv j)
+      intro right hr
+      apply sortAgreeBind (sortPrefixRead ht hi1 (by omega))
+      intro left hl
+      apply sortAgreeBind (sortCompareAgrees hcmp hr hl)
+      intro test _
+      cases test
+      · apply sortAgreeBind (sortArrayWriteSupport hv hl k)
+        intro w hw
+        exact ih w (i + 1) j (k + 1) hw (by omega) (by omega) (by omega)
+      · apply sortAgreeBind (sortArrayWriteSupport hv hr k)
+        intro w hw
+        exact ih w i (j + 1) (k + 1) hw hi1 (by omega) (by omega)
+    · simp only [h, ↓reduceIte]
+      exact sortAgreePure ⟨hv, hi1, hkj, hinv⟩
+
+private theorem sortMergeLeftAgrees {α : Type} [Inhabited α] {P : α → Prop}
+    (lt lt' : α → α → SortResult Bool)
+    (temporary : Array α) (limit j : Int) (ht : sortPrefixSupport P temporary limit) :
+    ∀ (fuel : Nat) (v : Array α) (i k : Int), SortSupport P v →
+      1 ≤ i → k ≤ j → i + j - k = limit →
+      SortRunAgrees (SortSupport P)
+        (mergeLeftLoop (storageMergeOps arrayStorage lt) temporary j fuel v i k)
+        (mergeLeftLoop (storageMergeOps arrayStorage lt') temporary j fuel v i k) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro v i k hv hi1 hkj hinv
+    simp only [mergeLeftLoop, storageMergeOps, storageQuickOps]
+    by_cases h : k < j
+    · simp only [h, decide_true, ↓reduceIte]
+      exact ⟨rfl, fun _ he => by cases he⟩
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure hv
+  | succ fuel ih =>
+    intro v i k hv hi1 hkj hinv
+    simp only [mergeLeftLoop, storageMergeOps, storageQuickOps]
+    by_cases h : k < j
+    · simp only [h, decide_true, ↓reduceIte]
+      apply sortAgreeBind (sortPrefixRead ht hi1 (by omega))
+      intro left hl
+      apply sortAgreeBind (sortArrayWriteSupport hv hl k)
+      intro w hw
+      exact ih w (i + 1) (k + 1) hw (by omega) (by omega) (by omega)
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure hv
+
+private theorem sortMergeKernelAgrees {α : Type} [Inhabited α] {P : α → Prop}
+    {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) :
+    ∀ (fuel : Nat) (v : Array α) (lo hi : Int) (temporary : Option (Array α)),
+      SortSupport P v →
+      SortRunAgrees (SortSupport P)
+        (legacyMergeSortKernelLoop (storageMergeOps arrayStorage lt) () () fuel v lo hi temporary)
+        (legacyMergeSortKernelLoop (storageMergeOps arrayStorage lt') () () fuel v lo hi temporary) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro v lo hi temporary hv
+    simp only [legacyMergeSortKernelLoop, storageMergeOps, storageQuickOps]
+    by_cases h : lo < hi
+    · simp only [h, decide_true, ↓reduceIte]
+      exact ⟨rfl, fun _ he => by cases he⟩
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure hv
+  | succ fuel ih =>
+    intro v lo hi temporary hv
+    simp only [legacyMergeSortKernelLoop, storageMergeOps, storageQuickOps]
+    by_cases h : lo < hi
+    · simp only [h, decide_true, ↓reduceIte]
+      by_cases hsmall : (hi - lo).toNat ≤ 20
+      · simpa only [hsmall, ↓reduceIte] using sortInsertionAgrees hcmp lo hi v hv
+      · simp only [hsmall, ↓reduceIte]
+        let middle := lo + (hi - lo) / 2
+        let len := (middle - lo).toNat + 1
+        let run (compare : α → α → SortResult Bool) (temporary : Array α) : SortResult (Array α) := do
+          let ops := storageMergeOps arrayStorage compare
+          let v1 ← legacyMergeSortKernelLoop ops () () fuel v lo middle (some temporary)
+          let v2 ← legacyMergeSortKernelLoop ops () () fuel v1 (middle + 1) hi (some temporary)
+          let ready ← mergeCopyTempLoop ops v2 middle ((middle - lo).toNat + 2) temporary 1 lo
+          let merged ← mergeBothLoop ops ready.1 hi () ((hi - lo).toNat + 2) v2 1 ready.2 lo
+          mergeLeftLoop ops ready.1 merged.2.2.1 ((hi - lo).toNat + 2) merged.1 merged.2.1 merged.2.2.2
+        have pass (temporary : Array α) :
+            SortRunAgrees (SortSupport P) (run lt temporary) (run lt' temporary) := by
+          apply sortAgreeBind (ih v lo middle (some temporary) hv)
+          intro v1 hv1
+          apply sortAgreeBind (ih v1 (middle + 1) hi (some temporary) hv1)
+          intro v2 hv2
+          apply sortAgreeBind (sortCopyTempAgrees lt lt' v2 hv2 middle lo
+            ((middle - lo).toNat + 2) temporary 1 lo (by omega)
+            (by dsimp only [middle]; omega) (by omega) (by intro i hi1 hi2; omega))
+          rintro ⟨ready, j⟩ ⟨hj, ht⟩
+          apply sortAgreeBind (sortMergeBothAgrees hcmp ready (middle - lo + 2) hi ht
+            ((hi - lo).toNat + 2) v2 1 j lo hv2 (by omega)
+            (by dsimp only [middle] at hj; omega) (by omega))
+          rintro ⟨v3, i, j, k⟩ ⟨hv3, hi1, hkj, hinv⟩
+          exact sortMergeLeftAgrees lt lt' ready (middle - lo + 2) j ht
+            ((hi - lo).toNat + 2) v3 i k hv3 hi1 hkj hinv
+        cases temporary with
+        | none =>
+          simp only [Array.size_replicate, Nat.lt_irrefl, ↓reduceIte, except_pure_ok, except_bind_ok]
+          exact pass (Array.replicate len default)
+        | some temporary =>
+          let resized := temporary ++ Array.replicate (len - temporary.size) default
+          simp only [except_pure_ok, except_bind_ok]
+          change SortRunAgrees (SortSupport P)
+            (if temporary.size < len then run lt resized else run lt temporary)
+            (if temporary.size < len then run lt' resized else run lt' temporary)
+          by_cases hresize : temporary.size < len
+          · simpa only [if_pos hresize] using pass resized
+          · simpa only [if_neg hresize] using pass temporary
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure hv
+
+private theorem sortMergeAgrees {α : Type} [Inhabited α] {P : α → Prop}
+    {lt lt' : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → lt a b = lt' a b) (v : Array α)
+    (lo hi : Int) (hv : SortSupport P v) :
+    SortRunAgrees (SortSupport P)
+      (legacyMergeSortBang (storageMergeOps arrayStorage lt) v lo hi () ())
+      (legacyMergeSortBang (storageMergeOps arrayStorage lt') v lo hi () ()) := by
+  unfold legacyMergeSortBang legacyMergeSortKernel
+  apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+  intro _ _
+  exact sortMergeKernelAgrees hcmp ((hi - lo).toNat + 2) v lo hi none hv
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort
+
+private theorem sortPartitionBeforeAgrees {Target Source PivotDest α : Type}
+    (ops : ScratchPartitionOps Target Source PivotDest Int α
+      (α → α → SortResult Bool) SortException)
+    (hI : IntPartitionIndices ops) (P : α → Prop)
+    (left right : α → α → SortResult Bool)
+    (hcmp : ∀ a b, P a → P b → left a b = right a b)
+    (source : Source) (origin pivotIndex hi : Int) (reverse : Bool) (pivot : α)
+    (hp : P pivot) (hpi : pivotIndex ≤ hi)
+    (hread : ∀ i, origin ≤ i → i ≤ hi → ∀ x, ops.readSource source i = .ok x → P x) :
+    ∀ (fuel : Nat) (target : Target) (lo offset : Int),
+      origin ≤ lo → lo ≤ pivotIndex →
+      SortRunAgrees (fun out : Target × Int × Int => out.2.1 = pivotIndex)
+        (partitionScratchBeforeLoop ops pivotIndex hi left source reverse pivot
+          fuel target lo offset)
+        (partitionScratchBeforeLoop ops pivotIndex hi right source reverse pivot
+          fuel target lo offset) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro target lo offset hlo hhi
+    simp only [partitionScratchBeforeLoop, hI.lessIndex]
+    by_cases h : lo < pivotIndex
+    · simp only [h, decide_true, ↓reduceIte]
+      exact ⟨rfl, fun _ he => by cases he⟩
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure (show lo = pivotIndex by omega)
+  | succ fuel ih =>
+    intro target lo offset hlo hhi
+    simp only [partitionScratchBeforeLoop, hI.lessIndex]
+    by_cases h : lo < pivotIndex
+    · simp only [h, decide_true, ↓reduceIte]
+      apply sortAgreeBind (P := P) ⟨rfl, hread lo hlo (by omega)⟩
+      intro x hx
+      cases reverse <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, hI.lessValue,
+          hcmp x pivot hx hp, hcmp pivot x hp hx]
+      all_goals
+        apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+        intro b _
+        dsimp only [Pure.pure, Except.pure, Bind.bind, Except.bind]
+        apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+        intro updated _
+        simp only [hI.nextIndex]
+        first
+        | exact ih updated (lo + 1) (ops.addBoolToIndex offset b) (by omega) (by omega)
+        | exact ih updated (lo + 1) (ops.addBoolToIndex offset (!b)) (by omega) (by omega)
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure (show lo = pivotIndex by omega)
+
+private theorem sortPartitionAfterAgrees {Target Source PivotDest α : Type}
+    (ops : ScratchPartitionOps Target Source PivotDest Int α
+      (α → α → SortResult Bool) SortException)
+    (hI : IntPartitionIndices ops) (P : α → Prop)
+    (left right : α → α → SortResult Bool)
+    (hcmp : ∀ a b, P a → P b → left a b = right a b)
+    (source : Source) (origin hi : Int) (reverse : Bool) (pivot : α)
+    (hp : P pivot)
+    (hread : ∀ i, origin ≤ i → i ≤ hi → ∀ x, ops.readSource source i = .ok x → P x) :
+    ∀ (fuel : Nat) (target : Target) (lo offset : Int),
+      origin ≤ lo → lo ≤ hi →
+      SortRunAgrees (fun out : Target × Int × Int => out.2.1 = hi)
+        (partitionScratchAfterLoop ops hi left source reverse pivot fuel target lo offset)
+        (partitionScratchAfterLoop ops hi right source reverse pivot fuel target lo offset) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro target lo offset hlo hhi
+    simp only [partitionScratchAfterLoop, hI.lessIndex]
+    by_cases h : lo < hi
+    · simp only [h, decide_true, ↓reduceIte]
+      exact ⟨rfl, fun _ he => by cases he⟩
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure (show lo = hi by omega)
+  | succ fuel ih =>
+    intro target lo offset hlo hhi
+    simp only [partitionScratchAfterLoop, hI.lessIndex, hI.nextIndex]
+    by_cases h : lo < hi
+    · simp only [h, decide_true, ↓reduceIte]
+      apply sortAgreeBind (P := P) ⟨rfl, hread (lo + 1) (by omega) (by omega)⟩
+      intro x hx
+      cases reverse <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, hI.lessValue,
+          hcmp x pivot hx hp, hcmp pivot x hp hx]
+      all_goals
+        apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+        intro b _
+        dsimp only [Pure.pure, Except.pure, Bind.bind, Except.bind]
+        apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+        intro updated _
+        first
+        | exact ih updated (lo + 1) (ops.addBoolToIndex offset b) (by omega) (by omega)
+        | exact ih updated (lo + 1) (ops.addBoolToIndex offset (!b)) (by omega) (by omega)
+    · simp only [h, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact sortAgreePure (show lo = hi by omega)
+
+private theorem sortPartitionScratchAgrees {Target Source PivotDest α : Type}
+    (ops : ScratchPartitionOps Target Source PivotDest Int α
+      (α → α → SortResult Bool) SortException)
+    (hI : IntPartitionIndices ops) (P : α → Prop)
+    (left right : α → α → SortResult Bool)
+    (hcmp : ∀ a b, P a → P b → left a b = right a b)
+    (target : Target) (source : Source) (lo hi offset : Int) (reverse : Bool)
+    (pivotDestination : PivotDest) (pivotOffset pi : Int)
+    (hpi : ops.pivotIndex lo hi = .ok pi) (hpilo : lo ≤ pi) (hpihi : pi ≤ hi)
+    (hread : ∀ i, lo ≤ i → i ≤ hi → ∀ x, ops.readSource source i = .ok x → P x) :
+    partitionScratch ops target lo hi offset left source reverse pivotDestination pivotOffset =
+      partitionScratch ops target lo hi offset right source reverse pivotDestination pivotOffset := by
+  have h : SortRunAgrees (fun _ => True)
+      (partitionScratch ops target lo hi offset left source reverse pivotDestination pivotOffset)
+      (partitionScratch ops target lo hi offset right source reverse pivotDestination pivotOffset) := by
+    unfold partitionScratch
+    simp only [hpi, except_bind_ok]
+    apply sortAgreeBind (P := P) ⟨rfl, hread pi hpilo hpihi⟩
+    intro pivot hp
+    apply sortAgreeBind (sortPartitionBeforeAgrees ops hI P left right hcmp source lo pi hi
+      reverse pivot hp hpihi hread (ops.distance lo pi + 1) target lo offset (by omega) hpilo)
+    rintro ⟨target1, lo1, offset1⟩ he
+    change lo1 = pi at he
+    subst lo1
+    apply sortAgreeBind (sortPartitionAfterAgrees ops hI P left right hcmp source lo hi
+      reverse pivot hp hread (ops.distance pi hi + 1) target1 pi offset1 hpilo hpihi)
+    rintro ⟨target2, lo2, offset2⟩ _
+    exact ⟨rfl, fun _ _ => True.intro⟩
+  exact h.1
+
+private theorem sortWindowReadSupport {α : Type} {P : α → Prop} (v : Array α)
+    (pre window post : List α) (lo hi : Int)
+    (hv : v.toList = pre ++ window ++ post) (hlo : (pre.length : Int) + 1 = lo)
+    (hlen : (window.length : Int) = hi - lo + 1)
+    (hs : ∀ x ∈ window, P x) :
+    ∀ i, lo ≤ i → i ≤ hi → ∀ x,
+      liftSortJl (arrayRead v i) = .ok x → P x := by
+  intro i hil hih x hx
+  have hk : (i - lo).toNat < window.length := by omega
+  have hr := storage_read_window arrayStorage_laws hv lo hlo
+    (i - lo).toNat window[(i - lo).toNat] (List.getElem?_eq_getElem hk)
+  have hi : lo + ((i - lo).toNat : Int) = i := by omega
+  rw [hi] at hr
+  change arrayRead v i = .ok window[(i - lo).toNat] at hr
+  rw [hr, liftSortJl_ok] at hx
+  have he : window[(i - lo).toNat] = x := Except.ok.inj hx
+  exact he ▸ hs _ (List.getElem_mem hk)
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort
+
+private theorem sortListSupportReverse {α : Type} {P : α → Prop} {xs : List α}
+    (h : ∀ x ∈ xs, P x) : ∀ x ∈ xs.reverse, P x := by
+  intro x hx
+  exact h x (List.mem_reverse.mp hx)
+
+private theorem sortListSupportIfReverse {α : Type} {P : α → Prop} {xs : List α}
+    (h : ∀ x ∈ xs, P x) (reverse : Bool) :
+    ∀ x ∈ (if reverse then xs.reverse else xs), P x := by
+  cases reverse
+  · exact h
+  · exact sortListSupportReverse h
+
+private theorem sortListSupportPerm {α : Type} {P : α → Prop} {xs ys : List α}
+    (hperm : xs.Perm ys) (h : ∀ x ∈ ys, P x) : ∀ x ∈ xs, P x := by
+  intro x hx
+  exact h x (hperm.mem_iff.mp hx)
+
+private theorem sortListSupportSet {α : Type} {P : α → Prop} (xs : List α)
+    (h : ∀ x ∈ xs, P x) (y : α) (hy : P y) (index : Nat) :
+    ∀ x ∈ xs.set index y, P x := by
+  intro x hx
+  obtain ⟨k, hk, hget⟩ := List.mem_iff_getElem.mp hx
+  have hg : (xs.set index y)[k]? = some x :=
+    List.getElem?_eq_some_iff.mpr ⟨hk, hget⟩
+  rw [List.getElem?_set] at hg
+  split at hg
+  · have hk' : k < xs.length := by simpa using hk
+    rw [if_pos (by omega)] at hg
+    exact Option.some.inj hg ▸ hy
+  · obtain ⟨hk', rfl⟩ := List.getElem?_eq_some_iff.mp hg
+    exact h _ (List.getElem_mem hk')
+
+private theorem sortSupportWindow {α : Type} {P : α → Prop} {v : Array α}
+    {pre window post : List α} (hv : SortSupport P v)
+    (he : v.toList = pre ++ window ++ post) : ∀ x ∈ window, P x := by
+  intro x hx
+  apply hv
+  rw [he]
+  simp only [List.mem_append, or_assoc]
+  exact Or.inr (Or.inl hx)
+
+private theorem sortSupportReplaceWindow {α : Type} {P : α → Prop} {v w : Array α}
+    {pre window post replacement : List α} (hv : SortSupport P v)
+    (hb : v.toList = pre ++ window ++ post)
+    (ha : w.toList = pre ++ replacement ++ post)
+    (hr : ∀ x ∈ replacement, P x) : SortSupport P w := by
+  intro x hx
+  rw [ha] at hx
+  simp only [List.mem_append, or_assoc] at hx
+  rcases hx with hx | hx | hx
+  · apply hv x
+    rw [hb]
+    simp only [List.mem_append, or_assoc]
+    exact Or.inl hx
+  · exact hr x hx
+  · apply hv x
+    rw [hb]
+    simp only [List.mem_append, or_assoc]
+    exact Or.inr (Or.inr hx)
+
+private theorem sortStoredSupport {α : Type} {P : α → Prop}
+    (order : α → α → Bool) (reverse : Bool) (pivot : α) (B A : List α)
+    (h : ∀ x ∈ B ++ pivot :: A, P x) :
+    (∀ x ∈ storedLeft order reverse pivot B A, P x) ∧
+    (∀ x ∈ storedRight order reverse pivot B A, P x) ∧ P pivot := by
+  have hB : ∀ x ∈ B, P x := fun x hx => h x (List.mem_append_left _ hx)
+  have hA : ∀ x ∈ A, P x := fun x hx =>
+    h x (List.mem_append_right _ (List.mem_cons_of_mem _ hx))
+  refine ⟨?_, ?_, h pivot (List.mem_append_right _ List.mem_cons_self)⟩
+  · intro x hx
+    simp only [storedLeft, List.mem_append, List.mem_filter] at hx
+    rcases hx with hx | hx
+    · exact hB x hx.1
+    · exact hA x hx.1
+  · intro x hx
+    simp only [storedRight, List.mem_append, List.mem_filter] at hx
+    rcases hx with hx | hx
+    · exact hB x hx.1
+    · exact hA x hx.1
+
+private theorem sortScratchLoopAgrees {α : Type} [Inhabited α]
+    (pred : α → Prop) (order : α → α → Bool) (checked : α → α → SortResult Bool)
+    (hnt : NegTransOrder order)
+    (hcmp : ∀ a b, pred a → pred b → checked a b = pureCompare order a b)
+    (pivot : Int → Int → Int)
+    (hpivot : ∀ a b, a ≤ b → a ≤ pivot a b ∧ pivot a b ≤ b)
+    (sortNext : Array α → Algorithm (BracketSortTarget Int) Int →
+      (α → α → SortResult Bool) → ArraySortKeywords α →
+      SortResult (Array α × Option (Array α)))
+    (next : Algorithm (BracketSortTarget Int) Int) (s : Bool)
+    (hnext : ∀ (v : Array α) (kw : ArraySortKeywords α), 1 ≤ kw.lo → kw.lo ≤ kw.hi + 1 →
+      kw.hi ≤ (v.toList.length : Int) →
+      ∃ v' sc, sortNext v next (pureCompare order) kw = .ok (v', sc) ∧
+        WindowOutcome order s v.toList v'.toList kw.lo kw.hi)
+    (hnextAgree : ∀ (v : Array α) (kw : ArraySortKeywords α), SortSupport pred v →
+      1 ≤ kw.lo → kw.lo ≤ kw.hi + 1 → kw.hi ≤ (v.toList.length : Int) →
+      sortNext v next checked kw = sortNext v next (pureCompare order) kw) :
+    ∀ (fuel : Nat) (v t : Array α) (lo hi offset : Int) (kw : ArraySortKeywords α)
+      (scratch : Option (Array α)) (swap rev : Bool) (Lg P Wv Q TP Wt TQ : List α),
+      v.toList = P ++ Wv ++ Q → t.toList = TP ++ Wt ++ TQ →
+      (P.length : Int) + 1 = lo → (TP.length : Int) + 1 = lo + offset →
+      Wv.length = Lg.length → Wt.length = Lg.length → (Lg.length : Int) = hi - lo + 1 →
+      Lg.length + 1 ≤ fuel →
+      (if swap then Wt else Wv) = (if rev then Lg.reverse else Lg) →
+      SortSupport pred v → (∀ x ∈ Lg, pred x) →
+      sortScratchQuickLoop (storageScratchQuickOps arrayStorage pivot sortNext)
+        (.scratchQuickSort none none next) checked fuel v t lo hi offset kw scratch swap rev =
+      sortScratchQuickLoop (storageScratchQuickOps arrayStorage pivot sortNext)
+        (.scratchQuickSort none none next) (pureCompare order) fuel v t lo hi offset kw scratch swap rev := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro v t lo hi offset kw scratch swap rev Lg P Wv Q TP Wt TQ
+      hv ht hP hTP hWv hWt hLg hfuel hst hglobal hsupport
+    omega
+  | succ f ih =>
+    intro v t lo hi offset kw scratch swap rev Lg P Wv Q TP Wt TQ
+      hv ht hP hTP hWv hWt hLg hfuel hst hglobal hsupport
+    unfold sortScratchQuickLoop
+    by_cases hbig : lo < hi ∧ 20 < (hi - lo).toNat
+    · have hcond : ((storageScratchQuickOps arrayStorage pivot sortNext).lessIndex lo hi &&
+          decide ((storageScratchQuickOps arrayStorage pivot sortNext).distance lo hi >
+            (storageScratchQuickOps arrayStorage pivot sortNext).smallThreshold)) = true := by
+        show (decide (lo < hi) && decide ((hi - lo).toNat > 20)) = true
+        simp [hbig.1, hbig.2]
+      simp only [if_pos hcond]
+      simp only [↓reduceIte, sq_distance, sq_partitionInVector, sq_partitionInScratch,
+        sq_addIndex, sq_zeroIndex, sq_negateIndex, sq_lowBound, sq_highBound,
+        sq_previousIndex, sq_nextIndex, sq_withBounds, int_add_eq, int_neg_eq]
+      have hcont : ∀ (v1 t1 : Array α) (swap' : Bool) (B A : List α) (p : α)
+          (XL XU YL YU : List α) (y : α),
+          (if rev then Lg.reverse else Lg) = B ++ p :: A →
+          v1.toList = P ++ XL ++ p :: XU ++ Q →
+          t1.toList = TP ++ YL ++ y :: YU ++ TQ →
+          XL.length = (storedLeft order rev p B A).length →
+          XU.length = (storedRight order rev p B A).length →
+          YL.length = (storedLeft order rev p B A).length →
+          YU.length = (storedRight order rev p B A).length →
+          (if swap' then YL else XL) = storedLeft order rev p B A →
+          (if swap' then YU else XU) = (storedRight order rev p B A).reverse →
+          SortSupport pred v1 →
+          (if (lo + (storedLeft order rev p B A).length - lo).toNat <
+              (hi - (lo + (storedLeft order rev p B A).length)).toNat then do
+            let (sorted, temporary, _) ← sortScratchQuickLoop
+              (storageScratchQuickOps arrayStorage pivot sortNext) (.scratchQuickSort none none next)
+              checked f v1 t1 lo (lo + (storedLeft order rev p B A).length - 1) offset
+              { kw with lo := lo, hi := lo + (storedLeft order rev p B A).length - 1 }
+              scratch swap' rev
+            sortScratchQuickLoop (storageScratchQuickOps arrayStorage pivot sortNext)
+              (.scratchQuickSort none none next) checked f sorted temporary
+              (lo + (storedLeft order rev p B A).length + 1) hi offset kw scratch swap' !rev
+          else do
+            let (sorted, temporary, _) ← sortScratchQuickLoop
+              (storageScratchQuickOps arrayStorage pivot sortNext) (.scratchQuickSort none none next)
+              checked f v1 t1 (lo + (storedLeft order rev p B A).length + 1) hi offset
+              { kw with lo := lo + (storedLeft order rev p B A).length + 1, hi := hi }
+              scratch swap' !rev
+            sortScratchQuickLoop (storageScratchQuickOps arrayStorage pivot sortNext)
+              (.scratchQuickSort none none next) checked f sorted temporary lo
+              (lo + (storedLeft order rev p B A).length - 1) offset kw scratch swap' rev) =
+          (if (lo + (storedLeft order rev p B A).length - lo).toNat <
+              (hi - (lo + (storedLeft order rev p B A).length)).toNat then do
+            let (sorted, temporary, _) ← sortScratchQuickLoop
+              (storageScratchQuickOps arrayStorage pivot sortNext) (.scratchQuickSort none none next)
+              (pureCompare order) f v1 t1 lo (lo + (storedLeft order rev p B A).length - 1) offset
+              { kw with lo := lo, hi := lo + (storedLeft order rev p B A).length - 1 }
+              scratch swap' rev
+            sortScratchQuickLoop (storageScratchQuickOps arrayStorage pivot sortNext)
+              (.scratchQuickSort none none next) (pureCompare order) f sorted temporary
+              (lo + (storedLeft order rev p B A).length + 1) hi offset kw scratch swap' !rev
+          else do
+            let (sorted, temporary, _) ← sortScratchQuickLoop
+              (storageScratchQuickOps arrayStorage pivot sortNext) (.scratchQuickSort none none next)
+              (pureCompare order) f v1 t1 (lo + (storedLeft order rev p B A).length + 1) hi offset
+              { kw with lo := lo + (storedLeft order rev p B A).length + 1, hi := hi }
+              scratch swap' !rev
+            sortScratchQuickLoop (storageScratchQuickOps arrayStorage pivot sortNext)
+              (.scratchQuickSort none none next) (pureCompare order) f sorted temporary lo
+              (lo + (storedLeft order rev p B A).length - 1) offset kw scratch swap' rev) := by
+        intro v1 t1 swap' B A p XL XU YL YU y hLg' hv1 ht1 hXL hXU hYL hYU hdL hdU hg1
+        have hlens := stored_lengths order rev p B A
+        have hBA : Lg.length = B.length + A.length + 1 := by
+          have := congrArg List.length hLg'
+          cases rev <;> simp at this <;> omega
+        have hsBA : ∀ x ∈ B ++ p :: A, pred x := by
+          rw [← hLg']
+          exact sortListSupportIfReverse hsupport rev
+        obtain ⟨hsL, hsU, hsp⟩ := sortStoredSupport order rev p B A hsBA
+        let Ll := if rev then (storedLeft order rev p B A).reverse else storedLeft order rev p B A
+        let Lu := if rev then (storedRight order rev p B A).reverse else storedRight order rev p B A
+        have hLl : Ll.length = (storedLeft order rev p B A).length := by
+          simp only [Ll]; cases rev <;> simp
+        have hLu : Lu.length = (storedRight order rev p B A).length := by
+          simp only [Lu]; cases rev <;> simp
+        have hsLl : ∀ x ∈ Ll, pred x := sortListSupportIfReverse hsL rev
+        have hsLu : ∀ x ∈ Lu, pred x := sortListSupportIfReverse hsU rev
+        have hstL : (if swap' then YL else XL) = (if rev then Ll.reverse else Ll) := by
+          rw [hdL]; simp only [Ll]; cases rev <;> simp
+        have hstU : (if swap' then YU else XU) = (if !rev then Lu.reverse else Lu) := by
+          rw [hdU]; simp only [Lu]; cases rev <;> simp
+        by_cases hdist : (lo + ((storedLeft order rev p B A).length : Int) - lo).toNat <
+            (hi - (lo + (storedLeft order rev p B A).length)).toNat
+        · simp only [hdist, ↓reduceIte]
+          obtain ⟨v2, t2, sc2, Wl, Wtl, hrun2, hv2, hol, ht2, hWtl⟩ :=
+            scratchQuickLoop_spec arrayStorage_laws hnt pivot hpivot sortNext next s hnext
+              f v1 t1 lo (lo + (storedLeft order rev p B A).length - 1) offset
+              { kw with lo := lo, hi := lo + (storedLeft order rev p B A).length - 1 }
+              scratch swap' rev Ll P XL (p :: XU ++ Q) TP YL (y :: YU ++ TQ)
+              (by rw [hv1]; simp [List.append_assoc]) (by rw [ht1]; simp [List.append_assoc])
+              hP hTP (by omega) (by omega) (by omega) (by omega) hstL
+          have heq2 := ih v1 t1 lo (lo + (storedLeft order rev p B A).length - 1) offset
+            { kw with lo := lo, hi := lo + (storedLeft order rev p B A).length - 1 }
+            scratch swap' rev Ll P XL (p :: XU ++ Q) TP YL (y :: YU ++ TQ)
+            (by rw [hv1]; simp [List.append_assoc]) (by rw [ht1]; simp [List.append_assoc])
+            hP hTP (by omega) (by omega) (by omega) (by omega) hstL hg1 hsLl
+          have hg2 : SortSupport pred v2 := sortSupportReplaceWindow
+            (window := XL) hg1
+            (by rw [hv1]; simp [List.append_assoc]) hv2 (sortListSupportPerm hol.1 hsLl)
+          have hWl : Wl.length = (storedLeft order rev p B A).length := by
+            rw [hol.1.length_eq, hLl]
+          have heq3 := ih v2 t2 (lo + (storedLeft order rev p B A).length + 1) hi offset kw
+            scratch swap' (!rev) Lu (P ++ Wl ++ [p]) XU Q (TP ++ Wtl ++ [y]) YU TQ
+            (by rw [hv2]; simp [List.append_assoc]) (by rw [ht2]; simp [List.append_assoc])
+            (by simp only [List.length_append, List.length_singleton]; omega)
+            (by simp only [List.length_append, List.length_singleton]; omega)
+            (by omega) (by omega) (by omega) (by omega) hstU hg2 hsLu
+          simpa only [heq2, hrun2, except_bind_ok] using heq3
+        · simp only [hdist, ↓reduceIte]
+          obtain ⟨v2, t2, sc2, Wu, Wtu, hrun2, hv2, hou, ht2, hWtu⟩ :=
+            scratchQuickLoop_spec arrayStorage_laws hnt pivot hpivot sortNext next s hnext
+              f v1 t1 (lo + (storedLeft order rev p B A).length + 1) hi offset
+              { kw with lo := lo + (storedLeft order rev p B A).length + 1, hi := hi }
+              scratch swap' (!rev) Lu (P ++ XL ++ [p]) XU Q (TP ++ YL ++ [y]) YU TQ
+              (by rw [hv1]; simp [List.append_assoc]) (by rw [ht1]; simp [List.append_assoc])
+              (by simp only [List.length_append, List.length_singleton]; omega)
+              (by simp only [List.length_append, List.length_singleton]; omega)
+              (by omega) (by omega) (by omega) (by omega) hstU
+          have heq2 := ih v1 t1 (lo + (storedLeft order rev p B A).length + 1) hi offset
+            { kw with lo := lo + (storedLeft order rev p B A).length + 1, hi := hi }
+            scratch swap' (!rev) Lu (P ++ XL ++ [p]) XU Q (TP ++ YL ++ [y]) YU TQ
+            (by rw [hv1]; simp [List.append_assoc]) (by rw [ht1]; simp [List.append_assoc])
+            (by simp only [List.length_append, List.length_singleton]; omega)
+            (by simp only [List.length_append, List.length_singleton]; omega)
+            (by omega) (by omega) (by omega) (by omega) hstU hg1 hsLu
+          have hg2 : SortSupport pred v2 := sortSupportReplaceWindow
+            (window := XU) hg1
+            (by rw [hv1]; simp [List.append_assoc]) hv2 (sortListSupportPerm hou.1 hsLu)
+          have heq3 := ih v2 t2 lo (lo + (storedLeft order rev p B A).length - 1) offset kw
+            scratch swap' rev Ll P XL (p :: Wu ++ Q) TP YL (y :: Wtu ++ TQ)
+            (by rw [hv2]; simp [List.append_assoc]) (by rw [ht2]; simp [List.append_assoc])
+            hP hTP (by omega) (by omega) (by omega) (by omega) hstL hg2 hsLl
+          simpa only [heq2, hrun2, except_bind_ok] using heq3
+      have hlohi : lo ≤ hi := Int.le_of_lt hbig.1
+      cases swap
+      · simp only [Bool.false_eq_true, ↓reduceIte] at hst ⊢
+        obtain ⟨B, p, A, t1, v1, m, hWv', ht1, hv1, hrun⟩ :=
+          scratchTargetPartition_spec arrayStorage_laws pivot hpivot v t lo hi offset order rev
+            P Wv Q TP Wt TQ hv ht hP hTP (by omega) (by omega) hlohi
+        have hsrc : ∀ i, lo ≤ i → i ≤ hi → ∀ x,
+            (scratchTargetPartitionOps arrayStorage pivot).readSource v i = .ok x → pred x :=
+          sortWindowReadSupport v P Wv Q lo hi hv hP (by omega)
+            (sortSupportWindow hglobal hv)
+        obtain ⟨hp1, hp2⟩ := hpivot lo hi hlohi
+        have heqp := sortPartitionScratchAgrees (scratchTargetPartitionOps arrayStorage pivot)
+          (scratchTargetPartition_indices pivot) pred checked (pureCompare order) hcmp
+          t v lo hi (-offset) rev v (-offset) (pivot lo hi) rfl hp1 hp2 hsrc
+        have hchecked := heqp.trans hrun
+        have hlens := stored_lengths order rev p B A
+        have hWvlen := congrArg List.length hWv'
+        simp only [List.length_append, List.length_cons] at hWvlen
+        have hsBA : ∀ x ∈ B ++ p :: A, pred x := by
+          rw [← hWv']
+          exact sortSupportWindow hglobal hv
+        obtain ⟨hsL, hsU, hsp⟩ := sortStoredSupport order rev p B A hsBA
+        have hg1 : SortSupport pred v1 := sortSupportReplaceWindow hglobal hv hv1
+          (sortListSupportSet Wv (sortSupportWindow hglobal hv) p hsp _)
+        obtain ⟨a, b, c, hsplit, ha⟩ := split_at_index Wv
+          (storedLeft order rev p B A).length (by omega)
+        have hset : Wv.set (storedLeft order rev p B A).length p = a ++ p :: c := by
+          rw [hsplit, ← ha, List.set_append_right _ _ (Nat.le_refl _), Nat.sub_self,
+            List.set_cons_zero]
+        have hclen : c.length = (storedRight order rev p B A).length := by
+          have := congrArg List.length hsplit
+          simp only [List.length_append, List.length_cons] at this
+          omega
+        have hc := hcont v1 t1 (!false) B A p a c (storedLeft order rev p B A)
+          (storedRight order rev p B A).reverse m (by rw [← hst, hWv'])
+          (by rw [hv1]; simp only [storedLeft] at hset ⊢; rw [hset]; simp [List.append_assoc])
+          (by rw [ht1]; simp [storedLeft, storedRight, List.append_assoc])
+          ha hclen rfl (by simp) (by simp) (by simp) hg1
+        simp only [hchecked, hrun, except_bind_ok, except_pure_ok, Bool.false_eq_true, ↓reduceIte,
+          storedLeft] at hc ⊢
+        exact hc
+      · simp only [↓reduceIte] at hst ⊢
+        obtain ⟨B, p, A, v1, hWt', hv1, hrun⟩ :=
+          vectorTargetPartition_spec arrayStorage_laws pivot hpivot v t lo hi offset order rev
+            P Wv Q TP Wt TQ hv ht hP hTP (by omega) (by omega) hlohi
+        have hWtSupport : ∀ x ∈ Wt, pred x := by
+          rw [hst]
+          exact sortListSupportIfReverse hsupport rev
+        have hsrc : ∀ i, lo + offset ≤ i → i ≤ hi + offset → ∀ x,
+            (vectorTargetPartitionOps arrayStorage pivot).readSource t i = .ok x → pred x :=
+          sortWindowReadSupport t TP Wt TQ (lo + offset) (hi + offset) ht hTP
+            (by omega) hWtSupport
+        obtain ⟨hp1, hp2⟩ := hpivot (lo + offset) (hi + offset) (by omega)
+        have heqp := sortPartitionScratchAgrees (vectorTargetPartitionOps arrayStorage pivot)
+          (vectorTargetPartition_indices pivot) pred checked (pureCompare order) hcmp
+          v t (lo + offset) (hi + offset) offset rev v 0
+          (pivot (lo + offset) (hi + offset)) rfl hp1 hp2 hsrc
+        have hchecked := heqp.trans hrun
+        have hlens := stored_lengths order rev p B A
+        have hWtlen := congrArg List.length hWt'
+        simp only [List.length_append, List.length_cons] at hWtlen
+        have hsBA : ∀ x ∈ B ++ p :: A, pred x := by
+          rw [← hWt']
+          exact hWtSupport
+        obtain ⟨hsL, hsU, hsp⟩ := sortStoredSupport order rev p B A hsBA
+        have hnew : ∀ x ∈
+            storedLeft order rev p B A ++ [p] ++ (storedRight order rev p B A).reverse,
+            pred x := by
+          intro x hx
+          simp only [List.mem_append, List.mem_singleton, List.mem_reverse, or_assoc] at hx
+          rcases hx with hx | rfl | hx
+          · exact hsL x hx
+          · exact hsp
+          · exact hsU x hx
+        have hg1 : SortSupport pred v1 := sortSupportReplaceWindow hglobal hv hv1 hnew
+        obtain ⟨a, b, c, hsplit, ha⟩ := split_at_index Wt
+          (storedLeft order rev p B A).length (by omega)
+        have hclen : c.length = (storedRight order rev p B A).length := by
+          have := congrArg List.length hsplit
+          simp only [List.length_append, List.length_cons] at this
+          omega
+        have hc := hcont v1 t (!true) B A p (storedLeft order rev p B A)
+          (storedRight order rev p B A).reverse a c b (by rw [← hst, hWt'])
+          (by rw [hv1]; simp [storedLeft, storedRight, List.append_assoc])
+          (by rw [ht, hsplit]; simp [List.append_assoc]) rfl (by simp) ha hclen
+          (by simp) (by simp) hg1
+        simp only [hchecked, hrun, except_bind_ok, except_pure_ok, Bool.false_eq_true, ↓reduceIte,
+          storedLeft] at hc ⊢
+        exact hc
+    · have hcond : ¬ ((storageScratchQuickOps arrayStorage pivot sortNext).lessIndex lo hi &&
+          decide ((storageScratchQuickOps arrayStorage pivot sortNext).distance lo hi >
+            (storageScratchQuickOps arrayStorage pivot sortNext).smallThreshold)) = true := by
+        show ¬ (decide (lo < hi) && decide ((hi - lo).toNat > 20)) = true
+        simp only [Bool.and_eq_true, decide_eq_true_eq]
+        exact hbig
+      simp only [if_neg hcond]
+      simp only [↓reduceIte, sq_lessIndex, sq_copyTo, sq_reverse, sq_sortNext,
+        sq_nextAlgorithm, sq_withBounds, sq_windowLength, sq_addIndex, int_add_eq]
+      by_cases hempty : hi < lo
+      · simp only [hempty, decide_true, ↓reduceIte]
+      · simp only [hempty, decide_false, Bool.false_eq_true, ↓reduceIte]
+        obtain ⟨v1, hrun1, hv1⟩ : ∃ v1,
+            (if swap then storageCopyFromArray arrayStorage v lo t (lo + offset)
+              (hi - lo + 1).toNat else pure v) = .ok v1 ∧
+            v1.toList = P ++ (if swap then Wt else Wv) ++ Q := by
+          cases swap
+          · exact ⟨v, rfl, by simpa using hv⟩
+          · have hlen : (hi - lo + 1).toNat = Wt.length := by omega
+            rw [hlen]
+            obtain ⟨v1, hrun, hv1⟩ := storageCopyFromArray_spec arrayStorage_laws v lo t
+              (lo + offset) P Wv Q TP Wt TQ hv ht hP hTP (by omega)
+            exact ⟨v1, by simpa using hrun, by simpa using hv1⟩
+        obtain ⟨v2, hrun2, hv2⟩ : ∃ v2,
+            (if rev then storageReverse arrayStorage v1 lo hi else pure v1) = .ok v2 ∧
+            v2.toList = P ++ Lg ++ Q := by
+          cases rev
+          · refine ⟨v1, rfl, ?_⟩
+            rw [hv1]; simpa using hst
+          · obtain ⟨v2, hrun, hv2⟩ := storageReverse_spec arrayStorage_laws v1 lo hi P
+              (if swap then Wt else Wv) Q hv1 hP (by cases swap <;> simp <;> omega)
+            refine ⟨v2, by simpa using hrun, ?_⟩
+            rw [hv2, hst]; simp
+        have hg2 : SortSupport pred v2 := sortSupportReplaceWindow hglobal hv hv2 hsupport
+        have hrun3 := hnextAgree v2 { kw with lo := lo, hi := hi } hg2
+          (show 1 ≤ lo by omega) (show lo ≤ hi + 1 by omega)
+          (by rw [hv2]; simp only [List.length_append]; omega)
+        cases swap <;> cases rev <;>
+          simp only [Bool.false_eq_true, ↓reduceIte] at hrun1 hrun2 ⊢ <;>
+          first
+          | have he : v2 = v1 := (Except.ok.inj hrun2).symm
+            subst v2
+            simp only [hrun1, hrun2, except_pure_ok, except_bind_ok, hrun3]
+          | simp only [hrun1, hrun2, hrun3, except_pure_ok, except_bind_ok]
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort
+
+private theorem sortScratchQuickAgrees {α : Type} [Inhabited α]
+    (pred : α → Prop) (order : α → α → Bool) (checked : α → α → SortResult Bool)
+    (hnt : NegTransOrder order)
+    (hcmp : ∀ a b, pred a → pred b → checked a b = pureCompare order a b)
+    (pivot : Int → Int → Int)
+    (hpivot : ∀ a b, a ≤ b → a ≤ pivot a b ∧ pivot a b ≤ b)
+    (sortNext : Array α → Algorithm (BracketSortTarget Int) Int →
+      (α → α → SortResult Bool) → ArraySortKeywords α →
+      SortResult (Array α × Option (Array α)))
+    (next : Algorithm (BracketSortTarget Int) Int) (s : Bool)
+    (hnext : ∀ (v : Array α) (kw : ArraySortKeywords α), 1 ≤ kw.lo → kw.lo ≤ kw.hi + 1 →
+      kw.hi ≤ (v.toList.length : Int) →
+      ∃ v' sc, sortNext v next (pureCompare order) kw = .ok (v', sc) ∧
+        WindowOutcome order s v.toList v'.toList kw.lo kw.hi)
+    (hnextAgree : ∀ (v : Array α) (kw : ArraySortKeywords α), SortSupport pred v →
+      1 ≤ kw.lo → kw.lo ≤ kw.hi + 1 → kw.hi ≤ (v.toList.length : Int) →
+      sortNext v next checked kw = sortNext v next (pureCompare order) kw)
+    (v : Array α) (kw : ArraySortKeywords α) (hg : SortSupport pred v)
+    (h1 : 1 ≤ kw.lo) (h2 : kw.lo ≤ kw.hi + 1) (h3 : kw.hi ≤ (v.toList.length : Int)) :
+    sortScratchQuick (storageScratchQuickOps arrayStorage pivot sortNext) v
+        (.scratchQuickSort none none next) checked kw =
+      sortScratchQuick (storageScratchQuickOps arrayStorage pivot sortNext) v
+        (.scratchQuickSort none none next) (pureCompare order) kw := by
+  obtain ⟨P, W, Q, hv, hP, hW⟩ := window_split v.toList h1 h2 h3
+  obtain ⟨t, ht, hmake⟩ := arrayMakeScratch_ok kw.scratch (kw.hi - kw.lo + 1).toNat
+  have hsplit : t.toList = [] ++ t.toList.take W.length ++ t.toList.drop W.length := by simp
+  have heq := sortScratchLoopAgrees pred order checked hnt hcmp pivot hpivot sortNext next s
+    hnext hnextAgree ((kw.hi - kw.lo + 1).toNat + 2) v t kw.lo kw.hi (1 - kw.lo)
+    { kw with scratch := some t } (some t) false false W P W Q [] (t.toList.take W.length)
+    (t.toList.drop W.length) hv hsplit (by omega) (by simp only [List.length_nil]; omega) rfl
+    (by simp; omega) hW (by omega) rfl hg (sortSupportWindow hg hv)
+  unfold sortScratchQuick
+  simp only [sq_rangeAndScratch, sq_makeScratch, sq_windowLength, sq_oneMinus, sq_withScratch,
+    except_bind_ok]
+  cases hsc : kw.scratch <;> simp only [hsc] at hmake ⊢ <;>
+    simp only [hmake, liftSortJl_ok, except_bind_ok, except_pure_ok, heq]
+
+private theorem sortWindowForAgrees {α : Type} {P : α → Prop}
+    {left right : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → left a b = right a b)
+    (v : Array α) (hv : SortSupport P v) :
+    ∀ xs : List Int,
+      (do
+        for i in xs do
+          let current ← liftSortJl (arrayRead v i)
+          let previous ← liftSortJl (arrayRead v (i - 1))
+          if ← left current previous then return false
+        pure true : SortResult Bool) =
+      (do
+        for i in xs do
+          let current ← liftSortJl (arrayRead v i)
+          let previous ← liftSortJl (arrayRead v (i - 1))
+          if ← right current previous then return false
+        pure true : SortResult Bool) := by
+  intro xs
+  induction xs with
+  | nil => rfl
+  | cons i rest ih =>
+    cases hc : liftSortJl (arrayRead v i) with
+    | error e => simp only [List.forIn_cons, hc, bind, Except.bind]
+    | ok current =>
+      have hcurrent : P current := (sortArrayReadSupport hv i).2 current hc
+      cases hp : liftSortJl (arrayRead v (i - 1)) with
+      | error e => simp only [List.forIn_cons, hc, hp, bind, Except.bind]
+      | ok previous =>
+        have hprevious : P previous := (sortArrayReadSupport hv (i - 1)).2 previous hp
+        simp only [List.forIn_cons, hc, hp, bind, Except.bind,
+          hcmp current previous hcurrent hprevious]
+        cases ht : right current previous with
+        | error e => simp only [ht, bind, Except.bind]
+        | ok test =>
+          cases test
+          · simpa only [ht, bind, Except.bind, pure, Except.pure,
+              Bool.false_eq_true, ↓reduceIte] using ih
+          · simp only [ht, bind, Except.bind, pure, Except.pure, ↓reduceIte]
+
+private theorem sortWindowAgrees {α : Type} {P : α → Prop}
+    {left right : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → left a b = right a b)
+    (v : Array α) (hv : SortSupport P v) (lo hi : Int) :
+    storageIssortedWindow arrayIndices
+        (fun values low high => liftSortJl (storageCheckBounds arrayStorage values low high))
+        (fun values index => liftSortJl (arrayRead values index))
+        (fun order => order) v lo hi left =
+      storageIssortedWindow arrayIndices
+        (fun values low high => liftSortJl (storageCheckBounds arrayStorage values low high))
+        (fun values index => liftSortJl (arrayRead values index))
+        (fun order => order) v lo hi right := by
+  have h : SortRunAgrees (fun _ => True)
+      (storageIssortedWindow arrayIndices
+        (fun values low high => liftSortJl (storageCheckBounds arrayStorage values low high))
+        (fun values index => liftSortJl (arrayRead values index))
+        (fun order => order) v lo hi left)
+      (storageIssortedWindow arrayIndices
+        (fun values low high => liftSortJl (storageCheckBounds arrayStorage values low high))
+        (fun values index => liftSortJl (arrayRead values index))
+        (fun order => order) v lo hi right) := by
+    unfold storageIssortedWindow
+    apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+    intro _ _
+    exact ⟨sortWindowForAgrees hcmp v hv (arrayIndexRange (lo + 1) hi),
+      fun _ _ => True.intro⟩
+  exact h.1
+
+private theorem sortQuickAgrees {α : Type} {P : α → Prop}
+    {left right : α → α → SortResult Bool}
+    (hcmp : ∀ a b, P a → P b → left a b = right a b)
+    (v : Array α) (hv : SortSupport P v) (lo hi : Int) :
+    SortRunAgrees (SortSupport P)
+      (legacyQuickSortBang (storageQuickOps arrayStorage left) v lo hi ())
+      (legacyQuickSortBang (storageQuickOps arrayStorage right) v lo hi ()) := by
+  unfold legacyQuickSortBang quickSortRange
+  apply sortAgreeBind (P := fun _ => True) ⟨rfl, fun _ _ => True.intro⟩
+  intro _ _
+  exact sortQuickLoopAgrees hcmp ((hi - lo).toNat + 2) v lo hi hv
+
+private theorem sortSourceLoopAgrees {α : Type} [Inhabited α]
+    (pred : α → Prop) (order : α → α → Bool) (checked : α → α → SortResult Bool)
+    (hnt : NegTransOrder order)
+    (hcmp : ∀ a b, pred a → pred b → checked a b = pureCompare order a b)
+    (numeric : BracketNumerics) (pivot : Int → Int → Int)
+    (hpivot : ∀ a b, a ≤ b → a ≤ pivot a b ∧ pivot a b ≤ b) :
+    ∀ (fuel : Nat) (alg : Algorithm (BracketSortTarget Int) Int),
+      isFullSortAlgorithm alg = true → genericFuel alg ≤ fuel →
+      ∀ (v : Array α) (kw : ArraySortKeywords α), SortSupport pred v →
+        1 ≤ kw.lo → kw.lo ≤ kw.hi + 1 → kw.hi ≤ (v.toList.length : Int) →
+        sourceSortLoop arrayStorage numeric pivot fuel v alg checked kw =
+          sourceSortLoop arrayStorage numeric pivot fuel v alg (pureCompare order) kw := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro alg hfull hf
+    exfalso
+    cases alg <;> simp [genericFuel] at hf
+  | succ fuel ih =>
+    intro alg hfull hf v kw hv h1 h2 h3
+    cases alg
+    case insertion =>
+      change (do
+        let sorted ← storageInsertion arrayStorage checked v kw.lo kw.hi
+        pure (sorted, kw.scratch)) =
+        (do
+          let sorted ← storageInsertion arrayStorage (pureCompare order) v kw.lo kw.hi
+          pure (sorted, kw.scratch))
+      rw [(sortInsertionAgrees hcmp kw.lo kw.hi v hv).1]
+    case quick =>
+      change (do
+        let sorted ← legacyQuickSortBang (storageQuickOps arrayStorage checked) v kw.lo kw.hi ()
+        pure (sorted, kw.scratch)) =
+        (do
+          let sorted ← legacyQuickSortBang (storageQuickOps arrayStorage (pureCompare order))
+            v kw.lo kw.hi ()
+          pure (sorted, kw.scratch))
+      rw [(sortQuickAgrees hcmp v hv kw.lo kw.hi).1]
+    case merge =>
+      change (do
+        let sorted ← legacyMergeSortBang (storageMergeOps arrayStorage checked)
+          v kw.lo kw.hi () ()
+        pure (sorted, kw.scratch)) =
+        (do
+          let sorted ← legacyMergeSortBang (storageMergeOps arrayStorage (pureCompare order))
+            v kw.lo kw.hi () ()
+          pure (sorted, kw.scratch))
+      rw [(sortMergeAgrees hcmp v kw.lo kw.hi hv).1]
+    case defaultStable =>
+      have h9 : genericFuel (defaultVectorAlgorithms : Algorithm (BracketSortTarget Int) Int) = 9 :=
+        rfl
+      simp only [genericFuel] at hf
+      exact ih defaultVectorAlgorithms rfl (by omega) v kw hv h1 h2 h3
+    case defaultUnstable =>
+      have h9 : genericFuel (defaultVectorAlgorithms : Algorithm (BracketSortTarget Int) Int) = 9 :=
+        rfl
+      simp only [genericFuel] at hf
+      exact ih defaultVectorAlgorithms rfl (by omega) v kw hv h1 h2 h3
+    case subArray next =>
+      simp only [genericFuel] at hf
+      exact ih next hfull (by omega) v kw hv h1 h2 h3
+    case missing next =>
+      simp only [genericFuel] at hf
+      exact ih next hfull (by omega) v kw hv h1 h2 h3
+    case boolOptimization next =>
+      simp only [genericFuel] at hf
+      exact ih next hfull (by omega) v kw hv h1 h2 h3
+    case ieeeFloat next =>
+      simp only [genericFuel] at hf
+      exact ih next hfull (by omega) v kw hv h1 h2 h3
+    case isUIntMappable yes no =>
+      simp only [genericFuel] at hf
+      exact ih no hfull (by omega) v kw hv h1 h2 h3
+    case considerCounting count next =>
+      simp only [genericFuel] at hf
+      exact ih next hfull (by omega) v kw hv h1 h2 h3
+    case small threshold first second =>
+      have hab : isFullSortAlgorithm first = true ∧ isFullSortAlgorithm second = true := by
+        simpa [isFullSortAlgorithm] using hfull
+      simp only [genericFuel] at hf
+      change sourceSortLoop arrayStorage numeric pivot fuel v
+          (if decide (kw.hi - kw.lo < Int.ofNat threshold) then first else second) checked kw =
+        sourceSortLoop arrayStorage numeric pivot fuel v
+          (if decide (kw.hi - kw.lo < Int.ofNat threshold) then first else second)
+          (pureCompare order) kw
+      by_cases hsm : kw.hi - kw.lo < Int.ofNat threshold
+      · simp only [hsm, decide_true, ↓reduceIte]
+        exact ih first hab.1 (by omega) v kw hv h1 h2 h3
+      · simp only [hsm, decide_false, Bool.false_eq_true, ↓reduceIte]
+        exact ih second hab.2 (by omega) v kw hv h1 h2 h3
+    case checkSorted next =>
+      simp only [genericFuel] at hf
+      have hnext := ih next hfull (by omega) v kw hv h1 h2 h3
+      have hcheck := sortWindowAgrees hcmp v hv kw.lo kw.hi
+      have hflip := sortWindowAgrees
+        (left := fun a b => checked b a) (right := fun a b => pureCompare order b a)
+        (fun a b ha hb => hcmp b a hb ha) v hv kw.lo kw.hi
+      simp only [sourceSortLoop, sortCheckSorted, storageCheckSortedOps, except_bind_ok]
+      simp only [arrayStorage_getindex, hcheck, hflip, hnext]
+    case stableCheckSorted next =>
+      simp only [genericFuel] at hf
+      have hnext := ih next hfull (by omega) v kw hv h1 h2 h3
+      have hcheck := sortWindowAgrees hcmp v hv kw.lo kw.hi
+      have hneg := sortWindowAgrees
+        (left := fun a b => do pure (!(← checked a b)))
+        (right := fun a b => pure (!(order a b)))
+        (fun a b ha hb => by rw [hcmp a b ha hb]; rfl) v hv kw.lo kw.hi
+      simp only [sourceSortLoop, sortStableCheck, storageStableCheckOps, except_bind_ok]
+      simp only [arrayStorage_getindex, hcheck, hneg, hnext]
+    case scratchQuickSort lo hi next =>
+      have hq : (lo = none ∧ hi = none) ∧ isFullSortAlgorithm next = true := by
+        simpa [isFullSortAlgorithm] using hfull
+      obtain ⟨⟨rfl, rfl⟩, hfn⟩ := hq
+      simp only [genericFuel] at hf
+      exact sortScratchQuickAgrees pred order checked hnt hcmp pivot hpivot
+        (sourceSortLoop arrayStorage numeric pivot fuel) next (genericStable next)
+        (sourceSortLoop_sorts numeric pivot arrayStorage_laws hnt hpivot fuel next hfn (by omega))
+        (ih next hfn (by omega)) v kw hv h1 h2 h3
+    all_goals exact absurd hfull (by simp [isFullSortAlgorithm])
+
+private theorem sortpermGenericRunsAgree : SortpermGenericRunsAgree := by
+  intro α _ lt pivot alg values scratch hnt hpivot hfull
+  let pred : Int → Prop := fun i => 1 ≤ i ∧ i ≤ values.size
+  let indices := (arrayIndexRange 1 values.size).toArray
+  let optimized := sourceApplyInitialOptimizations alg
+  have hsupport : SortSupport pred indices := by
+    intro i hi
+    change i ∈ ((arrayIndexRange 1 values.size).toArray).toList at hi
+    have hm : i ∈ arrayIndexRange 1 values.size := by simpa using hi
+    exact mem_arrayIndexRange.mp hm
+  have hcmp : ∀ i j, pred i → pred j →
+      arrayPermutationOrder (pureCompare lt) values i j =
+        pureCompare (permutationOrderRef lt values) i j :=
+    sp_checked_compare lt values
+  have hrun := sortSourceLoopAgrees pred (permutationOrderRef lt values)
+    (arrayPermutationOrder (pureCompare lt) values) (sp_permOrder_negTrans hnt values)
+    hcmp defaultBracketNumerics pivot hpivot (optimized.depth + 16) optimized
+    (isFull_applyInitial alg hfull) (by have := genericFuel_le optimized; omega)
+    indices { lo := 1, hi := Int.ofNat indices.size, scratch := scratch } hsupport
+    (show 1 ≤ (1 : Int) by decide)
+    (show (1 : Int) ≤ (indices.size : Int) + 1 by omega) (by simp)
+  have hlast : arrayStorage.lastindex indices = Int.ofNat indices.size := by
+    simp only [VectorStorage.lastindex, arrayStorage, arrayStorageWith]
+    omega
+  simp only [SortpermGenericRunsAgree, sortVectorBang, sourceVectorSortOps, sourceSortBang,
+    sourceSortWindow]
+  change (do
+    let sorted ← (do
+      let (sorted, _) ← sourceSortLoop arrayStorage defaultBracketNumerics pivot
+        (optimized.depth + 16) indices optimized
+        (arrayPermutationOrder (pureCompare lt) values)
+        { lo := 1, hi := arrayStorage.lastindex indices, scratch := scratch }
+      pure sorted)
+    pure sorted) =
+    (do
+      let sorted ← (do
+        let (sorted, _) ← sourceSortLoop arrayStorage defaultBracketNumerics pivot
+          (optimized.depth + 16) indices optimized
+          (pureCompare (permutationOrderRef lt values))
+          { lo := 1, hi := arrayStorage.lastindex indices, scratch := scratch }
+        pure sorted)
+      pure sorted)
+  simp only [hlast, hrun]
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort JuliaLean.Reasonable
+
+private def tierValues {α : Type} (values : List α) : Prop :=
+  ReasonableInt values.length ∧ ∀ x ∈ values, ReasonableScalar x
+
+private def tierScratch {α : Type} : Option (Array α) → Prop
+  | none => True
+  | some values => tierValues values.toList
+
+private def tierTarget : BracketSortTarget Int → Prop
+  | .index i => ReasonableInt i
+  | .range first last => ReasonableInt first ∧ ReasonableInt last
+  | .ordinal first step last length =>
+      ReasonableInt first ∧ ReasonableInt step ∧ ReasonableInt last ∧ ReasonableInt length
+
+private def tierOptionInt : Option Int → Prop
+  | none => True
+  | some i => ReasonableInt i
+
+private def tierAlgorithm : Algorithm (BracketSortTarget Int) Int → Prop
+  | .subArray next | .missing next | .boolOptimization next | .ieeeFloat next
+  | .checkSorted next | .computeExtrema next | .stableCheckSorted next =>
+      tierAlgorithm next
+  | .small threshold small big =>
+      ReasonableInt threshold ∧ tierAlgorithm small ∧ tierAlgorithm big
+  | .considerCounting first next | .considerRadix first next | .isUIntMappable first next =>
+      tierAlgorithm first ∧ tierAlgorithm next
+  | .scratchQuickSort lo hi next =>
+      tierOptionInt lo ∧ tierOptionInt hi ∧ tierAlgorithm next
+  | .bracketedSort target getNext => tierTarget target ∧ tierAlgorithm (getNext target)
+  | .partialQuickSort target => tierTarget target
+  | .user tag => ReasonableInt tag
+  | _ => True
+
+private def tierDimension {A α Axes : Type} (layout : DimensionArrayLayout A α Axes)
+    (array : A) : Prop :=
+  ReasonableInt (layout.ndims array) ∧ ReasonableScalar (layout.axes array) ∧
+  ∀ d, 1 ≤ d → d ≤ layout.ndims array →
+    ReasonableInt (layout.axisLength array d) ∧
+    ReasonableInt (layout.slices array d).length ∧
+    tierValues (layout.slices array d).flatten ∧
+    ∀ row ∈ layout.slices array d, ReasonableInt row.length
+
+private def tierSlice {A α Axes Index K : Type}
+    (layout : SliceArrayLayout A α Axes Index K) (array : A) : Prop :=
+  ReasonableInt (layout.ndims array) ∧ ReasonableScalar (layout.axes array) ∧
+  ∀ d, 1 ≤ d → d ≤ layout.ndims array →
+    ReasonableInt (layout.axisLength array d) ∧
+    ReasonableInt (layout.slices array d).length ∧
+    tierValues (layout.slices array d).flatten ∧
+    (∀ row ∈ layout.slices array d, ReasonableInt row.length) ∧
+    ∀ indices, layout.cartesianIndices array d = .ok indices →
+      ReasonableInt indices.length ∧
+      ∀ index ∈ indices, ReasonableScalar index ∧
+        ∀ k, 1 ≤ k → k ≤ layout.ndims array → ReasonableScalar (layout.coordinate index k)
+
+private theorem tierScalarInt (x : Int) (h : ReasonableInt x) : ReasonableScalar x :=
+  Or.inl ⟨x, HEq.rfl, h⟩
+
+private theorem tierScalarNat (x : Nat) (h : ReasonableInt x) : ReasonableScalar x :=
+  Or.inr (Or.inl ⟨x, HEq.rfl, h⟩)
+
+private theorem tierInt_of_bounds {x : Int} (lo : -2147483648 ≤ x) (hi : x ≤ 2147483648) :
+    ReasonableInt x := by
+  cases x with
+  | ofNat n =>
+    change n ≤ 2147483648
+    exact Int.ofNat_le.mp hi
+  | negSucc n =>
+    change n + 1 ≤ 2147483648
+    omega
+
+private theorem tierIntList (xs : List Int)
+    (hsize : ReasonableInt xs.length)
+    (helem : xs.all (fun x => decide (ReasonableInt x)) = true) : tierValues xs := by
+  refine ⟨hsize, ?_⟩
+  intro x hx
+  apply tierScalarInt
+  exact of_decide_eq_true (List.all_eq_true.mp helem x hx)
+
+private theorem tierReplicate (n : Nat) (x : Int)
+    (hn : ReasonableInt n) (hx : ReasonableInt x) : tierValues (List.replicate n x) := by
+  refine ⟨by simpa only [List.length_replicate] using hn, ?_⟩
+  intro y hy
+  have hyx : y = x := (List.mem_replicate.mp hy).2
+  subst y
+  exact tierScalarInt x hx
+
+private theorem tierEmptyRowsDimension (c : Nat) (hc : ReasonableInt c) :
+    tierDimension (emptyRowsLayout Int) c := by
+  refine ⟨(show ReasonableInt 2 by decide), tierScalarNat c hc, ?_⟩
+  intro d hd hn
+  by_cases h : d = 1
+  · subst d
+    simp only [emptyRowsLayout, ↓reduceIte, List.length_replicate]
+    refine ⟨by decide, hc, ?_, ?_⟩
+    · have hflat : (List.replicate c ([] : List Int)).flatten = [] := by simp
+      rw [hflat]
+      exact ⟨by decide, by simp⟩
+    · intro row hr
+      have he : row = [] := (List.mem_replicate.mp hr).2
+      rw [he]
+      decide
+  · simp only [emptyRowsLayout, h, ↓reduceIte, List.length_nil, List.flatten_nil]
+    exact ⟨hc, by decide, ⟨by decide, by simp⟩, by simp⟩
+
+private theorem tierEmptyRowsSlice (c : Nat) (hc : ReasonableInt c) :
+    tierSlice (emptyRowsSliceLayout Int) c := by
+  refine ⟨(show ReasonableInt 2 by decide), tierScalarNat c hc, ?_⟩
+  intro d hd hn
+  by_cases h : d = 1
+  · subst d
+    simp only [emptyRowsSliceLayout, ↓reduceIte, List.length_replicate]
+    refine ⟨by decide, hc, ?_, ?_, ?_⟩
+    · have hflat : (List.replicate c ([] : List Int)).flatten = [] := by simp
+      rw [hflat]
+      exact ⟨by decide, by simp⟩
+    · intro row hr
+      have he : row = [] := (List.mem_replicate.mp hr).2
+      rw [he]
+      decide
+    · intro indices he
+      have heq : List.range c = indices := Except.ok.inj he
+      subst indices
+      refine ⟨by simpa only [List.length_range] using hc, ?_⟩
+      intro index hi
+      have hic : index < c := List.mem_range.mp hi
+      have hir : ReasonableInt index := by
+        change (Int.ofNat index).natAbs ≤ 2 ^ 31
+        change (Int.ofNat c).natAbs ≤ 2 ^ 31 at hc
+        exact Nat.le_trans (Nat.le_of_lt hic) hc
+      exact ⟨tierScalarNat index hir, fun _ _ _ => tierScalarNat index hir⟩
+  · simp only [emptyRowsSliceLayout, h, ↓reduceIte, List.length_nil, List.flatten_nil]
+    refine ⟨hc, by decide, ⟨by decide, by simp⟩, by simp, ?_⟩
+    intro indices he
+    have heq : ([] : List Nat) = indices := Except.ok.inj he
+    subst indices
+    exact ⟨by decide, by simp⟩
+
+private def tierStorageInput {V α : Type} (S : VectorStorage V α)
+    (E : V → List α) (values : V) : Prop :=
+  tierValues (E values) ∧ ReasonableInt (S.length values) ∧
+    ReasonableInt (S.firstindex values) ∧ ReasonableInt (S.lastindex values)
+
+private theorem tierArrayStorage {α : Type} (values : Array α)
+    (h : tierValues values.toList) : tierStorageInput arrayStorage Array.toList values := by
+  refine ⟨h, ?_, (show ReasonableInt 1 by decide), ?_⟩
+  · simpa only [arrayStorage_length, Array.length_toList] using h.1
+  · have hlast : (1 + (values.size : Int) - 1) = (values.size : Int) := by omega
+    change ReasonableInt (1 + (values.size : Int) - 1)
+    rw [hlast]
+    simpa only [Array.length_toList] using h.1
+
+
+private theorem tierI32 (x : JInt .i32) : ReasonableJInt x := by
+  have hx := x.property
+  change -2147483648 ≤ x.val ∧ x.val ≤ 2147483647 at hx
+  apply tierInt_of_bounds hx.1
+  omega
+
+private def offsetTierValues : Unit → List Int := fun _ => List.replicate 3 0
+
+private def offsetTierVectorOps : VectorOps Unit Int where
+  read := fun _ i =>
+    if 0 ≤ i ∧ i ≤ 2 then
+      match (List.replicate 3 (0 : Int))[i.toNat]? with
+      | some value => .ok value
+      | none => .error (.invalidAccess i)
+    else .error (.invalidAccess i)
+
+private def offsetTierFirstIndex : Unit → JInt .i64 := fun _ => ⟨0, by decide⟩
+private def offsetTierLastIndex : Unit → JInt .i64 := fun _ => ⟨2, by decide⟩
+private def offsetTierLo : JInt .u8 := ⟨0, by decide⟩
+private def offsetTierHi : JInt .u8 := ⟨2, by decide⟩
+
+private theorem offsetTierVectorLaws :
+    VectorReadLaws offsetTierVectorOps offsetTierFirstIndex offsetTierLastIndex
+      offsetTierValues := by
+  intro v
+  cases v
+  constructor
+  · decide
+  · intro i
+    simp only [offsetTierVectorOps, offsetTierFirstIndex, offsetTierLastIndex,
+      offsetTierValues, Int.sub_zero]
+    by_cases hi : 0 ≤ i ∧ i ≤ 2
+    · rw [if_pos hi, if_pos hi]
+      cases (List.replicate 3 (0 : Int))[i.toNat]? <;> rfl
+    · rw [if_neg hi, if_neg hi]
+
+private theorem offsetTierSearchlast :
+    searchsortedlastBounds offsetTierVectorOps (fun _ a b => intCompare a b) () () (-1)
+      offsetTierLo offsetTierHi = .returned 255 := by
+  decide
+
+def InsortedRangeAgreesReasonable : Prop :=
+  ∀ (r : JuliaLean.base.range.LinRange (JuliaLean.base.float.FV .f64) JInt64)
+      (xs : List (JuliaLean.base.float.FV .f64)) (x : JuliaLean.base.float.FV .f64),
+    ReasonableFl r.start → ReasonableFl r.stop → ReasonableJInt r.len →
+    ReasonableJInt r.lendiv → ReasonableInt xs.length →
+    (∀ y ∈ xs, ReasonableFl y) → ReasonableFl x →
+    JuliaLean.base.range.JLength.length r = .ok (JuliaLean.base.range.jint xs.length) →
+    (∀ (i : Nat) (h : i < xs.length),
+      JuliaLean.base.range.JGetindex.getindex r (JuliaLean.base.range.jint (i + 1)) =
+        .ok xs[i]) →
+    SortedValues JuliaLean.base.float.isless_IEEEFloat xs →
+    ∃ found, insortedVector arrayVectorOps arrayFirstIndex arrayLastIndex
+        (fun (_ : Unit) (_ : Unit) (_ : Option Bool) (_ : Unit) => ())
+        (fun (_ : Unit) a b => .ok (JuliaLean.base.float.isless_IEEEFloat a b)) xs.toArray x () () none () =
+        .returned found ∧
+      (∃ b, JuliaLean.base.range.in_Real_AbstractRange x r = .ok b) ∧
+      insortedRange linRangeContains x r = .ok found
+theorem InsortedRangeAgreesReasonable_weaken : InsortedRangeAgrees → InsortedRangeAgreesReasonable := by
+  intro h r xs x _ _ _ _ _ _ _
+  apply h r xs x
+
+def RangeSearchNonemptyCorrectReasonable : Prop :=
+  ∀ (t : IntTy) (f h l : JInt t) (len : JInt64) (x : RealRangeQuery) (rev : Bool),
+    ReasonableJInt f → ReasonableJInt h → ReasonableJInt l → ReasonableJInt len →
+    ReasonableInt x.floor → ReasonableInt x.ceil →
+    RangeValid f h l len → RangeSorted h len rev → RealQueryValid x → 1 ≤ len.val →
+    RangeAnswersReal f h l len x rev
+theorem RangeSearchNonemptyCorrectReasonable_weaken : RangeSearchNonemptyCorrect → RangeSearchNonemptyCorrectReasonable := by
+  intro h  t f step l len x rev _ _ _ _ _ _
+  apply h t f step l len x rev
+
+def WindowSearchInBoundsReasonable : Prop :=
+  ∀ (V α : Type) (ops : VectorOps V α) (firstIndex lastIndex : V → JInt .i64)
+      (E : V → List α), VectorReadLaws ops firstIndex lastIndex E →
+  ∀ (lt : α → α → SortResult Bool) (v : V) (x : α) (t : IntTy) (lo hi : JInt t),
+    ReasonableJInt (firstIndex v) → ReasonableJInt (lastIndex v) →
+    tierValues (E v) → ReasonableScalar x → ReasonableJInt lo → ReasonableJInt hi →
+    (firstIndex v).val ≤ lo.val → lo.val ≤ hi.val + 1 → hi.val ≤ (lastIndex v).val →
+    ((∀ i, searchsortedlastBounds ops (fun _ => lt) () v x lo hi ≠ .invalidAccess i) ∧
+      (searchsortedlastBounds ops (fun _ => lt) () v x lo hi = .error (.jl .boundsError) →
+        ∃ a b, lt a b = .error (.jl .boundsError))) ∧
+    ((∀ i, searchsortedBounds ops (fun _ => lt) () v x lo hi ≠ .invalidAccess i) ∧
+      (searchsortedBounds ops (fun _ => lt) () v x lo hi = .error (.jl .boundsError) →
+        ∃ a b, lt a b = .error (.jl .boundsError)))
+theorem WindowSearchInBoundsReasonable_weaken : WindowSearchInBounds → WindowSearchInBoundsReasonable := by
+  intro h V α ops fi li E laws lt v x t lo hi _ _ _ _ _ _
+  apply h V α ops fi li E laws lt v x t lo hi
+
+def WindowSearchCorrectReasonable : Prop :=
+  ∀ (V α O : Type) (ops : VectorOps V α) (firstIndex lastIndex : V → JInt .i64)
+      (E : V → List α), VectorReadLaws ops firstIndex lastIndex E →
+  ∀ (lt : O → α → α → SortResult Bool) (order : O) (v : V) (x : α) (t : IntTy) (lo hi : JInt t),
+    ReasonableJInt (firstIndex v) → ReasonableJInt (lastIndex v) →
+    tierValues (E v) → ReasonableScalar x → ReasonableJInt lo → ReasonableJInt hi →
+    EffectNegTransOrder (lt order) →
+    (firstIndex v).val ≤ lo.val → lo.val ≤ hi.val + 1 → hi.val ≤ (lastIndex v).val →
+    EffectSortedValues (lt order)
+      (seg (E v) (lo.val - (firstIndex v).val + 1) (hi.val - (firstIndex v).val + 1)) →
+    (∃ first, searchsortedfirstBounds ops lt order v x lo hi = .returned first ∧
+      SearchPartition (fun i => readBefore ops (lt order) v x i) lo.val (hi.val + 1) first) ∧
+    (∃ last, searchsortedlastBounds ops lt order v x lo hi = .returned last ∧
+      SearchPartition (fun i => readNotAfter ops (lt order) v x i) lo.val (hi.val + 1)
+        (last + 1)) ∧
+    (∃ first last, searchsortedBounds ops lt order v x lo hi = .returned (first, last) ∧
+      SearchPartition (fun i => readBefore ops (lt order) v x i) lo.val (hi.val + 1) first ∧
+      SearchPartition (fun i => readNotAfter ops (lt order) v x i) lo.val (hi.val + 1)
+        (last + 1))
+theorem WindowSearchCorrectReasonable_weaken : WindowSearchCorrect → WindowSearchCorrectReasonable := by
+  intro h V α O ops fi li E laws lt order v x t lo hi _ _ _ _ _ _
+  apply h V α O ops fi li E laws lt order v x t lo hi
+
+def PartialSortRangeCorrectReasonable : Prop :=
+  ∀ (V α : Type) [Inhabited α] (S : VectorStorage V α) (E : V → List α)
+      (lt : α → α → SortResult Bool) (pivot : Int → Int → Int) (values : V)
+      (target : BracketSortTarget Int),
+    tierStorageInput S E values → tierTarget target →
+    StorageLaws S E → EffectNegTransOrder lt →
+    (E values).length ≤ IntTy.max .i64 →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    (∀ index, index ∈ bracketTargetIndices target →
+      1 ≤ index ∧ index ≤ ((E values).length : Int)) →
+    let expected := sortRef (comparisonTrue lt) (E values)
+    let selected := (bracketTargetIndices target).filterMap fun index =>
+      expected[(index - 1).toNat]?
+    ∃ result,
+      partialSortBang (storagePartialSortOps S defaultBracketNumerics pivot) values target lt none =
+        .ok result ∧
+      partialSort (storagePartialSortOps S defaultBracketNumerics pivot) (fun source => .ok source)
+        (fun (less : α → α → SortResult Bool) (_ : Unit) (_ : Option Bool) _ => less)
+        values target lt () none lt
+        { lo := 1, hi := S.length values, scratch := none } = .ok result ∧
+      partialResultList result = selected
+
+theorem PartialSortRangeCorrectReasonable_weaken : PartialSortRangeCorrect → PartialSortRangeCorrectReasonable := by
+  intro h V α _ S E lt pivot values target _ _
+  apply h V α S E lt pivot values target
+
+def PartialSortEmptyRangeReasonable : Prop :=
+  ∀ (V α : Type) [Inhabited α] (S : VectorStorage V α) (E : V → List α)
+      (lt : α → α → SortResult Bool) (pivot : Int → Int → Int) (values : V)
+      (first step last : Int),
+    tierStorageInput S E values →
+    ReasonableInt first → ReasonableInt step → ReasonableInt last →
+    StorageLaws S E → EffectNegTransOrder lt →
+    partialSortBang (storagePartialSortOps S defaultBracketNumerics pivot) values
+      (.ordinal first step last 0) lt none = .ok (.elements [])
+
+theorem PartialSortEmptyRangeReasonable_weaken : PartialSortEmptyRange → PartialSortEmptyRangeReasonable := by
+  intro h V α _ S E lt pivot values first step last _ _ _ _
+  apply h V α S E lt pivot values first step last
+
+def LegacyPartialRangeCorrectReasonable : Prop :=
+  ∀ (V α : Type) [Inhabited α] (S : VectorStorage V α) (E : V → List α)
+      (lt : α → α → SortResult Bool) (values : V) (first step last : Int) (length : Nat),
+    tierStorageInput S E values → ReasonableInt first → ReasonableInt step →
+    ReasonableInt last → ReasonableInt length →
+    StorageLaws S E → EffectNegTransOrder lt → step ≠ 0 →
+    let target := (List.range length).map fun index => first + Int.ofNat index * step
+    (∀ index, index ∈ target → 1 ≤ index ∧ index ≤ ((E values).length : Int)) →
+    0 < length →
+    last = first + Int.ofNat (length - 1) * step →
+    let expected := sortRef (comparisonTrue lt) (E values)
+    ∃ result,
+      legacyPartialQuickSortBang (storagePartialQuickOps S lt)
+        values 1 (Int.ofNat (S.length values)) (first, last) () = .ok result ∧
+      target.filterMap (fun index => (E result)[(index - 1).toNat]?) =
+        target.filterMap (fun index => expected[(index - 1).toNat]?)
+
+theorem LegacyPartialRangeCorrectReasonable_weaken : LegacyPartialRangeCorrect → LegacyPartialRangeCorrectReasonable := by
+  intro h V α _ S E lt values first step last length _ _ _ _ _
+  apply h V α S E lt values first step last length
+
+def PartialSortpermIndexTypeCorrectReasonable : Prop :=
+  ∀ (t : IntTy) (V α : Type) [Inhabited α] (S : VectorStorage V α) (E : V → List α)
+      (less : α → α → SortResult Bool) (values : V) (target : BracketSortTarget Int)
+      (pivot : Int → Int → Int) (reverse : Option Bool),
+    tierStorageInput S E values → tierTarget target →
+    StorageLaws S E → EffectNegTransOrder less →
+    (bracketTargetIndices target).Nodup →
+    ((E values).length : Int) ≤ IntTy.max .i64 →
+    (∀ index, index ∈ bracketTargetIndices target →
+      1 ≤ index ∧ index ≤ ((E values).length : Int) ∧ IntTy.min t ≤ index ∧
+        index ≤ IntTy.max t) →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    let effective := if reverse = some true then fun a b => less b a else less
+    let ops := storagePartialSortpermOps S t pivot
+    let initial := Array.replicate (S.length values) (JInt.wrap t 0)
+    ∃ result,
+      partialSortperm ops values target less () reverse effective false = .ok result ∧
+      (((E values).length : Int) ≤ IntTy.max t →
+        partialSortpermBang ops initial values target less () reverse
+          effective false = .ok result) ∧
+      let indices := oneBasedIndices (E values).length
+      let expected := sortRef (fun a b =>
+        let left := (E values)[a - 1]?.getD default
+        let right := (E values)[b - 1]?.getD default
+        comparisonTrue effective left right ||
+          (comparisonFalse effective right left && decide (a < b))) indices
+      result.map (fun value => value.val) =
+        (bracketTargetIndices target).filterMap fun index =>
+          (expected[(index - 1).toNat]?).map Int.ofNat
+
+theorem PartialSortpermIndexTypeCorrectReasonable_weaken : PartialSortpermIndexTypeCorrect → PartialSortpermIndexTypeCorrectReasonable := by
+  intro h t V α _ S E less values target pivot reverse _ _
+  apply h t V α S E less values target pivot reverse
+
+def SortDimsCheckedReasonable : Prop :=
+  ∀ (A α Axes Index K : Type) [Inhabited α] (layout : SliceArrayLayout A α Axes Index K)
+      (pivot : Int → Int → Int) (lt : α → α → SortResult Bool) (array : A) (dimension : Int)
+      (algorithm : Algorithm (BracketSortTarget Int) Int) (reverse : Option Bool),
+    ReasonableInt dimension → tierSlice layout array → tierAlgorithm algorithm →
+    SliceLayoutLaws layout → EffectNegTransOrder lt →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    isFullSortAlgorithm algorithm = true →
+    let ops := sliceArrayOps layout pivot
+    let valid := 1 ≤ dimension ∧ dimension ≤ Int.ofNat (layout.ndims array)
+    (valid →
+      (dimension = 1 ∨ layout.axisLength array dimension.toNat < 30 ∨
+        layout.slices array dimension.toNat ≠ []) →
+      ∃ result, sortBangDimensions ops array dimension algorithm lt () reverse lt none true =
+          .ok result ∧
+        layout.axes result = layout.axes array ∧
+        EffectSlicesOutcome (if reverse = some true then fun a b => lt b a else lt)
+          (genericStable (sourceApplyInitialOptimizations algorithm))
+          (layout.slices array dimension.toNat) (layout.slices result dimension.toNat)) ∧
+    (¬ valid →
+      sortBangDimensions ops array dimension algorithm lt () reverse lt none true =
+        .error (.jl (.argumentError "dimension out of range")))
+
+theorem SortDimsCheckedReasonable_weaken : SortDimsChecked → SortDimsCheckedReasonable := by
+  intro h A α Axes Index K _ layout pivot lt array dimension algorithm reverse _ _ _
+  apply h A α Axes Index K layout pivot lt array dimension algorithm reverse
+
+def DimensionMutationEmptySlicesReasonable : Prop :=
+  ∀ (A α Axes Index K : Type) [Inhabited α] (layout : SliceArrayLayout A α Axes Index K)
+      (pivot : Int → Int → Int) (lt : α → α → SortResult Bool) (array : A) (dimension : Int)
+      (algorithm : Algorithm (BracketSortTarget Int) Int) (reverse : Option Bool)
+      (scratch : Option (Array α)),
+    ReasonableInt dimension → tierSlice layout array → tierAlgorithm algorithm →
+    tierScratch scratch →
+    SliceLayoutLaws layout → EffectNegTransOrder lt →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    isFullSortAlgorithm algorithm = true →
+    1 ≤ dimension → dimension ≤ Int.ofNat (layout.ndims array) →
+    layout.slices array dimension.toNat = [] →
+    ∃ result, sortBangDimensions (sliceArrayOps layout pivot) array dimension algorithm lt ()
+        reverse lt scratch false = .ok result ∧
+      layout.axes result = layout.axes array
+
+theorem DimensionMutationEmptySlicesReasonable_weaken : DimensionMutationEmptySlices → DimensionMutationEmptySlicesReasonable := by
+  intro h A α Axes Index K _ layout pivot lt array dimension algorithm reverse scratch _ _ _ _
+  apply h A α Axes Index K layout pivot lt array dimension algorithm reverse scratch
+
+def DimensionCopyEmptyAxisReasonable : Prop :=
+  ∀ (A α Axes : Type) [Inhabited α] (layout : DimensionArrayLayout A α Axes)
+      (pivot : Int → Int → Int) (lt : α → α → SortResult Bool) (array : A) (dimension : Nat)
+      (algorithm : Algorithm (BracketSortTarget Int) Int) (reverse : Option Bool)
+      (scratch : Option (Array α)),
+    ReasonableInt dimension → tierDimension layout array → tierAlgorithm algorithm →
+    tierScratch scratch →
+    DimensionLayoutLaws layout → EffectNegTransOrder lt →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    isFullSortAlgorithm algorithm = true →
+    1 ≤ dimension → dimension ≤ layout.ndims array →
+    layout.axisLength array dimension = 0 →
+    ∃ result, sortArrayDimension (dimensionArrayOps layout pivot)
+        array dimension algorithm lt () reverse lt scratch = .ok result ∧
+      layout.axes result = layout.axes array
+
+theorem DimensionCopyEmptyAxisReasonable_weaken : DimensionCopyEmptyAxis → DimensionCopyEmptyAxisReasonable := by
+  intro h A α Axes _ layout pivot lt array dimension algorithm reverse scratch _ _ _ _
+  apply h A α Axes layout pivot lt array dimension algorithm reverse scratch
+
+def TupleSortExplicitAlgCorrectReasonable : Prop :=
+  ∀ (n : Nat) (α : Type) [Inhabited α] (lt : α → α → SortResult Bool)
+      (pivot : Int → Int → Int) (tuple : NTuple n α)
+      (algorithm : Algorithm (BracketSortTarget Int) Int)
+      (reverse : Option Bool),
+    ReasonableInt n → tierValues tuple.val → tierAlgorithm algorithm →
+    EffectNegTransOrder lt →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    isFullSortAlgorithm algorithm = true →
+    let effective := if reverse = some true then fun a b => lt b a else lt
+    ∃ result,
+      sortTupleTop (nTuplePublicOps n pivot) tuple algorithm
+        lt () reverse lt none = .ok result ∧
+      List.Perm tuple.val result.val ∧
+      EffectSortedValues effective result.val
+
+theorem TupleSortExplicitAlgCorrectReasonable_weaken : TupleSortExplicitAlgCorrect → TupleSortExplicitAlgCorrectReasonable := by
+  intro h n α _ lt pivot tuple algorithm reverse _ _ _
+  apply h n α lt pivot tuple algorithm reverse
+
+def SortMissingScratchAcceptedReasonable : Prop :=
+  ∀ (values scratch : Array (Option (JInt .i32))),
+    ReasonableInt values.size → ReasonableInt scratch.size →
+    (∀ x, some x ∈ values.toList → ReasonableJInt x) →
+    (∀ x, some x ∈ scratch.toList → ReasonableJInt x) →
+    ∃ sorted, sortMissingInt32Default juliaPivot values false (some scratch) = some (.ok sorted)
+
+theorem SortMissingScratchAcceptedReasonable_weaken : SortMissingScratchAccepted → SortMissingScratchAcceptedReasonable := by
+  intro h values scratch _ _ _ _
+  apply h values scratch
+
+def SortpermStableReasonable : Prop :=
+  ∀ (α : Type) [Inhabited α] (lt : α → α → SortResult Bool)
+      (pivot : Int → Int → Int) (integerView : Array α → SortResult (Array Int))
+      (hasIntegerElements : Array α → Bool) (integerValue : α → Int)
+      (values : Array α) (initial : Array Int)
+      (algorithm : Algorithm (BracketSortTarget Int) Int) (scratch : Option (Array Int))
+      (reverse : Option Bool),
+    tierValues values.toList → tierValues initial.toList → tierScratch scratch →
+    tierAlgorithm algorithm →
+    (hasIntegerElements values = true →
+      ∀ x ∈ values.toList, ReasonableInt (integerValue x)) →
+    EffectNegTransOrder lt → initial.size = values.size → values.size ≤ IntTy.max .i64 →
+    (∀ lo hi, lo ≤ hi → lo ≤ pivot lo hi ∧ pivot lo hi ≤ hi) →
+    isFullSortAlgorithm algorithm = true →
+    (∀ input, hasIntegerElements input = true →
+      integerView input = .ok (input.map integerValue) ∧
+      (∀ a b, a ∈ input.toList → b ∈ input.toList →
+        lt a b = .ok (decide (integerValue a < integerValue b)))) →
+    let effective := if reverse = some true then fun a b => lt b a else lt
+    let topOps := arraySortpermTopOps pivot integerView hasIntegerElements
+      (fun _ => reverse != some true)
+    let bangOps := arraySortpermBangOps pivot
+    ∃ topIndices bangIndices,
+      sortpermTop topOps values algorithm lt () reverse lt scratch () = .ok topIndices ∧
+      sortpermBang bangOps initial values algorithm lt () reverse lt scratch none = .ok bangIndices ∧
+      List.Perm (oneBasedIndices values.size) (topIndices.toList.map Int.toNat) ∧
+      EffectSortpermOrdered effective values.toList (topIndices.toList.map Int.toNat) ∧
+      List.Perm (oneBasedIndices values.size) (bangIndices.toList.map Int.toNat) ∧
+      EffectSortpermOrdered effective values.toList (bangIndices.toList.map Int.toNat)
+
+theorem SortpermStableReasonable_weaken : SortpermStable → SortpermStableReasonable := by
+  intro h α _ lt pivot integerView hasIntegerElements integerValue values initial algorithm scratch reverse _ _ _ _ _
+  apply h α lt pivot integerView hasIntegerElements integerValue values initial algorithm scratch reverse
+
+namespace Layer17
+
+def RangeSearchEmptyCorrectReasonable : Prop :=
+  (∀ (t : IntTy) (f h l : JInt t) (len : JInt64) (x : RealRangeQuery) (rev : Bool),
+    ReasonableJInt f → ReasonableJInt h → ReasonableJInt l → ReasonableJInt len →
+    ReasonableInt x.floor → ReasonableInt x.ceil →
+    RangeValid f h l len → RealQueryValid x → len.val = 0 →
+    RangeAnswersReal f h l len x rev) ∧
+  (∀ (A R X Q O : Type) (ops : RealRangeOps A R X Q Int O JlError)
+      (lt : O → X → R → Jl Bool) (ltRange : O → R → X → Jl Bool)
+      (order : O) (a : A) (x : X) (rangeValue : R → R → Nat → R)
+      (emptyLast : R → R → R) (isZeroValue : R → Bool)
+      (finiteValue : R → Bool) (finiteQuery : X → Bool)
+      (finiteQuotient : Q → Bool),
+    ReasonableInt (ops.length a) → ReasonableScalar (ops.first a) →
+    ReasonableScalar (ops.step a) → ReasonableScalar (ops.last a) → ReasonableScalar x →
+    RealRangeOpsFaithful ops a x [] rangeValue emptyLast isZeroValue
+      finiteValue finiteQuery finiteQuotient →
+    RealRangeSearchPredicatesSorted [] lt ltRange order x →
+    ∃ first last,
+      searchsortedfirstRealRange ops ltRange order a x = .ok first ∧
+      searchsortedlastRealRange ops lt order a x = .ok last ∧
+      searchsortedRealRange ops lt ltRange order a x (fun f l => (f, l)) =
+        .ok (first, last) ∧
+      FirstContract 0
+        (fun i => comparisonTrue (fun value query => ltRange order value query)
+          (rangeValue (ops.first a) (ops.step a) ((i - 1).toNat)) x) first ∧
+      LastContract 0
+        (fun i => comparisonFalse (lt order) x
+          (rangeValue (ops.first a) (ops.step a) ((i - 1).toNat)) ) last)
+
+theorem RangeSearchEmptyCorrectReasonable_weaken :
+    RangeSearchEmptyCorrect → RangeSearchEmptyCorrectReasonable := by
+  intro h
+  apply And.intro
+  · intro t f step l len x rev _ _ _ _ _ _
+    apply h.1 t f step l len x rev
+  · intro A R X Q O ops lt ltRange order a x rv el iz fv fq fqt _ _ _ _ _
+    apply h.2 A R X Q O ops lt ltRange order a x rv el iz fv fq fqt
+
+def LegacyQuickSortScratchCorrectReasonable : Prop :=
+  ∀ (α : Type) [Inhabited α] (lt : α → α → SortResult Bool) (values : Array α)
+      (lo hi : Int) (scratch : Array α),
+    tierValues values.toList → ReasonableInt lo → ReasonableInt hi →
+    tierValues scratch.toList →
+    EffectNegTransOrder lt → 1 ≤ lo → lo ≤ hi + 1 → hi ≤ (values.size : Int) →
+    ∃ result,
+      legacySortWithScratch (storageLegacyOps arrayStorage lt)
+        values lo hi .quick () scratch = .ok result ∧
+      EffectWindowOutcome lt false values.toList result.toList lo hi
+
+theorem LegacyQuickSortScratchCorrectReasonable_weaken : LegacyQuickSortScratchCorrect → LegacyQuickSortScratchCorrectReasonable := by
+  intro h α _ lt values lo hi scratch _ _ _ _
+  apply h α lt values lo hi scratch
+
+end Layer17
+
+/-! Reasonable witnesses. Every established full refutation is left unchanged. -/
+
+theorem InsortedRangeAgreesReasonable_refuted : ¬ InsortedRangeAgreesReasonable := by
+  intro h
+  have hv : ∀ y ∈ insortedZeroValues, ReasonableFl y := by
+    intro y hy
+    simp only [insortedZeroValues, List.mem_cons, List.not_mem_nil, or_false] at hy
+    rcases hy with rfl | rfl <;> decide
+  obtain ⟨found, hvector, _, hrange⟩ :=
+    h insortedZeroRange insortedZeroValues insortedNegZero
+      (by decide) (by decide) (by decide) (by decide) (by decide) hv (by decide)
+      insortedZeroRangeLength insortedZeroRangeGetindex insortedZeroRangeSorted
+  rw [insortedZeroVectorFalse] at hvector
+  cases hvector
+  rw [insortedZeroRangeContains] at hrange
+  cases hrange
+
+theorem RangeSearchNonemptyCorrectReasonable_refuted : ¬ RangeSearchNonemptyCorrectReasonable := by
+  intro h
+  have hv : RangeValid (t := .i8) (JInt.lit .i8 (-100)) (JInt.lit .i8 1)
+      (JInt.lit .i8 100) (JInt.lit .i64 201) := by
+    unfold RangeValid rangeElem
+    decide
+  have hs : RangeSorted (t := .i8) (JInt.lit .i8 1) (JInt.lit .i64 201) false := by
+    unfold RangeSorted
+    decide
+  have hq : RealQueryValid ⟨50, 50⟩ := by unfold RealQueryValid; decide
+  obtain ⟨first, last, _, hr, _, _, hc⟩ :=
+    h .i8 _ _ _ _ ⟨50, 50⟩ false
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      hv hs hq (by decide)
+  have e : searchsortedlastIntegerRange (bitIntegerRealRangeOps .i8)
+      (fun o a b => .ok (realQueryLt o a b)) false
+      (JInt.lit .i8 (-100), JInt.lit .i8 1, JInt.lit .i8 100, JInt.lit .i64 201)
+      ⟨50, 50⟩ = .ok (JInt.lit .i64 (-105)) := rfl
+  rw [e] at hr
+  cases hr
+  exact absurd hc.1 (by decide)
+
+theorem WindowSearchInBoundsReasonable_refuted : ¬ WindowSearchInBoundsReasonable := by
+  intro h
+  have hv : tierValues (sentinelValues ()) :=
+    tierReplicate 255 0 (by decide) (by decide)
+  have hresults := h Unit Int sentinelVectorOps sentinelFirstIndex sentinelLastIndex
+    sentinelValues sentinelVectorLaws intCompare () 0 .u8 sentinelLo sentinelHi
+    (by decide) (by decide) hv (tierScalarInt 0 (by decide)) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
+  exact hresults.1.1 0 sentinelU8SearchlastInvalid
+
+theorem WindowSearchCorrectReasonable_refuted : ¬ WindowSearchCorrectReasonable := by
+  intro h
+  have hv : tierValues (offsetTierValues ()) :=
+    tierReplicate 3 0 (by decide) (by decide)
+  have hsorted : EffectSortedValues intCompare (seg (offsetTierValues ()) 1 3) := by
+    simpa [seg, offsetTierValues] using intLt_sorted_replicate 3
+  have hresults := h Unit Int Unit offsetTierVectorOps offsetTierFirstIndex offsetTierLastIndex
+    offsetTierValues offsetTierVectorLaws (fun _ a b => intCompare a b) () () (-1) .u8
+    offsetTierLo offsetTierHi (by decide) (by decide) hv (tierScalarInt (-1) (by decide))
+    (by decide) (by decide) intCompare_order
+    (by decide) (by decide) (by decide) hsorted
+  rcases hresults with ⟨_, ⟨last, hlast, hpartition⟩, _⟩
+  rw [offsetTierSearchlast] at hlast
+  cases hlast
+  have hupper := hpartition.2.1
+  change (256 : Int) ≤ 3 at hupper
+  exact (by decide : ¬ ((256 : Int) ≤ 3)) hupper
+
+theorem PartialSortRangeCorrectReasonable_refuted : ¬ PartialSortRangeCorrectReasonable := by
+  intro h
+  have hv : tierStorageInput arrayStorage Array.toList reversedRangeInput :=
+    tierArrayStorage _ (tierIntList _ (by decide) (by decide))
+  have hbound : ∀ index,
+      index ∈ bracketTargetIndices (.ordinal (5 : Int) (-1) 3 3) →
+      1 ≤ index ∧ index ≤ (reversedRangeInput.toList.length : Int) := by
+    intro index hindex
+    rw [JuliaLean.Derived.Topic4.Group20.group20_descendingIndices] at hindex
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hindex
+    rcases hindex with rfl | rfl | rfl <;> decide
+  obtain ⟨result, hrun, _, hselected⟩ := h (Array Int) Int arrayStorage Array.toList
+    (pureCompare intLt) juliaPivot reversedRangeInput (.ordinal 5 (-1) 3 3)
+    hv ⟨by decide, by decide, by decide, by decide⟩
+    arrayStorage_laws (effectNegTrans_pure intLt_negTransOrder)
+    (by decide) juliaPivot_bounds hbound
+  rw [reversedRangePartialSortOutcome] at hrun
+  cases hrun
+  have hexpected :
+      (bracketTargetIndices (.ordinal (5 : Int) (-1) 3 3)).filterMap
+        (fun index => (sortRef intLt reversedRangeInput.toList)[(index - 1).toNat]?) =
+          [2, 2, 2] := by decide
+  simp only [comparisonTrue_pure_fun] at hselected
+  change [2, 2, 1] = _ at hselected
+  rw [hexpected] at hselected
+  exact (by decide : ([2, 2, 1] : List Int) ≠ [2, 2, 2]) hselected
+
+theorem PartialSortEmptyRangeReasonable_refuted : ¬ PartialSortEmptyRangeReasonable := by
+  intro h
+  have hv : tierStorageInput arrayStorage Array.toList
+      JuliaLean.Derived.Topic4.Group20.group20_emptyPartialInput := by
+    apply tierArrayStorage
+    change tierValues (Array.replicate 260 (1 : Int)).toList
+    rw [Array.toList_replicate]
+    exact tierReplicate 260 1 (by decide) (by decide)
+  have hrun := h (Array Int) Int arrayStorage Array.toList intCompare juliaPivot
+    JuliaLean.Derived.Topic4.Group20.group20_emptyPartialInput 1 1 0 hv
+    (by decide) (by decide) (by decide) arrayStorage_laws intCompare_order
+  obtain ⟨error, herror⟩ := JuliaLean.Derived.Topic4.Group20.group20_emptyPartialOutcome
+    defaultBracketNumerics juliaPivot
+  rw [herror] at hrun
+  cases hrun
+
+theorem LegacyPartialRangeCorrectReasonable_refuted : ¬ LegacyPartialRangeCorrectReasonable := by
+  intro h
+  have hv : tierStorageInput arrayStorage Array.toList legacyPartialInput :=
+    tierArrayStorage _ (tierIntList _ (by decide) (by decide))
+  have hindices : (List.range 3).map (fun i => (5 : Int) + Int.ofNat i * (-1)) =
+      [5, 4, 3] := by decide
+  have hbound : ∀ index,
+      index ∈ (List.range 3).map (fun i => (5 : Int) + Int.ofNat i * (-1)) →
+      1 ≤ index ∧ index ≤ (legacyPartialInput.toList.length : Int) := by
+    intro index hindex
+    rw [hindices] at hindex
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hindex
+    rcases hindex with rfl | rfl | rfl <;> decide
+  obtain ⟨result, hrun, hselected⟩ := h (Array Int) Int arrayStorage Array.toList intCompare
+    legacyPartialInput 5 (-1) 3 3 hv (by decide) (by decide) (by decide) (by decide)
+    arrayStorage_laws intCompare_order (by decide) hbound (by decide) (by decide)
+  have hout := legacyPartialRangeOutcome
+  change legacyPartialQuickSortBang (storagePartialQuickOps arrayStorage intCompare)
+    legacyPartialInput 1 (Int.ofNat legacyPartialInput.size) (5, 3) () = .ok result at hrun
+  rw [hrun] at hout
+  have hwrong :
+      ((List.range 3).map (fun i => (5 : Int) + Int.ofNat i * (-1))).filterMap
+        (fun index => result[(index - 1).toNat]?) = [2, 1, 1] := by
+    simpa only [Option.some.injEq] using hout
+  have hactual :
+      ((List.range 3).map (fun i => (5 : Int) + Int.ofNat i * (-1))).filterMap
+        (fun index => result[(index - 1).toNat]?) = [2, 2, 1] := by
+    have hcmp : comparisonTrue intCompare = intLt := comparisonTrue_pure_fun intLt
+    rw [hcmp] at hselected
+    simpa only [Array.getElem?_toList, legacyPartialRangeExpected] using hselected
+  rw [hwrong] at hactual
+  exact (by decide : ([2, 1, 1] : List Int) ≠ [2, 2, 1]) hactual
+
+theorem PartialSortpermIndexTypeCorrectReasonable_refuted :
+    ¬ PartialSortpermIndexTypeCorrectReasonable := by
+  intro h
+  have hv : tierStorageInput arrayStorage Array.toList
+      JuliaLean.Derived.Topic8.Group11.indexOverflowInput := by
+    apply tierArrayStorage
+    refine ⟨?_, ?_⟩
+    · rw [Array.length_toList, JuliaLean.Derived.Topic8.Group11.indexOverflowInput_size]
+      decide
+    · intro x hx
+      simp only [JuliaLean.Derived.Topic8.Group11.indexOverflowInput,
+        List.toList_toArray] at hx
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hx
+      have hib := List.mem_range.mp hi
+
+      have hi128 : (i : Int) < 128 := Int.ofNat_lt.mpr hib
+      change ReasonableScalar (128 - (i : Int))
+      exact tierScalarInt (128 - (i : Int)) (tierInt_of_bounds (by omega) (by omega))
+  have hbound : ∀ index, index ∈ bracketTargetIndices (.index (1 : Int)) →
+      1 ≤ index ∧ index ≤
+        (JuliaLean.Derived.Topic8.Group11.indexOverflowInput.toList.length : Int) ∧
+      IntTy.min .i8 ≤ index ∧ index ≤ IntTy.max .i8 := by
+    intro index hindex
+    have hi : index = 1 := by
+      simpa only [bracketTargetIndices, List.mem_singleton] using hindex
+    subst index
+    rw [Array.length_toList, JuliaLean.Derived.Topic8.Group11.indexOverflowInput_size]
+    decide
+  obtain ⟨result, hrun, _, _⟩ := h .i8 (Array Int) Int arrayStorage Array.toList
+    intCompare JuliaLean.Derived.Topic8.Group11.indexOverflowInput (.index 1) juliaPivot none
+    hv (by unfold tierTarget; decide) arrayStorage_laws intCompare_order (by decide)
+    (by rw [Array.length_toList, JuliaLean.Derived.Topic8.Group11.indexOverflowInput_size]; decide)
+    hbound juliaPivot_bounds
+  exact JuliaLean.Derived.Topic8.Group11.indexOverflow_no_success result hrun
+
+theorem SortDimsCheckedReasonable_refuted : ¬ SortDimsCheckedReasonable := by
+  intro h
+  have h0 := h Nat Int Nat Nat Nat (emptyRowsSliceLayout Int) juliaPivot intCompare 3 0
+    .defaultStable none (by decide) (tierEmptyRowsSlice 3 (by decide)) True.intro
+    (emptyRowsSliceLayout_laws Int) intCompare_order juliaPivot_bounds rfl
+  have hbad : ¬ (1 ≤ (0 : Int) ∧ (0 : Int) ≤ Int.ofNat 2) := by decide
+  have herr := h0.2 hbad
+  change Except.error (JuliaLean.base.sort.SortException.jl JlError.boundsError) =
+    Except.error (JuliaLean.base.sort.SortException.jl
+      (JlError.argumentError "dimension out of range")) at herr
+  cases herr
+
+theorem DimensionCopyEmptyAxisReasonable_refuted : ¬ DimensionCopyEmptyAxisReasonable := by
+  intro h
+  obtain ⟨result, hrun, _⟩ := h Nat Int Nat (emptyRowsLayout Int) juliaPivot intCompare 3 1
+    .defaultStable none none (by decide) (tierEmptyRowsDimension 3 (by decide))
+    True.intro True.intro (emptyRowsLayout_laws Int) intCompare_order juliaPivot_bounds
+    rfl (by decide) (by decide) rfl
+  have herr : sortArrayDimension (dimensionArrayOps (emptyRowsLayout Int) juliaPivot) 3 1
+      .defaultStable intCompare () none intCompare none =
+        .error (.jl (.argumentError "step cannot be zero")) := rfl
+  rw [herr] at hrun
+  cases hrun
+
+theorem DimensionMutationEmptySlicesReasonable_refuted :
+    ¬ DimensionMutationEmptySlicesReasonable := by
+  intro h
+  obtain ⟨result, hrun, _⟩ := h Nat Int Nat Nat Nat (emptyRowsSliceLayout Int) juliaPivot intCompare
+    30 2 .defaultStable none none (by decide) (tierEmptyRowsSlice 30 (by decide))
+    True.intro True.intro (emptyRowsSliceLayout_laws Int) intCompare_order
+    juliaPivot_bounds rfl (by decide) (by decide) rfl
+  have herr : sortBangDimensions (sliceArrayOps (emptyRowsSliceLayout Int) juliaPivot) 30 2
+      .defaultStable intCompare () none intCompare none false = .error (.jl .boundsError) := rfl
+  rw [herr] at hrun
+  cases hrun
+
+theorem TupleSortExplicitAlgCorrectReasonable_refuted :
+    ¬ TupleSortExplicitAlgCorrectReasonable := by
+  intro h
+  have hv : tierValues ([2, 1] : List Int) := tierIntList _ (by decide) (by decide)
+  obtain ⟨result, hresult, _, _⟩ :=
+    h 2 Int intCompare juliaPivot ⟨[2, 1], rfl⟩ .insertion none
+      (by decide) hv True.intro intCompare_order juliaPivot_bounds rfl
+  change (Except.error (JuliaLean.base.sort.SortException.jl
+      (JlError.methodError "Base.Sort._sort")) : SortResult (NTuple 2 Int)) =
+    .ok result at hresult
+  cases hresult
+
+theorem SortMissingScratchAcceptedReasonable_refuted :
+    ¬ SortMissingScratchAcceptedReasonable := by
+  intro h
+  have hv : ReasonableInt MissingScratch.values.size := by
+    simp only [MissingScratch.values, List.size_toArray, List.length_map, List.length_range]
+    decide
+  have hs : ReasonableInt MissingScratch.scratch.size := by
+    simp only [MissingScratch.scratch, Array.size_replicate]
+    decide
+  obtain ⟨sorted, run⟩ := h MissingScratch.values MissingScratch.scratch hv hs
+    (fun x _ => tierI32 x) (fun x _ => tierI32 x)
+  rw [MissingScratch.fails] at run
+  cases run
+
+namespace Layer17
+
+theorem RangeSearchEmptyCorrectReasonable_refuted : ¬ RangeSearchEmptyCorrectReasonable := by
+  intro h
+  have hv : RangeValid (JInt.wrap .i64 1) (JInt.wrap .i64 1)
+      (JInt.wrap .i64 0) (JInt.wrap .i64 0) := by
+    unfold RangeValid
+    decide
+  have hq : RealQueryValid { floor := 0, ceil := 0 } := by unfold RealQueryValid; decide
+  obtain ⟨first, last, hf, _, _, hc, _⟩ :=
+    h.1 .i64 (JInt.wrap .i64 1) (JInt.wrap .i64 1)
+      (JInt.wrap .i64 0) (JInt.wrap .i64 0) { floor := 0, ceil := 0 } true
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      hv hq (by decide)
+  rw [JuliaLean.Derived.Topic2.Group4.emptyReverseRangeFirst] at hf
+  have he : first = JInt.wrap .i64 0 := (Except.ok.inj hf).symm
+  have hb := hc.1
+  rw [he] at hb
+  exact (by decide : ¬ ((1 : Int) ≤ (JInt.wrap .i64 0).val)) hb
+
+theorem LegacyQuickSortScratchCorrectReasonable_refuted :
+    ¬ LegacyQuickSortScratchCorrectReasonable := by
+  intro h
+  have hv : tierValues (#[1] : Array Int).toList := tierIntList _ (by decide) (by decide)
+  have hs : tierValues (#[] : Array Int).toList := ⟨by decide, by simp⟩
+  obtain ⟨result, hr, _⟩ := h Int intCompare #[1] 1 1 #[] hv (by decide) (by decide) hs
+    intCompare_order (by decide) (by decide) (by decide)
+  have herr : legacySortWithScratch (storageLegacyOps arrayStorage intCompare)
+      #[1] 1 1 .quick () #[] =
+      .error (.jl (.argumentError "Base.Sort._sort! is not defined for this algorithm")) := rfl
+  rw [herr] at hr
+  cases hr
+
+end Layer17
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+
+open JuliaLean JuliaLean.base.sort JuliaLean.Reasonable
+
+theorem SortpermStableReasonable_proven : SortpermStableReasonable := by
+  intro α _ lt pivot integerView hasIntegerElements integerValue values initial algorithm scratch reverse
+    _ _ _ _ _
+  apply (JuliaLean.Derived.Topic8.Group11.g11_sortpermStable_of_array_contract
+    JuliaLean.Derived.Topic8.Group11.g11_sortpermArrayContract sortpermGenericRunsAgree)
+    α lt pivot integerView hasIntegerElements integerValue values initial algorithm scratch reverse
+
+theorem SortpermStable_proven : SortpermStable :=
+  JuliaLean.Derived.Topic8.Group11.g11_sortpermStable_of_array_contract
+    JuliaLean.Derived.Topic8.Group11.g11_sortpermArrayContract sortpermGenericRunsAgree
+
+end JuliaLean.Proofs.base.sort
+
+namespace JuliaLean.Proofs.base.sort
+open JuliaLean.Registry
+
+
+
 def entries : List Entry := [
 { id := "sorttuplescov-insorted-range-equivalence", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.InsortedRangeAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.InsortedRangeAgreesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.InsortedRangeAgreesReasonable_refuted,
     juliaFns := ["insorted(x, v::AbstractVector; kw...)", "insorted(x, r::AbstractRange)"],
     statement := "For every sorted sequence and order-compatible equality predicate, range membership and vector search report the same insorted result.",
     source := "base/sort.jl:427-433 (insorted docstring); base/sort.jl:465-466", status := .refuted,
@@ -14143,35 +17498,46 @@ def entries : List Entry := [
     juliaFns := ["Small{N}(small, big)", "Small{N}(big)", "_sort!(v, Small{N}, o, kw)", "ConsiderCountingSort(next)", "_sort!(v, ConsiderCountingSort, o::DirectOrdering, kw)", "_sort!(v, ConsiderCountingSort, o::Ordering, kw)", "maybe_reverse", "ConsiderRadixSort(next)", "_sort!(v, ConsiderRadixSort, o::DirectOrdering, kw)", "ScratchQuickSort", "BracketedSort(k)", "maybe_unsigned", "InitialOptimizations(next)", "_sort!(v, ::Union{DefaultStable, DefaultUnstable}, o, kw)", "defalg", "maybe_apply_initial_optimizations", "_sort!(v, ::SubArrayOptimization, o, kw)", "_sort!(v, ::BoolOptimization, o, kw)"],
     statement := "Policy dispatchers, algorithm constructors, default-algorithm selectors, and fallback wrappers preserve full-sort and target-selection contracts and dispatch to a sorted permutation.",
     source := "base/sort.jl:559,745,793-802,922-933,946-947,982-992,1079-1082,1224,1443-1444,1473,1592,1620-1624,2396-2399", status := .proven,
-    prop := ``AlgorithmPolicyDispatchCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortAlgorithmPolicyDispatch_proven },
+    prop := ``AlgorithmPolicyDispatchCorrect, thm := some ``JuliaLean.Derived.Topic4.Group20.SortAlgorithmPolicyDispatch_proven },
   { id := "sorttuplescov-without-missing", juliaFile := "base/sort.jl",
     juliaFns := ["WithoutMissingVector", "getindex(::WithoutMissingVector)", "setindex!(::WithoutMissingVector)", "size(::WithoutMissingVector)", "axes(::WithoutMissingVector)"],
     statement := "Validated construction permits every in-bounds read without a missing-value assertion; mutation changes only the chosen backing element, and shape metadata is preserved.",
     source := "base/sort.jl:591-608; MissingOptimization docstring", status := .proven,
-    prop := ``WithoutMissingVectorCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SorttuplescovWithoutMissing_proven },
+    prop := ``WithoutMissingVectorCorrect, thm := some ``JuliaLean.Derived.Topic4.Group20.SorttuplescovWithoutMissing_proven },
   { id := "sort-range-search-no-overflow", juliaFile := "base/sort.jl",
     juliaFns := ["searchsortedfirst(::AbstractRange{<:Integer}, x, o)", "searchsortedlast(::AbstractRange{<:Integer}, x, o)"],
     statement := "On every nonempty sorted integer range and every real query whose floor and ceiling offsets are representable, both range searches return the documented boundary indices.",
-    source := "base/sort.jl:269-299,353-357,392-396 (search docstrings)", status := .todo,
-    prop := ``RangeSearchNoOverflowCorrect, thm := none, notes := "Prop additionally requires floor(x) and ceil(x) themselves to fit the range element type; prose only requires their offsets to fit." },
+    source := "base/sort.jl:269-299,353-357,392-396 (search docstrings)", status := .proven,
+    prop := ``RangeSearchNoOverflowCorrect, thm := some ``rangeSearchNoOverflowCorrect_proven, notes := "Prop additionally requires floor(x) and ceil(x) themselves to fit the range element type; prose only requires their offsets to fit." },
   { id := "sort-range-search-overflow", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.RangeSearchNonemptyCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.RangeSearchNonemptyCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.RangeSearchNonemptyCorrectReasonable_refuted,
     juliaFns := ["searchsortedfirst(::AbstractRange{<:Integer}, x, o)", "searchsortedlast(::AbstractRange{<:Integer}, x, o)", "searchsorted(::AbstractRange{<:Real}, x, o)"],
     statement := "On every nonempty sorted integer range and every real query, range searches return the documented boundary indices.",
     source := "base/sort.jl:353-357,392-396 (search docstrings)", status := .refuted,
     prop := ``RangeSearchNonemptyCorrect, thm := some ``rangeSearchNonemptyCorrect_refuted,
     issue := "#63399 (open PR, same overflow; queries: searchsorted overflow, searchsortedfirst range, searchsorted range wrong, searchsortedlast Int8)" },
   { id := "sort-range-search-empty", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.Layer17.RangeSearchEmptyCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.Layer17.RangeSearchEmptyCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.Layer17.RangeSearchEmptyCorrectReasonable_refuted,
     juliaFns := ["searchsortedfirst(::AbstractRange{<:Integer}, x, o)", "searchsortedlast(::AbstractRange{<:Integer}, x, o)", "searchsorted(::AbstractRange{<:Real}, x, o)"],
     statement := "For every valid empty integer range and faithful empty real-range model, searchsortedfirst, searchsortedlast, and searchsorted return the documented first and last insertion bounds.",
     source := "base/sort.jl:243-302,314-321,351-360,390-398", status := .refuted,
-    prop := ``Round17.RangeSearchEmptyCorrect, thm := some ``JuliaLean.ChatGPT.Batch2.Group4.round17RangeSearchEmptyRefuted,
+    prop := ``Layer17.RangeSearchEmptyCorrect, thm := some ``JuliaLean.Derived.Topic2.Group4.layer17RangeSearchEmptyRefuted,
     issue := "none found (queries: issues: searchsorted empty range; prs: searchsorted empty; issues: searchsortedfirst empty range; issues: searchsorted rev range; issues: searchsortedfirst range)" },
   { id := "sorttuplescov-float-range-search-overflow", juliaFile := "base/sort.jl",
     juliaFns := ["searchsortedlast(a::AbstractRange{<:Real}, x::Real, o::FastRangeOrderings)", "searchsortedfirst(a::AbstractRange{<:Real}, x::Real, o::FastRangeOrderings)", "searchsorted(a::AbstractRange{<:Real}, x::Real, o::FastRangeOrderings)"],
     statement := "Searching finite real ranges returns first, last, and matching-range indices without throwing.",
     source := "base/sort.jl:243-267,301-302", status := .refuted,
-    prop := ``FloatRangeSearchNoThrow, thm := some ``JuliaLean.ChatGPT.Batch8.Group10.SorttuplescovFloatRangeSearchOverflow_refuted,
-    issue := "bugs/sorttuplescov-float-range-search-overflow.yaml" },
+    prop := ``FloatRangeSearchNoThrow, thm := some ``JuliaLean.Derived.Topic8.Group10.SorttuplescovFloatRangeSearchOverflow_refuted,
+    rprop := some ``FloatRangeSearchNoThrowReasonable, rweaken := some ``FloatRangeSearchNoThrowReasonable_weaken,
+    rstatus := .refuted, rthm := some ``FloatRangeSearchNoThrowReasonable_refuted,
+    issue := "bugs/sorttuplescov-float-range-search-overflow.yaml",
+    notes := "The Float16 reasonable-input witness is Base.StepRangeLen{Float16}(64.03125f0, 0.02f0, 2) searched for its last value. The rounded estimate is 4 and searchsortedfirst throws BoundsError; the collected vector returns 2." },
   { id := "sort-issorted-adjacent", juliaFile := "base/sort.jl",
     juliaFns := ["issorted(itr, order)"],
     statement := "issorted returns true exactly when no element is ordered before its predecessor.",
@@ -14182,9 +17548,15 @@ def entries : List Entry := [
     statement := "For every sorted vector and strict weak order, first and last search return the documented boundary indices.",
     source := "base/sort.jl:353-360,392-399 (search docstrings)", status := .refuted,
     prop := ``VectorSearchCorrect, thm := some ``vectorSearchCorrect_refuted,
+    rprop := some ``VectorSearchCorrectReasonable, rweaken := some ``VectorSearchCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``VectorSearchCorrectReasonable_proven,
     issue := "none found (queries: searchsorted typemax, searchsorted offset axis, searchsorted overflow; issues and PRs)",
     notes := "The generalized statement covers a one-element AbstractVector whose only index is typemax(Int). For [0] on that axis, searchsortedfirst(v, 1) wraps the insertion boundary to typemin(Int). Reproducer: repro/sort-searchsorted-equivalent-range.jl." },
   { id := "sort-vector-u8-search-sentinel", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.WindowSearchInBoundsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.WindowSearchInBoundsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.WindowSearchInBoundsReasonable_refuted,
     juliaFns := ["searchsortedlast(v, x, lo::T, hi::T, o)", "searchsorted(v, x, lo::T, hi::T, o)"],
     statement := "For each valid vector window, searchsortedlast and searchsorted only read indices inside the vector.",
     source := "base/sort.jl:203-238 (inbounds search accesses)", status := .refuted,
@@ -14192,57 +17564,84 @@ def entries : List Entry := [
     issue := "none found (related: #31618 generalized lo/hi to T<:Integer; #30388 these methods are undocumented; queries: searchsortedlast UInt8, searchsorted lo hi, searchsorted overflow; issues and PRs)",
     notes := "With valid UInt8 bounds 1:255, hi + 1 wraps to 0 and searchsortedlast reads index 0. Reproducer: repro/sort-vector-u8-search-sentinel.jl." },
   { id := "sort-partialsort-reversed-range", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.PartialSortRangeCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.PartialSortRangeCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.PartialSortRangeCorrectReasonable_refuted,
     juliaFns := ["partialsort!(v, k, o; scratch)", "partialsort!(v, k; kws...)", "partialsort(v, k; kws...)"],
     statement := "On any AbstractVector storage obeying the interface laws, for every valid integer-index target, including a descending range, partialsort and partialsort! return the values at those positions in a fully sorted permutation of the input.",
     source := "base/sort.jl:113-122 (partialsort! contract)", status := .refuted,
-    prop := ``PartialSortRangeCorrect, thm := some ``JuliaLean.ChatGPT.Batch8.Group10.SortPartialsortReversedRange_refuted,
+    prop := ``PartialSortRangeCorrect, thm := some ``JuliaLean.Derived.Topic8.Group10.SortPartialsortReversedRange_refuted,
     issue := "bugs/sort-partialsort-reversed-range.yaml" },
   { id := "sort-partialsort-empty-range", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.PartialSortEmptyRangeReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.PartialSortEmptyRangeReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.PartialSortEmptyRangeReasonable_refuted,
     juliaFns := ["partialsort!(v, k, o; scratch)", "partialsort(v, k; kws...)"],
     statement := "On any AbstractVector storage and element type, an empty selection range returns an empty vector for every input length.",
     source := "base/sort.jl:113-122 (partialsort! contract)", status := .refuted,
-    prop := ``PartialSortEmptyRange, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortPartialsortEmptyRange_refuted,
+    prop := ``PartialSortEmptyRange, thm := some ``JuliaLean.Derived.Topic4.Group20.SortPartialsortEmptyRange_refuted,
     issue := "bugs/sort-partialsort-empty-range.yaml" },
   { id := "sort-default-stable", juliaFile := "base/sort.jl",
     juliaFns := ["sort!(v; alg, lt, by, rev, order)", "sort(v; kws...)"],
     statement := "On any AbstractVector storage, sort! and sort with the default DEFAULT_STABLE algorithm return the same permutation of the input, sorted by the effective (possibly reversed) order and stable: equivalent elements keep their original relative order.",
     source := "base/sort.jl:1627-1658 (sort! contract); base/sort.jl:1550-1561 (DEFAULT_STABLE guarantee)", status := .proven,
-    prop := ``SortDefaultStable, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortDefaultStable_proven },
+    prop := ``SortDefaultStable, thm := some ``JuliaLean.Derived.Topic4.Group20.SortDefaultStable_proven },
   { id := "sort-vector-sorted-permutation", juliaFile := "base/sort.jl",
     juliaFns := ["sort(v::AbstractVector; alg, kws...)"],
     statement := "On any AbstractVector storage and for every algorithm that sorts on its own, sort copies the input and returns a permutation of it sorted by the effective order, stable whenever the algorithm after InitialOptimizations is stable.",
     source := "base/sort.jl:1743-1747 (sort copy contract)", status := .proven,
-    prop := ``SortVectorSortedPermutation, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortVectorSortedPermutation_proven },
+    prop := ``SortVectorSortedPermutation, thm := some ``JuliaLean.Derived.Topic4.Group20.SortVectorSortedPermutation_proven },
   { id := "sort-partialsortperm-index-type", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.PartialSortpermIndexTypeCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.PartialSortpermIndexTypeCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.PartialSortpermIndexTypeCorrectReasonable_refuted,
     juliaFns := ["partialsortperm(v, k)", "partialsortperm!(ix, v, k)"],
     statement := "On any AbstractVector storage obeying the interface laws: when 1:length(v) fits in eltype(ix), partialsortperm! returns the stable-sorted permutation entries; when 1:length(v) fits in keytype(v) = Int64, partialsortperm(v, k) succeeds for every valid target k of any integer type.",
     source := "base/sort.jl:1853-1854,1896-1915 (partialsortperm contract)", status := .refuted,
-    prop := ``PartialSortpermIndexTypeCorrect, thm := some ``JuliaLean.ChatGPT.Batch8.Group11.SortPartialsortpermIndexType_refuted,
+    prop := ``PartialSortpermIndexTypeCorrect, thm := some ``JuliaLean.Derived.Topic8.Group11.SortPartialsortpermIndexType_refuted,
     issue := "none found (queries: partialsortperm, partialsortperm Int8, partialsortperm InexactError, partialsortperm eltype)" },
   { id := "sortperm-stable-permutation", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.SortpermStableReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.SortpermStableReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.sort.SortpermStableReasonable_proven,
     juliaFns := ["sortperm", "_sortperm", "sortperm!"],
     statement := "For a vector of length at most typemax(Int), every algorithm that sorts on its own (run through the source _sort! dispatch), every strict weak order lt (ordering integer elements numerically whenever _sortperm's integer fast path applies, as isless does) and rev in {nothing, false, true}: sortperm and sortperm! both succeed and return a permutation of 1:length(v) that lists the values in sorted order and lists equal values by ascending index.",
-    source := "base/sort.jl:1920-1926 (sortperm contract)", status := .todo,
-    prop := ``SortpermStable, thm := none,
-    notes := "Julia's Perm comparator reads p.data[a] with bounds checks, which the model now follows; the canonical proof relied on default-valued reads. JuliaLean.ChatGPT.Batch8.Group11.g11_sortpermStable_of_array_contract proves the property from g11_sortpermArrayContract and SortpermGenericRunsAgree; the open obligation is SortpermGenericRunsAgree, that the source dispatch only compares in-range indices when it sorts 1:n." },
+    source := "base/sort.jl:1920-1926 (sortperm contract)", status := .proven,
+    prop := ``SortpermStable, thm := some ``SortpermStable_proven },
   { id := "memsafety-sort-checked-windows", juliaFile := "base/sort.jl",
     juliaFns := ["sort!(v, lo, hi, QuickSort, o)", "_issorted(v, lo, hi, o)", "_sort!(v, InsertionSort, o, kw)"],
     statement := "On any AbstractVector storage, once checkbounds accepts lo:hi, the sortedness check, insertion sort and the public legacy quicksort on that window return without throwing.",
     source := "base/sort.jl:835-852,1445-1451,2454-2478; checked-window invariant", status := .proven,
-    prop := ``CheckedWindowsInBounds, thm := some ``JuliaLean.ChatGPT.Batch8.Group10.MemsafetySortCheckedWindows_proven },
+    prop := ``CheckedWindowsInBounds, thm := some ``JuliaLean.Derived.Topic8.Group10.MemsafetySortCheckedWindows_proven },
   { id := "sorttuplescov-legacy-sort-scratch", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.Layer17.LegacyQuickSortScratchCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.Layer17.LegacyQuickSortScratchCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.Layer17.LegacyQuickSortScratchCorrectReasonable_refuted,
     juliaFns := ["sort!(v, lo, hi, a, o, scratch)", "_sort!(v, a::Algorithm, o, kw)"],
     statement := "For every Julia Vector input and valid one-based window, the public six-argument legacy QuickSort overload with a Vector scratch returns a sorted permutation of the window and leaves its exterior unchanged.",
     source := "base/sort.jl:2409-2478,2570-2582; doc/src/base/sort.md:141-146", status := .refuted,
-    prop := ``Round17.LegacyQuickSortScratchCorrect, thm := some ``JuliaLean.ChatGPT.Batch2.Group4.round17LegacyQuickSortScratchRefuted,
+    prop := ``Layer17.LegacyQuickSortScratchCorrect, thm := some ``JuliaLean.Derived.Topic2.Group4.layer17LegacyQuickSortScratchRefuted,
     issue := "none found (queries: issues/prs: sort! QuickSort scratch; issues/prs: _sort! is not defined; issues/prs: sort! lo hi QuickSort; issues/prs: sort! six argument; issues/prs: legacy sort! QuickSort)" },
   { id := "sorttuplescov-partialquicksort-reversed-range", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.LegacyPartialRangeCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.LegacyPartialRangeCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.LegacyPartialRangeCorrectReasonable_refuted,
     juliaFns := ["sort!(v, lo, hi, a::PartialQuickSort, o)", "_partialquicksort!(v, lo, hi, a, o)"],
     statement := "On any AbstractVector storage obeying the interface laws, every requested valid target position of the legacy PartialQuickSort, including a descending range, contains the value it would contain in a fully sorted vector.",
     source := "base/sort.jl:2533-2566; PartialQuickSort target invariant", status := .refuted,
-    prop := ``LegacyPartialRangeCorrect, thm := some ``JuliaLean.ChatGPT.Batch8.Group10.SorttuplescovPartialquicksortReversedRange_refuted,
+    prop := ``LegacyPartialRangeCorrect, thm := some ``JuliaLean.Derived.Topic8.Group10.SorttuplescovPartialquicksortReversedRange_refuted,
     issue := "bugs/sorttuplescov-partialquicksort-reversed-range.yaml" },
   { id := "sorttuplescov-sort-dims-exception", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.SortDimsCheckedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.SortDimsCheckedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.SortDimsCheckedReasonable_refuted,
     juliaFns := ["sort!(A; dims, alg, lt, by, rev, order, scratch)"],
     statement := "Every out-of-range dimension reaches the explicit dimension-out-of-range exception.",
     source := "base/sort.jl:2187-2196 (dimension validation)", status := .refuted,
@@ -14250,12 +17649,20 @@ def entries : List Entry := [
     issue := "none found (queries: sort! dims BoundsError, sort dims out of range; issues and PRs)",
     notes := "With default scratch, dims=0 calls size(A, dims) before the explicit check and throws BoundsError; scratch=nothing reaches ArgumentError. The sort! docs do not promise an exception type, so this is a low-priority implementation/property inconsistency. Reproducer: repro/sorttuplescov-sort-dims-exception.jl." },
   { id := "sorttuplescov-sort-ntuple-alg", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.TupleSortExplicitAlgCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.TupleSortExplicitAlgCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.TupleSortExplicitAlgCorrectReasonable_refuted,
     juliaFns := ["sort(x::NTuple; alg, kws...)", "_sort(x::NTuple, a, o, kw)"],
     statement := "Every full sorting algorithm accepted by the NTuple sort signature returns a sorted permutation of the input tuple.",
     source := "base/sort.jl:1785-1808", status := .refuted,
-    prop := ``TupleSortExplicitAlgCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SorttuplescovSortNtupleAlg_refuted,
+    prop := ``TupleSortExplicitAlgCorrect, thm := some ``JuliaLean.Derived.Topic4.Group20.SorttuplescovSortNtupleAlg_refuted,
     issue := "bugs/sorttuplescov-sort-ntuple-alg.yaml" },
   { id := "sorttuplescov-sort-missing-scratch", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.SortMissingScratchAcceptedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.SortMissingScratchAcceptedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.SortMissingScratchAcceptedReasonable_refuted,
     juliaFns := ["sort!(v; scratch)", "_sort!(v, MissingOptimization(next), o::DirectOrdering, kw)", "WithoutMissingVector", "make_scratch(::Vector,T,len)"],
     statement := "Calling sort!(v; scratch) with a scratch vector of eltype(v) = Union{Missing, Int32} succeeds when MissingOptimization forwards the unwrapped vector and scratch buffer.",
     source := "base/sort.jl:511-516,651-655,1017-1046,1732-1741", status := .refuted,
@@ -14272,18 +17679,20 @@ def entries : List Entry := [
     statement := "The result contains exactly the indices equivalent to the query; an absent query produces the empty range at its insertion point.",
     source := "base/sort.jl:313-322 (searchsorted contract)", status := .refuted,
     prop := ``SearchsortedEquivalentRange, thm := some ``searchsortedEquivalentRange_refuted,
+    rprop := some ``SearchsortedEquivalentRangeReasonable, rweaken := some ``SearchsortedEquivalentRangeReasonable_weaken,
+    rstatus := .proven, rthm := some ``SearchsortedEquivalentRangeReasonable_proven,
     issue := "none found (queries: searchsorted typemax, searchsorted offset axis, searchsorted overflow; issues and PRs)",
     notes := "On a one-element AbstractVector indexed at typemax(Int), searchsorted(v, 1) for [0] wraps the empty insertion range into typemin(Int):typemax(Int), a nonempty range. Reproducer: repro/sort-searchsorted-equivalent-range.jl." },
   { id := "sort-legacy-quicksort-correct", juliaFile := "base/sort.jl",
     juliaFns := ["sort!(v, lo, hi, QuickSort, o)", "_quicksort!", "partition!", "selectpivot!"],
     statement := "On any AbstractVector storage, legacy sort!(v, lo, hi, QuickSort, o) turns every window inside the vector into a sorted permutation of itself for every strict weak order and leaves the other elements unchanged.",
     source := "base/sort.jl:2409-2478; sorting contract", status := .proven,
-    prop := ``QuickSortCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortLegacyQuicksortCorrect_proven },
+    prop := ``QuickSortCorrect, thm := some ``JuliaLean.Derived.Topic4.Group20.SortLegacyQuicksortCorrect_proven },
   { id := "sort-legacy-mergesort-stable", juliaFile := "base/sort.jl",
     juliaFns := ["sort!(v, lo, hi, MergeSort, o, scratch)", "_mergesort!"],
     statement := "On any AbstractVector storage, legacy sort!(v, lo, hi, MergeSort, o) turns every window inside the vector into a stable sorted permutation of itself and leaves the other elements unchanged.",
     source := "base/sort.jl:2480-2531; MergeSort stability contract", status := .proven,
-    prop := ``MergeSortStable, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortLegacyMergesortStable_proven },
+    prop := ``MergeSortStable, thm := some ``JuliaLean.Derived.Topic4.Group20.SortLegacyMergesortStable_proven },
   { id := "sort-tuple-stable-permutation", juliaFile := "base/sort.jl",
     juliaFns := ["sort(x::NTuple; kws...)", "_sort(x::NTuple, a, o, kw)", "_mergesort(x::NTuple, o)"],
     statement := "sort(x::NTuple) with the default algorithm, any lt, rev and scratch, returns a permutation of the tuple sorted by the effective order and stable, both through the unrolled merge sort (at most nine elements) and through _sort! on a copied vector (longer tuples).",
@@ -14295,6 +17704,10 @@ def entries : List Entry := [
     source := "base/sort.jl:2084-2099,2112-2134", status := .proven,
     prop := ``MultidimensionalCopyCorrect, thm := some ``multidimensionalCopyCorrect_proven },
   { id := "sort-dimension-copy-empty-axis", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.DimensionCopyEmptyAxisReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.DimensionCopyEmptyAxisReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.DimensionCopyEmptyAxisReasonable_refuted,
     juliaFns := ["sort(A::AbstractArray; dims)", "sort_chunks!(Av, n, alg, order, scratch, fst, lst)"],
     statement := "sort(A; dims) with size(A, dims) == 0 returns an array with the same axes.",
     source := "base/sort.jl:2112-2154 (sort contract: returns a sorted copy)", status := .refuted,
@@ -14304,10 +17717,13 @@ def entries : List Entry := [
   { id := "sort-dimension-mutation-correct", juliaFile := "base/sort.jl",
     juliaFns := ["sort!(A::AbstractArray; dims)", "get_view", "get_value"],
     statement := "On any array whose slice views obey the view/setindex! laws, for every algorithm that sorts on its own, sort!(A; dims) with a valid dims returns an array with the same axes whose every slice along dims is a sorted permutation of the original slice under the effective order, stable when the algorithm after InitialOptimizations is stable, through both the direct branch (dims == 1 or size(A, dims) < 30) and the temporary-vector branch when A has at least one slice (no slices: sort-dimension-mutation-empty-slices); with explicit scratch an out-of-range dims throws ArgumentError(\"dimension out of range\").",
-    source := "base/sort.jl:2156-2185,2187-2224", status := .todo,
-    prop := ``MultidimensionalMutationCorrect, thm := none,
-    notes := "The effectful model leaves both the direct-slice and temporary-vector branch reductions in sortBangDims_sorts unproved." },
+    source := "base/sort.jl:2156-2185,2187-2224", status := .proven,
+    prop := ``MultidimensionalMutationCorrect, thm := some ``multidimensionalMutationCorrect_proven },
   { id := "sort-dimension-mutation-empty-slices", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.DimensionMutationEmptySlicesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.DimensionMutationEmptySlicesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.DimensionMutationEmptySlicesReasonable_refuted,
     juliaFns := ["sort!(A::AbstractArray; dims)", "get_view"],
     statement := "sort!(A; dims) on an array with no slices along a valid dims (another dimension has length 0) returns the array with its axes, also when size(A, dims) >= 30 and dims != 1.",
     source := "base/sort.jl:2187-2224 (sort! contract)", status := .refuted,
@@ -14323,20 +17739,26 @@ def entries : List Entry := [
     juliaFns := ["sort(v::COLLECT_ON_SORT_TYPES; kws...)"],
     statement := "For every KeySet and ValueIterator, sort collects the source iteration sequence and returns a sorted permutation under the selected effective ordering, stable when the algorithm after InitialOptimizations is stable.",
     source := "base/sort.jl:1782-1783; base/abstractdict.jl:65-69; base/array.jl:777-786", status := .proven,
-    prop := ``Round17.CollectedSortCorrect, thm := some ``JuliaLean.ChatGPT.Batch2.Group4.round17CollectedSortCorrect },
+    prop := ``Layer17.CollectedSortCorrect, thm := some ``JuliaLean.Derived.Topic2.Group4.layer17CollectedSortCorrect },
   { id := "sort-legacy-invalid-window-rejected", juliaFile := "base/sort.jl",
     juliaFns := ["sort!(v, a, o)", "sort!(v, lo, hi, a, o)", "sort!(v, lo, hi, a, o, _)", "sort!(v, lo, hi, a, o, scratch::Vector)"],
     statement := "On any AbstractVector storage obeying the interface laws, for valid windows the legacy InsertionSort entry points (with and without scratch) all return the same vector whose window is a stable sorted permutation of the original window with the rest unchanged, and sort!(v, a, o) stably sorts the whole vector; for nonempty out-of-bounds windows every legacy algorithm rejects with BoundsError.",
     source := "base/sort.jl:2571-2582", status := .proven,
-    prop := ``LegacyInvalidWindowRejected, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.SortLegacyInvalidWindowRejected_proven },
+    prop := ``LegacyInvalidWindowRejected, thm := some ``JuliaLean.Derived.Topic4.Group20.SortLegacyInvalidWindowRejected_proven },
   { id := "sort-insorted-vector-correct", juliaFile := "base/sort.jl",
     juliaFns := ["insorted(x, v::AbstractVector; kw...)"],
     statement := "For a vector with values sorted under its effective keyword ordering, insorted returns true exactly when an element is equivalent to the query under that ordering.",
     source := "base/sort.jl:427-433,465-466", status := .refuted,
     prop := ``InsortedVectorCorrect, thm := some ``insortedVectorCorrect_refuted,
+    rprop := some ``InsortedVectorCorrectReasonable, rweaken := some ``InsortedVectorCorrectReasonable_weaken,
+    rstatus := .proven, rthm := some ``InsortedVectorCorrectReasonable_proven,
     issue := "none found (queries: searchsorted typemax, searchsorted offset axis, searchsorted overflow; issues and PRs)",
     notes := "The one-element AbstractVector indexed at typemax(Int) stores 0, but insorted(1, v) returns true after searchsorted wraps its empty range. Reproducer: repro/sort-searchsorted-equivalent-range.jl." },
   { id := "sort-window-search-correct", juliaFile := "base/sort.jl",
+    rprop := some ``JuliaLean.Proofs.base.sort.WindowSearchCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.sort.WindowSearchCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.sort.WindowSearchCorrectReasonable_refuted,
     juliaFns := ["searchsortedfirst(v, x, lo::T, hi::T, o)", "searchsortedlast(v, x, lo::T, hi::T, o)", "searchsorted(v, x, lo::T, hi::T, o)"],
     statement := "For every sorted valid window of an AbstractVector, the five-argument search functions return the insertion boundaries determined by comparisons within that window for any bit-integer bound type.",
     source := "base/sort.jl:184-199,203-216,221-238", status := .refuted,

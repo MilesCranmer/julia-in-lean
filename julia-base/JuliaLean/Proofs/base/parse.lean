@@ -1,6 +1,7 @@
 import JuliaLean.Proofs.base.docs.Docs
 import JuliaLean.Proofs.base.expr
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.base.parse
 
 
@@ -131,6 +132,22 @@ theorem boolLeadingSpace_refuted : ¬ BoolLeadingSpace := by
   rw [show byte 32 :: [byte 49] = [byte 32, byte 49] from rfl, bool_space_one] at this
   cases this
 
+def BoolLeadingSpaceReasonable : Prop :=
+  ∀ (isnumeric : Nat → Bool), NumericSpec isnumeric →
+    ∀ (s : Bytes) (b : Bool), JuliaLean.Reasonable.ReasonableInt (s.length : Int) →
+      parseBoolStr isnumeric s false = .ok (some b) →
+      parseBoolStr isnumeric (byte 32 :: s) false = .ok (some b)
+
+theorem boolLeadingSpaceReasonable_weaken : BoolLeadingSpace → BoolLeadingSpaceReasonable := by
+  intro h isnumeric hspec s b _
+  exact h isnumeric hspec s b
+
+theorem boolLeadingSpaceReasonable_refuted : ¬ BoolLeadingSpaceReasonable := by
+  intro h
+  have := h asciiNumeric asciiNumeric_spec ([byte 49]) true (by decide) bool_one
+  rw [show byte 32 :: [byte 49] = [byte 32, byte 49] from rfl, bool_space_one] at this
+  cases this
+
 /-! ## Floats and the `Real` fallbacks -/
 
 /-- `tryparse(T, s)` for `T <: IEEEFloat` hands `Parsers.parsefloat` the bytes between the first
@@ -204,6 +221,23 @@ theorem complex_2imq :
 theorem complexTrailingRejected_refuted : ¬ ComplexTrailingRejected := by
   intro h
   have := h natOps pfTwo pfTwo_noQ ([byte 50, byte 105, byte 109]) (0, 2) complex_2im
+  rw [show [byte 50, byte 105, byte 109] ++ [byte 113] = [byte 50, byte 105, byte 109, byte 113] from rfl, complex_2imq] at this
+  cases this
+
+def ComplexTrailingRejectedReasonable : Prop :=
+  ∀ {F : Type} (ops : FloatOps F) (pf : Bytes → Option F), NoQ pf →
+    ∀ (s : Bytes) (z : F × F), JuliaLean.Reasonable.ReasonableInt (s.length : Int) →
+      tryparseComplexStr ops (floatComponent pf) s false = .ok (some z) →
+      tryparseComplexStr ops (floatComponent pf) (s ++ [byte 113]) false = .ok none
+
+theorem complexTrailingRejectedReasonable_weaken :
+    ComplexTrailingRejected → ComplexTrailingRejectedReasonable := by
+  intro h F ops pf hno s z _
+  exact h ops pf hno s z
+
+theorem complexTrailingRejectedReasonable_refuted : ¬ ComplexTrailingRejectedReasonable := by
+  intro h
+  have := h natOps pfTwo pfTwo_noQ ([byte 50, byte 105, byte 109]) (0, 2) (by decide) complex_2im
   rw [show [byte 50, byte 105, byte 109] ++ [byte 113] = [byte 50, byte 105, byte 109, byte 113] from rfl, complex_2imq] at this
   cases this
 
@@ -314,7 +348,9 @@ def entries : List Entry := [
     "base/parse.jl:184-232"
     "#42616 (closed, related); queries: parse Bool whitespace, parse Bool leading space, tryparse Bool"
     "parse(Bool, \" 1\") throws while \"1 \" succeeds."
-    ``Parse.BoolLeadingSpace ``Parse.boolLeadingSpace_refuted,
+    ``Parse.BoolLeadingSpace ``Parse.boolLeadingSpace_refuted
+    (some ``Parse.BoolLeadingSpaceReasonable) (some ``Parse.boolLeadingSpaceReasonable_weaken)
+    (some ``Parse.boolLeadingSpaceReasonable_refuted) .refuted,
   proven "docssyntaxcov-parse-wrappers" "base/parse.jl" ["tryparse", "parse", "tryparse_internal"]
     "Bool, float and real wrappers delegate to the exact internal ranges and raise policy."
     "base/parse.jl:247-280,346-374" ``Parse.ParseWrapperMethods ``Parse.parseWrapperMethods,
@@ -326,7 +362,9 @@ def entries : List Entry := [
     "base/parse.jl:284-343"
     "none found (queries: parse complex, Complex parse im, parse Complex trailing characters)"
     "Characters after the last imaginary unit are ignored."
-    ``Parse.ComplexTrailingRejected ``Parse.complexTrailingRejected_refuted,
+    ``Parse.ComplexTrailingRejected ``Parse.complexTrailingRejected_refuted
+    (some ``Parse.ComplexTrailingRejectedReasonable) (some ``Parse.complexTrailingRejectedReasonable_weaken)
+    (some ``Parse.complexTrailingRejectedReasonable_refuted) .refuted,
 ]
 
 end JuliaLean.Proofs.base.parse

@@ -1,0 +1,88 @@
+id: weakkeydict-map-dead-entry
+title: "map!(f, values(::WeakKeyDict)) calls f for entries whose keys were collected"
+priority: P2
+kind: wrong-result
+area: WeakKeyDict
+files: [base/weakdict.jl, base/abstractdict.jl]
+functions: ["map!(f, ::ValueIterator{<:WeakKeyDict})"]
+summary: |
+  After a WeakKeyDict key is garbage collected, public iteration shows an empty
+  dictionary. Calling map! on its values nevertheless invokes f once for the stale
+  internal entry. The reproducer observes one callback before and after public
+  iteration reports no entries. A callback with side effects or one that throws is
+  therefore run for a value that is not in the dictionary.
+likelihood: |
+  WeakKeyDict is designed for keys to disappear after garbage collection. Mapping
+  its values after such collection is ordinary use, especially when periodically
+  updating cache metadata. Unexpected callback effects and exceptions are visible.
+maybe_intended: |
+  WeakKeyDict iteration explicitly skips entries whose WeakRef key has become
+  nothing, and length cleans such entries. The map! documentation promises to
+  transform each value in the dictionary, so an unreachable internal slot is not
+  an additional dictionary value.
+reproducer: |
+  function insert_ephemeral!(dict)
+      key = Ref(1)
+      reference = WeakRef(key)
+      dict[key] = 7
+      return reference
+  end
+
+  dict = WeakKeyDict{Any,Int}()
+  reference = insert_ephemeral!(dict)
+  for _ in 1:20
+      GC.gc(true)
+      reference.value === nothing && break
+  end
+  reference.value === nothing || error("ephemeral key was not collected")
+
+  visible_entries = collect(dict)
+  calls = Ref(0)
+  map!(values(dict)) do value
+      calls[] += 1
+      value + 1
+  end
+  println(visible_entries)
+  println(calls[])
+  println(collect(dict))
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    visible entries before map! = Pair{Any, Int64}[]
+    map! calls = 1
+    visible entries after map! = Pair{Any, Int64}[]
+    REPRODUCED weakkeydict-map-dead-entry
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    visible entries before map! = Pair{Any, Int64}[]
+    map! calls = 1
+    visible entries after map! = Pair{Any, Int64}[]
+    REPRODUCED weakkeydict-map-dead-entry
+reproduced: {release: true, nightly: true}
+expected: |
+  Since public iteration yields no entries, map! must not call f. The callback count
+  should be zero and the dictionary should remain empty.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/abstractdict.jl:651-655 documents map!(f, values(dict::AbstractDict)) as
+  transforming each value in dict. base/weakdict.jl:197-207 defines the visible
+  WeakKeyDict entries by skipping a WeakRef whose value is nothing.
+cause: |
+  base/weakdict.jl:138 delegates directly to values(iter.dict.ht), the internal Dict.
+  It neither locks the WeakKeyDict nor runs _cleanup_locked. Dict's map! consequently
+  visits every occupied hash-table slot, including a stale WeakRef key that public
+  WeakKeyDict iteration skips.
+possible_fix: |
+  Lock the WeakKeyDict, run _cleanup_locked, map the remaining internal values, then
+  return the original public ValueIterator. This also preserves the dictionary's
+  synchronization and avoids exposing the internal iterator as the return value.
+duplicates:
+  issues:
+    - {number: 26939, state: closed, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia WeakKeyDict dead entry map!'
+    - 'repo:JuliaLang/julia WeakKeyDict collected key values'
+    - 'repo:JuliaLang/julia WeakKeyDict dirty map!'
+lean:
+  property: ""
+  theorem: ""

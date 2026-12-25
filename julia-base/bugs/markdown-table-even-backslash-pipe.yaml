@@ -1,0 +1,82 @@
+id: markdown-table-even-backslash-pipe
+title: "Markdown table parser treats a pipe after two backslashes as escaped"
+priority: P2
+kind: wrong-result
+area: Markdown
+files: [stdlib/Markdown/src/GitHub/table.jl]
+functions: ["Markdown.parserow(::IO)", "Markdown.github_table(::IO, ::Markdown.MD)"]
+summary: |
+  Julia's GitHub table parser treats any pipe immediately preceded by a backslash as escaped. With
+  two backslashes, the first backslash escapes the second and the pipe is a real cell delimiter.
+  Julia instead merges two header cells, sees a column-count mismatch, and parses the whole valid
+  three-column table as a paragraph.
+likelihood: |
+  A literal trailing backslash in a table cell is ordinary in documentation about Windows paths,
+  regular expressions, and escape syntax. The bug appears whenever that cell is followed by another
+  cell delimiter.
+maybe_intended: ""
+reproducer: |
+  using Markdown
+
+  source = "| a\\\\|b | c |\n| --- | --- | --- |\n| d | e | f |\n"
+  control_source = "| a\\|b | c |\n| --- | --- |\n| d | e |\n"
+  parsed = Markdown.parse(source)
+  control = Markdown.parse(control_source)
+  rendered = Markdown.html(parsed)
+  control_rendered = Markdown.html(control)
+
+  println("source = ", repr(source))
+  println("first element = ", nameof(typeof(only(parsed.content))))
+  println("html = ", repr(rendered))
+  println("one-backslash control element = ", nameof(typeof(only(control.content))))
+  println("one-backslash control html = ", repr(control_rendered))
+  if !(only(parsed.content) isa Markdown.Table) && only(control.content) isa Markdown.Table
+      println("REPRODUCED markdown-table-even-backslash-pipe")
+  end
+output:
+  release: |
+    source = "| a\\\\|b | c |\n| --- | --- | --- |\n| d | e | f |\n"
+    first element = Paragraph
+    html = "<p>| a\\|b | c | | — | — | — | | d | e | f |</p>\n"
+    one-backslash control element = Table
+    one-backslash control html = "<table><tr><th align=\"right\">a|b</th><th align=\"right\">c</th></tr><tr><td align=\"right\">d</td><td align=\"right\">e</td></tr></table>\n"
+    REPRODUCED markdown-table-even-backslash-pipe
+  nightly: |
+    source = "| a\\\\|b | c |\n| --- | --- | --- |\n| d | e | f |\n"
+    first element = Paragraph
+    html = "<p>| a\\|b | c |\n| — | — | — |\n| d | e | f |</p>\n"
+    one-backslash control element = Table
+    one-backslash control html = "<table><tr><th align=\"left\">a|b</th><th align=\"left\">c</th></tr><tr><td align=\"left\">d</td><td align=\"left\">e</td></tr></table>\n"
+    REPRODUCED markdown-table-even-backslash-pipe
+reproduced: {release: true, nightly: true}
+expected: |
+  The two-backslash input should parse as a `Markdown.Table` with three header cells (`a\`, `b`,
+  and `c`) and three body cells, because the pipe follows an escaped backslash rather than an
+  escaping backslash.
+promised_by: |
+  Julia's default Markdown flavor includes `github_table`
+  (stdlib/Markdown/src/Julia/Julia.jl:10-22). GitHub Flavored Markdown uses unescaped pipes as cell
+  delimiters and CommonMark backslash escaping makes `\\` one literal backslash, leaving the
+  following pipe unescaped. Julia's own tests exercise escaped pipes as GitHub table syntax
+  (stdlib/Markdown/test/runtests.jl:695-703).
+cause: |
+  stdlib/Markdown/src/GitHub/table.jl:11 splits on `r"(?<!\\)\|"`. The one-character negative
+  lookbehind only asks whether any backslash precedes the pipe; it does not distinguish odd and even
+  runs of backslashes.
+possible_fix: |
+  Scan each row while counting consecutive backslashes before a pipe. Split on the pipe when that
+  count is even; retain one literal backslash for every pair and treat an odd final backslash as the
+  pipe escape.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown table even backslash pipe"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown parserow escaped pipe backslash"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "Markdown parserow escaped pipe backslash"'
+  notes: |
+    Searches found no exact issue or pull request.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

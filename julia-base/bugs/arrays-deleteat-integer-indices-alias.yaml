@@ -1,0 +1,84 @@
+id: arrays-deleteat-integer-indices-alias
+title: "deleteat! skips a requested deletion when its integer indices alias the vector"
+priority: P2
+kind: wrong-result
+area: Arrays
+files: [base/array.jl]
+functions:
+  - "deleteat!(::Vector, ::AbstractVector{<:Integer})"
+summary: |
+  `deleteat!` reads integer indices while compacting the destination in place. When
+  the indices are a view of that destination, compaction can overwrite an index
+  before it is read. Deleting positions `[5,7,9,11,13]` then skips position 13 and
+  removes position 12 instead.
+likelihood: |
+  Index views are ordinary zero-copy inputs, and an integer vector can naturally
+  contain positions into itself. The failure needs only fifteen small integers with
+  sorted, unique, in-bounds indices.
+maybe_intended: |
+  The `deleteat!` documentation requires sorted, unique indices but gives no aliasing
+  restriction. The same documented index values produce different results solely
+  because one index vector shares storage with the destination.
+reproducer: |
+  input = [5, 7, 9, 11, 13, 12, 60, 70, 80, 90, 100, 110, 120, 130, 140]
+  indices = copy(input[1:5])
+
+  detached = copy(input)
+  deleteat!(detached, indices)
+
+  aliased = copy(input)
+  aliased_indices = view(aliased, 1:5)
+  deleteat!(aliased, aliased_indices)
+
+  println("indices        = ", indices)
+  println("detached result = ", detached)
+  println("aliased result  = ", aliased)
+
+  if aliased != detached && detached == [5, 7, 9, 11, 12, 70, 90, 110, 130, 140]
+      println("REPRODUCED arrays-deleteat-integer-indices-alias")
+  end
+output:
+  release: |
+    indices        = [5, 7, 9, 11, 13]
+    detached result = [5, 7, 9, 11, 12, 70, 90, 110, 130, 140]
+    aliased result  = [5, 7, 9, 11, 12, 70, 90, 120, 130, 140]
+    REPRODUCED arrays-deleteat-integer-indices-alias
+  nightly: |
+    indices        = [5, 7, 9, 11, 13]
+    detached result = [5, 7, 9, 11, 12, 70, 90, 110, 130, 140]
+    aliased result  = [5, 7, 9, 11, 12, 70, 90, 120, 130, 140]
+    REPRODUCED arrays-deleteat-integer-indices-alias
+reproduced: {release: true, nightly: true}
+expected: |
+  Both calls use the sorted, unique indices `[5,7,9,11,13]`, so both should return
+  `[5,7,9,11,12,70,90,110,130,140]`.
+promised_by: |
+  base/array.jl:1881-1902 documents that an integer index removes the item at that
+  index. base/array.jl:1905-1914 accepts an AbstractUnitRange of indices, and the
+  generic method at lines 1986-2001 accepts other sorted, unique integer collections.
+  Neither contract excludes indices that share storage with the destination.
+cause: |
+  base/array.jl:1986-2001 enumerates `inds` while `_copy_item!` compacts `a`. When
+  `inds` is a view of `a`, those writes alter index values that the same loop has not
+  yet consumed. In this example, the final requested index changes from 13 to 12.
+possible_fix: |
+  Call `unalias(a, inds)` before the compaction loop. This copies only index
+  collections that share storage with the destination.
+duplicates:
+  issues:
+    - {number: 51006, state: open, relation: related}
+  prs:
+    - {number: 50824, state: merged, relation: related}
+  queries:
+    - 'gh issue list --repo JuliaLang/julia --state all --search "deleteat integer indices alias view"'
+    - 'gh issue list --repo JuliaLang/julia --state all --search "deleteat shared memory indices"'
+    - 'gh pr list --repo JuliaLang/julia --state all --search "deleteat aliasing indices"'
+  notes: |
+    Issue #51006 concerns calling `deleteat!` on a destination view, rather than an
+    index view aliasing a resizable Vector. PR #50824 added aliasing warnings to
+    several mutating methods, including `splice!`, but not `deleteat!`. No exact
+    issue or pull request was found.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

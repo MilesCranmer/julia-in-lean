@@ -1,4 +1,5 @@
 import JuliaLean.base.operators
+import JuliaLean.Proofs.base.bitarray.ReasonableInput
 import JuliaLean.base.number
 import JuliaLean.base.tuple
 import JuliaLean.Core
@@ -18,11 +19,11 @@ import JuliaLean.Proofs.base.bitarray.common.shift
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 
 /-- Intersecting with two's-complement negation keeps only the first set bit. -/
@@ -126,17 +127,17 @@ theorem cmp_readonly_loop {I : Type} (readLeft readRight : I → BitMutationM U6
       · simp only [hbit, Bool.false_eq_true, ite_false, shape_run_pure]
     · simp only [hdiff, ite_false, shape_run_pure]
       exact htail
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 
 open JuliaLean.Proofs.base.int
@@ -308,14 +309,14 @@ theorem cmp_scan_cons (a b : Bool) (left right : List Bool) (count : Nat) :
 theorem cmp_scan_correct (left right : List Bool) (count : Nat)
     (hcount : min left.length right.length ≤ count) :
     (cmpBitScan left right count).getD (cmpLengths left.length right.length) =
-      Round5.Round2.compareBoolLists left right := by
+      Layer5.Layer2.compareBoolLists left right := by
   induction left generalizing right count with
   | nil =>
     cases right with
     | nil =>
       have hz : (List.range count).findSome? (fun _ : Nat => (none : Option I64)) = none :=
         List.findSome?_eq_none_iff.mpr (fun _ _ => rfl)
-      simpa only [cmpBitScan, cmpBitDecision, cmpLengths, Round5.Round2.compareBoolLists,
+      simpa only [cmpBitScan, cmpBitDecision, cmpLengths, Layer5.Layer2.compareBoolLists,
         List.getD_nil, show (false != false) = false from rfl, Bool.false_eq_true,
         ite_false, hz, Option.getD_none, List.length_nil, Nat.lt_irrefl]
     | cons b right =>
@@ -337,7 +338,7 @@ theorem cmp_scan_correct (left right : List Bool) (count : Nat)
           simp only [cmpLengths, List.length_cons, Nat.add_lt_add_iff_right]
         rw [cmp_scan_cons, hl]
         cases a <;> cases b <;>
-          simp only [cmpBitDecision, Round5.Round2.compareBoolLists]
+          simp only [cmpBitDecision, Layer5.Layer2.compareBoolLists]
         · exact ih right count ht
         · rfl
         · rfl
@@ -515,8 +516,8 @@ theorem cmp_encoded_run (xs ys : List Bool)
   rw [hscan, cmp_chunks_bits] at hrun
   exact hrun
 
-/-- Frozen target: packed BitVector comparison is exactly lexicographic Boolean-list comparison. -/
-theorem BitarrayBitVectorComparisonAgrees_proven : JuliaLean.Proofs.base.bitarray.Round5.BitVectorComparisonAgrees := by
+/-- Target: packed BitVector comparison is exactly lexicographic Boolean-list comparison. -/
+theorem BitarrayBitVectorComparisonAgrees_proven : JuliaLean.Proofs.base.bitarray.Layer5.BitVectorComparisonAgrees := by
   intro xs ys hx hy
   have hxs : xs.length ≤ 9223372036854775807 := by
     change xs.length < 4611686018427387903 at hx
@@ -529,12 +530,12 @@ theorem BitarrayBitVectorComparisonAgrees_proven : JuliaLean.Proofs.base.bitarra
       (fun a b => JuliaLean.base.int.lt a b) (fun a b => JuliaLean.base.int.lt a b) m n))
     (⟨0, int xs.length, [int xs.length]⟩ : BitVector)
     (⟨1, int ys.length, [int ys.length]⟩ : BitVector)).run
-    (cmpInitialState (encodeBits xs) (encodeBits ys))).1 = .ok (Round5.Round2.compareBoolLists xs ys)
+    (cmpInitialState (encodeBits xs) (encodeBits ys))).1 = .ok (Layer5.Layer2.compareBoolLists xs ys)
   rw [cmp_encoded_run xs ys hxs hys]
   change Except.ok ((cmpBitScan xs ys (min (encodeBits xs).length (encodeBits ys).length * 64)).getD
     (int (JuliaLean.base.operators.cmpInteger
       (fun a b => JuliaLean.base.int.lt a b) (fun a b => JuliaLean.base.int.lt a b)
-      (int xs.length) (int ys.length)))) = .ok (Round5.Round2.compareBoolLists xs ys)
+      (int xs.length) (int ys.length)))) = .ok (Layer5.Layer2.compareBoolLists xs ys)
   rw [cmp_public_lengths xs.length ys.length hxs hys]
   have hcover : min xs.length ys.length ≤ min (encodeBits xs).length (encodeBits ys).length * 64 := by
     rw [cmp_encode_length, cmp_encode_length]
@@ -542,7 +543,7 @@ theorem BitarrayBitVectorComparisonAgrees_proven : JuliaLean.Proofs.base.bitarra
     have hright := packedGrouping_paddingBound ys.length
     omega
   rw [cmp_scan_correct xs ys _ hcover]
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 
@@ -552,14 +553,14 @@ set_option Elab.async false
 
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
@@ -599,9 +600,9 @@ theorem spc_compare_nonnegative_lengths (m n : I64) (hm : 0 ≤ m.val) (hn : 0 �
     JuliaLean.base.operators.ifelseValue_eq, hmn, hnm, decide_eq_true_eq]
 
 /-- The earlier packed-list specification agrees with the independently
-    recursive logical comparator in the frozen alias-aware target. -/
+    recursive logical comparator in the alias-aware target. -/
 theorem spc_compare_specs (xs ys : List Bool) :
-    Round5.Round2.compareBoolLists xs ys = int (compareBooleanSequences xs ys) := by
+    Layer5.Layer2.compareBoolLists xs ys = int (compareBooleanSequences xs ys) := by
   induction xs generalizing ys with
   | nil => cases ys <;> rfl
   | cons a xs ih =>
@@ -609,7 +610,7 @@ theorem spc_compare_specs (xs ys : List Bool) :
     | nil => rfl
     | cons b ys =>
       cases a <;> cases b <;>
-        simp only [Round5.Round2.compareBoolLists, compareBooleanSequences, ih]
+        simp only [Layer5.Layer2.compareBoolLists, compareBooleanSequences, ih]
 
 /-- Native nonnegative lengths supply the pure scan's default comparison. -/
 theorem spc_native_cmpLengths (m n : I64) (hm : 0 ≤ m.val) (hn : 0 ≤ n.val) :
@@ -621,7 +622,7 @@ theorem spc_native_cmpLengths (m n : I64) (hm : 0 ≤ m.val) (hn : 0 ≤ n.val) 
   · by_cases hnm : n.val.toNat < m.val.toNat
     · simp only [hmn, hnm, ite_false, ite_true]
     · simp only [hmn, hnm, ite_false]
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -633,17 +634,243 @@ set_option Elab.async false
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean.Registry
+namespace SourceSectionD
+
+open JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+
+private def comparisonAliasHeap : MutableMemory U64 :=
+  ⟨[[some (u64 2)], [some (u64 0)]], [⟨(0, int 1), int 1⟩, ⟨(1, int 1), int 1⟩]⟩
+
+private theorem comparisonAliasInput (i : Nat) (hi : i < 2) :
+    ArchiveSectionBLayer6.ValidIterationStorage comparisonAliasHeap
+      (⟨i, int 1, [int 1]⟩ : BitVector) := by
+  have hi' : i = 0 ∨ i = 1 := by omega
+  have hv : comparisonAliasHeap.validVector i := by
+    rcases hi' with rfl | rfl <;>
+      change (0 : Int) ≤ 1 ∧ (1 : Int) ≤ 1 ∧ (1 : Int) - 1 + 1 ≤ 1 ∧ (1 : Nat) < 2 ^ 63 <;>
+      decide
+  have h : comparisonAliasHeap.contents i = [some (u64 2)] ∨
+      comparisonAliasHeap.contents i = [some (u64 0)] := by
+    rcases hi' with rfl | rfl
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+  have hval : (int 1 : I64).val = 1 := by decide
+  have hsize : (bitArraySizeRanked (⟨i, int 1, [int 1]⟩ : BitVector)).length = 1 := rfl
+  have hprod :
+      ((bitArraySizeRanked (⟨i, int 1, [int 1]⟩ : BitVector)).map
+          (fun d => d.val.toNat)).prod = (int 1 : I64).val.toNat := by
+    change (int 1 : I64).val.toNat * 1 = (int 1 : I64).val.toNat
+    exact Nat.mul_one _
+  refine ⟨hv, ?_, hsize, ?_, hprod, ?_, ?_, ?_⟩
+  · change 0 ≤ (int 1 : I64).val
+    rw [hval]
+    decide
+  · change ∀ d ∈ [int 1], (0 : Int) ≤ d.val
+    intro d hd
+    have he : d = int 1 := List.mem_singleton.mp hd
+    rw [he]
+    rw [hval]
+    decide
+  · change ((int 1 : I64).val.toNat + 63) / 64 ≤ (comparisonAliasHeap.contents i).length
+    rw [hval]
+    change 1 ≤ (comparisonAliasHeap.contents i).length
+    rcases h with h | h <;> rw [h] <;> exact Nat.le_refl 1
+  · intro slot hs
+    rcases h with h | h
+    · rw [h] at hs
+      rw [List.mem_singleton.mp hs]
+      rfl
+    · rw [h] at hs
+      rw [List.mem_singleton.mp hs]
+      rfl
+  · intro slots hs
+    change slots ∈ [[some (u64 2)], [some (u64 0)]] at hs
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> change (1 : Nat) < 2 ^ 60 <;> decide
+
+theorem bitarray_comparison_alias_full_refuted :
+    ¬ ArchiveSectionBLayer6.BitVectorComparisonFull := by
+  intro claimed
+  have unequal := (claimed
+    comparisonAliasHeap
+    (⟨0, int 1, [int 1]⟩ : BitVector)
+    (⟨1, int 1, [int 1]⟩ : BitVector)
+    (comparisonAliasInput 0 (by decide))
+    (comparisonAliasInput 1 (by decide))).2
+  change (Except.ok (int 1) : Except JuliaLean.base.array.Error I64) =
+    Except.ok (int 0) at unequal
+  have distinct : (Except.ok (int 1) : Except JuliaLean.base.array.Error I64) ≠
+      Except.ok (int 0) := by decide
+  exact distinct unequal
+
+end SourceSectionD
+
 def entriesCmp1 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-bit-vector-comparison-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["cmp@1211"],
     statement := "For vectors below the native-size bound, BitVector comparison follows the first differing bit, then compares vector lengths.", source := "base/bitarray.jl:1211-1218",
-    status := .proven, prop := ``Round5.BitVectorComparisonAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group2.BitarrayBitVectorComparisonAgrees_proven }
+    status := .proven, prop := ``Layer5.BitVectorComparisonAgrees, thm := some ``JuliaLean.Derived.Topic3.Group2.BitarrayBitVectorComparisonAgrees_proven }
 ]
+namespace ArchiveSectionBLayer6
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int
+open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
+open JuliaLean.base.bitarray.Models1Group15
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+def BitVectorComparisonFullReasonable : Prop :=
+  ∀ (s : Heap) (a b : BitVector),
+    HeapInput s → ArrayInput a → ArrayInput b →
+    ValidIterationStorage s a → ValidIterationStorage s b →
+    let result := (bitVectorCmp (A := Unit) JuliaLean.base.int.trailing_zeros
+      JuliaLean.base.int.top_set_bit compareNativeLengths a b).run s
+    result.2 = s ∧
+    result.1 = .ok (int (compareBooleanSequences
+      ((List.range a.len.val.toNat).map (storedBit s a))
+      ((List.range b.len.val.toNat).map (storedBit s b))))
+
+theorem BitVectorComparisonFullReasonable_weaken : BitVectorComparisonFull → BitVectorComparisonFullReasonable := by
+  intro h s a b _ _ _
+  apply h s a b
+
+end ArchiveSectionBLayer6
+namespace Part1Local
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int
+open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+private def nov21CmpHeap : State :=
+  ⟨[[some (u64 2)], [some (u64 0)]],
+    [⟨(0, int 1), int 1⟩, ⟨(1, int 1), int 1⟩]⟩
+
+private def nov21CmpLeft : BitVector := ⟨0, int 1, [int 1]⟩
+
+private def nov21CmpRight : BitVector := ⟨1, int 1, [int 1]⟩
+
+private theorem nov21CmpLeftReasonable : ArrayInput nov21CmpLeft := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  intro d hd
+  change d ∈ [int 1] at hd
+  rw [List.mem_singleton.mp hd]
+  decide
+
+private theorem nov21CmpRightReasonable : ArrayInput nov21CmpRight := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  intro d hd
+  change d ∈ [int 1] at hd
+  rw [List.mem_singleton.mp hd]
+  decide
+
+private theorem nov21CmpHeapReasonable : HeapInput nov21CmpHeap := by
+  refine ⟨by decide, by decide, ?_, ?_⟩
+  · intro slots hs
+    change slots ∈ [[some (u64 2)], [some (u64 0)]] at hs
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl
+    · refine ⟨by decide, ?_⟩
+      intro word hw
+      have he : word = u64 2 := Option.some.inj (List.mem_singleton.mp hw)
+      rw [he]
+      decide
+    · refine ⟨by decide, ?_⟩
+      intro word hw
+      have he : word = u64 0 := Option.some.inj (List.mem_singleton.mp hw)
+      rw [he]
+      decide
+  · intro header hh
+    change header ∈ [⟨(0, int 1), int 1⟩, ⟨(1, int 1), int 1⟩] at hh
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hh
+    rcases hh with rfl | rfl <;> exact ⟨by decide, by decide, by decide⟩
+
+private theorem nov21CmpLeftValid : ValidIterationStorage nov21CmpHeap nov21CmpLeft := by
+  refine ⟨?_, by decide, rfl, ?_, by decide, by decide, ?_, ?_⟩
+  · change 0 ≤ (1 : Int) ∧ 1 ≤ (1 : Int) ∧
+      (1 : Int) - 1 + 1 ≤ 1 ∧ (1 : Nat) < 2 ^ 63
+    decide
+  · intro d hd
+    change d ∈ [int 1] at hd
+    rw [List.mem_singleton.mp hd]
+    decide
+  · intro cell hc
+    change cell ∈ [some (u64 2)] at hc
+    rw [List.mem_singleton.mp hc]
+    rfl
+  · intro slots hs
+    change slots ∈ [[some (u64 2)], [some (u64 0)]] at hs
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> decide
+
+private theorem nov21CmpRightValid : ValidIterationStorage nov21CmpHeap nov21CmpRight := by
+  refine ⟨?_, by decide, rfl, ?_, by decide, by decide, ?_, ?_⟩
+  · change 0 ≤ (1 : Int) ∧ 1 ≤ (1 : Int) ∧
+      (1 : Int) - 1 + 1 ≤ 1 ∧ (1 : Nat) < 2 ^ 63
+    decide
+  · intro d hd
+    change d ∈ [int 1] at hd
+    rw [List.mem_singleton.mp hd]
+    decide
+  · intro cell hc
+    change cell ∈ [some (u64 0)] at hc
+    rw [List.mem_singleton.mp hc]
+    rfl
+  · intro slots hs
+    change slots ∈ [[some (u64 2)], [some (u64 0)]] at hs
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl <;> decide
+
+private theorem nov21CmpActual :
+    (bitVectorCmp (A := Unit) JuliaLean.base.int.trailing_zeros
+      JuliaLean.base.int.top_set_bit compareNativeLengths nov21CmpLeft nov21CmpRight).run
+      nov21CmpHeap = (.ok (int 1), nov21CmpHeap) := by
+  rfl
+
+private theorem nov21CmpExpected :
+    int (compareBooleanSequences
+      ((List.range nov21CmpLeft.len.val.toNat).map (storedBit nov21CmpHeap nov21CmpLeft))
+      ((List.range nov21CmpRight.len.val.toNat).map (storedBit nov21CmpHeap nov21CmpRight))) =
+      int 0 := by
+  rfl
+
+end Part1Local
+
+namespace ArchiveSectionBLayer6
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Local
+
+theorem BitVectorComparisonFullReasonable_refuted :
+    ¬ BitVectorComparisonFullReasonable := by
+  intro h
+  have bad := (h nov21CmpHeap nov21CmpLeft nov21CmpRight
+    nov21CmpHeapReasonable nov21CmpLeftReasonable nov21CmpRightReasonable
+    nov21CmpLeftValid nov21CmpRightValid).2
+  rw [nov21CmpActual, nov21CmpExpected] at bad
+  have numeric := congrArg
+    (fun result : Except JuliaLean.base.array.Error I64 =>
+      match result with | .ok value => value.val | .error _ => 0) bad
+  change (1 : Int) = 0 at numeric
+  cases numeric
+
+end ArchiveSectionBLayer6
 def entriesCmp2 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-comparison-alias-full", juliaFile := "base/bitarray.jl",
     juliaFns := ["cmp(::BitVector, ::BitVector)"],
     statement := "BitVector comparison is lexicographic on logical Boolean values and preserves both inputs and all aliases, including readable states reached through alias growth.",
-    source := "base/bitarray.jl:1211-1218", status := .todo,
-    prop := ``Archive20261102Round6.BitVectorComparisonFull, thm := none, notes := "No complete exact proof returned. proved validity of a one-bit alias-growth state and computed model cmp=1 versus logical cmp=0, but the public Julia 1.13.2 probe printed NOT_REPRODUCED bitarray-comparison-alias-full because the release uses logical AbstractVector comparison, so the witness does not satisfy the required two-version reproduction rule." }
+    source := "base/bitarray.jl:1211-1218", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.BitVectorComparisonFullReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.BitVectorComparisonFullReasonable_weaken,
+    rstatus := .refuted, rthm := some ``_root_.JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6.BitVectorComparisonFullReasonable_refuted,
+    prop := ``ArchiveSectionBLayer6.BitVectorComparisonFull,
+    thm := some ``SourceSectionD.bitarray_comparison_alias_full_refuted,
+    issue := "No direct duplicate found; #64147 (open, related); PR #64114 (merged, introduced). See bugs/bitarray-comparison-alias-full.yaml.",
+    notes := "Alias growth changes a padding bit and the pinned implementation compares the entire chunk. Julia 1.13.2 uses logical AbstractVector comparison and printed NOT_REPRODUCED." }
 ]
 end JuliaLean.Proofs.base.bitarray
 

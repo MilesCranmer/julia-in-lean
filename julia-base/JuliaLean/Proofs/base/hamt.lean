@@ -587,7 +587,7 @@ def HamtInsertPreservesBitmapInvariant : Prop :=
     runPartialHamt (persistentInsert heapVectorOps same ops trie key value) heap = some (.ok updated, heap') →
       heapInvariant heap' updated
 
-namespace Round4
+namespace Layer4
 
 /-- HAMT length returns the wrapping native integer count of leaves across every child node,
 regardless of tree depth (`base/hamt.jl:243`). The finite leaf-pair list is bounded below 2^62
@@ -609,7 +609,7 @@ def HamtLengthCountsLeaves : Prop :=
       runPartialHamt (lengthHAMT heapVectorOps trie) heap =
         some (.ok (JuliaLean.JInt.lit .i64 (Int.ofNat pairs.length)), heap)
 
-end Round4
+end Layer4
 
 def HamtEmptyExactlyNoLeaves : Prop :=
   ∀ (K V : Type) (heap : HamtHeap K V) (trie : HAMT K V)
@@ -621,18 +621,20 @@ def HamtEmptyExactlyNoLeaves : Prop :=
           (runHamt (islevel_empty trie) heap).1 = .ok (node.bitmap == 0)) ∧
         (∀ leaf : Leaf K V, islevel_empty_leaf leaf = false)
 
-partial def iteratorSequence (heap : HamtHeap K V) (trie : HAMT K V)
-    (state : Option (IterState K V) := none) : Except HamtError (List (K × V)) :=
+/-- Repeated calls to the source iterator. `none` is the divergence result. -/
+def iteratorSequence (heap : HamtHeap K V) (trie : HAMT K V)
+    (state : Option (IterState K V) := none) : Option (Except HamtError (List (K × V))) :=
   match runHamt (iterate heapVectorOps trie state) heap with
-  | (.error error, _) => .error error
-  | (.ok none, _) => .ok []
+  | (.error error, _) => some (.error error)
+  | (.ok none, _) => some (.ok [])
   | (.ok (some (pair, nextState)), heap') => do
       let rest ← iteratorSequence heap' trie (some nextState)
-      pure (pair :: rest)
+      pure (rest.map (pair :: ·))
+partial_fixpoint
 
 def HamtIterationExact : Prop :=
   ∀ (K V : Type) (heap : HamtHeap K V) (trie : HAMT K V),
-    heapInvariant heap trie → some (iteratorSequence heap trie) = readMap heap trie
+    heapInvariant heap trie → iteratorSequence heap trie = readMap heap trie
 
 private theorem advanceHashBeforeRehash {K : Type} (ops : HamtObjectIdRuntime K) :
     ∀ (n : Nat) (state : HashState K),
@@ -4705,7 +4707,7 @@ theorem HamtEmptyExactlyNoLeaves_proven : HamtEmptyExactlyNoLeaves := by
 end JuliaLean.Proofs.base.hamt
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group24
+namespace JuliaLean.Derived.Topic4.Group24
 open JuliaLean JuliaLean.base.hamt JuliaLean.Proofs.base.hamt
 
 set_option maxRecDepth 2000
@@ -4845,7 +4847,7 @@ private theorem hamtLengthEvaluation {K V : Type} (heap : HamtHeap K V)
   exact result
 
 /-- The bounded finite leaf sequence determines the exact native count. -/
-theorem DictscovHamtL243 : JuliaLean.Proofs.base.hamt.Round4.HamtLengthCountsLeavesBounded := by
+theorem DictscovHamtL243 : JuliaLean.Proofs.base.hamt.Layer4.HamtLengthCountsLeavesBounded := by
   intro K V heap trie length pairs hinv hmap hbound hrun
   obtain ⟨found, hfound, hlength⟩ := hamtLengthEvaluation heap trie hinv
   have hpairs : found = pairs := by
@@ -4854,11 +4856,418 @@ theorem DictscovHamtL243 : JuliaLean.Proofs.base.hamt.Round4.HamtLengthCountsLea
   have heq := (hlength hbound).symm.trans hrun
   exact (Except.ok.inj (congrArg Prod.fst (Option.some.inj heq))).symm
 
-end JuliaLean.ChatGPT.Batch4.Group24
+end JuliaLean.Derived.Topic4.Group24
 
 namespace JuliaLean.Proofs.base.hamt
 
 open JuliaLean.Registry
+section
+
+open JuliaLean JuliaLean.base.hamt
+
+private theorem hamtAppendWrapCongr (a b : Int)
+    (h : a % (2 ^ 64 : Int) = b % (2 ^ 64 : Int)) :
+    wrapInt .i64 a = wrapInt .i64 b := by
+  change (a + 2 ^ 63) % (2 ^ 64 : Int) - 2 ^ 63 =
+    (b + 2 ^ 63) % (2 ^ 64 : Int) - 2 ^ 63
+  rw [Int.add_emod a (2 ^ 63) (2 ^ 64),
+    Int.add_emod b (2 ^ 63) (2 ^ 64), h]
+
+private theorem hamtAppendWrapResidue (a : Int) :
+    wrapInt .i64 a % (2 ^ 64 : Int) = a % (2 ^ 64 : Int) := by
+  change (((a + 2 ^ 63) % (2 ^ 64 : Int)) - 2 ^ 63) % (2 ^ 64 : Int) =
+    a % (2 ^ 64 : Int)
+  rw [Int.sub_emod, Int.emod_emod, ← Int.sub_emod, Int.add_sub_cancel]
+
+private theorem hamtAppendToJIntOfInt (z : Int) :
+    (JuliaLean.C.toJInt .i64 (BitVec.ofInt 64 z)).val = wrapInt .i64 z := by
+  change wrapInt .i64 (BitVec.ofInt 64 z).toInt = wrapInt .i64 z
+  apply hamtAppendWrapCongr
+  rw [BitVec.toInt_ofInt]
+  exact Int.bmod_emod
+
+private theorem hamtAppendAddWrapped (n m : Nat) :
+    JuliaLean.base.int.add (JInt.lit .i64 (Int.ofNat n))
+      (JInt.lit .i64 (Int.ofNat m)) = JInt.lit .i64 (Int.ofNat (n + m)) := by
+  apply Subtype.ext
+  change (JuliaLean.C.toJInt .i64
+      (BitVec.ofInt 64 (wrapInt .i64 (Int.ofNat n)) +
+        BitVec.ofInt 64 (wrapInt .i64 (Int.ofNat m)))).val =
+    wrapInt .i64 (Int.ofNat (n + m))
+  rw [← BitVec.ofInt_add, hamtAppendToJIntOfInt]
+  apply hamtAppendWrapCongr
+  rw [Int.add_emod, hamtAppendWrapResidue, hamtAppendWrapResidue,
+    ← Int.add_emod] <;> rfl
+
+private theorem hamtAppendLengthEvaluation {K V : Type} (heap : HamtHeap K V)
+    (trie : HAMT K V) (hinv : heapInvariant heap trie) :
+    ∃ pairs : List (K × V), heapMap heap trie = some (.ok pairs) ∧
+      lengthHAMT heapVectorOps trie heap =
+        some (.ok (JInt.lit .i64 (Int.ofNat pairs.length)), heap) := by
+  let nodeMotive : (trie : HAMT K V) → heapInvariant heap trie → Prop :=
+    fun current _ => ∃ pairs : List (K × V),
+      heapMap heap current = some (.ok pairs) ∧
+        lengthHAMT heapVectorOps current heap =
+          some (.ok (JInt.lit .i64 (Int.ofNat pairs.length)), heap)
+  let entriesMotive : (slots : List (Option (Entry K V))) →
+      heapEntriesInvariant heap slots → Prop :=
+    fun slots _ => ∃ pairs : List (K × V),
+      heapEntriesMap heap slots = some (.ok pairs) ∧
+        ∀ (data : Nat) (beforeSlots : List (Option (Entry K V))) (total : Nat),
+          heap.vectors[data]? = some (beforeSlots ++ slots) →
+          lengthEntries heapVectorOps data (beforeSlots.length + slots.length)
+            (beforeSlots.length + 1) (JInt.lit .i64 (Int.ofNat total)) heap =
+              some (.ok (JInt.lit .i64 (Int.ofNat (total + pairs.length))), heap)
+  have result : nodeMotive trie hinv := by
+    refine heapInvariant.rec (motive_1 := nodeMotive) (motive_2 := entriesMotive)
+      ?_ ?_ ?_ ?_ hinv
+    · intro current node slots hnode hslots hbitmap hcount hentries ihEntries
+      obtain ⟨pairs, hmap, hloop⟩ := ihEntries
+      refine ⟨pairs, ?_, ?_⟩
+      · simpa only [heapMap.eq_1, hnode, hslots] using hmap
+      · rw [lengthHAMT.eq_1, readNodeRunEq current node heap hnode]
+        dsimp only
+        rw [empty_vectorLengthRun heap node.data slots hslots]
+        have hzero : JInt.lit .i64 (Int.ofNat 0) = JInt.lit .i64 0 := rfl
+        simpa only [List.nil_append, List.length_nil, Nat.zero_add, hzero] using
+          hloop node.data [] 0 hslots
+    · refine ⟨[], ?_, ?_⟩
+      · rw [heapEntriesMap.eq_1]
+      · intro data beforeSlots total hslots
+        rw [lengthEntries.eq_1, if_neg (by simp only [List.length_nil, Nat.add_zero]; omega)] <;> rfl
+    · intro leaf rest hrest ihRest
+      obtain ⟨pairs, hmap, hloop⟩ := ihRest
+      refine ⟨(leaf.key, leaf.val) :: pairs, ?_, ?_⟩
+      · rw [heapEntriesMap.eq_3, hmap] <;> rfl
+      · intro data beforeSlots total hslots
+        have hboundStep : beforeSlots.length + 1 ≤ beforeSlots.length +
+            (some (.leaf leaf) :: rest).length := by simp only [List.length_cons]; omega
+        rw [lengthEntries.eq_1, if_pos hboundStep,
+          empty_vectorGetRun heap data beforeSlots rest (.leaf leaf) hslots]
+        dsimp only [lengthLeaf]
+        rw [hamtAppendAddWrapped total 1]
+        have hslots' : heap.vectors[data]? =
+            some ((beforeSlots ++ [some (.leaf leaf)]) ++ rest) := by
+          simpa only [List.append_assoc, List.singleton_append] using hslots
+        have hloop' := hloop data (beforeSlots ++ [some (.leaf leaf)]) (total + 1)
+          hslots'
+        simpa only [List.length_append, List.length_singleton, List.length_cons,
+          List.length_nil, Nat.zero_add, Nat.add_assoc, Nat.add_comm 1] using hloop'
+    · intro child rest hchild hrest ihChild ihRest
+      obtain ⟨childPairs, hchildMap, hchildLength⟩ := ihChild
+      obtain ⟨restPairs, hrestMap, hrestLoop⟩ := ihRest
+      refine ⟨childPairs ++ restPairs, ?_, ?_⟩
+      · rw [heapEntriesMap.eq_4, hchildMap, hrestMap] <;> rfl
+      · intro data beforeSlots total hslots
+        have hboundStep : beforeSlots.length + 1 ≤ beforeSlots.length +
+            (some (.trie child) :: rest).length := by simp only [List.length_cons]; omega
+        rw [lengthEntries.eq_1, if_pos hboundStep,
+          empty_vectorGetRun heap data beforeSlots rest (.trie child) hslots]
+        dsimp only
+        rw [hchildLength]
+        simp only [Option.bind_some, Bind.bind]
+        rw [hamtAppendAddWrapped total childPairs.length]
+        have hslots' : heap.vectors[data]? =
+            some ((beforeSlots ++ [some (.trie child)]) ++ rest) := by
+          simpa only [List.append_assoc, List.singleton_append] using hslots
+        have hloop' := hrestLoop data (beforeSlots ++ [some (.trie child)])
+          (total + childPairs.length) hslots'
+        simpa only [List.length_append, List.length_singleton, List.length_cons,
+          List.length_nil, Nat.zero_add, Nat.add_assoc, Nat.add_comm 1] using hloop'
+  exact result
+
+private def hamtAppendReasonableHeap {K V : Type} (heap : HamtHeap K V) : Prop :=
+  heap.nodes.length ≤ 2 ^ 31 ∧
+  heap.vectors.length ≤ 2 ^ 31 ∧
+  (∀ node ∈ heap.nodes, node.data ≤ 2 ^ 31 ∧ node.bitmap ≤ 2 ^ 31) ∧
+  (∀ slots ∈ heap.vectors, slots.length ≤ 2 ^ 31 ∧
+    ∀ entry ∈ slots,
+      match entry with
+      | some (.trie child) => child ≤ 2 ^ 31
+      | _ => True)
+
+namespace Layer4
+
+/-- Numerical heap inputs are bounded. Keys and values are opaque payloads;
+no arithmetic is performed on them. The leaf-pair output stays unrestricted. -/
+def HamtLengthCountsLeavesReasonable : Prop :=
+  (∀ (K V : Type) (leaf : Leaf K V), lengthLeaf leaf = 1) ∧
+  ∀ (K V : Type) (heap : HamtHeap K V) (trie : HAMT K V) (pairs : List (K × V)),
+    hamtAppendReasonableHeap heap → trie ≤ 2 ^ 31 →
+    heapInvariant heap trie → readMap heap trie = some (.ok pairs) →
+      runPartialHamt (lengthHAMT heapVectorOps trie) heap =
+        some (.ok (JInt.lit .i64 (Int.ofNat pairs.length)), heap)
+
+theorem HamtLengthCountsLeavesReasonable_weaken :
+    HamtLengthCountsLeaves → HamtLengthCountsLeavesReasonable := by
+  intro h
+  apply And.intro
+  · intro K V leaf
+    apply h.1
+  · intro K V heap trie pairs _ _ hinv hread
+    apply h.2 K V heap trie pairs hinv hread
+
+theorem HamtLengthCountsLeavesReasonable_proven :
+    HamtLengthCountsLeavesReasonable := by
+  constructor
+  · intro K V leaf
+    rfl
+  · intro K V heap trie pairs _ _ hinv hread
+    obtain ⟨found, hfound, hlength⟩ := hamtAppendLengthEvaluation heap trie hinv
+    have hpairs : found = pairs :=
+      Except.ok.inj (Option.some.inj (hfound.symm.trans hread))
+    subst found
+    exact hlength
+
+theorem HamtLengthCountsLeaves_proven : HamtLengthCountsLeaves := by
+  constructor
+  · intro K V leaf
+    rfl
+  · intro K V heap trie pairs hinv hread
+    obtain ⟨found, hfound, hlength⟩ := hamtAppendLengthEvaluation heap trie hinv
+    have hpairs : found = pairs :=
+      Except.ok.inj (Option.some.inj (hfound.symm.trans hread))
+    subst found
+    exact hlength
+
+end Layer4
+
+/-- Only numerical inputs receive bounds. The iterator's output is unrestricted. -/
+def HamtIterationExactReasonable : Prop :=
+  ∀ (K V : Type) (heap : HamtHeap K V) (trie : HAMT K V),
+    hamtAppendReasonableHeap heap → trie ≤ 2 ^ 31 →
+    heapInvariant heap trie → iteratorSequence heap trie = readMap heap trie
+
+theorem HamtIterationExactReasonable_weaken :
+    HamtIterationExact → HamtIterationExactReasonable := by
+  intro h K V heap trie _ _ hinv
+  apply h K V heap trie hinv
+
+private abbrev HamtFrames := List (Nat × Nat)
+
+private abbrev HamtScanState (K V : Type) :=
+  HamtFrames × Option ((K × V) × IterState K V)
+
+private def hamtScanStep {K V : Type} (_ : Unit) (state : HamtScanState K V) :
+    HamtM K V (ForInStep (HamtScanState K V)) := do
+  let frames := state.1
+  let result := state.2
+  if result.isNone && !frames.isEmpty then
+    match frames with
+    | [] => pure (.yield (frames, result))
+    | (data, i) :: parents =>
+        if i > (← heapVectorOps.length data) then
+          pure (.yield (parents, result))
+        else
+          let entry ← heapVectorOps.get data i
+          let next := (data, i + 1) :: parents
+          match entry with
+          | .leaf leaf => pure (.yield (next, some ((leaf.key, leaf.val), ⟨next⟩)))
+          | .trie child =>
+              let childData ← nodeData child
+              pure (.yield ((childData, 1) :: next, result))
+  else pure (.done (frames, result))
+
+private def hamtScan {K V : Type} (state : HamtScanState K V) :
+    HamtM K V (HamtScanState K V) :=
+  Lean.Loop.forIn {} state hamtScanStep
+
+private theorem hamtScan_yield {K V : Type} (heap : HamtHeap K V)
+    (state next : HamtScanState K V)
+    (h : runHamt (hamtScanStep () state) heap = (.ok (.yield next), heap)) :
+    runHamt (hamtScan state) heap = runHamt (hamtScan next) heap := by
+  unfold hamtScan
+  rw [forInRunEquation, h]
+
+private theorem hamtScan_done {K V : Type} (heap : HamtHeap K V)
+    (state : HamtScanState K V)
+    (h : runHamt (hamtScanStep () state) heap = (.ok (.done state), heap)) :
+    runHamt (hamtScan state) heap = (.ok state, heap) := by
+  unfold hamtScan
+  rw [forInRunEquation, h]
+
+private theorem hamtIterate_run {K V : Type} (heap : HamtHeap K V) (root : Nat)
+    (node : HAMTNode K V) (hroot : heap.nodes[root]? = some node)
+    (start : Option (IterState K V)) :
+    runHamt (iterate heapVectorOps root start) heap =
+      let frames := start.elim [(node.data, 1)] IterState.frames
+      match runHamt (hamtScan (frames, none)) heap with
+      | (.error error, after) => (.error error, after)
+      | (.ok res, after) => (.ok res.2, after) := by
+  unfold iterate
+  rw [runHamtBindEq, nodeDataRunLocal heap root node hroot]
+  cases start <;> simp only [Option.elim, runHamtBindEq, runHamtPureEq, hamtScan, ForIn.forIn]
+  all_goals
+    conv =>
+      lhs
+      pattern (Lean.Loop.forIn (m := HamtM K V) (β := HamtScanState K V) _ _ _)
+      arg 3
+      tactic =>
+        refine show _ = @hamtScanStep K V from ?_
+        funext _ state
+        rcases state with ⟨frames, result⟩
+        cases frames with
+        | nil => rfl
+        | cons frame parents =>
+          rcases frame with ⟨data, i⟩
+          rfl
+    split <;> rename_i h <;> rw [h]
+
+private theorem hamtSequence_frames {K V : Type} (heap : HamtHeap K V) (root : Nat)
+    (node : HAMTNode K V) (hroot : heap.nodes[root]? = some node)
+    (start : Option (IterState K V)) :
+    iteratorSequence heap root start =
+      let frames := start.elim [(node.data, 1)] IterState.frames
+      match runHamt (hamtScan (frames, none)) heap with
+      | (.error error, _) => some (.error error)
+      | (.ok (_, none), _) => some (.ok [])
+      | (.ok (_, some (pair, nextState)), after) =>
+          (iteratorSequence after root (some nextState)).map (Except.map (pair :: ·)) := by
+  rw [iteratorSequence.eq_1, hamtIterate_run heap root node hroot]
+  dsimp only
+  generalize runHamt (hamtScan (start.elim [(node.data, 1)] IterState.frames, none)) heap = scan
+  rcases scan with ⟨outcome, after⟩
+  rcases outcome with error | ⟨frames, result⟩
+  · rfl
+  · rcases result with _ | ⟨pair, nextState⟩
+    · rfl
+    · change (do
+          let rest ← iteratorSequence after root (some nextState)
+          pure (rest.map (pair :: ·))) =
+          (iteratorSequence after root (some nextState)).map (Except.map (pair :: ·))
+      cases iteratorSequence after root (some nextState) <;> rfl
+
+private theorem hamtSequence_evaluation {K V : Type} (heap : HamtHeap K V)
+    (root : Nat) (rootNode : HAMTNode K V) (hroot : heap.nodes[root]? = some rootNode)
+    (trie : HAMT K V) (hinv : heapInvariant heap trie) :
+    ∃ pairs : List (K × V), heapMap heap trie = some (.ok pairs) ∧
+      ∀ (node : HAMTNode K V), heap.nodes[trie]? = some node → ∀ parents,
+        iteratorSequence heap root (some ⟨(node.data, 1) :: parents⟩) =
+          (iteratorSequence heap root (some ⟨parents⟩)).map (Except.map (pairs ++ ·)) := by
+  let seq (frames : HamtFrames) := iteratorSequence heap root (some ⟨frames⟩)
+  have seqFromScan (frames next : HamtFrames)
+      (h : runHamt (hamtScan (frames, none)) heap = runHamt (hamtScan (next, none)) heap) :
+      seq frames = seq next := by
+    dsimp only [seq]
+    rw [hamtSequence_frames heap root rootNode hroot, hamtSequence_frames heap root rootNode hroot]
+    simpa only [Option.elim, IterState.frames] using congrArg (fun
+      (scan : Except HamtError (HamtScanState K V) × HamtHeap K V) =>
+      show Option (Except HamtError (List (K × V))) from match scan with
+      | (.error error, _) => some (.error error)
+      | (.ok (_, none), _) => some (.ok [])
+      | (.ok (_, some (pair, nextState)), after) =>
+          (iteratorSequence after root (some nextState)).map (Except.map (pair :: ·))) h
+  let nodeMotive (trie : HAMT K V) (_ : heapInvariant heap trie) :=
+    ∃ pairs : List (K × V), heapMap heap trie = some (.ok pairs) ∧
+      ∀ (node : HAMTNode K V), heap.nodes[trie]? = some node → ∀ parents,
+        seq ((node.data, 1) :: parents) = (seq parents).map (Except.map (pairs ++ ·))
+  let entriesMotive (slots : List (Option (Entry K V))) (_ : heapEntriesInvariant heap slots) :=
+    ∃ pairs : List (K × V), heapEntriesMap heap slots = some (.ok pairs) ∧
+      ∀ data beforeSlots parents, heap.vectors[data]? = some (beforeSlots ++ slots) →
+        seq ((data, beforeSlots.length + 1) :: parents) =
+          (seq parents).map (Except.map (pairs ++ ·))
+  refine heapInvariant.rec (motive_1 := nodeMotive) (motive_2 := entriesMotive)
+    ?_ ?_ ?_ ?_ hinv
+  · intro current node slots hnode hslots _ _ _ ih
+    obtain ⟨pairs, hmap, hseq⟩ := ih
+    refine ⟨pairs, by simpa only [heapMap.eq_1, hnode, hslots] using hmap, ?_⟩
+    intro other hother parents
+    have he := Option.some.inj (hnode.symm.trans hother)
+    subst other
+    exact hseq node.data [] parents hslots
+  · refine ⟨[], by rw [heapEntriesMap.eq_1], ?_⟩
+    intro data beforeSlots parents hslots
+    rw [List.append_nil] at hslots
+    have hs := hamtScan_yield heap ((data, beforeSlots.length + 1) :: parents, none)
+      (parents, none) (by
+        simp only [hamtScanStep, Option.isNone, List.isEmpty, Bool.not_false, Bool.and_true,
+          runHamtBindEq, empty_vectorLengthRun heap data beforeSlots hslots,
+          Nat.lt_succ_self, ↓reduceIte, runHamtPureEq])
+    rw [seqFromScan _ _ hs]
+    cases seq parents with
+    | none => rfl
+    | some result => cases result <;> rfl
+  · intro leaf rest _ ih
+    obtain ⟨pairs, hmap, hseq⟩ := ih
+    refine ⟨(leaf.key, leaf.val) :: pairs, by rw [heapEntriesMap.eq_3, hmap]; rfl, ?_⟩
+    intro data beforeSlots parents hslots
+    let next := (data, beforeSlots.length + 1 + 1) :: parents
+    let result : Option ((K × V) × IterState K V) := some ((leaf.key, leaf.val), ⟨next⟩)
+    have hbound : ¬ beforeSlots.length + (some (.leaf leaf) :: rest).length <
+        beforeSlots.length + 1 := by simp only [List.length_cons]; omega
+    have hs := hamtScan_yield heap ((data, beforeSlots.length + 1) :: parents, none)
+      (next, result) (by
+        simp only [hamtScanStep, Option.isNone, List.isEmpty, Bool.not_false, Bool.and_true,
+          runHamtBindEq, empty_vectorLengthRun _ _ _ hslots,
+          List.length_append, hbound, ↓reduceIte, empty_vectorGetRun _ _ _ _ _ hslots,
+          runHamtPureEq] <;> rfl)
+    have hdone := hamtScan_done heap (next, result) (by rfl)
+    have hn := hseq data (beforeSlots ++ [some (.leaf leaf)]) parents
+      (by simpa only [List.append_assoc, List.singleton_append] using hslots)
+    have hn' : seq next = (seq parents).map (Except.map (pairs ++ ·)) := by
+      simpa only [next, List.length_append, List.length_singleton] using hn
+    change seq _ = _
+    unfold seq at ⊢
+    rw [hamtSequence_frames heap root rootNode hroot]
+    dsimp only [Option.elim]
+    rw [hs, hdone]
+    change (seq next).map (Except.map ((leaf.key, leaf.val) :: ·)) =
+      (seq parents).map (Except.map (((leaf.key, leaf.val) :: pairs) ++ ·))
+    rw [hn']
+    cases seq parents with
+    | none => rfl
+    | some result => cases result <;> rfl
+  · intro child rest hchild _ ihChild ihRest
+    obtain ⟨childPairs, hchildMap, hchildSeq⟩ := ihChild
+    obtain ⟨restPairs, hrestMap, hrestSeq⟩ := ihRest
+    refine ⟨childPairs ++ restPairs, by rw [heapEntriesMap.eq_4, hchildMap, hrestMap]; rfl, ?_⟩
+    intro data beforeSlots parents hslots
+    obtain ⟨node, hnode⟩ : ∃ node, heap.nodes[child]? = some node := by
+      cases hchild with
+      | node hnode _ _ _ _ => exact ⟨_, hnode⟩
+    next =>
+      let next := (data, beforeSlots.length + 1 + 1) :: parents
+      have hbound : ¬ beforeSlots.length + (some (.trie child) :: rest).length <
+          beforeSlots.length + 1 := by simp only [List.length_cons]; omega
+      have hs := hamtScan_yield heap ((data, beforeSlots.length + 1) :: parents, none)
+        ((node.data, 1) :: next, none) (by
+          simp only [hamtScanStep, Option.isNone, List.isEmpty, Bool.not_false, Bool.and_true,
+            runHamtBindEq, empty_vectorLengthRun _ _ _ hslots,
+            List.length_append, hbound, ↓reduceIte, empty_vectorGetRun _ _ _ _ _ hslots,
+            nodeDataRunLocal heap child node hnode, runHamtPureEq] <;> rfl)
+      have hn := hrestSeq data (beforeSlots ++ [some (.trie child)]) parents
+        (by simpa only [List.append_assoc, List.singleton_append] using hslots)
+      have hn' : seq next = (seq parents).map (Except.map (restPairs ++ ·)) := by
+        simpa only [next, List.length_append, List.length_singleton] using hn
+      rw [seqFromScan _ _ hs, hchildSeq node hnode next, hn']
+      cases seq parents with
+      | none => rfl
+      | some result => cases result <;> simp [Except.map, List.append_assoc]
+
+theorem HamtIterationExact_proven : HamtIterationExact := by
+  intro K V heap trie hinv
+  obtain ⟨node, hroot⟩ : ∃ node, heap.nodes[trie]? = some node := by
+    cases hinv with
+    | node hroot _ _ _ _ => exact ⟨_, hroot⟩
+  next =>
+    obtain ⟨pairs, hmap, hseq⟩ := hamtSequence_evaluation heap trie node hroot trie hinv
+    have hstart :
+        iteratorSequence heap trie = iteratorSequence heap trie (some ⟨[(node.data, 1)]⟩) := by
+      rw [hamtSequence_frames heap trie node hroot, hamtSequence_frames heap trie node hroot]
+      rfl
+    have hend : iteratorSequence heap trie (some ⟨[]⟩) = some (.ok []) := by
+      rw [hamtSequence_frames heap trie node hroot]
+      dsimp only [Option.elim]
+      rw [hamtScan_done heap ([], none) rfl]
+    rw [hstart, hseq node hroot [], hend, readMap, hmap]
+    simp [Except.map]
+
+theorem HamtIterationExactReasonable_proven : HamtIterationExactReasonable :=
+  HamtIterationExactReasonable_weaken HamtIterationExact_proven
+
+end
+
+
 def entries : List Entry := [
   { id := "dictscov-hamt-l65", juliaFile := "base/hamt.jl",
     juliaFns := ["HAMT{K,V}(data, bitmap) where {K,V}"],
@@ -4883,7 +5292,11 @@ def entries : List Entry := [
   { id := "dictscov-hamt-l243", juliaFile := "base/hamt.jl",
     juliaFns := ["Base.length(::Leaf)", "Base.length(trie::HAMT)"],
     statement := "HAMT length returns the wrapping native integer count of leaves across every child node, regardless of tree depth.",
-    source := "HAMT invariant; base/hamt.jl:243", status := .todo, prop := ``Round4.HamtLengthCountsLeaves, thm := none },
+    source := "HAMT invariant; base/hamt.jl:243", status := .proven,
+    prop := ``Layer4.HamtLengthCountsLeaves, thm := some ``Layer4.HamtLengthCountsLeaves_proven,
+    rprop := some ``Layer4.HamtLengthCountsLeavesReasonable,
+    rweaken := some ``Layer4.HamtLengthCountsLeavesReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer4.HamtLengthCountsLeavesReasonable_proven },
   { id := "dictscov-hamt-l246", juliaFile := "base/hamt.jl",
     juliaFns := ["Base.isempty(::Leaf)", "Base.isempty(trie::HAMT)", "islevel_empty(trie::HAMT)", "islevel_empty(::Leaf)"],
     statement := "For a valid HAMT, isempty is true exactly when its map has no pairs; islevel_empty is bitmap == 0, and islevel_empty(::Leaf) is false.",
@@ -4891,7 +5304,11 @@ def entries : List Entry := [
   { id := "dictscov-hamt-l254", juliaFile := "base/hamt.jl",
     juliaFns := ["Base.iterate(trie::HAMT, state=nothing)"],
     statement := "Iteration yields the finite map’s leaf pairs exactly once in depth-first vector order and resumes after each returned pair.",
-    source := "HAMT invariant; base/hamt.jl:253-275", status := .todo, prop := ``HamtIterationExact, thm := none, notes := "No complete exact proof returned. reduced the goal to equality with the unique successful finite leaf list (g13HamtIterationPairsIff and g13HamtReadMapHasUniquePairs); the remaining equality needs a recursion equation for the existing sealed partial iteratorSequence, which the fixed proof interface does not expose." },
+    source := "HAMT invariant; base/hamt.jl:253-275", status := .proven, prop := ``HamtIterationExact,
+    thm := some ``HamtIterationExact_proven,
+    rprop := some ``HamtIterationExactReasonable,
+    rweaken := some ``HamtIterationExactReasonable_weaken,
+    rstatus := .proven, rthm := some ``HamtIterationExactReasonable_proven }
 ]
 
 end JuliaLean.Proofs.base.hamt

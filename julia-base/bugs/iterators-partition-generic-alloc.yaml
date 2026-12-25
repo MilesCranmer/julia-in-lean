@@ -78,4 +78,4 @@ duplicates:
     - PartitionIterator memory
 lean:
   property: JuliaLean.Proofs.base.iterators.PartitionFirstChunk
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsPartitionGenericAlloc_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsPartitionGenericAlloc_refuted

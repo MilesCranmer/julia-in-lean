@@ -68,4 +68,4 @@ duplicates:
     - 'gh search prs --repo JuliaLang/julia "Dict rehash infinite"'
 lean:
   property: JuliaLean.Proofs.base.dict.DictSizehintTotal
-  theorem: JuliaLean.ChatGPT.Batch4.Group1.DictsSizehintWrapHang_refuted
+  theorem: JuliaLean.Derived.Topic4.Group1.DictsSizehintWrapHang_refuted

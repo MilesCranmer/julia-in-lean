@@ -84,5 +84,5 @@ duplicates:
     - "gh search issues mod2pi --repo JuliaLang/julia --limit 100 --json number,title,state,url"
     - "gh search prs mod2pi --repo JuliaLang/julia --limit 100 --json number,title,state,url"
 lean:
-  property: JuliaLean.Proofs.base.math.Archive20261102Round7.Mod2piIEEEExactRange
-  theorem: JuliaLean.ChatGPT.Batch4.Group9.MathfuncsMod2piIeeeRange_refuted
+  property: JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.Mod2piIEEEExactRange
+  theorem: JuliaLean.Derived.Topic4.Group9.MathfuncsMod2piIeeeRange_refuted

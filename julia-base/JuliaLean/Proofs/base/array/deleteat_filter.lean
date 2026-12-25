@@ -108,7 +108,7 @@ set_option maxHeartbeats 1000000
 namespace solArrayGrow
 open JuliaLean JuliaLean.base.array
 open JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 set_option maxHeartbeats 1000000
 
 theorem deleteatWindow_index_inexact {layout : MemoryLayoutMetadata} (α : Type)
@@ -219,7 +219,7 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 namespace solArrayGrow
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4 JuliaLean.Proofs.base.array.opusGrowth
+open JuliaLean.Proofs.base.array.layer4 JuliaLean.Proofs.base.array.opusGrowth
 set_option maxHeartbeats 2000000
 attribute [local irreducible] JInt.wrap
 
@@ -393,7 +393,7 @@ theorem windowDelete_valid_eq (layout : MemoryLayoutMetadata) (ops : BigIntegerO
     mutableLength_run s a _ h.1,hbeg,hend,hle,hc1,hc2,hc3,pure_bind,
     hd,hdn,hirange,and_self,hcnt,hcntN,decide_true,Bool.not_true,Bool.false_eq_true,ite_false]
 
-theorem deleteatWindowSpec : round4.DeleteatWindowSpec := by
+theorem deleteatWindowSpec : layer4.DeleteatWindowSpec := by
   intro α layout ops hops s a i delta hvalid
   dsimp only
   intro hsmall
@@ -912,13 +912,13 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayFilter
+namespace DerivedTopic1.ArrayFilter
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 attribute [local irreducible] JInt.wrap wrapInt
 
 /-- The left-to-right filter specification, including errors before later elements. -/
-def batch1_keepSlots (f : α → Except Error (Option Bool)) :
+def topic1_keepSlots (f : α → Except Error (Option Bool)) :
     List (Option α) → Except Error (List α)
   | [] => .ok []
   | none :: _ => .error .undefinedReference
@@ -926,12 +926,12 @@ def batch1_keepSlots (f : α → Except Error (Option Bool)) :
       match boolResult f x with
       | .error e => .error e
       | .ok b =>
-          match batch1_keepSlots f xs with
+          match topic1_keepSlots f xs with
           | .error e => .error e
           | .ok ys => .ok (if b then x :: ys else ys)
 
 /-- One iteration of the source filter loop. It writes before testing the predicate. -/
-def batch1_filterStep (f : α → Except Error (Option Bool)) (handle : Nat)
+def topic1_filterStep (f : α → Except Error (Option Bool)) (handle : Nat)
     (o : Option α) (j : I) : VectorM α (ForInStep I) :=
   match o with
   | none => throw .undefinedReference
@@ -941,25 +941,25 @@ def batch1_filterStep (f : α → Except Error (Option Bool)) (handle : Nat)
       pure (.yield (if b then j + one else j))
 
 /-- Loop invariant: the kept prefix is exact, and arbitrary unused slots remain after it. -/
-theorem batch1_filterLoop (f : α → Except Error (Option Bool)) (heap : VectorHeap α)
+theorem topic1_filterLoop (f : α → Except Error (Option Bool)) (heap : VectorHeap α)
     (slots : List (Option α)) :
     ∀ (pre : List α) (tail : List (Option α)), slots.length ≤ tail.length →
       pre.length + tail.length < 2 ^ 62 →
-      match batch1_keepSlots f slots with
+      match topic1_keepSlots f slots with
       | .error e =>
           (forIn slots (JInt.wrap .i64 ((pre.length : Int) + 1))
-            (batch1_filterStep f heap.length)).run (heap ++ [pre.map some ++ tail]) = .error e
+            (topic1_filterStep f heap.length)).run (heap ++ [pre.map some ++ tail]) = .error e
       | .ok kept =>
           ∃ rest, rest.length + kept.length = tail.length ∧
             (forIn slots (JInt.wrap .i64 ((pre.length : Int) + 1))
-              (batch1_filterStep f heap.length)).run (heap ++ [pre.map some ++ tail]) =
+              (topic1_filterStep f heap.length)).run (heap ++ [pre.map some ++ tail]) =
               .ok (JInt.wrap .i64 (((pre ++ kept).length : Int) + 1),
                 heap ++ [(pre ++ kept).map some ++ rest]) := by
   induction slots with
   | nil =>
     intro pre tail _ _
     exact ⟨tail, by simp only [List.length_nil, Nat.add_zero], by
-      simp only [batch1_keepSlots, List.forIn_nil, vector_pure_run, List.append_nil]⟩
+      simp only [topic1_keepSlots, List.forIn_nil, vector_pure_run, List.append_nil]⟩
   | cons o slots ih =>
     intro pre tail hreserve hsize
     cases tail with
@@ -967,10 +967,10 @@ theorem batch1_filterLoop (f : α → Except Error (Option Bool)) (heap : Vector
     | cons old tail =>
       cases o with
       | none =>
-        simp only [batch1_keepSlots, List.forIn_cons, batch1_filterStep, vector_bind_run,
+        simp only [topic1_keepSlots, List.forIn_cons, topic1_filterStep, vector_bind_run,
           vector_throw_run]
       | some x =>
-        have hs := batch1_filterStore heap pre old tail x hsize
+        have hs := topic1_filterStore heap pre old tail x hsize
         have hcurrent : (JInt.wrap .i64 ((pre.length : Int) + 1)).val = pre.length + 1 :=
           ival_wrap _ (by simp only [List.length_cons] at hsize; omega)
         have hnext : JInt.wrap .i64 ((pre.length : Int) + 1) + one =
@@ -990,102 +990,102 @@ theorem batch1_filterLoop (f : α → Except Error (Option Bool)) (heap : Vector
           omega
         cases hb : boolResult f x with
         | error e =>
-          have hstep : (batch1_filterStep f heap.length (some x)
+          have hstep : (topic1_filterStep f heap.length (some x)
               (JInt.wrap .i64 ((pre.length : Int) + 1))).run
               (heap ++ [pre.map some ++ old :: tail]) = .error e := by
-            simp only [batch1_filterStep, vector_bind_run, hs, vector_lift_run, hb, Except.map]
-          simp only [batch1_keepSlots, hb, List.forIn_cons, vector_bind_run, hstep]
+            simp only [topic1_filterStep, vector_bind_run, hs, vector_lift_run, hb, Except.map]
+          simp only [topic1_keepSlots, hb, List.forIn_cons, vector_bind_run, hstep]
         | ok b =>
           cases b with
           | false =>
-            have hstep : (batch1_filterStep f heap.length (some x)
+            have hstep : (topic1_filterStep f heap.length (some x)
                 (JInt.wrap .i64 ((pre.length : Int) + 1))).run
                 (heap ++ [pre.map some ++ old :: tail]) =
                 .ok (.yield (JInt.wrap .i64 ((pre.length : Int) + 1)),
                   heap ++ [pre.map some ++ some x :: tail]) := by
-              simp only [batch1_filterStep, vector_bind_run, hs, vector_lift_run, hb,
+              simp only [topic1_filterStep, vector_bind_run, hs, vector_lift_run, hb,
                 Except.map, Bool.false_eq_true, ite_false, vector_pure_run]
             have hreserve' : slots.length ≤ (some x :: tail).length := by
               simp only [List.length_cons] at hreserve ⊢
               omega
             have hih := ih pre (some x :: tail) hreserve'
               (by simpa only [List.length_cons] using hsize)
-            cases hk : batch1_keepSlots f slots with
+            cases hk : topic1_keepSlots f slots with
             | error e =>
-              simp only [batch1_keepSlots, hb, hk, List.forIn_cons, vector_bind_run, hstep]
+              simp only [topic1_keepSlots, hb, hk, List.forIn_cons, vector_bind_run, hstep]
               simpa only [hk] using hih
             | ok kept =>
               obtain ⟨rest, hrest, hrun⟩ := (show ∃ rest,
                   rest.length + kept.length = (some x :: tail).length ∧
                   (forIn slots (JInt.wrap .i64 ((pre.length : Int) + 1))
-                    (batch1_filterStep f heap.length)).run
+                    (topic1_filterStep f heap.length)).run
                       (heap ++ [pre.map some ++ some x :: tail]) =
                     .ok (JInt.wrap .i64 (((pre ++ kept).length : Int) + 1),
                       heap ++ [(pre ++ kept).map some ++ rest]) from by simpa only [hk] using hih)
-              simp only [batch1_keepSlots, hb, hk, Bool.false_eq_true, ite_false]
+              simp only [topic1_keepSlots, hb, hk, Bool.false_eq_true, ite_false]
               refine ⟨rest, hrest, ?_⟩
               simp only [List.forIn_cons, vector_bind_run, hstep, hrun]
           | true =>
-            have hstep : (batch1_filterStep f heap.length (some x)
+            have hstep : (topic1_filterStep f heap.length (some x)
                 (JInt.wrap .i64 ((pre.length : Int) + 1))).run
                 (heap ++ [pre.map some ++ old :: tail]) =
                 .ok (.yield (JInt.wrap .i64 (((pre ++ [x]).length : Int) + 1)),
                   heap ++ [(pre ++ [x]).map some ++ tail]) := by
-              simp only [batch1_filterStep, vector_bind_run, hs, vector_lift_run, hb,
+              simp only [topic1_filterStep, vector_bind_run, hs, vector_lift_run, hb,
                 Except.map, ite_true, vector_pure_run, hnext, List.map_append,
                 List.map_cons, List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
             have hih := ih (pre ++ [x]) tail
               (by simp only [List.length_cons] at hreserve; omega)
               (by simp only [List.length_append, List.length_cons, List.length_nil] at hsize ⊢; omega)
-            cases hk : batch1_keepSlots f slots with
+            cases hk : topic1_keepSlots f slots with
             | error e =>
-              simp only [batch1_keepSlots, hb, hk, List.forIn_cons, vector_bind_run, hstep]
+              simp only [topic1_keepSlots, hb, hk, List.forIn_cons, vector_bind_run, hstep]
               simpa only [hk] using hih
             | ok kept =>
               simp only [hk] at hih
               obtain ⟨rest, hrest, hrun⟩ := hih
-              simp only [batch1_keepSlots, hb, hk, ite_true]
+              simp only [topic1_keepSlots, hb, hk, ite_true]
               refine ⟨rest, by simp only [List.length_cons]; omega, ?_⟩
               simp only [List.forIn_cons, vector_bind_run, hstep, hrun,
                 List.append_assoc, List.cons_append, List.nil_append]
 
 
-theorem batch1_filterForIn (f : α → Except Error (Option Bool))
+theorem topic1_filterForIn (f : α → Except Error (Option Bool))
     (slots : List (Option α)) (b : Nat) (j : I) :
     forIn (⟨slots⟩ : SlotArray α) j (fun x j => do
       heapSet b x j
       let keep ← liftM (boolResult f x)
       pure (.yield (if keep then j + one else j))) =
-      forIn slots j (batch1_filterStep f b) := by
+      forIn slots j (topic1_filterStep f b) := by
   change (forIn slots j _ : VectorM α I) = forIn slots j _
   congr 1
   funext o k
   cases o <;> rfl
 
 /-- Finishing the source loop trims precisely its kept prefix. -/
-theorem batch1_filterArray_run (f : α → Except Error (Option Bool))
+theorem topic1_filterArray_run (f : α → Except Error (Option Bool))
     (slots : List (Option α)) (heap : VectorHeap α) (hn : slots.length < 2 ^ 62) :
     (heapFilterArray f slots).run heap =
-      (batch1_keepSlots f slots).map (fun kept => (heap.length, heap ++ [kept.map some])) := by
+      (topic1_keepSlots f slots).map (fun kept => (heap.length, heap ++ [kept.map some])) := by
   have hnat : (JInt.wrap .i64 (slots.length : Int)).val.toNat = slots.length := by
     rw [ival_wrap _ (by omega), Int.toNat_natCast]
-  have hloop := batch1_filterLoop f heap slots [] (List.replicate slots.length none)
+  have hloop := topic1_filterLoop f heap slots [] (List.replicate slots.length none)
     (by simp only [List.length_replicate]; omega)
     (by simp only [List.length_nil, Nat.zero_add, List.length_replicate]; exact hn)
   simp only [List.length_nil, List.map_nil, List.nil_append, List.length_replicate,
     Int.natCast_zero, Int.zero_add] at hloop
   have hone : JInt.wrap .i64 1 = one := rfl
   rw [hone] at hloop
-  simp only [heapFilterArray, filterArray, pure_bind, batch1_filterForIn]
+  simp only [heapFilterArray, filterArray, pure_bind, topic1_filterForIn]
   change (do
     let b ← heapAllocate (JInt.wrap .i64 (slots.length : Int)).val.toNat
-    let j ← forIn slots one (batch1_filterStep f b)
+    let j ← forIn slots one (topic1_filterStep f b)
     modify (fun heap => heap.set b ((heap[b]?.getD []).take (j - one).val.toNat))
     let _ ← heapLength b
     pure b : VectorM α Nat).run heap = _
   rw [hnat]
   simp only [vector_bind_run, heapAllocate_run]
-  cases hk : batch1_keepSlots f slots with
+  cases hk : topic1_keepSlots f slots with
   | error e =>
     simp only [hk] at hloop
     simp only [hloop, Except.map]
@@ -1116,9 +1116,9 @@ theorem batch1_filterArray_run (f : α → Except Error (Option Bool))
       hlen, vector_pure_run, Except.map]
 
 /-- The recursive specification agrees with the ordinary zip/filter expression. -/
-theorem batch1_keepSlots_success (f : α → Except Error (Option Bool))
+theorem topic1_keepSlots_success (f : α → Except Error (Option Bool))
     (xs : List α) (bs : List Bool) (h : xs.mapM (boolResult f) = .ok bs) :
-    batch1_keepSlots f (xs.map some) =
+    topic1_keepSlots f (xs.map some) =
       .ok (((xs.zip bs).filter (·.2)).map Prod.fst) := by
   induction xs generalizing bs with
   | nil =>
@@ -1138,52 +1138,52 @@ theorem batch1_keepSlots_success (f : α → Except Error (Option Bool))
       | ok bs' =>
         simp only [List.mapM_cons, hb, ht, Except.bind, Except.pure] at h
         cases h
-        rw [List.map_cons, batch1_keepSlots, hb, ih bs' ht]
+        rw [List.map_cons, topic1_keepSlots, hb, ih bs' ht]
         cases b <;> rfl
 
-def batch1_slotBool (f : α → Except Error (Option Bool)) : Option α → Except Error Bool
+def topic1_slotBool (f : α → Except Error (Option Bool)) : Option α → Except Error Bool
   | none => .error .undefinedReference
   | some x => boolResult f x
 
 /-- Mapping only the predicates and filtering have the same first error. -/
-theorem batch1_keepSlots_error (f : α → Except Error (Option Bool))
+theorem topic1_keepSlots_error (f : α → Except Error (Option Bool))
     (slots : List (Option α)) (e : Error)
-    (h : slots.mapM (batch1_slotBool f) = .error e) : batch1_keepSlots f slots = .error e := by
+    (h : slots.mapM (topic1_slotBool f) = .error e) : topic1_keepSlots f slots = .error e := by
   induction slots generalizing e with
   | nil => cases h
   | cons o slots ih =>
     cases o with
     | none =>
-      simp only [List.mapM_cons, batch1_slotBool, Except.bind] at h
+      simp only [List.mapM_cons, topic1_slotBool, Except.bind] at h
       cases h
       rfl
     | some x =>
       cases hb : boolResult f x with
       | error e' =>
-        simp only [List.mapM_cons, batch1_slotBool, hb, Except.bind] at h
+        simp only [List.mapM_cons, topic1_slotBool, hb, Except.bind] at h
         cases h
-        simp only [batch1_keepSlots, hb]
+        simp only [topic1_keepSlots, hb]
       | ok b =>
-        cases ht : slots.mapM (batch1_slotBool f) with
+        cases ht : slots.mapM (topic1_slotBool f) with
         | error e' =>
-          simp only [List.mapM_cons, batch1_slotBool, hb, ht, Except.bind] at h
+          simp only [List.mapM_cons, topic1_slotBool, hb, ht, Except.bind] at h
           cases h
-          simp only [batch1_keepSlots, hb, ih _ ht]
+          simp only [topic1_keepSlots, hb, ih _ ht]
         | ok bs =>
-          simp only [List.mapM_cons, batch1_slotBool, hb, ht, Except.bind, Except.pure] at h
+          simp only [List.mapM_cons, topic1_slotBool, hb, ht, Except.bind, Except.pure] at h
           cases h
 
 /-- Filtering preserves order and all old arrays, and propagates the first iteration error. -/
 theorem MultidimcovArrayV2FilterArray_proven : JuliaLean.Proofs.base.array.FilterArraySpec := by
   intro α f slots heap hn
-  have hrun := batch1_filterArray_run f slots heap hn
+  have hrun := topic1_filterArray_run f slots heap hn
   constructor
   · intro xs hslots bs hbs
     subst slots
-    rw [batch1_keepSlots_success f xs bs hbs] at hrun
+    rw [topic1_keepSlots_success f xs bs hbs] at hrun
     simpa only [Except.map, List.map_map, Function.comp_def] using hrun
   · intro e he
-    have herr := batch1_keepSlots_error f slots e
+    have herr := topic1_keepSlots_error f slots e
       (by
         refine Eq.trans ?_ he
         apply congrArg (fun g => slots.mapM g)
@@ -1191,7 +1191,7 @@ theorem MultidimcovArrayV2FilterArray_proven : JuliaLean.Proofs.base.array.Filte
         cases o <;> rfl)
     rw [herr] at hrun
     exact hrun
-end ChatGPTBatch1.ArrayFilter
+end DerivedTopic1.ArrayFilter
 end
 end JuliaLean.Proofs.base.array
 
@@ -1207,7 +1207,7 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Splice
+namespace DerivedTopic1.Splice
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.Proofs.base.array.opusGrowth JuliaLean.Proofs.base.int
 set_option maxRecDepth 4096
@@ -1383,7 +1383,7 @@ theorem batchSpliceOutside (l : DictLayout) (convert : β → Except Error α)
   simp only [mutableSpliceRange, spliceRange, getindexUnitRange, stateExcept_bind,
     stateExcept_pure, mutableLength_run s a _ h.1, hnot, hnotin, decide_false,
     Bool.not_false, Bool.and_self, ite_true, stateExcept_throw]
-end ChatGPTBatch1.Splice
+end DerivedTopic1.Splice
 end
 end JuliaLean.Proofs.base.array
 
@@ -1399,7 +1399,7 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Splice
+namespace DerivedTopic1.Splice
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.Proofs.base.array.opusGrowth JuliaLean.Proofs.base.int
 set_option maxRecDepth 4096
@@ -1819,7 +1819,7 @@ private theorem batchRangePositionBounds (n lo hi : I)
         · omega
       rw [ival_add_one hi (by omega)]
       omega
-end ChatGPTBatch1.Splice
+end DerivedTopic1.Splice
 end
 end JuliaLean.Proofs.base.array
 
@@ -1835,7 +1835,7 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Splice
+namespace DerivedTopic1.Splice
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.Proofs.base.array.opusGrowth JuliaLean.Proofs.base.int
 set_option maxRecDepth 4096
@@ -2034,7 +2034,7 @@ private theorem batchRangeTailSpec {α β : Type} (l : DictLayout) (convert : β
 
 
 
-/-- The frozen range-splice contract, including extraction allocation, growth failures,
+/-- The range-splice contract, including extraction allocation, growth failures,
 conversion failures, both movement directions, empty ranges, and signed endpoints. -/
 theorem MultidimcovArrayV2SpliceRange_proven : SpliceRangeSpec := by
   intro α β l convert s a lo hi ins hvalid hr hmax
@@ -2078,7 +2078,7 @@ theorem MultidimcovArrayV2SpliceRange_proven : SpliceRangeSpec := by
       · rwa [hSource] at hcontents
     · rw [hrun]
       exact (HT.2 g hg).2 e hc
-end ChatGPTBatch1.Splice
+end DerivedTopic1.Splice
 end
 end JuliaLean.Proofs.base.array
 
@@ -2088,7 +2088,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 section MaskProofs
@@ -2223,7 +2223,7 @@ theorem mask_loop (layout : MemoryLayoutMetadata) (handle mem : Nat) (off n : I)
       exact hrun
     · simpa only [List.length_cons, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hfinal
 end MaskProofs
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2232,7 +2232,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
@@ -2291,7 +2291,7 @@ theorem MultidimcovArrayV2DeleteatMask_proven :
 
 theorem ArrayopsDeleteatMask_proven : JuliaLean.Proofs.base.array.DeleteatMaskSpec :=
   MultidimcovArrayV2DeleteatMask_proven
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2300,7 +2300,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -2332,10 +2332,10 @@ theorem deleteatVectorFirstInvalid {α : Type} (layout : MemoryLayoutMetadata)
 
 /-- Curried filtering constructs a first-argument closure and calls that closure directly. -/
 theorem ArrayFilterCurried_proven :
-    JuliaLean.Proofs.base.array.round4.FilterCurriedSpec := by
+    JuliaLean.Proofs.base.array.layer4.FilterCurriedSpec := by
   intro F A B σ τ showInt typeName stableTypeFunction stableTypeValue filter f x
   exact ⟨⟨(fun g a _ => filter g a), f⟩, rfl, rfl⟩
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2344,7 +2344,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 set_option maxRecDepth 8192
@@ -2391,7 +2391,7 @@ theorem gatherRangeValues_run (D : List I) (r : I × I) (ks : List I) (heap : Ve
     | nil => simp only [List.length_cons, List.length_nil] at hlen; omega
     | cons old tail =>
       let value := r.1 + (k - one)
-      have hstore := ChatGPTBatch1.ArrayFilter.batch1_filterStore heap pre old tail value hsmall
+      have hstore := DerivedTopic1.ArrayFilter.topic1_filterStore heap pre old tail value hsmall
       change (heapSet heap.length value (prefixCursor pre.length)).run
           (heap ++ [pre.map some ++ old :: tail]) =
         .ok ((), heap ++ [pre.map some ++ some value :: tail]) at hstore
@@ -2423,13 +2423,13 @@ theorem gatherRangeValues_run (D : List I) (r : I × I) (ks : List I) (heap : Ve
 /-- Bounds checks made before gathering a vector of range indices. -/
 def rangeKeysCheck (r : I × I) (ks : List I) : VectorM I Unit :=
   forIn ks () fun k _ =>
-    if !(1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength r).val) then do
+    if !(1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength r).val) then do
       throw .bounds
       pure (.yield ())
     else pure (.yield ())
 
 theorem rangeKeysCheck_eq (r : I × I) (ks : List I)
-    (hks : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength r).val) :
+    (hks : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength r).val) :
     rangeKeysCheck r ks = pure () := by
   induction ks with
   | nil => rfl
@@ -2444,8 +2444,8 @@ theorem rangeKeysCheck_eq (r : I × I) (ks : List I)
 /-- A range gathered at valid indices allocates exactly its selected values. -/
 theorem rangeGetIndices_run (r : I × I) (ks : List I) (heap : VectorHeap I)
     (hn : ks.length < 2 ^ 62)
-    (hks : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength r).val) :
-    (round4.rangeGetIndices r ks).run heap =
+    (hks : ∀ k ∈ ks, 1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength r).val) :
+    (layer4.rangeGetIndices r ks).run heap =
       .ok ((heap.length, ks.length),
         heap ++ [(ks.map (fun k => r.1 + (k - one))).map some]) := by
   have hc := rangeKeysCheck_eq r ks hks
@@ -2453,12 +2453,12 @@ theorem rangeGetIndices_run (r : I × I) (ks : List I) (heap : VectorHeap I)
   have houter : (do
       for is in [ks] do
         for k in is do
-          if !(1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength r).val) then throw .bounds
+          if !(1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength r).val) then throw .bounds
         : VectorM I Unit) = pure () := by
     simp only [List.forIn_cons, List.forIn_nil, bind_assoc, pure_bind]
     change (do rangeKeysCheck r ks; pure ()) = pure ()
     rw [hc, pure_bind]
-  simp only [round4.rangeGetIndices, JuliaLean.base.multidimensional.getindexAbstract,
+  simp only [layer4.rangeGetIndices, JuliaLean.base.multidimensional.getindexAbstract,
     houter, pure_bind, JuliaLean.base.multidimensional.maybeReshapeLinear,
     JuliaLean.base.multidimensional.unsafeGetindex, List.map_cons, List.map_nil,
     List.prod_cons, List.prod_nil, Nat.mul_one, vector_bind_run, heapAllocate_run,
@@ -2479,7 +2479,7 @@ theorem rangeGetIndices_run (r : I × I) (ks : List I) (heap : VectorHeap I)
 
 /-- Range lengths agree with their nonnegative mathematical counts below the size bound. -/
 theorem filterRangeLength_value (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) :
-    (round4.unitRangeLength (lo, hi)).val = ((hi.val - lo.val + 1).toNat : Int) := by
+    (layer4.unitRangeLength (lo, hi)).val = ((hi.val - lo.val + 1).toNat : Int) := by
   have hlo := ival_bounds lo
   have hhi := ival_bounds hi
   change (if hi.val < lo.val then zero else hi - lo + one).val = _
@@ -2493,7 +2493,7 @@ theorem filterRangeLength_value (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) 
 
 /-- The one-based range keys have exactly the range's mathematical length. -/
 theorem filterRangeKeys_length (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) :
-    (intRange one (round4.unitRangeLength (lo, hi))).length =
+    (intRange one (layer4.unitRangeLength (lo, hi))).length =
       (hi.val - lo.val + 1).toNat := by
   simp only [intRange, List.length_map, List.length_range, ival_one]
   rw [filterRangeLength_value lo hi hn]
@@ -2501,10 +2501,10 @@ theorem filterRangeKeys_length (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) :
 
 /-- Selecting each range key yields the range values in order. -/
 theorem filterRangeKeys_values (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) :
-    (intRange one (round4.unitRangeLength (lo, hi))).map (fun k => lo + (k - one)) =
+    (intRange one (layer4.unitRangeLength (lo, hi))).map (fun k => lo + (k - one)) =
       intRange lo hi := by
   have hsize := filterRangeLength_value lo hi hn
-  have hcount : ((round4.unitRangeLength (lo, hi)).val - one.val + 1).toNat =
+  have hcount : ((layer4.unitRangeLength (lo, hi)).val - one.val + 1).toNat =
       (hi.val - lo.val + 1).toNat := by rw [hsize, ival_one]; omega
   simp only [intRange, hcount, List.map_map]
   apply List.map_congr_left
@@ -2525,8 +2525,8 @@ theorem filterRangeKeys_values (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) :
 
 /-- Every enumerated range key is a valid one-based position. -/
 theorem filterRangeKeys_bounds (lo hi : I) (hn : hi.val - lo.val + 1 < 2 ^ 62) :
-    ∀ k ∈ intRange one (round4.unitRangeLength (lo, hi)),
-      1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength (lo, hi)).val := by
+    ∀ k ∈ intRange one (layer4.unitRangeLength (lo, hi)),
+      1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength (lo, hi)).val := by
   intro k hk
   simp only [intRange, List.mem_map, List.mem_range] at hk
   obtain ⟨j, hj, rfl⟩ := hk
@@ -2542,24 +2542,24 @@ def rangeFilterKeys (f : I → Except Error (Option Bool)) (r : I × I) (keys : 
     VectorM I (Nat × Nat) := do
   let b ← heapAllocate (α := I) keys.length
   let j ← forIn (keys.map some) one
-    (ChatGPTBatch1.ArrayFilter.batch1_filterStep (fun k => f (r.1 + (k - one))) b)
+    (DerivedTopic1.ArrayFilter.topic1_filterStep (fun k => f (r.1 + (k - one))) b)
   modify (fun heap => heap.set b ((heap[b]?.getD []).take (j - one).val.toNat))
   let slots ← heapSlots b
-  let result ← round4.rangeGetIndices r (slots.filterMap id)
+  let result ← layer4.rangeGetIndices r (slots.filterMap id)
   modify (fun heap => heap.set b [])
   pure result
 
 theorem rangeFilter_eq_keys (f : I → Except Error (Option Bool)) (lo hi : I)
     (hn : hi.val - lo.val + 1 < 2 ^ 62) :
-    round4.rangeFilter f (lo, hi) =
-      rangeFilterKeys f (lo, hi) (intRange one (round4.unitRangeLength (lo, hi))) := by
-  have hlen : (round4.unitRangeLength (lo, hi)).val.toNat =
-      (intRange one (round4.unitRangeLength (lo, hi))).length := by
+    layer4.rangeFilter f (lo, hi) =
+      rangeFilterKeys f (lo, hi) (intRange one (layer4.unitRangeLength (lo, hi))) := by
+  have hlen : (layer4.unitRangeLength (lo, hi)).val.toNat =
+      (intRange one (layer4.unitRangeLength (lo, hi))).length := by
     rw [filterRangeLength_value lo hi hn, filterRangeKeys_length lo hi hn,
       Int.toNat_natCast]
-  simp only [round4.rangeFilter, filterAbstractArray, rangeFilterKeys, pure_bind,
+  simp only [layer4.rangeFilter, filterAbstractArray, rangeFilterKeys, pure_bind,
     Bool.not_true, Bool.false_eq_true, ite_false, hlen, List.forIn_map,
-    ChatGPTBatch1.ArrayFilter.batch1_filterStep, bind_assoc]
+    DerivedTopic1.ArrayFilter.topic1_filterStep, bind_assoc]
   rfl
 
 /-- First predicate errors are preserved by the index-buffer phase. -/
@@ -2568,19 +2568,19 @@ theorem rangeFilterKeys_error (f : I → Except Error (Option Bool)) (r : I × I
     (he : keys.mapM (fun k => boolResult f (r.1 + (k - one))) = .error e) :
     (rangeFilterKeys f r keys).run heap = .error e := by
   let g := fun k => f (r.1 + (k - one))
-  have hs : (keys.map some).mapM (ChatGPTBatch1.ArrayFilter.batch1_slotBool g) =
+  have hs : (keys.map some).mapM (DerivedTopic1.ArrayFilter.topic1_slotBool g) =
       .error e := by
     simpa only [List.mapM_map, Function.comp_def,
-      ChatGPTBatch1.ArrayFilter.batch1_slotBool, g, boolResult] using he
-  have hk := ChatGPTBatch1.ArrayFilter.batch1_keepSlots_error g (keys.map some) e hs
-  have hloop := ChatGPTBatch1.ArrayFilter.batch1_filterLoop g heap (keys.map some) []
+      DerivedTopic1.ArrayFilter.topic1_slotBool, g, boolResult] using he
+  have hk := DerivedTopic1.ArrayFilter.topic1_keepSlots_error g (keys.map some) e hs
+  have hloop := DerivedTopic1.ArrayFilter.topic1_filterLoop g heap (keys.map some) []
     (List.replicate keys.length none)
     (by simp only [List.length_map, List.length_replicate]; omega)
     (by simpa only [List.length_nil, Nat.zero_add, List.length_replicate] using hn)
   simp only [hk, List.length_nil, Int.natCast_zero, Int.zero_add, List.map_nil,
     List.nil_append] at hloop
   change (forIn (keys.map some) one
-      (ChatGPTBatch1.ArrayFilter.batch1_filterStep
+      (DerivedTopic1.ArrayFilter.topic1_filterStep
         (fun k => f (r.1 + (k - one))) heap.length)).run
       (heap ++ [List.replicate keys.length none]) = .error e at hloop
   simp only [rangeFilterKeys, vector_bind_run, heapAllocate_run]
@@ -2589,7 +2589,7 @@ theorem rangeFilterKeys_error (f : I → Except Error (Option Bool)) (r : I × I
 /-- The successful index-buffer phase gathers precisely its retained indices. -/
 theorem rangeFilterKeys_success (f : I → Except Error (Option Bool)) (r : I × I)
     (keys : List I) (heap : VectorHeap I) (hn : keys.length < 2 ^ 62)
-    (hkeys : ∀ k ∈ keys, 1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength r).val)
+    (hkeys : ∀ k ∈ keys, 1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength r).val)
     (bs : List Bool)
     (hb : keys.mapM (fun k => boolResult f (r.1 + (k - one))) = .ok bs) :
     let kept := ((keys.zip bs).filter (·.2)).map Prod.fst
@@ -2598,9 +2598,9 @@ theorem rangeFilterKeys_success (f : I → Except Error (Option Bool)) (r : I ×
         heap ++ [[], (kept.map (fun k => r.1 + (k - one))).map some]) := by
   let g := fun k => f (r.1 + (k - one))
   let kept := ((keys.zip bs).filter (·.2)).map Prod.fst
-  have hk : ChatGPTBatch1.ArrayFilter.batch1_keepSlots g (keys.map some) = .ok kept :=
-    ChatGPTBatch1.ArrayFilter.batch1_keepSlots_success g keys bs hb
-  have hloop := ChatGPTBatch1.ArrayFilter.batch1_filterLoop g heap (keys.map some) []
+  have hk : DerivedTopic1.ArrayFilter.topic1_keepSlots g (keys.map some) = .ok kept :=
+    DerivedTopic1.ArrayFilter.topic1_keepSlots_success g keys bs hb
+  have hloop := DerivedTopic1.ArrayFilter.topic1_filterLoop g heap (keys.map some) []
     (List.replicate keys.length none)
     (by simp only [List.length_map, List.length_replicate]; omega)
     (by simpa only [List.length_nil, Nat.zero_add, List.length_replicate] using hn)
@@ -2608,12 +2608,12 @@ theorem rangeFilterKeys_success (f : I → Except Error (Option Bool)) (r : I ×
     List.nil_append, List.length_replicate] at hloop
   obtain ⟨rest, hrest, hrun⟩ := hloop
   change (forIn (keys.map some) one
-      (ChatGPTBatch1.ArrayFilter.batch1_filterStep
+      (DerivedTopic1.ArrayFilter.topic1_filterStep
         (fun k => f (r.1 + (k - one))) heap.length)).run
       (heap ++ [List.replicate keys.length none]) =
     .ok (JInt.wrap .i64 ((kept.length : Int) + 1), heap ++ [kept.map some ++ rest]) at hrun
   have hkept : kept.length ≤ keys.length := by omega
-  have hvalid : ∀ k ∈ kept, 1 ≤ k.val ∧ k.val ≤ (round4.unitRangeLength r).val := by
+  have hvalid : ∀ k ∈ kept, 1 ≤ k.val ∧ k.val ≤ (layer4.unitRangeLength r).val := by
     intro k hk
     obtain ⟨p, hp, hpk⟩ := List.mem_map.mp hk
     rw [← hpk]
@@ -2659,9 +2659,9 @@ theorem filterKeys_map (keys : List I) (bs : List Bool) (value : I → I) :
 
 /-- Range filtering preserves every old heap object and reports the first predicate error. -/
 theorem ArrayFilterAbstractarray_proven :
-    JuliaLean.Proofs.base.array.round4.FilterAbstractArraySpec := by
+    JuliaLean.Proofs.base.array.layer4.FilterAbstractArraySpec := by
   intro f lo hi heap hn
-  let keys := intRange one (round4.unitRangeLength (lo, hi))
+  let keys := intRange one (layer4.unitRangeLength (lo, hi))
   let values := intRange lo hi
   have hlen := filterRangeKeys_length lo hi hn
   have hkeys : keys.length < 2 ^ 62 := by dsimp only [keys]; rw [hlen]; omega
@@ -2693,7 +2693,7 @@ theorem ArrayFilterAbstractarray_proven :
     apply rangeFilterKeys_error f (lo, hi) keys heap hkeys e
     rw [hmap]
     exact he
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2719,7 +2719,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 section MaskProofs
 
@@ -2831,7 +2831,7 @@ theorem mask_step (layout : MemoryLayoutMetadata) (handle mem : Nat) (off n : I)
   · rw [hc, list_set_drop_of_lt _ _ _ _ (by omega)]
     exact drop_succ_of_drop_eq _ _ k hdrop
 end MaskProofs
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -2857,7 +2857,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.src.genericmemory_c
 open JuliaLean.Proofs.base.array
 
@@ -2921,7 +2921,7 @@ theorem deleteSecondNonIncreasing {α : Type} (layout : MemoryLayoutMetadata)
   have hrun := deleteSecondInvalid layout s a mem off n slots hv i j post hi hbad
   rw [if_pos hlt] at hrun
   exact ⟨hrun, (opusGrowth.deleteatVector_run layout a (i :: j :: post) s).trans hrun⟩
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -2947,7 +2947,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 section
@@ -3140,7 +3140,7 @@ theorem deleteGap_preserves_sink
     opusGrowth.DltInv a mem dh s' g done := by
   exact opusGrowth.dltInv_congr hinv (by rw [ha]) hm
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3166,7 +3166,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
 set_option maxRecDepth 8192
@@ -3277,7 +3277,7 @@ theorem deleteNowhereLoop_run (layout : MemoryLayoutMetadata) (handle mem : Nat)
     · intro other hne
       exact (hmemories2 other hne).trans (hmemories1 other hne)
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3303,7 +3303,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
 set_option maxRecDepth 8192
@@ -3386,7 +3386,7 @@ theorem deleteSortedListSuccess (layout : MemoryLayoutMetadata) (handle mem : Na
   · intro other hne
     exact (hmemories2 other hne).trans (hmemories1 other hne)
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3412,7 +3412,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
 set_option maxRecDepth 8192
@@ -3470,7 +3470,7 @@ theorem deleteIndicesSuccessPartial {α : Type} (layout : DictLayout)
   · exact hlist
   · obtain ⟨next, hrun, hvalid, hcontents⟩ := hlist
     exact ⟨next, (opusGrowth.deleteatVector_run _ _ _ _).trans hrun, hvalid, hcontents⟩
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3496,7 +3496,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
 set_option maxRecDepth 8192
@@ -3607,7 +3607,7 @@ theorem deleteNowherePrefixError_run (layout : MemoryLayoutMetadata) (handle mem
     simp only [stateExcept_bind, hgap, hpush, stateExcept_pure]
     exact hrest
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3633,7 +3633,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
 set_option maxRecDepth 8192
@@ -3704,7 +3704,7 @@ theorem deleteSortedPrefixError (layout : MemoryLayoutMetadata) (handle mem : Na
     rw [hloop]
   exact ⟨next, hlist, (opusGrowth.deleteatVector_run _ _ _ _).trans hlist⟩
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3730,7 +3730,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 section
 variable {α : Type}
@@ -3889,7 +3889,7 @@ theorem spliceDeletionPrefix (l : DictLayout) (a mem dh : Nat)
           exact hlast'
         · simpa only [List.map_cons, List.append_assoc, List.singleton_append] using hdlt'
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3915,7 +3915,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 section
 variable {α β γ : Type}
@@ -4089,7 +4089,7 @@ theorem spliceIteratorSorted (l : DictLayout) (a mem dh : Nat)
         exact opusGrowth.indexMask_keep _ _
       · simpa only [List.map_cons, List.append_assoc, List.singleton_append] using hdltNext
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -4115,10 +4115,10 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
-/-- The complete successful-splicing half of the frozen index-list contract,
+/-- The complete successful-splicing half of the index-list contract,
 with its exact allocation-growth plan and representation-validity premises. -/
 theorem spliceIndicesSuccessPartial {α : Type} (l : DictLayout)
     (s : MutableMemory α) (a : Nat) (indices : List I)
@@ -4175,7 +4175,7 @@ theorem spliceIndicesSuccessPartial {α : Type} (l : DictLayout)
         exact hcontents
       · rw [hvd.contents, hremoved, hv.contents]
         rfl
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -4201,7 +4201,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 section
 variable {α : Type}
@@ -4301,7 +4301,7 @@ theorem spliceIteratorPrefixError (l : DictLayout) (a mem dh : Nat)
       rw [stateExcept_bind, hprefix, herr]
       rw [hlast]
 end
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -4327,7 +4327,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array JuliaLean.src.genericmemory_c
 
 /-- Both deletion overloads and splicing select the same invalid-index error,
@@ -4404,7 +4404,7 @@ theorem deletionCursorLast (first : I) (pre : List I) (last : I)
   rw [opusGrowth.qlast_cons, ← hinc] at hq
   exact hq
 
-/-- The exact frozen contract for deleting or splicing at sorted integer indices. -/
+/-- The exact contract for deleting or splicing at sorted integer indices. -/
 theorem MultidimcovArrayV2DeleteatInternal_proven :
     JuliaLean.Proofs.base.array.DeleteatIndicesSpec := by
   intro α l s a indices hvector hmemory hslots
@@ -4465,7 +4465,7 @@ theorem MultidimcovArrayV2DeleteatInternal_proven :
         · simpa only [he] using hd
         · cases hp : pushesPlan (allocationSummary l) emptyGeometry (first :: pre).length <;>
             simpa only [hp, he] using hs
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -4497,9 +4497,9 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 attribute [local irreducible] JInt.wrap wrapInt
 
@@ -4529,7 +4529,7 @@ def filterIndexCursor {σ K : Type} (v : VectorOf σ K)
     (f : K → Except Error (Option Bool)) (input output : I) : SetVecG σ K I := do
   let x ← liftV (v.ops.getAt input)
   liftV (v.ops.setAt x output)
-  let keep ← liftV (baseLift (round4.boolResult f x))
+  let keep ← liftV (baseLift (layer4.boolResult f x))
   pure (if keep then output + one else output)
 
 theorem filterIndexStepYield {σ K : Type} (v : VectorOf σ K)
@@ -4581,7 +4581,7 @@ theorem filterIndexLoopPrefixPredicateError {σ K : Type} (v : VectorOf σ K)
       (.ok (output, q'), afterPrefix))
     (hread : (v.ops.getAt input).run afterPrefix = (.ok x, afterRead))
     (hwrite : (v.ops.setAt x output).run afterRead = (.ok (), afterWrite))
-    (hpred : round4.boolResult f x = .error e) :
+    (hpred : layer4.boolResult f x = .error e) :
     ((forIn (pre ++ input :: rest) first (filterIndexStep v f)).run q).run s =
       (.error e, afterWrite) := by
   rw [filterIndexLoopAppend]
@@ -4597,7 +4597,7 @@ theorem filterVectorFirstReadError {σ K : Type} (v : VectorOf σ K)
     (hlast : v.ops.lastindex.run s = (.ok last, s))
     (hrange : intRange first last = first :: rest)
     (hread : (v.ops.getAt first).run s = (.error e, next)) :
-    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (round4.boolResult f x))) v) s =
+    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (layer4.boolResult f x))) v) s =
       (.error e, next) := by
   unfold setVecRunG
   rw [filterVectorExpand]
@@ -4612,7 +4612,7 @@ theorem filterVectorLoopError {σ K : Type} (v : VectorOf σ K)
     (hlast : v.ops.lastindex.run s = (.ok last, s))
     (hloop : ((forIn (intRange first last) first (filterIndexStep v f)).run
       (JuliaLean.base.set.setConstructorEmpty (K := K) 0)).run s = (.error e, next)) :
-    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (round4.boolResult f x))) v) s =
+    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (layer4.boolResult f x))) v) s =
       (.error e, next) := by
   unfold setVecRunG
   rw [filterVectorExpand]
@@ -4629,7 +4629,7 @@ theorem filterVectorPrefixReadError {σ K : Type} (v : VectorOf σ K)
       (JuliaLean.base.set.setConstructorEmpty (K := K) 0)).run s =
       (.ok (output, q), afterPrefix))
     (hread : (v.ops.getAt input).run afterPrefix = (.error e, next)) :
-    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (round4.boolResult f x))) v) s =
+    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (layer4.boolResult f x))) v) s =
       (.error e, next) := by
   apply filterVectorLoopError v f first last s next e hfirst hlast
   rw [hrange]
@@ -4648,14 +4648,14 @@ theorem filterVectorPrefixPredicateError {σ K : Type} (v : VectorOf σ K)
       (.ok (output, q), afterPrefix))
     (hread : (v.ops.getAt input).run afterPrefix = (.ok x, afterRead))
     (hwrite : (v.ops.setAt x output).run afterRead = (.ok (), afterWrite))
-    (hpred : round4.boolResult f x = .error e) :
-    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (round4.boolResult f x))) v) s =
+    (hpred : layer4.boolResult f x = .error e) :
+    setVecRunG (vecFilterBangG (fun x => liftV (baseLift (layer4.boolResult f x))) v) s =
       (.error e, afterWrite) := by
   apply filterVectorLoopError v f first last s afterWrite e hfirst hlast
   rw [hrange]
   exact filterIndexLoopPrefixPredicateError v f pre rest first input output _ q s afterPrefix
     afterRead afterWrite x e hprefix hread hwrite hpred
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -4745,11 +4745,11 @@ namespace JuliaLean.Proofs.base.array.LegacyRetired
 
 open JuliaLean.Registry
 
-def CurriedFilterContents : Prop := round4.FilterCurriedSpec ∧ FilterArraySpec
+def CurriedFilterContents : Prop := layer4.FilterCurriedSpec ∧ FilterArraySpec
 
 theorem curriedFilterContents : CurriedFilterContents :=
-  ⟨JuliaLean.ChatGPT.Batch4.Group2.ArrayFilterCurried_proven,
-    ChatGPTBatch1.ArrayFilter.MultidimcovArrayV2FilterArray_proven⟩
+  ⟨JuliaLean.Derived.Topic4.Group2.ArrayFilterCurried_proven,
+    DerivedTopic1.ArrayFilter.MultidimcovArrayV2FilterArray_proven⟩
 end JuliaLean.Proofs.base.array.LegacyRetired
 
 
@@ -4758,10 +4758,10 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 namespace JuliaLean.Proofs.base.array.LegacyRetired
 
 open JuliaLean JuliaLean.base.array JuliaLean.Registry
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 def DeleteIndexRangeContents : Prop :=
-  DeleteatIndexSpec ∧ JuliaLean.Proofs.base.array.round4.DeleteatRangeSpec ∧ EmptySpec
+  DeleteatIndexSpec ∧ JuliaLean.Proofs.base.array.layer4.DeleteatRangeSpec ∧ EmptySpec
 
 def KeptIndicesContents : Prop :=
   ∀ (α : Type) (layout : MemoryLayoutMetadata) (ops : BigIntegerOps), ops.Lawful →

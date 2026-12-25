@@ -30,7 +30,7 @@ base/abstractarraymath.jl	328	333	_selectdim	_selectdim(A, d, i, idxs)	modelled	
 base/abstractarraymath.jl	335	337	circshift	circshift(a::AbstractArray, shiftamt::Real)	modelled	aam-circshift	Reviewed line by line against pinned f755f49 source.
 base/abstractarraymath.jl	338	338	circshift	circshift(a::AbstractArray, shiftamt::DimsInteger)	modelled	aam-circshift	Reviewed line by line against pinned f755f49 source.
 base/abstractarraymath.jl	411	413	circshift	circshift(a::AbstractArray, shiftamt)	modelled	aam-circshift	Reviewed line by line against pinned f755f49 source.
-base/abstractarraymath.jl	445	447	repeat	repeat(A::AbstractArray, counts...)	todo		repeatPositional mirrors the source; no registry property states it yet.
+base/abstractarraymath.jl	445	447	repeat	repeat(A::AbstractArray, counts...)	modelled	abstractarraymath-positional-repeat-outer-rank	Positional counts set outer repetition; successful shape computation preserves the greater rank and rejects negative counts.
 base/abstractarraymath.jl	482	484	repeat	repeat(A::AbstractArray; inner = nothing, outer = nothing)	modelled	multidim-repeat-size	Reviewed line by line against pinned f755f49 source.
 base/abstractarraymath.jl	488	492	repeat	repeat(arr; inner=nothing, outer=nothing)	modelled	multidim-repeat-size	Reviewed line by line against pinned f755f49 source.
 base/abstractarraymath.jl	494	494	to_tuple	to_tuple(t::Tuple)	modelled	multidim-repeat-size	Reviewed line by line against pinned f755f49 source.

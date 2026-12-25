@@ -20,6 +20,7 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Proofs.base.array.array
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -28,7 +29,7 @@ attribute [local instance] JuliaLean.Proofs.base.array.nativeFunctionAllocationP
 
 open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
-namespace JuliaLean.Proofs.base.array.round6e
+namespace JuliaLean.Proofs.base.array.layer6e
 open JuliaLean
 
 def offsetRef (memory : Memory T) (index : Nat) : Ref T :=
@@ -209,7 +210,7 @@ def CopyArraySpec : Prop :=
       after.nextArray = world.nextArray + 1) ∧
     (¬allocationFits array.ref.mem n → ∃ message,
       run = (.error (.inl (.argument message)), world))
-end JuliaLean.Proofs.base.array.round6e
+end JuliaLean.Proofs.base.array.layer6e
 
 
 open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
@@ -719,7 +720,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -784,7 +785,7 @@ def heapColonSimilar {Tag α : Type} (layout : Tag → Option MemoryLayout) (a :
 /-- Colon indexing preserves the element type and uses the native vector allocator. -/
 abbrev heapColonCopy {Tag α : Type} (layout : Tag → Option MemoryLayout) (src : HeapArray Tag) : VectorM α (HeapArray Tag) :=
   getindexColon heapColonLength (heapColonSimilar layout) heapColonMemoryCopy src
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -796,7 +797,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -811,7 +812,7 @@ def mulInt (ops : BigIntegerOps) (x : IntegerValue) (s : I) : IntegerValue :=
   | .bool b => .bit .i64 (JuliaLean.base.int.mulBool b s)
   | .big v => .big (ops.mul v s.val)
 end IntegerValue
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -823,7 +824,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -943,7 +944,7 @@ def PointerCopySpec : Prop :=
       JuliaLean.base.cmem.validRange heap (bytePtr src) size →
       ∃ after, run = .ok (bytePtr dest, after) ∧
         JuliaLean.base.cmem.copyEffect heap after (bytePtr dest) (bytePtr src) size)
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -955,7 +956,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6b
+namespace layer6b
 open JuliaLean JuliaLean.base.array
 
 def multiplyInteger (ops : OpaqueIntegerOps) (n : IntegerArgument) (stride : I) :
@@ -987,7 +988,7 @@ def PointerCopySpec : Prop :=
       JuliaLean.base.cmem.validRange heap (bytePointer src) size →
       ∃ after, run = .ok (bytePointer dest, after) ∧
         JuliaLean.base.cmem.copyEffect heap after (bytePointer dest) (bytePointer src) size)
-end round6b
+end layer6b
 end JuliaLean.Proofs.base.array
 
 
@@ -999,11 +1000,11 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round10
+namespace JuliaLean.Proofs.base.array.layer10
 
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
-open JuliaLean.Proofs.base.array.round6b
+open JuliaLean.Proofs.base.array.layer4
+open JuliaLean.Proofs.base.array.layer6b
 
 /-- `unsafe_copyto!(dest::Array, doffs, src::Array, soffs, n)` (base/array.jl:276; docstring at
 base/array.jl:266-275) accepts Integer offsets and a count without validating the requested window.
@@ -1039,7 +1040,7 @@ theorem unsafeArrayCopyWindowSpec_proven : UnsafeArrayCopyWindowSpec := by
       x.toInt ops = .ok (JInt.wrap .i64 x.val) := by
     intro x hx
     have hfits : IntTy.i64.min ≤ x.val ∧ x.val ≤ IntTy.i64.max := by
-      simpa [round4.IntegerValue.fits] using hx
+      simpa [layer4.IntegerValue.fits] using hx
     rw [JuliaLean.Proofs.base.array.opusGrowth.integerValue_toInt hops x]
     simp [hfits]
   have htoIntError : ∀ x : IntegerValue, ¬ x.fits →
@@ -1047,20 +1048,20 @@ theorem unsafeArrayCopyWindowSpec_proven : UnsafeArrayCopyWindowSpec := by
     intro x hx
     rw [JuliaLean.Proofs.base.array.opusGrowth.integerValue_toInt hops x]
     have hnot : ¬ (IntTy.i64.min ≤ x.val ∧ x.val ≤ IntTy.i64.max) := by
-      simpa [round4.IntegerValue.fits] using hx
+      simpa [layer4.IntegerValue.fits] using hx
     simp [hnot]
   have hdiVal : di.fits → (JInt.wrap .i64 di.val).val = di.val := by
     intro hf
     change wrapInt .i64 di.val = di.val
-    exact JuliaLean.wrapInt_of_inRange .i64 di.val (by simpa [round4.IntegerValue.fits] using hf)
+    exact JuliaLean.wrapInt_of_inRange .i64 di.val (by simpa [layer4.IntegerValue.fits] using hf)
   have hsiVal : si.fits → (JInt.wrap .i64 si.val).val = si.val := by
     intro hf
     change wrapInt .i64 si.val = si.val
-    exact JuliaLean.wrapInt_of_inRange .i64 si.val (by simpa [round4.IntegerValue.fits] using hf)
+    exact JuliaLean.wrapInt_of_inRange .i64 si.val (by simpa [layer4.IntegerValue.fits] using hf)
   have hnVal : n.fits → (JInt.wrap .i64 n.val).val = n.val := by
     intro hf
     change wrapInt .i64 n.val = n.val
-    exact JuliaLean.wrapInt_of_inRange .i64 n.val (by simpa [round4.IntegerValue.fits] using hf)
+    exact JuliaLean.wrapInt_of_inRange .i64 n.val (by simpa [layer4.IntegerValue.fits] using hf)
   refine ⟨?_, ?_, ?_⟩
   · intro hz
     simp [unsafeCopyArray, hz] <;> rfl
@@ -1110,7 +1111,7 @@ theorem unsafeArrayCopyWindowSpec_proven : UnsafeArrayCopyWindowSpec := by
     simp [unsafeCopyArray, hzero, htoIntOk di hdi, htoIntOk si hsi,
       htoIntOk n hn, heapReference, vector_bind_run, vector_lift_run, vector_pure_run] <;>
       simp [Bind.bind, Except.bind, hcopy, Functor.map, Except.map]
-end JuliaLean.Proofs.base.array.round10
+end JuliaLean.Proofs.base.array.layer10
 end JuliaLean.Proofs.base.array
 
 
@@ -1122,11 +1123,11 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round12
+namespace JuliaLean.Proofs.base.array.layer12
 
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
-open JuliaLean.Proofs.base.array.round6b
+open JuliaLean.Proofs.base.array.layer4
+open JuliaLean.Proofs.base.array.layer6b
 
 /-- `unsafe_copyto!(dest::Ptr{T}, src::Ptr{T}, n)` (base/array.jl:259; docstring at
 base/array.jl:247-258) multiplies `n` by `aligned_sizeof(T)` (base/runtime_internals.jl:667-688).
@@ -1164,7 +1165,7 @@ def pointerCopyAfterProduct (stride : I) (n bytes : IntegerArgument)
     Except Error (JuliaLean.base.pointer.Ptr Unit × JuliaLean.base.pointer.ByteHeap) :=
   (unsafeCopyPtr stride (fun _ _ => bytes)
     (fun d s (value : IntegerArgument) => do
-      let _ ← JuliaLean.Proofs.base.array.round6b.byteCall
+      let _ ← JuliaLean.Proofs.base.array.layer6b.byteCall
         (fun heap => JuliaLean.base.cmem.memmove
           JuliaLean.base.cmem.StandardC.standardCMemoryOps
           (pointerCopyCSize opaqueConvert) heap d s value)
@@ -1199,7 +1200,7 @@ def PointerCopySpec : Prop :=
             JuliaLean.base.cmem.validRange heap (bytePointer src) size →
             ∃ after, run = .ok (bytePointer dest, after) ∧
               JuliaLean.base.cmem.copyEffect heap after (bytePointer dest) (bytePointer src) size
-end JuliaLean.Proofs.base.array.round12
+end JuliaLean.Proofs.base.array.layer12
 end JuliaLean.Proofs.base.array
 
 
@@ -1211,7 +1212,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6e
+namespace layer6e
 open JuliaLean
 set_option maxHeartbeats 1000000
 
@@ -1274,7 +1275,7 @@ theorem copyArray_success_run (runtime : Runtime ε σ T)
         {copied with nextArray := copied.nextArray+1}) := by
   rw [copyArray_allocated_run runtime calls unreached world allocated array fresh ha]
   simp only [copy_bind_run,hc,newArray_run]
-end round6e
+end layer6e
 end JuliaLean.Proofs.base.array
 
 
@@ -1286,7 +1287,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6e
+namespace layer6e
 open JuliaLean
 set_option maxHeartbeats 1000000
 
@@ -1337,7 +1338,7 @@ theorem copy_ref_bits_run (runtime : Runtime ε σ T) (law : runtime.Law)
   erw [copy_pure_run]
   dsimp only
   erw [hc]
-end round6e
+end layer6e
 end JuliaLean.Proofs.base.array
 
 
@@ -1349,7 +1350,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6e
+namespace layer6e
 open JuliaLean
 set_option maxHeartbeats 1000000
 
@@ -1595,7 +1596,7 @@ theorem copy_selectors_frame (before after : ByteHeap) (reference : Ref T) (n : 
       simpa only [Nat.add_assoc] using htag
     exact (hf _ (Nat.mod_lt _ (by decide)) hb).2
   · simp only [selectors,if_neg hu]
-end round6e
+end layer6e
 end JuliaLean.Proofs.base.array
 
 
@@ -1607,7 +1608,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6e
+namespace layer6e
 open JuliaLean
 set_option maxHeartbeats 1000000
 
@@ -1700,7 +1701,7 @@ theorem copy_frame_of_copyEffect (before allocated after : ByteHeap) (dest src :
       rw [Nat.mod_eq_of_lt haddr,hvalid] at hbad
       contradiction
     exact (heffect.2.1 address hout).trans hmiddle.2
-end round6e
+end layer6e
 end JuliaLean.Proofs.base.array
 
 
@@ -1712,7 +1713,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6e
+namespace layer6e
 open JuliaLean
 set_option maxHeartbeats 1000000
 
@@ -1842,7 +1843,7 @@ theorem copy_afoldlMany_eq_foldl {τ σ : Type} {Acc : τ → Type} {Elem : σ �
                                                                 | nil => rfl
                                                                 | cons b32 bs =>
                                                                   exact copy_afoldlFrom_append op [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31] (b32 :: bs) (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op (op a b1) b2) b3) b4) b5) b6) b7) b8) b9) b10) b11) b12) b13) b14) b15) b16) b17) b18) b19) b20) b21) b22) b23) b24) b25) b26) b27) b28) b29) b30) b31)
-end round6e
+end layer6e
 end JuliaLean.Proofs.base.array
 
 
@@ -1854,7 +1855,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round6e
+namespace layer6e
 open JuliaLean
 set_option maxHeartbeats 1000000
 
@@ -2187,7 +2188,7 @@ theorem copyArraySpec : CopyArraySpec := by
           · dsimp only
             rw [hca,harray]
   · exact copyArray_allocator_rejection runtime law calls unreached world array hvalid
-end round6e
+end layer6e
 end JuliaLean.Proofs.base.array
 
 
@@ -2202,36 +2203,36 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Array
+namespace DerivedTopic1.Array
 
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayFilter
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayRange
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayFilter
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayRange
 
 
 
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round12
-open JuliaLean.Proofs.base.array.round6b (IntegerArgument bytePointer)
+open JuliaLean.Proofs.base.array.layer12
+open JuliaLean.Proofs.base.array.layer6b (IntegerArgument bytePointer)
 
 attribute [local irreducible] JInt.wrap wrapInt
 
-theorem batch1_stateGet_run (s : σ) :
+theorem topic1_stateGet_run (s : σ) :
     (get : StateT σ (Except ε) σ).run s = .ok (s, s) := rfl
 
-theorem batch1_byteCall_run (call : JuliaLean.base.pointer.ByteHeap →
+theorem topic1_byteCall_run (call : JuliaLean.base.pointer.ByteHeap →
     Jl (JuliaLean.base.pointer.ByteHeap × α)) (heap : JuliaLean.base.pointer.ByteHeap) :
-    (round6b.byteCall call).run heap =
+    (layer6b.byteCall call).run heap =
       match call heap with
       | .error _ => .error .inexact
       | .ok (after, value) => .ok (value, after) := by
-  simp only [round6b.byteCall, batch1_stateBind_run, batch1_stateGet_run]
+  simp only [layer6b.byteCall, topic1_stateBind_run, topic1_stateGet_run]
   cases call heap with
   | error e => rfl
   | ok pair => cases pair; rfl
 
 /-- The pointer-copy wrapper returns the pointer and the memory produced by the C call. -/
-theorem batch1_pointerCopyAfterProduct_run (stride : I) (n bytes : IntegerArgument)
+theorem topic1_pointerCopyAfterProduct_run (stride : I) (n bytes : IntegerArgument)
     (convert : Int → Jl JuliaLean.base.cmem.CSizeT)
     (heap : JuliaLean.base.pointer.ByteHeap) (dest src : Nat) :
     pointerCopyAfterProduct stride n bytes convert heap dest src =
@@ -2239,22 +2240,22 @@ theorem batch1_pointerCopyAfterProduct_run (stride : I) (n bytes : IntegerArgume
         (pointerCopyCSize convert) heap (bytePointer dest) (bytePointer src) bytes with
       | .error _ => .error .inexact
       | .ok (after, _) => .ok (bytePointer dest, after) := by
-  simp only [pointerCopyAfterProduct, unsafeCopyPtr, batch1_stateBind_run,
-    batch1_byteCall_run, batch1_statePure_run]
+  simp only [pointerCopyAfterProduct, unsafeCopyPtr, topic1_stateBind_run,
+    topic1_byteCall_run, topic1_statePure_run]
   cases JuliaLean.base.cmem.memmove JuliaLean.base.cmem.StandardC.standardCMemoryOps
     (pointerCopyCSize convert) heap (bytePointer dest) (bytePointer src) bytes <;> rfl
 
 /-- Conversion failure occurs before any copying. -/
-theorem batch1_pointerCopyAfterProduct_error (stride : I) (n bytes : IntegerArgument)
+theorem topic1_pointerCopyAfterProduct_error (stride : I) (n bytes : IntegerArgument)
     (convert : Int → Jl JuliaLean.base.cmem.CSizeT)
     (heap : JuliaLean.base.pointer.ByteHeap) (dest src : Nat) (e : JlError)
     (h : pointerCopyCSize convert bytes = .error e) :
     pointerCopyAfterProduct stride n bytes convert heap dest src = .error .inexact := by
-  rw [batch1_pointerCopyAfterProduct_run]
+  rw [topic1_pointerCopyAfterProduct_run]
   simp only [JuliaLean.base.cmem.memmove, h] <;> rfl
 
 /-- Valid converted ranges inherit the overlap-safe C byte-copy law. -/
-theorem batch1_pointerCopyAfterProduct_ok (stride : I) (n bytes : IntegerArgument)
+theorem topic1_pointerCopyAfterProduct_ok (stride : I) (n bytes : IntegerArgument)
     (convert : Int → Jl JuliaLean.base.cmem.CSizeT)
     (heap : JuliaLean.base.pointer.ByteHeap) (dest src : Nat)
     (size : JuliaLean.base.cmem.CSizeT)
@@ -2268,11 +2269,11 @@ theorem batch1_pointerCopyAfterProduct_ok (stride : I) (n bytes : IntegerArgumen
     JuliaLean.Proofs.base.cmem.memmoveOverlapSafe_proven
       (pointerCopyCSize convert) heap (bytePointer dest) (bytePointer src) bytes size h hd hs
   refine ⟨after, ?_, heffect⟩
-  rw [batch1_pointerCopyAfterProduct_run, hcall]
+  rw [topic1_pointerCopyAfterProduct_run, hcall]
 
 /-- All product outcomes and both native and opaque conversion paths. -/
 theorem MultidimcovArrayV2UnsafeCopytoPtr_proven :
-    JuliaLean.Proofs.base.array.round12.PointerCopySpec := by
+    JuliaLean.Proofs.base.array.layer12.PointerCopySpec := by
   intro multiply convert stride n heap dest src
   dsimp only
   cases hp : pointerIntegerProduct multiply n stride with
@@ -2283,19 +2284,19 @@ theorem MultidimcovArrayV2UnsafeCopytoPtr_proven :
       dsimp only [pointerProductArgument]
       cases hc : pointerCopyCSize convert (.bit _ value) with
       | error e =>
-        exact ⟨.inexact, batch1_pointerCopyAfterProduct_error _ _ _ _ _ _ _ e hc⟩
+        exact ⟨.inexact, topic1_pointerCopyAfterProduct_error _ _ _ _ _ _ _ e hc⟩
       | ok size =>
         intro hd hs
-        exact batch1_pointerCopyAfterProduct_ok _ _ _ _ _ _ _ size hc hd hs
+        exact topic1_pointerCopyAfterProduct_ok _ _ _ _ _ _ _ size hc hd hs
     | «opaque» value =>
       dsimp only [pointerProductArgument]
       cases hc : pointerCopyCSize convert (.opaque value) with
       | error e =>
-        exact ⟨.inexact, batch1_pointerCopyAfterProduct_error _ _ _ _ _ _ _ e hc⟩
+        exact ⟨.inexact, topic1_pointerCopyAfterProduct_error _ _ _ _ _ _ _ e hc⟩
       | ok size =>
         intro hd hs
-        exact batch1_pointerCopyAfterProduct_ok _ _ _ _ _ _ _ size hc hd hs
-end ChatGPTBatch1.Array
+        exact topic1_pointerCopyAfterProduct_ok _ _ _ _ _ _ _ size hc hd hs
+end DerivedTopic1.Array
 end
 end JuliaLean.Proofs.base.array
 
@@ -2305,7 +2306,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 abbrev groupCopyImplementation {α OffD OffS Count : Type}
@@ -2455,7 +2456,7 @@ theorem ArrayCopytoWhole_proven : JuliaLean.Proofs.base.array.WholeCopySpec := b
     · have hi : ¬ (1 ≤ (1 : Int) ∧ 1 + (src.2 : Int) - 1 ≤ dest.2 ∧
           1 ≤ (1 : Int) ∧ 1 + (src.2 : Int) - 1 ≤ src.2) := by omega
       simp only [hz', hn, hle, hi, ite_false]
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2464,7 +2465,7 @@ open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int
 section
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch4.Group2
+namespace JuliaLean.Derived.Topic4.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 section MaskProofs
@@ -2491,7 +2492,7 @@ theorem mask_copy_frame (layout : MemoryLayoutMetadata) (s : MutableMemory α)
   intro other hne
   exact List.getElem?_set_ne (Ne.symm hne)
 end MaskProofs
-end JuliaLean.ChatGPT.Batch4.Group2
+end JuliaLean.Derived.Topic4.Group2
 end
 
 
@@ -2695,6 +2696,654 @@ def NativeCopyMemoryArrayContract : Prop :=
     NativeCopyFullControl layout elementType native ccall dest before
       dest.capacity.val.toNat (NativeCopyArrayCount src) (NativeCopyRefAt dest 0) src.ref
       (NativeCopyObserve (nativeCopyMemoryArray layout elementType native ccall dest src) before)
+
+private theorem copyObserve_pure (value : A) (before : W) :
+    NativeCopyObserve (pure value : NativeCopyM W A) before =
+      some (.ok (value, before)) := rfl
+
+private theorem copyObserve_bind (first : NativeCopyM W A)
+    (next : A → NativeCopyM W B) (before : W) :
+    NativeCopyObserve (first >>= next) before =
+      match NativeCopyObserve first before with
+      | none => none
+      | some (.error error) => some (.error error)
+      | some (.ok (value, after)) => NativeCopyObserve (next value) after := by
+  unfold NativeCopyObserve
+  rw [JuliaLean.Proofs.base.array.Completion3.nativeCopy_bind_run]
+  cases h : first.run.run before with
+  | none => rfl
+  | some result =>
+    cases result with
+    | error error => rfl
+    | ok result =>
+      rcases result with ⟨result, after⟩
+      cases result with
+      | error error => rfl
+      | ok result => cases result <;> rfl
+
+private theorem copy_pure_bind (value : A) (next : A → NativeCopyM W B) :
+    (pure value >>= next : NativeCopyM W B) = next value := rfl
+
+private theorem copy_bind_assoc (first : NativeCopyM W A)
+    (next : A → NativeCopyM W B) (last : B → NativeCopyM W C) :
+    ((first >>= next) >>= last) = (first >>= fun value => next value >>= last) := by
+  change ((first >>= next) >>= last).run.run =
+    (first >>= fun value => next value >>= last).run.run
+  funext before
+  simp only [JuliaLean.Proofs.base.array.Completion3.nativeCopy_bind_run]
+  cases h : first.run.run before with
+  | none => rfl
+  | some result =>
+    cases result with
+    | error error => rfl
+    | ok result =>
+      rcases result with ⟨result, after⟩
+      cases result with
+      | error error => rfl
+      | ok result => cases result <;> rfl
+
+private theorem copyObserve_lift_bind (action : LayoutM W A)
+    (next : A → NativeCopyM W B) (before : W) :
+    NativeCopyObserve (nativeCopyLift action >>= next) before =
+      match action before with
+      | none => none
+      | some (.error (error, after)) => some (.error (.inr (.inr error), after))
+      | some (.ok (value, after)) => NativeCopyObserve (next value) after := by
+  rw [copyObserve_bind]
+  cases h : action before with
+  | none =>
+    simp [NativeCopyObserve, nativeCopyLift, ExceptT.lift, ExceptT.run,
+      ExceptT.mk, ExceptT.map, Functor.map, bind, pure, h]
+  | some result =>
+    cases result with
+    | error result =>
+      rcases result with ⟨error, after⟩
+      simp [NativeCopyObserve, nativeCopyLift, ExceptT.lift, ExceptT.run,
+        ExceptT.mk, ExceptT.map, Functor.map, bind, pure, h]
+    | ok result =>
+      rcases result with ⟨value, after⟩
+      simp [NativeCopyObserve, nativeCopyLift, ExceptT.lift, ExceptT.run,
+        ExceptT.mk, ExceptT.map, Functor.map, bind, pure, h]
+
+private theorem copyObserve_return (action : NativeCopyM W Unit)
+    (dest : A) (before : W) :
+    NativeCopyObserve (do action; pure dest) before =
+      NativeCopyReturn dest (NativeCopyObserve action before) := by
+  rw [copyObserve_bind]
+  cases observed : NativeCopyObserve action before with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+private theorem copyObserve_returned (action : NativeCopyM W X)
+    (dest returned : A) (before after : W)
+    (h : NativeCopyObserve (do let _ ← action; pure dest) before =
+      some (.ok (returned, after))) : returned = dest := by
+  rw [copyObserve_bind] at h
+  cases observed : NativeCopyObserve action before with
+  | none => simp [observed] at h
+  | some result =>
+    cases result with
+    | error error => simp [observed] at h
+    | ok result =>
+      simp only [observed, copyObserve_pure, Option.some.injEq,
+        Except.ok.injEq, Prod.mk.injEq] at h
+      exact h.1.symm
+
+private theorem copyGcFinish_observe (native : NativeCopyOps State T)
+    (destToken srcToken : Nat) (dest : A) (before : NativeCopyWorld State) :
+    NativeCopyObserve (do
+      native.gcPreserveEnd destToken
+      native.gcPreserveEnd srcToken
+      pure dest) before =
+      NativeCopyGcFinish native destToken srcToken dest before := by
+  rw [copyObserve_bind]
+  unfold NativeCopyGcFinish
+  cases observed : NativeCopyObserve (native.gcPreserveEnd destToken) before with
+  | none => rfl
+  | some result =>
+    cases result with
+    | error error => rfl
+    | ok result => exact copyObserve_return _ _ _
+
+private theorem copyMemoryref_origin (memory : NativeCopyMemory T) :
+    nativeCopyMemoryref memory = NativeCopyRefAt memory 0 := by
+  unfold nativeCopyMemoryref NativeCopyRefAt
+  split
+  · rfl
+  · congr 1
+    apply Subtype.ext
+    simp only [Int.ofNat_zero, Int.zero_mul, Int.add_zero, JInt.wrap]
+    exact (JuliaLean.Proofs.base.int.wrapInt_val memory.ptr.address).symm
+
+private theorem copyPointer_address (reference : NativeCopyRef T) :
+    nativeCopyPointer reference = NativeCopyCvoidAddress reference := by
+  unfold nativeCopyPointer NativeCopyCvoidAddress
+  simp only [JuliaLean.base.pointer.unsafeConvertMemoryRefCvoid,
+    Bool.or_eq_true, beq_iff_eq]
+  split
+  · congr 1
+    apply Subtype.ext
+    change wrapInt .u64 (reference.mem.ptr.address.val +
+      wrapInt .u64 (reference.ptr_or_offset.val *
+        wrapInt .u64 reference.mem.layoutBytes.val)) = _
+    rw [JuliaLean.Proofs.base.int.wrapInt_mul_right,
+      JuliaLean.Proofs.base.int.wrapInt_add_right]
+    change _ % (2 : Int)^64 = (_ % (2 : Int)^64) % (2 : Int)^64
+    rw [Int.emod_emod]
+  · congr 1
+    apply Subtype.ext
+    change reference.ptr_or_offset.val =
+      wrapInt .u64 (reference.ptr_or_offset.val % (2 : Int) ^ 64)
+    simpa only [wrapInt, IntTy.signed, IntTy.bits, Bool.false_eq_true,
+      ↓reduceIte, Int.emod_emod] using
+      (JuliaLean.Proofs.base.int.wrapInt_val reference.ptr_or_offset).symm
+
+private theorem copy_has16_eight (value : JInt .u16) :
+    JuliaLean.base.runtime_internals.has16 value 8 =
+      decide (value.val / 8 % 2 = 1) := by
+  let n := (BitVec.ofInt 16 value.val).toNat
+  have hn : (n : Int) = value.val := by
+    have hb := value.property
+    change 0 ≤ value.val ∧ value.val ≤ 65535 at hb
+    change ((value.val % 65536).toNat : Int) = value.val
+    rw [Int.emod_eq_of_lt hb.1 (by omega), Int.toNat_of_nonneg hb.1]
+  have hdiv : (n &&& 8) / 8 = n / 8 % 2 := by
+    simpa only [Nat.reducePow, Nat.reduceDiv, Nat.and_one_is_mod] using
+      (Nat.and_div_two_pow (a := n) (b := 8) (n := 3))
+  have hmod : (n &&& 8) % 8 = 0 := by
+    simpa only [Nat.reducePow, Nat.reduceMod, Nat.and_zero] using
+      (Nat.and_mod_two_pow (a := n) (b := 8) (n := 3))
+  have hbound : n &&& 8 ≤ 8 := Nat.and_le_right
+  apply Bool.eq_iff_iff.mpr
+  simp only [JuliaLean.base.runtime_internals.has16, BitVec.toNat_and,
+    BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, bne_iff_ne, decide_eq_true_eq]
+  change n &&& 8 ≠ 0 ↔ value.val / 8 % 2 = 1
+  omega
+
+private theorem copy_isBits_flag
+    (layout : LayoutBoundary W V D N Mod P Sym Ref) (elementType : V) :
+    JuliaLean.base.runtime_internals.isbitstype layout.types elementType =
+      NativeCopyBitsFlag layout elementType := by
+  unfold JuliaLean.base.runtime_internals.isbitstype NativeCopyBitsFlag
+  cases layout.types.asDatatype elementType with
+  | none => rfl
+  | some datatype => exact copy_has16_eight _
+
+private theorem copy_convert_self (n : I) :
+    JuliaLean.base.int.convert .i64 n = .ok n := by
+  simp [JuliaLean.base.int.convert, JInt.convert, n.property]
+
+
+private theorem copy_i64_emod (z : Int) :
+    wrapInt .i64 z % (2 : Int) ^ 64 = z % (2 : Int) ^ 64 := by
+  simpa only [IntTy.bits, Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl] using
+    JuliaLean.Proofs.base.int.wrapInt_emod_self .i64 z
+
+private theorem copy_i64_signed (z : Int) :
+    wrapInt .i64 z = if (2 : Int) ^ 63 ≤ z % (2 : Int) ^ 64 then
+      z % (2 : Int) ^ 64 - (2 : Int) ^ 64 else z % (2 : Int) ^ 64 := by
+  have hlo := Int.emod_nonneg z (show (2 : Int) ^ 64 ≠ 0 by decide)
+  have hhi := Int.emod_lt_of_pos z (show 0 < (2 : Int) ^ 64 by decide)
+  have hhalf : (2 : Int) ^ 63 % 2 ^ 64 = 2 ^ 63 :=
+    Int.emod_eq_of_lt (by decide) (by decide)
+  change (z + (2 : Int) ^ 63) % (2 : Int) ^ 64 - (2 : Int) ^ 63 = _
+  rw [Int.add_emod, hhalf]
+  split <;> omega
+private theorem copy_byteCount_convert (stride : I) (count : Nat) :
+    JuliaLean.base.int.convert .u64
+        (JuliaLean.base.int.mul stride (JInt.wrap .i64 count)) =
+      if (2 : Int) ^ 63 ≤ ((count : Int) * stride.val) % (2 : Int) ^ 64 then
+        .error (.inexactError "convert")
+      else
+        .ok (JInt.wrap .u64 (((count : Int) * stride.val) % (2 : Int) ^ 64)) := by
+  have hmul : (JuliaLean.base.int.mul stride (JInt.wrap .i64 count)).val =
+      wrapInt .i64 ((count : Int) * stride.val) := by
+    rw [JuliaLean.base.int.mul, JuliaLean.Proofs.base.int.mul_int_val]
+    change wrapInt .i64 (stride.val * wrapInt .i64 (count : Int)) = _
+    rw [JuliaLean.Proofs.base.int.wrapInt_mul_right, Int.mul_comm]
+  let z : Int := (count : Int) * stride.val
+  have hlo := Int.emod_nonneg z (show (2 : Int) ^ 64 ≠ 0 by decide)
+  have hhi := Int.emod_lt_of_pos z (show 0 < (2 : Int) ^ 64 by decide)
+  rw [JuliaLean.base.int.convert, hmul, copy_i64_signed]
+  change JInt.convert "convert" .u64
+    (if (2 : Int) ^ 63 ≤ z % (2 : Int) ^ 64 then
+      z % (2 : Int) ^ 64 - (2 : Int) ^ 64 else z % (2 : Int) ^ 64) =
+    if (2 : Int) ^ 63 ≤ z % (2 : Int) ^ 64 then .error (.inexactError "convert")
+    else .ok (JInt.wrap .u64 (z % (2 : Int) ^ 64))
+  unfold JInt.convert
+  by_cases hnegative : (2 : Int) ^ 63 ≤ z % (2 : Int) ^ 64
+  · simp only [if_pos hnegative]
+    have hout : ¬(IntTy.u64.min ≤ z % (2 : Int) ^ 64 - (2 : Int) ^ 64 ∧
+        z % (2 : Int) ^ 64 - (2 : Int) ^ 64 ≤ IntTy.u64.max) := by
+      change ¬(0 ≤ z % (2 : Int) ^ 64 - (2 : Int) ^ 64 ∧
+        z % (2 : Int) ^ 64 - (2 : Int) ^ 64 ≤ (2 : Int) ^ 64 - 1)
+      omega
+    rw [dif_neg hout]
+  · simp only [if_neg hnegative]
+    have hin : IntTy.u64.min ≤ z % (2 : Int) ^ 64 ∧
+        z % (2 : Int) ^ 64 ≤ IntTy.u64.max := by
+      change 0 ≤ z % (2 : Int) ^ 64 ∧ z % (2 : Int) ^ 64 ≤ (2 : Int) ^ 64 - 1
+      omega
+    rw [dif_pos hin]
+    exact congrArg Except.ok (Subtype.ext (wrapInt_of_inRange .u64 _ hin).symm)
+
+private theorem copyObserve_get_bind (next : W → NativeCopyM W A) (before : W) :
+    NativeCopyObserve (nativeCopyLift JuliaLean.base.io.getWorld >>= next) before =
+      NativeCopyObserve (next before) before := rfl
+
+private theorem copyObserve_set_bind (world : W) (next : Unit → NativeCopyM W A)
+    (before : W) :
+    NativeCopyObserve (nativeCopyLift (JuliaLean.base.io.setWorld world) >>= next) before =
+      NativeCopyObserve (next ()) world := rfl
+
+private theorem copyMemmove_continue (ccall : NativeMemmove)
+    (dest src : JuliaLean.base.pointer.Ptr Unit) (count : I)
+    (next : NativeCopyM (NativeCopyWorld State) A) (before : NativeCopyWorld State) :
+    NativeCopyObserve (do let _ ← nativeCopyMemmove ccall dest src count; next) before =
+      match JuliaLean.base.int.convert .u64 count with
+      | .error error => some (.error (.inr (.inr (.jl error)), before))
+      | .ok size =>
+        NativeCopyObserve next
+          { before with bytes := (ccall before.bytes
+            (JuliaLean.base.pointer.convertPtrType dest)
+            (JuliaLean.base.pointer.convertPtrType src) size).1 } := by
+  unfold nativeCopyMemmove
+  rw [copy_bind_assoc, copyObserve_lift_bind]
+  cases hc : JuliaLean.base.int.convert .u64 count with
+  | error error => rfl
+  | ok size =>
+    change NativeCopyObserve
+      ((do
+        let old ← nativeCopyLift JuliaLean.base.io.getWorld
+        let moved := ccall old.bytes (JuliaLean.base.pointer.convertPtrType dest)
+          (JuliaLean.base.pointer.convertPtrType src) size
+        nativeCopyLift (JuliaLean.base.io.setWorld { old with bytes := moved.1 })
+        pure moved.2) >>= fun _ => next) before = _
+    simp only [copy_bind_assoc, copyObserve_get_bind, copyObserve_set_bind, copy_pure_bind]
+
+private theorem copyBits_afterStride (native : NativeCopyOps State T)
+    (ccall : NativeMemmove) (dest : A) (destReference srcReference : NativeCopyRef T)
+    (destToken srcToken count : Nat) (stride : I) (before : NativeCopyWorld State) :
+    NativeCopyBitsAfterStride native ccall dest destReference srcReference
+      destToken srcToken count stride before
+      (NativeCopyObserve (do
+        let _ ← nativeCopyMemmove ccall (nativeCopyPointer destReference)
+          (nativeCopyPointer srcReference)
+          (JuliaLean.base.int.mul stride (JInt.wrap .i64 count))
+        native.gcPreserveEnd destToken
+        native.gcPreserveEnd srcToken
+        pure dest) before) := by
+  unfold NativeCopyBitsAfterStride
+  rw [copyMemmove_continue, copy_byteCount_convert]
+  by_cases h : (2 : Int) ^ 63 ≤ ((count : Int) * stride.val) % (2 : Int) ^ 64
+  · simp only [if_pos h]
+  · simp only [if_neg h, copyPointer_address]
+    exact
+      copyGcFinish_observe native destToken srcToken dest
+        { before with bytes :=
+          (ccall before.bytes (NativeCopyCvoidAddress destReference)
+            (NativeCopyCvoidAddress srcReference)
+            (JInt.wrap .u64 (((count : Int) * stride.val) % (2 : Int) ^ 64))).1 }
+
+private theorem copyBits_layout
+    (layout : LayoutBoundary (NativeCopyWorld State) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps State T) (ccall : NativeMemmove)
+    (dest : A) (destReference srcReference : NativeCopyRef T)
+    (count : Nat) (before : NativeCopyWorld State) :
+    NativeCopyBitsProtocol layout elementType native ccall dest before
+      destReference srcReference count
+      (NativeCopyObserve (do
+        let stride ← nativeCopyLift (elsizeArrayRuntime layout elementType)
+        let _ ← nativeCopyMemmove ccall (nativeCopyPointer destReference)
+          (nativeCopyPointer srcReference)
+          (JuliaLean.base.int.mul stride (JInt.wrap .i64 count))
+        native.gcPreserveEnd (native.gcPreserveBegin destReference)
+        native.gcPreserveEnd (native.gcPreserveBegin srcReference)
+        pure dest) before) := by
+  obtain ⟨observed, observation, strideResult⟩ :=
+    elsizeArrayRuntimeSpec_proven _ _ _ _ _ _ _ _ layout elementType before
+  refine ⟨observed, observation, ?_⟩
+  rw [copyObserve_lift_bind]
+  cases observed with
+  | diverged =>
+    change elsizeArrayRuntime layout elementType before = none at strideResult
+    simp only [strideResult]
+  | failed error after =>
+    change elsizeArrayRuntime layout elementType before = some (.error (error, after)) at strideResult
+    simp only [strideResult]
+  | pointerSlot after =>
+    obtain ⟨stride, strideResult, strideValue⟩ := strideResult
+    have hstride : stride = JInt.wrap .i64 8 := Subtype.ext strideValue
+    subst stride
+    simp only [strideResult]
+    exact copyBits_afterStride _ _ _ _ _ _ _ _ _ _
+  | inlineExtent payload alignment after =>
+    obtain ⟨stride, strideResult, minimal⟩ := strideResult
+    simp only [strideResult]
+    exact ⟨stride, minimal, copyBits_afterStride _ _ _ _ _ _ _ _ _ _⟩
+
+private theorem copy_liftJl_ok (value : A) :
+    nativeCopyLift (JuliaLean.base.io.liftJl (.ok value)) =
+      (pure value : NativeCopyM W A) := rfl
+
+private theorem copy_eq_zero (n : I) :
+    JuliaLean.base.int.eq n zero = decide (n.val = 0) := by
+  rw [JuliaLean.Proofs.base.int.eq_eq]
+  have hz : zero.val = 0 := rfl
+  rw [hz]
+
+private theorem copyRefs_nonbits
+    (layout : LayoutBoundary (NativeCopyWorld State) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps State T) (ccall : NativeMemmove)
+    (dest : A) (destReference srcReference : NativeCopyRef T) (n : I)
+    (before : NativeCopyWorld State) (hn : n.val ≠ 0)
+    (hbits : NativeCopyBitsFlag layout elementType = false) :
+    NativeCopyObserve (do
+      let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+        (nativeCopyOps layout elementType native ccall) false destReference srcReference n
+      pure dest) before =
+      NativeCopyReturn dest
+        (NativeCopyObserve (native.ccallCopy destReference.mem destReference.ptr_or_offset
+          srcReference.mem srcReference.ptr_or_offset n) before) := by
+  have hzero : JuliaLean.base.int.eq n zero = false := by
+    rw [copy_eq_zero, decide_eq_false hn]
+  simp only [JuliaLean.base.genericmemory.unsafeCopytoRefs, nativeCopyOps, hzero,
+    Bool.false_eq_true, ite_false, copy_isBits_flag, hbits, copy_convert_self,
+    copy_liftJl_ok, copy_bind_assoc, copy_pure_bind]
+  exact copyObserve_return _ _ _
+
+private theorem copyRefs_bits_action
+    (layout : LayoutBoundary (NativeCopyWorld State) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps State T) (ccall : NativeMemmove)
+    (dest : A) (destReference srcReference : NativeCopyRef T) (n : I)
+    (hn : n.val ≠ 0) (hbits : NativeCopyBitsFlag layout elementType = true) :
+    (do
+      let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+        (nativeCopyOps layout elementType native ccall) false destReference srcReference n
+      pure dest) =
+    (do
+      let stride ← nativeCopyLift (elsizeArrayRuntime layout elementType)
+      let _ ← nativeCopyMemmove ccall (nativeCopyPointer destReference)
+        (nativeCopyPointer srcReference) (JuliaLean.base.int.mul stride n)
+      native.gcPreserveEnd (native.gcPreserveBegin destReference)
+      native.gcPreserveEnd (native.gcPreserveBegin srcReference)
+      pure dest) := by
+  have hzero : JuliaLean.base.int.eq n zero = false := by
+    rw [copy_eq_zero, decide_eq_false hn]
+  simp only [JuliaLean.base.genericmemory.unsafeCopytoRefs, nativeCopyOps, hzero,
+    Bool.false_eq_true, ite_false, copy_isBits_flag, hbits, ite_true,
+    copy_bind_assoc, copy_pure_bind]
+
+private theorem copyRefs_bits
+    (layout : LayoutBoundary (NativeCopyWorld State) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps State T) (ccall : NativeMemmove)
+    (dest : A) (destReference srcReference : NativeCopyRef T) (count : Nat)
+    (before : NativeCopyWorld State)
+    (hn : (JInt.wrap .i64 (count : Int)).val ≠ 0)
+    (hbits : NativeCopyBitsFlag layout elementType = true) :
+    NativeCopyBitsProtocol layout elementType native ccall dest before
+      destReference srcReference count
+      (NativeCopyObserve (do
+        let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+          (nativeCopyOps layout elementType native ccall) false destReference srcReference
+          (JInt.wrap .i64 count)
+        pure dest) before) := by
+  rw [copyRefs_bits_action layout elementType native ccall dest destReference srcReference
+    (JInt.wrap .i64 (count : Int)) hn hbits]
+  exact copyBits_layout layout elementType native ccall dest destReference srcReference count before
+
+
+private theorem copy_liftArray_ok (value : A) :
+    nativeCopyLiftArray (.ok value) = (pure value : NativeCopyM W A) := rfl
+
+private theorem copyFirst_one (operand : NativeCopyOperand T) :
+    nativeCopyFirst operand = .ok one := rfl
+
+private theorem copyShift_one (reference : NativeCopyRef T) :
+    nativeCopyShift reference one = reference := by
+  rcases reference with ⟨memory, address⟩
+  unfold nativeCopyShift
+  have hz : JuliaLean.base.pointer.int64ToUInt64 (one - one) = JInt.wrap .u64 0 := rfl
+  rw [hz]
+  split
+  · apply congrArg (fun pointer => (⟨memory, pointer⟩ : NativeCopyRef T))
+    apply Subtype.ext
+    change wrapInt .u64 (address.val + wrapInt .u64 (0 * _)) = address.val
+    rw [Int.zero_mul, show wrapInt .u64 0 = 0 from rfl, Int.add_zero]
+    exact JuliaLean.Proofs.base.int.wrapInt_val address
+  · apply congrArg (fun pointer => (⟨memory, pointer⟩ : NativeCopyRef T))
+    apply Subtype.ext
+    change wrapInt .u64 (address.val + 0) = address.val
+    simpa only [Int.add_zero] using JuliaLean.Proofs.base.int.wrapInt_val address
+
+private theorem copyRemaining (n : I) :
+    JuliaLean.base.int.add (JuliaLean.base.int.sub n one) one = n := by
+  apply Subtype.ext
+  rw [JuliaLean.base.int.add, JuliaLean.Proofs.base.int.add_int_val,
+    JuliaLean.base.int.sub, JuliaLean.Proofs.base.int.sub_int_val,
+    JuliaLean.Proofs.base.int.wrapInt_add_left]
+  simp only [Int.sub_add_cancel, JuliaLean.Proofs.base.int.wrapInt_val]
+
+private theorem copyBounds_one (operand : NativeCopyOperand T)
+    (hn : 0 ≤ (nativeCopyLength operand).val) :
+    JuliaLean.base.essentials.checkboundsBool (nativeCopyLength operand) one =
+      decide (0 < (nativeCopyLength operand).val) := by
+  change JuliaLean.base.int.ult_int
+    (JuliaLean.base.int.bitcast .u64
+      (JuliaLean.base.int.sub_int one (JuliaLean.base.int.lit .i64 1)) rfl)
+    (JuliaLean.base.int.bitcast .u64 (nativeCopyLength operand) rfl) = _
+  have hleft : (JuliaLean.base.int.bitcast .u64
+      (JuliaLean.base.int.sub_int one (JuliaLean.base.int.lit .i64 1)) rfl).val = 0 := by
+    have hsub : (JuliaLean.base.int.sub_int one (JuliaLean.base.int.lit .i64 1)).val = 0 :=
+      (JuliaLean.Proofs.base.int.sub_int_val _ _).trans (by rfl)
+    show (JuliaLean.base.int.bitcast .u64 _ (show IntTy.i64.bits = IntTy.u64.bits from rfl)).val = 0
+    exact (JuliaLean.Proofs.base.int.bitcast_val .u64 _ _).trans
+      ((congrArg (wrapInt .u64) hsub).trans (by rfl))
+  have hb := (nativeCopyLength operand).property.2
+  have hright : wrapInt .u64 (nativeCopyLength operand).val =
+      (nativeCopyLength operand).val := by
+    apply wrapInt_of_inRange
+    change 0 ≤ (nativeCopyLength operand).val ∧
+      (nativeCopyLength operand).val ≤ (2 : Int) ^ 64 - 1
+    change (nativeCopyLength operand).val ≤ (2 : Int) ^ 63 - 1 at hb
+    exact ⟨hn, by omega⟩
+  have hcast := (JuliaLean.Proofs.base.int.bitcast_val .u64
+    (nativeCopyLength operand) rfl).trans hright
+  exact (JuliaLean.Proofs.base.int.ult_int_eq rfl _ _).trans
+    (by rw [hleft, hcast])
+
+private theorem copy_throw_bind (error : Error) (next : A → NativeCopyM W B) :
+    ((throwThe Error error : NativeCopyM W A) >>= next) =
+      (throwThe Error error : NativeCopyM W B) := rfl
+
+private theorem copyObserve_throw (error : Error) (before : W) :
+    NativeCopyObserve (throwThe Error error : NativeCopyM W A) before =
+      some (.error (.inl error, before)) := rfl
+
+private theorem copyImpl_origin
+    (layout : LayoutBoundary (NativeCopyWorld State) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps State T) (ccall : NativeMemmove)
+    (dest src : NativeCopyOperand T)
+    (hd : 0 ≤ (nativeCopyLength dest).val) (hs : 0 ≤ (nativeCopyLength src).val) :
+    nativeCopyImpl layout elementType native ccall dest one src one (nativeCopyLength src) =
+      if (nativeCopyLength src).val = 0 then pure dest
+      else if (nativeCopyLength dest).val < (nativeCopyLength src).val then
+        throwThe Error .bounds
+      else (do
+        let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+          (nativeCopyOps layout elementType native ccall) false
+          (nativeCopyReference dest one) (nativeCopyReference src one) (nativeCopyLength src)
+        pure dest) := by
+  by_cases hz : (nativeCopyLength src).val = 0
+  · simp only [nativeCopyImpl, copytoImpl, copy_eq_zero, hz, decide_true, ite_true,
+      copy_pure_bind]
+  · have hsp : 0 < (nativeCopyLength src).val := by omega
+    have hzval : zero.val = 0 := rfl
+    have hpositive : JuliaLean.base.int.lt zero (nativeCopyLength src) = true := by
+      rw [JuliaLean.Proofs.base.int.lt_eq, hzval, decide_eq_true hsp]
+    have hsrc : JuliaLean.base.essentials.checkboundsBool (nativeCopyLength src) one = true :=
+      (copyBounds_one src hs).trans (decide_eq_true hsp)
+    have hzword : JuliaLean.base.int.eq (nativeCopyLength src) zero = false := by
+      rw [copy_eq_zero, decide_eq_false hz]
+    have hself : JuliaLean.base.int.le (nativeCopyLength src) (nativeCopyLength src) = true := by
+      rw [JuliaLean.Proofs.base.int.le_eq, decide_eq_true (Int.le_refl _)]
+    by_cases hdp : 0 < (nativeCopyLength dest).val
+    · have hdest :
+          JuliaLean.base.essentials.checkboundsBool (nativeCopyLength dest) one = true :=
+        (copyBounds_one dest hd).trans (decide_eq_true hdp)
+      by_cases hshort : (nativeCopyLength dest).val < (nativeCopyLength src).val
+      · have hfit : JuliaLean.base.int.le (nativeCopyLength src) (nativeCopyLength dest) =
+            false := by
+          rw [JuliaLean.Proofs.base.int.le_eq, decide_eq_false (Int.not_le.mpr hshort)]
+        simp only [nativeCopyImpl, copytoImpl, nativeCopyBounds, hz, hzword, hpositive,
+          hdest, copyRemaining, hfit, hshort, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+          ite_false, ite_true, copy_pure_bind, copy_bind_assoc, copy_throw_bind]
+      · have hfit : JuliaLean.base.int.le (nativeCopyLength src) (nativeCopyLength dest) =
+            true := by
+          rw [JuliaLean.Proofs.base.int.le_eq, decide_eq_true (Int.not_lt.mp hshort)]
+        simp only [nativeCopyImpl, copytoImpl, nativeCopyBounds, hz, hzword, hpositive,
+          hdest, hsrc, copyRemaining, hfit, hself, hshort, Bool.not_true, Bool.false_eq_true,
+          ite_false, ite_true, copy_convert_self, copy_liftJl_ok, copy_pure_bind,
+          copy_bind_assoc]
+    · have hshort : (nativeCopyLength dest).val < (nativeCopyLength src).val := by omega
+      have hdest :
+          JuliaLean.base.essentials.checkboundsBool (nativeCopyLength dest) one = false :=
+        (copyBounds_one dest hd).trans (decide_eq_false hdp)
+      simp only [nativeCopyImpl, copytoImpl, nativeCopyBounds, hz, hzword, hpositive,
+        hdest, hshort, Bool.not_true, Bool.not_false, Bool.false_eq_true,
+        ite_false, ite_true, copy_pure_bind, copy_bind_assoc, copy_throw_bind]
+
+private theorem copyWhole_control
+    (layout : LayoutBoundary (NativeCopyWorld State) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps State T) (ccall : NativeMemmove)
+    (dest : A) (destOperand srcOperand : NativeCopyOperand T)
+    (destReference srcReference : NativeCopyRef T) (destCount srcCount : Nat)
+    (before : NativeCopyWorld State)
+    (hd : (nativeCopyLength destOperand).val = (destCount : Int))
+    (hs : (nativeCopyLength srcOperand).val = (srcCount : Int))
+    (hdr : nativeCopyReference destOperand one = destReference)
+    (hsr : nativeCopyReference srcOperand one = srcReference) :
+    NativeCopyFullControl layout elementType native ccall dest before destCount srcCount
+      destReference srcReference
+      (NativeCopyObserve (do
+        let _ ← nativeCopyImpl layout elementType native ccall destOperand one
+          srcOperand one (nativeCopyLength srcOperand)
+        pure dest) before) := by
+  have hd0 : 0 ≤ (nativeCopyLength destOperand).val := by omega
+  have hs0 : 0 ≤ (nativeCopyLength srcOperand).val := by omega
+  have hsword : nativeCopyLength srcOperand = JInt.wrap .i64 (srcCount : Int) := by
+    apply Subtype.ext
+    change (nativeCopyLength srcOperand).val = wrapInt .i64 (srcCount : Int)
+    rw [← hs]
+    exact (JuliaLean.Proofs.base.int.wrapInt_val _).symm
+  have hword : (JInt.wrap .i64 (srcCount : Int)).val = (srcCount : Int) := by
+    rw [← hsword]
+    exact hs
+  rw [copyImpl_origin layout elementType native ccall destOperand srcOperand hd0 hs0]
+  simp only [hd, hs, Int.natCast_eq_zero, Int.ofNat_lt]
+  by_cases hz : srcCount = 0
+  · simp [hz, copy_pure_bind, copyObserve_pure, NativeCopyFullControl, NativeCopyControl]
+  · by_cases hshort : destCount < srcCount
+    · simp only [hz, hshort, ite_false, ite_true, copyObserve_bind, copyObserve_throw]
+      simp [NativeCopyFullControl, NativeCopyControl, hz, hshort, Nat.not_le.mpr hshort]
+    · simp only [hz, hshort, ite_false, copy_bind_assoc, copy_pure_bind, hdr, hsr, hsword]
+      have hn : (JInt.wrap .i64 (srcCount : Int)).val ≠ 0 := by omega
+      refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+      · intro impossible
+        exact False.elim (hz impossible)
+      · intro impossible
+        exact False.elim (hshort impossible)
+      · intro returned after h
+        exact copyObserve_returned _ dest returned before after h
+      · intro _ _ hbits
+        exact copyRefs_nonbits layout elementType native ccall dest
+          destReference srcReference _ before hn hbits
+      · intro _ _ hbits
+        exact copyRefs_bits layout elementType native ccall dest
+          destReference srcReference srcCount before hn hbits
+
+private theorem copyProd_value (dimensions : List I) :
+    (JuliaLean.base.essentials.prodDims dimensions).val =
+      wrapInt .i64 (dimensions.map Subtype.val).prod := by
+  induction dimensions with
+  | nil => rfl
+  | cons dimension rest ih =>
+    simp only [JuliaLean.base.essentials.prodDims, List.map_cons, List.prod_cons]
+    change wrapInt .i64 (dimension.val *
+      (JuliaLean.base.essentials.prodDims rest).val) = _
+    rw [ih, JuliaLean.Proofs.base.int.wrapInt_mul_right]
+
+private theorem copyHeader_length_value (header : SizeHeader V) :
+    (lengthHeader header).val = wrapInt .i64 (header.dimensions.map Subtype.val).prod := by
+  rcases header with ⟨elementType, dimensions⟩
+  cases dimensions with
+  | nil => rfl
+  | cons dimension rest =>
+    cases rest with
+    | nil =>
+      change dimension.val = wrapInt .i64 (dimension.val * 1)
+      simp only [Int.mul_one, JuliaLean.Proofs.base.int.wrapInt_val]
+    | cons next tail => exact copyProd_value _
+
+private theorem copyArray_length_value (before : NativeCopyWorld State)
+    (array : NativeCopyArray T) (valid : NativeCopyArrayValid before array) :
+    (nativeCopyLength (.array array)).val = (NativeCopyArrayCount array : Int) := by
+  have hnonnegative := valid.2.2.1
+  have hcapacity0 := valid.1.1
+  have hcapacity := valid.1.2.1
+  obtain ⟨offset, window, _⟩ := valid.2.2.2
+  have hcast : (array.ref.mem.capacity.val.toNat : Int) = array.ref.mem.capacity.val :=
+    Int.toNat_of_nonneg hcapacity0
+  have hcount : (NativeCopyArrayCount array : Int) < (2 : Int) ^ 63 := by omega
+  change (lengthHeader (V := Unit) ⟨(), array.dimensions⟩).val = _
+  rw [copyHeader_length_value, layer6e.copy_product_nonneg _ hnonnegative]
+  apply wrapInt_of_inRange
+  change -(2 : Int) ^ 63 ≤ (NativeCopyArrayCount array : Int) ∧
+    (NativeCopyArrayCount array : Int) ≤ (2 : Int) ^ 63 - 1
+  omega
+
+private theorem copyMemory_length_value (before : NativeCopyWorld State)
+    (memory : NativeCopyMemory T) (valid : NativeCopyMemoryValid before memory) :
+    (nativeCopyLength (.memory memory)).val = (memory.capacity.val.toNat : Int) := by
+  change wrapInt .i64 (memory.capacity.val * wrapInt .i64 1) =
+    (memory.capacity.val.toNat : Int)
+  have hone : wrapInt .i64 1 = 1 := rfl
+  rw [hone, Int.mul_one, JuliaLean.Proofs.base.int.wrapInt_val,
+    Int.toNat_of_nonneg valid.1]
+
+theorem NativeCopyArrayArrayContract_proven : NativeCopyArrayArrayContract := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall before dest src hd hs
+  have result := copyWhole_control layout elementType native ccall dest
+    (.array dest) (.array src) dest.ref src.ref
+    (NativeCopyArrayCount dest) (NativeCopyArrayCount src) before
+    (copyArray_length_value before dest hd) (copyArray_length_value before src hs)
+    (copyShift_one dest.ref) (copyShift_one src.ref)
+  simpa only [nativeCopyArrayArray, copyto330, copyto2arg, copyto296,
+    copyFirst_one, copy_liftArray_ok, copy_pure_bind] using result
+
+theorem NativeCopyArrayMemoryContract_proven : NativeCopyArrayMemoryContract := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall before dest src hd hs
+  have hsrc : nativeCopyReference (.memory src) one = NativeCopyRefAt src 0 := by
+    rw [nativeCopyReference, copyShift_one, copyMemoryref_origin]
+  have result := copyWhole_control layout elementType native ccall dest
+    (.array dest) (.memory src) dest.ref (NativeCopyRefAt src 0)
+    (NativeCopyArrayCount dest) src.capacity.val.toNat before
+    (copyArray_length_value before dest hd) (copyMemory_length_value before src hs)
+    (copyShift_one dest.ref) hsrc
+  simpa only [nativeCopyArrayMemory, copyto331, copyto2arg, copyto290,
+    copyFirst_one, copy_liftArray_ok, copy_pure_bind] using result
+
+theorem NativeCopyMemoryArrayContract_proven : NativeCopyMemoryArrayContract := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall before dest src hd hs
+  have hdest : nativeCopyReference (.memory dest) one = NativeCopyRefAt dest 0 := by
+    rw [nativeCopyReference, copyShift_one, copyMemoryref_origin]
+  have result := copyWhole_control layout elementType native ccall dest
+    (.memory dest) (.array src) (NativeCopyRefAt dest 0) src.ref
+    dest.capacity.val.toNat (NativeCopyArrayCount src) before
+    (copyMemory_length_value before dest hd) (copyArray_length_value before src hs)
+    hdest (copyShift_one src.ref)
+  simpa only [nativeCopyMemoryArray, copyto332, copyto2arg, copyto292,
+    copyFirst_one, copy_liftArray_ok, copy_pure_bind] using result
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -2839,6 +3488,316 @@ def NativeOrdinaryCopyContract : Prop :=
     NativeOrdinaryCopyProtocol allocation layout elementType native ccall rank source before
       (NativeCopyObserve
         (nativeOrdinaryCopy allocation layout elementType native ccall rank source) before)
+
+private theorem copyLiveLength_residue (dimensions : List I) :
+    lengthHeader (V := Unit) ⟨(), dimensions⟩ =
+      JInt.wrap .i64 (NativeLiveCountResidue dimensions) := by
+  apply Subtype.ext
+  rw [copyHeader_length_value]
+  change wrapInt .i64 (NativeLiveCardinality dimensions) =
+    wrapInt .i64 ((NativeLiveCardinality dimensions % (2 : Int) ^ 64).toNat : Int)
+  rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]
+  apply JuliaLean.Proofs.base.int.wrapInt_congr
+  simp only [IntTy.bits, Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl,
+    Int.emod_emod]
+
+private theorem copyLiveCount_nonzero (dimensions : List I)
+    (hn : NativeLiveCountResidue dimensions ≠ 0) :
+    (JInt.wrap .i64 (NativeLiveCountResidue dimensions)).val ≠ 0 := by
+  have hcast : (NativeLiveCountResidue dimensions : Int) =
+      NativeLiveCardinality dimensions % (2 : Int) ^ 64 :=
+    Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))
+  intro hzero
+  have hwrap : wrapInt .i64 (NativeLiveCountResidue dimensions : Int) = 0 := hzero
+  have hresidue := copy_i64_emod (NativeLiveCountResidue dimensions : Int)
+  rw [hwrap, Int.zero_emod, hcast, Int.emod_emod] at hresidue
+  have : (NativeLiveCountResidue dimensions : Int) = 0 := hcast.trans hresidue.symm
+  exact hn (Int.natCast_eq_zero.mp this)
+
+private theorem copyReturn_unit (observed : NativeCopyResult W Unit) :
+    NativeCopyReturn () observed = observed := by
+  cases observed with
+  | none => rfl
+  | some result =>
+      cases result with
+      | error error => rfl
+      | ok result =>
+          rcases result with ⟨value, after⟩
+          cases value
+          rfl
+
+private theorem nativeOrdinaryTransfer_observe
+    (layout : LayoutBoundary (NativeLiveWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeLiveState State T) T)
+    (ccall : NativeMemmove) (memory : NativeCopyMemory T) (source : NativeCopyRef T)
+    (dimensions : List I) (before : NativeLiveWorld State T) :
+    NativeOrdinaryCopyTransfer layout elementType native ccall memory source
+      (NativeLiveCountResidue dimensions) before
+      (NativeCopyObserve (do
+        let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+          (nativeCopyOps layout elementType native ccall) false
+          (nativeCopyMemoryref memory) source
+          (lengthHeader (V := Unit) ⟨(), dimensions⟩)
+        pure ()) before) := by
+  rw [copyLiveLength_residue, copyMemoryref_origin]
+  unfold NativeOrdinaryCopyTransfer
+  by_cases hz : NativeLiveCountResidue dimensions = 0
+  · have zero_count : (JInt.wrap .i64 (0 : Nat)).val = 0 := rfl
+    simp only [hz, ite_true, JuliaLean.base.genericmemory.unsafeCopytoRefs, nativeCopyOps,
+      copy_eq_zero, zero_count, decide_true, copy_pure_bind, copyObserve_pure]
+  · simp only [hz, ite_false]
+    have hn := copyLiveCount_nonzero dimensions hz
+    cases hbits : NativeCopyBitsFlag layout elementType with
+    | false =>
+        simp only [Bool.false_eq_true, ite_false]
+        rw [copyRefs_nonbits layout elementType native ccall ()
+          (NativeCopyRefAt memory 0) source _ before hn hbits, copyReturn_unit]
+        rfl
+    | true =>
+        simp only [ite_true]
+        exact copyRefs_bits layout elementType native ccall ()
+          (NativeCopyRefAt memory 0) source (NativeLiveCountResidue dimensions) before hn hbits
+
+private def copyInstalledHeader (rank identity : Nat) (reference : NativeCopyRef T)
+    (dims : NativeLiveDimensions rank) (before : NativeLiveWorld State T) :
+    NativeLiveWorld State T :=
+  let header : NativeLiveHeader T rank := ⟨reference, dims.val, dims.property⟩
+  let headers : (otherRank : Nat) → Nat → NativeLiveHeader T otherRank :=
+    fun otherRank key =>
+      if h : otherRank = rank then
+        if key = identity then
+          cast (congrArg (NativeLiveHeader T) h.symm) header
+        else before.other.headers otherRank key
+      else before.other.headers otherRank key
+  { before with other := { before.other with headers := headers } }
+
+private theorem copyInstalledHeader_fields (rank identity : Nat) (reference : NativeCopyRef T)
+    (dims : NativeLiveDimensions rank) (before : NativeLiveWorld State T) :
+    NativeLiveHeaderCreated rank identity reference dims.val before
+      (copyInstalledHeader rank identity reference dims before) := by
+  refine ⟨rfl, rfl, ?_, ?_, ?_⟩
+  · simp [copyInstalledHeader]
+  · simp [copyInstalledHeader]
+  · intro otherRank key different
+    by_cases hrank : otherRank = rank
+    · subst otherRank
+      have hkey : key ≠ identity := different.resolve_left (fun h => h rfl)
+      simp [copyInstalledHeader, hkey]
+    · simp [copyInstalledHeader, hrank]
+
+private theorem copyNewArray_observe
+    (allocation : NativeAllocationBoundary (NativeLiveState State T) T)
+    (rank : Nat) (reference : NativeCopyRef T) (dims : NativeLiveDimensions rank)
+    (before : NativeLiveWorld State T) :
+    NativeCopyObserve (nativeLiveNewArray allocation rank reference dims) before =
+      match allocation.headerIdentity reference dims.val before with
+      | none => none
+      | some (.error (error, after)) => some (.error (.inr (.inr error), after))
+      | some (.ok (identity, after)) =>
+          some (.ok (identity, copyInstalledHeader rank identity reference dims after)) := by
+  unfold nativeLiveNewArray
+  rw [copyObserve_lift_bind]
+  generalize allocation.headerIdentity reference dims.val before = header
+  cases header with
+  | none => rfl
+  | some result =>
+    cases result with
+    | error error => cases error; rfl
+    | ok result =>
+      obtain ⟨identity, afterCore⟩ := result
+      simp only [copyObserve_get_bind, copyObserve_set_bind, copyObserve_pure]
+      rfl
+
+private theorem copyObserve_size (rank source : Nat) (next : NativeLiveDimensions rank →
+    NativeLiveM State T A) (before : NativeLiveWorld State T) :
+    NativeCopyObserve (nativeLiveSize rank source >>= next) before =
+      NativeCopyObserve (next ⟨(before.other.headers rank source).dimensions,
+        (before.other.headers rank source).rankValid⟩) before := by
+  simp only [nativeLiveSize, JuliaLean.base.essentials.sizeArray, copy_bind_assoc,
+    copyObserve_get_bind, copy_pure_bind]
+
+private theorem nativeOrdinaryHeader_observe
+    (allocation : NativeAllocationBoundary (NativeLiveState State T) T)
+    (rank source : Nat) (memory : NativeCopyMemory T) (afterCopy : NativeLiveWorld State T) :
+    NativeOrdinaryCopyFinish allocation rank source memory
+      (some (.ok ((), afterCopy)))
+      (NativeCopyObserve (do
+        let dimensions ← nativeLiveSize rank source
+        nativeLiveNewArray allocation rank (NativeCopyRefAt memory 0) dimensions) afterCopy) := by
+  rw [copyObserve_size, copyNewArray_observe]
+  unfold NativeOrdinaryCopyFinish
+  let dims : NativeLiveDimensions rank :=
+    ⟨(afterCopy.other.headers rank source).dimensions,
+      (afterCopy.other.headers rank source).rankValid⟩
+  let ref := NativeCopyRefAt memory 0
+  cases h : allocation.headerIdentity ref dims.val afterCopy with
+  | none => simpa only [ref, dims, h] using (rfl : (none : NativeCopyResult _ Nat) = none)
+  | some result =>
+    cases result with
+    | error error =>
+      obtain ⟨error, after⟩ := error
+      have hs : allocation.headerIdentity (NativeCopyRefAt memory 0)
+          (afterCopy.other.headers rank source).dimensions afterCopy =
+          some (.error (error, after)) := h
+      simp only [hs]
+    | ok result =>
+      obtain ⟨identity, after⟩ := result
+      have hs : allocation.headerIdentity (NativeCopyRefAt memory 0)
+          (afterCopy.other.headers rank source).dimensions afterCopy =
+          some (.ok (identity, after)) := h
+      simp only [hs]
+      exact ⟨_, rfl, copyInstalledHeader_fields rank identity ref dims after⟩
+
+private theorem nativeOrdinaryFinish_observe
+    (allocation : NativeAllocationBoundary (NativeLiveState State T) T)
+    (rank source : Nat) (memory : NativeCopyMemory T)
+    (copyAction : NativeLiveM State T Unit) (before : NativeLiveWorld State T) :
+    NativeOrdinaryCopyFinish allocation rank source memory
+      (NativeCopyObserve copyAction before)
+      (NativeCopyObserve (do
+        copyAction
+        let dimensions ← nativeLiveSize rank source
+        nativeLiveNewArray allocation rank (NativeCopyRefAt memory 0) dimensions) before) := by
+  rw [copyObserve_bind]
+  generalize NativeCopyObserve copyAction before = observed
+  cases observed with
+  | none => rfl
+  | some result =>
+    cases result with
+    | error error => rfl
+    | ok result =>
+      obtain ⟨⟨⟩, afterCopy⟩ := result
+      exact nativeOrdinaryHeader_observe allocation rank source memory afterCopy
+
+private def copyLiveTransfer (layout : LayoutBoundary (NativeLiveWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeLiveState State T) T)
+    (ccall : NativeMemmove) (memory : NativeCopyMemory T) (source : NativeCopyRef T)
+    (count : I) : NativeLiveM State T Unit := do
+  let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+    (nativeCopyOps layout elementType native ccall) false (nativeCopyMemoryref memory) source count
+  pure ()
+
+private theorem copyObserve_length (rank source : Nat) (next : I → NativeLiveM State T A)
+    (before : NativeLiveWorld State T) :
+    NativeCopyObserve (nativeLiveLength rank source >>= next) before =
+      NativeCopyObserve (next (lengthHeader (V := Unit)
+        ⟨(), (before.other.headers rank source).dimensions⟩)) before := by
+  simp only [nativeLiveLength, nativeCopyLength, copy_bind_assoc, copyObserve_get_bind, copy_pure_bind]
+
+private theorem nativeOrdinary_continue
+    (allocation : NativeAllocationBoundary (NativeLiveState State T) T)
+    (layout : LayoutBoundary (NativeLiveWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeLiveState State T) T)
+    (ccall : NativeMemmove) (rank source : Nat) (reference : NativeCopyRef T)
+    (memory : NativeCopyMemory T) (afterAllocation : NativeLiveWorld State T) :
+    let dims := (afterAllocation.other.headers rank source).dimensions
+    ∃ copied : NativeCopyResult (NativeLiveWorld State T) Unit,
+      NativeOrdinaryCopyTransfer layout elementType native ccall memory reference
+        (NativeLiveCountResidue dims) afterAllocation copied ∧
+      NativeOrdinaryCopyFinish allocation rank source memory copied
+        (NativeCopyObserve (do
+          let count ← nativeLiveLength rank source
+          copyLiveTransfer layout elementType native ccall memory reference count
+          let dims ← nativeLiveSize rank source
+          nativeLiveNewArray allocation rank (nativeCopyMemoryref memory) dims) afterAllocation) := by
+  dsimp only
+  rw [copyObserve_length, copyMemoryref_origin]
+  let copyAction := copyLiveTransfer layout elementType native ccall memory reference
+    (lengthHeader (V := Unit) ⟨(), (afterAllocation.other.headers rank source).dimensions⟩)
+  exact ⟨NativeCopyObserve copyAction afterAllocation,
+    nativeOrdinaryTransfer_observe layout elementType native ccall memory reference _ afterAllocation,
+    nativeOrdinaryFinish_observe allocation rank source memory copyAction afterAllocation⟩
+
+private theorem copyObserve_bind_start (first : NativeCopyM W A) (next : A → NativeCopyM W B)
+    (before after : W) (value : A)
+    (h : NativeCopyObserve first before = some (.ok (value, after))) :
+    NativeCopyObserve (first >>= next) before = NativeCopyObserve (next value) after := by
+  rw [copyObserve_bind, h]
+
+private theorem copyObserve_arrayCallee
+    (source : A) (reference : A → NativeCopyM W R) (length : A → NativeCopyM W I)
+    (allocate : R → I → NativeCopyM W Mem) (memoryref : Mem → R)
+    (copy : R → R → I → NativeCopyM W Unit) (size : A → NativeCopyM W Dm)
+    (create : R → Dm → NativeCopyM W A) (before : W) (r : R) (n : I)
+    (hr : NativeCopyObserve (reference source) before = some (.ok (r, before)))
+    (hn : NativeCopyObserve (length source) before = some (.ok (n, before))) :
+    NativeCopyObserve (JuliaLean.base.abstractarray.ArrayCallees.copyArray
+      reference length allocate (fun x => pure (memoryref x)) copy size create source) before =
+      NativeCopyObserve (allocate r n >>= fun memory => do
+        let count ← length source
+        copy (memoryref memory) r count
+        let dims ← size source
+        create (memoryref memory) dims) before := by
+  simp only [JuliaLean.base.abstractarray.ArrayCallees.copyArray, copy_pure_bind, copy_bind_assoc,
+    copyObserve_bind_start _ _ before before r hr, copyObserve_bind_start _ _ before before n hn]
+
+private theorem copyReadRef_before (rank source : Nat) (before : NativeLiveWorld State T) :
+    NativeCopyObserve (nativeLiveReadRef rank source) before =
+      some (.ok ((before.other.headers rank source).reference, before)) := by
+  simp only [nativeLiveReadRef, copyObserve_get_bind, copyObserve_pure]
+
+private theorem copyReadLength_before (rank source : Nat) (before : NativeLiveWorld State T) :
+    NativeCopyObserve (nativeLiveLength rank source) before =
+      some (.ok (lengthHeader (V := Unit)
+        ⟨(), (before.other.headers rank source).dimensions⟩, before)) := by
+  simp only [nativeLiveLength, nativeCopyLength, copyObserve_get_bind, copyObserve_pure]
+
+private theorem nativeOrdinary_setup
+    (allocation : NativeAllocationBoundary (NativeLiveState State T) T)
+    (layout : LayoutBoundary (NativeLiveWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeLiveState State T) T)
+    (ccall : NativeMemmove) (rank source : Nat) (before : NativeLiveWorld State T) :
+    let header := before.other.headers rank source
+    NativeCopyObserve (nativeOrdinaryCopy allocation layout elementType native ccall rank source) before =
+      NativeCopyObserve ((nativeArrayNewMemory allocation header.reference.mem
+        (lengthHeader (V := Unit) ⟨(), header.dimensions⟩)) >>= fun memory => do
+          let count ← nativeLiveLength rank source
+          copyLiveTransfer layout elementType native ccall memory header.reference count
+          let dims ← nativeLiveSize rank source
+          nativeLiveNewArray allocation rank (nativeCopyMemoryref memory) dims) before := by
+  dsimp only
+  exact copyObserve_arrayCallee source (nativeLiveReadRef rank) (nativeLiveLength rank)
+    (fun reference => nativeArrayNewMemory allocation reference.mem) nativeCopyMemoryref
+    (fun dest src count => do
+      let _ ← JuliaLean.base.genericmemory.unsafeCopytoRefs (T := T)
+        (nativeCopyOps layout elementType native ccall) false dest src count
+      pure ())
+    (nativeLiveSize rank) (nativeLiveNewArray allocation rank)
+    before _ _ (copyReadRef_before rank source before) (copyReadLength_before rank source before)
+
+theorem NativeOrdinaryCopyContract_proven : NativeOrdinaryCopyContract := by
+  intro State T V D N Mod P Sym Ref allocation layout elementType native ccall
+    before rank source initialHeader valid
+  let initialArray : NativeCopyArray T :=
+    ⟨source, initialHeader.reference, initialHeader.dimensions⟩
+  have hcount : (nativeCopyLength (.array initialArray)).val =
+      NativeLiveCardinality initialHeader.dimensions := by
+    rw [copyArray_length_value before initialArray valid]
+    exact (layer6e.copy_product_nonneg initialHeader.dimensions valid.2.2.1).symm
+  have allocationObserved := ArrayNewMemoryRequestInvariant_proven
+    (NativeLiveState State T) T allocation initialHeader.reference.mem
+    (nativeCopyLength (.array initialArray)) before
+  rw [hcount] at allocationObserved
+  change NativeCopyObserve
+      (nativeArrayNewMemory allocation (before.other.headers rank source).reference.mem
+        (lengthHeader (V := Unit) ⟨(), (before.other.headers rank source).dimensions⟩)) before =
+    _ at allocationObserved
+  dsimp only [NativeOrdinaryCopyProtocol]
+  rw [← allocationObserved,
+    nativeOrdinary_setup allocation layout elementType native ccall rank source before,
+    copyObserve_bind]
+  generalize NativeCopyObserve (nativeArrayNewMemory allocation
+    (before.other.headers rank source).reference.mem
+    (lengthHeader (V := Unit) ⟨(), (before.other.headers rank source).dimensions⟩)) before = observed
+  cases observed with
+  | none => rfl
+  | some result =>
+    cases result with
+    | error error => rfl
+    | ok result =>
+      obtain ⟨memory, after⟩ := result
+      exact nativeOrdinary_continue allocation layout elementType native ccall rank source
+        (before.other.headers rank source).reference memory after
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -2882,7 +3841,7 @@ def entriesCopyto2 : List JuliaLean.Registry.Entry := [
       "copyto!(::Array{T}, ::Integer, ::Array{T}, ::Integer, ::Integer)", "_copyto_impl!"],
     statement := "`copyto!(dest, doffs, src, soffs, n)` (array.jl:288-296 through `_copyto_impl!`; docstring at array.jl:282-287: \"Copy `n` elements from collection `src` starting at the linear index `soffs`, to array `dest` starting at the index `doffs`. Return `dest`.\") for the four Array/Memory method pairs, operands of every shape, offsets and count of any `Integer` types, and a source that may share memory with the destination: `n = 0` returns `dest` and changes nothing; a negative `n` raises `ArgumentError`; a window outside either operand raises `BoundsError`; a failed element copy raises its error; no error changes the heap. Otherwise `dest` is returned and its memory holds the copied old source window in place of its own, every other heap object unchanged.",
     source := "base/array.jl:282-287, array.jl:288-296", status := .proven,
-    prop := ``CompleteCheckedCopySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayopsCopytoAlias_proven,
+    prop := ``CompleteCheckedCopySpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayopsCopytoAlias_proven,
     notes := "" },
   { id := "array-copyto-whole", juliaFile := "base/array.jl",
     juliaFns := ["_copyto2arg!", "copyto!(::Array, ::Array)", "copyto!(::Array, ::Memory)",
@@ -2890,7 +3849,7 @@ def entriesCopyto2 : List JuliaLean.Registry.Entry := [
       "copyto!(::Array{T}, ::Memory{T})", "copyto!(::Memory{T}, ::Array{T})"],
     statement := "`copyto!(dest, src)` for the seven Array/Memory pairs (array.jl:325-332, through `_copyto2arg!`, array.jl:323: `copyto!(dest, firstindex(dest), src, firstindex(src), length(src))`) for operands of every shape, possibly sharing memory (`copyto!` docstring in abstractarray.jl: \"Copy all elements from collection `src` to array `dest`, whose length must be greater than or equal to the length `n` of `src`. The first `n` elements of `dest` are overwritten, the other elements are left untouched.\"): when `length(src) <= length(dest)` the first `length(src)` slots of `dest` become the copied old source slots and `dest` is returned (a failed element copy raises its error); otherwise `BoundsError`; no error changes the heap.",
     source := "base/array.jl:323, array.jl:325-332", status := .proven,
-    prop := ``WholeCopySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group2.ArrayCopytoWhole_proven,
+    prop := ``WholeCopySpec, thm := some ``JuliaLean.Derived.Topic4.Group2.ArrayCopytoWhole_proven,
     notes := "" }
 ]
 def entriesCopyto3 : List JuliaLean.Registry.Entry := [
@@ -2898,7 +3857,7 @@ def entriesCopyto3 : List JuliaLean.Registry.Entry := [
     juliaFns := ["copy(::Array)"],
     statement := "copy(::Array) propagates allocation failures with their resulting state. After successful allocation it preserves type, rank, dimensions, payload bytes and union selector bytes, including null reference representations, in a fresh Array header and fresh nonempty memory, while retaining every old live byte. Empty memories may share the runtime singleton. Sizes accepted by unsafe_wrap but rejected by the ordinary allocator retain ArgumentError.",
     source := "base/array.jl:391-399", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round6e.CopyArraySpec, thm := some ``JuliaLean.Proofs.base.array.round6e.copyArraySpec,
+    prop := ``JuliaLean.Proofs.base.array.layer6e.CopyArraySpec, thm := some ``JuliaLean.Proofs.base.array.layer6e.copyArraySpec,
     notes := "" }
 ]
 def entriesCopyto4 : List JuliaLean.Registry.Entry := [
@@ -2906,8 +3865,8 @@ def entriesCopyto4 : List JuliaLean.Registry.Entry := [
     juliaFns := ["unsafe_copyto!(dest::Array, doffs, src::Array, soffs, n)"],
     statement := "`n == 0` returns the destination without converting offsets. For any nonzero count, a failed Int conversion of either offset or the count throws an error; otherwise, positive in-bounds windows copy the old source slots, including overlap, while preserving every other heap object. Array lengths are Int-representable.",
     source := "base/array.jl:266-280; src/genericmemory.c:65-66",
-    status := .proven, prop := ``JuliaLean.Proofs.base.array.round10.UnsafeArrayCopyWindowSpec,
-    thm := some ``JuliaLean.Proofs.base.array.round10.unsafeArrayCopyWindowSpec_proven,
+    status := .proven, prop := ``JuliaLean.Proofs.base.array.layer10.UnsafeArrayCopyWindowSpec,
+    thm := some ``JuliaLean.Proofs.base.array.layer10.unsafeArrayCopyWindowSpec_proven,
     notes := "" }
 ]
 def entriesCopyto5 : List JuliaLean.Registry.Entry := [
@@ -2915,7 +3874,7 @@ def entriesCopyto5 : List JuliaLean.Registry.Entry := [
     juliaFns := ["unsafe_copyto!(::Ptr{T}, ::Ptr{T}, n)"],
     statement := "Given the native stride returned by aligned_sizeof(T), BitInteger and Bool byte counts use installed wrapping multiplication with that stride. For an unmodelled Integer, multiplication may throw or return a native BitInteger or opaque Integer. An error outcome throws; native results use Csize_t conversion, opaque results use the type's conversion, and successful valid windows copy the converted byte count with other bytes unchanged.",
     source := "base/array.jl:247-264; base/runtime_internals.jl:667-688; base/int.jl:89, 1092-1100; base/cmem.jl:26-29", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round12.PointerCopySpec, thm := some ``ChatGPTBatch1.Array.MultidimcovArrayV2UnsafeCopytoPtr_proven,
+    prop := ``JuliaLean.Proofs.base.array.layer12.PointerCopySpec, thm := some ``DerivedTopic1.Array.MultidimcovArrayV2UnsafeCopytoPtr_proven,
     notes := "" }
 ]
 def entriesCopyto6 : List JuliaLean.Registry.Entry := [
@@ -2943,7 +3902,7 @@ open JuliaLean.Registry
 def entriesCopyto7 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-unsafe-copyto", juliaFile := "base/array.jl", juliaFns := ["unsafe_copyto!(::Array, doffs, ::Array, soffs, n)"],
     statement := "For in-bounds windows unsafe_copyto! sets dest[doffs+k-1] to the old src[soffs+k-1] for k in 1:n (memmove semantics when src === dest) and leaves every other slot, the size and the offset unchanged.", source := "docstring base/array.jl:266", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round10.UnsafeArrayCopyWindowSpec, thm := some ``JuliaLean.Proofs.base.array.round10.unsafeArrayCopyWindowSpec_proven }
+    prop := ``JuliaLean.Proofs.base.array.layer10.UnsafeArrayCopyWindowSpec, thm := some ``JuliaLean.Proofs.base.array.layer10.unsafeArrayCopyWindowSpec_proven }
 ]
 end JuliaLean.Proofs.base.array.LegacyRetired
 
@@ -2957,31 +3916,31 @@ def entriesCopyto8 : List JuliaLean.Registry.Entry := [
 { id := "array-copyto-array-array-native-control",
     juliaFile := "base/array.jl", juliaFns := ["copyto!(dest::Array{T}, src::Array{T}) where {T}"],
     statement := "For every valid same-element-type Array pair at every rank, including arbitrary physical overlap, empty source is an exact no-op, short destination raises BoundsError before native effects, and success returns the original destination. Both native branches are constrained by independent mathematical counts and addresses. Non-bits storage reaches its native copy request; bits storage observes raw layout, checked byte-count conversion, memmove and ordered GC ends, preserving every error, partial state and divergence.",
-    source := "base/array.jl:330; base/genericmemory.jl:198-214", status := .todo,
+    source := "base/array.jl:330; base/genericmemory.jl:198-214", status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.NativeCopyArrayArrayContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.NativeCopyArrayArrayContract_proven,
     notes := "Complete native protocol contract for both branches, not native byte-copy correctness. Raw layout observations and MinimalAlignedWord specify stride independently; mathematical residues specify addresses/counts. C/GC boundaries have no assumed laws; no disjointness premise." },
   { id := "array-copyto-array-memory-native-control",
     juliaFile := "base/array.jl", juliaFns := ["copyto!(dest::Array{T}, src::Memory{T}) where {T}"],
     statement := "For every valid same-element-type Array destination and Memory source, including arbitrary physical overlap, empty source is an exact no-op, short destination raises BoundsError before native effects, and success returns the original destination. Both native branches use the independent count and Memory origin. The bits protocol includes raw layout, signed-byte-count rejection, memmove and ordered GC ends; every success, error, partial state and divergence is constrained.",
-    source := "base/array.jl:331; base/genericmemory.jl:198-214", status := .todo,
+    source := "base/array.jl:331; base/genericmemory.jl:198-214", status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.NativeCopyArrayMemoryContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.NativeCopyArrayMemoryContract_proven,
     notes := "Protocol for both native branches. Raw layout failure/divergence, mathematical byte-count conversion, memmove and GC-end outcomes are constrained without a native correctness law. General Integer and mixed-element offset methods remain unclaimed specialized dependencies." },
   { id := "array-copyto-memory-array-native-control",
     juliaFile := "base/array.jl", juliaFns := ["copyto!(dest::Memory{T}, src::Array{T}) where {T}"],
     statement := "For every valid same-element-type Memory destination and Array source at every rank, including arbitrary physical overlap, empty source is an exact no-op, short destination raises BoundsError before native effects, and success returns the original destination. Both native branches use independent counts and physical addresses from the Array window to the Memory origin. The bits protocol includes raw layout, signed-byte-count rejection, memmove and ordered GC ends, retaining every error, partial state and divergence.",
-    source := "base/array.jl:332; base/genericmemory.jl:198-214", status := .todo,
+    source := "base/array.jl:332; base/genericmemory.jl:198-214", status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.NativeCopyMemoryArrayContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.NativeCopyMemoryArrayContract_proven,
     notes := "Protocol for both native branches. All native layouts and overlap relationships remain admitted. Valid power-of-two alignment fixes the stride residue; malformed native metadata remains covered by the existing MinimalAlignedWord relation. Native byte/GC correctness is outside this property." },
 { id := "array-copy-array-native-shape-protocol",
     juliaFile := "base/array.jl", juliaFns := ["copy(a::Array)"],
     statement := "For every valid native Array at every rank, copy captures the initial source reference, uses the initial shape for checked Memory allocation, rereads its current length after allocation, and rereads its current shape after copying. Independent mathematical counts and native-copy observations constrain all errors, mutations and divergence. A successful Core header action installs exactly the captured final fields at its returned identity and preserves every other header and raw native effect; no callback-preservation or freshness law is assumed.",
     source := "base/array.jl:383-399; base/boot.jl:762; src/genericmemory.c:55-102; base/genericmemory.jl:198-214",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.array.Models1Group13.NativeOrdinaryCopyContract,
-    thm := none,
+    thm := some ``JuliaLean.Proofs.base.array.Models1Group13.NativeOrdinaryCopyContract_proven,
     notes := "Complete Base composition at existing native allocation/copy/GC/Core-header boundaries, using a shared rank-typed mutable header store. No ordinary-copy callback, allocator law, success premise, non-overlap restriction or all-unassigned surrogate. Native header freshness and byte-copy correctness remain the named primitive boundaries; the property does not assume them." }
 ]
 end JuliaLean.Proofs.base.array

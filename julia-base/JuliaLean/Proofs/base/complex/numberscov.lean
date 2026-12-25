@@ -1,6 +1,7 @@
 import JuliaLean.base.complex
 import JuliaLean.Proofs.base.number.numberscov_common
 import JuliaLean.base.rational
+import JuliaLean.Proofs.base.complex.trig_hyperbolic
 
 namespace JuliaLean.NumbersCov
 
@@ -74,12 +75,12 @@ theorem complexDivisionMethods_proven : ComplexDivisionMethods := by
 
 def ComplexExponentialMethods : Prop :=
   (∀ (α : Type) (o : ComplexModel.ScalarOps α) (z : ComplexModel.Cx α),
-    ComplexModel.cis o z.re = ⟨o.cos z.re, o.sin z.re⟩) ∧
+    ComplexModel.cis o z.re = (o.sincosResult z.re).map (fun (s, c) => ⟨c, s⟩)) ∧
   (∀ (α : Type) (o : ComplexModel.ScalarOps α) (z : ComplexModel.Cx α),
     ComplexModel.exp2 o z =
       let er := o.exp2 z.re
       let theta := o.mul z.im (o.log (o.ofInt 2))
-      ⟨o.mul er (o.cos theta), o.mul er (o.sin theta)⟩)
+      (o.sincosResult theta).map (fun (s, c) => ⟨o.mul er c, o.mul er s⟩))
 
 theorem complexExponentialMethods_proven : ComplexExponentialMethods := by
   simp [ComplexExponentialMethods, ComplexModel.cis, ComplexModel.exp2]
@@ -137,10 +138,10 @@ theorem complexPowerMethods_proven : ComplexPowerMethods := by
 def ComplexTrigMethods : Prop :=
   (∀ (α : Type) (o : ComplexModel.ScalarOps α) (z : ComplexModel.Cx α),
     ComplexModel.angle o z = o.atan2 z.im z.re) ∧
-  (∀ (α : Type) (o : ComplexModel.ScalarOps α) (tanhC : ComplexModel.Cx α → ComplexModel.Cx α)
+  (∀ (α : Type) (o : ComplexModel.ScalarOps α) (tanhC : ComplexModel.Cx α → Jl (ComplexModel.Cx α))
       (z : ComplexModel.Cx α),
     ComplexModel.tanFromTanh o tanhC z =
-      let w := tanhC ⟨o.neg z.im, z.re⟩; ⟨w.im, o.neg w.re⟩) ∧
+      (tanhC ⟨o.neg z.im, z.re⟩).map (fun w => ⟨w.im, o.neg w.re⟩)) ∧
   (∀ (α : Type) (o : ComplexModel.ScalarOps α) (sinC cosC asinC : ComplexModel.Cx α → ComplexModel.Cx α)
       (z : ComplexModel.Cx α),
     (∃ r, ComplexModel.sinhFromSin o sinC z = r) ∧
@@ -348,9 +349,9 @@ theorem complexDivisionFaithful_proven : ComplexDivisionFaithful := by
 
 def ComplexExponentialFaithful : Prop :=
   (∀ (α : Type) (o : ComplexModel.ScalarOps α) theta z,
-    ComplexModel.cis o theta = ⟨o.cos theta, o.sin theta⟩ ∧
+    ComplexModel.cis o theta = (o.sincosResult theta).map (fun (s, c) => ⟨c, s⟩) ∧
     (∃ r, ComplexModel.cisComplex o z = r) ∧
-    ComplexModel.cispi o theta = ⟨o.cospi theta, o.sinpi theta⟩ ∧
+    ComplexModel.cispi o theta = (o.sincospiResult theta).map (fun (s, c) => ⟨c, s⟩) ∧
     (∃ r, ComplexModel.cispiComplex o z = r) ∧
     ComplexModel.angle o z = o.atan2 z.im z.re) ∧
   (∀ (α : Type) (o : ComplexModel.ScalarOps α) ssqs z,
@@ -404,21 +405,96 @@ theorem complexPowerFaithful_proven : ComplexPowerFaithful := by
 
 def ComplexTrigFaithful : Prop :=
   ∀ (α : Type) (o : ComplexModel.ScalarOps α) (sqrtC float invC : ComplexModel.Cx α → ComplexModel.Cx α)
-    (sinC cosC asinC atanhC : ComplexModel.Cx α → ComplexModel.Cx α) large z,
+    (sinC cosC asinC atanhC : ComplexModel.Cx α → ComplexModel.Cx α)
+    (tanhC : ComplexModel.Cx α → Jl (ComplexModel.Cx α)) large z,
     (∃ r, ComplexModel.sin o z = r) ∧ (∃ r, ComplexModel.cos o z = r) ∧
-    (∃ r, ComplexModel.tanFromTanh o atanhC z = r) ∧
+    (∃ r, ComplexModel.tanFromTanh o tanhC z = r) ∧
     (∃ r, ComplexModel.asin o sqrtC z = r) ∧
     (∃ r, ComplexModel.acosFull o float sqrtC z = r) ∧
     (∃ r, ComplexModel.atanFromAtanh o atanhC z = r) ∧
     (∃ r, ComplexModel.sinhFromSin o sinC z = r) ∧
     (∃ r, ComplexModel.coshFromCos o cosC z = r) ∧
-    (∃ r, ComplexModel.tanh o large z = r) ∧
+    (∃ r, ComplexModel.tanh o large z = .ok r) ∧
     (∃ r, ComplexModel.asinhFromAsin o asinC z = r) ∧
     (∃ r, ComplexModel.acoshFull o sqrtC z = r) ∧
     (∃ r, ComplexModel.atanhFull o large invC z = r)
 
-theorem complexTrigFaithful_proven : ComplexTrigFaithful := by
-  simp [ComplexTrigFaithful]
+open JuliaLean.Float JuliaLean.base.complex in
+private def tangentWitnessOps : ComplexModel.ScalarOps F64 where
+  eq := F64.eq
+  lt := F64.lt
+  le := F64.le
+  zero := fun _ => Fl64.pzero
+  one := fun _ => F64.one
+  oneunit := fun _ => F64.one
+  castOneType := fun _ => F64.one
+  convertZero := fun _ => Fl64.pzero
+  convertOne := fun _ => F64.one
+  neg := F64.neg
+  pos := id
+  add := F64.add
+  sub := F64.sub
+  mul := F64.mul
+  div := F64.div
+  rem := fun x _ => x
+  mod := fun x _ => x
+  pow := F64.mul
+  powInt := fun x _ => x
+  widen := id
+  atan2 := fun x _ => x
+  isfinite := F64.isfinite
+  isnan := F64.isnan
+  isinf := F64.isinf
+  identical := (· == ·)
+  ofInt := F64.ofInt
+  sin := id
+  cos := id
+  sinpi := id
+  cospi := id
+  sinh := id
+  cosh := id
+  tan := id
+  tanh := id
+  asinh := id
+  muladd := F64.muladd
+  exp := id
+  expm1 := id
+  exp2 := id
+  exp10 := id
+  log := id
+  log1p := id
+  sqrt := sqrt_F64
+  abs := F64.abs
+  copysign := Fl64.copysign
+  round := id
+  eps := fun _ => F64.eps
+  nextfloat := F64.nextfloat
+  prevfloat := F64.prevfloat
+  exponent := exponent_F64
+  ldexp := fun x _ => x
+  floatmin := F64.floatmin
+  floatmax := F64.floatmax
+  pi := Fl64.pi
+
+open JuliaLean.Float JuliaLean.base.complex in
+theorem complexTrigFaithful_refuted : ¬ ComplexTrigFaithful := by
+  intro claim
+  let z : ComplexModel.Cx F64 := ⟨F64.ofInt 200, F64.floatmax⟩
+  let large := F64.ofInt 711
+  have error : ComplexModel.tanh tangentWitnessOps large z = .error (.domainError "sin") := by
+    have hreal : F64.isnan (F64.ofInt 200) = false := by decide
+    have hlarge : F64.lt large (F64.mul (F64.ofInt 4) (F64.abs (F64.ofInt 200))) = true := by decide
+    have hfinite : F64.isfinite F64.floatmax = true := by decide
+    have htwo : F64.ofInt 2 = Fl64.two := by decide
+    have hdouble : F64.mul (F64.ofInt 2) (F64.abs F64.floatmax) = Fl64.inf :=
+      htwo ▸ JuliaLean.Proofs.base.complex.floatmax_double_overflows
+    have hinf : F64.isinf Fl64.inf = true := by decide
+    have hnan : F64.isnan Fl64.inf = false := by decide
+    simp only [ComplexModel.tanh, tangentWitnessOps, z, hreal, hlarge, hfinite, hdouble,
+      checkedFloatTrig, hinf, hnan, Bool.false_and, Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
+  obtain ⟨r, hr⟩ := (claim F64 tangentWitnessOps id id id id id id id Except.ok large z).2.2.2.2.2.2.2.2.1
+  rw [error] at hr
+  contradiction
 
 def ComplexConversionsFaithful : Prop :=
   (∀ (α : Type) (rr ri : α → α) z,
@@ -715,12 +791,12 @@ namespace JuliaLean.NumbersCov.Rows.Complex
 open JuliaLean JuliaLean.NumbersCov JuliaLean.NumbersCov.Rows
 
 def P587 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) x,
-  @m587 α o x = ⟨o.cos x, o.sin x⟩
+  @m587 α o x = (o.sincosResult x).map (fun (s, c) => ⟨c, s⟩)
 theorem p587 : P587 := by simp [P587, m587, ComplexModel.cis]
 def P592 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) z, HasResult (@m592 α o z)
 theorem p592 : P592 := by simp [P592, HasResult]
 def P618 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) x,
-  @m618 α o x = ⟨o.cospi x, o.sinpi x⟩
+  @m618 α o x = (o.sincospiResult x).map (fun (s, c) => ⟨c, s⟩)
 theorem p618 : P618 := by simp [P618, m618, ComplexModel.cispi]
 def P620 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) z, HasResult (@m620 α o z)
 theorem p620 : P620 := by simp [P620, HasResult]
@@ -784,7 +860,7 @@ def P905 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) z, HasResult 
 theorem p905 : P905 := by simp [P905, HasResult]
 def P923 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) z, HasResult (@m923 α o z)
 theorem p923 : P923 := by simp [P923, HasResult]
-def P943 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) (t : C α → C α) z,
+def P943 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) (t : C α → Jl (C α)) z,
   HasResult (@m943 α o t z)
 theorem p943 : P943 := by simp [P943, HasResult]
 def P949 : Prop := ∀ (α : Type) (o : ComplexModel.ScalarOps α) (s : C α → C α) z,

@@ -13,7 +13,11 @@ import JuliaLean.Proofs.base.int
 import JuliaLean.Proofs.base.checked
 import JuliaLean.Proofs.base.div
 import JuliaLean.Proofs.base.multinverses
+import JuliaLean.Proofs.base.intfuncs.integer_printing
+import JuliaLean.Proofs.base.intfuncs.RTierHelpers
+import JuliaLean.Proofs.base.intfuncs.DigitsRTierHelpers
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Specifications of `base/intfuncs.jl`
@@ -2349,7 +2353,7 @@ private theorem foldlM_const_step {S A B : Type} (step : S → Jl S) :
     | error _ => rfl
     | ok s' => exact foldlM_const_step step xs ys s' h
 
-private theorem repeatM_succ {S : Type} (n : Nat) (step : S → Jl S) (s : S) :
+theorem repeatM_succ {S : Type} (n : Nat) (step : S → Jl S) (s : S) :
     JuliaLean.base.intfuncs.repeatM (n + 1) step s = (step s).bind (JuliaLean.base.intfuncs.repeatM n step) := by
   unfold JuliaLean.base.intfuncs.repeatM
   rw [foldlM_const_step step (List.range (n + 1)) (0 :: List.range n) s (by simp)]
@@ -2958,7 +2962,7 @@ private theorem ctlz_int_val {t : IntTy} (x : JInt t) :
   have hbits : t.bits ≤ 128 := by cases t <;> decide
   exact (lit_i64_val_of_bounds _ (by omega) (by omega)).symm
 
-private theorem cttz_int_val {t : IntTy} (x : JInt t) :
+theorem cttz_int_val {t : IntTy} (x : JInt t) :
     (JuliaLean.base.int.cttz_int x).val = (JuliaLean.base.int.trailing_zeros x).val := by
   unfold JuliaLean.base.int.trailing_zeros
   rw [JuliaLean.Proofs.base.int.remT_val]
@@ -3065,7 +3069,7 @@ theorem prevpowTwoExact_proven : PrevpowTwoExact := by
     exact wrapInt_of_inRange t _ ⟨by omega, by omega⟩
   exact ⟨k, hval, by rw [hval]; exact hpow_le, by rw [hval]; exact hpow_gt⟩
 
-private theorem countP_range_succ_testBit (w p : Nat) :
+theorem countP_range_succ_testBit (w p : Nat) :
     (List.range (w + 1)).countP (fun i => p.testBit i) =
       (if p % 2 = 1 then 1 else 0) + (List.range w).countP (fun i => (p / 2).testBit i) := by
   rw [List.range_succ_eq_map, List.countP_cons, List.countP_map]
@@ -3074,7 +3078,7 @@ private theorem countP_range_succ_testBit (w p : Nat) :
   rw [hfn, Nat.testBit_zero]
   rcases Nat.mod_two_eq_zero_or_one p with h | h <;> simp [h] <;> omega
 
-private theorem countP_range_testBit_eq_zero : ∀ (w p : Nat), p < 2 ^ w →
+theorem countP_range_testBit_eq_zero : ∀ (w p : Nat), p < 2 ^ w →
     ((List.range w).countP (fun i => p.testBit i) = 0 ↔ p = 0)
   | 0, p, hp => by simp at hp ⊢; omega
   | w + 1, p, hp => by
@@ -3399,13 +3403,13 @@ private theorem lit_i64_val_of_nat_le_128 (n : Nat) (h : n ≤ 128) :
     (JuliaLean.base.int.lit .i64 (n : Int)).val = (n : Int) :=
   lit_i64_val_of_bounds (n : Int) (by omega) (by omega)
 
-private theorem bitsOps_trailingZeros_eq (t : IntTy) (p : JInt t) :
+theorem bitsOps_trailingZeros_eq (t : IntTy) (p : JInt t) :
     (bitsOps t).trailingZeros p = (JuliaLean.base.int.cttz_int p).val.toNat := rfl
 
-private theorem bitsOps_value_eq (t : IntTy) (p : JInt t) :
+theorem bitsOps_value_eq (t : IntTy) (p : JInt t) :
     (bitsOps t).value p = p.val := rfl
 
-private theorem bitsOps_shiftRight_eq (t : IntTy) (p : JInt t) (n : Nat) :
+theorem bitsOps_shiftRight_eq (t : IntTy) (p : JInt t) (n : Nat) :
     (bitsOps t).shiftRight p n = JuliaLean.base.int.shr_Int p (JuliaLean.base.int.lit .i64 (n : Int)) := by
   rw [bitsOps, bitOps]
 
@@ -3420,9 +3424,9 @@ private theorem bitsOps_shiftRight_val (t : IntTy) (p : JInt t) (n : Nat) (h : n
 
 private theorem toNat_pos_of_pos {z : Int} (h : 0 < z) : 0 < z.toNat := by omega
 
-private theorem bits_le_128 (t : IntTy) : t.bits ≤ 128 := by cases t <;> decide
+theorem bits_le_128 (t : IntTy) : t.bits ≤ 128 := by cases t <;> decide
 
-private theorem bitsOps_trailing_shift (t : IntTy) (p : JInt t) (hp : 0 < (bitsOps t).value p) :
+theorem bitsOps_trailing_shift (t : IntTy) (p : JInt t) (hp : 0 < (bitsOps t).value p) :
     let tz := (bitsOps t).trailingZeros p
     let q := (bitsOps t).shiftRight p (tz + 1)
     0 ≤ (bitsOps t).value q ∧ ((bitsOps t).value p).toNat = 2 ^ tz * (1 + 2 * ((bitsOps t).value q).toNat) := by
@@ -3866,7 +3870,7 @@ bitstring@1140: nonprimitive inputs have no representation contract; primitive f
 -/
 
 noncomputable section
-namespace approvedRound2
+namespace approvedLayer2
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 local instance (p : Prop) : Decidable p := Classical.propDecidable p
 namespace Concrete
@@ -4178,6 +4182,71 @@ def NdigitsExact : Prop :=
     2 ≤ base.natAbs →
     ∃ count, fixedNdigitsBigBase x base pad = .ok count ∧
       DigitCount x.val base pad.val count)
+
+open JuliaLean.Reasonable
+
+def NdigitsExactReasonable : Prop :=
+  (∀ (t b p : IntTy) (x : JInt t) (base : JInt b) (pad : JInt p),
+    ReasonableJInt x → ReasonableJInt base → ReasonableJInt pad →
+    2 ≤ base.val.natAbs →
+    ∃ count, ndigitsBits digitCallees x base pad = .ok count ∧
+      DigitCount x.val base.val pad.val count) ∧
+  (∀ decimal (x base pad : Int), ReasonableInt x → ReasonableInt base → ReasonableInt pad →
+    2 ≤ base.natAbs →
+    ∃ count, bigNdigits decimal x base pad = .ok count ∧ DigitCount x base pad count) ∧
+  (∀ decimal (b p : IntTy) (x : Int) (base : JInt b) (pad : JInt p),
+    ReasonableInt x → ReasonableJInt base → ReasonableJInt pad →
+    2 ≤ base.val.natAbs →
+    ∃ count, bigNdigitsFixedBase decimal x base pad = .ok count ∧
+      DigitCount x base.val pad.val count) ∧
+  (∀ (t p : IntTy) (x : JInt t) (base : Int) (pad : JInt p),
+    ReasonableJInt x → ReasonableInt base → ReasonableJInt pad →
+    2 ≤ base.natAbs →
+    ∃ count, fixedNdigitsBigBase x base pad = .ok count ∧
+      DigitCount x.val base pad.val count)
+
+theorem NdigitsExactReasonable_weaken : NdigitsExact → NdigitsExactReasonable :=
+  fun h => ⟨fun t b p x base pad _ _ _ => h.1 t b p x base pad,
+    fun decimal x base pad _ _ _ => h.2.1 decimal x base pad,
+    fun decimal b p x base pad _ _ _ => h.2.2.1 decimal b p x base pad,
+    fun t p x base pad _ _ _ => h.2.2.2 t p x base pad⟩
+
+private theorem negativeBaseCountOneMinimal : ¬ DigitCount 1 (-128) 1 2 := by
+  intro h
+  obtain ⟨ds, hlen, hvalue, hrange, hlast⟩ :=
+    (if_neg (by decide : ¬ (0 : Int) < -128)) ▸ h.2.2
+  cases ds with
+  | nil => simp at hlen
+  | cons a tail =>
+    cases tail with
+    | nil => simp at hlen
+    | cons b rest =>
+      have hr : rest = [] := by
+        apply List.length_eq_zero_iff.mp
+        simp only [List.length_cons, Int.natCast_add, Int.natCast_succ] at hlen
+        omega
+      subst rest
+      have ha := hrange a (by simp)
+      have hb := hrange b (by simp)
+      have hbn : b ≠ 0 := by simpa using hlast (by decide)
+      have hbpos := hb.2.1 (by decide)
+      change a + -128 * (b + -128 * 0) = 1 at hvalue
+      have haabs := ha.1
+      change a.natAbs < 128 at haabs
+      omega
+
+theorem NdigitsExactReasonable_refuted : ¬ NdigitsExactReasonable := by
+  intro h
+  let x := JuliaLean.base.int.lit .u8 1
+  let base := JuliaLean.base.int.typemin .i8
+  let pad := JuliaLean.base.int.lit .i64 1
+  obtain ⟨count, hrun, hcount⟩ :=
+    h.1 .u8 .i8 .i64 x base pad (by decide) (by decide) (by decide) (by decide)
+  have hactual : ndigitsBits digitCallees x base pad = .ok 2 := by decide +kernel
+  have heq : count = 2 := Except.ok.inj (hrun.symm.trans hactual)
+  rw [heq] at hcount
+  exact negativeBaseCountOneMinimal hcount
+
 def DefaultDecimalGeneric : Prop :=
   (∀ (t : IntTy) (x : JInt t), ∃ count,
     ndigitsDecimal_Integer (JuliaLean.base.int.lit .i64 10) ndigitsPositiveBits x = .ok count ∧
@@ -5294,8 +5363,8 @@ def FormattingMemorySafeFull : Prop :=
   JuliaLean.Proofs.base.intfuncs.AppendDecimalDigits ∧
   JuliaLean.Proofs.base.intfuncs.AppendNineDigitsSpec ∧
   JuliaLean.Proofs.base.intfuncs.AppendFastSpec
-end approvedRound2
-namespace approvedRound3
+end approvedLayer2
+namespace approvedLayer3
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 open JuliaLean.base.div
 local instance (p : Prop) : Decidable p := Classical.propDecidable p
@@ -6936,33 +7005,33 @@ theorem largeBaseSingleDigit_proven : LargeBaseSingleDigit := by
   · have hresult := largeBaseSingleDigit_oversized_proven t b x base hbase hx hlt hfit
     simpa [hfit] using hresult
 
-end approvedRound3
-namespace approvedRound5
+end approvedLayer3
+namespace approvedLayer5
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 open JuliaLean.base.rational JuliaLean.base.float JuliaLean.base.multinverses
 local instance (p : Prop) : Decidable p := Classical.propDecidable p
 
-namespace intfuncsRound3
-abbrev BigRat := JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.BigRat
+namespace intfuncsLayer3
+abbrev BigRat := JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.BigRat
 abbrev BigRatValid (x : BigRat) : Prop :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.BigRatValid x
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.BigRatValid x
 abbrev ExactRatOrOverflow {t : IntTy} (result : Jl (Rat t)) (n d : Int) : Prop :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.ExactRatOrOverflow (t := t) result n d
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.ExactRatOrOverflow (t := t) result n d
 abbrev BigRatResult (result : Jl BigRat) (n d : Int) : Prop :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.BigRatResult result n d
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.BigRatResult result n d
 abbrev gcdNumerator (xs : List (Int × Int)) : Int :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.gcdNumerator xs
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.gcdNumerator xs
 abbrev gcdDenominator (xs : List (Int × Int)) : Int :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.gcdDenominator xs
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.gcdDenominator xs
 abbrev lcmNumerator (xs : List (Int × Int)) : Int :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.lcmNumerator xs
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.lcmNumerator xs
 abbrev lcmDenominator (xs : List (Int × Int)) : Int :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.lcmDenominator xs
-end intfuncsRound3
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.lcmDenominator xs
+end intfuncsLayer3
 
 namespace Concrete
 def arrayReduce {R : Type} : ArrayReduceCallees (List R) R :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound2.Concrete.arrayReduce
+  JuliaLean.Proofs.base.intfuncs.approvedLayer2.Concrete.arrayReduce
 abbrev BigRat := Rational Int
 
 def oneIntCall (x : Int) : Jl Int :=
@@ -7014,7 +7083,7 @@ def ratOneOfType (t : IntTy) : Rat t :=
     intro e he
     cases t <;> simp [ratOneType, convertIntToRat, oneInt, oneIntCall,
       JuliaLean.base.int.okOf, JuliaLean.base.number.oneType,
-      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber,
+      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber_eq,
       JuliaLean.base.number.convertSame, rationalIntAsSource, JInt.convert,
       IntTy.min, IntTy.max, IntTy.signed, IntTy.bits, Bind.bind, Except.bind,
       Pure.pure, Except.pure] at he)
@@ -7028,7 +7097,7 @@ def ratZeroOfType (t : IntTy) : Rat t :=
     cases t <;> simp [ratZeroType, convertIntToRat, oneInt, oneIntCall,
       JuliaLean.base.int.okOf, JuliaLean.base.number.zeroType,
       JuliaLean.base.number.oneType, JuliaLean.base.number.oneValue,
-      JuliaLean.base.number.convertNumber, JuliaLean.base.number.convertSame,
+      JuliaLean.base.number.convertNumber_eq, JuliaLean.base.number.convertSame,
       rationalIntAsSource, JInt.convert, IntTy.min, IntTy.max, IntTy.signed,
       IntTy.bits, Bind.bind, Except.bind, Pure.pure, Except.pure] at he)
 
@@ -7101,7 +7170,7 @@ def ratArrayLcm {t : IntTy} (xs : List (Rat t)) :=
        reduce := arrayReduce
        lcm := ratLcm } : LcmArrayCallees (List (Rat t)) (Rat t)) xs
 
-def bigRatio := JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.bigRatio
+def bigRatio := JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.bigRatio
 
 def convertIntToBigRat (z : Int) : Jl BigRat :=
   JuliaLean.base.number.convertNumber
@@ -7118,7 +7187,7 @@ def bigRatOne (x : BigRat) : BigRat :=
     intro e he
     simp [bigRatOneCall, bigRatOneType, convertIntToBigRat, oneInt, oneIntCall,
       JuliaLean.base.number.oneValue, JuliaLean.base.number.oneType,
-      JuliaLean.base.number.convertSame, JuliaLean.base.number.convertNumber,
+      JuliaLean.base.number.convertSame, JuliaLean.base.number.convertNumber_eq,
       rationalIntAsSource, Bind.bind, Except.bind, Pure.pure, Except.pure] at he)
 
 def bigRatNeg (x : BigRat) : BigRat :=
@@ -7141,8 +7210,8 @@ def GcdArrayRealNative : Prop :=
     let args := xs.map (fun x => (x.num.val,x.den.val))
     let result := gcd_Array_Real ⟨Concrete.arrayReduce, Concrete.ratGcd, Concrete.ratZeroOfType t⟩ xs
     if xs.any (fun x => decide (x.den.val = 0)) then argumentError result
-    else intfuncsRound3.ExactRatOrOverflow result
-      (intfuncsRound3.gcdNumerator args) (intfuncsRound3.gcdDenominator args)
+    else intfuncsLayer3.ExactRatOrOverflow result
+      (intfuncsLayer3.gcdNumerator args) (intfuncsLayer3.gcdDenominator args)
 
 def LcmArrayExact : Prop :=
   (∀ (t : IntTy) (xs : List (JInt t)),
@@ -7153,13 +7222,13 @@ def LcmArrayRealNativeAnyError : Prop :=
   ∀ (t : IntTy) (xs : List (Rat t)), (∀ x ∈ xs, Normalized x) →
     let args := xs.map (fun x => (x.num.val,x.den.val))
     if xs.isEmpty then
-      ∃ e, JuliaLean.Proofs.base.intfuncs.approvedRound5.Concrete.ratArrayLcm xs = .error e
+      ∃ e, JuliaLean.Proofs.base.intfuncs.approvedLayer5.Concrete.ratArrayLcm xs = .error e
     else if xs.any (fun x => decide (x.den.val = 0)) ∧ xs.any (fun x => decide (x.den.val ≠ 0)) then
-      ∃ e, JuliaLean.Proofs.base.intfuncs.approvedRound5.Concrete.ratArrayLcm xs = .error e
-    else JuliaLean.Proofs.base.intfuncs.approvedRound5.intfuncsRound3.ExactRatOrOverflow
-      (JuliaLean.Proofs.base.intfuncs.approvedRound5.Concrete.ratArrayLcm xs)
-      (JuliaLean.Proofs.base.intfuncs.approvedRound5.intfuncsRound3.lcmNumerator args)
-      (JuliaLean.Proofs.base.intfuncs.approvedRound5.intfuncsRound3.lcmDenominator args)
+      ∃ e, JuliaLean.Proofs.base.intfuncs.approvedLayer5.Concrete.ratArrayLcm xs = .error e
+    else JuliaLean.Proofs.base.intfuncs.approvedLayer5.intfuncsLayer3.ExactRatOrOverflow
+      (JuliaLean.Proofs.base.intfuncs.approvedLayer5.Concrete.ratArrayLcm xs)
+      (JuliaLean.Proofs.base.intfuncs.approvedLayer5.intfuncsLayer3.lcmNumerator args)
+      (JuliaLean.Proofs.base.intfuncs.approvedLayer5.intfuncsLayer3.lcmDenominator args)
 
 def GcdxUnaryAvailable : Prop :=
   (∀ (t : IntTy) (a : JInt t),
@@ -7172,7 +7241,7 @@ def GcdxUnaryAvailable : Prop :=
   (∀ a : Int, ∃ d u, gcdx_Unary (gcd_Unary_Integer bigOps.checkedAbs)
     bigIntOps.signbit Concrete.oneInt bigOps.neg a = .ok (d,u) ∧
     d = (a.natAbs : Int) ∧ a*u = d) ∧
-  (∀ a : Concrete.BigRat, intfuncsRound3.BigRatValid a → ∃ d u,
+  (∀ a : Concrete.BigRat, intfuncsLayer3.BigRatValid a → ∃ d u,
     Concrete.bigRatGcdxUnary a = .ok (d,u) ∧
     d.num = (a.num.natAbs : Int) ∧ d.den = a.den ∧ u.den = 1 ∧ a.num*u.num = d.num)
 
@@ -7231,19 +7300,19 @@ theorem gcdxUnaryAvailable_proven : GcdxUnaryAvailable := by
       Int.natAbs_of_nonneg hvalid.1
     have hden : ¬ a.den < 0 := by omega
     have hdivgcd :
-        JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.bigDivgcd
+        JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.bigDivgcd
           (a.num.natAbs : Int) a.den =
           .ok ((a.num.natAbs : Int), a.den) := by
-      unfold JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.bigDivgcd divgcdSource
+      unfold JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.bigDivgcd divgcdSource
       simp only [gcd_Integer_bigOps_eq, Bind.bind, Except.bind, Pure.pure, Except.pure]
       simp [bigOps, gcdMath, Int.natAbs_natCast, hvalid.1, hvalid.2,
         Int.tdiv_one, Except.pure, Bind.bind, Except.bind, Pure.pure, Functor.map, id]
       all_goals rfl
     have hratio :
-        JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.bigRatio
+        JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.bigRatio
           (a.num.natAbs : Int) a.den =
           .ok (unsafeRationalSameSource (a.num.natAbs : Int) a.den) := by
-      unfold JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.bigRatio
+      unfold JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.bigRatio
         rationalSameSource constructSource
       simp only [bigIntOps, hzero, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure]
       rw [hdivgcd]
@@ -7260,13 +7329,7 @@ theorem gcdxUnaryAvailable_proven : GcdxUnaryAvailable := by
       simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
       exact hratio
     have hone : Concrete.bigRatOne a = unsafeRationalSameSource 1 1 := by
-      unfold Concrete.bigRatOne
-      simp [Concrete.bigRatOneCall, Concrete.bigRatOneType, Concrete.convertIntToBigRat,
-        Concrete.oneInt, Concrete.oneIntCall, JuliaLean.base.int.okOf,
-        JuliaLean.base.number.oneValue, JuliaLean.base.number.oneType,
-        JuliaLean.base.number.convertNumber, JuliaLean.base.number.convertSame,
-        rationalIntAsSource, unsafeRationalSameSource, unsafeRationalTypeSource,
-        Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rfl
     have hsign : signbitRatSource bigIntOps.signbit a = decide (a.num < 0) := rfl
     let d := unsafeRationalSameSource (a.num.natAbs : Int) a.den
     let u := if signbitRatSource bigIntOps.signbit a
@@ -7303,7 +7366,7 @@ theorem gcdxUnaryAvailable_proven : GcdxUnaryAvailable := by
           simp [hsign, hnonneg]
         simp [u, hfalse, hsign, d, unsafeRationalSameSource, unsafeRationalTypeSource,
           Int.natAbs_of_nonneg hnonneg, Bind.bind, Pure.pure, Functor.map, id] <;> omega
-theorem rationalUnaryAllWidthsRound5_proven : approvedRound3.RationalUnaryAllWidths := by
+theorem rationalUnaryAllWidthsLayer5_proven : approvedLayer3.RationalUnaryAllWidths := by
   refine ⟨?_, ?_⟩
   · intro t x hx
     have habs := checkedAbsBits_exact t x.num
@@ -7363,20 +7426,20 @@ theorem rationalUnaryAllWidthsRound5_proven : approvedRound3.RationalUnaryAllWid
             exact hnval.symm
           · apply Subtype.ext
             rfl
-      have hrun : approvedRound3.Concrete.ratUnary x = .ok q := by
-        unfold approvedRound3.Concrete.ratUnary gcd_Unary_Rational
+      have hrun : approvedLayer3.Concrete.ratUnary x = .ok q := by
+        unfold approvedLayer3.Concrete.ratUnary gcd_Unary_Rational
         simp only [JuliaLean.base.rational.numeratorRationalSource,
           JuliaLean.base.rational.denominatorRationalSource, hn, Bind.bind, Except.bind]
         exact hratio
-      unfold approvedRound3.ExactRatOrOverflow
+      unfold approvedLayer3.ExactRatOrOverflow
       rw [if_pos ⟨hfit, x.den.property⟩]
       exact ⟨q, hrun, by simpa [q] using hnval, rfl⟩
     · have hnot : ¬ (fits t (x.num.val.natAbs : Int) ∧ fits t x.den.val) :=
         fun h => hfit h.1
       rw [if_neg hfit] at habs
-      unfold approvedRound3.ExactRatOrOverflow
+      unfold approvedLayer3.ExactRatOrOverflow
       rw [if_neg hnot]
-      unfold approvedRound3.Concrete.ratUnary gcd_Unary_Rational
+      unfold approvedLayer3.Concrete.ratUnary gcd_Unary_Rational
       simp only [JuliaLean.base.rational.numeratorRationalSource,
         JuliaLean.base.rational.denominatorRationalSource] at ⊢
       cases hcall : JuliaLean.base.checked.checkedAbsBits x.num with
@@ -7402,7 +7465,7 @@ theorem rationalUnaryAllWidthsRound5_proven : approvedRound3.RationalUnaryAllWid
       have hfirst : r = d := congrArg Prod.fst heq
       cases hfirst
       exact hUnary
-theorem gcdLcmUnaryRound5_proven : approvedRound3.GcdUnaryExact := by
+theorem gcdLcmUnaryLayer5_proven : approvedLayer3.GcdUnaryExact := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro t x
     have habs := checkedAbsBits_exact t x
@@ -7412,7 +7475,7 @@ theorem gcdLcmUnaryRound5_proven : approvedRound3.GcdUnaryExact := by
     exact JuliaLean.Proofs.base.intfuncs.gcdUnaryExact_proven.2.1 x
   · intro t x hx
     simpa [JuliaLean.base.intfuncs.lcm_Unary] using
-      rationalUnaryAllWidthsRound5_proven.1 t x hx
+      rationalUnaryAllWidthsLayer5_proven.1 t x hx
   · intro a ha
     obtain ⟨d, u, hcall, hdnum, hdden, _, _⟩ :=
       gcdxUnaryAvailable_proven.2.2 a ha
@@ -7432,27 +7495,27 @@ theorem gcdLcmUnaryRound5_proven : approvedRound3.GcdUnaryExact := by
         rfl
     refine ⟨d, ?_, hdnum, hdden⟩
     simpa [JuliaLean.base.intfuncs.lcm_Unary,
-      approvedRound3.Concrete.bigRatUnary, Concrete.bigRatUnary,
-      approvedRound3.Concrete.bigRatio, Concrete.bigRatio] using hresult
+      approvedLayer3.Concrete.bigRatUnary, Concrete.bigRatUnary,
+      approvedLayer3.Concrete.bigRatio, Concrete.bigRatio] using hresult
 theorem negativeBaseTypeminConcrete_refuted :
-    ¬ approvedRound2.NegativeBaseTypeminBehavior := by
+    ¬ approvedLayer2.NegativeBaseTypeminBehavior := by
   intro h
   have hcall := (h .u8 .i8 (JuliaLean.base.int.lit .u8 1)
     (JuliaLean.base.int.typemin .i8) (by decide) (by decide) (by decide)).1
   have hbad :
-      JuliaLean.base.intfuncs.ndigitsZeroBits approvedRound2.Concrete.digitCallees
+      JuliaLean.base.intfuncs.ndigitsZeroBits approvedLayer2.Concrete.digitCallees
         (JuliaLean.base.int.lit .u8 1) (JuliaLean.base.int.typemin .i8) =
           .ok (JuliaLean.base.int.lit .i64 2) := by decide
   rw [hbad] at hcall
   exact (by decide : (JuliaLean.base.int.lit .i64 2) ≠
     (JuliaLean.base.int.lit .i64 1)) (Except.ok.inj hcall)
 set_option maxRecDepth 8192 in
-theorem digitsValidBaseConcrete_refuted : ¬ approvedRound2.DigitsValidBase := by
+theorem digitsValidBaseConcrete_refuted : ¬ approvedLayer2.DigitsValidBase := by
   intro h
   obtain ⟨a, ha, _, _⟩ := h.1 .i64 (JuliaLean.base.int.lit .i64 5)
     (JuliaLean.base.int.typemin .i64) (by decide)
   have hbad :
-      (JuliaLean.base.intfuncs.digitsBits approvedRound2.Concrete.digitCallees
+      (JuliaLean.base.intfuncs.digitsBits approvedLayer2.Concrete.digitCallees
         .i64 (JuliaLean.base.int.lit .i64 5) (JuliaLean.base.int.typemin .i64)
         (JuliaLean.base.int.lit .i64 1)).isOk = false := by decide
   rw [ha] at hbad
@@ -7460,13 +7523,13 @@ theorem digitsValidBaseConcrete_refuted : ¬ approvedRound2.DigitsValidBase := b
 
 set_option maxRecDepth 8192 in
 theorem stringNegativeBaseConcrete_refuted :
-    ¬ approvedRound2.StringNegativeBase := by
+    ¬ approvedLayer2.StringNegativeBase := by
   intro h
   obtain ⟨s, hs, _⟩ := h.1 .u8 .i64 .i64
     (JuliaLean.base.int.lit .u8 200) (JuliaLean.base.int.lit .i64 (-2))
     (JuliaLean.base.int.lit .i64 1) (by decide) (by decide)
   have hbad :
-      (JuliaLean.base.intfuncs.stringBits approvedRound2.Concrete.digitCallees
+      (JuliaLean.base.intfuncs.stringBits approvedLayer2.Concrete.digitCallees
         (JuliaLean.base.int.lit .u8 200) (JuliaLean.base.int.lit .i64 (-2))
         (JuliaLean.base.int.lit .i64 1)).isOk = false := by decide
   rw [hs] at hbad
@@ -7519,13 +7582,13 @@ theorem gcdArrayRealNative_refuted : ¬ GcdArrayRealNative := by
   let result : Jl (Rat .i8) :=
     gcd_Array_Real ⟨Concrete.arrayReduce, Concrete.ratGcd, Concrete.ratZeroOfType .i8⟩ xs
   have hspec := h .i8 xs hnorm
-  have hnum : intfuncsRound3.gcdNumerator args = 1 := by
+  have hnum : intfuncsLayer3.gcdNumerator args = 1 := by
     decide
-  have hden : intfuncsRound3.gcdDenominator args = 1 := by
+  have hden : intfuncsLayer3.gcdDenominator args = 1 := by
     decide
   have hcall : result.isOk = false := by decide
   have hfits : fits .i8 1 ∧ fits .i8 1 := by decide
-  have hbad : ¬ intfuncsRound3.ExactRatOrOverflow result 1 1 := by
+  have hbad : ¬ intfuncsLayer3.ExactRatOrOverflow result 1 1 := by
     intro hresult
     change (if fits .i8 (1 : Int) ∧ fits .i8 (1 : Int) then
       ∃ r : Rat .i8, result = .ok r ∧ r.num.val = 1 ∧ r.den.val = 1
@@ -7535,16 +7598,16 @@ theorem gcdArrayRealNative_refuted : ¬ GcdArrayRealNative := by
     have hrOk : result.isOk = true := by rw [hr]; rfl
     rw [hcall] at hrOk
     cases hrOk
-  have hresult : intfuncsRound3.ExactRatOrOverflow result 1 1 := by
-    have hspec' : intfuncsRound3.ExactRatOrOverflow result
-        (intfuncsRound3.gcdNumerator args) (intfuncsRound3.gcdDenominator args) := by
+  have hresult : intfuncsLayer3.ExactRatOrOverflow result 1 1 := by
+    have hspec' : intfuncsLayer3.ExactRatOrOverflow result
+        (intfuncsLayer3.gcdNumerator args) (intfuncsLayer3.gcdDenominator args) := by
       simpa [GcdArrayRealNative, xs, args, result, hxden, hyden] using hspec
     rw [hnum, hden] at hspec'
     exact hspec'
   exact hbad hresult
 
-end approvedRound5
-namespace approvedRound6
+end approvedLayer5
+namespace approvedLayer6
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 local instance (p : Prop) : Decidable p := Classical.propDecidable p
 
@@ -7577,7 +7640,7 @@ def FormattingWritersAvailable : Prop :=
     WriterNumeral (Concrete.binBits n pad neg) n.val 2 pad.val neg ∧
     WriterNumeral (Concrete.octBits n pad neg) n.val 8 pad.val neg ∧
     WriterNumeral (Concrete.hexBits n pad neg) n.val 16 pad.val neg
-end approvedRound6
+end approvedLayer6
 end
 namespace opusGcdx
 
@@ -8120,7 +8183,7 @@ theorem ringInverseUnsigned_proven : RingInverseUnsigned := fun t n _ => ring_in
 
 theorem ringInverseSigned_proven : RingInverseSigned := fun t n _ => ring_inverse t n
 
-theorem invmodRingUnboundedInput_proven : approvedRound3.InvmodRingUnboundedInput := by
+theorem invmodRingUnboundedInput_proven : approvedLayer3.InvmodRingUnboundedInput := by
   intro t n
   simp only
   have hpar : (JuliaLean.base.int.lit t n).val % 2 = n % 2 := by
@@ -8170,8 +8233,8 @@ theorem fmod_inverse (n m x v : Int) (hm : m ≠ 0) (hb : n * x + m * v = 1) :
     have : ((x.fmod m).tdiv m).natAbs = 0 := by rw [Int.natAbs_tdiv]; exact h0
     omega
 
-theorem bigInvmod_spec (n m : Int) : InverseResult n m (approvedRound3.Concrete.bigInvmod n m) := by
-  unfold InverseResult approvedRound3.Concrete.bigInvmod invmod_Integer
+theorem bigInvmod_spec (n m : Int) : InverseResult n m (approvedLayer3.Concrete.bigInvmod n m) := by
+  unfold InverseResult approvedLayer3.Concrete.bigInvmod invmod_Integer
   by_cases hm : m = 0
   · rw [if_pos (Or.inl hm)]; simp [hm]; trivial
   obtain ⟨d, u, v, hg, hd, hb, _⟩ := opusGcdx.gcdxBezout_big n m
@@ -8188,7 +8251,7 @@ theorem bigInvmod_spec (n m : Int) : InverseResult n m (approvedRound3.Concrete.
     simp only [hd1, decide_false, Bool.not_false, if_true]
     trivial
 
-theorem invmodUnbounded_proven : approvedRound3.InvmodUnbounded :=
+theorem invmodUnbounded_proven : approvedLayer3.InvmodUnbounded :=
   ⟨bigInvmod_spec, fun _ n m => bigInvmod_spec n m.val, fun _ n m => bigInvmod_spec n.val m⟩
 
 end opusInvmod
@@ -9010,9 +9073,9 @@ theorem fmod_spec_eq (a m : Int) (hm : m ≠ 0) : fmod a m = a.fmod m := by
 
 /-- `mod(x, y)` for any BitInteger `x` and an unsigned modulus `y` is the floored remainder. -/
 theorem modMixed_unsigned_modulus (s t : IntTy) (ht : t.signed = false) (x : JInt s) (y : JInt t) :
-    approvedRound2.Concrete.modMixed x y =
+    approvedLayer2.Concrete.modMixed x y =
       if y.val = 0 then .error .divideError else .ok (fmod x.val y.val) := by
-  unfold approvedRound2.Concrete.modMixed
+  unfold approvedLayer2.Concrete.modMixed
   cases hs : s.signed
   · rw [if_pos (by rw [ht])]
     have hsame : s.signed = t.signed := by rw [hs, ht]
@@ -9065,9 +9128,9 @@ theorem modMixed_unsigned_modulus (s t : IntTy) (ht : t.signed = false) (x : JIn
 /-- `mod(x::Unsigned, y::Signed)` is the floored remainder. -/
 theorem modMixed_unsigned_signed (s t : IntTy) (hs : s.signed = false) (ht : t.signed = true)
     (x : JInt s) (y : JInt t) :
-    approvedRound2.Concrete.modMixed x y =
+    approvedLayer2.Concrete.modMixed x y =
       if y.val = 0 then .error .divideError else .ok (fmod x.val y.val) := by
-  unfold approvedRound2.Concrete.modMixed
+  unfold approvedLayer2.Concrete.modMixed
   rw [if_neg (by rw [hs, ht]; decide), if_neg (by rw [hs]; decide)]
   have hm := (JuliaLean.Proofs.base.int.modMixed_proven promotedRem promotedRem_spec).2 s t hs ht x y
   have heq : JuliaLean.base.div.modMixedUnsignedSigned x y =
@@ -9120,9 +9183,9 @@ theorem fmod_pow_unit (X m : Int) (h : m.natAbs = 1) : X.fmod m = 0 := by
     exact this
 
 theorem bigPowermod_spec (x p m : Int) (hp : 0 ≤ p) (hm : m ≠ 0) :
-    approvedRound3.Concrete.bigPowermod x p m = .ok (fmod (x ^ p.toNat) m) := by
+    approvedLayer3.Concrete.bigPowermod x p m = .ok (fmod (x ^ p.toNat) m) := by
   rw [opusModMixed.fmod_spec_eq _ _ hm]
-  unfold approvedRound3.Concrete.bigPowermod powermod_Integer
+  unfold approvedLayer3.Concrete.bigPowermod powermod_Integer
   by_cases hp0 : p = 0
   · subst hp0
     show (if (0 : Int) = 0 then JuliaLean.base.rational.bigIntOps.mod 1 m else _) = _
@@ -9194,7 +9257,7 @@ theorem convert_ok' (t : IntTy) (z : Int) (h : t.min ≤ z ∧ z ≤ t.max) :
   unfold JInt.convert; rw [dif_pos h]
 
 theorem powermod128_spec (t : IntTy) (x p : Int) (m : JInt t) (hp : 0 ≤ p) (hm : m.val ≠ 0) :
-    ∃ r, powermod_128 Subtype.val approvedRound3.Concrete.bigPowermod (JInt.convert (t.name) t) x p m = .ok r ∧
+    ∃ r, powermod_128 Subtype.val approvedLayer3.Concrete.bigPowermod (JInt.convert (t.name) t) x p m = .ok r ∧
       r.val = fmod (x ^ p.toNat) m.val := by
   have hf := fmod_fits_mod t (x ^ p.toNat) m hm
   refine ⟨⟨_, hf⟩, ?_, by rw [opusModMixed.fmod_spec_eq _ _ hm]⟩
@@ -9204,11 +9267,11 @@ theorem powermod128_spec (t : IntTy) (x p : Int) (m : JInt t) (hp : 0 ≤ p) (hm
 
 theorem powermodNonnegative_big :
     (∀ x p m : Int, 0 ≤ p → m ≠ 0 →
-      approvedRound3.Concrete.bigPowermod x p m = .ok (fmod (x ^ p.toNat) m)) ∧
+      approvedLayer3.Concrete.bigPowermod x p m = .ok (fmod (x ^ p.toNat) m)) ∧
     (∀ (s e : IntTy) (x : JInt s) (p : JInt e) (m : Int), 0 ≤ p.val → m ≠ 0 →
-      approvedRound3.Concrete.bigPowermod x.val p.val m = .ok (fmod (x.val ^ p.val.toNat) m)) ∧
+      approvedLayer3.Concrete.bigPowermod x.val p.val m = .ok (fmod (x.val ^ p.val.toNat) m)) ∧
     (∀ (t : IntTy) (x p : Int) (m : JInt t), t.bits = 128 → 0 ≤ p → m.val ≠ 0 →
-      ∃ r, powermod_128 Subtype.val approvedRound3.Concrete.bigPowermod (JInt.convert (t.name) t) x p m = .ok r ∧
+      ∃ r, powermod_128 Subtype.val approvedLayer3.Concrete.bigPowermod (JInt.convert (t.name) t) x p m = .ok r ∧
         r.val = fmod (x ^ p.toNat) m.val) :=
   ⟨bigPowermod_spec, fun _ _ x p m hp hm => bigPowermod_spec x.val p.val m hp hm,
     fun t x p m _ hp hm => powermod128_spec t x p m hp hm⟩
@@ -9410,9 +9473,9 @@ end opusPowFixed
 namespace opusPowInst
 
 theorem modMixed_same (s u : IntTy) (h : s.signed = u.signed) (x : JInt s) (y : JInt u) :
-    approvedRound2.Concrete.modMixed x y =
+    approvedLayer2.Concrete.modMixed x y =
       if y.val = 0 then .error .divideError else .ok (fmod x.val y.val) := by
-  unfold approvedRound2.Concrete.modMixed
+  unfold approvedLayer2.Concrete.modMixed
   rw [if_pos h]
   have hx := JuliaLean.Proofs.base.int.widen_promote_left h x
   have hy := JuliaLean.Proofs.base.int.widen_promote_right h y
@@ -9438,11 +9501,11 @@ theorem modMixed_same (s u : IntTy) (h : s.signed = u.signed) (x : JInt s) (y : 
     · have := hfb.2 (by omega); constructor <;> omega
 
 theorem modMixed_r3 {s u : IntTy} (x : JInt s) (y : JInt u) :
-    approvedRound3.Concrete.modMixed x y = approvedRound2.Concrete.modMixed x y := Eq.trans rfl rfl
+    approvedLayer3.Concrete.modMixed x y = approvedLayer2.Concrete.modMixed x y := Eq.trans rfl rfl
 
 /-- Every mixed `mod` of two BitIntegers is the floored remainder. -/
 theorem modMixed_all (s u : IntTy) (x : JInt s) (y : JInt u) :
-    approvedRound2.Concrete.modMixed x y =
+    approvedLayer2.Concrete.modMixed x y =
       if y.val = 0 then .error .divideError else .ok (fmod x.val y.val) := by
   cases hs : s.signed <;> cases hu : u.signed
   · exact modMixed_same s u (by rw [hs, hu]) x y
@@ -9491,7 +9554,7 @@ theorem widen_some (t : IntTy) (h : t.bits ≠ 128) :
   cases t <;> simp [IntTy.bits] at h <;> exact ⟨_, rfl, by decide, by decide, by decide, by decide⟩
 
 theorem wide_spec (c : NumberCallees) (hc : ∀ {s u : IntTy} (x : JInt s) (y : JInt u),
-      c.mixedMod x y = approvedRound2.Concrete.modMixed x y)
+      c.mixedMod x y = approvedLayer2.Concrete.modMixed x y)
     (t : IntTy) (h : t.bits ≠ 128) (m : JInt t) (a b : JInt t.toUnsigned)
     (ha : 0 ≤ a.val) (ha1 : a.val < (m.val.natAbs : Int)) (hb : 0 ≤ b.val) (hb1 : b.val < (m.val.natAbs : Int))
     (mm : JInt t.toUnsigned) (hmm : mm.val = (m.val.natAbs : Int)) :
@@ -9589,7 +9652,7 @@ theorem lit_toU (t : IntTy) : (JuliaLean.base.int.lit t.toUnsigned 1).val = 1 �
   cases t <;> decide
 
 theorem mod1_spec (t : IntTy) (m : JInt t) (hm : m.val ≠ 0) :
-    ∃ r, (approvedRound3.Concrete.modMixed (JuliaLean.base.int.lit t 1) m >>= JInt.convert (t.name) t) =
+    ∃ r, (approvedLayer3.Concrete.modMixed (JuliaLean.base.int.lit t 1) m >>= JInt.convert (t.name) t) =
       Except.ok r ∧ r.val = (1 : Int).fmod m.val := by
   have hf := opusBigPow.fmod_fits_mod t 1 m hm
   refine ⟨⟨_, hf⟩, ?_, rfl⟩
@@ -9625,10 +9688,10 @@ theorem toI_hyp (t : IntTy) (m : JInt t) (rr : JInt t.toUnsigned) (h0 : 0 ≤ rr
     ∃ r, JInt.convert (t.name) t rr.val = .ok r ∧ r.val = rr.val :=
   ⟨⟨rr.val, toI_fits t m rr.val h0 h1⟩, opusBigPow.convert_ok' t _ _, rfl⟩
 
-theorem mixedPowermod_small (g : approvedRound3.Concrete.GmpPrimitives) (t : IntTy) (x p : Int) (m : JInt t)
+theorem mixedPowermod_small (g : approvedLayer3.Concrete.GmpPrimitives) (t : IntTy) (x p : Int) (m : JInt t)
     (h128 : ¬ t.bits = 128) (hp : 0 ≤ p) (hm : m.val ≠ 0) :
-    ∃ r, approvedRound3.Concrete.mixedPowermod g x p m = .ok r ∧ r.val = fmod (x ^ p.toNat) m.val := by
-  unfold approvedRound3.Concrete.mixedPowermod
+    ∃ r, approvedLayer3.Concrete.mixedPowermod g x p m = .ok r ∧ r.val = fmod (x ^ p.toNat) m.val := by
+  unfold approvedLayer3.Concrete.mixedPowermod
   rw [if_neg h128]
   have hu := uabs_val m
   have hle := natAbs_le_toU t m
@@ -9646,14 +9709,14 @@ theorem mixedPowermod_small (g : approvedRound3.Concrete.GmpPrimitives) (t : Int
           else Except.ok (x.fmod (m.val.natAbs : Int))) >>= JInt.convert (t.toUnsigned.name) t.toUnsigned) = _
       rw [if_neg (by omega)]
       exact opusBigPow.convert_ok' _ _ hfitx, rfl⟩
-    (fun a b ha ha1 hb hb1 => wide_spec (approvedRound3.Concrete.numberCallees g)
+    (fun a b ha ha1 hb hb1 => wide_spec (approvedLayer3.Concrete.numberCallees g)
       (fun x y => modMixed_r3 x y) t h128 m a b ha ha1 hb hb1 _ hu)
     (magic_hyp t m hm)
     (fun rr h0 h1 => toI_hyp t m rr h0 h1)
 
-theorem powermodBits_nonneg (g : approvedRound3.Concrete.GmpPrimitives) (hg : approvedRound3.Concrete.GmpDocs g)
+theorem powermodBits_nonneg (g : approvedLayer3.Concrete.GmpPrimitives) (hg : approvedLayer3.Concrete.GmpDocs g)
     (s e t : IntTy) (x : JInt s) (p : JInt e) (m : JInt t) (hp : 0 ≤ p.val) (hm : m.val ≠ 0) :
-    ∃ y, powermodBits (approvedRound3.Concrete.numberCallees g) x p m = .ok y ∧
+    ∃ y, powermodBits (approvedLayer3.Concrete.numberCallees g) x p m = .ok y ∧
       y.val = fmod (x.val ^ p.val.toNat) m.val := by
   unfold powermodBits
   by_cases h128 : t.bits = 128
@@ -9677,25 +9740,25 @@ theorem powermodBits_nonneg (g : approvedRound3.Concrete.GmpPrimitives) (hg : ap
     (shift_bits e)
     (mod1_spec t m hm) (fun _ => (lit_toU t).1) (fun _ => (lit_toU t).2.1) hu
     ⟨⟨_, hfitx⟩, by
-      show (approvedRound3.Concrete.modMixed x (JuliaLean.base.float.uabs m) >>=
+      show (approvedLayer3.Concrete.modMixed x (JuliaLean.base.float.uabs m) >>=
         JInt.convert (t.toUnsigned.name) t.toUnsigned) = _
       rw [modMixed_r3, modMixed_all, hu, if_neg (by omega), opusModMixed.fmod_spec_eq _ _ (by omega)]
       exact opusBigPow.convert_ok' _ _ hfitx, rfl⟩
-    (fun a b ha ha1 hb hb1 => wide_spec (approvedRound3.Concrete.numberCallees g)
+    (fun a b ha ha1 hb hb1 => wide_spec (approvedLayer3.Concrete.numberCallees g)
       (fun x y => modMixed_r3 x y) t h128 m a b ha ha1 hb hb1 _ hu)
     (magic_hyp t m hm)
     (fun rr h0 h1 => toI_hyp t m rr h0 h1)
 
-theorem mixedPowermod_spec (g : approvedRound3.Concrete.GmpPrimitives) (t : IntTy) (x p : Int) (m : JInt t)
+theorem mixedPowermod_spec (g : approvedLayer3.Concrete.GmpPrimitives) (t : IntTy) (x p : Int) (m : JInt t)
     (hp : 0 ≤ p) (hm : m.val ≠ 0) :
-    ∃ r, approvedRound3.Concrete.mixedPowermod g x p m = .ok r ∧ r.val = fmod (x ^ p.toNat) m.val := by
+    ∃ r, approvedLayer3.Concrete.mixedPowermod g x p m = .ok r ∧ r.val = fmod (x ^ p.toNat) m.val := by
   by_cases h128 : t.bits = 128
-  · unfold approvedRound3.Concrete.mixedPowermod
+  · unfold approvedLayer3.Concrete.mixedPowermod
     rw [if_pos h128]
     exact opusBigPow.powermod128_spec t x p m hp hm
   · exact mixedPowermod_small g t x p m h128 hp hm
 
-theorem powermodNonnegative_proven : approvedRound3.PowermodNonnegative :=
+theorem powermodNonnegative_proven : approvedLayer3.PowermodNonnegative :=
   ⟨fun g hg s e t x p m hp hm => powermodBits_nonneg g hg s e t x p m hp hm,
    opusBigPow.powermodNonnegative_big.1, opusBigPow.powermodNonnegative_big.2.1,
    opusBigPow.powermodNonnegative_big.2.2,
@@ -10218,7 +10281,7 @@ theorem bezoutBits_spec (t : IntTy) (ht : t.signed = true) (a b : JInt t) (hb : 
       unfold bezoutCoef
       exact de_bind _ _ hB
 
-theorem bezoutBig_spec (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRound2.Concrete.GmpDocs g)
+theorem bezoutBig_spec (g : approvedLayer2.Concrete.GmpPrimitives) (hg : approvedLayer2.Concrete.GmpDocs g)
     (a b : Int) :
     (gcdMath a b = 1 → ∃ u : Int, bezoutCoef g.gcdx (fun d : Int => decide (d = 1)) a b = .ok u ∧
       b ∣ a * u - 1) ∧
@@ -10271,23 +10334,23 @@ theorem lit_lit (r st : IntTy) (z : Int) :
     JuliaLean.Proofs.base.int.lit_val, JuliaLean.Proofs.base.int.wrapInt_wrapInt]
 
 /-- `invmod(n, m)` at every pair of fixed widths. -/
-theorem invmod_all (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRound2.Concrete.GmpDocs g)
+theorem invmod_all (g : approvedLayer2.Concrete.GmpPrimitives) (hg : approvedLayer2.Concrete.GmpDocs g)
     (s t : IntTy) (n : JInt s) (m : JInt t) :
-    InverseResult n.val m.val (invmodBits (approvedRound2.Concrete.numberCallees g) n m) := by
+    InverseResult n.val m.val (invmodBits (approvedLayer2.Concrete.numberCallees g) n m) := by
   have hmod : ∀ {a : IntTy} (x : JInt a), m.val ≠ 0 →
-      (approvedRound2.Concrete.numberCallees g).mixedMod x m = .ok (fmod x.val m.val) := by
+      (approvedLayer2.Concrete.numberCallees g).mixedMod x m = .ok (fmod x.val m.val) := by
     intro a x hm
-    show approvedRound2.Concrete.modMixed x m = _
+    show approvedLayer2.Concrete.modMixed x m = _
     rw [opusPowInst.modMixed_all, if_neg hm]
   unfold InverseResult
   by_cases hm0 : m.val = 0
   · rw [if_pos (Or.inl hm0)]
-    have : invmodBits (approvedRound2.Concrete.numberCallees g) n m = .error (.domainError "") := by
+    have : invmodBits (approvedLayer2.Concrete.numberCallees g) n m = .error (.domainError "") := by
       unfold invmodBits invmod_Integer; simp [hm0]
     rw [this]; trivial
   suffices hX : (gcdMath n.val m.val = 1 → ∃ y,
-      invmodBits (approvedRound2.Concrete.numberCallees g) n m = .ok y ∧ ModInverse n.val m.val y) ∧
-      (gcdMath n.val m.val ≠ 1 → domainError (invmodBits (approvedRound2.Concrete.numberCallees g) n m)) by
+      invmodBits (approvedLayer2.Concrete.numberCallees g) n m = .ok y ∧ ModInverse n.val m.val y) ∧
+      (gcdMath n.val m.val ≠ 1 → domainError (invmodBits (approvedLayer2.Concrete.numberCallees g) n m)) by
     by_cases h1 : gcdMath n.val m.val = 1
     · rw [if_neg (by omega)]; exact hX.1 h1
     · rw [if_pos (Or.inr h1)]; exact hX.2 h1
@@ -10365,7 +10428,7 @@ theorem invmod_all (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRou
         constructor
         · intro h1
           obtain ⟨u, hres, hdv⟩ := H.1 h1
-          have hres' : bezoutCoef (approvedRound2.Concrete.numberCallees g).gmpGcdx
+          have hres' : bezoutCoef (approvedLayer2.Concrete.numberCallees g).gmpGcdx
               (fun d : Int => decide (d = 1)) n.val m.val = .ok u := hres
           rw [hres']
           simp only [Bind.bind, Except.bind, hm0, if_false, Pure.pure, Except.pure]
@@ -10389,7 +10452,7 @@ theorem invmod_all (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRou
             rw [wrapInt_of_inRange _ _ ⟨by omega, by omega⟩]
             exact ⟨-(u / m.val), by rw [Int.mul_neg]; omega⟩
         · intro h1
-          have h2 : domainError (bezoutCoef (approvedRound2.Concrete.numberCallees g).gmpGcdx
+          have h2 : domainError (bezoutCoef (approvedLayer2.Concrete.numberCallees g).gmpGcdx
               (fun d : Int => decide (d = 1)) n.val m.val) := H.2 h1
           exact de_bind _ _ h2
       · obtain ⟨w, hW, hws, hwmin, hwmax⟩ := widen_some' s t hr h128
@@ -10409,9 +10472,9 @@ theorem invmod_all (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRou
           have huw : JuliaLean.base.int.lit w u.val = u := Subtype.ext (by
             rw [JuliaLean.Proofs.base.int.lit_val, JuliaLean.Proofs.base.int.wrapInt_val])
           simp only [Except.map, Bind.bind, Except.bind, huw]
-          rw [show (approvedRound2.Concrete.numberCallees g).mixedMod u (JuliaLean.base.int.lit w m.val) =
+          rw [show (approvedLayer2.Concrete.numberCallees g).mixedMod u (JuliaLean.base.int.lit w m.val) =
               .ok (fmod u.val m.val) by
-            show approvedRound2.Concrete.modMixed _ _ = _
+            show approvedLayer2.Concrete.modMixed _ _ = _
             rw [opusPowInst.modMixed_all, if_neg (by rw [hMw]; exact hm0), hMw]]
           simp only
           have hfe := opusModMixed.fmod_spec_eq u.val m.val hm0
@@ -10454,7 +10517,7 @@ theorem invmod_all (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRou
     · intro h1
       exact de_bind _ _ (H.2 h1)
 
-theorem invmodAllWidths_proven : approvedRound2.InvmodAllWidths := fun g hg s t n m =>
+theorem invmodAllWidths_proven : approvedLayer2.InvmodAllWidths := fun g hg s t n m =>
   invmod_all g hg s t n m
 
 end opusInvmodW
@@ -10499,23 +10562,23 @@ theorem tm_reduce {X I P U R MI : Type} {io : IntegerOps I} {po : IntegerOps P} 
     if_neg (show ¬ po.value (po.neg half) < 0 by omega)]
 
 /-- The positive-exponent part of `powermod` on a fixed-width modulus, applied to an inverse. -/
-theorem pos_spec (g : approvedRound2.Concrete.GmpPrimitives) (e t : IntTy) (h128 : ¬ t.bits = 128)
+theorem pos_spec (g : approvedLayer2.Concrete.GmpPrimitives) (e t : IntTy) (h128 : ¬ t.bits = 128)
     (q : JInt e) (m : JInt t) (imod : Int) (hq : 0 ≤ q.val) (hm : m.val ≠ 0) :
     ∃ y, powermod_Integer (bitsOps t) (bitsOps e) Subtype.val
       (fun _ => JuliaLean.base.int.lit t.toUnsigned 1)
       (fun _ => JuliaLean.base.int.lit t.toUnsigned 0) JuliaLean.base.float.uabs
-      (fun a b => do JInt.convert (t.name) t (← (approvedRound2.Concrete.numberCallees g).mixedMod a b))
+      (fun a b => do JInt.convert (t.name) t (← (approvedLayer2.Concrete.numberCallees g).mixedMod a b))
       (fun a mm => if mm.val = 0 then .error .divideError
         else pure (JuliaLean.base.int.lit t.toUnsigned (a % mm.val)))
       (fun a mm => if mm.val = 0 then .error .divideError
         else pure (JuliaLean.base.int.lit t.toUnsigned (a % mm.val)))
       (fun a => JInt.convert (t.name) t a.val)
-      (fun a b m => do JInt.convert (t.name) t (← workMod (approvedRound2.Concrete.numberCallees g)
+      (fun a b m => do JInt.convert (t.name) t (← workMod (approvedLayer2.Concrete.numberCallees g)
         (JuliaLean.base.int.widenType t) (a.val * b.val) m.val))
-      (fun a b m => do JInt.convert (t.name) t (← workMod (approvedRound2.Concrete.numberCallees g)
+      (fun a b m => do JInt.convert (t.name) t (← workMod (approvedLayer2.Concrete.numberCallees g)
         (JuliaLean.base.int.widenType t) (a.val * b) m.val))
       (fun a b mm => do
-        let productMod ← workMod (approvedRound2.Concrete.numberCallees g)
+        let productMod ← workMod (approvedLayer2.Concrete.numberCallees g)
           (JuliaLean.base.int.widenType t.toUnsigned) (a.val * b.val) mm.val
         JInt.convert (t.toUnsigned.name) t.toUnsigned productMod)
       (fun _ _ => (Except.error JlError.divideError : Jl Int))
@@ -10523,7 +10586,7 @@ theorem pos_spec (g : approvedRound2.Concrete.GmpPrimitives) (e t : IntTy) (h128
         (JuliaLean.base.int.lit t.toUnsigned t.toUnsigned.max)
         (fun a b => decide (a.val ≤ b.val))
         (fun x n => JuliaLean.base.int.lshr_int x (JuliaLean.base.int.lit .i64 n)) (t.bits / 8))
-      (fun _ => t.bits / 8) inverseForBits (approvedRound2.Concrete.numberCallees g).magicMod
+      (fun _ => t.bits / 8) inverseForBits (approvedLayer2.Concrete.numberCallees g).magicMod
       imod q m = .ok y ∧ y.val = fmod (imod ^ q.val.toNat) m.val := by
   have hu := opusPowInst.uabs_val m
   have hle := opusPowInst.natAbs_le_toU t m
@@ -10536,7 +10599,7 @@ theorem pos_spec (g : approvedRound2.Concrete.GmpPrimitives) (e t : IntTy) (h128
     JuliaLean.Proofs.base.int.fmod_char _ _ _ (by omega)
       ⟨imod / (m.val.natAbs : Int), by rw [Int.emod_def]; omega⟩
       ⟨fun _ => ⟨Int.emod_nonneg _ (by omega), Int.emod_lt_of_pos _ hM⟩, fun h => by omega⟩
-  have H1 : ∃ r, (approvedRound2.Concrete.modMixed (JuliaLean.base.int.lit t 1) m >>=
+  have H1 : ∃ r, (approvedLayer2.Concrete.modMixed (JuliaLean.base.int.lit t 1) m >>=
       JInt.convert (t.name) t) = .ok r ∧ r.val = (1 : Int).fmod m.val := by
     have hf := opusBigPow.fmod_fits_mod t 1 m hm
     refine ⟨⟨_, hf⟩, ?_, rfl⟩
@@ -10556,7 +10619,7 @@ theorem pos_spec (g : approvedRound2.Concrete.GmpPrimitives) (e t : IntTy) (h128
       show wrapInt _ _ = _
       rw [← hem]
       exact wrapInt_of_inRange _ _ hfitx, rfl⟩
-    (fun a b ha ha1 hb hb1 => opusPowInst.wide_spec (approvedRound2.Concrete.numberCallees g)
+    (fun a b ha ha1 hb hb1 => opusPowInst.wide_spec (approvedLayer2.Concrete.numberCallees g)
       (fun _ _ => rfl) t h128 m a b ha ha1 hb hb1 _ hu)
     (opusPowParts.magic_hyp t m hm)
     (fun rr h0 h1 => opusPowParts.toI_hyp t m rr h0 h1)
@@ -10566,9 +10629,9 @@ theorem widen_sq (t : IntTy) (h : ¬ t.bits = 128) :
       t.max * t.max ≤ w.max ∧ w.min ≤ 0 ∧ t.min ≤ 0 ∧ -t.min ≤ t.max + 1 := by
   cases t <;> simp [IntTy.bits] at h <;> exact ⟨_, rfl, by decide⟩
 
-theorem wsq_spec (g : approvedRound2.Concrete.GmpPrimitives) (t : IntTy) (h128 : ¬ t.bits = 128)
+theorem wsq_spec (g : approvedLayer2.Concrete.GmpPrimitives) (t : IntTy) (h128 : ¬ t.bits = 128)
     (m a : JInt t) (hm : m.val ≠ 0) (ha : a.val.natAbs < m.val.natAbs) :
-    ∃ r, (do JInt.convert (t.name) t (← workMod (approvedRound2.Concrete.numberCallees g)
+    ∃ r, (do JInt.convert (t.name) t (← workMod (approvedLayer2.Concrete.numberCallees g)
         (JuliaLean.base.int.widenType t) (a.val * a.val) m.val)) = .ok r ∧
       r.val = (a.val * a.val).fmod m.val := by
   obtain ⟨w, hw, h1, h2, h3, h4, h5, h6⟩ := widen_sq t h128
@@ -10585,7 +10648,7 @@ theorem wsq_spec (g : approvedRound2.Concrete.GmpPrimitives) (t : IntTy) (h128 :
   have hf := opusBigPow.fmod_fits_mod t (a.val * a.val) m hm
   refine ⟨⟨_, hf⟩, ?_, rfl⟩
   rw [hw]
-  show (do JInt.convert (t.name) t (← approvedRound2.Concrete.modMixed
+  show (do JInt.convert (t.name) t (← approvedLayer2.Concrete.modMixed
     (JuliaLean.base.int.lit w (a.val * a.val)) (JuliaLean.base.int.lit w m.val))) = _
   rw [opusPowInst.modMixed_all, hl1, hl2, if_neg hm, opusModMixed.fmod_spec_eq _ _ hm]
   exact opusBigPow.convert_ok' _ _ hf
@@ -10607,10 +10670,10 @@ theorem tm_facts (e : IntTy) (he : e.signed = true) :
   cases e <;> simp [IntTy.signed] at he <;> decide
 
 /-- `powermod` with a negative exponent on every fixed-width modulus type. -/
-theorem powermod_neg (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRound2.Concrete.GmpDocs g)
+theorem powermod_neg (g : approvedLayer2.Concrete.GmpPrimitives) (hg : approvedLayer2.Concrete.GmpDocs g)
     (s e t : IntTy) (x : JInt s) (p : JInt e) (m : JInt t) (hp : p.val < 0) (hm : m.val ≠ 0)
     (hg1 : gcdMath x.val m.val = 1) :
-    ∃ y, powermodBits (approvedRound2.Concrete.numberCallees g) x p m = .ok y ∧
+    ∃ y, powermodBits (approvedLayer2.Concrete.numberCallees g) x p m = .ok y ∧
       ModularPower x.val p.val m.val y.val := by
   unfold powermodBits
   by_cases h128 : t.bits = 128
@@ -10628,7 +10691,7 @@ theorem powermod_neg (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedR
     rw [hy]
     exact opusBigPow.convert_ok' t _ hf
   rw [if_neg h128]
-  obtain ⟨imod, hinv, hmi⟩ : ∃ imod, invmodBits (approvedRound2.Concrete.numberCallees g) x m = .ok imod ∧
+  obtain ⟨imod, hinv, hmi⟩ : ∃ imod, invmodBits (approvedLayer2.Concrete.numberCallees g) x m = .ok imod ∧
       ModInverse x.val m.val imod := by
     have := opusInvmodW.invmod_all g hg s t x m
     unfold InverseResult at this
@@ -10710,7 +10773,7 @@ theorem powermod_neg (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedR
     congr 2
     omega
 
-theorem powermodNegative_proven : approvedRound2.PowermodNegative :=
+theorem powermodNegative_proven : approvedLayer2.PowermodNegative :=
   fun g hg s e t x p m hp hm hg1 => powermod_neg g hg s e t x p m hp hm hg1
 
 theorem odd_sq (a : Int) (ha : a % 2 ≠ 0) : (8 : Int) ∣ a ^ (2 ^ 1) - 1 := by
@@ -10746,9 +10809,9 @@ theorem tmin_facts (t : IntTy) (ht : t.signed = true) :
   · exact ⟨rfl, by decide, 62, by decide, ⟨-4, by decide⟩⟩
   · exact ⟨rfl, by decide, 126, by decide, ⟨-4, by decide⟩⟩
 
-theorem typeminResidue (g : approvedRound2.Concrete.GmpPrimitives) (hg : approvedRound2.Concrete.GmpDocs g)
+theorem typeminResidue (g : approvedLayer2.Concrete.GmpPrimitives) (hg : approvedLayer2.Concrete.GmpDocs g)
     (t : IntTy) (x : JInt t) (ht : t.signed = true) (hx : x.val % 2 ≠ 0) :
-    (powermodBits (approvedRound2.Concrete.numberCallees g) x (JuliaLean.base.int.typemin t)
+    (powermodBits (approvedLayer2.Concrete.numberCallees g) x (JuliaLean.base.int.typemin t)
       (JuliaLean.base.int.typemin t)).map Subtype.val = .ok (t.min + 1) := by
   obtain ⟨hv, hle, j, hj, hdv⟩ := tmin_facts t ht
   have hg1 : gcdMath x.val (JuliaLean.base.int.typemin t).val = 1 := by
@@ -10779,7 +10842,7 @@ theorem typeminResidue (g : approvedRound2.Concrete.GmpPrimitives) (hg : approve
   exact JuliaLean.Proofs.base.int.fmod_char 1 t.min (t.min + 1) (by omega) ⟨-1, by omega⟩
     ⟨fun h => by omega, fun _ => ⟨by omega, by omega⟩⟩
 
-theorem powermodTypeminResidue_proven : approvedRound2.PowermodTypeminResidue :=
+theorem powermodTypeminResidue_proven : approvedLayer2.PowermodTypeminResidue :=
   fun g hg t x ht hx => typeminResidue g hg t x ht hx
 
 end opusPowNeg
@@ -10803,7 +10866,7 @@ set_option Elab.async false
 
 -- From PositiveDigitCount.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace PositiveCountWork
@@ -11021,11 +11084,11 @@ theorem native_of_positive_count (c : DigitCallees) {t b p : IntTy}
 
 
 end PositiveCountWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From Formatting.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace FormatWork
@@ -11457,30 +11520,30 @@ theorem allocationBoundary_count :
   digitCount_two_power 9223372036854775806
 
 theorem bigTopBit_two_power (k : Nat) :
-    approvedRound3.Concrete.bigTopBit ((2 : Int) ^ k) = k + 1 := by
+    approvedLayer3.Concrete.bigTopBit ((2 : Int) ^ k) = k + 1 := by
   have hp : 0 < (2 : Int) ^ k := Int.pow_pos (by decide)
-  unfold approvedRound3.Concrete.bigTopBit
+  unfold approvedLayer3.Concrete.bigTopBit
   rw [if_neg (Int.ne_of_gt hp), Int.natAbs_pow]
   have htwo : (2 : Int).natAbs = 2 := rfl
   rw [htwo, Nat.log2_two_pow]
 
 theorem allocationBoundary_topBit :
-    approvedRound3.Concrete.bigTopBit allocationBoundaryMagnitude = 9223372036854775807 :=
+    approvedLayer3.Concrete.bigTopBit allocationBoundaryMagnitude = 9223372036854775807 :=
   bigTopBit_two_power 9223372036854775806
 
 theorem bigString_binary_boundary (k : Nat) (hk : (k : Int) + 1 = IntTy.max .i64)
     (decimal : Int → Jl JInt64) :
-    approvedRound3.Concrete.bigString decimal (-((2 : Int) ^ k)) 2 1 =
+    approvedLayer3.Concrete.bigString decimal (-((2 : Int) ^ k)) 2 1 =
       .error (.inexactError (IntTy.u64.name)) := by
   have hp : 0 < (2 : Int) ^ k := Int.pow_pos (by decide)
   have habs : (((2 : Int) ^ k).natAbs : Int) = (2 : Int) ^ k := Int.natAbs_of_nonneg (Int.le_of_lt hp)
   have hnegative : -((2 : Int) ^ k) < 0 := Int.neg_neg_of_pos hp
   have hsplit : splitSign_Integer bigOps.abs id id (-((2 : Int) ^ k)) = (((2 : Int) ^ k), true) := by
     simp only [splitSign_Integer, bigOps, id, Int.natAbs_neg, habs, hnegative, decide_true]
-  unfold approvedRound3.Concrete.bigString string_Integer
+  unfold approvedLayer3.Concrete.bigString string_Integer
   dsimp only [id]
   rw [if_pos rfl, hsplit]
-  unfold approvedRound3.Concrete.bigBin bin
+  unfold approvedLayer3.Concrete.bigBin bin
   rw [bigTopBit_two_power]
   have hpad : (JuliaLean.base.int.lit .i64
       (min (max (1 : Int) (IntTy.min .i64)) (IntTy.max .i64))).val = 1 := by decide
@@ -11493,7 +11556,7 @@ theorem bigString_binary_boundary (k : Nat) (hk : (k : Int) + 1 = IntTy.max .i64
   rfl
 
 theorem allocationBoundary_bigString (decimal : Int → Jl JInt64) :
-    approvedRound3.Concrete.bigString decimal (-allocationBoundaryMagnitude) 2 1 =
+    approvedLayer3.Concrete.bigString decimal (-allocationBoundaryMagnitude) 2 1 =
       .error (.inexactError (IntTy.u64.name)) :=
   bigString_binary_boundary 9223372036854775806 (by decide) decimal
 
@@ -11561,11 +11624,11 @@ theorem octLoop_written {I : Type} (value : I → Int) (lowByte : I → Nat) (sh
       simp only [List.append_assoc, List.singleton_append]
 
 end FormatWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From NativeFormatting.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace NativeFormatWork
@@ -11736,7 +11799,7 @@ theorem oct_error {U : Type} (bitsOf : U → Nat) (lowByte : U → Nat)
 
 theorem oct_numeral {t : IntTy} (ht : t.signed = false) (x : JInt t)
     (pad : JInt64) (neg : Bool) :
-    approvedRound6.WriterNumeral (approvedRound6.Concrete.octBits x pad neg)
+    approvedLayer6.WriterNumeral (approvedLayer6.Concrete.octBits x pad neg)
       x.val 8 pad.val neg := by
   let m := (topBit x + 2) / 3
   have hmInt : ((topBit x : Int) + 2) / 3 = (m : Int) := by
@@ -11746,7 +11809,7 @@ theorem oct_numeral {t : IntTy} (ht : t.signed = false) (x : JInt t)
   have he : topBit x + 3 - 1 = topBit x + 2 := by omega
   simp only [he] at hm
   change m ≤ 128 ∧ DigitCount x.val 8 pad.val (max pad.val (m : Int)) at hm
-  unfold approvedRound6.WriterNumeral
+  unfold approvedLayer6.WriterNumeral
   by_cases herr : neg = true ∧ pad.val = IntTy.max .i64
   · rw [if_pos herr, herr.1]
     have hmax : max pad.val (m : Int) = IntTy.max .i64 := by
@@ -11763,7 +11826,7 @@ theorem oct_numeral {t : IntTy} (ht : t.signed = false) (x : JInt t)
       (fun y k => JuliaLean.base.int.lshr_Int y (JuliaLean.base.int.lit .i64 k))
       x pad true (-9223372036854775808) (.inexactError (IntTy.u64.name))
       hsize (newBuffer_negative _ (by decide))
-    have hnative : approvedRound6.Concrete.octBits x pad true =
+    have hnative : approvedLayer6.Concrete.octBits x pad true =
         .error (.inexactError (IntTy.u64.name)) := hcall
     rw [hnative]
     exact True.intro
@@ -11822,11 +11885,11 @@ theorem oct_numeral {t : IntTy} (ht : t.signed = false) (x : JInt t)
       x pad neg size before hsize (newBuffer_nonnegative size hn hnmaxU)
 
 end NativeFormatWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From Bitstring.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 /-- ASCII code of one binary digit. -/
@@ -12037,17 +12100,17 @@ theorem IntfuncsBitstring_proven : JuliaLean.Proofs.base.intfuncs.BitstringExact
     unfold binaryCharacter JuliaLean.Proofs.base.int.pattern
     simp only [Int.natCast_pow, Int.ofNat_two]
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From FloatBitstring.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 open JuliaLean.base.float
 open JuliaLean.Promotion (Fl)
 
 namespace FloatBitstringWork
-open approvedRound3.Concrete
+open approvedLayer3.Concrete
 
 theorem floatBits_pattern {T : FTy} (x : FV T) :
     JuliaLean.Proofs.base.int.pattern (floatBits x) = x.toBits := by
@@ -12117,11 +12180,11 @@ theorem nonprimitive_argument_error (A : Type) (bits : Nat)
   simp only [bitstring, Bool.not_false, ite_true, argumentError]
 
 end FloatBitstringWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From BinaryFormatting.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace BinaryFormatWork
@@ -12371,13 +12434,13 @@ theorem bin_negative {U : Type} (top : U → Nat) (lowByte : U → Nat)
 
 theorem bin_numeral {t : IntTy} (ht : t.signed = false) (x : JInt t)
     (pad : JInt64) (neg : Bool) :
-    approvedRound6.WriterNumeral (approvedRound6.Concrete.binBits x pad neg)
+    approvedLayer6.WriterNumeral (approvedLayer6.Concrete.binBits x pad neg)
       x.val 2 pad.val neg := by
   let m := topBit x
   have hm := native_power_count ht x pad.val 1 (by decide)
   simp only [Nat.add_sub_cancel, Nat.div_one] at hm
   change m ≤ 128 ∧ DigitCount x.val 2 pad.val (max pad.val (m : Int)) at hm
-  unfold approvedRound6.WriterNumeral
+  unfold approvedLayer6.WriterNumeral
   by_cases herr : neg = true ∧ pad.val = IntTy.max .i64
   · rw [if_pos herr, herr.1]
     have hmax : max pad.val (m : Int) = IntTy.max .i64 := by
@@ -12436,15 +12499,15 @@ theorem bin_numeral {t : IntTy} (ht : t.signed = false) (x : JInt t)
       lowByte shr x pad neg size initial hw (newBuffer_nonnegative size hn hnmaxU)
 
 end BinaryFormatWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From PrimitiveBitstring.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace PrimitiveBitstringWork
-open approvedRound3.Concrete BinaryFormatWork FormatWork
+open approvedLayer3.Concrete BinaryFormatWork FormatWork
 
 theorem primitiveByte_value {bits : Nat} (x : BitVec bits) :
     primitiveByte x = x.toNat % 256 := by
@@ -12570,11 +12633,11 @@ theorem primitiveBitstring_bounded (bits : Nat) (x : BitVec bits)
     rfl
 
 end PrimitiveBitstringWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From HexFormatting.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace HexFormatWork
@@ -12836,7 +12899,7 @@ theorem hex_output_written {I : Type} (value : I → Int) (lowByte : I → Nat)
 
 theorem native_hex_writer (t : IntTy) (x : JInt t) (pad : JInt64) (neg : Bool)
     (ht : t.signed = false) :
-    approvedRound6.WriterNumeral (approvedRound6.Concrete.hexBits x pad neg)
+    approvedLayer6.WriterNumeral (approvedLayer6.Concrete.hexBits x pad neg)
       x.val 16 pad.val neg := by
   let m := (topBit x + 3) / 4
   have hmInt : ((topBit x : Int) + 3) / 4 = (m : Int) := by
@@ -12848,7 +12911,7 @@ theorem native_hex_writer (t : IntTy) (x : JInt t) (pad : JInt64) (neg : Bool)
   have hm_eq : (topBit x + 4 - 1) / 4 = m := by dsimp only [m]; omega
   rw [hm_eq] at hm0
   change m ≤ 128 ∧ DigitCount x.val 16 pad.val (max pad.val (m : Int)) at hm0
-  unfold approvedRound6.WriterNumeral
+  unfold approvedLayer6.WriterNumeral
   by_cases herr : neg = true ∧ pad.val = IntTy.max .i64
   · rw [if_pos herr]
     obtain ⟨rfl, hp⟩ := herr
@@ -12859,7 +12922,7 @@ theorem native_hex_writer (t : IntTy) (x : JInt t) (pad : JInt64) (neg : Bool)
       omega
     have hwrap : wrapInt .i64 (boolInt true + max pad.val (m : Int)) =
         -9223372036854775808 := by rw [hmax]; decide
-    have hresult : approvedRound6.Concrete.hexBits x pad true =
+    have hresult : approvedLayer6.Concrete.hexBits x pad true =
         .error (.inexactError (IntTy.u64.name)) := by
       change hex topBit (fun x : JInt t => (JuliaLean.base.int.remT .u8 x).val.toNat)
         (fun x n => JuliaLean.base.int.lshr_Int x (JuliaLean.base.int.lit .i64 n))
@@ -12913,27 +12976,27 @@ theorem native_hex_writer (t : IntTy) (x : JInt t) (pad : JInt64) (neg : Bool)
         (unsigned_nonnegative ht x) hm0.2).2
 
 end HexFormatWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 -- From FormattingTarget.lean
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 theorem IntfuncsFormattingWriters_proven :
-    JuliaLean.Proofs.base.intfuncs.approvedRound6.FormattingWritersAvailable := by
+    JuliaLean.Proofs.base.intfuncs.approvedLayer6.FormattingWritersAvailable := by
   intro t n pad neg ht
   exact ⟨BinaryFormatWork.bin_numeral ht n pad neg,
     NativeFormatWork.oct_numeral ht n pad neg,
     HexFormatWork.native_hex_writer t n pad neg ht⟩
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 
 /-! Decimal proof development. -/
 
 set_option Elab.async false
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
@@ -13751,13 +13814,11 @@ theorem addSmallDecimalCount (k : Int) (hk : 0 ≤ k ∧ k ≤ 38) (c : JInt64)
 
 
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: IntfuncsCore.lean -/
 
-/-! Proof contributions for batch 4, group 12. Frozen properties are referenced verbatim. -/
-
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 /-- Type-directed inversion follows the existing unbounded-input modular inverse result. -/
@@ -13766,32 +13827,32 @@ theorem IntfuncsRingInverseType_proven : JuliaLean.Proofs.base.intfuncs.RingInve
   have heq : JuliaLean.base.int.remT t n = JuliaLean.base.int.lit t n.val := by
     apply Subtype.ext
     rw [JuliaLean.Proofs.base.int.remT_val, JuliaLean.Proofs.base.int.lit_val]
-  simpa only [approvedRound3.InvmodRingUnboundedInput, invmod_Type, heq] using
+  simpa only [approvedLayer3.InvmodRingUnboundedInput, invmod_Type, heq] using
     opusRing.invmodRingUnboundedInput_proven t n.val
 
-/-- Reuse the frozen theorem for same-type signed minimum bases. -/
+/-- Reuse the theorem for same-type signed minimum bases. -/
 theorem IntfuncsNdigitsSignedTypeminBase_proven : JuliaLean.Proofs.base.intfuncs.SignedTypeminBaseBehavior :=
   signedTypeminBaseBehavior_proven
 
 /-- A valid UInt64 base can exceed the native Int accepted by digit counting. -/
-theorem IntfuncsNdigits_refuted : ¬ JuliaLean.Proofs.base.intfuncs.approvedRound2.NdigitsExact := by
+theorem IntfuncsNdigits_refuted : ¬ JuliaLean.Proofs.base.intfuncs.approvedLayer2.NdigitsExact := by
   intro h
   obtain ⟨count, hcount, _⟩ := h.1 .i8 .u64 .i8
     (JuliaLean.base.int.lit .i8 1)
     (JuliaLean.base.int.lit .u64 9223372036854775808)
     (JuliaLean.base.int.lit .i8 1) (by decide)
-  have hcall : (ndigitsBits approvedRound2.Concrete.digitCallees
+  have hcall : (ndigitsBits approvedLayer2.Concrete.digitCallees
       (JuliaLean.base.int.lit .i8 1)
       (JuliaLean.base.int.lit .u64 9223372036854775808)
       (JuliaLean.base.int.lit .i8 1)).isOk = false := by decide
   rw [hcount] at hcall
   cases hcall
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: GcdxNary.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
@@ -14108,14 +14169,14 @@ theorem IntfuncsGcdxNary_proven : JuliaLean.Proofs.base.intfuncs.GcdxNaryBezout 
     · simpa only [List.foldl_cons, Nat.gcd_zero_left] using hg
     · exact Int.sub_eq_zero.mp (Int.zero_dvd.mp hz)
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: Nextpow.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
-/-- The frozen finite-type logarithm law requires an overflowing neighboring power
+/-- The finite-type logarithm law requires an overflowing neighboring power
 for a base at its type maximum; hence no callback can satisfy that law. -/
 theorem nativeCeilLogLaw_inconsistent (a x : IntTy)
     (log : JInt a → JInt x → Jl Int) : ¬ CeilLogLaw log := by
@@ -14207,7 +14268,7 @@ private theorem nextpow_real_correction {A X : Type} (valA : A → Int) (valX : 
       hupper, decide_true, ite_true]
 
 /-- intfuncs-nextpow-exact. The finite-type conjunct follows from an inconsistent
-frozen callee law; the real-value conjunct verifies the source's correction branches. -/
+callee law; the real-value conjunct verifies the source's correction branches. -/
 theorem IntfuncsNextpowExact_proven : JuliaLean.Proofs.base.intfuncs.NextpowExact := by
   refine ⟨?_, ?_⟩
   · intro a x log hlog
@@ -14240,11 +14301,11 @@ theorem IntfuncsNextpowExact_proven : JuliaLean.Proofs.base.intfuncs.NextpowExac
         exact nextpow_real_correction valA valX log base input n k
           (by omega) (by omega) hn hncall hnear hbelow hupper
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: NdigitsZeroDomain.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 open JuliaLean.base.div
 
@@ -14371,18 +14432,18 @@ private theorem ndFldmodFirstZero (u s : IntTy) (hu : u.signed = false)
 
 private theorem ndConcreteQuotientZero (u s : IntTy) (hu : u.signed = false)
     (hs : s.signed = true) (y : JInt s) (hy : y.val ≠ 0) :
-    approvedRound3.Concrete.digitCallees.quotient u s false true 0 y.val = .ok 0 := by
+    approvedLayer3.Concrete.digitCallees.quotient u s false true 0 y.val = .ok 0 := by
   have hyEq : JuliaLean.base.int.lit s y.val = y := by
     apply Subtype.ext
     exact JuliaLean.Proofs.base.int.lit_of_fits y.property
-  simp only [approvedRound3.Concrete.digitCallees, approvedRound3.Concrete.quotient,
+  simp only [approvedLayer3.Concrete.digitCallees, approvedLayer3.Concrete.quotient,
     hu, hs, Bool.false_eq_true, ite_false, ite_true, hyEq]
   exact ndFldmodFirstZero u s hu hs y hy
 
 
 private theorem ndConcreteZero (t b : IntTy) (base : JInt b)
     (hvalid : base.val < -1 ∨ base.val > 1) :
-    ndigitsZeroBits approvedRound3.Concrete.digitCallees
+    ndigitsZeroBits approvedLayer3.Concrete.digitCallees
       (JuliaLean.base.int.lit t 0) base = .ok (JuliaLean.base.int.lit .i64 0) := by
   unfold ndigitsZeroBits ndigitsZero
   rcases hvalid with hneg | hpos
@@ -14434,8 +14495,8 @@ private theorem ndValidOfMagnitude (z : Int) (h : 2 ≤ z.natAbs) : z < -1 ∨ z
 
 /-- intfuncs-ndigits-zero-domain. The concrete mixed signedness floor operation is
 checked at zero before using the negative-base loop's fixed state. -/
-theorem IntfuncsNdigitsZeroDomain_proven : JuliaLean.Proofs.base.intfuncs.approvedRound3.NdigitsZeroAndDomain := by
-  refine ⟨?_, approvedRound3.ndigitsZeroAndDomain_big_proven⟩
+theorem IntfuncsNdigitsZeroDomain_proven : JuliaLean.Proofs.base.intfuncs.approvedLayer3.NdigitsZeroAndDomain := by
+  refine ⟨?_, approvedLayer3.ndigitsZeroAndDomain_big_proven⟩
   intro t b p base pad x
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro ⟨hge, hle⟩
@@ -14462,11 +14523,11 @@ theorem IntfuncsNdigitsZeroDomain_proven : JuliaLean.Proofs.base.intfuncs.approv
     rw [dite_eq_right hnot]
     trivial
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: Digits.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace DigitWork
@@ -14582,7 +14643,7 @@ theorem symbolic_bang_call : digitsBangBits symbolicVector
     .ok symbolicOutput := digits_power_fill symbolicVector
 
 theorem symbolic_digit_count :
-    ndigitsBits approvedRound2.Concrete.digitCallees (JuliaLean.base.int.lit .u64 1)
+    ndigitsBits approvedLayer2.Concrete.digitCallees (JuliaLean.base.int.lit .u64 1)
       (JuliaLean.base.int.lit .u64 (2 ^ 32)) (JuliaLean.base.int.lit .i64 (2 ^ 59 + 1)) =
       .ok (2 ^ 59 + 1) := by decide
 
@@ -14598,7 +14659,7 @@ theorem digits_type_ok {N B P T L : Type} (zeros : L → Jl (Vector T))
   simp only [digits_Type, hc, Bind.bind, Except.bind, hz, hb]
 
 theorem symbolic_digits_call :
-    digitsBits approvedRound2.Concrete.digitCallees .u64
+    digitsBits approvedLayer2.Concrete.digitCallees .u64
       (JuliaLean.base.int.lit .u64 1) (JuliaLean.base.int.lit .u64 (2 ^ 32))
       (JuliaLean.base.int.lit .i64 (2 ^ 59 + 1)) = .ok symbolicOutput :=
   digits_type_ok _ _ _ _ _ _ _ _ _ symbolic_digit_count symbolic_zeros symbolic_bang_call
@@ -14731,12 +14792,29 @@ theorem symbolic_low_order_discrepancy :
     rw [Int.mul_neg_one] at hm
     omega
 
+theorem digitsFillLowOrder_refuted : ¬ DigitsFillLowOrder := by
+  intro h
+  have hq := (h.1 .u64 .u64 .u64 _ _ symbolicVector symbolicOutput symbolic_bang_call).2.2.1
+  exact symbolic_low_order_discrepancy hq
+
+theorem digitsRoundtrip_refuted : ¬ approvedLayer2.DigitsRoundtrip := by
+  intro h
+  have hc := h.1 .u64 .u64 .i64 .u64
+    (JuliaLean.base.int.lit .u64 1) (JuliaLean.base.int.lit .u64 (2 ^ 32))
+    (JuliaLean.base.int.lit .i64 (2 ^ 59 + 1)) (by decide) (by decide)
+    (by intro _ hn; exact False.elim ((by decide : ¬ ((1 : Int) < 0)) hn))
+  rw [if_neg (by decide), if_neg (by decide), if_neg (by decide)] at hc
+  obtain ⟨a, hrun, hvalue, _, _⟩ := hc
+  have he := Except.ok.inj (hrun.symm.trans symbolic_digits_call)
+  rw [he] at hvalue
+  exact Int.ne_of_gt symbolic_polynomial_exceeds_one hvalue
+
 end DigitWork
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: IntfuncsLater.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
@@ -14878,7 +14956,7 @@ theorem updateWrappedCombination (t : IntTy) (a b s0 s1 t0 t1 q : JInt t) :
       JuliaLean.Proofs.base.int.wrapInt_add_right]
   rw [h, updateLinearCombination]
 
-theorem bezoutUpdateIdeal : JuliaLean.Proofs.base.intfuncs.approvedRound2.BezoutUpdateInvariant := by
+theorem bezoutUpdateIdeal : JuliaLean.Proofs.base.intfuncs.approvedLayer2.BezoutUpdateInvariant := by
   constructor
   · intro a b s0 s1 t0 t1 q
     dsimp only
@@ -14890,12 +14968,12 @@ theorem bezoutUpdateIdeal : JuliaLean.Proofs.base.intfuncs.approvedRound2.Bezout
     rw [updateWrappedCombination, wrappedTripleGcd, wrappedTripleGcd,
       ← Nat.gcd_assoc, idealGcdStep, Nat.gcd_assoc]
 
-theorem IntfuncsBezoutUpdate_proven : JuliaLean.Proofs.base.intfuncs.approvedRound2.BezoutUpdateSpec :=
+theorem IntfuncsBezoutUpdate_proven : JuliaLean.Proofs.base.intfuncs.approvedLayer2.BezoutUpdateSpec :=
   ⟨bezoutUpdateRing_proven, bezoutUpdateIdeal⟩
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 2000000 in
-theorem IntfuncsLcmArrayReal_refuted : ¬ JuliaLean.Proofs.base.intfuncs.approvedRound5.LcmArrayRealNativeAnyError := by
+theorem IntfuncsLcmArrayReal_refuted : ¬ JuliaLean.Proofs.base.intfuncs.approvedLayer5.LcmArrayRealNativeAnyError := by
   intro h
   let x : JuliaLean.base.rational.Rat .i8 :=
     ⟨JuliaLean.base.int.lit .i8 64, JuliaLean.base.int.lit .i8 1⟩
@@ -14911,23 +14989,23 @@ theorem IntfuncsLcmArrayReal_refuted : ¬ JuliaLean.Proofs.base.intfuncs.approve
     · subst v; unfold JuliaLean.base.rational.Normalized; constructor <;> decide
     · subst v; unfold JuliaLean.base.rational.Normalized; constructor <;> decide
     · subst v; unfold JuliaLean.base.rational.Normalized; constructor <;> decide
-  let result := approvedRound5.Concrete.ratArrayLcm xs
+  let result := approvedLayer5.Concrete.ratArrayLcm xs
   have hcall : result.isOk = false := by decide
   have hspec := h .i8 xs hnorm
   have hempty : xs.isEmpty = false := rfl
   have hmix : ¬ ((xs.any (fun x => decide (x.den.val = 0))) = true ∧
       (xs.any (fun x => decide (x.den.val ≠ 0))) = true) := by decide
-  have hnum : approvedRound5.intfuncsRound3.lcmNumerator
+  have hnum : approvedLayer5.intfuncsLayer3.lcmNumerator
       (xs.map (fun x => (x.num.val, x.den.val))) = 0 := by decide
-  have hden : approvedRound5.intfuncsRound3.lcmDenominator
+  have hden : approvedLayer5.intfuncsLayer3.lcmDenominator
       (xs.map (fun x => (x.num.val, x.den.val))) = 1 := by decide
   dsimp only at hspec
   rw [hempty] at hspec
   simp only [Bool.false_eq_true, if_false] at hspec
   rw [if_neg hmix, hnum, hden] at hspec
-  change approvedRound3.ExactRatOrOverflow result 0 1 at hspec
+  change approvedLayer3.ExactRatOrOverflow result 0 1 at hspec
   have hfits : fits .i8 0 ∧ fits .i8 1 := by decide
-  rw [approvedRound3.ExactRatOrOverflow, if_pos hfits] at hspec
+  rw [approvedLayer3.ExactRatOrOverflow, if_pos hfits] at hspec
   obtain ⟨r, hr, _, _⟩ := hspec
   have hok : result.isOk = true := by rw [hr]; rfl
   rw [hcall] at hok
@@ -14957,13 +15035,13 @@ theorem decimalAppendEndpointBound (n length pos : Int) (before : Buffer)
   have hb := next.property
   simpa only [hnext] using hb
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: NumberPowerWork.lean -/
 
 set_option Elab.async false
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl Fmt)
@@ -15379,10 +15457,10 @@ theorem numberPow2Ratio (n v : Int) (d : Nat) (hd : 0 < d) (D : Nat)
         _ = (d : Int) * (2 : Int) ^ k := by rw [hk, Int.mul_comm]
 
 theorem numberPow2FloatKey (T : FTy) (x : FV T) (hfinite : x.isfinite = true) :
-    JuliaLean.Proofs.base.intfuncs.approvedRound3.FloatPowerOfTwo x ↔
+    JuliaLean.Proofs.base.intfuncs.approvedLayer3.FloatPowerOfTwo x ↔
       ∃ k : Nat, x.key = (2 : Int) ^ k := by
   have hk := Fl.toRat_key (good_fty T) x hfinite
-  unfold JuliaLean.Proofs.base.intfuncs.approvedRound3.FloatPowerOfTwo
+  unfold JuliaLean.Proofs.base.intfuncs.approvedLayer3.FloatPowerOfTwo
   rw [hfinite, eq_self, true_and]
   have hden : (T.fmt.den : Int) = (2 : Int) ^ (T.fmt.bias + T.fmt.sb - 1) := by
     unfold Fmt.den
@@ -15425,7 +15503,7 @@ theorem numberPow2FrexpNonfinite (T : FTy) (x : FV T) (hfinite : x.isfinite = fa
 
 theorem numberPow2FloatReal (T : FTy) (x : FV T) :
     ispow2_AbstractFloat JuliaLean.base.math.frexp x = true ↔
-      JuliaLean.Proofs.base.intfuncs.approvedRound3.FloatPowerOfTwo x := by
+      JuliaLean.Proofs.base.intfuncs.approvedLayer3.FloatPowerOfTwo x := by
   cases hfinite : x.isfinite
   · have heq : Fl.eq x (numberPow2Half T) = false := by
       apply Bool.eq_false_iff.mpr
@@ -15478,8 +15556,8 @@ theorem numberPow2FloatComplex (T : FTy)
     JuliaLean.base.intfuncs.ispow2_Number
       (JuliaLean.base.complex.isreal_Complex iszero_float)
       JuliaLean.base.complex.real_Complex (ispow2_AbstractFloat JuliaLean.base.math.frexp) z = true ↔
-        z.im.iszero = true ∧ JuliaLean.Proofs.base.intfuncs.approvedRound3.FloatPowerOfTwo z.re :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.numberPowerTwo_floatComplex_ofReal numberPow2FloatReal T z
+        z.im.iszero = true ∧ JuliaLean.Proofs.base.intfuncs.approvedLayer3.FloatPowerOfTwo z.re :=
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.numberPowerTwo_floatComplex_ofReal numberPow2FloatReal T z
 
 theorem numberPow2NativeRatNormalized (t : IntTy)
     (z : JuliaLean.base.complex.Complex (JuliaLean.base.rational.Rat t))
@@ -15491,12 +15569,12 @@ theorem numberPow2NativeRatNormalized (t : IntTy)
       (JuliaLean.base.rational.isPow2RatSource JuliaLean.base.intfuncs.ispow2Bits) z = true ↔
         z.im.num.val = 0 ∧ (∃ k : Nat, z.re.num.val = (2 : Int) ^ k) ∧
           (∃ k : Nat, z.re.den.val = (2 : Int) ^ k) :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.numberPowerTwo_rationalCases.1 t z
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.numberPowerTwo_rationalCases.1 t z
 
 theorem numberPow2BigRatNormalized
-    (z : JuliaLean.base.complex.Complex JuliaLean.Proofs.base.intfuncs.approvedRound3.Concrete.BigRat)
-    (_hre : JuliaLean.Proofs.base.intfuncs.approvedRound3.BigRatValid z.re)
-    (_him : JuliaLean.Proofs.base.intfuncs.approvedRound3.BigRatValid z.im) :
+    (z : JuliaLean.base.complex.Complex JuliaLean.Proofs.base.intfuncs.approvedLayer3.Concrete.BigRat)
+    (_hre : JuliaLean.Proofs.base.intfuncs.approvedLayer3.BigRatValid z.re)
+    (_him : JuliaLean.Proofs.base.intfuncs.approvedLayer3.BigRatValid z.im) :
     JuliaLean.base.intfuncs.ispow2_Number
       (JuliaLean.base.complex.isreal_Complex
         (JuliaLean.base.rational.isZeroRationalSource JuliaLean.base.rational.bigIntOps.iszero))
@@ -15506,7 +15584,7 @@ theorem numberPow2BigRatNormalized
           JuliaLean.base.intfuncs.bigOps.countOnes)) z = true ↔
         z.im.num = 0 ∧ (∃ k : Nat, z.re.num = (2 : Int) ^ k) ∧
           (∃ k : Nat, z.re.den = (2 : Int) ^ k) :=
-  JuliaLean.Proofs.base.intfuncs.approvedRound3.numberPowerTwo_rationalCases.2 z
+  JuliaLean.Proofs.base.intfuncs.approvedLayer3.numberPowerTwo_rationalCases.2 z
 
 
 def numberPow2BadRational : JuliaLean.base.rational.Rat .i8 :=
@@ -15535,18 +15613,18 @@ theorem numberPow2BadNativeRhsFalse :
   omega
 
 theorem numberPowerTwo_restatement_proven :
-    JuliaLean.Proofs.base.intfuncs.approvedRound3.NumberPowerTwo := by
-  refine ⟨JuliaLean.Proofs.base.intfuncs.approvedRound3.numberPowerTwo_integerCases.1,
-    JuliaLean.Proofs.base.intfuncs.approvedRound3.numberPowerTwo_integerCases.2,
+    JuliaLean.Proofs.base.intfuncs.approvedLayer3.NumberPowerTwo := by
+  refine ⟨JuliaLean.Proofs.base.intfuncs.approvedLayer3.numberPowerTwo_integerCases.1,
+    JuliaLean.Proofs.base.intfuncs.approvedLayer3.numberPowerTwo_integerCases.2,
     numberPow2FloatReal, numberPow2FloatComplex, ?_, ?_⟩
   · exact numberPow2NativeRatNormalized
   · exact numberPow2BigRatNormalized
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 /-! Proof component: Binomial.lean -/
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 namespace KummerWork
@@ -16133,7 +16211,7 @@ private theorem binomialFoldRange (f : Nat → Int) (n : Nat) :
     simp only [List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil, ih, binomialFiniteSum]
 
 /-- Exact native row coefficients satisfy the entire binomial polynomial identity. -/
-theorem CombinatoricsBinomialNonnegativeEdges_proven : JuliaLean.Proofs.base.intfuncs.approvedRound3.BinomialNonnegativePolynomial := by
+theorem CombinatoricsBinomialNonnegativeEdges_proven : JuliaLean.Proofs.base.intfuncs.approvedLayer3.BinomialNonnegativePolynomial := by
   intro t n hn z
   have hindex : ∀ k : Nat, k ≤ n.val.toNat → (JuliaLean.base.int.lit t (k : Int)).val = k := by
     intro k hk
@@ -16360,7 +16438,7 @@ private theorem binomial_signed_min (t : IntTy) (hn : t.min < 0) : t.min = -t.ma
   revert hn
   cases t <;> decide
 
-private theorem binomial_neg_one_pow (k : Int) (hk : 0 ≤ k) :
+theorem binomial_neg_one_pow (k : Int) (hk : 0 ≤ k) :
     (-1 : Int)^k.toNat = if k % 2 ≠ 0 then -1 else 1 := by
   have hm : ((k.toNat % 2 : Nat) : Int) = k % 2 := by
     rw [Int.natCast_emod, Int.toNat_of_nonneg hk]
@@ -16452,7 +16530,7 @@ theorem binomial_negative_magnitude_ne_min {t : IntTy} (n k : JInt t)
   rw [hpow] at heq
   exact KummerWork.chooseMath_not_power_two _ _ _ hw htop hindex (Int.ofNat_inj.mp heq)
 
-/-- Full fixed-width exactness under the frozen mixed target's transformation guard. -/
+/-- Full fixed-width exactness under the mixed target's transformation guard. -/
 theorem binomialBits_guarded_exact {t : IntTy} (n k : JInt t)
     (hguard : 0 ≤ n.val ∨ -n.val+k.val-1 ≤ t.max) :
     ExactOrOverflow (binomialBits n k) (binomialMath n.val k.val) := by
@@ -16488,12 +16566,12 @@ theorem IntfuncsBinomialMixedExact_proven : JuliaLean.Proofs.base.intfuncs.Binom
     have hresult := binomialBits_guarded_exact n' r' hguard'
     simpa only [hnv, hrv] using hresult
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 namespace JuliaLean.Proofs.base.intfuncs.holdRestated
 
 open JuliaLean JuliaLean.base.intfuncs
-open approvedRound2.Concrete
+open approvedLayer2.Concrete
 
 noncomputable section
 
@@ -16553,8 +16631,8 @@ def StringRoundtrip : Prop :=
   (∀ decimal (n base pad : Int), BigIntRepresentable n → 2 ≤ base → base ≤ 62 →
     let effectivePad := min (max pad (IntTy.min .i64)) (IntTy.max .i64)
     if n < 0 ∧ effectivePad = IntTy.max .i64 then
-      inexactError (approvedRound3.Concrete.bigString decimal n base pad)
-    else ∃ s, approvedRound3.Concrete.bigString decimal n base pad = .ok s ∧
+      inexactError (approvedLayer3.Concrete.bigString decimal n base pad)
+    else ∃ s, approvedLayer3.Concrete.bigString decimal n base pad = .ok s ∧
       StringRepresentation n base effectivePad s.bytes)
 
 def BaseStringPositive : Prop :=
@@ -16619,7 +16697,7 @@ def FormattingMemorySafeFull : Prop :=
   (∀ (t b p : IntTy) (n : JInt t) (base : JInt b) (pad : JInt p) (out : Buffer),
     stringBits digitCallees n base pad = .ok out → BufferSafe out) ∧
   (∀ decimal (n base pad : Int) (out : Buffer), BigIntRepresentable n →
-    approvedRound3.Concrete.bigString decimal n base pad = .ok out → BufferSafe out) ∧
+    approvedLayer3.Concrete.bigString decimal n base pad = .ok out → BufferSafe out) ∧
   (∀ (t : IntTy) (n : JInt t) (out : Buffer),
     bitstringBits n = .ok out → BufferSafe out) ∧
   (∀ (t : IntTy) (n : JInt t) (length pos : JInt64) (before after : Buffer) (next : JInt64),
@@ -16647,39 +16725,39 @@ def FormattingMemorySafeFull : Prop :=
     formatBase digitCallees base n pad neg = .ok out → BufferSafe out) ∧
   (∀ decimal (n : Int) (pad : JInt64) (neg : Bool) (call : Jl Buffer) (out : Buffer),
     BigIntRepresentable n → 0 ≤ n →
-    call ∈ [approvedRound3.Concrete.bigBin n pad neg, approvedRound3.Concrete.bigOct n pad neg,
-      approvedRound3.Concrete.bigDec decimal n pad neg, approvedRound3.Concrete.bigHex n pad neg] →
+    call ∈ [approvedLayer3.Concrete.bigBin n pad neg, approvedLayer3.Concrete.bigOct n pad neg,
+      approvedLayer3.Concrete.bigDec decimal n pad neg, approvedLayer3.Concrete.bigHex n pad neg] →
     call = .ok out → BufferSafe out) ∧
   (∀ decimal (n base : Int) (pad : JInt64) (neg : Bool) (out : Buffer),
     BigIntRepresentable n →
-    approvedRound3.Concrete.bigBase decimal base n pad neg = .ok out → BufferSafe out) ∧
+    approvedLayer3.Concrete.bigBase decimal base n pad neg = .ok out → BufferSafe out) ∧
   (∀ (bits : Nat) (x : BitVec bits) (out : Buffer), 1 ≤ bits → bits < 2^23 →
-    approvedRound3.Concrete.primitiveBitstring x = .ok out → BufferSafe out) ∧
+    approvedLayer3.Concrete.primitiveBitstring x = .ok out → BufferSafe out) ∧
   (∀ (T : JuliaLean.base.float.FTy) (x : JuliaLean.base.float.FV T) (out : Buffer),
-    approvedRound3.Concrete.floatBitstring x = .ok out → BufferSafe out)
+    approvedLayer3.Concrete.floatBitstring x = .ok out → BufferSafe out)
 
 /-- `src/builtins.c:2587-2602` admits exactly positive primitive bit counts below 2^23. -/
 def PrimitiveBitstring : Prop :=
   BitstringExact ∧
   (∀ (bits : Nat) (x : BitVec bits), 1 ≤ bits → bits < 2^23 →
-    ∃ s, approvedRound3.Concrete.primitiveBitstring x = .ok s ∧ s.bytes.length = bits ∧
+    ∃ s, approvedLayer3.Concrete.primitiveBitstring x = .ok s ∧ s.bytes.length = bits ∧
       ∀ j : Nat, j < bits →
         s.bytes[j]? = some (if x.toNat.testBit (bits-1-j) then 49 else 48)) ∧
   (∀ (T : JuliaLean.base.float.FTy) (x : JuliaLean.base.float.FV T),
-    ∃ s, approvedRound3.Concrete.floatBitstring x = .ok s ∧ s.bytes.length = T.fmt.width ∧
+    ∃ s, approvedLayer3.Concrete.floatBitstring x = .ok s ∧ s.bytes.length = T.fmt.width ∧
       ∀ j : Nat, j < T.fmt.width → s.bytes[j]? = some
         (if x.toBits.testBit (T.fmt.width-1-j) then 49 else 48)) ∧
   (∀ (A : Type) (bits : Nat) (bitcast zext trunc : A → Nat) (shift : A → Nat → A) (x : A),
     argumentError (bitstring false bits bitcast zext trunc shift x))
 
 theorem primitiveBitstring_proven : PrimitiveBitstring := by
-  refine ⟨JuliaLean.ChatGPT.Batch4.Group12.IntfuncsBitstring_proven, ?_, ?_, ?_⟩
+  refine ⟨JuliaLean.Derived.Topic4.Group12.IntfuncsBitstring_proven, ?_, ?_, ?_⟩
   · intro bits x _ hbits
-    apply JuliaLean.ChatGPT.Batch4.Group12.PrimitiveBitstringWork.primitiveBitstring_bounded bits x
+    apply JuliaLean.Derived.Topic4.Group12.PrimitiveBitstringWork.primitiveBitstring_bounded bits x
     change (bits : Int) ≤ 18446744073709551615
     have hsmall : bits < 8388608 := hbits
     omega
-  · exact JuliaLean.ChatGPT.Batch4.Group12.FloatBitstringWork.floatBitstring_exact
+  · exact JuliaLean.Derived.Topic4.Group12.FloatBitstringWork.floatBitstring_exact
   · intro A bits bitcast zext trunc shift x
     simp [bitstring, argumentError]
 
@@ -16687,7 +16765,7 @@ end
 
 end JuliaLean.Proofs.base.intfuncs.holdRestated
 
-namespace JuliaLean.ChatGPT.Batch9.Group16
+namespace JuliaLean.Derived.Topic9.Group16
 open JuliaLean JuliaLean.base.intfuncs JuliaLean.Proofs.base.intfuncs
 
 /-- Unsigned decimal correctness also covers signed magnitudes. -/
@@ -16714,7 +16792,7 @@ theorem decimalInput_of_decimalUnsigned (h : DecimalDigitCount) : DecimalInputDi
       · intro hx
         simpa only [ha] using hc.2.2.2 (fun hu => hx (hz.mp hu))
 
-open JuliaLean.ChatGPT.Batch4.Group12
+open JuliaLean.Derived.Topic4.Group12
 
 /-- Once its quotient is at most the table cutoff, every later loop state is fixed. -/
 theorem decimal128Repeat_small (x : JInt .u128) (c : JInt64) (fuel : Nat)
@@ -16843,25 +16921,3396 @@ theorem IntfuncsDecimalCount_proven : JuliaLean.Proofs.base.intfuncs.DecimalDigi
 theorem IntfuncsDecimalInputCount_proven : JuliaLean.Proofs.base.intfuncs.DecimalInputDigitCount :=
   decimalInput_of_decimalUnsigned IntfuncsDecimalCount_proven
 
-end JuliaLean.ChatGPT.Batch9.Group16
+end JuliaLean.Derived.Topic9.Group16
 
 namespace JuliaLean.Proofs.base.intfuncs
 
 open JuliaLean.Registry
+open JuliaLean JuliaLean.base.intfuncs
+
+namespace holdRestated
+
+open JuliaLean.Reasonable
+open JuliaLean.Derived.Topic4.Group12
+open JuliaLean.Derived.Topic9.Group16
+open approvedLayer2.Concrete
+
+def DefaultDecimalGenericReasonable : Prop :=
+  (∀ (t : IntTy) (x : JInt t), ReasonableJInt x → ∃ count,
+    ndigitsDecimal_Integer (JuliaLean.base.int.lit .i64 10) ndigitsPositiveBits x = .ok count ∧
+      DigitCount x.val 10 0 count.val) ∧
+  (∀ decimal (x : Int), ReasonableInt x → BigIntRepresentable x → ∃ count,
+    ndigitsDecimal_Integer (10 : Int) (bigPositive decimal) x = .ok count ∧
+      DigitCount x 10 0 count.val)
+
+theorem DefaultDecimalGenericReasonable_weaken :
+    DefaultDecimalGeneric → DefaultDecimalGenericReasonable :=
+  fun h => ⟨fun t x _ => h.1 t x, fun decimal x _ => h.2 decimal x⟩
+
+private theorem decimalZeroCount : DigitCount 0 10 0 (JuliaLean.base.int.lit .i64 0).val := by
+  simp [DigitCount, show (JuliaLean.base.int.lit .i64 0).val = 0 from rfl]
+
+private theorem decimalPowMonotone {j k : Nat} (h : j ≤ k) : (10 : Int) ^ j ≤ 10 ^ k := by
+  exact_mod_cast Nat.pow_le_pow_right (show 0 < (10 : Nat) by decide) h
+
+private theorem decimalLitVal (x : Int) (hlo : -9223372036854775808 ≤ x)
+    (hhi : x ≤ 9223372036854775807) : (JuliaLean.base.int.lit .i64 x).val = x :=
+  wrapInt_of_inRange .i64 x ⟨hlo, hhi⟩
+
+private theorem defaultDecimalNative (t : IntTy) (x : JInt t) :
+    ∃ count, ndigitsDecimal_Integer (JuliaLean.base.int.lit .i64 10) ndigitsPositiveBits x =
+      .ok count ∧ DigitCount x.val 10 0 count.val := by
+  by_cases hx : x.val = 0
+  · refine ⟨JuliaLean.base.int.lit .i64 0, ?_, ?_⟩
+    · simp [ndigitsDecimal_Integer, ndigitsPositiveBits, ndigitsPositive, hx, Pure.pure, Except.pure]
+    · rw [hx]
+      exact decimalZeroCount
+  · let u := JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)
+    obtain ⟨c, hc, hcount⟩ := IntfuncsDecimalCount_proven t.toUnsigned u (by cases t <;> rfl)
+    have hu : u.val = (x.val.natAbs : Int) := by
+      cases hs : t.signed
+      · have h0 := JuliaLean.Proofs.base.int.nonneg_of_unsigned hs x
+        rw [JuliaLean.Proofs.base.int.unsigned_val, JuliaLean.Proofs.base.int.abs_val,
+          if_neg (fun h => by simp [hs] at h), Int.natAbs_of_nonneg h0]
+        have ht : t.toUnsigned = t := by cases t <;> simp_all [IntTy.toUnsigned, IntTy.signed]
+        rw [ht, JuliaLean.Proofs.base.int.wrapInt_val]
+      · exact JuliaLean.Proofs.base.int.unsigned_abs_val hs x
+    have hw : u.val.natAbs = x.val.natAbs := by rw [hu, Int.natAbs_natCast]
+    refine ⟨c, ?_, ?_⟩
+    · have hten : JuliaLean.base.int.convert .i64 (JuliaLean.base.int.lit .i64 10) =
+          .ok (JuliaLean.base.int.lit .i64 10) := rfl
+      simpa only [ndigitsDecimal_Integer, ndigitsPositiveBits, ndigitsPositive, hx, ite_false,
+        hten, Bind.bind, Except.bind, show (JuliaLean.base.int.lit .i64 10).val = 10 from rfl,
+        show decide ((10 : Int) = 2) = false from rfl,
+        show decide ((10 : Int) = 8) = false from rfl,
+        show decide ((10 : Int) = 16) = false from rfl,
+        show decide ((10 : Int) = 10) = true from rfl, Bool.true_and, Bool.false_eq_true, ite_true,
+        decide_true, if_true,
+        u] using hc
+    · simp only [DigitCount, show (0 : Int) < 10 by decide, ite_true] at hcount ⊢
+      refine ⟨hcount.1, hcount.2.1, fun h => (hx h).elim, fun _ => ?_⟩
+      simpa only [hw] using hcount.2.2.2 (by rw [hu]; omega)
+
+private def decimalSmallStep (q : Int) (s : JInt64 × JInt64) : JInt64 × JInt64 :=
+  let ten := JuliaLean.base.int.lit .i64 10
+  if s.1.val ≤ q then
+    (JuliaLean.base.int.mul s.1 ten, JuliaLean.base.int.add s.2 (JuliaLean.base.int.lit .i64 1))
+  else s
+
+private theorem decimalSmallFold (q : Int) (k : Nat) (hsmall : k ≤ 18) (d : Nat)
+    (hcount : (d : Int) + k + 1 ≤ 9223372036854775807)
+    (hlo : k > 0 → (10 : Int) ^ (k - 1) ≤ q) (hhi : q < (10 : Int) ^ k)
+    (i : Nat) (hi : i ≤ k) (fuel : List Nat) (hfuel : k - i ≤ fuel.length) :
+    fuel.foldl (fun s _ => decimalSmallStep q s)
+      (JuliaLean.base.int.lit .i64 ((10 : Int) ^ i), JuliaLean.base.int.lit .i64 (d + i + 1)) =
+        (JuliaLean.base.int.lit .i64 ((10 : Int) ^ k), JuliaLean.base.int.lit .i64 (d + k + 1)) := by
+  have hval (j : Nat) (hj : j ≤ 18) :
+      (JuliaLean.base.int.lit .i64 ((10 : Int) ^ j)).val = (10 : Int) ^ j := by
+    have hpow := decimalPowMonotone hj
+    have hpos : 0 ≤ (10 : Int) ^ j := Int.le_of_lt (Int.pow_pos (by decide))
+    exact decimalLitVal _ (by omega) (by omega)
+  have hindex (j : Nat) (hj : j ≤ k) :
+      (JuliaLean.base.int.lit .i64 ((d : Int) + j + 1)).val = (d : Int) + j + 1 :=
+    decimalLitVal _ (by omega) (by omega)
+  induction fuel generalizing i with
+  | nil =>
+    have h : i = k := by simp only [List.length_nil] at hfuel; omega
+    subst i
+    rfl
+  | cons _ fuel ih =>
+    rw [List.foldl_cons]
+    by_cases h : i = k
+    · subst i
+      have hstep : decimalSmallStep q
+          (JuliaLean.base.int.lit .i64 ((10 : Int) ^ k), JuliaLean.base.int.lit .i64 (d + k + 1)) =
+          (JuliaLean.base.int.lit .i64 ((10 : Int) ^ k), JuliaLean.base.int.lit .i64 (d + k + 1)) := by
+        unfold decimalSmallStep
+        rw [hval k hsmall, if_neg (by omega)]
+      rw [hstep]
+      exact ih k (by omega) (by omega)
+    · have hi' : i + 1 ≤ k := by omega
+      have hp : (10 : Int) ^ i ≤ q := Int.le_trans
+        (decimalPowMonotone (show i ≤ k - 1 by omega)) (hlo (by omega))
+      have hstep : decimalSmallStep q
+          (JuliaLean.base.int.lit .i64 ((10 : Int) ^ i), JuliaLean.base.int.lit .i64 (d + i + 1)) =
+          (JuliaLean.base.int.lit .i64 ((10 : Int) ^ (i + 1)), JuliaLean.base.int.lit .i64 (d + (i + 1 : Nat) + 1)) := by
+        unfold decimalSmallStep
+        rw [hval i (by omega), if_pos hp]
+        apply Prod.ext
+        · apply Subtype.ext
+          change (JuliaLean.base.int.mul_int (JuliaLean.base.int.lit .i64 (10 ^ i))
+            (JuliaLean.base.int.lit .i64 10)).val = (JuliaLean.base.int.lit .i64 (10 ^ (i + 1))).val
+          rw [JuliaLean.Proofs.base.int.mul_int_val, hval i (by omega), Int.pow_succ]
+          rfl
+        · apply Subtype.ext
+          change (JuliaLean.base.int.add_int (JuliaLean.base.int.lit .i64 ((d : Int) + i + 1))
+            (JuliaLean.base.int.lit .i64 1)).val = (JuliaLean.base.int.lit .i64 (d + (i + 1 : Nat) + 1)).val
+          rw [JuliaLean.Proofs.base.int.add_int_val, hindex i hi,
+            show (JuliaLean.base.int.lit .i64 1).val = 1 from rfl,
+            JuliaLean.Proofs.base.int.lit_val, Int.natCast_add, Int.natCast_one]
+          apply congrArg (wrapInt .i64)
+          omega
+      rw [hstep]
+      exact ih (i + 1) hi' (by simp only [List.length_cons] at hfuel; omega)
+
+theorem DefaultDecimalGenericReasonable_proven : DefaultDecimalGenericReasonable := by
+  refine ⟨fun t x _ => defaultDecimalNative t x, ?_⟩
+  intro decimal x hx _
+  by_cases hz : x = 0
+  · subst x
+    exact ⟨JuliaLean.base.int.lit .i64 0, rfl, decimalZeroCount⟩
+  let n := (x.natAbs : Int)
+  let q := n.tdiv 10
+  change x.natAbs ≤ 2147483648 at hx
+  have hn : 0 < n := by dsimp [n]; omega
+  have hq : q = n / 10 := Int.tdiv_eq_ediv_of_nonneg (Int.le_of_lt hn)
+  have hdiv : 0 ≤ q ∧ 10 * q ≤ n ∧ n < 10 * (q + 1) := by rw [hq]; omega
+  have hsmall : q < 1000000000 := by dsimp [n] at hn ⊢; omega
+  have hbound : ∃ k : Nat, k ≤ 9 ∧ (k > 0 → (10 : Int) ^ (k - 1) ≤ q) ∧ q < (10 : Int) ^ k := by
+    by_cases h0 : q < 1
+    · exact ⟨0, by decide, by omega, h0⟩
+    by_cases h1 : q < 10
+    · exact ⟨1, by decide, by omega, h1⟩
+    by_cases h2 : q < 100
+    · exact ⟨2, by decide, by omega, h2⟩
+    by_cases h3 : q < 1000
+    · exact ⟨3, by decide, by omega, h3⟩
+    by_cases h4 : q < 10000
+    · exact ⟨4, by decide, by omega, h4⟩
+    by_cases h5 : q < 100000
+    · exact ⟨5, by decide, by omega, h5⟩
+    by_cases h6 : q < 1000000
+    · exact ⟨6, by decide, by omega, h6⟩
+    by_cases h7 : q < 10000000
+    · exact ⟨7, by decide, by omega, h7⟩
+    by_cases h8 : q < 100000000
+    · exact ⟨8, by decide, by omega, h8⟩
+    exact ⟨9, by decide, by omega, hsmall⟩
+  obtain ⟨k, hk, hlo, hhi⟩ := hbound
+  have hfuel : k ≤ q.natAbs + 1 := by
+    by_cases h : k ≤ 1
+    · omega
+    · have hp := hlo (by omega)
+      have hpow := decimalPowMonotone (show 1 ≤ k - 1 by omega)
+      omega
+  let c := JuliaLean.base.int.lit .i64 ((k : Int) + 1)
+  have hfold := decimalSmallFold q k (by omega) 0 (by omega) hlo hhi 0 (by omega)
+    (List.range (q.natAbs + 1)) (by simpa only [Nat.sub_zero, List.length_range] using hfuel)
+  have hc : c.val = (k : Int) + 1 := by
+    exact wrapInt_of_inRange .i64 _ (by
+      change (-9223372036854775808 : Int) ≤ _ ∧ _ ≤ 9223372036854775807
+      omega)
+  refine ⟨c, ?_, ?_⟩
+  · unfold ndigitsDecimal_Integer bigPositive ndigitsPositive
+    simp only [id, hz, ite_false]
+    have hten : JInt.convert IntTy.i64.name .i64 10 = .ok (JuliaLean.base.int.lit .i64 10) := by decide
+    rw [hten]
+    simp only [Bind.bind, Except.bind, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    have hrep : repeatM (n.natAbs + 1)
+        (fun (s : Int × JInt64) => if s.1 > IntTy.max .i64 then do
+          pure ((← bigOps.div s.1 (JuliaLean.base.int.lit .i64 10).val),
+            JuliaLean.base.int.add s.2 (JuliaLean.base.int.lit .i64 1))
+        else pure s) (n, JuliaLean.base.int.lit .i64 0) =
+        .ok (n, JuliaLean.base.int.lit .i64 0) := by
+      apply decimalRepeatFixed
+      rw [if_neg (by change ¬ n > 9223372036854775807; dsimp [n]; omega)]
+      rfl
+    change (repeatM (n.natAbs + 1) _ _).bind _ = _
+    rw [show bigOps.abs x = n from rfl]
+    simp only [Bind.bind, Except.bind] at hrep
+    rw [hrep]
+    change Except.ok ((List.range (q.natAbs + 1)).foldl
+      (fun s _ => decimalSmallStep q s)
+      (JuliaLean.base.int.lit .i64 1, JuliaLean.base.int.lit .i64 1)).2 = _
+    simp only [Int.natCast_zero, Int.zero_add, Int.pow_zero] at hfold
+    rw [hfold]
+  · have hpos : DigitCount n 10 0 ((k + 1 : Nat) : Int) := by
+      apply decimalDigitCountPositive n (k + 1) hn (by omega)
+      · simp only [Nat.add_sub_cancel]
+        by_cases hk0 : k = 0
+        · subst k
+          omega
+        · have he := hlo (by omega)
+          have hh := Int.mul_le_mul_of_nonneg_right he (show (0 : Int) ≤ 10 by decide)
+          have eq : k = k - 1 + 1 := by omega
+          calc
+            (10 : Int) ^ k = (10 : Int) ^ (k - 1 + 1) := congrArg (fun j : Nat => (10 : Int) ^ j) eq
+            _ = 10 ^ (k - 1) * 10 := Int.pow_succ _ _
+            _ ≤ n := by omega
+      · rw [Int.pow_succ]
+        omega
+    have habs : n.natAbs = x.natAbs := Int.natAbs_natCast _
+    simp only [DigitCount, show (0 : Int) < 10 by decide, ite_true] at hpos
+    simp only [hc, DigitCount, show (0 : Int) < 10 by decide, ite_true]
+    refine ⟨by omega, by omega, fun bad => (hz bad).elim, fun _ => ?_⟩
+    simpa only [habs, Int.natCast_add, Int.natCast_one] using hpos.2.2.2 (by omega)
+
+private def decimalReduceStep (s : Int × JInt64) : Jl (Int × JInt64) :=
+  if s.1 > IntTy.max .i64 then
+    pure (s.1 / 10, JuliaLean.base.int.add s.2 (JuliaLean.base.int.lit .i64 1))
+  else pure s
+
+private theorem decimalReduceStep_eq (s : Int × JInt64) (hn : 0 < s.1) :
+    (if s.1 > IntTy.max .i64 then do
+      pure ((← bigOps.div s.1 (JuliaLean.base.int.lit .i64 10).val),
+        JuliaLean.base.int.add s.2 (JuliaLean.base.int.lit .i64 1))
+    else pure s) = decimalReduceStep s := by
+  by_cases h : s.1 > IntTy.max .i64
+  · simp only [h, ite_true, decimalReduceStep, bigOps, show
+       (JuliaLean.base.int.lit .i64 10).val = 10 from rfl, show (10 : Int) ≠ 0 by decide,
+       ite_false, Bind.bind, Except.bind, Pure.pure, Except.pure,
+       Int.tdiv_eq_ediv_of_nonneg (Int.le_of_lt hn)]
+  · simp [h, decimalReduceStep]
+
+private theorem decimalReduce (n : Int) (k d fuel : Nat) (hn : 0 < n)
+    (hlo : (10 : Int) ^ k ≤ n) (hhi : n < 10 ^ (k + 1))
+    (hf : k ≤ fuel) (hcount : (d : Int) + k + 1 ≤ 9223372036854775807) :
+    ∃ z : Int, ∃ j e : Nat, 0 < z ∧ z ≤ 9223372036854775807 ∧
+      (10 : Int) ^ j ≤ z ∧ z < 10 ^ (j + 1) ∧ e + j = d + k ∧
+      repeatM fuel
+        (fun s : Int × JInt64 => if s.1 > IntTy.max .i64 then do
+          pure ((← bigOps.div s.1 (JuliaLean.base.int.lit .i64 10).val),
+            JuliaLean.base.int.add s.2 (JuliaLean.base.int.lit .i64 1))
+          else pure s) (n, JuliaLean.base.int.lit .i64 d) =
+        .ok (z, JuliaLean.base.int.lit .i64 e) := by
+  let step := fun s : Int × JInt64 => if s.1 > IntTy.max .i64 then do
+    pure ((← bigOps.div s.1 (JuliaLean.base.int.lit .i64 10).val),
+      JuliaLean.base.int.add s.2 (JuliaLean.base.int.lit .i64 1))
+    else pure s
+  change ∃ z : Int, ∃ j e : Nat, 0 < z ∧ z ≤ 9223372036854775807 ∧
+      (10 : Int) ^ j ≤ z ∧ z < 10 ^ (j + 1) ∧ e + j = d + k ∧
+      repeatM fuel step (n, JuliaLean.base.int.lit .i64 d) =
+        .ok (z, JuliaLean.base.int.lit .i64 e)
+  have hd : (JuliaLean.base.int.lit .i64 d).val = (d : Int) :=
+    decimalLitVal _ (by omega) (by omega)
+  by_cases h : n ≤ 9223372036854775807
+  · refine ⟨n, k, d, hn, h, hlo, hhi, rfl, ?_⟩
+    apply decimalRepeatFixed
+    rw [show step (n, JuliaLean.base.int.lit .i64 d) =
+      decimalReduceStep (n, JuliaLean.base.int.lit .i64 d) from
+        decimalReduceStep_eq _ hn]
+    exact if_neg (show ¬ n > 9223372036854775807 by omega)
+  · have hk : k ≠ 0 := by intro e; subst k; change n < 10 at hhi; omega
+    have hs : k - 1 + 1 = k := by omega
+    have hlo' : (10 : Int) ^ (k - 1) ≤ n / 10 := by
+      apply (Int.le_ediv_iff_mul_le (by decide : (0 : Int) < 10)).mpr
+      rw [← Int.pow_succ]
+      simpa only [Nat.succ_eq_add_one, hs] using hlo
+    have hhi' : n / 10 < (10 : Int) ^ (k - 1 + 1) := by rw [hs, Int.ediv_lt_iff_lt_mul (by decide : (0 : Int) < 10), ← Int.pow_succ]; exact hhi
+    have hstep : step (n, JuliaLean.base.int.lit .i64 d) =
+        .ok (n / 10, JuliaLean.base.int.lit .i64 ((d : Int) + 1)) := by
+      rw [show step (n, JuliaLean.base.int.lit .i64 d) =
+        decimalReduceStep (n, JuliaLean.base.int.lit .i64 d) from decimalReduceStep_eq _ hn]
+      unfold decimalReduceStep
+      rw [if_pos (show n > IntTy.max .i64 by exact Int.lt_of_not_ge h)]
+      apply congrArg (fun c : JInt64 => Except.ok (n / 10, c))
+      apply Subtype.ext
+      change (JuliaLean.base.int.add_int _ _).val = _
+      rw [JuliaLean.Proofs.base.int.add_int_val, hd]
+      rfl
+    obtain ⟨z, j, e, hz, hzle, hzl, hzh, hsum, hrun⟩ :=
+      decimalReduce (n / 10) (k - 1) (d + 1) (fuel - 1) (by omega) hlo' hhi' (by omega) (by omega)
+    refine ⟨z, j, e, hz, hzle, hzl, hzh, by omega, ?_⟩
+    rw [show fuel = (fuel - 1) + 1 by omega, decimalRepeatSucc, hstep]
+    exact hrun
+termination_by k
+decreasing_by omega
+
+set_option maxHeartbeats 1000000 in
+theorem DefaultDecimalGeneric_proven : DefaultDecimalGeneric := by
+  refine ⟨defaultDecimalNative, ?_⟩
+  intro decimal x hx
+  by_cases h : x = 0
+  · subst x
+    exact ⟨JuliaLean.base.int.lit .i64 0, rfl, decimalZeroCount⟩
+  obtain ⟨limbs, hlimbs, hmag⟩ := hx
+  let n : Int := x.natAbs
+  have hn : 0 < n := by dsimp [n]; omega
+  obtain ⟨k, hl, hu⟩ := approvedLayer3.exists_floorPower 10 x.natAbs (by decide) (by omega)
+  have hlo : (10 : Int) ^ k ≤ n := by
+    simpa only [Int.natCast_pow, show ((10 : Nat) : Int) = 10 from rfl, n] using (Int.ofNat_le.mpr hl)
+  have hhi : n < (10 : Int) ^ (k + 1) := by
+    simpa only [Int.natCast_pow, show ((10 : Nat) : Int) = 10 from rfl, n] using (Int.ofNat_lt.mpr hu)
+  have hm : x.natAbs < 10 ^ (64 * limbs) :=
+    Nat.lt_of_lt_of_le hmag (Nat.pow_le_pow_left (by decide) _)
+  have hk : k < 64 * limbs := by
+    by_cases h' : 64 * limbs ≤ k
+    · have hp := Nat.pow_le_pow_right (show 0 < (10 : Nat) by decide) h'
+      omega
+    · omega
+  have hcount : (k : Int) + 1 ≤ 9223372036854775807 := by omega
+  have hf : k ≤ n.natAbs + 1 := by
+    have ht : k < 10 ^ k :=
+      Nat.lt_of_lt_of_le Nat.lt_two_pow_self (Nat.pow_le_pow_left (by decide) k)
+    dsimp [n]
+    omega
+  obtain ⟨z, j, d, hz, hzmax, hzl, hzh, hc, hr⟩ :=
+    decimalReduce n k 0 (n.natAbs + 1) hn hlo hhi hf (by omega)
+  have hsum : (d : Int) + j = k := by omega
+  have hdmax : (d : Int) ≤ 9223372036854775807 := by omega
+  have hdval : (JuliaLean.base.int.lit .i64 d).val = (d : Int) :=
+    decimalLitVal (d : Int) (Int.le_trans (by decide) (Int.natCast_nonneg d)) hdmax
+  have hj : j ≤ 18 := by
+    by_cases h' : 19 ≤ j
+    · have hp := decimalPowMonotone h'
+      change (10000000000000000000 : Int) ≤ 10 ^ j at hp
+      omega
+    · omega
+  let q := z / 10
+  have hqlo : j > 0 → (10 : Int) ^ (j - 1) ≤ q := by
+    intro hp
+    apply (Int.le_ediv_iff_mul_le (by decide : (0 : Int) < 10)).mpr
+    rw [← Int.pow_succ]
+    simpa only [Nat.succ_eq_add_one, show j - 1 + 1 = j by omega] using hzl
+  have hqhi : q < (10 : Int) ^ j :=
+    (Int.ediv_lt_iff_lt_mul (by decide : (0 : Int) < 10)).mpr (by rwa [← Int.pow_succ])
+  have hqfuel : j ≤ q.natAbs + 1 := by
+    by_cases h' : 2 ≤ j
+    · have hl := hqlo (by omega)
+      have hqnonneg : 0 ≤ q := Int.ediv_nonneg (by omega : 0 ≤ z) (by decide)
+      have hqabs : (q.natAbs : Int) = q := Int.natAbs_of_nonneg hqnonneg
+      have hp : j - 1 < 10 ^ (j - 1) :=
+        Nat.lt_of_lt_of_le Nat.lt_two_pow_self (Nat.pow_le_pow_left (by decide) (j - 1))
+      have hp' : ((j - 1 : Nat) : Int) < (10 : Int) ^ (j - 1) := by
+        simpa only [Int.natCast_pow, show ((10 : Nat) : Int) = 10 from rfl] using (Int.ofNat_lt.mpr hp)
+      omega
+    · omega
+  let count := JuliaLean.base.int.lit .i64 ((k : Int) + 1)
+  have hpos : 0 < (k : Int) + 1 :=
+    Int.add_pos_of_nonneg_of_pos (Int.natCast_nonneg _) (by decide)
+  have hval : count.val = (k : Int) + 1 :=
+    decimalLitVal _ (Int.le_trans (by decide) (Int.le_of_lt hpos)) hcount
+  have hresult : (d : Int) + j + 1 = (k : Int) + 1 := congrArg (· + 1) hsum
+  have htotal : (d : Int) + j + 1 ≤ 9223372036854775807 :=
+    hresult.symm ▸ hcount
+  refine ⟨count, ?_, ?_⟩
+  · unfold ndigitsDecimal_Integer bigPositive ndigitsPositive
+    simp only [id, h, ite_false]
+    rw [show JInt.convert IntTy.i64.name .i64 10 = .ok (JuliaLean.base.int.lit .i64 10) by decide]
+    simp only [Bind.bind, Except.bind, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    change (repeatM (n.natAbs + 1) _ _).bind _ = _
+    simp only [Bind.bind, Except.bind, Int.natCast_zero] at hr
+    erw [show bigOps.abs x = n from rfl, hr]
+    clear hr
+    have hd' : JuliaLean.base.int.add (JuliaLean.base.int.lit .i64 d) (JuliaLean.base.int.lit .i64 1) =
+        JuliaLean.base.int.lit .i64 ((d : Int) + 1) := by
+      apply Subtype.ext
+      change (JuliaLean.base.int.add_int _ _).val = _
+      rw [JuliaLean.Proofs.base.int.add_int_val, hdval]
+      rfl
+    have hdiv : bigOps.div z (JuliaLean.base.int.lit .i64 10).val = .ok q := by
+      simp [bigOps, show (JuliaLean.base.int.lit .i64 10).val = 10 from rfl, q, Pure.pure,
+        Except.pure, Int.tdiv_eq_ediv_of_nonneg (Int.le_of_lt hz)]
+    simp only [Except.bind, hdiv, hd']
+    change Except.ok ((List.range (q.natAbs + 1)).foldl
+      (fun s _ => decimalSmallStep q s)
+      (JuliaLean.base.int.lit .i64 1, JuliaLean.base.int.lit .i64 ((d : Int) + 1))).2 = _
+    have hf := decimalSmallFold q j hj d htotal hqlo hqhi 0 (Nat.zero_le j)
+      (List.range (q.natAbs + 1)) (by simpa only [Nat.sub_zero, List.length_range] using hqfuel)
+    simp only [Int.natCast_zero, Int.add_zero, Int.pow_zero] at hf
+    rw [hf, hresult]
+  · rw [hval]
+    have hnSpec := decimalDigitCountPositive n (k + 1) hn (Nat.succ_pos k)
+      (by simpa only [Nat.add_sub_cancel] using hlo) hhi
+    simp only [DigitCount, show (0 : Int) < 10 by decide, ite_true] at hnSpec ⊢
+    refine ⟨Int.le_of_lt hpos, Int.le_of_lt hpos, fun bad => (h bad).elim, fun _ => ?_⟩
+    simpa only [n, Int.natAbs_natCast, Int.natCast_add, Int.natCast_one] using
+      hnSpec.2.2.2 (Int.ne_of_gt hn)
+
+private theorem pow_le_of_exponent_le {b : Int} (hb : 1 < b) {i j : Nat} (h : i ≤ j) :
+    b ^ i ≤ b ^ j := by
+  rcases Nat.lt_or_eq_of_le h with hl | he
+  · exact Int.le_of_lt (Int.pow_lt_pow_of_lt hb hl)
+  · simp only [he, Int.le_refl]
+
+private theorem least_at_least_power (b n : Int) (hb : 1 < b) (hn : 1 < n) :
+    ∃ k : Nat, (∀ j : Nat, j < k → b ^ j < n) ∧ n ≤ b ^ k := by
+  have hb' : (b.toNat : Int) = b := Int.toNat_of_nonneg (by omega)
+  have hn' : (n.toNat : Int) = n := Int.toNat_of_nonneg (by omega)
+  obtain ⟨j, hl, hu⟩ := approvedLayer3.exists_floorPower b.toNat n.toNat (by omega) (by omega)
+  have hl' : b ^ j ≤ n := by
+    have e := Int.ofNat_le.mpr hl
+    simpa only [Int.natCast_pow, hb', hn'] using e
+  have hu' : n < b ^ (j + 1) := by
+    have e := Int.ofNat_lt.mpr hu
+    simpa only [Int.natCast_pow, hb', hn'] using e
+  by_cases he : b ^ j = n
+  · exact ⟨j, fun i hi => he ▸ Int.pow_lt_pow_of_lt hb hi, Int.le_of_eq he.symm⟩
+  · exact ⟨j + 1, fun i hi => Int.lt_of_le_of_lt (pow_le_of_exponent_le hb (show i ≤ j by omega))
+      (by omega), Int.le_of_lt hu'⟩
+
+open JuliaLean.Proofs.base.int in
+private theorem nextpow2Bits_exact_of_fit {t : IntTy} (x : JInt t) (hx : 0 < x.val)
+    (limit : Nat) (hfit : fits t (2 ^ limit)) (hle : x.val ≤ 2 ^ limit) :
+    ∃ k : Nat, (nextpow2Bits x).val = (2 : Int) ^ k ∧
+      x.val ≤ 2 ^ k ∧ (∀ j : Nat, j < k → (2 : Int) ^ j < x.val) := by
+  let u := JuliaLean.base.int.unsigned x
+  have hmin : t.toUnsigned.min = 0 := by cases t <;> decide
+  have hmin' : t.min ≤ 0 := by cases t <;> decide
+  have hmax : t.max ≤ t.toUnsigned.max := by cases t <;> decide
+  have hu : u.val = x.val := by
+    change (JuliaLean.base.int.unsigned x).val = _
+    rw [unsigned_val, wrapInt_of_inRange]
+    exact ⟨by omega, Int.le_trans x.property.2 hmax⟩
+  let diff := JuliaLean.base.int.sub u (JuliaLean.base.int.lit t.toUnsigned 1)
+  have h1 : (JuliaLean.base.int.lit t.toUnsigned 1).val = 1 := by cases t <;> decide
+  have hd : diff.val = x.val - 1 := by
+    change (JuliaLean.base.int.sub_int _ _).val = _
+    rw [sub_int_val, hu, h1, wrapInt_of_inRange]
+    have h := x.property.2
+    exact ⟨by omega, by omega⟩
+  let k := topBit diff
+  have ht : t.toUnsigned.signed = false := by cases t <;> decide
+  have htop : x.val ≤ 2 ^ k ∧ (∀ j : Nat, j < k → (2 : Int) ^ j < x.val) := by
+    by_cases hzero : diff.val = 0
+    · have he : k = 0 := JuliaLean.Derived.Topic4.Group12.NativeFormatWork.topBit_zero diff hzero
+      rw [he, Int.pow_zero]
+      exact ⟨by omega, fun j hj => by omega⟩
+    · have hpos : 0 < diff.val := by omega
+      have hnat : (diff.val.natAbs : Int) = diff.val := Int.natAbs_of_nonneg (by omega)
+      have he : k = diff.val.natAbs.log2 + 1 :=
+        JuliaLean.Derived.Topic4.Group12.NativeFormatWork.unsigned_topBit ht diff hzero
+      have hp := Int.ofNat_le.mpr (Nat.log2_self_le (show diff.val.natAbs ≠ 0 by omega))
+      have hq := Int.ofNat_lt.mpr (Nat.lt_log2_self (n := diff.val.natAbs))
+      simp only [Int.natCast_pow, Int.ofNat_two, hnat] at hp hq
+      constructor
+      · rw [he]; omega
+      · intro j hj
+        have h := pow_le_of_exponent_le (by decide : (1 : Int) < 2)
+          (show j ≤ diff.val.natAbs.log2 by omega)
+        omega
+  have hk : k ≤ limit := by
+    by_cases h : limit < k
+    · exact False.elim (Int.not_lt.mpr hle (htop.2 limit h))
+    · omega
+  have hp : 0 < (2 : Int) ^ k := Int.pow_pos (by decide)
+  have hpk := pow_le_of_exponent_le (by decide : (1 : Int) < 2) hk
+  have hfit' : fits t (2 ^ k) := ⟨by omega, Int.le_trans hpk hfit.2⟩
+  have hfitU : fits t.toUnsigned (2 ^ k) := ⟨by omega, Int.le_trans hfit'.2 hmax⟩
+  have hsize : k ≤ 128 := JuliaLean.Derived.Topic4.Group12.NativeFormatWork.topBit_bound diff
+  have hcount : pattern (JuliaLean.base.int.lit .i64 (k : Int)) = k := by
+    have hval : (JuliaLean.base.int.lit .i64 (k : Int)).val = k :=
+      decimalLitVal _ (by omega) (by omega)
+    have hpos : 0 ≤ (JuliaLean.base.int.lit .i64 (k : Int)).val :=
+      hval.symm ▸ Int.natCast_nonneg k
+    rw [pattern_of_nonneg _ hpos, hval, Int.toNat_natCast]
+  refine ⟨k, ?_, htop.1, htop.2⟩
+  unfold nextpow2Bits nextpow2_Integer nextpow2_Unsigned
+  rw [if_neg (show ¬ x.val < 0 by omega)]
+  change (JuliaLean.base.int.remT t (JuliaLean.base.int.shl_int
+    (JuliaLean.base.int.lit t.toUnsigned 1) (JuliaLean.base.int.lit .i64 (k : Int)))).val = _
+  rw [remT_val, shl_int_val, h1, hcount, Int.one_mul,
+    wrapInt_of_inRange _ _ hfitU, wrapInt_of_inRange _ _ hfit']
+
+private def nativeCeilingPower {t : IntTy} (base : JInt t) (e : Int) : Jl Int :=
+  (powerBySquaring bigOps (fun u v => pure (JuliaLean.base.int.mul u v)) true
+    pure pure pure id (fun _ => JuliaLean.base.int.lit t 1)
+    (fun z => pure (JuliaLean.base.int.neg z)) (fun z => decide (z.val = 1))
+    (fun u v => pure (JuliaLean.base.int.mul u v)) true base e throwPowerDomain_Integer).map Subtype.val
+
+private theorem nativeCeilingPower_wrap {t : IntTy} (base : JInt t) (e : Int) (he : 0 ≤ e) :
+    nativeCeilingPower base e = .ok (wrapInt t (base.val ^ e.toNat)) := by
+  unfold nativeCeilingPower
+  rw [powerBySquaring_monoidPow bigOps JuliaLean.base.int.mul
+    (JuliaLean.base.int.lit t 1) (fun z => pure (JuliaLean.base.int.neg z)) (fun z => decide (z.val = 1))
+    throwPowerDomain_Integer (jint_mul_assoc t) (jint_mul_one_left t)
+    (jint_mul_one_right t) bigOps_trailing_shift base e he]
+  simp only [Functor.map, Except.map]
+  simp [bigOps]
+  rw [monoidPow_jint_val t base e.toNat]
+
+private theorem nextpowBits_nonbinary {t u : IntTy} (base : JInt t) (x : JInt u)
+    (log : JInt t → JInt u → Jl Int) (n : Int) (hn : 1 ≤ n) (hlog : log base x = .ok n)
+    (hb : 1 < base.val) (hb2 : base.val ≠ 2) (hx : 1 < x.val) :
+    nextpowBits log base x = (do
+      let p ← nativeCeilingPower base (n - 1)
+      if x.val > t.max then .error (.domainError "")
+      else if p ≥ x.val then pure p
+      else
+        let q ← nativeCeilingPower base n
+        if q ≤ p then .error (.overflowError "")
+        else if q ≥ x.val then pure q
+        else
+          let r ← nativeCeilingPower base (n + 1)
+          if r ≤ q then .error (.overflowError "") else pure r) := by
+  have hnot (p : Prop) [Decidable p] : (!decide p) = true ↔ ¬ p := by
+    by_cases h : p <;> simp [h]
+  unfold nextpowBits nextpow nativeCeilingPower
+  simp only [show ¬ x.val ≤ 0 by omega, show ¬ x.val ≤ 1 by omega,
+    show ¬ base.val ≤ 1 by omega, hb2, decide_false, Bool.false_eq_true, ite_false,
+    Bool.false_and, hlog, Bind.bind, Except.bind, hasTypeMax, Bool.true_and,
+    hnot, decide_eq_true_eq, Int.not_lt]
+
+private theorem nextpowFitsTrial {t u : IntTy} (base : JInt t) (x : JInt u)
+    (log : JInt t → JInt u → Jl Int) (n : Int) (k : Nat)
+    (hb : 1 < base.val) (hb2 : base.val ≠ 2) (hx : 1 < x.val) (hmax : x.val ≤ t.max)
+    (hn : 1 ≤ n) (hlog : log base x = .ok n)
+    (hnear : n = (k : Int) - 1 ∨ n = k ∨ n = (k : Int) + 1)
+    (hminor : ∀ j : Nat, j < k → base.val ^ j < x.val) (hmajor : x.val ≤ base.val ^ k)
+    (hfit : fits t (base.val ^ k)) : nextpowBits log base x = .ok (base.val ^ k) := by
+  rw [nextpowBits_nonbinary base x log n hn hlog hb hb2 hx]
+  have hguard : ¬ x.val > t.max := Int.not_lt.mpr hmax
+  have hp (e : Int) (he : 0 ≤ e) (hel : e ≤ k) :
+      nativeCeilingPower base e = .ok (base.val ^ e.toNat) := by
+    rw [nativeCeilingPower_wrap _ _ he, wrapInt_of_inRange]
+    have hlo : t.min ≤ 0 := by cases t <;> decide
+    exact ⟨Int.le_trans hlo (Int.le_of_lt (Int.pow_pos (by omega))),
+      Int.le_trans (pow_le_of_exponent_le hb (by omega)) hfit.2⟩
+  have hlt (e : Int) (he : 0 ≤ e) (hel : e < k) : base.val ^ e.toNat < x.val :=
+    hminor _ (by omega)
+  have hmono (e f : Int) (he : 0 ≤ e) (hl : e < f) :
+      base.val ^ e.toNat < base.val ^ f.toNat :=
+    Int.pow_lt_pow_of_lt hb (by omega)
+  rcases hnear with hlo | heq | hhi
+  · have h1 := hp (n - 1) (by omega) (by omega)
+    have h2 := hp n (by omega) (by omega)
+    have h3 := hp (n + 1) (by omega) (by omega)
+    have hm1 := hlt (n - 1) (by omega) (by omega)
+    have hm2 := hlt n (by omega) (by omega)
+    have hgt1 := hmono (n - 1) n (by omega) (by omega)
+    have hfinal : ¬ base.val ^ k ≤ base.val ^ n.toNat := by
+      rw [← show (n + 1).toNat = k by omega]
+      exact Int.not_le.mpr (hmono n (n + 1) (by omega) (by omega))
+    simp only [h1, h2, h3, Bind.bind, Except.bind, hguard, ite_false,
+      if_neg (show ¬ base.val ^ (n - 1).toNat ≥ x.val by omega),
+      if_neg (show ¬ base.val ^ n.toNat ≤ base.val ^ (n - 1).toNat by omega),
+      if_neg (show ¬ base.val ^ n.toNat ≥ x.val by omega),
+      show (n + 1).toNat = k by omega, hfinal, Pure.pure, Except.pure]
+  · have h1 := hp (n - 1) (by omega) (by omega)
+    have h2 := hp n (by omega) (by omega)
+    have hm1 := hlt (n - 1) (by omega) (by omega)
+    have hfinal : ¬ base.val ^ k ≤ base.val ^ (n - 1).toNat := by
+      rw [← show n.toNat = k by omega]
+      exact Int.not_le.mpr (hmono (n - 1) n (by omega) (by omega))
+    simp only [h1, h2, Bind.bind, Except.bind, hguard, ite_false,
+      if_neg (show ¬ base.val ^ (n - 1).toNat ≥ x.val by omega),
+      show n.toNat = k by omega, hfinal, hmajor, if_true, Pure.pure, Except.pure]
+  · have h1 := hp (n - 1) (by omega) (by omega)
+    simp only [h1, Bind.bind, Except.bind, hguard, ite_false,
+      show (n - 1).toNat = k by omega, hmajor,
+      if_true, Pure.pure, Except.pure]
+
+theorem NextpowExact_proven : NextpowExact := by
+  refine ⟨?_, IntfuncsNextpowExact_proven.2⟩
+  intro a t log law base x
+  by_cases hb : x.val ≤ 0 ∨ base.val ≤ 1
+  · rw [if_pos hb]
+    rcases hb with hx | ha
+    · simp [nextpowBits, nextpow, hx, domainError]
+    · by_cases hx : x.val ≤ 0
+      · simp [nextpowBits, nextpow, hx, domainError]
+      · simp [nextpowBits, nextpow, hx, ha, show base.val ≠ 2 by omega, domainError]
+  · rw [if_neg hb]
+    have b : 1 < base.val := by omega
+    have hx : 0 < x.val := by omega
+    by_cases two : base.val = 2
+    · rw [if_neg (fun h => h.1 two)]
+      simp only [two, if_true]
+      rintro ⟨limit, hfit, hle⟩
+      obtain ⟨k, hk, hhi, hlo⟩ := nextpow2Bits_exact_of_fit x hx limit hfit hle
+      refine ⟨(2 : Int) ^ k, k, ?_, rfl, hhi, hlo⟩
+      simp [nextpowBits, nextpow, two, show ¬ x.val ≤ 0 by omega, Pure.pure, Except.pure, hk]
+    · by_cases hbig : x.val > a.max
+      · rw [if_pos ⟨two, hbig⟩]
+        have hmax : 1 ≤ a.max := by cases a <;> decide
+        have x1 : 1 < x.val := by omega
+        obtain ⟨k, hl, hu⟩ := least_at_least_power base.val x.val b x1
+        obtain ⟨n, hlog, hn, _⟩ := law base x k b x1 hl hu
+        rw [nextpowBits_nonbinary base x log n hn hlog b two x1,
+          nativeCeilingPower_wrap base (n - 1) (by omega)]
+        simp [domainError, hbig, Bind.bind, Except.bind]
+      · rw [if_neg (fun h => hbig h.2)]
+        simp only [two, if_false]
+        rintro ⟨limit, hfit, hle⟩
+        by_cases small : x.val ≤ 1
+        · have he : x.val = 1 := by omega
+          refine ⟨1, 0, ?_, by simp, by omega, fun j hj => by omega⟩
+          simp [nextpowBits, nextpow, show ¬ x.val ≤ 0 by omega, two,
+            show ¬ base.val ≤ 1 by omega, small, Pure.pure, Except.pure]
+        · have x1 : 1 < x.val := by omega
+          obtain ⟨k, hl, hu⟩ := least_at_least_power base.val x.val b x1
+          have hk : k ≤ limit := by
+            by_cases h : limit < k
+            · exact False.elim (Int.not_lt.mpr hle (hl limit h))
+            · omega
+          have hf : fits a (base.val ^ k) := by
+            have h0 : a.min ≤ 0 := by cases a <;> decide
+            exact ⟨Int.le_trans h0 (Int.le_of_lt (Int.pow_pos (by omega))),
+              Int.le_trans (pow_le_of_exponent_le b hk) hfit.2⟩
+          obtain ⟨n, hlgn, hn, hnear⟩ := law base x k b x1 hl hu
+          exact ⟨_, k, nextpowFitsTrial base x log n k b two x1 (by omega) hn hlgn hnear hl hu hf,
+            rfl, hu, hl⟩
+
+end holdRestated
+
+/-- `base/intfuncs.jl:674-675,694-713`: a floor-log seed at most one exponent
+from the mathematical predecessor must still produce that exact predecessor.
+The trial power is allowed to overflow. Native inputs beyond the non-binary
+base type's range retain the source's DomainError behavior. -/
+def PrevpowRoundedSeedExact : Prop :=
+  ∀ (a x : IntTy) (base : JInt a) (input : JInt x) (seed : Int) (k : Nat),
+    base.val > 1 → input.val ≥ 1 → 0 ≤ seed →
+    (seed = (k : Int) - 1 ∨ seed = k ∨ seed = (k : Int) + 1) →
+    base.val ^ k ≤ input.val → input.val < base.val ^ (k + 1) →
+    let result := prevpowBits (fun _ _ => .ok seed) base input
+    if base.val ≠ 2 ∧ input.val > a.max then domainError result
+    else ∃ y, result = .ok y ∧ y = base.val ^ k
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+/-- Both recorded runtimes compute `log(UInt64(4), typemax(UInt64)) = 32.0`.
+The seed 32 is one above the exact predecessor exponent 31; the installed
+integer-power and checked-multiplication models reproduce the returned zero. -/
+theorem prevpowRoundedSeedExact_refuted : ¬ PrevpowRoundedSeedExact := by
+  intro h
+  let base := JuliaLean.base.int.lit .u64 4
+  let input := JuliaLean.base.int.typemax .u64
+  have hspec := h .u64 .u64 base input 32 31
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hrange : ¬ (base.val ≠ 2 ∧ input.val > IntTy.max .u64) := by decide
+  simp only [hrange, ↓reduceIte] at hspec
+  obtain ⟨result, hresult, hmath⟩ := hspec
+  have hcall : prevpowBits (fun _ _ => .ok 32) base input = .ok 0 := by decide
+  rw [hcall] at hresult
+  have hzero : (0 : Int) = result := Except.ok.inj hresult
+  change result = (4 : Int) ^ 31 at hmath
+  exact (by decide : (0 : Int) ≠ (4 : Int) ^ 31) (hzero.trans hmath)
+
+namespace RTier
+
+open JuliaLean.Reasonable
+open JuliaLean.base.rational (Rat Normalized)
+open JuliaLean.base.int (lit)
+
+def MixedLcmRepresentableReasonable : Prop :=
+  ∀ (s t : IntTy) (a : JInt s) (b : JInt t),
+    ReasonableJInt a → ReasonableJInt b →
+    fits (s.promote t) (lcmMath a.val b.val) →
+    ∃ r, lcmMixedBits a b = .ok r ∧ r.val = lcmMath a.val b.val
+
+theorem MixedLcmRepresentableReasonable_weaken :
+    MixedLcmRepresentable → MixedLcmRepresentableReasonable :=
+  fun h s t a b _ _ => h s t a b
+
+theorem MixedLcmRepresentableReasonable_refuted : ¬ MixedLcmRepresentableReasonable := by
+  intro h
+  obtain ⟨r, hr, _⟩ := h .u16 .i8 (lit .u16 1) (lit .i8 (-128))
+    (by decide) (by decide) (by decide)
+  have hbad : (lcmMixedBits (lit .u16 1) (lit .i8 (-128))).isOk = false := by decide
+  rw [hr] at hbad
+  cases hbad
+
+def GcdxStrictBoundsReasonable : Prop :=
+  (∀ (t : IntTy) (a b : JInt t),
+    ReasonableJInt a → ReasonableJInt b →
+    t.signed = true → a.val ≠ 0 → b.val ≠ 0 →
+    if fits t (gcdMath a.val b.val) then
+      ∃ d u v, gcdxBits a b = .ok (d, u, v) ∧
+        u.val * a.val + v.val * b.val = d.val ∧
+        u.val.natAbs < (b.val.tdiv d.val).natAbs ∧
+        v.val.natAbs < (a.val.tdiv d.val).natAbs
+    else domainError (gcdxBits a b)) ∧
+  (∀ a b : Int, ReasonableInt a → ReasonableInt b → a ≠ 0 → b ≠ 0 →
+    ∃ d u v, gcdx_Integer bigOps a b = .ok (d, u, v) ∧
+      u * a + v * b = d ∧ u.natAbs < (b.tdiv d).natAbs ∧ v.natAbs < (a.tdiv d).natAbs)
+
+theorem GcdxStrictBoundsReasonable_weaken : GcdxStrictBounds → GcdxStrictBoundsReasonable :=
+  fun h => ⟨fun t a b _ _ => h.1 t a b, fun a b _ _ => h.2 a b⟩
+
+theorem GcdxStrictBoundsReasonable_refuted : ¬ GcdxStrictBoundsReasonable := by
+  intro h
+  obtain ⟨d, u, v, hcall, _, _, hv⟩ := h.2 2 2 (by decide) (by decide) (by decide) (by decide)
+  have hval : gcdx_Integer bigOps 2 2 = .ok (2, 0, 1) := by decide
+  rw [hval] at hcall
+  cases hcall
+  exact (by decide : ¬ ((1 : Int).natAbs < ((2 : Int).tdiv 2).natAbs)) hv
+
+def NextpowLowerBoundReasonable : Prop :=
+  (∀ (t : IntTy) (log : JInt .i64 → JInt t → Jl Int)
+      (x : JInt t) (r : Int), ReasonableJInt x → 0 < x.val →
+    nextpowBits log (lit .i64 2) x = .ok r → x.val ≤ r) ∧
+  (∀ (log : Int → Int → Jl Int) (x r : Int), ReasonableInt x → 0 < x →
+    nextpow (fun x => decide (x ≤ 0)) (fun a => decide (a = 2)) true
+      (fun x => pure (2 ^ ((x - 1).toNat.log2 + 1) : Int))
+      (fun a => decide (a ≤ 1)) (fun x => decide (x ≤ 1)) (fun _ => 1)
+      log powerBig (fun _ => false) (fun _ _ => false)
+      (fun p x => decide (p ≥ x)) (fun p q => decide (p > q)) 2 x = .ok r → x ≤ r)
+
+theorem NextpowLowerBoundReasonable_weaken : NextpowLowerBound → NextpowLowerBoundReasonable :=
+  fun h => ⟨fun t log x r _ => h.1 t log x r, fun log x r _ => h.2 log x r⟩
+
+theorem NextpowLowerBoundReasonable_refuted : ¬ NextpowLowerBoundReasonable := by
+  intro h
+  have hcall : nextpowBits (fun _ _ => .ok 0) (lit .i64 2) (lit .i8 65) = .ok (-128) := by decide
+  have hle := h.1 .i8 (fun _ _ => .ok 0) (lit .i8 65) (-128) (by decide) (by decide) hcall
+  exact (by decide : ¬ (lit .i8 65).val ≤ -128) hle
+
+def NegativeBaseTypeminBehaviorReasonableFor (c : DigitCallees) : Prop :=
+  ∀ (t b : IntTy) (x : JInt t) (base : JInt b),
+    ReasonableJInt x → ReasonableJInt base →
+    base.val < -1 → 0 < x.val → x.val < -base.val →
+    ndigitsZeroBits c x base = .ok (lit .i64 1) ∧ ndigitsBits c x base (lit .i64 1) = .ok 1
+
+def NegativeBaseTypeminBehaviorReasonable : Prop :=
+  NegativeBaseTypeminBehaviorReasonableFor approvedLayer2.Concrete.digitCallees
+
+theorem NegativeBaseTypeminBehaviorReasonable_weaken :
+    approvedLayer2.NegativeBaseTypeminBehavior → NegativeBaseTypeminBehaviorReasonable :=
+  fun h t b x base _ _ => h t b x base
+
+private theorem negativeBaseCounterexample (c : DigitCallees)
+    (hne : ndigitsZeroBits c (lit .u8 1) (lit .i8 (-128)) = .ok (lit .i64 2)) :
+    ¬ NegativeBaseTypeminBehaviorReasonableFor c := by
+  intro h
+  have hcall := (h .u8 .i8 (lit .u8 1) (lit .i8 (-128))
+    (by decide) (by decide) (by decide) (by decide) (by decide)).1
+  rw [hne] at hcall
+  exact (by decide : lit .i64 2 ≠ lit .i64 1) (Except.ok.inj hcall)
+
+theorem NegativeBaseTypeminBehaviorReasonable_refuted : ¬ NegativeBaseTypeminBehaviorReasonable :=
+  negativeBaseCounterexample _ (by decide)
+
+def NegativeBaseTypeminBehaviorAbstractReasonable : Prop :=
+  ∀ c : DigitCallees, QuotientLaws c → NegativeBaseTypeminBehaviorReasonableFor c
+
+theorem NegativeBaseTypeminBehaviorAbstractReasonable_weaken :
+    NegativeBaseTypeminBehavior → NegativeBaseTypeminBehaviorAbstractReasonable :=
+  fun h c hc t b x base _ _ => h c hc t b x base
+
+theorem NegativeBaseTypeminBehaviorAbstractReasonable_refuted :
+    ¬ NegativeBaseTypeminBehaviorAbstractReasonable :=
+  fun h => negativeBaseCounterexample exactDigitCallees (by decide)
+    (h exactDigitCallees exactDigitCallees_laws)
+
+def LargeBaseSingleDigitReasonable : Prop := ∀ c : DigitCallees, QuotientLaws c →
+  ∀ (t b : IntTy) (x : JInt t) (base : JInt b),
+    ReasonableJInt x → ReasonableJInt base →
+    base.val > 1 → 0 < x.val → x.val < base.val →
+    ndigitsZeroBits c x base = .ok (lit .i64 1) ∧ ndigitsBits c x base (lit .i64 1) = .ok 1
+
+theorem LargeBaseSingleDigitReasonable_weaken : LargeBaseSingleDigit → LargeBaseSingleDigitReasonable :=
+  fun h c hc t b x base _ _ => h c hc t b x base
+
+theorem LargeBaseSingleDigitReasonable_proven : LargeBaseSingleDigitReasonable := by
+  intro c _ t b x base _ hb hbase hx hlt
+  have hfit : fits .i64 base.val := by
+    change base.val.natAbs ≤ 2 ^ 31 at hb
+    change -9223372036854775808 ≤ base.val ∧ base.val ≤ 9223372036854775807
+    omega
+  have h := approvedLayer3.largeBaseSingleDigit_proven t b x base hbase hx hlt
+  rw [if_pos hfit] at h
+  have hz : ndigitsZeroBits c x base =
+      ndigitsZeroBits approvedLayer3.Concrete.digitCallees x base := by
+    simp [ndigitsZeroBits, ndigitsZero, show ¬ base.val < -1 by omega, hbase]
+  exact ⟨hz.trans h.1, by simpa only [ndigitsBits, ndigits, hz] using h.2⟩
+
+section DigitTier
+
+def DigitsValidBaseReasonable : Prop :=
+  (∀ (t : IntTy) (n : JInt t) (base : JInt .i64), ReasonableJInt n → ReasonableJInt base →
+    2 ≤ base.val.natAbs →
+    ∃ a, digitsBits approvedLayer2.Concrete.digitCallees .i64 n base (lit .i64 1) = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n.val ∧
+      DigitRange n.val base.val (a.values.map Subtype.val)) ∧
+  (∀ decimal (n base : Int), ReasonableInt n → ReasonableInt base → 2 ≤ base.natAbs →
+    ∃ a, approvedLayer2.Concrete.bigDigits decimal n base 1 = .ok a ∧
+      digits_Default (approvedLayer2.Concrete.bigDigits decimal) n base 1 = .ok a ∧
+      evalpoly base a.values = n ∧ DigitRange n base a.values) ∧
+  (∀ decimal (n : Int) (base : JInt .i64), ReasonableInt n → ReasonableJInt base →
+    2 ≤ base.val.natAbs →
+    ∃ a, approvedLayer2.Concrete.bigDigitsFixedBase decimal .i64 n base (lit .i64 1) = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n ∧
+      DigitRange n base.val (a.values.map Subtype.val))
+
+theorem DigitsValidBaseReasonable_weaken : approvedLayer2.DigitsValidBase → DigitsValidBaseReasonable :=
+  fun h => ⟨fun t n base _ _ => h.1 t n base,
+    fun decimal n base _ _ => h.2.1 decimal n base,
+    fun decimal n base _ _ => h.2.2 decimal n base⟩
+
+def DigitsValidBaseAbstractReasonable : Prop := ∀ c : DigitCallees, QuotientLaws c →
+  (∀ (t : IntTy) (n : JInt t) (base : JInt .i64), ReasonableJInt n → ReasonableJInt base →
+    (base.val ≤ -2 ∨ base.val ≥ 2) →
+    ∃ a, digitsBits c .i64 n base (lit .i64 1) = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n.val ∧
+      DigitRange n.val base.val (a.values.map Subtype.val)) ∧
+  (∀ (n : Int) (base : JInt .i64), ReasonableInt n → ReasonableJInt base →
+    (base.val ≤ -2 ∨ base.val ≥ 2) →
+    ∃ a, digitsBang id (bitsOps .i64) false 0 false pure
+      (fun x => (JuliaLean.base.int.cttz_int x).val.toNat) (fun _ _ _ => 0)
+      (fun x b => if b.val = 0 then .error .divideError else pure (x.tdiv b.val, x.tmod b.val))
+      (fun x b => if b.val = 0 then .error .divideError else pure (x / b.val, x % b.val))
+      id Int.neg
+      (fun x b => if b.val = 0 then .error .divideError else pure (x / b.val, x % b.val))
+      pure ⟨1, [0], []⟩ n base = .ok a ∧
+      DigitRange n base.val a.values)
+
+theorem DigitsValidBaseAbstractReasonable_weaken : DigitsValidBase → DigitsValidBaseAbstractReasonable :=
+  fun h c hc => ⟨fun t n base _ _ => (h c hc).1 t n base,
+    fun n base _ _ => (h c hc).2 n base⟩
+
+private def negDigitMeasure (z : Int) : Nat := 2 * z.natAbs + if z < 0 then 1 else 0
+
+private theorem negDigitMeasure_decreases (z b : Int) (hb : 2 ≤ b) (hz : z ≠ 0) :
+    negDigitMeasure (-(z / b)) < negDigitMeasure z := by
+  let q := z / b
+  change negDigitMeasure (-q) < negDigitMeasure z
+  by_cases hn : z < 0
+  · have hq : q < 0 := Int.ediv_neg_of_neg_of_pos hn (by omega)
+    have h : z < (q + 1) * b :=
+      (Int.ediv_lt_iff_lt_mul (by omega)).mp (by change q < q + 1; omega)
+    have hm : (q + 1) * b ≤ (q + 1) * 2 :=
+      Int.mul_le_mul_of_nonpos_left (by omega) hb
+    simp only [negDigitMeasure, hn, ite_true, show ¬ -q < 0 by omega, ite_false,
+      Int.natAbs_neg]
+    omega
+  · have hq : 0 ≤ q := Int.ediv_nonneg (by omega) (by omega)
+    have h : q * b ≤ z := Int.ediv_mul_le z (by omega)
+    have hm : q * 2 ≤ q * b := Int.mul_le_mul_of_nonneg_left hb hq
+    by_cases hqz : q = 0
+    · simp [negDigitMeasure, hqz, hn]
+      omega
+    · simp only [negDigitMeasure, hn, ite_false, show -q < 0 by omega, ite_true,
+        Int.natAbs_neg]
+      omega
+
+private def negativeDigits (b : Int) : Nat → Int → List Int
+  | 0, _ => []
+  | fuel + 1, z => if z = 0 then []
+      else z % b :: negativeDigits b fuel (-(z / b))
+
+private theorem negativeDigits_spec (b : Int) (hb : 2 ≤ b) (fuel : Nat) (z : Int)
+    (hf : negDigitMeasure z ≤ fuel) :
+    evalpoly (-b) (negativeDigits b fuel z) = z ∧
+    DigitRange z (-b) (negativeDigits b fuel z) := by
+  induction fuel generalizing z with
+  | zero =>
+    have hz : z = 0 := by unfold negDigitMeasure at hf; split at hf <;> omega
+    subst z
+    simp [negativeDigits, evalpoly, DigitRange]
+  | succ fuel ih =>
+    by_cases hz : z = 0
+    · subst z
+      simp [negativeDigits, evalpoly, DigitRange]
+    · have hstep := negDigitMeasure_decreases z b hb hz
+      obtain ⟨hp, hr⟩ := ih (-(z / b)) (by omega)
+      simp only [negativeDigits, hz, ite_false, evalpoly]
+      constructor
+      · rw [hp, Int.neg_mul, Int.mul_neg, Int.neg_neg]
+        exact Int.emod_add_mul_ediv z b
+      · intro d hd
+        simp only [List.mem_cons] at hd
+        rcases hd with rfl | hd
+        · have h0 := Int.emod_nonneg z (by omega : b ≠ 0)
+          have hd := Int.emod_lt_of_pos z (by omega : 0 < b)
+          exact ⟨by omega, fun _ => h0, fun h => by omega⟩
+        · obtain ⟨hm, h0, _⟩ := hr d hd
+          exact ⟨hm, h0, fun h => by omega⟩
+
+private theorem negativeDigits_padded (b : Int) (fuel : Nat) (z : Int) :
+    JuliaLean.ParsePrint.IntPrint.negDigits (-b) (negativeDigits b fuel z).length z =
+      negativeDigits b fuel z := by
+  induction fuel generalizing z with
+  | zero => rfl
+  | succ fuel ih =>
+    by_cases hz : z = 0
+    · simp [negativeDigits, hz, JuliaLean.ParsePrint.IntPrint.negDigits]
+    · simp [negativeDigits, hz, JuliaLean.ParsePrint.IntPrint.negDigits, ih]
+
+private theorem lit64_val (z : Int) (hlo : -9223372036854775808 ≤ z)
+    (hhi : z ≤ 9223372036854775807) : (lit .i64 z).val = z :=
+  JuliaLean.Proofs.base.int.lit_of_fits ⟨hlo, hhi⟩
+
+private theorem negCountRepeat (cld : Int → Jl Int) (b : Int)
+    (inv : Int → Prop) (hnext : ∀ z, inv z → inv (-(z / b)))
+    (hcld : ∀ z, inv z → cld z = .ok (-(z / b))) (fuel : Nat)
+    (z : Int) (count : Nat) (hz : inv z) (hc : count + fuel ≤ 2 ^ 34) :
+    repeatM fuel (fun s : Int × JInt64 => if s.1 = 0 then .ok s else
+      (cld s.1).map (fun next => (next, JuliaLean.base.int.add s.2 (lit .i64 1))))
+      (z, lit .i64 count) =
+    .ok ((List.range (negativeDigits b fuel z).length).foldl (fun x _ => -(x / b)) z,
+      lit .i64 (count + (negativeDigits b fuel z).length : Nat)) := by
+  induction fuel generalizing z count with
+  | zero => simp [negativeDigits, JuliaLean.base.intfuncs.repeatM, Pure.pure, Except.pure]
+  | succ fuel ih =>
+    by_cases hzero : z = 0
+    · subst z
+      rw [repeatM_fixed _ _ (by simp)]
+      simp [negativeDigits]
+    · have hadd : JuliaLean.base.int.add (lit .i64 count) (lit .i64 1) =
+          lit .i64 (count + 1 : Nat) := by
+        apply Subtype.ext
+        change (JuliaLean.base.int.add_int _ _).val = _
+        rw [JuliaLean.Proofs.base.int.add_int_val, lit64_val _ (by omega) (by omega)]
+        rfl
+      have hstep :
+          repeatM (fuel + 1)
+              (fun s : Int × JInt64 => if s.1 = 0 then .ok s else
+                (cld s.1).map (fun next => (next, JuliaLean.base.int.add s.2 (lit .i64 1))))
+              (z, lit .i64 count) =
+            repeatM fuel
+              (fun s : Int × JInt64 => if s.1 = 0 then .ok s else
+                (cld s.1).map (fun next => (next, JuliaLean.base.int.add s.2 (lit .i64 1))))
+              (-(z / b), lit .i64 (count + 1 : Nat)) := by
+        rw [repeatM_succ]
+        simp only [hzero, ite_false, hcld z hz, Except.map, hadd, Bind.bind, Except.bind]
+      rw [hstep, ih (-(z / b)) (count + 1) (hnext z hz) (by omega)]
+      simp only [negativeDigits, hzero, ite_false, List.length_cons, List.range_succ_eq_map,
+        List.foldl_cons, List.foldl_map, Function.comp_def, Nat.add_assoc, Nat.add_comm 1]
+
+private def positiveCountStep (q b : Int) (s : JInt64 × JInt64) : JInt64 × JInt64 :=
+  if s.1.val ≤ q then (JuliaLean.base.int.mul s.1 (lit .i64 b),
+    JuliaLean.base.int.add s.2 (lit .i64 1)) else s
+
+private theorem positiveCountFold (q b : Int) (j : Nat) (hj : j ≤ 2 ^ 31)
+    (hfits : ∀ i ≤ j, 0 ≤ b ^ i ∧ b ^ i ≤ 2 ^ 31)
+    (hbelow : ∀ i < j, b ^ i ≤ q) (habove : q < b ^ j)
+    (fuel : List Nat) (i : Nat) (hi : i ≤ j) (hfu : j - i ≤ fuel.length) :
+    fuel.foldl (fun s _ => positiveCountStep q b s)
+      (lit .i64 (b ^ i), lit .i64 (i + 1 : Nat)) =
+        (lit .i64 (b ^ j), lit .i64 (j + 1 : Nat)) := by
+  have hval := fun k (hk : k ≤ j) => lit64_val (b ^ k)
+    (by have := (hfits k hk).1; omega) (by have := (hfits k hk).2; omega)
+  induction fuel generalizing i with
+  | nil =>
+    have he : i = j := by simp only [List.length_nil] at hfu; omega
+    subst i
+    rfl
+  | cons _ fuel ih =>
+    by_cases he : i = j
+    · subst i
+      have hs : positiveCountStep q b (lit .i64 (b ^ j), lit .i64 (j + 1 : Nat)) =
+          (lit .i64 (b ^ j), lit .i64 (j + 1 : Nat)) := by
+        simp [positiveCountStep, hval j (by omega), show ¬ b ^ j ≤ q by omega]
+      rw [List.foldl_cons, hs]
+      exact ih j (by omega) (by omega)
+    · have hi' : i < j := by omega
+      have hs : positiveCountStep q b (lit .i64 (b ^ i), lit .i64 (i + 1 : Nat)) =
+          (lit .i64 (b ^ (i + 1)), lit .i64 ((i + 1) + 1 : Nat)) := by
+        simp only [positiveCountStep, hval i hi, hbelow i hi', ite_true, Prod.mk.injEq]
+        constructor <;> apply Subtype.ext
+        · change (JuliaLean.base.int.mul_int _ _).val = _
+          rw [JuliaLean.Proofs.base.int.mul_int_val, hval i hi, lit64_val b
+            (by have h := hfits 1 (by omega); rw [Int.pow_one] at h; omega)
+            (by have h := hfits 1 (by omega); rw [Int.pow_one] at h; omega), Int.pow_succ]
+          rfl
+        · change (JuliaLean.base.int.add_int _ _).val = _
+          rw [JuliaLean.Proofs.base.int.add_int_val, lit64_val _ (by omega) (by omega)]
+          simp only [Int.natCast_add, Int.natCast_one]
+          rfl
+      rw [List.foldl_cons, hs]
+      exact ih (i + 1) (by omega) (by simp only [List.length_cons] at hfu; omega)
+
+private theorem divremDigits_spec (b : Int) (hb : 2 ≤ b) (len : Nat) (n : Int)
+    (hsize : (n.natAbs : Int) < b ^ len) :
+    evalpoly b (JuliaLean.ParsePrint.IntPrint.divremDigits b len n) = n ∧
+    DigitRange n b (JuliaLean.ParsePrint.IntPrint.divremDigits b len n) := by
+  induction len generalizing n with
+  | zero =>
+    simp only [Int.pow_zero] at hsize
+    have h : n = 0 := by omega
+    subst n
+    simp [JuliaLean.ParsePrint.IntPrint.divremDigits, evalpoly, DigitRange]
+  | succ len ih =>
+    have hq : ((n.tdiv b).natAbs : Int) < b ^ len := by
+      have hcast : (b.natAbs : Int) = b := Int.natAbs_of_nonneg (by omega)
+      have h : (n.natAbs : Int) / b < b ^ len :=
+        (Int.ediv_lt_iff_lt_mul (by omega)).mpr (by simpa [Int.pow_succ] using hsize)
+      rw [Int.natAbs_tdiv]
+      change ((n.natAbs / b.natAbs : Nat) : Int) < _
+      rw [Int.natCast_ediv, hcast]
+      exact h
+    obtain ⟨hp, hr⟩ := ih (n.tdiv b) hq
+    simp only [JuliaLean.ParsePrint.IntPrint.divremDigits, evalpoly, hp]
+    constructor
+    · exact Int.tmod_add_mul_tdiv n b
+    · intro d hm
+      simp only [List.mem_cons] at hm
+      have hrem := JuliaLean.Proofs.base.int.tmod_between n b
+      rcases hm with rfl | hm
+      · exact ⟨by rw [Int.natAbs_tmod]; exact Nat.mod_lt _ (by omega),
+          fun h => by omega, fun _ => ⟨fun h => (hrem.2 h).2, fun h => (hrem.1 h).1⟩⟩
+      · have hd := hr d hm
+        refine ⟨hd.1, fun h => by omega, fun _ => ⟨?_, ?_⟩⟩
+        · intro hn
+          by_cases hq0 : n.tdiv b < 0
+          · exact (hd.2.2 (by omega)).1 hq0
+          · have hqz : n.tdiv b = 0 := by
+              have h := Int.tdiv_nonneg (show 0 ≤ -n by omega) (show 0 ≤ b by omega)
+              rw [Int.neg_tdiv] at h
+              omega
+            rw [hqz] at hm
+            have hzeros : ∀ k, JuliaLean.ParsePrint.IntPrint.divremDigits b k 0 = List.replicate k 0 := by
+              intro k
+              induction k <;> simp_all [JuliaLean.ParsePrint.IntPrint.divremDigits, List.replicate_succ]
+            rw [hzeros] at hm
+            have := List.eq_of_mem_replicate hm
+            omega
+        · intro hn
+          exact (hd.2.2 (by omega)).2 (Int.tdiv_nonneg hn (by omega))
+
+private def digitRows (step : Int → Int × Int) : Nat → Int → List Int
+  | 0, _ => []
+  | k + 1, z => (step z).2 :: digitRows step k (step z).1
+
+private theorem digitFoldRows {N D : Type} (f : N → Jl (N × D))
+    (val : N → Int) (dval : D → Int) (step : Int → Int × Int)
+    (hf : ∀ x, ∃ y d, f x = .ok (y, d) ∧ (val y, dval d) = step (val x))
+    (k : Nat) (v : Vector D) (x : N) (pre : List D) (tail : List D)
+    (hv : v.values = pre ++ tail) (hk : tail.length = k) :
+    ∃ out y, (List.range k).foldlM (fun (s : Vector D × N) (j : Nat) => do
+        let (y, d) ← f s.2
+        pure (vectorStore s.1 (s.1.first + (pre.length + j : Nat)) d, y)) (v, x) =
+      .ok (out, y) ∧
+      out.values.map dval = pre.map dval ++ digitRows step k (val x) := by
+  induction k generalizing v x pre tail with
+  | zero =>
+    have e : tail = [] := List.length_eq_zero_iff.mp hk
+    subst tail
+    exact ⟨v, x, rfl, by simpa [digitRows] using congrArg (List.map dval) hv⟩
+  | succ k ih =>
+    cases tail with
+    | nil => simp at hk
+    | cons old rest =>
+      obtain ⟨y, d, hcall, hvalue⟩ := hf x
+      let v' := vectorStore v (v.first + (pre.length : Int)) d
+      have hv' : v'.values = (pre ++ [d]) ++ rest := by
+        unfold v' vectorStore
+        rw [hv, show (v.first + (pre.length : Int) - v.first).toNat = pre.length by omega,
+          approvedLayer2.list_set_middle]
+        simp
+      obtain ⟨out, y', hf', hvalues⟩ := ih v' y (pre ++ [d]) rest hv' (by simpa using hk)
+      refine ⟨out, y', ?_, ?_⟩
+      · rw [List.range_succ_eq_map, List.foldlM_cons]
+        simp only [Prod.snd, Prod.fst, Nat.add_zero, hcall, Bind.bind, Except.bind, Pure.pure, Except.pure]
+        rw [List.foldlM_map]
+        simpa only [Bind.bind, Except.bind, Pure.pure, Except.pure, v', Function.comp_def,
+          List.length_append, List.length_singleton, Nat.add_zero, Nat.succ_eq_add_one,
+          Nat.add_assoc, Nat.add_comm 1] using hf'
+      · have hq := congrArg Prod.fst hvalue
+        have hd := congrArg Prod.snd hvalue
+        simpa [digitRows, ← hq, ← hd, List.append_assoc] using hvalues
+
+private theorem reasonableMagnitude (z : Int) (h : ReasonableInt z) :
+    -2147483648 ≤ z ∧ z ≤ 2147483648 := by
+  change z.natAbs ≤ 2147483648 at h
+  omega
+
+private theorem fallbackCount (n b : Int) (hn : 0 < n) (hsmall : n ≤ 2 ^ 31) (hb : 2 ≤ b) :
+    ∃ k : Nat, 1 ≤ k ∧ k ≤ 2 ^ 31 + 1 ∧ n < b ^ k ∧
+      ((List.range ((n / b).natAbs + 1)).foldl
+        (fun s _ => positiveCountStep (n / b) b s) (lit .i64 1, lit .i64 1)).2 = lit .i64 k := by
+  let q := n / b
+  have hq0 : 0 ≤ q := Int.ediv_nonneg (by omega) (by omega)
+  have hqb : q * b ≤ n := Int.ediv_mul_le _ (by omega)
+  have hqle : q ≤ n := by
+    have h := Int.mul_le_mul_of_nonneg_left (show 1 ≤ b by omega) hq0
+    simp only [Int.mul_one] at h
+    omega
+  have hqsmall : q.natAbs ≤ 2 ^ 31 := by omega
+  obtain ⟨j, hj, hbelow, habove, hpow⟩ :
+      ∃ j : Nat, j ≤ q.natAbs + 1 ∧ (∀ i < j, b ^ i ≤ q) ∧ q < b ^ j ∧ b ^ j ≤ n := by
+    by_cases hqz : q = 0
+    · exact ⟨0, by omega, fun i hi => by omega, by simp [hqz], by rw [Int.pow_zero]; omega⟩
+    · obtain ⟨j, hl, hu⟩ := holdRestated.least_at_least_power b (q + 1) (by omega) (by omega)
+      have hj0 : 0 < j := by
+        cases j with
+        | zero => rw [Int.pow_zero] at hu; omega
+        | succ j => exact Nat.zero_lt_succ j
+      have htop : b ^ (j - 1) ≤ q := by have := hl (j-1) (by omega); omega
+      have hjq : j ≤ q.natAbs + 1 := by
+        have hp := Nat.lt_two_pow_self (n := j - 1)
+        have hle : (2 : Int) ^ (j - 1) ≤ b ^ (j - 1) := by
+          rw [← Int.toNat_of_nonneg (by omega : 0 ≤ b)]
+          exact_mod_cast Nat.pow_le_pow_left (by omega : 2 ≤ b.toNat) (j - 1)
+        have hp' : ((j - 1 : Nat) : Int) < (2 : Int) ^ (j - 1) := by exact_mod_cast hp
+        omega
+      refine ⟨j, hjq, fun i hi => by have := hl i hi; omega, by omega, ?_⟩
+      calc
+        b ^ j = b ^ (j - 1) * b := by
+          have he := Int.pow_succ b (j - 1)
+          change b ^ (j - 1 + 1) = _ at he
+          rwa [show j - 1 + 1 = j by omega] at he
+        _ ≤ q * b := Int.mul_le_mul_of_nonneg_right htop (by omega)
+        _ ≤ n := hqb
+  have hbelowSize : ∀ i ≤ j, 0 ≤ b ^ i ∧ b ^ i ≤ 2 ^ 31 := by
+    intro i hi
+    have hle := holdRestated.pow_le_of_exponent_le (b := b) (by omega) hi
+    exact ⟨Int.le_of_lt (Int.pow_pos (by omega)), by omega⟩
+  have hj' : j ≤ 2 ^ 31 := by
+    by_cases hqz : q = 0
+    · have hqa : q.natAbs = 0 := by simp [hqz]
+      omega
+    · have hhalf : q * 2 ≤ n :=
+        Int.le_trans (Int.mul_le_mul_of_nonneg_left hb hq0) hqb
+      omega
+  refine ⟨j + 1, by omega, by omega, ?_, ?_⟩
+  · rw [Int.pow_succ]
+    exact (Int.ediv_lt_iff_lt_mul (by omega)).mp habove
+  · have h := positiveCountFold q b j hj' hbelowSize hbelow habove (List.range (q.natAbs + 1))
+      0 (by omega) (by simpa using hj)
+    simpa only [Int.pow_zero, Nat.zero_add, Int.natCast_one, q] using congrArg Prod.snd h
+
+open JuliaLean.Derived.Topic4.Group12.PositiveCountWork
+
+private theorem positiveNativeCount (c : DigitCallees) {t : IntTy} (n : JInt t) (base : JInt .i64)
+    (hn : ReasonableJInt n) (hb : 2 ≤ base.val) :
+    ∃ k : Nat, 1 ≤ k ∧ k ≤ 2 ^ 31 + 1 ∧ (n.val.natAbs : Int) < base.val ^ k ∧
+      ndigitsBits c n base (lit .i64 1) = .ok (k : Int) := by
+  have hneg : ¬ base.val < -1 := by omega
+  have hpos : 1 < base.val := by omega
+  have hconvert : JuliaLean.base.int.convert .i64 base = .ok base := by
+    rw [convert_i64_exact base base.property]
+    congr 1
+    apply Subtype.ext
+    exact JuliaLean.Proofs.base.int.lit_of_fits base.property
+  have finish (d : JInt64) (k : Nat) (hk : 1 ≤ k) (hcount : d.val = k)
+      (hd : ndigitsPositiveBits n base = .ok d) :
+      ndigitsBits c n base (lit .i64 1) = .ok (k : Int) := by
+    have hmax : max (1 : Int) k = k := Int.max_eq_right (by omega)
+    simp [ndigitsBits, ndigits, ndigitsZeroBits, ndigitsZero, hneg, hpos, hd, hcount, hmax,
+      Bind.bind, Except.bind, Pure.pure, Except.pure, show (lit .i64 1).val = 1 from rfl]
+  by_cases hz : n.val = 0
+  · refine ⟨1, by decide, by decide, by rw [Int.pow_one, hz]; simp; omega, ?_⟩
+    simp [ndigitsBits, ndigits, ndigitsZeroBits, ndigitsZero, hneg, hpos,
+      ndigitsPositiveBits, ndigitsPositive, hz, Bind.bind, Except.bind,
+      Pure.pure, Except.pure, show (lit .i64 1).val = 1 from rfl,
+      show (lit .i64 0).val = 0 from rfl, show max (1 : Int) 0 = 1 from rfl]
+  let u := JuliaLean.base.int.unsigned (JuliaLean.base.int.abs n)
+  have hu : u.val = (n.val.natAbs : Int) := unsignedAbs_value n
+  have htop : topBit u = n.val.natAbs.log2 + 1 := (topBit_unsignedAbs n hz).1
+  have hsize : n.val.natAbs.log2 + 1 ≤ 128 := (topBit_unsignedAbs n hz).2
+  have absPos : 0 < (n.val.natAbs : Int) := by omega
+  have hsmall : (n.val.natAbs : Int) ≤ 2 ^ 31 := by
+    change n.val.natAbs ≤ 2 ^ 31 at hn
+    exact_mod_cast hn
+  have hw (k : Nat) (hc : k ≤ 2 ^ 31 + 1) : (lit .i64 k).val = k :=
+    lit64_val _ (by omega) (by omega)
+  have hpure (k : Nat) (hk : 1 ≤ k) (hc : k ≤ 2 ^ 31 + 1)
+      (hbound : (n.val.natAbs : Int) < base.val ^ k)
+      (hcall : ndigitsPositiveBits n base = .ok (lit .i64 k)) :
+      ∃ k : Nat, 1 ≤ k ∧ k ≤ 2 ^ 31 + 1 ∧ (n.val.natAbs : Int) < base.val ^ k ∧
+        ndigitsBits c n base (lit .i64 1) = .ok (k : Int) :=
+    ⟨k, hk, hc, hbound, finish _ _ hk (hw k hc) hcall⟩
+  by_cases h2 : base.val = 2
+  · let k := n.val.natAbs.log2 + 1
+    apply hpure k (by omega) (by omega)
+    · rw [h2]
+      exact_mod_cast Nat.lt_log2_self (n := n.val.natAbs)
+    · have htop' : topBit (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs n)) = k := htop
+      simp [ndigitsPositiveBits, ndigitsPositive, hz, hconvert, h2, htop',
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
+  by_cases h8 : base.val = 8
+  · have bf := binary_count_bounds n.val hz 3 (by decide)
+    dsimp only at bf
+    let k := (n.val.natAbs.log2 + 3) / 3
+    apply hpure k bf.1 (by omega)
+    · rw [h8]
+      exact bf.2.2.1
+    · have hcalc : ((topBit u : Int) + 2) / 3 = k := by
+        rw [htop]
+        dsimp [k]
+        omega
+      simp [ndigitsPositiveBits, ndigitsPositive, hz, hconvert, h2, h8,
+        show ((topBit (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs n)) : Int) + 2) / 3 = k from hcalc,
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
+  by_cases h16 : base.val = 16
+  · have bf := binary_count_bounds n.val hz 4 (by decide)
+    dsimp only at bf
+    let k := (n.val.natAbs.log2 + 4) / 4
+    apply hpure k bf.1 (by omega)
+    · rw [h16]
+      exact bf.2.2.1
+    · have hpat : JuliaLean.Proofs.base.int.pattern u = n.val.natAbs := by
+        rw [JuliaLean.Proofs.base.int.pattern_of_unsigned (by cases t <;> rfl), hu, Int.toNat_natCast]
+      have hctl := ctlz_int_val u
+      have hlu := JuliaLean.Proofs.base.int.leading_zeros_val u
+      have hbits : t.toUnsigned.bits = t.bits := by cases t <;> rfl
+      rw [hpat, if_neg (show n.val.natAbs ≠ 0 by omega), hbits] at hlu
+      have hlog := JuliaLean.Proofs.base.int.log2_lt_bits u (by rw [hpat]; omega)
+      rw [hpat, hbits] at hlog
+      have hdiv : t.bits = 8 * (t.bits / 8) := by cases t <;> decide
+      have hformula : 2 * (t.bits / 8 : Nat) - ((t.bits - n.val.natAbs.log2 - 1) / 4 : Nat) =
+          (k : Int) := by
+        dsimp [k]
+        omega
+      have hzval : (JuliaLean.base.int.ctlz_int u).val.toNat = t.bits - n.val.natAbs.log2 - 1 := by
+        rw [hctl, hlu, Int.toNat_natCast]
+      simp only [Int.natCast_ediv] at hformula
+      simp [ndigitsPositiveBits, ndigitsPositive, hz, hconvert, h2, h8, h16,
+        show (JuliaLean.base.int.ctlz_int (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs n))).val.toNat = _ from hzval,
+        Bind.bind, Except.bind, Pure.pure, Except.pure]
+      exact congrArg (lit .i64) hformula
+  by_cases h10 : base.val = 10
+  · obtain ⟨d, hr, hc⟩ := holdRestated.defaultDecimalNative t n
+    have hb10 : base = lit .i64 10 := by
+      apply Subtype.ext
+      exact h10
+    let k := d.val.toNat
+    have hbound := hc.2.2
+    simp only [show (0 : Int) < 10 by decide, ite_true] at hbound
+    have hd : 1 ≤ d.val ∧ (n.val.natAbs : Int) < (10 : Int) ^ k ∧
+        (10 : Int) ^ (k - 1) ≤ (n.val.natAbs : Int) := hbound.2 hz |>.elim fun a b =>
+      ⟨a, b.1, b.2 (by omega)⟩
+    have hpow : (2 : Int) ^ (k - 1) ≤ (10 : Int) ^ (k - 1) := by
+      exact_mod_cast Nat.pow_le_pow_left (show (2 : Nat) ≤ 10 by decide) (k - 1)
+    have hsmallk := Nat.lt_two_pow_self (n := k - 1)
+    have hcast : ((k - 1 : Nat) : Int) < (2 : Int) ^ (k - 1) := by exact_mod_cast hsmallk
+    refine ⟨k, by dsimp [k]; omega, by omega, by simpa [h10] using hd.2.1, ?_⟩
+    apply finish d k (by dsimp [k]; omega) (by dsimp [k]; omega)
+    rw [hb10]
+    exact hr
+  cases hpow : ispow2Bits base
+  · obtain ⟨k, hk, hkb, hmath, hfold⟩ := fallbackCount _ _ absPos hsmall hb
+    apply hpure k hk hkb hmath
+    let q := u.val / base.val
+    have hq : 0 ≤ q := Int.ediv_nonneg (by omega) (by omega)
+    have hqu : q ≤ u.val := by
+      have hle := Int.ediv_mul_le u.val (show base.val ≠ 0 by omega)
+      have h := Int.mul_le_mul_of_nonneg_left (show 1 ≤ base.val by omega) hq
+      change q * base.val ≤ _ at hle
+      simp only [Int.mul_one] at h
+      omega
+    have hqval : (lit t.toUnsigned q).val = q := by
+      apply JuliaLean.Proofs.base.int.lit_of_fits
+      have hlo : IntTy.min t.toUnsigned = 0 := by cases t <;> rfl
+      exact ⟨by omega, by have := u.property.2; omega⟩
+    have hrep :
+        repeatM (u.val.natAbs + 1) (fun (s : JInt t.toUnsigned × JInt64) =>
+          if IntTy.max .i64 < s.1.val then
+            if base.val = 0 then .error .divideError
+            else .ok (lit t.toUnsigned (s.1.val.tdiv base.val),
+              JuliaLean.base.int.add s.2 (lit .i64 1))
+          else .ok s) (u, lit .i64 0) = .ok (u, lit .i64 0) := by
+      apply repeatM_fixed
+      have hle : ¬ IntTy.max .i64 < u.val := by change ¬ (9223372036854775807 : Int) < u.val; omega
+      simp [hle]
+    have hnz : base.val ≠ 0 := by omega
+    simp only [u, hnz, ite_false, Bind.bind, Except.bind, Pure.pure, Except.pure] at hrep hqval
+    unfold ndigitsPositiveBits ndigitsPositive
+    simp only [hz, hconvert, h2, h8, h16, h10, hpow, Bool.and_false,
+      Bool.false_eq_true, ite_false, ite_true, decide_false, Bind.bind, Except.bind, Pure.pure, Except.pure,
+      hnz, hrep, Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ u.val),
+      hqval, show JuliaLean.base.int.add (lit .i64 0) (lit .i64 1) = lit .i64 1 by decide]
+    have hq' : (lit t.toUnsigned (u.val.tdiv base.val)).val = q := by
+      rw [Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ u.val)]
+      exact hqval
+    dsimp only [u] at hq'
+    rw [hq']
+    have hlit : lit .i64 base.val = base := Subtype.ext (JuliaLean.Proofs.base.int.lit_of_fits base.property)
+    simpa only [positiveCountStep, ← hu, q, hlit, u] using congrArg Except.ok hfold
+  · obtain ⟨e, he, _, ht, hep, hel⟩ := approvedLayer3.trailingZeros_i64_power hpos hpow
+    let L := topBit u
+    let k := if L % e = 0 then L / e else L / e + 1
+    have hL : 1 ≤ L := by dsimp [L]; omega
+    have hLt : L ≤ 128 := by dsimp [L]; omega
+    have hmod := Nat.mod_add_div L e
+    have hmodlt := Nat.mod_lt L hep
+    have hmul : e * (L / e + 1) = e * (L / e) + e := Nat.mul_succ ..
+    have hklo : L ≤ e * k := by dsimp [k]; split <;> omega
+    have hkpos : 1 ≤ k := by
+      cases h : k with
+      | zero => simp [h] at hklo; omega
+      | succ k => omega
+    have hku : k ≤ 129 := by
+      dsimp [k]
+      have h := Nat.div_le_self L e
+      split <;> omega
+    apply hpure k hkpos (by omega)
+    · rw [he, ← Int.pow_mul]
+      have hsmall := Nat.lt_log2_self (n := n.val.natAbs)
+      have hlarge : n.val.natAbs.log2 + 1 ≤ e * k := by dsimp [L] at hklo; omega
+      exact_mod_cast Nat.lt_of_lt_of_le hsmall (Nat.pow_le_pow_right (by decide) hlarge)
+    · have htop' : topBit (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs n)) = L := rfl
+      have hcount :
+          (if L % e = 0 then ((L / e : Nat) : Int) else ((L / e : Nat) : Int) + 1) = (k : Int) := by
+        unfold k
+        by_cases h : L % e = 0
+        · rw [if_pos h, if_pos h]
+        · rw [if_neg h, if_neg h, Int.natCast_add, Int.natCast_one]
+      simp only [ndigitsPositiveBits, ndigitsPositive, hz, hconvert, h2, h8, h16, h10,
+        hpow, htop', ht, Bool.and_true, Bool.and_false, Bool.false_eq_true, ite_false, ite_true,
+        decide_false, decide_true, Bind.bind, Except.bind, Pure.pure, Except.pure, hcount]
+
+private theorem positiveBigCount {B : Type} (decimal : Int → Jl JInt64) (conv : B → Jl JInt64)
+    (n b : Int) (base : B) (hn : ReasonableInt n) (hb : 2 ≤ b) (hb' : b ≤ 2 ^ 31)
+    (hc : conv base = .ok (lit .i64 b)) :
+    ∃ k : Nat, k ≤ 2 ^ 31 + 1 ∧ (n.natAbs : Int) < b ^ k ∧
+      ndigitsPositive id conv bigOps.abs false id id id (fun z => z.natAbs.log2 + 1)
+        (fun _ => 0) (fun _ => 0) decimal (fun z d => bigOps.div z d.val)
+        ispow2Bits (fun d => (JuliaLean.base.int.cttz_int d).val.toNat) n base = .ok (lit .i64 k) := by
+  by_cases hz : n = 0
+  · exact ⟨0, by omega, by simp [hz], by simp [ndigitsPositive, hz, Pure.pure, Except.pure]⟩
+  let z : Int := n.natAbs
+  have hzp : 0 < z := by dsimp [z]; omega
+  have hzsmall : z ≤ 2 ^ 31 := by
+    change n.natAbs ≤ 2 ^ 31 at hn
+    dsimp only [z]
+    exact_mod_cast hn
+  obtain ⟨k, _, hkb, hsize, hfold⟩ := fallbackCount z b hzp hzsmall hb
+  refine ⟨k, hkb, hsize, ?_⟩
+  have hval : (lit .i64 b).val = b := lit64_val _ (by omega) (by omega)
+  have hdiv : bigOps.div z b = .ok (z / b) := by
+    simp [bigOps, show b ≠ 0 by omega, Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ z),
+      Pure.pure, Except.pure]
+  have hrep : repeatM (z.natAbs + 1)
+      (fun s : Int × JInt64 =>
+        if s.1 > IntTy.max .i64 then do
+          let q ← bigOps.div s.1 b
+          pure (q, JuliaLean.base.int.add s.2 (lit .i64 1))
+        else pure s) (z, lit .i64 0) = .ok (z, lit .i64 0) := by
+    apply repeatM_fixed
+    have hnever : ¬ z > IntTy.max .i64 := by change ¬ z > 9223372036854775807; omega
+    simp [hnever, Pure.pure, Except.pure]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hrep
+  unfold ndigitsPositive
+  simp only [id, hz, ite_false, hc, Bind.bind, Except.bind, Bool.false_and, Bool.false_eq_true,
+    hval, show bigOps.abs n = z from rfl, hrep, hdiv, Pure.pure, Except.pure,
+    show JuliaLean.base.int.add (lit .i64 0) (lit .i64 1) = lit .i64 1 by decide]
+  exact congrArg Except.ok hfold
+
+private theorem bigCeiling_negative (n b : Int) (hb : 2 ≤ b) :
+    approvedLayer2.Concrete.bigCeiling n (-b) = .ok (-(n / b)) := by
+  have hz : b ≠ 0 := by omega
+  have he := Int.ediv_eq_tdiv (a := n) (b := b)
+  rw [Int.sign_eq_one_of_pos (by omega)] at he
+  have hprod : n.tdiv b * b = n ↔ b ∣ n := by
+    rw [Int.dvd_iff_tmod_eq_zero]
+    have := Int.tdiv_mul_add_tmod n b
+    omega
+  have hd : ¬ -b = 0 := by omega
+  unfold approvedLayer2.Concrete.bigCeiling JuliaLean.base.div.div_Integer_Up
+  simp only [bigOps, hd, ite_false, Bind.bind, Except.bind, Pure.pure, Except.pure,
+    Int.tdiv_neg, Int.neg_mul, Int.mul_neg, Int.neg_neg, hprod,
+    decide_eq_false (by omega : ¬ 0 < -b)]
+  have hmul : (-n.tdiv b).mul (-b) = n.tdiv b * b := by
+    change -n.tdiv b * -b = _
+    rw [Int.neg_mul, Int.mul_neg, Int.neg_neg]
+  rw [hmul, he]
+  by_cases hpos : 0 < n
+  · simp [hpos, show 0 ≤ n by omega]
+  · by_cases h0 : n = 0
+    · subst n
+      simp
+    · have hn : ¬ 0 ≤ n := by omega
+      by_cases hdiv : b ∣ n <;> simp [hpos, hn, hdiv, hprod] <;> omega
+
+private theorem negativeBigCount {B : Type} (cld : Int → B → Jl Int) (base : B) (b n : Int)
+    (hb : 2 ≤ b) (hn : ReasonableInt n)
+    (hcld : ∀ z, z.natAbs ≤ 2 ^ 31 → cld z base = .ok (-(z / b))) :
+    ndigitsNegative id false id (fun _ _ => .error .divideError)
+      id Int.neg id id cld n base =
+      .ok (lit .i64 (negativeDigits b (2 * n.natAbs + 3) n).length) := by
+  unfold ndigitsNegative
+  change n.natAbs ≤ 2 ^ 31 at hn
+  have hnext (z : Int) (hz : z.natAbs ≤ 2 ^ 31) : (-(z / b)).natAbs ≤ 2 ^ 31 := by
+    by_cases hzero : z = 0
+    · simp [hzero]
+    · have h := negDigitMeasure_decreases z b hb hzero
+      unfold negDigitMeasure at h
+      split at h <;> split at h <;> omega
+  have h := negCountRepeat (fun z => cld z base) b
+    (fun z => z.natAbs ≤ 2 ^ 31) hnext hcld (2 * n.natAbs + 3) n 0 hn (by omega)
+  have hstep : (fun s : Int × JInt64 => if s.1 = 0 then pure s else
+      (do pure (← cld s.1 base, JuliaLean.base.int.add s.2 (lit .i64 1)))) =
+      (fun s => if s.1 = 0 then .ok s else
+        (cld s.1 base).map (fun n => (n, JuliaLean.base.int.add s.2 (lit .i64 1)))) := by
+    funext s
+    split
+    · rfl
+    · cases cld s.1 base <;> rfl
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hstep
+  simp only [Bool.false_eq_true, ite_false, id, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simp only [Int.natCast_zero, Nat.zero_add] at h
+  rw [hstep, h]
+
+private theorem digitRows_positive (base : Int) (k : Nat) (n : Int) :
+    digitRows (fun z => (z.tdiv base, z.tmod base)) k n =
+      JuliaLean.ParsePrint.IntPrint.divremDigits base k n := by
+  induction k generalizing n with
+  | zero => rfl
+  | succ k ih => simp [digitRows, JuliaLean.ParsePrint.IntPrint.divremDigits, ih]
+
+private theorem digitRows_negative (b : Int) (k : Nat) (n : Int) :
+    digitRows (fun z => (-(z / b), z % b)) k n =
+      JuliaLean.ParsePrint.IntPrint.negDigits (-b) k n := by
+  induction k generalizing n with
+  | zero => rfl
+  | succ k ih => simp [digitRows, JuliaLean.ParsePrint.IntPrint.negDigits, ih]
+
+private theorem negativeDigits_length (b : Int) (fuel : Nat) (z : Int) :
+    (negativeDigits b fuel z).length ≤ fuel := by
+  induction fuel generalizing z with
+  | zero => exact Nat.zero_le _
+  | succ fuel ih =>
+    by_cases hz : z = 0
+    · simp [negativeDigits, hz]
+    · simp only [negativeDigits, hz, ite_false, List.length_cons]
+      exact Nat.succ_le_succ (ih (-(z / b)))
+
+private theorem negativeDigits_pad_one (b : Int) (hb : 2 ≤ b) (z : Int) :
+    let ds := negativeDigits b (2 * z.natAbs + 3) z
+    let k := max 1 ds.length
+    let xs := JuliaLean.ParsePrint.IntPrint.negDigits (-b) k z
+    evalpoly (-b) xs = z ∧ DigitRange z (-b) xs := by
+  dsimp only
+  have hf : negDigitMeasure z ≤ 2 * z.natAbs + 3 := by
+    unfold negDigitMeasure
+    split <;> omega
+  have hs := negativeDigits_spec b hb (2 * z.natAbs + 3) z hf
+  by_cases hz : z = 0
+  · subst z
+    simp [negativeDigits, JuliaLean.ParsePrint.IntPrint.negDigits, evalpoly, DigitRange, hb]
+    omega
+  · have hlen : 1 ≤ (negativeDigits b (2 * z.natAbs + 3) z).length := by
+      rw [show 2 * z.natAbs + 3 = (2 * z.natAbs + 2) + 1 by omega]
+      simp [negativeDigits, hz]
+    rw [Nat.max_eq_right hlen, negativeDigits_padded]
+    exact hs
+
+private theorem neg64_val (x : JInt .i64) (hx : ReasonableJInt x) :
+    (JuliaLean.base.int.neg x).val = -x.val := by
+  have h := reasonableMagnitude x.val hx
+  rw [JuliaLean.base.int.neg, JuliaLean.Proofs.base.int.neg_int_val]
+  exact wrapInt_of_inRange .i64 _ ⟨by
+    change -9223372036854775808 ≤ -x.val
+    omega, by change -x.val ≤ 9223372036854775807; omega⟩
+
+private theorem abs64_val (x : JInt .i64) (hx : ReasonableJInt x) :
+    (JuliaLean.base.int.abs x).val = (x.val.natAbs : Int) := by
+  rw [JuliaLean.Proofs.base.int.abs_val]
+  have h := reasonableMagnitude x.val hx
+  rw [ite_eq_right]
+  intro he
+  have hm := he.2
+  change x.val = -9223372036854775808 at hm
+  omega
+
+private theorem positiveQuotient_fits {t : IntTy} (x : JInt t) (b : Int) (hb : 0 ≤ b) :
+    fits t (x.val.tdiv b) := by
+  have hx := x.property
+  have hmin : t.min ≤ 0 := by cases t <;> decide
+  have hmax : 0 ≤ t.max := by cases t <;> decide
+  have habs := Int.natAbs_tdiv_le_natAbs x.val b
+  change t.min ≤ x.val.tdiv b ∧ x.val.tdiv b ≤ t.max
+  by_cases hn : 0 ≤ x.val
+  · have hq := Int.tdiv_nonneg hn hb
+    omega
+  · have hq := Int.tdiv_nonneg (show 0 ≤ -x.val by omega) hb
+    rw [Int.neg_tdiv] at hq
+    omega
+
+private theorem remainder64_fits (z b : Int) (hlo : 0 < b) (hhi : b ≤ 2 ^ 31) :
+    fits .i64 (z.tmod b) := by
+  have h1 := Int.tmod_lt_of_pos z hlo
+  have h2 := Int.lt_tmod_of_pos z hlo
+  change -9223372036854775808 ≤ z.tmod b ∧ z.tmod b ≤ 9223372036854775807
+  omega
+
+private theorem convert64_ok (z : Int) (h : fits .i64 z) :
+    JInt.convert IntTy.i64.name .i64 z = .ok (lit .i64 z) := by
+  unfold JInt.convert
+  have h' : IntTy.i64.min ≤ z ∧ z ≤ IntTy.i64.max := h
+  rw [dite_eq_left h']
+  congr 1
+  apply Subtype.ext
+  exact (JuliaLean.Proofs.base.int.lit_of_fits h).symm
+
+private theorem boundedAlloc (T : Type) (zero : T) (k : Nat) (hk : k ≤ 2 ^ 34) :
+    zerosVector zero (k : Int) = .ok (⟨1, List.replicate k zero, []⟩ : Vector T) := by
+  have hfit : fits .i64 (k : Int) := by
+    change -9223372036854775808 ≤ (k : Int) ∧ (k : Int) ≤ 9223372036854775807
+    omega
+  have hval : (lit .i64 k).val = k := JuliaLean.Proofs.base.int.lit_of_fits hfit
+  simp [zerosVector, convert64_ok _ hfit, hval, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+private theorem positiveFill {N B S T : Type}
+    (val : N → Int) (bo : IntegerOps B) (a : Vector T) (x : N) (base : B)
+    (hasMax : Bool) (maxVal : Int) (isBits : Bool)
+    (toInt : B → Jl JInt64) (tz : JInt64 → Nat)
+    (mask : N → Nat → Int → Int) (divrem fld : N → B → Jl (N × Int))
+    (signed : N → S) (neg : S → S) (fldRest : S → B → Jl (S × Int))
+    (convert : Int → Jl T) (tval : T → Int)
+    (hb : 0 < bo.value base) (hab : ¬ bo.value (bo.abs base) < 2)
+    (hmax : (hasMax && decide (bo.value (bo.sub (bo.abs base) (bo.ofInt 1)) > maxVal)) = false)
+    (hfast : (ispow2_Integer bo.value bo.countOnes base && decide (val x ≥ 0) && isBits &&
+      decide (bo.value base ≤ IntTy.max .i64)) = false)
+    (hdivrem : ∀ y, ∃ q d, divrem y base = .ok (q, d) ∧
+      val q = (val y).tdiv (bo.value base) ∧
+      ∃ digit, convert d = .ok digit ∧ tval digit = (val y).tmod (bo.value base)) :
+    ∃ out, digitsBang val bo hasMax maxVal isBits toInt tz mask divrem fld signed neg fldRest
+      convert a x base = .ok out ∧
+      out.values.map tval = JuliaLean.ParsePrint.IntPrint.divremDigits
+        (bo.value base) a.values.length (val x) := by
+  by_cases he : a.values.isEmpty = true
+  · have hnil := List.isEmpty_iff.mp he
+    exact ⟨a, by simp [digitsBang, hab, hmax, he, Pure.pure, Except.pure],
+      by simp [hnil, JuliaLean.ParsePrint.IntPrint.divremDigits]⟩
+  · let f := fun n => do
+      let (q, d) ← divrem n base
+      let c ← convert d
+      pure (q, c)
+    have hf : ∀ z, ∃ q d, f z = .ok (q, d) ∧
+        (val q, tval d) = ((val z).tdiv (bo.value base), (val z).tmod (bo.value base)) := by
+      intro z
+      obtain ⟨q, d, hq, hqv, digit, hd, hdv⟩ := hdivrem z
+      exact ⟨q, digit, by simp [f, hq, hd, Bind.bind, Except.bind, Pure.pure, Except.pure],
+        by rw [hqv, hdv]⟩
+    obtain ⟨out, q, hcall, hrows⟩ := digitFoldRows f val tval
+      (fun z => (z.tdiv (bo.value base), z.tmod (bo.value base))) hf a.values.length a x [] a.values
+      (by simp) rfl
+    refine ⟨out, ?_, by simpa [digitRows_positive] using hrows⟩
+    have hfSource :
+        (fun (s : Vector T × N) (j : Nat) => do
+          let (q, d) ← f s.2
+          pure (vectorStore s.1 (s.1.first + j) d, q)) =
+        (fun (s : Vector T × N) (j : Nat) => do
+          let (q, d) ← divrem s.2 base
+          let d ← convert d
+          pure (vectorStore s.1 (s.1.first + j) d, q)) := by
+      funext s j
+      unfold f
+      cases h : divrem s.2 base with
+      | error e => simp [h, Bind.bind, Except.bind]
+      | ok pair =>
+        rcases pair with ⟨q, d⟩
+        cases hc : convert d <;> simp [h, hc, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hfSource
+    simp only [List.length_nil, Nat.zero_add, Bind.bind, Except.bind, Pure.pure, Except.pure] at hcall
+    rw [hfSource] at hcall
+    simp [digitsBang, hab, hmax, he, hb, hfast, hcall,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+private theorem negativeFill {N B S T : Type}
+    (val : N → Int) (bo : IntegerOps B) (a : Vector T) (x : N) (base : B)
+    (hasMax : Bool) (maxVal : Int) (isBits : Bool)
+    (toInt : B → Jl JInt64) (tz : JInt64 → Nat)
+    (mask : N → Nat → Int → Int) (divrem fld : N → B → Jl (N × Int))
+    (signed : N → S) (neg : S → S) (fldRest : S → B → Jl (S × Int))
+    (convert : Int → Jl T) (tval : T → Int) (sval : S → Int)
+    (hb : bo.value base < 0) (hab : ¬ bo.value (bo.abs base) < 2)
+    (hmax : (hasMax && decide (bo.value (bo.sub (bo.abs base) (bo.ofInt 1)) > maxVal)) = false)
+    (hfst : ∃ q d digit, fld x (bo.neg base) = .ok (q, d) ∧
+      sval (neg (signed q)) = -(val x / (-bo.value base)) ∧
+      convert d = .ok digit ∧ tval digit = val x % (-bo.value base))
+    (hrest : ∀ z, ∃ q d digit, fldRest z (bo.neg base) = .ok (q, d) ∧
+      sval (neg q) = -(sval z / (-bo.value base)) ∧
+      convert d = .ok digit ∧ tval digit = sval z % (-bo.value base)) :
+    ∃ out, digitsBang val bo hasMax maxVal isBits toInt tz mask divrem fld signed neg fldRest
+      convert a x base = .ok out ∧
+      out.values.map tval = JuliaLean.ParsePrint.IntPrint.negDigits
+        (bo.value base) a.values.length (val x) := by
+  cases hvs : a.values with
+  | nil =>
+    exact ⟨a, by simp [digitsBang, hab, hmax, hvs, Pure.pure, Except.pure],
+      by simp [hvs, JuliaLean.ParsePrint.IntPrint.negDigits]⟩
+  | cons old tail =>
+    obtain ⟨q, d, first, hfq, hqv, hfd, hdv⟩ := hfst
+    let v := vectorStore a a.first first
+    have hv : v.values = [first] ++ tail := by simp [v, vectorStore, hvs]
+    let f := fun z => do
+      let (q, d) ← fldRest z (bo.neg base)
+      let c ← convert d
+      pure (neg q, c)
+    have hf : ∀ z, ∃ q d, f z = .ok (q, d) ∧
+        (sval q, tval d) = (-(sval z / (-bo.value base)), sval z % (-bo.value base)) := by
+      intro z
+      obtain ⟨q', d', digit, hq', hqv', hd', hdv'⟩ := hrest z
+      exact ⟨neg q', digit, by simp [f, hq', hd', Bind.bind, Except.bind, Pure.pure, Except.pure],
+        by rw [hqv', hdv']⟩
+    obtain ⟨out, q', hcall, hrows⟩ := digitFoldRows f sval tval
+      (fun z => (-(z / (-bo.value base)), z % (-bo.value base))) hf tail.length v (neg (signed q))
+      [first] tail hv rfl
+    refine ⟨out, ?_, ?_⟩
+    · have hfSource :
+          (fun (s : Vector T × S) (j : Nat) => do
+            let (q, d) ← f s.2
+            pure (vectorStore s.1 (s.1.first + (([first].length + j : Nat) : Int)) d, q)) =
+          (fun (s : Vector T × S) (j : Nat) => do
+            let (q, d) ← fldRest s.2 (bo.neg base)
+            let d ← convert d
+            pure (vectorStore s.1 (s.1.first + (j + 1 : Nat)) d, neg q)) := by
+        funext s j
+        simp only [List.length_singleton, Nat.add_comm 1, f]
+        cases h : fldRest s.2 (bo.neg base) with
+        | error e => simp [h, Bind.bind, Except.bind]
+        | ok pair =>
+          rcases pair with ⟨q, d⟩
+          cases hc : convert d <;> simp [h, hc, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [hfSource] at hcall
+      have hlen : v.values.length - 1 = tail.length := by simp [hv]
+      simp only [digitsBang, hab, ite_false, hmax, Bool.false_eq_true, hvs, List.isEmpty_cons,
+        show ¬ 0 < bo.value base by omega, hfq, hfd, Bind.bind, Except.bind]
+      change (do
+        let (a, _) ← (List.range (v.values.length - 1)).foldlM
+          (fun (s : Vector T × S) (j : Nat) => do
+            let (q, d) ← fldRest s.2 (bo.neg base)
+            let d ← convert d
+            pure (vectorStore s.1 (s.1.first + (j + 1 : Nat)) d, neg q))
+          (v, neg (signed q))
+        pure a) = .ok out
+      simp only [Int.natCast_add, Int.natCast_one, Bind.bind, Except.bind,
+        Pure.pure, Except.pure] at hcall
+      simp [hlen, hcall, Int.natCast_add, Int.natCast_one, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    · rw [digitRows_negative (-bo.value base) tail.length (sval (neg (signed q))),
+        Int.neg_neg, hqv] at hrows
+      simpa only [List.map_cons, List.map_nil, List.cons_append, List.nil_append, hvs, hdv,
+        List.length_cons, JuliaLean.ParsePrint.IntPrint.negDigits] using hrows
+
+private theorem bigFldmod_positive (n b : Int) (hb : 0 < b) :
+    approvedLayer2.Concrete.bigFldmod n b = .ok (n / b, n % b) := by
+  rw [approvedLayer2.bigFldmod_eq n b hb, Int.fdiv_eq_ediv_of_nonneg _ (by omega),
+    Int.fmod_eq_emod_of_nonneg _ (by omega)]
+
+private theorem bigDigitsFill (n b : Int) (a : Vector Int) (hb : 2 ≤ b.natAbs) :
+    ∃ out, approvedLayer2.Concrete.bigDigitsBang false 0 a n b = .ok out ∧
+      out.values = if 0 < b then JuliaLean.ParsePrint.IntPrint.divremDigits b a.values.length n
+        else JuliaLean.ParsePrint.IntPrint.negDigits b a.values.length n := by
+  have ha : ¬ bigOps.value (bigOps.abs b) < 2 := by change ¬ (b.natAbs : Int) < 2; omega
+  open approvedLayer2.Concrete in
+  by_cases hpos : 0 < b
+  · have hdiv (z : Int) : ∃ q d, bigDivrem z b = .ok (q,d) ∧
+        id q = z.tdiv b ∧ ∃ digit, pure d = (Except.ok digit : Jl Int) ∧ id digit = z.tmod b :=
+      ⟨_, _, approvedLayer2.bigDivrem_eq z b (by omega), rfl, _, rfl, rfl⟩
+    obtain ⟨out, hc, hv⟩ :=
+      positiveFill id bigOps a n b false 0 false (JInt.convert IntTy.i64.name .i64)
+        (fun b => (JuliaLean.base.int.cttz_int b).val.toNat) (fun _ _ _ => 0)
+        bigDivrem bigFldmod id Int.neg bigFldmod pure id hpos ha rfl
+        (by simp) hdiv
+    exact ⟨out, hc, by simpa [hpos, bigOps] using hv⟩
+  · have hn : b < 0 := by omega
+    have hdiv (z : Int) : ∃ q d digit, bigFldmod z (-b) = .ok (q,d) ∧
+        id (-q) = -(z / (-b)) ∧ pure d = (Except.ok digit : Jl Int) ∧ id digit = z % (-b) :=
+      ⟨_, _, _, bigFldmod_positive z (-b) (by omega), rfl, rfl, rfl⟩
+    obtain ⟨out, hc, hv⟩ :=
+      negativeFill id bigOps a n b false 0 false (JInt.convert IntTy.i64.name .i64)
+        (fun b => (JuliaLean.base.int.cttz_int b).val.toNat) (fun _ _ _ => 0)
+        bigDivrem bigFldmod id Int.neg bigFldmod pure id id hn ha rfl (hdiv n) hdiv
+    exact ⟨out, hc, by simpa [hpos, bigOps] using hv⟩
+
+private theorem i64DigitFits (n : Int) (h : -2147483648 ≤ n ∧ n ≤ 2147483648) : fits .i64 n :=
+  ⟨by change -9223372036854775808 ≤ n; omega,
+    by change n ≤ 9223372036854775807; omega⟩
+
+private theorem i64_digitChecks (b : JInt .i64) (hr : ReasonableJInt b) (hb : 2 ≤ b.val.natAbs) :
+    ¬ (bitsOps .i64).value ((bitsOps .i64).abs b) < 2 ∧
+    (true && decide ((bitsOps .i64).value
+      ((bitsOps .i64).sub ((bitsOps .i64).abs b) ((bitsOps .i64).ofInt 1)) > IntTy.max .i64)) = false := by
+  have h := abs64_val b hr
+  have hsmall := reasonableMagnitude b.val hr
+  constructor
+  · change ¬ (JuliaLean.base.int.abs b).val < 2
+    rw [h]
+    omega
+  · have hs : (JuliaLean.base.int.sub (JuliaLean.base.int.abs b) (lit .i64 1)).val =
+        (b.val.natAbs : Int) - 1 := by
+      change (JuliaLean.base.int.sub_int _ _).val = _
+      rw [JuliaLean.Proofs.base.int.sub_int_val, h, show (lit .i64 1).val = 1 from rfl]
+      exact wrapInt_of_inRange .i64 _ (i64DigitFits _ (by omega))
+    change (true && decide ((JuliaLean.base.int.sub (JuliaLean.base.int.abs b) (lit .i64 1)).val > IntTy.max .i64)) = false
+    rw [hs]
+    have hn : ¬ (b.val.natAbs : Int) - 1 > IntTy.max .i64 := by
+      change ¬ (b.val.natAbs : Int) - 1 > 9223372036854775807
+      omega
+    simp [hn]
+
+private theorem bigDigitsFixedFill (n : Int) (b : JInt .i64) (a : Vector JInt64)
+    (hbr : ReasonableJInt b) (hb : 2 ≤ b.val.natAbs) :
+    ∃ out, approvedLayer2.Concrete.bigDigitsBangFixedBase a n b = .ok out ∧
+      out.values.map Subtype.val =
+        if 0 < b.val then JuliaLean.ParsePrint.IntPrint.divremDigits b.val a.values.length n
+        else JuliaLean.ParsePrint.IntPrint.negDigits b.val a.values.length n := by
+  obtain ⟨ha, hm⟩ := i64_digitChecks b hbr hb
+  have hsmall := reasonableMagnitude b.val hbr
+  open approvedLayer2.Concrete in
+  by_cases hpos : 0 < b.val
+  · have hdiv (z : Int) : ∃ q d, bigDivrem z b.val = .ok (q,d) ∧
+        id q = z.tdiv b.val ∧
+        ∃ digit, JInt.convert IntTy.i64.name .i64 d = .ok digit ∧ digit.val = z.tmod b.val := by
+      have hf := remainder64_fits z b.val hpos (by omega)
+      exact ⟨_, _, approvedLayer2.bigDivrem_eq z b.val (by omega), rfl, _,
+        convert64_ok _ hf, JuliaLean.Proofs.base.int.lit_of_fits hf⟩
+    obtain ⟨out, hc, hv⟩ :=
+      positiveFill id (bitsOps .i64) a n b true IntTy.i64.max false (JuliaLean.base.int.convert .i64)
+        (fun b => (JuliaLean.base.int.cttz_int b).val.toNat) (fun _ _ _ => 0)
+        (fun n b => bigDivrem n b.val) (fun n b => bigFldmod n b.val) id Int.neg
+        (fun n b => bigFldmod n b.val) (JInt.convert IntTy.i64.name .i64) Subtype.val
+        hpos ha hm (by simp) hdiv
+    exact ⟨out, hc, by simpa [hpos, bitsOps, bitOps] using hv⟩
+  · have hn : b.val < 0 := by omega
+    have hdiv (z : Int) : ∃ q d digit,
+        bigFldmod z ((bitsOps .i64).neg b).val = .ok (q,d) ∧
+        id (-q) = -(z / (-b.val)) ∧ JInt.convert IntTy.i64.name .i64 d = .ok digit ∧
+        digit.val = z % (-b.val) := by
+      have hf := i64DigitFits (z % (-b.val))
+        ⟨by have := Int.emod_nonneg z (by omega : -b.val ≠ 0); omega,
+          by have := Int.emod_lt_of_pos z (by omega : 0 < -b.val); omega⟩
+      refine ⟨_, _, _, ?_, rfl, convert64_ok _ hf, JuliaLean.Proofs.base.int.lit_of_fits hf⟩
+      change bigFldmod z (JuliaLean.base.int.neg b).val = _
+      rw [neg64_val b hbr]
+      exact bigFldmod_positive z (-b.val) (by omega)
+    obtain ⟨out, hc, hv⟩ :=
+      negativeFill id (bitsOps .i64) a n b true IntTy.i64.max false (JuliaLean.base.int.convert .i64)
+        (fun b => (JuliaLean.base.int.cttz_int b).val.toNat) (fun _ _ _ => 0)
+        (fun n b => bigDivrem n b.val) (fun n b => bigFldmod n b.val) id Int.neg
+        (fun n b => bigFldmod n b.val) (JInt.convert IntTy.i64.name .i64) Subtype.val id
+        hn ha hm (hdiv n) hdiv
+    exact ⟨out, hc, by simpa [hpos, bitsOps, bitOps] using hv⟩
+
+private def digitsAtLength (b : Int) (k : Nat) (n : Int) : List Int :=
+  if 0 < b then JuliaLean.ParsePrint.IntPrint.divremDigits b k n
+  else JuliaLean.ParsePrint.IntPrint.negDigits b k n
+
+private theorem bigDigitCountPlan {B : Type} (decimal : Int → Jl JInt64)
+    (value : B → Int) (conv : B → Jl JInt64) (cld : Int → B → Jl Int)
+    (base : B) (n : Int) (hn : ReasonableInt n)
+    (hbr : ReasonableInt (value base)) (hb : 2 ≤ (value base).natAbs)
+    (hc : conv base = .ok (lit .i64 (value base)))
+    (hcld : value base < 0 → ∀ z, z.natAbs ≤ 2 ^ 31 → cld z base = .ok (-(z / (-value base)))) :
+    ∃ k : Nat, k ≤ 2 ^ 34 ∧
+      evalpoly (value base) (digitsAtLength (value base) k n) = n ∧
+      DigitRange n (value base) (digitsAtLength (value base) k n) ∧
+      (ndigitsZero value (ndigitsNegative id false id (fun _ _ => .error .divideError)
+          id Int.neg id id cld)
+        (ndigitsPositive id conv bigOps.abs false id id id (fun z => z.natAbs.log2 + 1)
+          (fun _ => 0) (fun _ => 0) decimal (fun z d => bigOps.div z d.val)
+          ispow2Bits (fun d => (JuliaLean.base.int.cttz_int d).val.toNat)) n base).map
+        (fun count => max 1 count.val) = .ok (k : Int) := by
+  let b := value base
+  have hb' := reasonableMagnitude b hbr
+  change 2 ≤ b.natAbs at hb
+  by_cases hpos : 0 < b
+  · have h2 : 2 ≤ b := by omega
+    obtain ⟨j, hj, hsize, hrun⟩ := positiveBigCount decimal conv n b base hn h2 (by omega) hc
+    let k := max 1 j
+    have hpow := holdRestated.pow_le_of_exponent_le (b := b) (by omega) (Nat.le_max_right 1 j)
+    have hnum := divremDigits_spec b h2 k n (Int.lt_of_lt_of_le hsize hpow)
+    refine ⟨k, by dsimp [k]; omega, ?_, ?_, ?_⟩
+    · simpa [digitsAtLength, ← show b = value base from rfl, hpos] using hnum.1
+    · simpa [digitsAtLength, ← show b = value base from rfl, hpos] using hnum.2
+    · have hjval : (lit .i64 j).val = j := lit64_val _ (by omega) (by omega)
+      have hmax : max (1 : Int) j = (k : Int) := by dsimp [k]; omega
+      simp [ndigitsZero, ← show b = value base from rfl, show ¬ b < -1 by omega,
+        show 1 < b by omega, hrun, Except.map, hjval, hmax]
+  · have h2 : 2 ≤ -b := by omega
+    let ds := negativeDigits (-b) (2 * n.natAbs + 3) n
+    let k := max 1 ds.length
+    have hj := negativeDigits_length (-b) (2 * n.natAbs + 3) n
+    have hn' : n.natAbs ≤ 2 ^ 31 := hn
+    have hk : k ≤ 2 ^ 34 := by dsimp [k, ds]; omega
+    have hnum := negativeDigits_pad_one (-b) h2 n
+    simp only [Int.neg_neg] at hnum
+    have hrun := negativeBigCount cld base (-b) n h2 hn (hcld (by omega))
+    refine ⟨k, hk, ?_, ?_, ?_⟩
+    · simpa [digitsAtLength, ← show b = value base from rfl, hpos, k, ds] using hnum.1
+    · simpa [digitsAtLength, ← show b = value base from rfl, hpos, k, ds] using hnum.2
+    · have hjval : (lit .i64 ds.length).val = ds.length :=
+        lit64_val _ (by omega) (by dsimp only [ds] at *; omega)
+      have hmax : max (1 : Int) ds.length = (k : Int) := by dsimp only [k]; omega
+      simp [ndigitsZero, ← show b = value base from rfl, show b < -1 by omega,
+        hrun, Except.map, ← show ds = negativeDigits (-b) (2 * n.natAbs + 3) n from rfl,
+        hjval, hmax]
+
+private theorem bigDigitsReasonable (decimal : Int → Jl JInt64) (n base : Int)
+    (hn : ReasonableInt n) (hbr : ReasonableInt base) (hb : 2 ≤ base.natAbs) :
+    ∃ a, approvedLayer2.Concrete.bigDigits decimal n base 1 = .ok a ∧
+      digits_Default (approvedLayer2.Concrete.bigDigits decimal) n base 1 = .ok a ∧
+      evalpoly base a.values = n ∧ DigitRange n base a.values := by
+  open approvedLayer2.Concrete in
+  obtain ⟨k, hk, he, hd, hn⟩ := bigDigitCountPlan decimal id
+    (JInt.convert IntTy.i64.name .i64) bigCeiling base n hn hbr hb
+    (convert64_ok _ (i64DigitFits _ (reasonableMagnitude _ hbr)))
+    (fun h z _ => by
+      change base < 0 at h
+      have hv := bigCeiling_negative z (-base) (by omega)
+      simpa [Int.neg_neg, id] using hv)
+  let a : Vector Int := ⟨1, List.replicate k 0, []⟩
+  obtain ⟨out, hc, hv⟩ := bigDigitsFill n base a hb
+  have hcount : approvedLayer2.Concrete.bigNdigits decimal n base 1 = .ok (k : Int) := hn
+  have hrun : approvedLayer2.Concrete.bigDigits decimal n base 1 = .ok out := by
+    simp [approvedLayer2.Concrete.bigDigits, digits_Type, hcount, boundedAlloc Int 0 k hk,
+      hasTypeMax, a, hc, Bind.bind, Except.bind]
+  have heq : out.values = digitsAtLength base k n := by simpa [a, digitsAtLength] using hv
+  exact ⟨out, hrun, hrun, by rw [heq]; exact he, by rw [heq]; exact hd⟩
+
+private theorem bigDigitsFixedReasonable (decimal : Int → Jl JInt64) (n : Int) (base : JInt .i64)
+    (hn : ReasonableInt n) (hbr : ReasonableJInt base) (hb : 2 ≤ base.val.natAbs) :
+    ∃ a, approvedLayer2.Concrete.bigDigitsFixedBase decimal .i64 n base (lit .i64 1) = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n ∧
+      DigitRange n base.val (a.values.map Subtype.val) := by
+  open approvedLayer2.Concrete in
+  obtain ⟨k, hk, he, hd, hn⟩ := bigDigitCountPlan decimal Subtype.val
+    (JuliaLean.base.int.convert .i64) (fun z b => bigCeiling z b.val) base n hn hbr hb
+    (convert_i64_exact base base.property)
+    (fun h z _ => by
+      have hh := bigCeiling_negative z (-base.val) (by omega)
+      simpa using hh)
+  let a : Vector JInt64 := ⟨1, List.replicate k (lit .i64 0), []⟩
+  obtain ⟨out, hc, hv⟩ := bigDigitsFixedFill n base a hbr hb
+  have hcount : approvedLayer2.Concrete.bigNdigitsFixedBase decimal n base (lit .i64 1) = .ok (k : Int) := hn
+  have hrun : approvedLayer2.Concrete.bigDigitsFixedBase decimal .i64 n base (lit .i64 1) = .ok out := by
+    simp [approvedLayer2.Concrete.bigDigitsFixedBase, digits_Type, hcount,
+      boundedAlloc JInt64 (lit .i64 0) k hk, a, hc, Bind.bind, Except.bind]
+  have heq : out.values.map Subtype.val = digitsAtLength base.val k n := by simpa [a, digitsAtLength] using hv
+  exact ⟨out, hrun, by rw [heq]; exact he, by rw [heq]; exact hd⟩
+
+private theorem digitIndexedFold {D : Type} (f : Nat → Jl D)
+    (dval : D → Int) (d : Nat → Int) (k : Nat) (v : Vector D) (pre tail : List D)
+    (hv : v.values = pre ++ tail) (hk : tail.length = k)
+    (hf : ∀ j < k, ∃ c, f j = .ok c ∧ dval c = d j) :
+    ∃ out, (List.range k).foldlM (fun (a : Vector D) (j : Nat) => do
+        let c ← f j
+        pure (vectorStore a (a.first + (pre.length + j : Nat)) c)) v = .ok out ∧
+      out.values.map dval = pre.map dval ++ (List.range k).map d := by
+  induction k generalizing f d v pre tail with
+  | zero =>
+    have ht : tail = [] := List.length_eq_zero_iff.mp hk
+    subst tail
+    exact ⟨v, rfl, by simpa using congrArg (List.map dval) hv⟩
+  | succ k ih =>
+    cases tail with
+    | nil => simp at hk
+    | cons old rest =>
+      obtain ⟨digit, hfd, hvd⟩ := hf 0 (by omega)
+      let v' := vectorStore v (v.first + (pre.length : Int)) digit
+      have hv' : v'.values = (pre ++ [digit]) ++ rest := by
+        unfold v' vectorStore
+        rw [hv, show (v.first + (pre.length : Int) - v.first).toNat = pre.length by omega,
+          approvedLayer2.list_set_middle]
+        simp
+      obtain ⟨out, hrun, hr⟩ := ih (fun j => f (j + 1)) (fun j => d (j + 1))
+        v' (pre ++ [digit]) rest hv' (by simpa using hk) (fun j hj => hf (j + 1) (by omega))
+      refine ⟨out, ?_, ?_⟩
+      · rw [List.range_succ_eq_map, List.foldlM_cons]
+        simp only [Nat.add_zero, hfd, Bind.bind, Except.bind, Pure.pure, Except.pure]
+        rw [List.foldlM_map]
+        simpa only [v', List.length_append, List.length_singleton, Function.comp_def,
+          Nat.succ_eq_add_one, Nat.add_assoc, Nat.add_comm 1,
+          Bind.bind, Except.bind, Pure.pure, Except.pure] using hrun
+      · rw [List.range_succ_eq_map, List.map_cons, List.map_map]
+        simpa [List.append_assoc, hvd, Function.comp_def, Nat.succ_eq_add_one] using hr
+
+private theorem nativeMaskValue {t : IntTy} (x : JInt t) (hx : 0 ≤ x.val) (e : Nat) :
+    (JuliaLean.base.int.band x (lit t ((2 : Int) ^ e - 1))).val = x.val % (2 : Int) ^ e := by
+  open JuliaLean.Proofs.base.int in
+  let p : Nat := 2 ^ t.bits
+  let m : Nat := 2 ^ e - 1
+  have hp : (0 : Int) ≤ (p : Int) := Int.natCast_nonneg p
+  have hm : (m : Int) = (2 : Int) ^ e - 1 := by
+    dsimp only [m]
+    rw [Int.natCast_sub (show 1 ≤ (2 : Nat) ^ e by exact Nat.one_le_two_pow), Int.natCast_pow]
+    rfl
+  have hpat : pattern (lit t ((2 : Int) ^ e - 1)) = m % p := by
+    rw [pattern_of_cong _ _ rfl, ← hm]
+    change ((m : Int) % (p : Int)).toNat = _
+    rw [Int.toNat_emod (by omega) hp, Int.toNat_natCast, Int.toNat_natCast]
+  have hlt : x.val.toNat < p := by
+    have h := pattern_lt x
+    rw [pattern_of_nonneg _ hx] at h
+    exact h
+  have hAnd : x.val.toNat &&& m % p = x.val.toNat % 2 ^ e := by
+    calc
+      x.val.toNat &&& m % p = x.val.toNat % p &&& m % p := by rw [Nat.mod_eq_of_lt hlt]
+      _ = (x.val.toNat &&& m) % p :=
+        (Nat.and_mod_two_pow (a := x.val.toNat) (b := m) (n := t.bits)).symm
+      _ = (x.val.toNat % 2 ^ e) % p := by
+        rw [show m = 2 ^ e - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+      _ = x.val.toNat % 2 ^ e := Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mod_le ..) hlt)
+  have hv : (pattern (JuliaLean.base.int.band x (lit t ((2 : Int) ^ e - 1))) : Int) =
+      x.val % (2 : Int) ^ e := by
+    rw [pattern_band, hpat, pattern_of_nonneg x hx, hAnd, Int.natCast_emod,
+      Int.toNat_of_nonneg hx, Int.natCast_pow]
+    rfl
+  rw [val_eq_wrap_pattern, hv]
+  apply wrapInt_of_inRange
+  have hx' := x.property
+  have hlo := Int.emod_nonneg x.val (Int.ne_of_gt (Int.pow_pos (by decide) : 0 < (2 : Int) ^ e))
+  have hhi := Nat.mod_le x.val.toNat (2 ^ e)
+  have hc : ((x.val.toNat % ((2 : Nat) ^ e) : Nat) : Int) = x.val % (2 : Int) ^ e := by
+    rw [Int.natCast_emod, Int.toNat_of_nonneg hx, Int.natCast_pow]
+    rfl
+  have hmn : t.min ≤ 0 := by cases t <;> decide
+  omega
+
+private theorem digitShiftAmount (e j : Nat) (he : e < 64) (hj : j ≤ 2 ^ 31 + 1) :
+    (lit .i64 (e * j : Nat)).val = (e * j : Nat) := by
+  have h : e * j ≤ 137438953536 := Nat.mul_le_mul (Nat.le_of_lt he) hj
+  have hi : ((e * j : Nat) : Int) ≤ 137438953536 := Int.ofNat_le.mpr h
+  exact lit64_val _
+    (Int.le_trans (by decide : -9223372036854775808 ≤ 0) (Int.natCast_nonneg _))
+    (Int.le_trans hi (by decide))
+
+private theorem nativeDigitShift {t : IntTy} (n : JInt t) (e j : Nat)
+    (he : e < 64) (hj : j ≤ 2 ^ 31 + 1) :
+    (JuliaLean.base.int.shr_Int n (lit .i64 (e * j : Nat))).val =
+      n.val / (2 : Int) ^ (e * j) := by
+  have hs := (JuliaLean.Proofs.base.int.shiftIntCount_proven t n (lit .i64 (e * j : Nat))).1
+  rw [digitShiftAmount e j he hj, ite_eq_left (Int.natCast_nonneg _), Int.toNat_natCast] at hs
+  exact hs
+
+private theorem nonnegativeDigitShift {t : IntTy} (n : JInt t) (e j : Nat)
+    (he : e < 64) (hj : j ≤ 2 ^ 31 + 1) (hn : 0 ≤ n.val) :
+    0 ≤ (JuliaLean.base.int.shr_Int n (lit .i64 (e * j : Nat))).val := by
+  rw [nativeDigitShift n e j he hj]
+  have hpow : 0 < (2 : Int) ^ (e * j) := Int.pow_pos (by decide)
+  exact Int.ediv_nonneg hn (Int.le_of_lt hpow)
+
+private theorem maskWithExactValue {t : IntTy} (s : JInt t) (r base : Int) (e : Nat)
+    (hs : s.val = r) (hn : 0 ≤ s.val) (hb : base = (2 : Int) ^ e) :
+    (JuliaLean.base.int.band s (lit t (base - 1))).val = r % base := by
+  subst r base
+  exact nativeMaskValue s hn e
+
+private theorem shiftedDigitMask {t : IntTy} (n : JInt t) (b : JInt64) (e j : Nat)
+    (he : b.val = 2 ^ e) (hen : e < 64) (hj : j ≤ 2 ^ 31 + 1) (hn : 0 ≤ n.val) :
+    (JuliaLean.base.int.band (JuliaLean.base.int.shr_Int n (lit .i64 (e * j : Nat)))
+      (lit t (b.val - 1))).val = n.val / (2 : Int) ^ (e * j) % b.val :=
+  maskWithExactValue _ _ _ e (nativeDigitShift n e j hen hj)
+    (nonnegativeDigitShift n e j hen hj hn) he
+
+private theorem convertedDigit (raw r b : Int) (hd : raw = r % b)
+    (hb : 0 < b) (hsmall : b ≤ 2147483648) :
+    ∃ d, JInt.convert IntTy.i64.name .i64 raw = .ok d ∧ d.val = r % b := by
+  have hf : fits .i64 (r % b) := i64DigitFits _ ⟨
+    Int.le_trans (by decide) (Int.emod_nonneg r (Int.ne_of_gt hb)),
+    Int.le_trans (Int.le_of_lt (Int.emod_lt_of_pos r hb)) hsmall⟩
+  subst raw
+  exact ⟨_, convert64_ok _ hf, JuliaLean.Proofs.base.int.lit_of_fits hf⟩
+
+private theorem nativePowerDigit {t : IntTy} (n : JInt t) (b : JInt64) (e j : Nat)
+    (hb : 0 < b.val) (hsmall : b.val ≤ 2147483648) (he : b.val = 2 ^ e)
+    (hen : e < 64) (hj : j ≤ 2 ^ 31 + 1) (hn : 0 ≤ n.val) :
+    ∃ d, JInt.convert IntTy.i64.name .i64
+      (JuliaLean.base.int.band (JuliaLean.base.int.shr_Int n (lit .i64 (e * j : Nat)))
+        (lit t (b.val - 1))).val = .ok d ∧
+      d.val = n.val / (2 : Int) ^ (e * j) % (2 : Int) ^ e := by
+  obtain ⟨d, hcall, hval⟩ := convertedDigit _ _ _ (shiftedDigitMask n b e j he hen hj hn) hb hsmall
+  exact ⟨d, hcall, hval.trans (congrArg (fun base => n.val / (2 : Int) ^ (e * j) % base) he)⟩
+
+private theorem nativePowerFill {t : IntTy} (n : JInt t) (b : JInt64)
+    (hbr : ReasonableJInt b) (hb : 2 ≤ b.val) (k : Nat) (hk0 : 1 ≤ k) (hk : k ≤ 2 ^ 31 + 1)
+    (a : Vector JInt64) (ha : a.values.length = k)
+    (hfast : ispow2Bits b = true ∧ 0 ≤ n.val) :
+    ∃ out, digitsBangBits a n b = .ok out ∧
+      out.values.map Subtype.val = JuliaLean.ParsePrint.IntPrint.divremDigits b.val k n.val := by
+  have hpos : 0 < b.val := by omega
+  have hsmall := reasonableMagnitude b.val hbr
+  obtain ⟨habs, hmax⟩ := i64_digitChecks b hbr (by omega)
+  obtain ⟨e, he, _, hcttz, _, hel⟩ :=
+    approvedLayer3.trailingZeros_i64_power (show 1 < b.val by omega) hfast.1
+  have hb0 : b.val ≤ IntTy.max .i64 := b.property.2
+  have hconv : JuliaLean.base.int.convert .i64 b = .ok b := by
+    rw [convert_i64_exact b b.property]
+    congr 1
+    apply Subtype.ext
+    exact JuliaLean.Proofs.base.int.lit_of_fits b.property
+  let f := fun j => JInt.convert IntTy.i64.name .i64
+    (JuliaLean.base.int.band (JuliaLean.base.int.shr_Int n (lit .i64 (e * j : Nat)))
+      (lit t (b.val - 1))).val
+  let digit := fun j => n.val / (2 : Int) ^ (e * j) % (2 : Int) ^ e
+  have hf : ∀ j < k, ∃ c, f j = .ok c ∧ c.val = digit j := by
+    intro j hj
+    exact nativePowerDigit n b e j hpos hsmall.2 he hel (by omega) hfast.2
+  obtain ⟨out, hrun, hdigits⟩ := digitIndexedFold f Subtype.val digit k a [] a.values
+    (by simp) ha hf
+  have hmath := JuliaLean.ParsePrint.IntPrint.pow2Digits_eq e k n.val hfast.2
+  refine ⟨out, ?_, ?_⟩
+  · have hnonempty : a.values.isEmpty = false := by
+      cases he' : a.values with
+      | nil => simp [he'] at ha; omega
+      | cons => rfl
+    have hfast' : (ispow2_Integer (bitsOps .i64).value (bitsOps .i64).countOnes b &&
+        decide (n.val ≥ 0) && true && decide ((bitsOps .i64).value b ≤ IntTy.max .i64)) = true := by
+      change (ispow2Bits b && decide (n.val ≥ 0) && true && decide (b.val ≤ IntTy.max .i64)) = true
+      simp [hfast.1, hfast.2, hb0]
+    have hpos' : 0 < (bitsOps .i64).value b := hpos
+    have hmax' : (hasTypeMax true true && decide
+        ((bitsOps .i64).value ((bitsOps .i64).sub ((bitsOps .i64).abs b) ((bitsOps .i64).ofInt 1)) >
+          IntTy.max .i64)) = false := hmax
+    simpa only [digitsBangBits, digitsBang, habs, hmax', Bool.false_eq_true, ite_false, hnonempty,
+      hpos', ite_true, hfast', hconv, Bind.bind, Except.bind, hcttz, ha, f,
+      List.length_nil, Nat.zero_add] using hrun
+  · change out.values.map Subtype.val = JuliaLean.ParsePrint.IntPrint.divremDigits b.val k n.val
+    rw [he, ← hmath]
+    simpa only [JuliaLean.ParsePrint.IntPrint.pow2Digits, digit, List.map_nil, List.nil_append] using hdigits
+
+set_option maxRecDepth 32768 in
+set_option maxHeartbeats 1000000 in
+private theorem nativePositiveFill {t : IntTy} (n : JInt t) (b : JInt64)
+    (hbr : ReasonableJInt b) (hb : 2 ≤ b.val) (k : Nat) (hk0 : 1 ≤ k) (hk : k ≤ 2 ^ 31 + 1)
+    (a : Vector JInt64) (ha : a.values.length = k) :
+    ∃ out, digitsBangBits a n b = .ok out ∧
+      out.values.map Subtype.val = JuliaLean.ParsePrint.IntPrint.divremDigits b.val k n.val := by
+  have hpos : 0 < b.val := by omega
+  have hsmall := reasonableMagnitude b.val hbr
+  obtain ⟨habs, hmax⟩ := i64_digitChecks b hbr (by omega)
+  by_cases hfast : ispow2Bits b = true ∧ 0 ≤ n.val
+  · exact nativePowerFill n b hbr hb k hk0 hk a ha hfast
+  · let divrem : JInt t → JInt64 → Jl (JInt t × Int) := fun x y =>
+      if y.val = 0 then .error .divideError
+      else .ok (lit t (x.val.tdiv y.val), x.val.tmod y.val)
+    have hdiv (z : JInt t) : ∃ q d, divrem z b = .ok (q, d) ∧
+        q.val = z.val.tdiv b.val ∧
+        ∃ digit, JInt.convert IntTy.i64.name .i64 d = .ok digit ∧ digit.val = z.val.tmod b.val := by
+      have hf := remainder64_fits z.val b.val hpos (by omega)
+      exact ⟨_, _, by simp [divrem, show b.val ≠ 0 by omega],
+        JuliaLean.Proofs.base.int.lit_of_fits (positiveQuotient_fits z b.val (by omega)), _,
+        convert64_ok _ hf, JuliaLean.Proofs.base.int.lit_of_fits hf⟩
+    have hf :
+        (ispow2_Integer (bitsOps .i64).value (bitsOps .i64).countOnes b &&
+          decide (n.val ≥ 0) && true && decide ((bitsOps .i64).value b ≤ IntTy.max .i64)) = false := by
+      change (ispow2Bits b && decide (n.val ≥ 0) && true && decide (b.val ≤ IntTy.max .i64)) = false
+      cases h : ispow2Bits b
+      · rfl
+      · have hn : ¬ 0 ≤ n.val := fun hn => hfast ⟨h, hn⟩
+        simp only [h, decide_eq_false hn, Bool.and_false, Bool.false_and]
+    unfold digitsBangBits
+    obtain ⟨out, hrun, hvals⟩ :=
+      positiveFill Subtype.val (bitsOps .i64) a n b true IntTy.i64.max true
+        (JuliaLean.base.int.convert .i64) (fun x => (JuliaLean.base.int.cttz_int x).val.toNat)
+        (fun x k mask => (JuliaLean.base.int.band
+          (JuliaLean.base.int.shr_Int x (lit .i64 k)) (lit t mask)).val)
+        divrem (fun x b => if b.val = 0 then .error .divideError else
+          .ok (lit t (x.val / b.val), x.val % b.val))
+        (fun x => (JuliaLean.base.int.signed x).val) Int.neg
+        (fun x b => if b.val = 0 then .error .divideError else .ok (x / b.val, x % b.val))
+        (JInt.convert IntTy.i64.name .i64) Subtype.val hpos habs hmax hf hdiv
+    exact ⟨out, hrun, by simpa [ha, bitsOps, bitOps] using hvals⟩
+
+private theorem negQuotient_range (z b : Int) (hb : 2 ≤ b) (lo hi : Int)
+    (hlo : lo ≤ z) (hhi : z ≤ hi) (hl0 : lo ≤ 0) (hh0 : 0 ≤ hi) :
+    lo ≤ z / b ∧ z / b ≤ hi := by
+  by_cases hn : 0 ≤ z
+  · have h1 := Int.ediv_nonneg hn (by omega : 0 ≤ b)
+    have h2 := Int.ediv_le_self b hn
+    omega
+  · have h1 := Int.self_le_ediv_of_nonpos_of_nonneg (by omega : z ≤ 0) (by omega : 0 ≤ b)
+    have h2 := Int.ediv_nonpos_of_nonpos_of_neg (by omega : z ≤ 0) (by omega : 0 < b)
+    omega
+
+private theorem firstQuotient_signedFits {t : IntTy} (x : JInt t) (b : Int) (hb : 2 ≤ b) :
+    fits t.toSigned (x.val / b) := by
+  have hx := x.property
+  have hmin : t.toSigned.min = t.min ∨ t.min = 0 := by cases t <;> decide
+  have hmax : t.toSigned.max = t.max ∨ t.max = 2 * t.toSigned.max + 1 := by cases t <;> decide
+  have hl0 : t.toSigned.min ≤ 0 := by cases t <;> decide
+  have h0 : t.min ≤ 0 := by cases t <;> decide
+  have hh0 : 0 ≤ t.max := by cases t <;> decide
+  have hr := negQuotient_range x.val b hb _ _ hx.1 hx.2 h0 hh0
+  change t.toSigned.min ≤ x.val / b ∧ x.val / b ≤ t.toSigned.max
+  constructor
+  · rcases hmin with h | h
+    · omega
+    · have hq := hr.1
+      omega
+  · rcases hmax with h | h
+    · omega
+    · have hnonneg : 0 ≤ x.val / b := by
+        have hmd : t.min = 0 := by
+          cases t <;> simp [IntTy.toSigned, IntTy.min, IntTy.max, IntTy.bits, IntTy.signed] at h ⊢
+        exact Int.ediv_nonneg (by omega) (by omega)
+      have h := Int.le_trans (Int.mul_le_mul_of_nonneg_left hb hnonneg)
+        (Int.ediv_mul_le x.val (show b ≠ 0 by omega))
+      omega
+
+private theorem nativeNegativeFill {t : IntTy} (n : JInt t) (b : JInt64)
+    (hbr : ReasonableJInt b) (hb : b.val ≤ -2) (a : Vector JInt64) :
+    ∃ out, digitsBangBits a n b = .ok out ∧
+      out.values.map Subtype.val = JuliaLean.ParsePrint.IntPrint.negDigits b.val a.values.length n.val := by
+  have hsmall := reasonableMagnitude b.val hbr
+  obtain ⟨habs, hmax⟩ := i64_digitChecks b hbr (by omega)
+  have hneg : (JuliaLean.base.int.neg b).val = -b.val := neg64_val b hbr
+  let fld : JInt t → JInt64 → Jl (JInt t × Int) := fun x y =>
+    if y.val = 0 then .error .divideError else .ok (lit t (x.val / y.val), x.val % y.val)
+  let fldRest : Int → JInt64 → Jl (Int × Int) := fun x y =>
+    if y.val = 0 then .error .divideError else .ok (x / y.val, x % y.val)
+  have hd (z : Int) : fits .i64 (z % (-b.val)) :=
+    i64DigitFits _ ⟨by have := Int.emod_nonneg z (by omega : -b.val ≠ 0); omega,
+      by have := Int.emod_lt_of_pos z (by omega : 0 < -b.val); omega⟩
+  have hf : ∃ q d digit, fld n ((bitsOps .i64).neg b) = .ok (q,d) ∧
+      - (JuliaLean.base.int.signed q).val = -(n.val / (-b.val)) ∧
+      JInt.convert IntTy.i64.name .i64 d = .ok digit ∧ digit.val = n.val % (-b.val) := by
+    have hq := negQuotient_range n.val (-b.val) (by omega) _ _ n.property.1 n.property.2
+      (by cases t <;> decide) (by cases t <;> decide)
+    refine ⟨lit t (n.val / (-b.val)), _, _, ?_, ?_, convert64_ok _ (hd n.val),
+      JuliaLean.Proofs.base.int.lit_of_fits (hd n.val)⟩
+    · change fld n (JuliaLean.base.int.neg b) = _
+      simp [fld, hneg, show -b.val ≠ 0 by omega]
+    · rw [JuliaLean.Proofs.base.int.signed_val, JuliaLean.Proofs.base.int.lit_of_fits hq,
+        wrapInt_of_inRange _ _ (firstQuotient_signedFits n _ (by omega))]
+  have hr (z : Int) : ∃ q d digit, fldRest z ((bitsOps .i64).neg b) = .ok (q,d) ∧
+      id (-q) = -(z / (-b.val)) ∧
+      JInt.convert IntTy.i64.name .i64 d = .ok digit ∧ digit.val = z % (-b.val) := by
+    refine ⟨_, _, _, ?_, rfl, convert64_ok _ (hd z), JuliaLean.Proofs.base.int.lit_of_fits (hd z)⟩
+    change fldRest z (JuliaLean.base.int.neg b) = _
+    simp [fldRest, hneg, show -b.val ≠ 0 by omega]
+  obtain ⟨out, hrun, hv⟩ :=
+    negativeFill Subtype.val (bitsOps .i64) a n b true IntTy.i64.max true
+      (JuliaLean.base.int.convert .i64) (fun x => (JuliaLean.base.int.cttz_int x).val.toNat)
+      (fun x k mask => (JuliaLean.base.int.band
+        (JuliaLean.base.int.shr_Int x (lit .i64 k)) (lit t mask)).val)
+      (fun x b => if b.val = 0 then .error .divideError else
+        .ok (lit t (x.val.tdiv b.val), x.val.tmod b.val))
+      fld (fun x => (JuliaLean.base.int.signed x).val) Int.neg fldRest
+      (JInt.convert IntTy.i64.name .i64) Subtype.val id (by change b.val < 0; omega) habs hmax hf hr
+  exact ⟨out, hrun, hv⟩
+
+private theorem negSignedNext_fits (t : IntTy) (ht : t.signed = true) (n b : Int)
+    (hn : fits t n) (hb : 2 ≤ b) : fits t (-(n / b)) := by
+  have hmax : 1 ≤ t.max := by cases t <;> decide
+  have hmin := opusBinGcd.signed_min t ht
+  change t.min ≤ n ∧ n ≤ t.max at hn
+  change t.min ≤ -(n / b) ∧ -(n / b) ≤ t.max
+  have hq := negQuotient_range n b hb t.min t.max hn.1 hn.2 (by omega) (by omega)
+  have hlow : -t.max ≤ n / b := (Int.le_ediv_iff_mul_le (by omega)).mpr (by
+    have h := Int.mul_le_mul_of_nonpos_left (show -t.max ≤ 0 by omega) hb
+    omega)
+  omega
+
+private theorem negNext_reasonable (n b : Int) (hb : 2 ≤ b) (hn : ReasonableInt n) :
+    ReasonableInt (-(n / b)) := by
+  change n.natAbs ≤ 2 ^ 31 at hn
+  change (-(n / b)).natAbs ≤ 2 ^ 31
+  by_cases hz : n = 0
+  · simp [hz]
+  · have h := negDigitMeasure_decreases n b hb hz
+    unfold negDigitMeasure at h
+    split at h <;> split at h <;> omega
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+private theorem negativeNativeCount (c : DigitCallees) {t : IntTy} (n : JInt t) (base : JInt64)
+    (hn : ReasonableJInt n) (hb : base.val ≤ -2) (hbr : ReasonableJInt base)
+    (hceil : ∀ z, fits t.toSigned z → ReasonableInt z →
+      c.quotient t.toSigned .i64 true false z base.val = .ok (-(z / (-base.val))))
+    (hfloor : t.signed = false →
+      c.quotient t .i64 false true n.val (-base.val) = .ok (n.val / (-base.val))) :
+    ∃ k : Nat, k ≤ 2 ^ 34 ∧
+      evalpoly base.val (JuliaLean.ParsePrint.IntPrint.negDigits base.val k n.val) = n.val ∧
+      DigitRange n.val base.val (JuliaLean.ParsePrint.IntPrint.negDigits base.val k n.val) ∧
+      ndigitsBits c n base (lit .i64 1) = .ok (k : Int) := by
+  let b := -base.val
+  have hb2 : 2 ≤ b := by dsimp [b]; omega
+  have hs : t.toSigned.signed = true := by cases t <;> rfl
+  have hnb : (JuliaLean.base.int.neg base).val = b := neg64_val base hbr
+  let z : Int := if t.signed then n.val else -(n.val / b)
+  let off : Nat := if t.signed = false ∧ n.val ≠ 0 then 1 else 0
+  have hzFit : fits t.toSigned z := by
+    cases hsign : t.signed
+    · have hn0 := JuliaLean.Proofs.base.int.nonneg_of_unsigned hsign n
+      have hq := firstQuotient_signedFits n b hb2
+      have hq0 := Int.ediv_nonneg hn0 (show 0 ≤ b by omega)
+      have hmin := opusBinGcd.signed_min t.toSigned hs
+      have hmax : 0 ≤ t.toSigned.max := by cases t <;> decide
+      change t.toSigned.min ≤ n.val / b ∧ n.val / b ≤ t.toSigned.max at hq
+      change t.toSigned.min ≤ z ∧ z ≤ t.toSigned.max
+      simp only [z, hsign, Bool.false_eq_true, ite_false]
+      omega
+    · have hty : t.toSigned = t := by cases t <;> simp_all [IntTy.signed, IntTy.toSigned]
+      have hnp : fits t n.val := n.property
+      simpa only [z, hsign, ite_true, hty] using hnp
+  have hzReasonable : ReasonableInt z := by
+    cases hsign : t.signed
+    · simpa only [z, hsign, Bool.false_eq_true, ite_false] using negNext_reasonable n.val b hb2 hn
+    · simpa only [z, hsign, ite_true] using hn
+  have hdStart :
+      (if !t.signed then do
+        let q ← (c.quotient t .i64 false true n.val (JuliaLean.base.int.neg base).val).map (lit t)
+        pure (-(JuliaLean.base.int.signed q).val, lit .i64 (if n.val = 0 then 0 else 1))
+      else pure (n.val, lit .i64 0)) = .ok (z, lit .i64 off) := by
+    cases hsign : t.signed
+    · have hq := negQuotient_range n.val b hb2 _ _ n.property.1 n.property.2
+        (by cases t <;> decide) (by cases t <;> decide)
+      have hval : (JuliaLean.base.int.signed (lit t (n.val / b))).val = n.val / b := by
+        rw [JuliaLean.Proofs.base.int.signed_val, JuliaLean.Proofs.base.int.lit_of_fits hq,
+          wrapInt_of_inRange _ _ (firstQuotient_signedFits n b hb2)]
+      have hflo : c.quotient t .i64 false true n.val b = .ok (n.val / b) := hfloor hsign
+      simp only [hsign, Bool.not_false, ite_true, hnb, hflo, hval, off, z, Bool.false_eq_true,
+        false_iff, true_and, ite_false, Except.map, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      by_cases hzero : n.val = 0 <;> simp [hzero]
+    · simp [hsign, off, z, Pure.pure, Except.pure]
+  let ds := negativeDigits b (2 * z.natAbs + 3) z
+  let k := max 1 (off + ds.length)
+  have hfuel := negativeDigits_length b (2 * z.natAbs + 3) z
+  have hzsmall : z.natAbs ≤ 2 ^ 31 := hzReasonable
+  have hoff : off ≤ 1 := by dsimp [off]; split <;> omega
+  have hk : k ≤ 2 ^ 34 := by dsimp only [k, ds]; omega
+  have hRun := negCountRepeat
+    (fun v => c.quotient t.toSigned .i64 true false v base.val) b
+    (fun v => fits t.toSigned v ∧ ReasonableInt v)
+    (fun v hv => ⟨negSignedNext_fits t.toSigned hs v b hv.1 hb2, negNext_reasonable v b hb2 hv.2⟩)
+    (fun v hv => hceil v hv.1 hv.2) (2 * z.natAbs + 3) z off ⟨hzFit, hzReasonable⟩ (by omega)
+  have hnRun : ndigitsNegativeBits c n base = .ok (lit .i64 (off + ds.length : Nat)) := by
+    unfold ndigitsNegativeBits ndigitsNegative
+    have hstep : (fun s : Int × JInt64 => if s.1 = 0 then pure s else
+        (do pure (← c.quotient t.toSigned .i64 true false s.1 base.val,
+          JuliaLean.base.int.add s.2 (lit .i64 1)))) =
+        (fun s => if s.1 = 0 then .ok s else
+          (c.quotient t.toSigned .i64 true false s.1 base.val).map
+            (fun next => (next, JuliaLean.base.int.add s.2 (lit .i64 1)))) := by
+      funext s
+      split
+      · rfl
+      · cases c.quotient t.toSigned .i64 true false s.1 base.val <;> rfl
+    change _ = Except.ok (_, lit .i64 (off + ds.length : Nat)) at hRun
+    rw [← hstep] at hRun
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hRun
+    simp only [id]
+    cases hsign : t.signed
+    · simp only [hsign, Bool.not_false, ite_true] at hdStart ⊢
+      cases hq : c.quotient t .i64 false true n.val (JuliaLean.base.int.neg base).val with
+      | error e => simp [hq, Except.map, Bind.bind, Except.bind] at hdStart
+      | ok q =>
+        simp only [hq, Except.map, Bind.bind, Except.bind, Pure.pure, Except.pure] at hdStart
+        obtain ⟨hval, hcount⟩ := Prod.mk.inj (Except.ok.inj hdStart)
+        change (JuliaLean.base.int.signed (lit t q)).val.neg = z at hval
+        simp only [hq, Except.map, Bind.bind, Except.bind, Pure.pure, Except.pure, hval, hcount, hRun]
+    · simp only [hsign, Bool.not_true, Bool.false_eq_true, ite_false, Pure.pure, Except.pure] at hdStart ⊢
+      obtain ⟨hval, hcount⟩ := Prod.mk.inj (Except.ok.inj hdStart)
+      simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, hval, hcount, hRun]
+  have hcount : ndigitsBits c n base (lit .i64 1) = .ok (k : Int) := by
+    have hlen : off + ds.length ≤ 2 ^ 34 := by
+      change ds.length ≤ 2 * z.natAbs + 3 at hfuel
+      omega
+    have hv : (lit .i64 ((off + ds.length : Nat) : Int)).val = ((off + ds.length : Nat) : Int) :=
+      lit64_val _ (Int.le_trans (by decide : -9223372036854775808 ≤ 0) (Int.natCast_nonneg _)) (by omega)
+    have hm : max (1 : Int) ((off + ds.length : Nat) : Int) = (k : Int) := by
+      change max (1 : Int) ((off + ds.length : Nat) : Int) = ((max 1 (off + ds.length) : Nat) : Int)
+      by_cases h : 1 ≤ off + ds.length
+      · rw [Nat.max_eq_right h, Int.max_eq_right (by exact_mod_cast h)]
+      · have hle : off + ds.length ≤ 1 := Nat.le_of_lt (Nat.lt_of_not_ge h)
+        have hle' : ((off + ds.length : Nat) : Int) ≤ 1 := Int.ofNat_le.mpr hle
+        rw [Nat.max_eq_left hle, Int.max_eq_left hle']
+        rfl
+    simp only [ndigitsBits, ndigits, ndigitsZeroBits, ndigitsZero, show base.val < -1 by omega,
+      ite_true, hnRun, Bind.bind, Except.bind, Pure.pure, Except.pure,
+      show (lit .i64 1).val = 1 from rfl, hv, hm]
+  refine ⟨k, hk, ?_, ?_, hcount⟩
+  · cases hsign : t.signed
+    · by_cases hzero : n.val = 0
+      · simp [k, ds, off, z, hsign, hzero, negativeDigits,
+          JuliaLean.ParsePrint.IntPrint.negDigits, evalpoly]
+      · have hl : off = 1 := by simp [off, hsign, hzero]
+        have hlen : k = ds.length + 1 := by dsimp [k]; omega
+        have hp : evalpoly base.val ds = z := by
+          have h := (negativeDigits_spec b hb2 (2 * z.natAbs + 3) z (by
+            unfold negDigitMeasure; split <;> omega)).1
+          simpa only [← show ds = negativeDigits b (2 * z.natAbs + 3) z from rfl,
+            show -b = base.val by simp [b]] using h
+        have htail : JuliaLean.ParsePrint.IntPrint.negDigits base.val ds.length
+            (-(n.val / (-base.val))) = ds := by
+          have ht := negativeDigits_padded b (2 * z.natAbs + 3) z
+          simpa [b, z, hsign, ds] using ht
+        rw [hlen]
+        simp only [JuliaLean.ParsePrint.IntPrint.negDigits, evalpoly, htail, hp]
+        have hz : z = -(n.val / (-base.val)) := by simp [z, b, hsign]
+        rw [hz, Int.mul_neg, ← Int.neg_mul]
+        exact Int.emod_add_mul_ediv ..
+    · have hh := (negativeDigits_pad_one b hb2 n.val).1
+      simpa [k, ds, off, z, b, hsign] using hh
+  · cases hsign : t.signed
+    · by_cases hzero : n.val = 0
+      · simp [k, ds, off, z, hsign, hzero, negativeDigits,
+          JuliaLean.ParsePrint.IntPrint.negDigits, DigitRange]
+        omega
+      · have hl : off = 1 := by simp [off, hsign, hzero]
+        have hlen : k = ds.length + 1 := by dsimp [k]; omega
+        have hp := (negativeDigits_spec b hb2 (2 * z.natAbs + 3) z (by
+          unfold negDigitMeasure; split <;> omega)).2
+        have htail : JuliaLean.ParsePrint.IntPrint.negDigits base.val ds.length
+            (-(n.val / (-base.val))) = ds := by
+          have ht := negativeDigits_padded b (2 * z.natAbs + 3) z
+          simpa [b, z, hsign, ds] using ht
+        rw [hlen]
+        simp only [JuliaLean.ParsePrint.IntPrint.negDigits, htail]
+        intro d hd
+        simp only [List.mem_cons] at hd
+        rcases hd with rfl | hd
+        · have h0 := Int.emod_nonneg n.val (show -base.val ≠ 0 by omega)
+          have h1 := Int.emod_lt_of_pos n.val (show 0 < -base.val by omega)
+          exact ⟨by omega, fun _ => h0, fun hp => by omega⟩
+        · have h := hp d hd
+          have hb' : -b = base.val := by simp [b]
+          rw [hb'] at h
+          exact ⟨h.1, h.2.1, fun hp => by omega⟩
+    · have hh := (negativeDigits_pad_one b hb2 n.val).2
+      simpa [k, ds, off, z, b, hsign] using hh
+
+private theorem nativeDigitsReasonable (c : DigitCallees) {t : IntTy} (n : JInt t) (base : JInt64)
+    (hn : ReasonableJInt n) (hbr : ReasonableJInt base) (hb : 2 ≤ base.val.natAbs)
+    (hceil : base.val ≤ -2 → ∀ z, fits t.toSigned z → ReasonableInt z →
+      c.quotient t.toSigned .i64 true false z base.val = .ok (-(z / (-base.val))))
+    (hfloor : base.val ≤ -2 → t.signed = false →
+      c.quotient t .i64 false true n.val (-base.val) = .ok (n.val / (-base.val))) :
+    ∃ a, digitsBits c .i64 n base (lit .i64 1) = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n.val ∧
+      DigitRange n.val base.val (a.values.map Subtype.val) := by
+  let zeros := fun k : Nat => (⟨1, List.replicate k (lit .i64 0), []⟩ : Vector JInt64)
+  have got (k : Nat) (hk : k ≤ 2 ^ 34)
+      (hc : ndigitsBits c n base (lit .i64 1) = .ok (k : Int))
+      (a : Vector JInt64) (ha : digitsBangBits (zeros k) n base = .ok a) :
+      digitsBits c .i64 n base (lit .i64 1) = .ok a := by
+    simp [digitsBits, digits_Type, hc, boundedAlloc JInt64 (lit .i64 0) k hk,
+      ha, zeros, Bind.bind, Except.bind]
+  by_cases hpos : 0 < base.val
+  · have h2 : 2 ≤ base.val := by omega
+    obtain ⟨k, hk0, hk, hsize, hc⟩ := positiveNativeCount c n base hn h2
+    obtain ⟨a, ha, hm⟩ := nativePositiveFill n base hbr h2 k hk0 hk (zeros k) (by simp [zeros])
+    have hs := divremDigits_spec base.val h2 k n.val hsize
+    exact ⟨a, got k (by omega) hc a ha, by rw [hm]; exact hs.1, by rw [hm]; exact hs.2⟩
+  · have h2 : base.val ≤ -2 := by omega
+    obtain ⟨k, hk, hp, hd, hc⟩ := negativeNativeCount c n base hn h2 hbr (hceil h2) (hfloor h2)
+    obtain ⟨a, ha, hm⟩ := nativeNegativeFill n base hbr h2 (zeros k)
+    have he : (zeros k).values.length = k := by simp [zeros]
+    rw [he] at hm
+    exact ⟨a, got k hk hc a ha, by rw [hm]; exact hp, by rw [hm]; exact hd⟩
+
+private theorem concreteNativeDigits (t : IntTy) (n : JInt t) (base : JInt64)
+    (hn : ReasonableJInt n) (hbr : ReasonableJInt base) (hb : 2 ≤ base.val.natAbs) :
+    ∃ a, digitsBits approvedLayer2.Concrete.digitCallees .i64 n base (lit .i64 1) = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n.val ∧
+      DigitRange n.val base.val (a.values.map Subtype.val) := by
+  apply nativeDigitsReasonable _ n base hn hbr hb
+  · intro hb z hz _
+    have hs : t.toSigned.signed = true := by cases t <;> rfl
+    have hbase : lit .i64 base.val = base :=
+      Subtype.ext (JuliaLean.Proofs.base.int.lit_of_fits base.property)
+    simpa only [approvedLayer2.Concrete.digitCallees, approvedLayer2.Concrete.quotient,
+      hs, show IntTy.i64.signed = true from rfl, ite_true, hbase] using
+      RTierHelpers.nativeDigitCeiling hs z base hz hb
+  · intro hb ht
+    let b := lit .i64 (-base.val)
+    have hx : lit t n.val = n := Subtype.ext (JuliaLean.Proofs.base.int.lit_of_fits n.property)
+    have hy : b.val = -base.val := by
+      have h := reasonableMagnitude base.val hbr
+      exact lit64_val _ (by omega) (by omega)
+    have h := RTierHelpers.nativeDigitFloor ht n b hn (by omega)
+    simpa only [approvedLayer2.Concrete.digitCallees, approvedLayer2.Concrete.quotient,
+      ht, show IntTy.i64.signed = true from rfl, Bool.false_eq_true, ite_false, ite_true, hx,
+      ← show b = lit .i64 (-base.val) from rfl, hy] using h
+
+theorem DigitsValidBaseReasonable_proven : DigitsValidBaseReasonable :=
+  ⟨concreteNativeDigits, bigDigitsReasonable, bigDigitsFixedReasonable⟩
+
+private theorem abstractNativeDigits (c : DigitCallees) (hc : QuotientLaws c) (t : IntTy)
+    (n : JInt t) (b : JInt64) (hn : ReasonableJInt n) (hbr : ReasonableJInt b)
+    (hb : 2 ≤ b.val.natAbs) :
+    ∃ a, digitsBits c .i64 n b (lit .i64 1) = .ok a ∧
+      evalpoly b.val (a.values.map Subtype.val) = n.val ∧
+      DigitRange n.val b.val (a.values.map Subtype.val) := by
+  apply nativeDigitsReasonable c n b hn hbr hb
+  · intro hb z hz _
+    have hs : t.toSigned.signed = true := by cases t <;> rfl
+    have h := hc t.toSigned .i64 true false z b.val hz b.property (by omega) (by omega)
+    have hv := Int.neg_fdiv_neg z (-b.val)
+    rw [Int.neg_neg, Int.fdiv_eq_ediv_of_nonneg z (show 0 ≤ -b.val by omega)] at hv
+    have hres := negSignedNext_fits t.toSigned hs z (-b.val) hz (by omega)
+    let y : JInt t.toSigned := ⟨-(z / (-b.val)), hres⟩
+    have hw := JuliaLean.Proofs.base.int.widen_promote_left (show t.toSigned.signed = IntTy.i64.signed from hs) y
+    have hty : quotientType t.toSigned .i64 = t.toSigned.promote .i64 := by
+      unfold quotientType
+      rw [ite_eq_left (show t.toSigned.signed = IntTy.i64.signed from hs)]
+    simp only [hty, ite_true, hv] at h
+    exact h.trans (congrArg Except.ok hw)
+  · intro hb ht
+    have hfit : fits .i64 (-b.val) := i64DigitFits _ (by have := reasonableMagnitude b.val hbr; omega)
+    have h := hc t .i64 false true n.val (-b.val) n.property hfit (by omega) (by omega)
+    have hv := Int.fdiv_eq_ediv_of_nonneg n.val (by omega : 0 ≤ -b.val)
+    have h0 := JuliaLean.Proofs.base.int.nonneg_of_unsigned ht n
+    have hq0 := Int.ediv_nonneg h0 (show 0 ≤ -b.val by omega)
+    have hq1 := Int.ediv_le_self (-b.val) h0
+    have hbound := reasonableMagnitude n.val hn
+    have hw : wrapInt (quotientType t .i64) (n.val / (-b.val)) = n.val / (-b.val) := by
+      apply wrapInt_of_inRange
+      cases t <;> simp_all [quotientType, IntTy.signed, IntTy.toUnsigned,
+        IntTy.promote, IntTy.bits, IntTy.min, IntTy.max] <;> omega
+    simp only [Bool.false_eq_true, ite_false, ite_true, hv, hw] at h
+    exact h
+
+theorem DigitsValidBaseAbstractReasonable_proven : DigitsValidBaseAbstractReasonable := by
+  intro c hc
+  constructor
+  · intro t n b hn hbr hb
+    exact abstractNativeDigits c hc t n b hn hbr (by omega)
+  · intro n b _ hbr hb
+    obtain ⟨ha, _⟩ := i64_digitChecks b hbr (by omega)
+    change ¬ (JuliaLean.base.int.abs b).val < 2 at ha
+    have hab : 2 ≤ (JuliaLean.base.int.abs b).val := Int.not_lt.mp ha
+    have hn := neg64_val b hbr
+    have habs : b.val ≠ 0 := by omega
+    by_cases hp : 0 < b.val
+    · refine ⟨⟨1, [n.tmod b.val], [1]⟩, ?_, ?_⟩
+      · simp [digitsBang, hab, habs, hp, bitsOps, bitOps, vectorStore,
+          Bind.bind, Except.bind, Pure.pure, Except.pure]
+      · intro d hm
+        simp only [List.mem_singleton] at hm
+        subst d
+        have hr := JuliaLean.Proofs.base.int.tmod_between n b.val
+        exact ⟨by rw [Int.natAbs_tmod]; exact Nat.mod_lt _ (by omega),
+          fun h => by omega, fun _ => ⟨fun h => (hr.2 h).2, fun h => (hr.1 h).1⟩⟩
+    · refine ⟨⟨1, [n % (-b.val)], [1]⟩, ?_, ?_⟩
+      · simp [digitsBang, hab, habs, hp, bitsOps, bitOps, vectorStore, hn,
+          show -b.val ≠ 0 by omega, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      · intro d hm
+        simp only [List.mem_singleton] at hm
+        subst d
+        have h0 := Int.emod_nonneg n (show -b.val ≠ 0 by omega)
+        have h1 := Int.emod_lt_of_pos n (show 0 < -b.val by omega)
+        exact ⟨by omega, fun _ => h0, fun h => by omega⟩
+
+end DigitTier
+
+def StringNegativeBaseReasonableFor (c : DigitCallees) : Prop :=
+  ∀ (t b p : IntTy) (n : JInt t) (base : JInt b) (pad : JInt p),
+    ReasonableJInt n → ReasonableJInt base → ReasonableJInt pad →
+    -62 ≤ base.val → base.val ≤ -2 →
+    let effectivePad := min (max pad.val (IntTy.min .i64)) (IntTy.max .i64)
+    ∃ s, stringBits c n base pad = .ok s ∧
+      StringRepresentation n.val base.val effectivePad s.bytes
+
+def StringNegativeBaseReasonable : Prop :=
+  StringNegativeBaseReasonableFor approvedLayer2.Concrete.digitCallees ∧
+  (∀ decimal (n base pad : Int), ReasonableInt n → ReasonableInt base → ReasonableInt pad →
+    -62 ≤ base → base ≤ -2 →
+    let effectivePad := min (max pad (IntTy.min .i64)) (IntTy.max .i64)
+    ∃ s, approvedLayer2.Concrete.bigString decimal n base pad = .ok s ∧
+      StringRepresentation n base effectivePad s.bytes)
+
+theorem StringNegativeBaseReasonable_weaken :
+    approvedLayer2.StringNegativeBase → StringNegativeBaseReasonable :=
+  fun h => ⟨fun t b p n base pad _ _ _ => h.1 t b p n base pad,
+    fun decimal n base pad _ _ _ => h.2 decimal n base pad⟩
+
+private theorem stringNegativeBaseCounterexample (c : DigitCallees)
+    (hne : (stringBits c (lit .u8 200) (lit .i64 (-2)) (lit .i64 1)).isOk = false) :
+    ¬ StringNegativeBaseReasonableFor c := by
+  intro h
+  obtain ⟨s, hs, _⟩ := h .u8 .i64 .i64 (lit .u8 200) (lit .i64 (-2)) (lit .i64 1)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  rw [hs] at hne
+  cases hne
+
+set_option maxRecDepth 8192 in
+theorem StringNegativeBaseReasonable_refuted : ¬ StringNegativeBaseReasonable :=
+  fun h => stringNegativeBaseCounterexample _ (by decide) h.1
+
+def StringNegativeBaseAbstractReasonable : Prop :=
+  ∀ c : DigitCallees, QuotientLaws c → StringNegativeBaseReasonableFor c
+
+theorem StringNegativeBaseAbstractReasonable_weaken :
+    StringNegativeBase → StringNegativeBaseAbstractReasonable :=
+  fun h c hc t b p n base pad _ _ _ => h c hc t b p n base pad
+
+set_option maxRecDepth 8192 in
+theorem StringNegativeBaseAbstractReasonable_refuted : ¬ StringNegativeBaseAbstractReasonable :=
+  fun h => stringNegativeBaseCounterexample exactDigitCallees (by decide)
+    (h exactDigitCallees exactDigitCallees_laws)
+
+def PrevpowFloat32BoundReasonable : Prop :=
+  ∀ (log : JuliaLean.base.float.FV .f32 → JuliaLean.base.float.FV .f64 → Jl Int)
+    (a : JuliaLean.base.float.FV .f32) (x : JuliaLean.base.float.FV .f64) (n : Int) (k : Nat),
+    ReasonableFl a → ReasonableFl x → a.isfinite = true → x.isfinite = true →
+    floatPowerLe a k x → ¬ floatPowerLe a (k + 1) x →
+    log a x = .ok n → 0 ≤ n → (n = (k : Int) - 1 ∨ n = k ∨ n = (k : Int) + 1) →
+    if JuliaLean.Promotion.Fl.le a (JuliaLean.base.float.one_float .f32) = true ∨
+        JuliaLean.Promotion.Fl.lt x (JuliaLean.base.float.one_float .f64) = true ∨
+        JuliaLean.Promotion.Fl.lt
+          (JuliaLean.base.float.convertFloat .f64 JuliaLean.base.float.typemax_Float32) x = true
+    then domainError (prevpowFloat32 log a x)
+    else ∃ r, prevpowFloat32 log a x = .ok r ∧
+      JuliaLean.Promotion.Fl.le (JuliaLean.base.float.convertFloat .f64 r) x = true
+
+theorem PrevpowFloat32BoundReasonable_weaken :
+    PrevpowFloat32Bound → PrevpowFloat32BoundReasonable :=
+  fun h log a x n k _ _ => h log a x n k
+
+set_option maxRecDepth 8192 in
+theorem PrevpowFloat32BoundReasonable_refuted : ¬ PrevpowFloat32BoundReasonable := by
+  intro h
+  let a : JuliaLean.base.float.FV .f32 := JuliaLean.Promotion.Fl.ofBits 0x40000000
+  let x : JuliaLean.base.float.FV .f64 := JuliaLean.Promotion.Fl.ofBits 0x4800000000000000
+  have hspec := h (fun _ _ => .ok 129) a x 129 129
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) rfl (by decide) (Or.inr (Or.inl rfl))
+  have hcond : ¬ (JuliaLean.Promotion.Fl.le a (JuliaLean.base.float.one_float .f32) = true ∨
+      JuliaLean.Promotion.Fl.lt x (JuliaLean.base.float.one_float .f64) = true ∨
+      JuliaLean.Promotion.Fl.lt
+        (JuliaLean.base.float.convertFloat .f64 JuliaLean.base.float.typemax_Float32) x = true) :=
+    by decide +kernel
+  rw [if_neg hcond] at hspec
+  obtain ⟨r, hr, hle⟩ := hspec
+  have hcall : prevpowFloat32 (fun _ _ => .ok 129) a x = .ok JuliaLean.base.float.Inf32 := by decide +kernel
+  rw [hcall] at hr
+  cases hr
+  exact (by decide +kernel : JuliaLean.Promotion.Fl.le
+    (JuliaLean.base.float.convertFloat .f64 JuliaLean.base.float.Inf32) x ≠ true) hle
+
+def BinomialExactAndOverflowReasonable : Prop :=
+  ∀ (t : IntTy) (n k : JInt t), ReasonableJInt n → ReasonableJInt k →
+    ExactOrOverflow (binomialBits n k) (binomialMath n.val k.val)
+
+theorem BinomialExactAndOverflowReasonable_weaken :
+    BinomialExactAndOverflow → BinomialExactAndOverflowReasonable :=
+  fun h t n k _ _ => h t n k
+
+def BinomialMixedExactReasonable : Prop :=
+  ∀ (s k : IntTy) (n : JInt s) (r : JInt k), ReasonableJInt n → ReasonableJInt r →
+    match promoteBits n r with
+    | .error e => binomialMixedBits n r = .error e
+    | .ok (n', r') =>
+        n'.val = n.val ∧ r'.val = r.val ∧
+        binomialMixedBits n r = binomialBits n' r' ∧
+        ExactOrOverflow (binomialMixedBits n r) (binomialMath n.val r.val)
+
+theorem BinomialMixedExactReasonable_weaken :
+    holdRestated.BinomialMixedExact → BinomialMixedExactReasonable :=
+  fun h s k n r _ _ => h s k n r
+
+private theorem binomialCounterexample (result : Jl (JInt .i8))
+    (hr : result = .ok (lit .i8 0)) : ¬ ExactOrOverflow result (-128) := by
+  intro h
+  unfold ExactOrOverflow at h
+  rw [if_pos (show fits .i8 (-128) by decide)] at h
+  obtain ⟨r, hcall, hv⟩ := h
+  rw [hr] at hcall
+  cases hcall
+  exact (by decide : (lit .i8 0).val ≠ -128) hv
+
+set_option maxRecDepth 32768 in
+theorem BinomialExactAndOverflowReasonable_refuted : ¬ BinomialExactAndOverflowReasonable := by
+  intro h
+  have hs := h .i8 (lit .i8 (-128)) (lit .i8 1) (by decide) (by decide)
+  exact binomialCounterexample _ (by decide) hs
+
+set_option maxRecDepth 32768 in
+theorem BinomialMixedExactReasonable_refuted : ¬ BinomialMixedExactReasonable := by
+  intro h
+  have hs := h .i8 .i8 (lit .i8 (-128)) (lit .i8 1) (by decide) (by decide)
+  have hp : promoteBits (lit .i8 (-128)) (lit .i8 1) = .ok (lit .i8 (-128), lit .i8 1) := by decide
+  rw [hp] at hs
+  have he := hs.2.2.2
+  rw [hs.2.2.1] at he
+  have hc : binomialBits (lit .i8 (-128)) (lit .i8 1) = .ok (lit .i8 0) := by decide
+  exact binomialCounterexample _ hc he
+
+def MixedGcdRepresentableReasonable : Prop :=
+  ∀ (s t : IntTy) (a : JInt s) (b : JInt t), ReasonableJInt a → ReasonableJInt b →
+    (fits (s.promote t) (gcdMath a.val b.val) →
+      (∃ r, gcdMixedBits a b = .ok r ∧ r.val = gcdMath a.val b.val) ∧
+      (∃ d u v, gcdxMixedBits a b = .ok (d, u, v) ∧ d.val = gcdMath a.val b.val ∧
+        (if (s.promote t).signed then a.val * u.val + b.val * v.val = d.val
+         else (a.val * u.val + b.val * v.val - d.val) % (2 ^ (s.promote t).bits : Int) = 0))) ∧
+    (fits (s.promote t) (lcmMath a.val b.val) →
+      ∃ r, lcmMixedBits a b = .ok r ∧ r.val = lcmMath a.val b.val)
+
+theorem MixedGcdRepresentableReasonable_weaken :
+    MixedGcdRepresentable → MixedGcdRepresentableReasonable :=
+  fun h s t a b _ _ => h s t a b
+
+theorem MixedGcdRepresentableReasonable_refuted : ¬ MixedGcdRepresentableReasonable := by
+  intro h
+  let a := lit .i8 (-128)
+  let b := lit .u8 2
+  obtain ⟨r, hr, _⟩ := ((h .i8 .u8 a b (by decide) (by decide)).1 (by decide)).1
+  have hbad : (gcdMixedBits a b).isOk = false := by decide
+  rw [hr] at hbad
+  cases hbad
+
+def GcdArrayRepresentableReasonable : Prop :=
+  ∀ (t : IntTy) (xs : List (JInt t)), (∀ x ∈ xs, ReasonableJInt x) →
+    fits t ((xs.foldl (fun (g : Nat) x => Nat.gcd g x.val.natAbs) 0 : Nat) : Int) →
+    ∃ r, gcd_Array_Integer (bitsOps t) gcd_BitInteger xs = .ok r ∧
+      r.val = ((xs.foldl (fun (g : Nat) x => Nat.gcd g x.val.natAbs) 0 : Nat) : Int)
+
+theorem GcdArrayRepresentableReasonable_weaken :
+    GcdArrayRepresentable → GcdArrayRepresentableReasonable :=
+  fun h t xs _ => h t xs
+
+theorem GcdArrayRepresentableReasonable_refuted : ¬ GcdArrayRepresentableReasonable := by
+  intro h
+  let xs := [lit .i8 (-128), lit .i8 2]
+  have hxs : ∀ x ∈ xs, ReasonableJInt x := by
+    intro x hx
+    simp only [xs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> decide
+  obtain ⟨r, hr, _⟩ := h .i8 xs hxs (by decide)
+  have hbad : (gcd_Array_Integer (bitsOps .i8) gcd_BitInteger xs).isOk = false := by decide
+  rw [hr] at hbad
+  cases hbad
+
+private def ReasonableRat {t : IntTy} (x : Rat t) : Prop :=
+  ReasonableJInt x.num ∧ ReasonableJInt x.den
+
+instance {t : IntTy} (x : Rat t) : Decidable (ReasonableRat x) :=
+  inferInstanceAs (Decidable (ReasonableJInt x.num ∧ ReasonableJInt x.den))
+
+open approvedLayer5
+open approvedLayer5.Concrete (arrayReduce ratGcd ratZeroOfType integerArrayLcm bigArrayLcm ratArrayLcm)
+
+def GcdArrayRealNativeReasonable : Prop :=
+  ∀ (t : IntTy) (xs : List (Rat t)), (∀ x ∈ xs, ReasonableRat x) → (∀ x ∈ xs, Normalized x) →
+    let args := xs.map (fun x => (x.num.val, x.den.val))
+    let result := gcd_Array_Real ⟨arrayReduce, ratGcd, ratZeroOfType t⟩ xs
+    if xs.any (fun x => decide (x.den.val = 0)) then argumentError result
+    else intfuncsLayer3.ExactRatOrOverflow result
+      (intfuncsLayer3.gcdNumerator args) (intfuncsLayer3.gcdDenominator args)
+
+theorem GcdArrayRealNativeReasonable_weaken :
+    approvedLayer5.GcdArrayRealNative → GcdArrayRealNativeReasonable :=
+  fun h t xs _ => h t xs
+
+private def int8Rat (n : Int) : Rat .i8 := ⟨lit .i8 n, lit .i8 1⟩
+
+private theorem normalizedInt8Rat (n : Int) : Normalized (int8Rat n) := by
+  unfold Normalized
+  have hd : (int8Rat n).den.val = 1 := rfl
+  rw [hd]
+  simp
+
+private theorem ratArrayCounterexample (result : Jl (Rat .i8)) (n : Int)
+    (hf : fits .i8 n) (hbad : result.isOk = false) :
+    ¬ intfuncsLayer3.ExactRatOrOverflow result n 1 := by
+  intro h
+  change (if fits .i8 n ∧ fits .i8 1 then
+    ∃ r : Rat .i8, result = .ok r ∧ r.num.val = n ∧ r.den.val = 1
+    else overflowError result) at h
+  rw [ite_eq_left ⟨hf, by decide⟩] at h
+  obtain ⟨r, hr, _, _⟩ := h
+  rw [hr] at hbad
+  cases hbad
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+theorem GcdArrayRealNativeReasonable_refuted : ¬ GcdArrayRealNativeReasonable := by
+  intro h
+  let xs := [int8Rat (-128), int8Rat 3]
+  have hreasonable : ∀ x ∈ xs, ReasonableRat x := by
+    intro x hx
+    simp only [xs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> decide
+  have hnorm : ∀ x ∈ xs, Normalized x := by
+    intro x hx
+    simp only [xs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> apply normalizedInt8Rat
+  have hs := h .i8 xs hreasonable hnorm
+  let result : Jl (Rat .i8) := gcd_Array_Real ⟨arrayReduce, ratGcd, ratZeroOfType .i8⟩ xs
+  have hc : (xs.any (fun x => decide (x.den.val = 0))) = false := by decide
+  dsimp only at hs
+  rw [hc] at hs
+  simp only [Bool.false_eq_true, if_false] at hs
+  exact ratArrayCounterexample result 1 (by decide) (by decide) hs
+
+def LcmArrayExactReasonable : Prop :=
+  (∀ (t : IntTy) (xs : List (JInt t)), (∀ x ∈ xs, ReasonableJInt x) →
+    ExactOrOverflow (integerArrayLcm xs) (lcmArrayMath (xs.map Subtype.val))) ∧
+  (∀ xs : List Int, (∀ x ∈ xs, ReasonableInt x) → bigArrayLcm xs = .ok (lcmArrayMath xs))
+
+theorem LcmArrayExactReasonable_weaken : approvedLayer5.LcmArrayExact → LcmArrayExactReasonable :=
+  fun h => ⟨fun t xs _ => h.1 t xs, fun xs _ => h.2 xs⟩
+
+set_option maxRecDepth 8192 in
+theorem LcmArrayExactReasonable_refuted : ¬ LcmArrayExactReasonable := by
+  intro h
+  let x := lit .i8 (-128)
+  have hxs : ∀ y ∈ [x], ReasonableJInt y := by
+    intro y hy
+    rw [List.mem_singleton] at hy
+    subst y
+    decide
+  have hs := h.1 .i8 [x] hxs
+  change ExactOrOverflow (integerArrayLcm [x]) 128 at hs
+  rw [ExactOrOverflow, if_neg (show ¬ fits .i8 (128 : Int) by decide),
+    show integerArrayLcm [x] = .ok x by decide] at hs
+  simp [overflowError] at hs
+
+def LcmArrayRealNativeReasonable : Prop :=
+  ∀ (t : IntTy) (xs : List (Rat t)), (∀ x ∈ xs, ReasonableRat x) → (∀ x ∈ xs, Normalized x) →
+    let args := xs.map (fun x => (x.num.val, x.den.val))
+    if xs.isEmpty then ∃ e, ratArrayLcm xs = .error e
+    else if xs.any (fun x => decide (x.den.val = 0)) ∧ xs.any (fun x => decide (x.den.val ≠ 0)) then
+      ∃ e, ratArrayLcm xs = .error e
+    else intfuncsLayer3.ExactRatOrOverflow (ratArrayLcm xs)
+      (intfuncsLayer3.lcmNumerator args) (intfuncsLayer3.lcmDenominator args)
+
+theorem LcmArrayRealNativeReasonable_weaken :
+    approvedLayer5.LcmArrayRealNativeAnyError → LcmArrayRealNativeReasonable :=
+  fun h t xs _ => h t xs
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+theorem LcmArrayRealNativeReasonable_refuted : ¬ LcmArrayRealNativeReasonable := by
+  intro h
+  let xs := [int8Rat 64, int8Rat 3, int8Rat 0]
+  have hreasonable : ∀ x ∈ xs, ReasonableRat x := by
+    intro x hx
+    simp only [xs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl <;> decide
+  have hnorm : ∀ x ∈ xs, Normalized x := by
+    intro x hx
+    simp only [xs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl | rfl <;> apply normalizedInt8Rat
+  have hs := h .i8 xs hreasonable hnorm
+  have hc : (xs.any (fun x => decide (x.den.val = 0))) = false := by decide
+  dsimp only at hs
+  rw [show xs.isEmpty = false from rfl, hc] at hs
+  simp only [Bool.false_eq_true, false_and, if_false] at hs
+  exact ratArrayCounterexample (ratArrayLcm xs) 0 (by decide) (by decide) hs
+
+def PrevpowRoundedSeedExactReasonable : Prop :=
+  ∀ (a x : IntTy) (base : JInt a) (input : JInt x) (seed : Int) (k : Nat),
+    ReasonableJInt base → ReasonableJInt input → base.val > 1 → input.val ≥ 1 → 0 ≤ seed →
+    (seed = (k : Int) - 1 ∨ seed = k ∨ seed = (k : Int) + 1) →
+    base.val ^ k ≤ input.val → input.val < base.val ^ (k + 1) →
+    let result := prevpowBits (fun _ _ => .ok seed) base input
+    if base.val ≠ 2 ∧ input.val > a.max then domainError result
+    else ∃ y, result = .ok y ∧ y = base.val ^ k
+
+theorem PrevpowRoundedSeedExactReasonable_weaken :
+    PrevpowRoundedSeedExact → PrevpowRoundedSeedExactReasonable :=
+  fun h a x base input seed k _ _ => h a x base input seed k
+
+set_option maxRecDepth 8192 in
+theorem PrevpowRoundedSeedExactReasonable_refuted : ¬ PrevpowRoundedSeedExactReasonable := by
+  intro h
+  let base := lit .u8 16
+  let input := lit .u8 17
+  have hs := h .u8 .u8 base input 2 1 (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  rw [if_neg (show ¬ (base.val ≠ 2 ∧ input.val > IntTy.max .u8) by decide)] at hs
+  obtain ⟨y, hy, hm⟩ := hs
+  have hc : prevpowBits (fun _ _ => .ok 2) base input = .ok 0 := by decide
+  rw [hc] at hy
+  exact (by decide : (0 : Int) ≠ base.val ^ 1) ((Except.ok.inj hy).trans hm)
+
+def GcdxNarySignedExactBezoutReasonable : Prop :=
+  ∀ (t : IntTy), t.signed = true →
+  ∀ (a b : JInt t) (cs : List (JInt t)) (d u v : JInt t) (rest : List (JInt t)),
+    ReasonableJInt a → ReasonableJInt b → (∀ c ∈ cs, ReasonableJInt c) →
+    gcdx_Nary gcdxBits
+      (gcdx_Unary (gcd_Unary_Integer JuliaLean.base.checked.checkedAbsBits)
+        (fun x => decide (x.val < 0)) (fun _ => lit t 1) JuliaLean.base.int.neg)
+      JuliaLean.base.int.mul a b cs = .ok (d, u, v, rest) →
+    ((a :: b :: cs).zip (u :: v :: rest)).foldl
+      (fun total pair => total + pair.1.val * pair.2.val) 0 = d.val
+
+theorem GcdxNarySignedExactBezoutReasonable_weaken :
+    GcdxNarySignedExactBezout → GcdxNarySignedExactBezoutReasonable :=
+  fun h t ht a b cs d u v rest _ _ _ => h t ht a b cs d u v rest
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+theorem GcdxNarySignedExactBezoutReasonable_refuted : ¬ GcdxNarySignedExactBezoutReasonable := by
+  intro h
+  have hcs : ∀ c ∈ [lit .i8 35], ReasonableJInt c := by
+    intro c hc
+    rw [List.mem_singleton] at hc
+    subst c
+    decide
+  have hbad := h .i8 (by decide) (lit .i8 30) (lit .i8 34) [lit .i8 35]
+    (lit .i8 1) (lit .i8 120) (lit .i8 119) [lit .i8 1]
+    (by decide) (by decide) hcs (by decide)
+  change (7681 : Int) = 1 at hbad
+  omega
+
+end RTier
+
+open JuliaLean.Reasonable in
+def DigitsFillLowOrderReasonable : Prop :=
+  (∀ (t b e : IntTy) (n : JInt t) (base : JInt b) (before after : Vector (JInt e)),
+    ReasonableJInt n → ReasonableJInt base →
+    ReasonableArray [(before.first, before.first + (before.values.length : Int) - 1)] before.values.length →
+    digitsBangBits before n base = .ok after →
+    after.first = before.first ∧ after.values.length = before.values.length ∧
+    (∃ q : Int, evalpoly base.val (after.values.map Subtype.val) + base.val ^ before.values.length * q = n.val) ∧
+    DigitRange n.val base.val (after.values.map Subtype.val)) ∧
+  (∀ (n base : Int) (before after : Vector Int),
+    ReasonableInt n → ReasonableInt base →
+    ReasonableArray [(before.first, before.first + (before.values.length : Int) - 1)] before.values.length →
+    DigitsRTierHelpers.bigFill before n base = .ok after →
+    after.first = before.first ∧ after.values.length = before.values.length ∧
+    (∃ q : Int, evalpoly base after.values + base ^ before.values.length * q = n) ∧
+    DigitRange n base after.values)
+
+theorem DigitsFillLowOrderReasonable_weaken : DigitsFillLowOrder → DigitsFillLowOrderReasonable :=
+  fun h => ⟨fun t b e n base before after _ _ _ => h.1 t b e n base before after,
+    fun n base before after _ _ _ => h.2 n base before after⟩
+
+private theorem digitPowerRadix : DigitsRTierHelpers.PowerRadix := by
+  intro b base hb hf hp
+  let k := JuliaLean.base.int.lit .i64 base.val
+  have hk : k.val = base.val := JuliaLean.Proofs.base.int.lit_of_fits hf
+  obtain ⟨i, hi⟩ := (isPowerTwoExact_proven.1 b base).mp hp
+  have hpk := (isPowerTwoExact_proven.1 .i64 k).mpr ⟨i, hk.trans hi⟩
+  obtain ⟨j, hj, _, ht, _, hl⟩ := approvedLayer3.trailingZeros_i64_power (by omega) hpk
+  exact ⟨j, hk.symm.trans hj, ht, hl⟩
+
+private theorem evalpoly_eq_horner (base : Int) (ds : List Int) :
+    evalpoly base ds = JuliaLean.ParsePrint.IntPrint.horner base ds := by
+  induction ds with
+  | nil => rfl
+  | cons d ds ih => simp only [evalpoly, JuliaLean.ParsePrint.IntPrint.horner, ih]
+
+theorem DigitsFillLowOrderReasonable_proven : DigitsFillLowOrderReasonable := by
+  constructor
+  · intro t b e n base before after _ _ ha hrun
+    have hlen := ha.2
+    have hbound := ha.1.2.2
+    have hl : before.values.length ≤ 2 ^ 34 := by omega
+    obtain ⟨hf, hlen, hv⟩ := DigitsRTierHelpers.native_values digitPowerRadix n base before after hl hrun
+    have hn := DigitsRTierHelpers.nonzero_radix_native n base before after hrun
+    simpa only [evalpoly_eq_horner, DigitRange, DigitsRTierHelpers.digitRange] using
+      And.intro hf (And.intro hlen (DigitsRTierHelpers.lowOrder _ _ _ hn _ hv))
+  · intro n base before after _ _ _ hrun
+    obtain ⟨hf, hl, hv⟩ := DigitsRTierHelpers.big_values n base before after hrun
+    have hn := DigitsRTierHelpers.nonzero_radix_big n base before after hrun
+    simpa only [evalpoly_eq_horner, DigitRange, DigitsRTierHelpers.digitRange] using
+      And.intro hf (And.intro hl (DigitsRTierHelpers.lowOrder _ _ _ hn _ hv))
+
+namespace approvedLayer2
+
+open Concrete JuliaLean.Reasonable
+
+def DigitsRoundtripReasonable : Prop :=
+  (∀ (t b p e : IntTy) (n : JInt t) (base : JInt b) (pad : JInt p),
+    ReasonableJInt n → ReasonableJInt base → ReasonableJInt pad →
+    2 ≤ base.val.natAbs → (base.val.natAbs : Int) - 1 ≤ e.max →
+    (base.val > 0 → n.val < 0 → e.signed = true) →
+    if base.val > 1 ∧ ¬ fits .i64 base.val ∧ n.val ≠ 0 then
+      inexactError (digitsBits digitCallees e n base pad)
+    else if pad.val > IntTy.max .i64 then inexactError (digitsBits digitCallees e n base pad)
+    else if b.signed = true ∧ base.val = b.min then domainError (digitsBits digitCallees e n base pad)
+    else ∃ a, digitsBits digitCallees e n base pad = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n.val ∧
+      DigitCount n.val base.val pad.val a.values.length ∧
+      DigitRange n.val base.val (a.values.map Subtype.val)) ∧
+  (∀ decimal (n base pad : Int), ReasonableInt n → ReasonableInt base → ReasonableInt pad →
+    2 ≤ base.natAbs →
+    if 0 < base ∧ ¬ fits .i64 base ∧ n ≠ 0 then inexactError (bigDigits decimal n base pad)
+    else if pad > IntTy.max .i64 then inexactError (bigDigits decimal n base pad)
+    else ∃ a, bigDigits decimal n base pad = .ok a ∧
+      evalpoly base a.values = n ∧ DigitCount n base pad a.values.length ∧
+      DigitRange n base a.values) ∧
+  (∀ decimal (b p e : IntTy) (n : Int) (base : JInt b) (pad : JInt p),
+    ReasonableInt n → ReasonableJInt base → ReasonableJInt pad →
+    2 ≤ base.val.natAbs → (base.val.natAbs : Int) - 1 ≤ e.max →
+    (0 < base.val → n < 0 → e.signed = true) →
+    pad.val ≤ IntTy.max .i64 → (0 < base.val → fits .i64 base.val) →
+    (b.signed = true → base.val ≠ b.min) →
+    ∃ a, bigDigitsFixedBase decimal e n base pad = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n ∧
+      DigitCount n base.val pad.val a.values.length ∧
+      DigitRange n base.val (a.values.map Subtype.val)) ∧
+  (∀ (t p : IntTy) (n : JInt t) (base : Int) (pad : JInt p),
+    ReasonableJInt n → ReasonableInt base → ReasonableJInt pad →
+    2 ≤ base.natAbs → pad.val ≤ IntTy.max .i64 → (0 < base → fits .i64 base) →
+    ∃ a, fixedDigitsBigBase n base pad = .ok a ∧
+      evalpoly base a.values = n.val ∧ DigitCount n.val base pad.val a.values.length ∧
+      DigitRange n.val base a.values)
+
+theorem DigitsRoundtripReasonable_weaken : DigitsRoundtrip → DigitsRoundtripReasonable :=
+  fun h => ⟨fun t b p e n base pad _ _ _ => h.1 t b p e n base pad,
+    fun decimal n base pad _ _ _ => h.2.1 decimal n base pad,
+    fun decimal b p e n base pad _ _ _ => h.2.2.1 decimal b p e n base pad,
+    fun t p n base pad _ _ _ => h.2.2.2 t p n base pad⟩
+
+open DigitsRTierHelpers
+open JuliaLean.Proofs.base.int (lit_of_fits)
+open JuliaLean.base.int (lit)
+
+private theorem count_eq_helper (n b pad k : Int) :
+    DigitCount n b pad k ↔ digitCount n b pad k := by
+  simp only [DigitCount, digitCount, DigitRange, digitRange, evalpoly_eq_horner]
+
+private theorem decimalRaw {t : IntTy} (x : JInt t) :
+    RawCount x.val 10 (decimalBits (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x))) := by
+  obtain ⟨d, hr, hd⟩ := JuliaLean.Derived.Topic9.Group16.IntfuncsDecimalCount_proven t.toUnsigned
+    (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)) (by cases t <;> rfl)
+  let u := JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)
+  have hu : u.val = (x.val.natAbs : Int) :=
+    JuliaLean.Derived.Topic4.Group12.PositiveCountWork.unsignedAbs_value x
+  change decimalBits u = .ok d at hr
+  change DigitCount u.val 10 0 d.val at hd
+  have h0 := hd.1
+  let k := d.val.toNat
+  have hk : (k : Int) = d.val := Int.toNat_of_nonneg h0
+  have hdk : d = lit .i64 k := Subtype.ext (by rw [hk, lit_of_fits d.property])
+  have hbound : k ≤ 2 ^ 34 := by
+    have hp := hd.2.2
+    rw [if_pos (by decide : (0 : Int) < 10)] at hp
+    by_cases hz : u.val = 0
+    · have h := hp.1 hz
+      omega
+    · have hb := (hp.2 hz).2.2 (by have := (hp.2 hz).1; omega)
+      change (10 : Int) ^ (k - 1) ≤ (u.val.natAbs : Int) at hb
+      have hl : ((k - 1 : Nat) : Int) < (10 : Int) ^ (k - 1) := by
+        have h := Nat.lt_of_lt_of_le (Nat.lt_two_pow_self (n := k - 1))
+          (Nat.pow_le_pow_left (by decide : (2 : Nat) ≤ 10) (k - 1))
+        exact_mod_cast h
+      have hsize : x.val.natAbs < 2 ^ 128 := by
+        have := JuliaLean.Proofs.base.int.pattern_lt u
+        rw [JuliaLean.Proofs.base.int.pattern_of_unsigned (by cases t <;> rfl), hu, Int.toNat_natCast] at this
+        exact Nat.lt_of_lt_of_le this (Nat.pow_le_pow_right (by decide) (by cases t <;> decide))
+      have hl' : k ≤ 130 := by
+        by_cases h : k ≤ 130
+        · exact h
+        · have hpow : (10 : Int) ^ 129 ≤ (10 : Int) ^ (k - 1) :=
+            pow_mono (by decide) (by omega)
+          rw [hu, Int.natAbs_natCast] at hb
+          have hlarge : (2 : Int) ^ 128 < (10 : Int) ^ 129 := by decide
+          have hsize' : (x.val.natAbs : Int) < (2 : Int) ^ 128 := by exact_mod_cast hsize
+          omega
+      omega
+  refine ⟨k, hbound, hr.trans (congrArg Except.ok hdk), (count_eq_helper ..).1 ?_⟩
+  rw [hk]
+  have hh := hd.2.2
+  rw [if_pos (by decide : (0 : Int) < 10)] at hh
+  rw [hu, Int.natAbs_natCast] at hh
+  refine ⟨hd.1, hd.2.1, ?_⟩
+  rw [if_pos (by decide : (0 : Int) < 10)]
+  exact ⟨fun h => hh.1 (by omega), fun h => hh.2 (by omega)⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
+private theorem nativePositiveRaw {t : IntTy} {B : Type}
+    (toInt : B → Jl JInt64) (divide : JInt t.toUnsigned → JInt64 → Jl (JInt t.toUnsigned))
+    (x : JInt t) (base : B) (b : JInt64) (hb : 2 ≤ b.val)
+    (hconv : toInt base = .ok b) (hx : ReasonableJInt x)
+    (hdiv : ∃ q, divide (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)) b = .ok q ∧
+      q.val = (x.val.natAbs : Int) / b.val) :
+    RawCount x.val b.val
+      (ndigitsPositive Subtype.val toInt JuliaLean.base.int.abs true
+        JuliaLean.base.int.unsigned JuliaLean.base.int.unsigned Subtype.val topBit
+        (fun u => (JuliaLean.base.int.ctlz_int u).val.toNat) (fun _ => t.bits / 8) decimalBits
+        divide ispow2Bits (fun b => (JuliaLean.base.int.cttz_int b).val.toNat) x base) := by
+  refine positive_count Subtype.val toInt JuliaLean.base.int.abs true
+    JuliaLean.base.int.unsigned JuliaLean.base.int.unsigned Subtype.val topBit
+    (fun u => (JuliaLean.base.int.ctlz_int u).val.toNat) (fun _ => t.bits / 8) decimalBits
+    divide x base b hb hconv hx
+    (JuliaLean.Derived.Topic4.Group12.PositiveCountWork.unsignedAbs_value x) hdiv ?_ ?_ ?_ digitPowerRadix
+  · intro _ hn
+    exact (JuliaLean.Derived.Topic4.Group12.PositiveCountWork.topBit_unsignedAbs x hn).1
+  · intro _ hn
+    let u := JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)
+    have hu := JuliaLean.Derived.Topic4.Group12.PositiveCountWork.unsignedAbs_value x
+    have hpat : JuliaLean.Proofs.base.int.pattern u = x.val.natAbs := by
+      rw [JuliaLean.Proofs.base.int.pattern_of_unsigned (by cases t <;> rfl), hu, Int.toNat_natCast]
+    have hctl := ctlz_int_val u
+    have hlu := JuliaLean.Proofs.base.int.leading_zeros_val u
+    have hbits : t.toUnsigned.bits = t.bits := by cases t <;> rfl
+    rw [hpat, if_neg (show x.val.natAbs ≠ 0 by omega), hbits] at hlu
+    have hlog := JuliaLean.Proofs.base.int.log2_lt_bits u (by rw [hpat]; omega)
+    rw [hpat, hbits] at hlog
+    have hzval : (JuliaLean.base.int.ctlz_int u).val.toNat = t.bits - x.val.natAbs.log2 - 1 := by
+      rw [hctl, hlu, Int.toNat_natCast]
+    change 2 * (t.bits / 8 : Nat) - ((JuliaLean.base.int.ctlz_int u).val.toNat / 4 : Nat) =
+      (((x.val.natAbs.log2 + 4) / 4 : Nat) : Int)
+    rw [hzval]
+    cases t <;> simp only [IntTy.bits] at hlog ⊢ <;> omega
+  · intro _ he
+    rw [he]
+    exact decimalRaw x
+
+private theorem divPositiveUnsigned {t : IntTy} (u : JInt t) (b : JInt64)
+    (hu : 0 ≤ u.val) (hb : 2 ≤ b.val) :
+    fits t (u.val / b.val) :=
+  JuliaLean.Proofs.base.int.fits_between u
+    ⟨fun _ => ⟨Int.ediv_nonneg hu (by omega), Int.ediv_le_self b.val hu⟩, fun h => by omega⟩
+
+private theorem nativePositiveCount {t b : IntTy} (x : JInt t) (base : JInt b)
+    (hx : ReasonableJInt x) (hbr : ReasonableJInt base) (hb : 2 ≤ base.val) :
+    RawCount x.val base.val (ndigitsPositiveBits x base) := by
+  let k := lit .i64 base.val
+  let u := JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)
+  have hfit := reasonable_fits base.val hbr
+  have hk : k.val = base.val := lit_of_fits hfit
+  have hu : u.val = (x.val.natAbs : Int) :=
+    JuliaLean.Derived.Topic4.Group12.PositiveCountWork.unsignedAbs_value x
+  have h := nativePositiveRaw (JuliaLean.base.int.convert .i64)
+    (fun (x : JInt t.toUnsigned) b => if b.val = 0 then .error .divideError
+      else pure (lit t.toUnsigned (x.val.tdiv b.val))) x base k (hk ▸ hb)
+    (convert_ok _ _ hfit) hx (by
+      refine ⟨lit t.toUnsigned (u.val / k.val), ?_, ?_⟩
+      · change (if k.val = 0 then Except.error JlError.divideError else
+          Except.ok (lit t.toUnsigned (u.val.tdiv k.val))) = _
+        simp only [show k.val ≠ 0 by omega, ite_false, Int.tdiv_eq_ediv_of_nonneg (show 0 ≤ u.val by omega)]
+      · rw [lit_of_fits (divPositiveUnsigned u k (by omega) (by omega)), hu])
+  rw [hk] at h
+  exact h
+
+private theorem nativeNegativeCount {t b : IntTy} (x : JInt t) (base : JInt b)
+    (hx : ReasonableJInt x) (hb : base.val ≤ -2) :
+    ∃ k : Nat, k ≤ 2 ^ 34 ∧ ndigitsNegativeBits digitCallees x base = .ok (lit .i64 k) ∧
+      (¬ (b.signed = true ∧ base.val = b.min) → digitCount x.val base.val 0 (k : Int)) := by
+  open JuliaLean.Proofs.base.int in
+  open JuliaLean.base.int (signed neg) in
+  let T := t.toSigned
+  let y := neg base
+  have hbs : b.signed = true := by
+    cases hs : b.signed
+    · have := nonneg_of_unsigned hs base
+      omega
+    · rfl
+  have hTs : T.signed = true := by cases t <;> rfl
+  have hTy : T.bits = t.bits := by cases t <;> rfl
+  have hbase : lit b base.val = base := Subtype.ext (lit_of_fits base.property)
+  have hy : lit b y.val = y := Subtype.ext (lit_of_fits y.property)
+  have hcld (z : Int) (hz : fits T z) :
+      quotient T b true false z base.val = .ok (-(z / (-base.val))) := by
+    have h := signed_ceiling hTs hbs (lit T z) base hb
+    rw [lit_of_fits hz] at h
+    simpa only [quotient, hTs, hbs, ite_true, hbase] using h
+  have next (z : Int) (hz : fits T z) :
+      quotient T b true false z base.val = .ok (-(z / (-base.val))) ∧ fits T (-(z / (-base.val))) :=
+    ⟨hcld _ hz, negative_next_fits hTs z (-base.val) hz (by omega)⟩
+  cases ht : t.signed
+  · have hx0 := nonneg_of_unsigned ht x
+    have hx' : lit t x.val = x := Subtype.ext (lit_of_fits x.property)
+    have hv : y.val = (if base.val = b.min then base.val else -base.val) := by
+      by_cases h : base.val = b.min
+      · change (JuliaLean.base.int.neg_int base).val = _
+        rw [neg_int_val, h, if_pos rfl]
+        cases b <;> first | contradiction | decide
+      · have hd := domain_guard base (by omega) (fun he => h he.2)
+        rw [if_neg h]
+        exact neg_radix base hd (by omega)
+    have hyn : y.val ≠ 0 := by rw [hv]; split <;> omega
+    let a := x.val.fdiv y.val
+    have hq : quotient t b false true x.val y.val =
+        .ok (wrapInt (t.promote b.toUnsigned) a) := by
+      simpa only [quotient, ht, hbs, Bool.false_eq_true, ite_false, ite_true, hx', hy, a] using
+        mixed_floor_wrapped ht hbs x y hyn
+    have hseed := unsigned_negative_seed x ht y.val (by
+      rw [hv]
+      split
+      · rename_i he
+        rw [he]
+        right
+        cases b <;> first | contradiction | decide
+      · exact Or.inl (by omega)) hx
+    have ha : fits T a := hseed.1
+    have hany : (signed (lit t (wrapInt (t.promote b.toUnsigned) a))).val = a := by
+      rw [signed_val, lit_val, wrapInt_narrow (hTy ▸ Nat.le_refl t.bits), wrapInt_narrow
+        (by rw [hTy]; exact bits_le_promote_left t _), wrapInt_of_inRange _ _ ha]
+    let z := -a
+    let off : Nat := if x.val = 0 then 0 else 1
+    have hr := negative_count Subtype.val (!t.signed) neg
+      (fun u (y : JInt b) => (quotient t b false true u.val y.val).map (lit t))
+      (fun x => (signed x).val) Subtype.val (fun z (y : JInt b) => quotient T b true false z y.val)
+      x base (-base.val) z off hseed.2.2 (by dsimp [off]; split <;> omega) (fits T) hseed.2.1 next
+      (by
+        simp only [ht, Bool.not_false, ite_true, show (neg base).val = y.val from rfl, hq, Except.map,
+          Bind.bind, Except.bind, Pure.pure, Except.pure, hany]
+        dsimp [z, off]
+        split <;> rfl)
+    refine ⟨_, hr.1, hr.2, ?_⟩
+    intro hne
+    have he : z = -(x.val / (-base.val)) := by
+      dsimp only [z, a]
+      rw [Int.fdiv_eq_ediv_of_nonneg _ (by rw [hv, if_neg (fun h => hne ⟨hbs, h⟩)]; omega),
+        hv, if_neg (fun h => hne ⟨hbs, h⟩)]
+    have hc := negative_core_count x.val (-base.val) (by omega) true (fun _ => hx0)
+    simp only [Bool.true_and, ite_true, Int.neg_neg] at hc
+    have ho : off = (if decide (x.val ≠ 0) then 1 else 0) := by
+      by_cases h : x.val = 0 <;> simp [off, h]
+    change digitCount x.val base.val 0
+      ((off + (negativeCore (-base.val) (2 * z.natAbs + 3) z).length : Nat) : Int)
+    rw [he, ho]
+    exact hc
+  · have hT : T = t := by cases t <;> simp_all [T, IntTy.toSigned, IntTy.signed]
+    have hfit : fits T x.val := hT.symm ▸ x.property
+    have hr := negative_count Subtype.val (!t.signed) neg
+      (fun u (y : JInt b) => (quotient t b false true u.val y.val).map (lit t))
+      (fun x => (signed x).val) Subtype.val (fun z (y : JInt b) => quotient T b true false z y.val)
+      x base (-base.val) x.val 0 hx (by omega) (fits T) hfit next
+      (by simp [ht, Pure.pure, Except.pure])
+    refine ⟨_, hr.1, hr.2, fun _ => ?_⟩
+    simpa only [Bool.false_and, Bool.false_eq_true, ite_false, Nat.zero_add, Int.neg_neg] using
+      negative_core_count x.val (-base.val) (by omega) false (by simp)
+
+private theorem rawNative {t b : IntTy} (x : JInt t) (base : JInt b)
+    (hn : ReasonableJInt x) (hbr : ReasonableJInt base) (hb : 2 ≤ base.val.natAbs) :
+    ∃ k : Nat, k ≤ 2 ^ 34 ∧
+      ndigitsZeroBits digitCallees x base = .ok (lit .i64 k) ∧
+      (¬ (b.signed = true ∧ base.val = b.min) → digitCount x.val base.val 0 (k : Int)) := by
+  by_cases hp : 0 < base.val
+  · obtain ⟨k, hk, hr, hc⟩ := nativePositiveCount x base hn hbr (by omega)
+    exact ⟨k, hk, by simp [ndigitsZeroBits, ndigitsZero, show ¬ base.val < -1 by omega,
+      show 1 < base.val by omega, hr], fun _ => hc⟩
+  · obtain ⟨k, hk, hr, hc⟩ := nativeNegativeCount x base hn (by omega)
+    exact ⟨k, hk, by simp [ndigitsZeroBits, ndigitsZero, show base.val < -1 by omega, hr], hc⟩
+
+private theorem nativeRoundtrip {t b p e : IntTy} (n : JInt t) (base : JInt b) (pad : JInt p)
+    (hn : ReasonableJInt n) (hbr : ReasonableJInt base) (hp : ReasonableJInt pad)
+    (hb : 2 ≤ base.val.natAbs) (he : (base.val.natAbs : Int) - 1 ≤ e.max)
+    (hes : 0 < base.val → n.val < 0 → e.signed = true) :
+    if b.signed = true ∧ base.val = b.min then domainError (digitsBits digitCallees e n base pad)
+    else ∃ a, digitsBits digitCallees e n base pad = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n.val ∧
+      DigitCount n.val base.val pad.val a.values.length ∧
+      DigitRange n.val base.val (a.values.map Subtype.val) := by
+  obtain ⟨k, hk, hcount, hm⟩ := rawNative n base hn hbr hb
+  let zero := lit e 0
+  by_cases ht : b.signed = true ∧ base.val = b.min
+  · rw [if_pos ht]
+    let l := max pad.val.toNat k
+    have hmax : max pad.val (k : Int) = (l : Int) := by
+      dsimp [l]
+      omega
+    have hl : l ≤ 2 ^ 34 := by
+      have hp' : pad.val.natAbs ≤ 2 ^ 31 := hp
+      dsimp [l]
+      omega
+    have hm : (lit .i64 k).val = (k : Int) := lit_of_fits (by
+      change -9223372036854775808 ≤ (k : Int) ∧ (k : Int) ≤ 9223372036854775807
+      omega)
+    have hd : (JuliaLean.base.int.abs base).val < 2 := by
+      rw [JuliaLean.Proofs.base.int.abs_val, if_pos ht]
+      cases b <;> decide
+    simp only [digitsBits, digits_Type, ndigitsBits, ndigits, hcount, Bind.bind, Except.bind,
+      Pure.pure, Except.pure, hm, hmax,
+      show zerosVector (lit e 0) (l : Int) = .ok _ from bounded_zeros zero l hl,
+      digitsBangBits, digitsBang, bitsOps, bitOps, hd, ite_true, domainError]
+  · rw [if_neg ht]
+    obtain ⟨l, hl, hr, hc⟩ := raw_padded (ndigitsZeroBits digitCallees) Subtype.val
+      n base pad n.val base.val (by omega) hp ⟨k, hk, hcount, hm ht⟩
+    let v : Vector (JInt e) := ⟨1, List.replicate l zero, []⟩
+    have hv : v.values.length = l := List.length_replicate
+    obtain ⟨a, ha⟩ := native_total digitPowerRadix n base v (by rw [hv]; exact hl) hb ht he hes
+    obtain ⟨_, hlen, hvalue⟩ := native_values digitPowerRadix n base v a (by rw [hv]; exact hl) ha
+    rw [hv] at hlen hvalue
+    obtain ⟨out, hrun, hp, hcnt, hrg⟩ := roundtrip_of_plan Subtype.val Subtype.val Subtype.val
+      Subtype.val zero (ndigitsBits digitCallees) digitsBangBits n base pad l (by omega) hl hr hc
+      ⟨a, ha, hlen, hvalue⟩
+    exact ⟨out, hrun, (evalpoly_eq_horner ..).trans hp, (count_eq_helper ..).2 hcnt, hrg⟩
+
+private theorem bigRoundtrip (decimal : Int → Jl JInt64) (n base pad : Int)
+    (hn : ReasonableInt n) (hbr : ReasonableInt base) (hp : ReasonableInt pad)
+    (hb : 2 ≤ base.natAbs) :
+    ∃ a, bigDigits decimal n base pad = .ok a ∧ evalpoly base a.values = n ∧
+      DigitCount n base pad a.values.length ∧ DigitRange n base a.values := by
+  have hraw : RawCount n base (bigZero decimal n base) :=
+    bigRaw digitPowerRadix decimal id Int.neg (JInt.convert IntTy.i64.name .i64)
+      bigFloor bigCeiling n base hn hbr hb (convert_ok _ _ (reasonable_fits _ hbr))
+      (fun h z => by
+        change base < 0 at h
+        simpa only [Int.neg_neg, id_eq] using RTier.bigCeiling_negative z (-base) (by omega))
+  obtain ⟨k, hk, hr, hc⟩ := raw_padded (bigZero decimal) id n base pad n base (by omega) hp hraw
+  let v : Vector Int := ⟨1, List.replicate k 0, []⟩
+  have hv : v.values.length = k := List.length_replicate
+  obtain ⟨a, ha, hm, hd⟩ := big_input_fill bigOps false 0 (JInt.convert IntTy.i64.name .i64)
+    bigDivrem bigFldmod pure id n base v (by change ¬ (base.natAbs : Int) < 2; omega) hb rfl
+    (fun h z => bigDivrem_eq z base (by change 0 < base at h; omega))
+    (fun h z => RTier.bigFldmod_positive z (-base) (by change base < 0 at h; omega))
+    (fun d _ _ => ⟨d, rfl⟩) (fun d a h => (Except.ok.inj h).symm)
+  rw [hv] at hm hd
+  obtain ⟨out, hrun, hpoly, hcnt, hrg⟩ := roundtrip_of_plan id id id id 0 (bigNdigits decimal)
+    (bigDigitsBang false 0) n base pad k (by change base ≠ 0; omega) hk hr hc ⟨a, ha, hm, hd⟩
+  simp only [List.map_id] at hpoly hrg
+  exact ⟨out, hrun, (evalpoly_eq_horner ..).trans hpoly, (count_eq_helper ..).2 hcnt, hrg⟩
+
+private theorem bigFixedRoundtrip (decimal : Int → Jl JInt64) {b p e : IntTy}
+    (n : Int) (base : JInt b) (pad : JInt p) (hn : ReasonableInt n) (hbr : ReasonableJInt base)
+    (hp : ReasonableJInt pad) (hb : 2 ≤ base.val.natAbs) (he : (base.val.natAbs : Int) - 1 ≤ e.max)
+    (hes : 0 < base.val → n < 0 → e.signed = true)
+    (hne : ¬ (b.signed = true ∧ base.val = b.min)) :
+    ∃ a, bigDigitsFixedBase decimal e n base pad = .ok a ∧
+      evalpoly base.val (a.values.map Subtype.val) = n ∧ DigitCount n base.val pad.val a.values.length ∧
+      DigitRange n base.val (a.values.map Subtype.val) := by
+  let conv : JInt b → Jl JInt64 := JuliaLean.base.int.convert .i64
+  have hraw : RawCount n base.val (bigZeroFixedBase decimal n base) :=
+    bigRaw digitPowerRadix decimal Subtype.val JuliaLean.base.int.neg conv (fun n b => bigFloor n b.val)
+      (fun n b => bigCeiling n b.val) n base hn hbr hb (convert_ok _ _ (reasonable_fits _ hbr))
+      (fun h z => by simpa using RTier.bigCeiling_negative z (-base.val) (by omega))
+  obtain ⟨k, hk, hr, hc⟩ := raw_padded (bigZeroFixedBase decimal) Subtype.val
+    n base pad n base.val (by omega) hp hraw
+  let zero := lit e 0
+  let v : Vector (JInt e) := ⟨1, List.replicate k zero, []⟩
+  have hv : v.values.length = k := List.length_replicate
+  have hd := domain_guard base hb hne
+  obtain ⟨a, ha, hm, hval⟩ := big_input_fill (bitsOps b) true e.max conv
+    (fun x b => bigDivrem x b.val) (fun x b => bigFldmod x b.val)
+    (JInt.convert e.name e) Subtype.val n base v hd hb (element_guard base hd he)
+    (fun h z => bigDivrem_eq z base.val (by change 0 < base.val at h; omega))
+    (by
+      intro h z
+      change base.val < 0 at h
+      change bigFldmod z (JuliaLean.base.int.neg base).val = _
+      rw [neg_radix base hd h]
+      exact RTier.bigFldmod_positive z (-base.val) (by omega))
+    (by
+      intro d hd hs
+      have h0 : e.min ≤ 0 := by cases e <;> decide
+      have hsigned : e.signed = true → e.min ≤ -e.max := by cases e <;> decide
+      have hf : fits e d := by
+        change d.natAbs < base.val.natAbs at hd
+        change e.min ≤ d ∧ d ≤ e.max
+        by_cases h : d < 0
+        · obtain ⟨hn, hb⟩ := hs h
+          have hq := hsigned (hes hb hn)
+          omega
+        · omega
+      exact ⟨_, convert_ok _ _ hf⟩)
+    (fun _ _ => convert_exact)
+  rw [hv] at hm hval
+  obtain ⟨out, hrun, hpoly, hcnt, hrg⟩ := roundtrip_of_plan id Subtype.val Subtype.val Subtype.val zero
+    (bigNdigitsFixedBase decimal) bigDigitsBangFixedBase n base pad k (by omega) hk hr hc
+      ⟨a, ha, hm, hval⟩
+  exact ⟨out, hrun, (evalpoly_eq_horner ..).trans hpoly, (count_eq_helper ..).2 hcnt, hrg⟩
+
+private theorem fixedBigRaw {t : IntTy} (x : JInt t) (base : Int)
+    (hx : ReasonableJInt x) (hbr : ReasonableInt base) (hb : 2 ≤ base.natAbs) :
+    RawCount x.val base (fixedZeroBigBase x base) := by
+  open JuliaLean.Proofs.base.int in
+  open JuliaLean.base.int (unsigned abs) in
+  by_cases hp : 0 < base
+  · let b := lit .i64 base
+    let u := unsigned (abs x)
+    have hfit := reasonable_fits base hbr
+    have hv : b.val = base := lit_of_fits hfit
+    have hu : u.val = (x.val.natAbs : Int) :=
+      JuliaLean.Derived.Topic4.Group12.PositiveCountWork.unsignedAbs_value x
+    let d := fun (u : JInt t.toUnsigned) (b : JInt64) =>
+      (quotient t.toUnsigned .i64 false false u.val b.val).map (lit t.toUnsigned)
+    have run : ∃ k, d u b = .ok k ∧ k.val = ((x.val.natAbs : Int) / b.val) := by
+      let T := t.toUnsigned.promote IntTy.i64.toUnsigned
+      let u' := JuliaLean.base.int.widenTo T u
+      let b' := JuliaLean.base.int.widenTo T (unsigned (abs b))
+      have hs : t.toUnsigned.signed = false := by cases t <;> rfl
+      have hs' : t.toUnsigned.signed = IntTy.i64.toUnsigned.signed := hs
+      have hu' : u'.val = u.val := widen_promote_left hs' u
+      have hb' : b'.val = b.val := by
+        rw [show b'.val = _ from widen_promote_right hs' (unsigned (abs b)),
+          unsigned_abs_val rfl, Int.natAbs_of_nonneg (by omega)]
+      have hdiv := (JuliaLean.Proofs.base.div.BitIntegerDivisionCorrect_proven T u' b' .ToZero).2
+        (by change ¬ (b'.val = 0 ∨ (_ ∧ _ ∧ b'.val = -1)); rw [hb']; omega)
+      obtain ⟨q, hq, hqv⟩ := hdiv
+      simp only [JuliaLean.Proofs.base.div.roundedIntegerQuotient, hb', hu',
+        show b.val ≠ 0 by omega, ite_false, Int.tdiv_eq_ediv_of_nonneg (show 0 ≤ u.val by omega)] at hqv
+      let qv := u.val / b.val
+      have hqt : fits t.toUnsigned qv := divPositiveUnsigned u b (by omega) (by omega)
+      let q' := JuliaLean.base.int.unsigned (JuliaLean.base.int.flipsign (JuliaLean.base.int.signed q) b)
+      have hsT : T.toSigned.signed = true := by cases t <;> decide
+      have hwidth : T.toSigned.bits = T.bits := by cases t <;> decide
+      have hU : T.toSigned.toUnsigned = T := by cases t <;> decide
+      have hq' : q'.val = qv := by
+        dsimp only [q']
+        rw [unsigned_val, flipsign_val hsT rfl, if_neg (by omega : ¬ b.val < 0),
+          signed_val, wrapInt_wrapInt, wrapInt_narrow (by cases t <;> decide), hU, wrapInt_val]
+        exact hqv
+      have hrun : sameDiv u (unsigned (abs b)) = .ok q := by
+        change JuliaLean.base.div.divBitIntegerMode u' b' .ToZero = _
+        exact hq
+      refine ⟨lit t.toUnsigned qv, ?_, (lit_of_fits hqt).trans (by dsimp only [qv]; rw [hu])⟩
+      have huv : lit t.toUnsigned u.val = u := Subtype.ext (lit_of_fits u.property)
+      have hbv : lit .i64 b.val = b := Subtype.ext (lit_of_fits b.property)
+      simp only [d, quotient, hs, show IntTy.i64.signed = true from rfl, Bool.false_eq_true,
+        ite_false, huv, hbv, JuliaLean.base.int.div_Unsigned_BitSigned,
+        JuliaLean.base.int.Generic.div_Unsigned_BitSigned, hrun, Bind.bind, Except.bind,
+        Pure.pure, Except.pure, Except.map]
+      change Except.ok (lit t.toUnsigned q'.val) = _
+      rw [hq']
+    have h := nativePositiveRaw (JInt.convert IntTy.i64.name .i64) d x base b
+      (by omega) (convert_ok _ _ hfit) hx run
+    rw [hv] at h
+    simpa only [fixedZeroBigBase, ndigitsZero, id_eq, if_neg (show ¬ base < -1 by omega),
+      if_pos (show 1 < base by omega)] using h
+  · let z := if !t.signed then -(x.val / (-base)) else x.val
+    let off : Nat := if !t.signed && decide (x.val ≠ 0) then 1 else 0
+    have hzs : ReasonableInt z := by
+      dsimp only [z]
+      split
+      · exact negative_next_small x.val (-base) (by omega) hx
+      · exact hx
+    have hstart : (if !t.signed then do
+        let q ← (bigFloor x.val (-base)).map (lit t)
+        pure (-q.val, lit .i64 (if x.val = 0 then 0 else 1))
+      else pure (x.val, lit .i64 0)) = .ok (z, lit .i64 off) := by
+      cases ht : t.signed
+      · have hq := (floor_bounds x (-base) (by omega)).1
+        have hf : bigFloor x.val (-base) = .ok (x.val / (-base)) := by
+          rw [bigFloor_eq_fdiv _ _ (by omega), Int.fdiv_eq_ediv_of_nonneg _ (by omega)]
+        simp only [ht, Bool.not_false, ite_true, hf, Except.map, Bind.bind, Except.bind,
+          Pure.pure, Except.pure, lit_of_fits hq, z, off, Bool.true_and]
+        by_cases h : x.val = 0 <;> simp [h]
+      · simp [z, off, ht, Pure.pure, Except.pure]
+    have hrun := negative_count Subtype.val (!t.signed) Int.neg
+      (fun n b => (bigFloor n.val b).map (lit t)) Subtype.val Subtype.val bigCeiling x base
+      (-base) z off hzs (by dsimp [off]; split <;> omega) (fun _ => True) trivial
+      (fun q _ => ⟨by simpa only [Int.neg_neg] using RTier.bigCeiling_negative q (-base) (by omega),
+        trivial⟩) hstart
+    have hmath := negative_core_count x.val (-base) (by omega) (!t.signed) (by
+      intro h
+      have ht : t.signed = false := by cases ht : t.signed <;> simp_all
+      exact nonneg_of_unsigned ht x)
+    simp only [Int.neg_neg] at hmath
+    refine ⟨_, hrun.1, ?_, hmath⟩
+    simpa only [fixedZeroBigBase, ndigitsZero, id_eq, if_pos (show base < -1 by omega)] using hrun.2
+
+private theorem fixedBigRoundtrip {t p : IntTy} (n : JInt t) (base : Int) (pad : JInt p)
+    (hn : ReasonableJInt n) (hbr : ReasonableInt base) (hp : ReasonableJInt pad)
+    (hb : 2 ≤ base.natAbs) :
+    ∃ a, fixedDigitsBigBase n base pad = .ok a ∧ evalpoly base a.values = n.val ∧
+      DigitCount n.val base pad.val a.values.length ∧ DigitRange n.val base a.values := by
+  obtain ⟨k, hk, hr, hc⟩ := raw_padded fixedZeroBigBase Subtype.val n base pad n.val base
+    (by omega) hp (fixedBigRaw n base hn hbr hb)
+  let v : Vector Int := ⟨1, List.replicate k 0, []⟩
+  have hv : v.values.length = k := List.length_replicate
+  have hfit := reasonable_fits base hbr
+  obtain ⟨a, ha, hlen, hl⟩ := fixed_input_fill digitPowerRadix n base v (by rw [hv]; exact hk)
+    hb hfit (fun h => (isPowerTwoExact_proven.1 ..).mpr (by
+      rw [lit_of_fits hfit]; exact (isPowerTwoExact_proven.2 base).mp h))
+    bigDivrem bigFldmod (fun h x => bigDivrem_eq x base (by omega))
+    (fun h x => RTier.bigFldmod_positive x (-base) (by omega))
+  rw [hv] at hlen hl
+  have ha' : fixedDigitsBangBigBase v n base = .ok a := ha
+  have hval : (a.values.map id) = if 0 < base then JuliaLean.ParsePrint.IntPrint.divremDigits base k n.val
+      else JuliaLean.ParsePrint.IntPrint.negDigits base k n.val := by simpa only [List.map_id] using hl
+  obtain ⟨out, hrun, hpoly, hcnt, hrg⟩ := roundtrip_of_plan Subtype.val id Subtype.val id 0
+    fixedNdigitsBigBase fixedDigitsBangBigBase n base pad k (by change base ≠ 0; omega) hk hr hc
+    ⟨a, ha', hlen, hval⟩
+  simp only [List.map_id, id_eq] at hpoly hrg
+  exact ⟨out, hrun, (evalpoly_eq_horner ..).trans hpoly, (count_eq_helper ..).2 hcnt, hrg⟩
+
+theorem DigitsRoundtripReasonable_proven : DigitsRoundtripReasonable := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro t b p e n base pad hn hbr hp hb he hes
+    have hf : fits .i64 base.val := reasonable_fits base.val hbr
+    have hpad := (reasonable_fits pad.val hp).2
+    rw [if_neg (by simp [hf]), if_neg (by omega)]
+    exact nativeRoundtrip n base pad hn hbr hp hb he hes
+  · intro decimal n base pad hn hbr hp hb
+    have hf : fits .i64 base := reasonable_fits base hbr
+    have hpad := (reasonable_fits pad hp).2
+    rw [if_neg (by simp [hf]), if_neg (by omega)]
+    exact bigRoundtrip decimal n base pad hn hbr hp hb
+  · intro decimal b p e n base pad hn hbr hp hb he hs _ _ hne
+    exact bigFixedRoundtrip decimal n base pad hn hbr hp hb he hs (fun h => hne h.1 h.2)
+  · intro t p n base pad hn hbr hp hb _ _
+    exact fixedBigRoundtrip n base pad hn hbr hp hb
+
+end approvedLayer2
+
+private def withReasonableTier (e : Entry) (rp weaken thm : Lean.Name)
+    (status : JuliaLean.Registry.Status) : Entry :=
+  { e with rprop := some rp, rweaken := some weaken, rthm := some thm, rstatus := status }
+
+open RTier
+
 private def originalEntries : List Entry := [
   provenEntry "intarith-number-gcd-typemin-overflow" ["gcd"]
     "Every signed width rejects the unrepresentable gcd(typemin,typemin)."
     "base/intfuncs.jl:53-66" ``GcdTypeminOverflow ``gcdTypeminOverflow_proven,
-  refutedEntry "intarith-number-lcm-mixed-typemin" ["lcm(::Unsigned,::Signed)"]
+  withReasonableTier (refutedEntry "intarith-number-lcm-mixed-typemin" ["lcm(::Unsigned,::Signed)"]
     "A representable mixed UInt16/Int8 lcm returns its mathematical result."
     "base/intfuncs.jl:100-104,146-160" ``MixedLcmRepresentable ``mixedLcmRepresentable_refuted
     "related: open #59660; merged #59628 and #59678 (issues/PR queries: lcm typemin unsigned; lcm InexactError; lcm signed unsigned; lcm; gcdx)"
-    "lcm(UInt16(1),Int8(-128)) throws InexactError; reversed arguments return UInt16(128).",
-  refutedEntry "intarith-number-gcdx-strict-bounds" ["gcdx"]
+    "lcm(UInt16(1),Int8(-128)) throws InexactError; reversed arguments return UInt16(128).")
+    ``MixedLcmRepresentableReasonable ``MixedLcmRepresentableReasonable_weaken ``MixedLcmRepresentableReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "intarith-number-gcdx-strict-bounds" ["gcdx"]
     "For signed nonzero inputs with representable gcd, gcdx satisfies the exact Bezout identity and documented strict coefficient bounds; unrepresentable gcds raise DomainError."
     "base/intfuncs.jl:196-198,228-230" ``GcdxStrictBounds ``gcdxStrictBounds_refuted
     "none found (issues and PRs: gcdx coefficients minimal; gcdx bounds)"
-    "gcdx(2, 2) = (2, 0, 1), so |v| < |a/d| reads 1 < 1.",
+    "gcdx(2, 2) = (2, 0, 1), so |v| < |a/d| reads 1 < 1.")
+    ``GcdxStrictBoundsReasonable ``GcdxStrictBoundsReasonable_weaken ``GcdxStrictBoundsReasonable_refuted .refuted,
   provenEntry "intarith-number-invmod-ring-uint8" ["invmod(::UInt8)", "invmod(n,UInt8)"]
     "All unsigned-width odd inputs have a multiplicative inverse; all even inputs throw DomainError."
     "base/intfuncs.jl:347-357,370-382" ``RingInverseUnsigned ``opusRing.ringInverseUnsigned_proven,
@@ -16883,24 +20332,28 @@ private def originalEntries : List Entry := [
   entry "intarith-number-powermod-negative-modulus" ["powermod", "multiplicativeinverse"]
     "For nonnegative exponents and nonzero moduli, powermod equals exact exponentiation followed by floored mod."
     "base/intfuncs.jl:504,542-578" ``PowermodNonnegative,
-  refutedEntry "intarith-powers-nextpow-overflow" ["nextpow", "_nextpow2"]
+  withReasonableTier (refutedEntry "intarith-powers-nextpow-overflow" ["nextpow", "_nextpow2"]
     "For positive integer x, a successful nextpow(2,x) is not less than x."
     "base/intfuncs.jl:627-631" ``NextpowLowerBound ``nextpowLowerBound_refuted
     "#45880 (also #59681; searched issues nextpow overflow, nextpow typemax; PRs nextpow overflow, nextpow typemax)"
-    "Int8(65) returns Int8(-128); UInt8(255) returns zero.",
-  refutedEntry "intarith-powers-negative-base-typemin" ["ndigits", "ndigits0znb"]
+    "Int8(65) returns Int8(-128); UInt8(255) returns zero.")
+    ``NextpowLowerBoundReasonable ``NextpowLowerBoundReasonable_weaken ``NextpowLowerBoundReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "intarith-powers-negative-base-typemin" ["ndigits", "ndigits0znb"]
     "An unsigned positive value smaller than the magnitude of a valid negative base needs one digit."
     "base/intfuncs.jl:746-758,874" ``NegativeBaseTypeminBehavior ``negativeBaseTypeminBehavior_refuted
     "none found (issues: ndigits typemin; ndigits negative unsigned; PRs: ndigits typemin; ndigits base). #29183 concerns a different signed conversion bug."
-    "ndigits(UInt8(1),base=typemin(Int8)) is 2, expected 1.",
+    "ndigits(UInt8(1),base=typemin(Int8)) is 2, expected 1.")
+    ``NegativeBaseTypeminBehaviorAbstractReasonable ``NegativeBaseTypeminBehaviorAbstractReasonable_weaken
+    ``NegativeBaseTypeminBehaviorAbstractReasonable_refuted .refuted,
   { (entry "intfuncs-ndigits-signed-typemin-base" ["ndigits0z(x::Integer, b::Integer)", "ndigits(x::Integer; base::Integer=10, pad::Integer=1)"]
     "With a signed input and same-type typemin base, ndigits0z returns zero for zero, one for positive values, and two for negative values; ndigits returns max(pad, count)."
     "base/intfuncs.jl:746-758,829-838,874" ``SignedTypeminBaseBehavior) with status := .proven, thm := some ``JuliaLean.Proofs.base.intfuncs.signedTypeminBaseBehavior_proven },
-  refutedEntry "intarith-powers-large-base" ["ndigits", "ndigits0zpb"]
+  withReasonableTier (refutedEntry "intarith-powers-large-base" ["ndigits", "ndigits0zpb"]
     "For a valid positive integer base, a positive value below the base has one digit."
     "base/intfuncs.jl:764-786" ``LargeBaseSingleDigit ``largeBaseSingleDigit_refuted
     "none found (issues: ndigits InexactError; ndigits Int128 base; PRs: ndigits InexactError; ndigits base)"
-    "ndigits(1,base=Int128(2)^63) throws InexactError although the documented base restriction permits it.",
+    "ndigits(1,base=Int128(2)^63) throws InexactError although the documented base restriction permits it.")
+    ``LargeBaseSingleDigitReasonable ``LargeBaseSingleDigitReasonable_weaken ``LargeBaseSingleDigitReasonable_proven .proven,
   provenEntry "intarith-powers-log-seed-correction" ["nextpow"]
     "An integer nextpow log seed at most one exponent away yields the mathematically smallest power not below x, when the three computed candidate powers are exact and increasing."
     "base/intfuncs.jl:629-630,657-669" ``NextpowSeedCorrection ``nextpowSeedCorrection_proven,
@@ -16915,30 +20368,40 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:1047-1070; base/gmp.jl:48-57,68-71" ``holdRestated.BaseStringPositive) with status := .todo, thm := none, notes := "64-bit platform: BigInt uses 64-bit GMP limbs." },
   { (entry "parseprint-digits-fill-low-order" ["digits!", "digits"]
     "When digits!(a, n; base) succeeds, it fills length(a) digits of magnitude below |base| (nonnegative for negative bases) whose value sum(a[k]*base^(k-1)) is congruent to n modulo base^length(a)."
-    "base/intfuncs.jl:1172-1174, 1224-1228" ``DigitsFillLowOrder) with status := .todo, thm := none, notes := "Prop admits a UInt64 destination of length 2^59+1; wrapped shift counts repeat a digit, outside constructible Julia storage." },
-  refutedEntry "parseprint-digits-typemin-base" ["digits!", "digits"]
+    "base/intfuncs.jl:1172-1174, 1224-1228" ``DigitsFillLowOrder) with
+    notes := "The model admits a UInt64 destination of length 2^59+1. Wrapped shift counts repeat a digit, outside constructible Julia storage.",
+    rprop := some ``DigitsFillLowOrderReasonable, rweaken := some ``DigitsFillLowOrderReasonable_weaken,
+    rstatus := .proven, rthm := some ``DigitsFillLowOrderReasonable_proven },
+  withReasonableTier (refutedEntry "parseprint-digits-typemin-base" ["digits!", "digits"]
     "digits(n; base) succeeds for every Int base with base >= 2 or base <= -2, the restriction its error message states."
     "base/intfuncs.jl:1249-1281" ``DigitsValidBase ``digitsValidBase_refuted
     "none found; related #64125 (ndigits with a typemin base). Searched issues: digits typemin; digits base typemin; digits DomainError base; abs(base) overflow; PRs: digits base; digits typemin"
-    "digits(5; base=typemin(Int)) throws DomainError because abs(typemin) wraps.",
-  refutedEntry "parseprint-string-negative-base-unsigned" ["string(::Integer; base, pad)", "Base._base"]
+    "digits(5; base=typemin(Int)) throws DomainError because abs(typemin) wraps.")
+    ``DigitsValidBaseAbstractReasonable ``DigitsValidBaseAbstractReasonable_weaken
+    ``DigitsValidBaseAbstractReasonable_proven .proven,
+  withReasonableTier (refutedEntry "parseprint-string-negative-base-unsigned" ["string(::Integer; base, pad)", "Base._base"]
     "string(n; base=b) succeeds for every integer n and every negative base -62 <= b <= -2."
     "base/intfuncs.jl:1047-1070,1101-1109" ``StringNegativeBase ``stringNegativeBase_refuted
     "none found; related #29183 (same conversion in digits, fixed). Searched issues: string negative base; negative base unsigned; string base InexactError; convert Signed string base; PRs: negative base; negative base string"
-    "string(UInt8(200); base=-2) throws InexactError convert(Int8, 0xc8).",
-  refutedEntry "mathfuncs-prevpow-float32-overflow" ["prevpow(::Float32, ::Float64)"]
+    "string(UInt8(200); base=-2) throws InexactError convert(Int8, 0xc8).")
+    ``StringNegativeBaseAbstractReasonable ``StringNegativeBaseAbstractReasonable_weaken
+    ``StringNegativeBaseAbstractReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "mathfuncs-prevpow-float32-overflow" ["prevpow(::Float32, ::Float64)"]
     "prevpow(a, x) <= x for every finite Float32 a > 1 and finite Float64 x >= 1."
     "base/intfuncs.jl:694-713 (prevpow docstring: the largest a^n not greater than x)" ``PrevpowFloat32Bound ``prevpowFloat32Bound_refuted
     "none found (queries: prevpow float, prevpow Float32, prevpow overflow, prevpow Inf); related #59681 (closed), #57906 (closed)"
-    "prevpow(2.0f0, 1.0e39) === Inf32: a^n overflows Float32 and only n-1 is tried.",
+    "prevpow(2.0f0, 1.0e39) === Inf32: a^n overflows Float32 and only n-1 is tried.")
+    ``PrevpowFloat32BoundReasonable ``PrevpowFloat32BoundReasonable_weaken ``PrevpowFloat32BoundReasonable_refuted .refuted,
   entry "memsafety-intfuncs-formatting" ["bin", "oct", "append_c_digits", "append_nine_digits", "dec", "hex", "_base", "bitstring"]
     "Every integer formatter store and table access stays within its allocated buffer or source table."
     "base/intfuncs.jl:878-1165; JuliaLean.ParsePrint.IntPrint source model" ``FormattingMemorySafeFull,
-  refutedEntry "combinatorics-binomial-typemin" ["binomial(::T, ::T) where T<:Integer"]
+  withReasonableTier (refutedEntry "combinatorics-binomial-typemin" ["binomial(::T, ::T) where T<:Integer"]
     "For every fixed-width integer type, binomial returns the exact generalized coefficient when representable and OverflowError exactly otherwise."
     "base/intfuncs.jl:1339-1402 (binomial docstring and implementation)" ``BinomialExactAndOverflow ``binomialExactAndOverflow_refuted
     "none found (queries: binomial typemin, binomial -9223372036854775808, binomial negative overflow)"
-    "binomial(typemin(T), one(T)) returns zero for all five signed widths instead of typemin(T).",
+    "binomial(typemin(T), one(T)) returns zero for all five signed widths instead of typemin(T).")
+    ``BinomialExactAndOverflowReasonable ``BinomialExactAndOverflowReasonable_weaken
+    ``BinomialExactAndOverflowReasonable_refuted .refuted,
   provenEntry "combinatorics-binomial-nonnegative-edges" ["binomial(::T, ::T) where T<:Integer"]
     "For every nonnegative fixed-width n, binomial(n,k) is zero for k<0 or k>n and one for k=0."
     "base/intfuncs.jl:1342-1349,1377,1385-1386" ``BinomialNonnegativeEdges ``binomialNonnegativeEdges_proven,
@@ -16947,23 +20410,28 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:1342-1354,1373" ``holdRestated.BinomialMixedExact) with
     status := .refuted,
     thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.binomialMixedExact_refuted,
+    rprop := some ``BinomialMixedExactReasonable, rweaken := some ``BinomialMixedExactReasonable_weaken,
+    rstatus := .refuted, rthm := some ``BinomialMixedExactReasonable_refuted,
     issue := "none found (same typemin negation overflow defect as combinatorics-binomial-typemin)",
     notes := "binomial(typemin(Int8), Int8(1)) returns zero instead of typemin(Int8)." },
-  refutedEntry "intfuncscov-gcd-mixed-typemin" ["_promote_mixed_signs", "gcd(::Signed,::Unsigned)", "gcd(::Unsigned,::Signed)", "lcm(::Signed,::Unsigned)", "gcdx(::Signed,::Unsigned)", "gcdx(::Unsigned,::Signed)"]
+  withReasonableTier (refutedEntry "intfuncscov-gcd-mixed-typemin" ["_promote_mixed_signs", "gcd(::Signed,::Unsigned)", "gcd(::Unsigned,::Signed)", "lcm(::Signed,::Unsigned)", "gcdx(::Signed,::Unsigned)", "gcdx(::Unsigned,::Signed)"]
     "A signed typemin and same-width unsigned value have a representable gcd, lcm, and Bezout result in their promoted type."
     "base/intfuncs.jl:8,100,146-160,192-198,276-284" ``MixedGcdRepresentable ``mixedGcdRepresentable_refuted
     "duplicate #59660; queries: gcd typemin, gcd InexactError, gcd unsigned signed, _promote_mixed_signs"
-    "Same-width signed typemin reaches abs(a % signed(R)) and throws InexactError before promotion.",
-  refutedEntry "intfuncscov-gcd-array-typemin" ["gcd(::AbstractArray{<:Integer})"]
+    "Same-width signed typemin reaches abs(a % signed(R)) and throws InexactError before promotion.")
+    ``MixedGcdRepresentableReasonable ``MixedGcdRepresentableReasonable_weaken ``MixedGcdRepresentableReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "intfuncscov-gcd-array-typemin" ["gcd(::AbstractArray{<:Integer})"]
     "The gcd of an integer array returns its representable mathematical gcd."
     "base/intfuncs.jl:178-187" ``GcdArrayRepresentable ``gcdArrayRepresentable_refuted
     "related #59660; queries: gcd typemin, gcd array OverflowError"
-    "Starting the fold at zero makes a leading typemin throw before a later element reduces the gcd.",
-  refutedEntry "intfuncs-gcd-array-real" ["gcd(abc::AbstractArray{<:Real})"]
+    "Starting the fold at zero makes a leading typemin throw before a later element reduces the gcd.")
+    ``GcdArrayRepresentableReasonable ``GcdArrayRepresentableReasonable_weaken ``GcdArrayRepresentableReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "intfuncs-gcd-array-real" ["gcd(abc::AbstractArray{<:Real})"]
     "For normalized native rational arrays, gcd rejects non-finite components and otherwise returns the exact or overflow numerator-gcd/denominator-lcm result."
-    "base/intfuncs.jl:166" ``approvedRound5.GcdArrayRealNative ``approvedRound5.gcdArrayRealNative_refuted
+    "base/intfuncs.jl:166" ``approvedLayer5.GcdArrayRealNative ``approvedLayer5.gcdArrayRealNative_refuted
     "related #34411; queries: gcd rational array typemin; gcd rational array overflow; gcd rational typemin array"
-    "gcd([typemin(Int8)//1, Int8(3)//1]) throws OverflowError while folding the initial zero, although the final numerator gcd is 1.",
+    "gcd([typemin(Int8)//1, Int8(3)//1]) throws OverflowError while folding the initial zero, although the final numerator gcd is 1.")
+    ``GcdArrayRealNativeReasonable ``GcdArrayRealNativeReasonable_weaken ``GcdArrayRealNativeReasonable_refuted .refuted,
   provenEntry "intfuncs-gcd-exact" ["gcd(a::T, b::T) where T<:BitInteger"]
     "At every BitInteger width and sign, gcd returns the nonnegative mathematical greatest common divisor, including both zero cases, or OverflowError exactly when it cannot be represented."
     "base/intfuncs.jl:53-64" ``GcdExact ``opusBinGcd.gcdExact_proven,
@@ -16991,14 +20459,19 @@ private def originalEntries : List Entry := [
   { (entry "intfuncs-gcd-lcm-nary" ["gcd(a::Real, b::Real, c::Real...)", "lcm(a::Real, b::Real, c::Real...)"]
     "N-ary gcd and lcm compute the mathematical gcd and lcm of the whole argument list for integers and rationals."
     "base/intfuncs.jl:161,162" ``GcdLcmNaryExact) with status := .proven, thm := some ``JuliaLean.Proofs.base.intfuncs.gcdLcmNaryExact_proven },
-  refutedEntry "intfuncs-lcm-array" ["lcm(abc::AbstractArray{<:Real})"]
+  withReasonableTier (refutedEntry "intfuncs-lcm-array" ["lcm(abc::AbstractArray{<:Real})"]
     "Integer array lcm returns the exact mathematical result for BigInt inputs and the fixed-width result or OverflowError for native integer arrays."
-    "base/intfuncs.jl:167-176" ``approvedRound5.LcmArrayExact ``approvedRound5.lcmArrayExact_refuted
+    "base/intfuncs.jl:167-176" ``approvedLayer5.LcmArrayExact ``approvedLayer5.lcmArrayExact_refuted
     "related #34411 (array gcd/lcm methods), #50486 (integer overflow); searched lcm array typemin, lcm Int8 typemin, lcm singleton typemin; no direct matching issue found"
-    "lcm(Int8[typemin(Int8)]) returns typemin(Int8), though its mathematical lcm is 128.",
+    "lcm(Int8[typemin(Int8)]) returns typemin(Int8), though its mathematical lcm is 128.")
+    ``LcmArrayExactReasonable ``LcmArrayExactReasonable_weaken ``LcmArrayExactReasonable_refuted .refuted,
   { (entry "intfuncs-lcm-array-real" ["lcm(abc::AbstractArray{<:Real})"]
     "For normalized native rational arrays, lcm returns some error for empty arrays and mixed finite/infinite values, otherwise returning the exact or overflow numerator/denominator result."
-    "base/intfuncs.jl:100-104,123-130,167-176; doc/src/manual/mathematical-operations.md:625" ``approvedRound5.LcmArrayRealNativeAnyError) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsLcmArrayReal_refuted, issue := "bugs/intfuncs-lcm-array-real.yaml" },
+    "base/intfuncs.jl:100-104,123-130,167-176; doc/src/manual/mathematical-operations.md:625" ``approvedLayer5.LcmArrayRealNativeAnyError) with
+    status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsLcmArrayReal_refuted,
+    issue := "bugs/intfuncs-lcm-array-real.yaml",
+    rprop := some ``LcmArrayRealNativeReasonable, rweaken := some ``LcmArrayRealNativeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``LcmArrayRealNativeReasonable_refuted },
   provenEntry "intfuncs-gcdx-bezout" ["gcdx(a::T, b::T) where {T<:Integer}"]
     "gcdx returns the mathematical nonnegative gcd and coefficients satisfying Bezout for arbitrary-precision and fixed-width integers."
     "base/intfuncs.jl:235-260" ``GcdxBezout ``opusGcdx.gcdxBezout_proven,
@@ -17007,10 +20480,10 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:235-260" ``GcdxUnrepresentable ``gcdxUnrepresentable_proven,
   provenEntry "intfuncs-gcdx-unary" ["gcdx(a::Real)"]
     "Unary gcdx returns exact magnitude and a coefficient satisfying the signed Bezout or unsigned modular identity for fixed-width integers, BigInt, and valid BigInt rationals; an unrepresentable fixed-width magnitude raises OverflowError."
-    "base/intfuncs.jl:263" ``approvedRound5.GcdxUnaryAvailable ``approvedRound5.gcdxUnaryAvailable_proven,
+    "base/intfuncs.jl:263" ``approvedLayer5.GcdxUnaryAvailable ``approvedLayer5.gcdxUnaryAvailable_proven,
   { (entry "intfuncs-gcdx-nary" ["gcdx(a::Real, b::Real, cs::Real...)"]
     "When each left-to-right gcd prefix fits, n-ary gcdx returns one coefficient per argument and a Bezout identity; the first unrepresentable prefix raises DomainError."
-    "base/intfuncs.jl:264-274" ``GcdxNaryBezout) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsGcdxNary_proven },
+    "base/intfuncs.jl:264-274" ``GcdxNaryBezout) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsGcdxNary_proven },
   provenEntry "intfuncs-gcdx-mixed" ["gcdx(a::Signed, b::Unsigned)", "gcdx(a::Unsigned, b::Signed)"]
     "Mixed-sign gcdx returns the mathematical gcd and valid Bezout coefficients in the promoted type whenever promotion and the gcd fit."
     "base/intfuncs.jl:276-281,282-285" ``GcdxMixedBezout ``opusMixed.gcdxMixedBezout_proven,
@@ -17019,10 +20492,10 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:189,190" ``BezoutUpdateRing ``bezoutUpdateRing_proven,
   { (entry "intfuncs-bezout-coefficient" ["_bezout_coef(n, m)"]
     "The Bezout coefficient helper returns an inverse coefficient for nonzero coprime inputs and throws DomainError for a non-unit gcd."
-    "base/intfuncs.jl:337-341" ``BezoutCoefficient) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsBezoutCoefficient_proven },
+    "base/intfuncs.jl:337-341" ``BezoutCoefficient) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsBezoutCoefficient_proven },
   { (entry "intfuncs-ring-inverse-type" ["invmod(n::Integer, ::Type{T}) where {T<:BitInteger}"]
     "The type-modulus inverse exists exactly for odd inputs and satisfies multiplication congruence modulo two to the target width, for every source and target width and sign."
-    "base/intfuncs.jl:370" ``RingInverseType) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsRingInverseType_proven },
+    "base/intfuncs.jl:370" ``RingInverseType) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsRingInverseType_proven },
   provenEntry "intfuncs-power-exact" ["power_by_squaring(x_, p::Integer; mul=*)", "^(x::T, p::T) where {T<:Integer}", "^(x::Number, p::Integer)"]
     "Every nonnegative fixed-width integer exponent produces the exact integer power reduced to the base type modulus, at every width and sign."
     "base/intfuncs.jl:399-443,450,451" ``IntegerPowerExact ``integerPowerExact_proven,
@@ -17061,10 +20534,11 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:622" ``NumberPowerTwo ``numberPowerTwo_proven,
   { (entry "intfuncs-nextpow-exact" ["_nextpow2(x::Unsigned)", "_nextpow2(x::Integer)", "nextpow(a::Real, x::Real)"]
     "Under the ceiling-log rounding law, nextpow returns the least representable nonnegative power not below a positive input, and rejects nonpositive inputs, bases at most one, or inputs beyond a non-binary base type with DomainError."
-    "base/intfuncs.jl:589,590,649-669" ``holdRestated.NextpowExact) with status := .todo, thm := none, notes := "" },
+    "base/intfuncs.jl:589,590,649-669" ``holdRestated.NextpowExact) with
+    status := .proven, thm := some ``holdRestated.NextpowExact_proven },
   provenEntry "intfuncs-prevpow-exact" ["_prevpow2(x::Unsigned)", "_prevpow2(x::Integer)", "prevpow(a::T, x::Real) where T <: Real"]
     "prevpow returns the greatest nonnegative power not above an input at least one, or the documented DomainError when the non-binary base type cannot cover the input."
-    "base/intfuncs.jl:591,592,694-713" ``PrevpowExact ``approvedRound3.prevpowExact_proven,
+    "base/intfuncs.jl:591,592,694-713" ``PrevpowExact ``approvedLayer3.prevpowExact_proven,
   provenEntry "intfuncs-prevpow-two" ["_prevpow2(x::Unsigned)", "_prevpow2(x::Integer)"]
     "The base-two predecessor is the unique power of two no greater than the positive input and with its successor greater than the input, at every width and sign."
     "base/intfuncs.jl:591,592" ``PrevpowTwoExact ``prevpowTwoExact_proven,
@@ -17076,10 +20550,10 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:829-838,874" ``NdigitsZeroAndDomain ``ndigitsZeroAndDomain_proven,
   provenEntry "intfuncs-decimal-count" ["bit_ndigits0z(x::Base.BitUnsigned64)", "bit_ndigits0z(x::UInt128)"]
     "Both decimal-table implementations return the mathematically minimal decimal digit count, including zero, at every unsigned width."
-    "base/intfuncs.jl:725-729,730-737" ``DecimalDigitCount ``JuliaLean.ChatGPT.Batch9.Group16.IntfuncsDecimalCount_proven,
+    "base/intfuncs.jl:725-729,730-737" ``DecimalDigitCount ``JuliaLean.Derived.Topic9.Group16.IntfuncsDecimalCount_proven,
   provenEntry "intfuncs-decimal-input-count" ["ndigits0z(x::BitSigned)", "ndigits0z(x::BitUnsigned)"]
     "Default decimal digit counting counts the magnitude of signed or unsigned inputs, including signed typemin."
-    "base/intfuncs.jl:739,740" ``DecimalInputDigitCount ``JuliaLean.ChatGPT.Batch9.Group16.IntfuncsDecimalInputCount_proven,
+    "base/intfuncs.jl:739,740" ``DecimalInputDigitCount ``JuliaLean.Derived.Topic9.Group16.IntfuncsDecimalInputCount_proven,
   entry "intfuncs-decimal-generic" ["ndigits0z(x::Integer)"]
     "The generic default-base method returns the exact minimal decimal digit count for every Integer, including arbitrary-precision values."
     "base/intfuncs.jl:741" ``DefaultDecimalGeneric,
@@ -17097,7 +20571,7 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:1249-1281" ``DigitsErrors ``digitsErrors_proven,
   { (entry "intfuncs-formatting-writers" ["bin(x::Unsigned, pad::Int, neg::Bool)", "oct(x::Unsigned, pad::Int, neg::Bool)", "hex(x::Unsigned, pad::Int, neg::Bool)"]
     "Native unsigned bin, oct and hex return a signed or unsigned numeral that decodes to the input with the requested minimal padding; signed maximum-padding allocation errors are explicit."
-    "base/intfuncs.jl:878-920,1020-1042" ``approvedRound6.FormattingWritersAvailable) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsFormattingWriters_proven },
+    "base/intfuncs.jl:878-920,1020-1042" ``approvedLayer6.FormattingWritersAvailable) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsFormattingWriters_proven },
   { (entry "intfuncs-append-decimal" ["append_c_digits(olength::Int, digits::Unsigned, buf, pos::Int)"]
     "append_c_digits writes exactly the requested padded decimal segment, preserves surrounding bytes, keeps stores inside the segment, and returns pos plus length using wrapping native Int addition."
     "base/intfuncs.jl:938-952" ``holdRestated.AppendDecimalDigits) with status := .todo, thm := none, notes := "" },
@@ -17115,7 +20589,7 @@ private def originalEntries : List Entry := [
     "base/intfuncs.jl:1121" ``BoolStrings ``boolStrings_proven,
   { (entry "intfuncs-bitstring" ["bitstring(x::T) where {T}"]
     "Every fixed-width integer bitstring has exactly the type width and gives every two's-complement bit in most-significant-first order."
-    "base/intfuncs.jl:1140-1167" ``BitstringExact) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsBitstring_proven },
+    "base/intfuncs.jl:1140-1167" ``BitstringExact) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsBitstring_proven },
   entry "intfuncs-bitstring-primitive" ["bitstring(x::T) where {T}"]
     "For every primitive type and bit width, bitstring gives every representation bit in most-significant-first order under the bitcast, extension, truncation, and logical-shift interfaces."
     "base/intfuncs.jl:1140-1167" ``PrimitiveBitstring,
@@ -17235,105 +20709,131 @@ private def approvedIds : List String := [
 ]
 
 private def revisedEntries : List Entry := [
-  refutedEntry "intfuncs-gcdx-nary-signed-bezout" ["gcdx(a::Real, b::Real, cs::Real...)"]
+  withReasonableTier (refutedEntry "intfuncs-prevpow-unsigned-overflow" ["prevpow(a::T, x::Real) where T <: Real"]
+    "For every valid native integer base and input, a nonnegative floor-log seed within one exponent of the exact predecessor gives that exact greatest power, with DomainError retained beyond a non-binary base type's range and no trial-power-fit assumption."
+    "base/intfuncs.jl:674-675,694-713" ``PrevpowRoundedSeedExact ``prevpowRoundedSeedExact_refuted
+    "No exact duplicate found (issues/PRs: prevpow; prevpow UInt64; prevpow typemax; prevpow overflow; PRs: prevpow UInt). Related merged PRs #43410 and #45067; related closed issue #59681 and open issue #45880."
+    "Both pinned runtimes round log(UInt64(4),typemax(UInt64)) to 32.0 and return UInt64(0), although the exact greatest power is UInt64(1)<<62.")
+    ``PrevpowRoundedSeedExactReasonable ``PrevpowRoundedSeedExactReasonable_weaken ``PrevpowRoundedSeedExactReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "intfuncs-gcdx-nary-signed-bezout" ["gcdx(a::Real, b::Real, cs::Real...)"]
     "For every signed native width and arbitrary operands, a successful n-ary gcdx result satisfies the exact mathematical integer Bezout identity with its returned coefficients."
     "base/intfuncs.jl:196-204,228-233,264-274"
     ``GcdxNarySignedExactBezout ``gcdxNarySignedExactBezout_refuted
     "Related PR #59678; no exact upstream duplicate found in the limited search."
-    "gcdx(Int8(30),Int8(34),Int8(35)) returns (1,120,119,1); the exact coefficient sum is 7681, while native wrapping arithmetic gives 1.",
+    "gcdx(Int8(30),Int8(34),Int8(35)) returns (1,120,119,1); the exact coefficient sum is 7681, while native wrapping arithmetic gives 1.")
+    ``GcdxNarySignedExactBezoutReasonable ``GcdxNarySignedExactBezoutReasonable_weaken
+    ``GcdxNarySignedExactBezoutReasonable_refuted .refuted,
   provenEntry "intarith-number-invmod-byte-range" ["invmod"]
     "At every source and modulus width and sign, invmod returns a modular inverse in the documented truncated-division range exactly for a nonzero coprime modulus, and otherwise throws DomainError."
-    "base/intfuncs.jl:292-294,309" ``approvedRound2.InvmodAllWidths ``opusInvmodW.invmodAllWidths_proven,
+    "base/intfuncs.jl:292-294,309" ``approvedLayer2.InvmodAllWidths ``opusInvmodW.invmodAllWidths_proven,
   provenEntry "intarith-number-invmod-uint128-range" ["invmod"]
     "At every source and modulus width and sign, invmod returns a modular inverse in the documented truncated-division range exactly for a nonzero coprime modulus, and otherwise throws DomainError."
-    "base/intfuncs.jl:292-294,328-332; base/gmp.jl:676-687" ``approvedRound2.InvmodAllWidths ``opusInvmodW.invmodAllWidths_proven,
+    "base/intfuncs.jl:292-294,328-332; base/gmp.jl:676-687" ``approvedLayer2.InvmodAllWidths ``opusInvmodW.invmodAllWidths_proven,
   provenEntry "intarith-number-powermod-int128-typemin" ["powermod"]
     "At every signed width, every odd residue raised to the typemin exponent modulo typemin returns typemin plus one."
-    "base/intfuncs.jl:504,587; base/gmp.jl:669-674" ``approvedRound2.PowermodTypeminResidue ``opusPowNeg.powermodTypeminResidue_proven,
+    "base/intfuncs.jl:504,587; base/gmp.jl:669-674" ``approvedLayer2.PowermodTypeminResidue ``opusPowNeg.powermodTypeminResidue_proven,
   provenEntry "intarith-number-powermod-typemin-negative" ["powermod"]
     "At every signed width, every odd residue raised to the typemin exponent modulo typemin returns typemin plus one."
-    "base/intfuncs.jl:504,530-537" ``approvedRound2.PowermodTypeminResidue ``opusPowNeg.powermodTypeminResidue_proven,
-  refutedEntry "intarith-powers-negative-base-typemin" ["ndigits", "ndigits0znb"]
+    "base/intfuncs.jl:504,530-537" ``approvedLayer2.PowermodTypeminResidue ``opusPowNeg.powermodTypeminResidue_proven,
+  withReasonableTier (refutedEntry "intarith-powers-negative-base-typemin" ["ndigits", "ndigits0znb"]
     "An unsigned positive value smaller than the magnitude of a valid negative base needs one digit."
-    "base/intfuncs.jl:746-758,874" ``approvedRound2.NegativeBaseTypeminBehavior ``approvedRound5.negativeBaseTypeminConcrete_refuted
+    "base/intfuncs.jl:746-758,874" ``approvedLayer2.NegativeBaseTypeminBehavior ``approvedLayer5.negativeBaseTypeminConcrete_refuted
     "none found (issues: ndigits typemin; ndigits negative unsigned; PRs: ndigits typemin; ndigits base). #29183 concerns a different signed conversion bug."
-    "ndigits(UInt8(1),base=typemin(Int8)) is 2, expected 1.",
-  refutedEntry "parseprint-digits-typemin-base" ["digits!", "digits"]
+    "ndigits(UInt8(1),base=typemin(Int8)) is 2, expected 1.")
+    ``NegativeBaseTypeminBehaviorReasonable ``NegativeBaseTypeminBehaviorReasonable_weaken
+    ``NegativeBaseTypeminBehaviorReasonable_refuted .refuted,
+  withReasonableTier (refutedEntry "parseprint-digits-typemin-base" ["digits!", "digits"]
     "digits(n; base) succeeds for every Int base with base >= 2 or base <= -2, the restriction its error message states."
-    "base/intfuncs.jl:1249-1281" ``approvedRound2.DigitsValidBase ``approvedRound5.digitsValidBaseConcrete_refuted
+    "base/intfuncs.jl:1249-1281" ``approvedLayer2.DigitsValidBase ``approvedLayer5.digitsValidBaseConcrete_refuted
     "none found; related #64125 (ndigits with a typemin base). Searched issues: digits typemin; digits base typemin; digits DomainError base; abs(base) overflow; PRs: digits base; digits typemin"
-    "digits(5; base=typemin(Int)) throws DomainError because abs(typemin) wraps.",
-  refutedEntry "parseprint-string-negative-base-unsigned" ["string(::Integer; base, pad)", "Base._base"]
+    "digits(5; base=typemin(Int)) throws DomainError because abs(typemin) wraps.")
+    ``DigitsValidBaseReasonable ``DigitsValidBaseReasonable_weaken ``DigitsValidBaseReasonable_proven .proven,
+  withReasonableTier (refutedEntry "parseprint-string-negative-base-unsigned" ["string(::Integer; base, pad)", "Base._base"]
     "string(n; base=b) succeeds for every integer n and every negative base -62 <= b <= -2."
-    "base/intfuncs.jl:1047-1070,1101-1109" ``approvedRound2.StringNegativeBase ``approvedRound5.stringNegativeBaseConcrete_refuted
+    "base/intfuncs.jl:1047-1070,1101-1109" ``approvedLayer2.StringNegativeBase ``approvedLayer5.stringNegativeBaseConcrete_refuted
     "none found; related #29183 (same conversion in digits, fixed). Searched issues: string negative base; negative base unsigned; string base InexactError; convert Signed string base; PRs: negative base; negative base string"
-    "string(UInt8(200); base=-2) throws InexactError convert(Int8, 0xc8).",
+    "string(UInt8(200); base=-2) throws InexactError convert(Int8, 0xc8).")
+    ``StringNegativeBaseReasonable ``StringNegativeBaseReasonable_weaken ``StringNegativeBaseReasonable_refuted .refuted,
   { (entry "memsafety-intfuncs-formatting" ["bin", "oct", "append_c_digits", "append_nine_digits", "dec", "hex", "_base", "bitstring"]
     "Every integer formatter store and table access stays within its allocated buffer or source table."
     "base/intfuncs.jl:878-1165; base/gmp.jl:48-57,68-71" ``holdRestated.FormattingMemorySafeFull) with status := .todo, thm := none, notes := "64-bit platform: BigInt uses 64-bit GMP limbs." },
   { (entry "intfuncs-bezout-update" ["_gcdx_update(s0::T, q::T, s1::T) where {T<:Unsigned}", "_gcdx_update(s0, q, s1)"]
     "A coefficient update preserves the Euclidean generated ideal over exact integers and the native modular ring, as well as its exact coefficient arithmetic."
-    "base/intfuncs.jl:189,190" ``approvedRound2.BezoutUpdateSpec) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsBezoutUpdate_proven },
+    "base/intfuncs.jl:189,190" ``approvedLayer2.BezoutUpdateSpec) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsBezoutUpdate_proven },
   provenEntry "intfuncs-literal-powers" ["literal_pow(::typeof(^), x::HWNumber, ::Val{0})", "literal_pow(::typeof(^), x::HWNumber, ::Val{1})", "literal_pow(::typeof(^), x::HWNumber, ::Val{2})", "literal_pow(::typeof(^), x::HWNumber, ::Val{3})"]
     "Hardware literal powers satisfy exact modular powers and square/cube binomial laws; floating literals preserve correctly rounded value semantics including exceptional values."
-    "base/intfuncs.jl:470,471,472,473" ``approvedRound2.LiteralPowerExact ``approvedRound2.literalPowerExact_proven,
+    "base/intfuncs.jl:470,471,472,473" ``approvedLayer2.LiteralPowerExact ``approvedLayer2.literalPowerExact_proven,
   provenEntry "intfuncs-literal-inverse-square" ["literal_pow(::typeof(^), x::HWNumber, ::Val{-2})"]
     "The reciprocal square covers all hardware inputs, with modeled inversion, Float64 integer reciprocals, IEEE special values and inverse-error propagation."
-    "base/intfuncs.jl:475" ``approvedRound2.LiteralInverseSquare ``approvedRound2.literalInverseSquare_proven,
+    "base/intfuncs.jl:475" ``approvedLayer2.LiteralInverseSquare ``approvedLayer2.literalInverseSquare_proven,
   provenEntry "intfuncs-powermod-negative" ["powermod(x::Integer, p::Integer, m::T) where T<:Integer"]
     "For a nonzero modulus and coprime base, negative modular powers exist and equal exact exponentiation of a modular inverse at every width and sign, including typemin exponents."
-    "base/intfuncs.jl:524-579" ``approvedRound2.PowermodNegative ``opusPowNeg.powermodNegative_proven,
+    "base/intfuncs.jl:524-579" ``approvedLayer2.PowermodNegative ``opusPowNeg.powermodNegative_proven,
   provenEntry "intfuncs-powermod-zero-modulus" ["powermod(x::Integer, p::Integer, m::T) where T<:Integer", "powermod(x::Integer, p::Integer, m::Union{Int128,UInt128})"]
     "Nonnegative modular powers reject a zero modulus with DivideError at every width and sign."
-    "base/intfuncs.jl:524-579,587" ``approvedRound2.PowermodZeroModulus ``approvedRound2.powermodZeroModulus_proven,
+    "base/intfuncs.jl:524-579,587" ``approvedLayer2.PowermodZeroModulus ``approvedLayer2.powermodZeroModulus_proven,
   { (entry "intfuncs-ndigits" ["ndigits0znb(x::Integer, b::Integer)", "ndigits0zpb(x::Integer, b::Integer)", "ndigits0z(x::Integer, b::Integer)", "ndigits(x::Integer; base::Integer=10, pad::Integer=1)"]
     "For every valid positive or negative integer base and native or arbitrary-precision input/base combination, ndigits returns the mathematically minimal padded digit count."
-    "base/intfuncs.jl:746-758,764-796,829-838,874" ``approvedRound2.NdigitsExact) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsNdigits_refuted, issue := "bugs/intarith-powers-large-base.yaml" },
+    "base/intfuncs.jl:746-758,764-796,829-838,874" ``approvedLayer2.NdigitsExact) with
+    status := .refuted, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsNdigits_refuted,
+    rprop := some ``approvedLayer2.NdigitsExactReasonable,
+    rweaken := some ``approvedLayer2.NdigitsExactReasonable_weaken,
+    rstatus := .refuted, rthm := some ``approvedLayer2.NdigitsExactReasonable_refuted,
+    issue := "bugs/intarith-powers-large-base.yaml; bugs/intarith-powers-negative-base-typemin.yaml" },
   { (entry "intfuncs-decimal-generic" ["ndigits0z(x::Integer)"]
     "The generic default-base method returns the exact minimal decimal digit count for every native integer and every BigInt representable by its Cint limb count."
-    "base/intfuncs.jl:741; base/gmp.jl:48-57,68-71" ``holdRestated.DefaultDecimalGeneric) with status := .todo, thm := none, notes := "64-bit platform: BigInt uses 64-bit GMP limbs." },
+    "base/intfuncs.jl:741; base/gmp.jl:48-57,68-71" ``holdRestated.DefaultDecimalGeneric) with
+    status := .proven, thm := some ``holdRestated.DefaultDecimalGeneric_proven,
+    notes := "64-bit platform: BigInt uses 64-bit GMP limbs.",
+    rprop := some ``holdRestated.DefaultDecimalGenericReasonable,
+    rweaken := some ``holdRestated.DefaultDecimalGenericReasonable_weaken,
+    rstatus := .proven, rthm := some ``holdRestated.DefaultDecimalGenericReasonable_proven },
   { (entry "intfuncs-digits-roundtrip" ["digits(n::Integer; base::Integer = 10, pad::Integer = 1)", "digits(T::Type{<:Integer}, n::Integer; base::Integer = 10, pad::Integer = 1)", "digits!(a::AbstractVector{T}, n::Integer; base::Integer = 10) where T<:Integer"]
     "Native and arbitrary-precision digit arrays reconstruct the input with the documented order, ranges and padding; native component and length-conversion errors remain explicit."
-    "base/intfuncs.jl:1207-1208,1210-1212,1249-1281" ``approvedRound2.DigitsRoundtrip) with status := .todo, thm := none, notes := "Prop admits unallocatable digit vectors of length 2^59+1, whose wrapped shift counts violate roundtrip; the public behavior needs a constructible-length and shift bound." },
+    "base/intfuncs.jl:1207-1208,1210-1212,1249-1281" ``approvedLayer2.DigitsRoundtrip) with
+    notes := "The model admits a UInt64 digit vector of length 2^59+1. Wrapped shift counts repeat a digit, outside constructible Julia storage.",
+    rprop := some ``approvedLayer2.DigitsRoundtripReasonable,
+    rweaken := some ``approvedLayer2.DigitsRoundtripReasonable_weaken,
+    rstatus := .proven, rthm := some ``approvedLayer2.DigitsRoundtripReasonable_proven },
   provenEntry "intfuncs-hastypemax" ["hastypemax(::Type{T})", "hastypemax(::Type{Union{}})", "hastypemax(::Type{Union{}}, slurp...)"]
     "Bound applicability enforces the documented finite digit limits without imposing a spurious finite bound on unbounded integer digits; bottom-type metadata and unsupported-arity errors are preserved."
-    "base/intfuncs.jl:1219-1221" ``approvedRound2.HasTypeMaxSpec ``approvedRound2.hasTypeMaxSpec_proven,
+    "base/intfuncs.jl:1219-1221" ``approvedLayer2.HasTypeMaxSpec ``approvedLayer2.hasTypeMaxSpec_proven,
   provenEntry "intarith-number-powermod-negative-modulus" ["powermod"]
     "Nonnegative modular powers equal mathematical exponentiation followed by floored modulo for all native widths and arbitrary-precision base, exponent and modulus combinations. GMP positive-exponent laws are explicit; mixed division is concrete."
-    "base/intfuncs.jl:504-587" ``approvedRound3.PowermodNonnegative ``opusPowParts.powermodNonnegative_proven,
+    "base/intfuncs.jl:504-587" ``approvedLayer3.PowermodNonnegative ``opusPowParts.powermodNonnegative_proven,
   provenEntry "intarith-powers-large-base" ["ndigits", "ndigits0z"]
     "A positive nonzero value below the base needs one digit when the base converts to Int64; a positive base outside Int64 gives InexactError. Division uses base.div models."
-    "base/intfuncs.jl:764-796,829-838,874" ``approvedRound3.LargeBaseSingleDigit ``approvedRound3.largeBaseSingleDigit_proven,
+    "base/intfuncs.jl:764-796,829-838,874" ``approvedLayer3.LargeBaseSingleDigit ``approvedLayer3.largeBaseSingleDigit_proven,
   { (entry "intfuncs-string-positive-format" ["string"]
     "Positive-base strings reconstruct every native integer and representable BigInt with minimal padding, the documented alphabet and sign; signed maximum-padding conversion errors are explicit."
     "base/intfuncs.jl:1101-1109; base/gmp.jl:48-57,68-71" ``holdRestated.StringRoundtrip) with status := .todo, thm := none, notes := "64-bit platform: BigInt uses 64-bit GMP limbs." },
   { (entry "combinatorics-binomial-nonnegative-edges" ["binomial"]
     "Every nonnegative binomial coefficient equals the subset count or reports overflow; successful coefficient vectors evaluate to the full binomial polynomial."
-    "base/intfuncs.jl:1337-1370,1375-1407" ``approvedRound3.BinomialNonnegativePolynomial) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.CombinatoricsBinomialNonnegativeEdges_proven },
+    "base/intfuncs.jl:1337-1370,1375-1407" ``approvedLayer3.BinomialNonnegativePolynomial) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.CombinatoricsBinomialNonnegativeEdges_proven },
   provenEntry "intfuncs-gcd-lcm-unary" ["gcd", "lcm"]
     "Unary integer and rational gcd/lcm give absolute value, with native overflow and normalized rational numerator and denominator specified."
-    "base/intfuncs.jl:5-43,104-135,152-154" ``approvedRound3.GcdUnaryExact ``approvedRound5.gcdLcmUnaryRound5_proven,
+    "base/intfuncs.jl:5-43,104-135,152-154" ``approvedLayer3.GcdUnaryExact ``approvedLayer5.gcdLcmUnaryLayer5_proven,
   provenEntry "intfuncs-gcd-rational-unary" ["gcd"]
     "Unary rational gcd gives the absolute numerator and unchanged normalized denominator using the real rational constructor, for native and BigInt components."
-    "base/intfuncs.jl:5-43,153" ``approvedRound3.RationalUnaryAllWidths ``approvedRound5.rationalUnaryAllWidthsRound5_proven,
+    "base/intfuncs.jl:5-43,153" ``approvedLayer3.RationalUnaryAllWidths ``approvedLayer5.rationalUnaryAllWidthsLayer5_proven,
   { (entry "intfuncs-number-ispow2" ["ispow2"]
     "Number ispow2 recognizes every positive dyadic IEEE value, including fractional powers, and requires zero imaginary part for complex integer, rational and IEEE values. Complex projections and frexp are concrete."
-    "base/intfuncs.jl:594-624" ``approvedRound3.NumberPowerTwo) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.numberPowerTwo_restatement_proven },
+    "base/intfuncs.jl:594-624" ``approvedLayer3.NumberPowerTwo) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.numberPowerTwo_restatement_proven },
   { (entry "intfuncs-ndigits-zero-domain" ["ndigits", "ndigits0z"]
     "Digit counts specify zero, invalid bases, padding and InexactError on every nonzero native or BigInt input with an oversized positive base."
-    "base/intfuncs.jl:764-796,800-838,874" ``approvedRound3.NdigitsZeroAndDomain) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group12.IntfuncsNdigitsZeroDomain_proven },
+    "base/intfuncs.jl:764-796,800-838,874" ``approvedLayer3.NdigitsZeroAndDomain) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group12.IntfuncsNdigitsZeroDomain_proven },
   { (entry "intfuncs-bitstring-primitive" ["bitstring"]
     "Primitive bitstrings list every stored bit most-significant first for every constructible primitive type, whose bit count is positive and below 2^23, including IEEE floats; nonprimitive inputs error."
     "base/intfuncs.jl:1125-1167; src/builtins.c:2587-2602" ``holdRestated.PrimitiveBitstring) with status := .proven, thm := some ``holdRestated.primitiveBitstring_proven, notes := "" },
   provenEntry "intfuncs-factorial" ["factorial"]
     "The generic native factorial loop has the mathematical factorial value modulo its result width, or DomainError for negative input; the approved exact BigInt specification is referenced unchanged."
-    "base/intfuncs.jl:1308-1340" ``approvedRound3.FactorialFallbackNoOverflow ``approvedRound3.factorialFallbackWrapped_proven,
+    "base/intfuncs.jl:1308-1340" ``approvedLayer3.FactorialFallbackNoOverflow ``approvedLayer3.factorialFallbackWrapped_proven,
   provenEntry "intfuncs-invmod-unbounded" ["invmod"]
     "Arbitrary-precision and mixed native/BigInt modular inverses satisfy the documented inverse congruence and truncated-division range, and invalid moduli give DomainError."
-    "base/intfuncs.jl:286-335" ``approvedRound3.InvmodUnbounded ``opusInvmod.invmodUnbounded_proven,
+    "base/intfuncs.jl:286-335" ``approvedLayer3.InvmodUnbounded ``opusInvmod.invmodUnbounded_proven,
   provenEntry "intfuncs-invmod-ring-unbounded-input" ["invmod"]
     "Type-modulus inverse accepts arbitrary-precision integers: odd inputs return a native ring inverse and even inputs give DomainError."
-    "base/intfuncs.jl:343-382" ``approvedRound3.InvmodRingUnboundedInput ``opusRing.invmodRingUnboundedInput_proven
+    "base/intfuncs.jl:343-382" ``approvedLayer3.InvmodRingUnboundedInput ``opusRing.invmodRingUnboundedInput_proven
 ]
 
 private def finalizeEntry (existing : Entry) : Entry :=
@@ -17515,9 +21015,9 @@ def gcdEntryDrafts : List Entry := [
     juliaFns := ["gcd(a::T, b::T) where T<:Integer"],
     statement := "The generic Euclidean gcd body instantiated with installed native integer operations terminates on every signed and unsigned width with the mathematical nonnegative gcd, or OverflowError exactly when that gcd is unrepresentable, without changing the world.",
     source := "base/intfuncs.jl:5-51; doc/src/manual/mathematical-operations.md:624",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.GcdIntegerBitsMathematical,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.gcdIntegerBitsMathematical_proven,
     notes := "Concrete Base instantiation of the generic fallback body. Ordinary public BitInteger dispatch separately selects preserved gcd_BitInteger. No fit, nonzero, or sign premises exclude native inputs." }
 ]
 
@@ -18432,28 +21932,19 @@ def naryEntryDrafts : List Entry := [
     juliaFns := ["gcd(a::Real, b::Real, c::Real...)"],
     statement := "At every native integer width and for every constructible argument tuple, the selected n-ary gcd body returns the mathematical gcd exactly when all required suffix magnitudes fit; otherwise it raises OverflowError, including inner-suffix overflow even if the final gcd fits. No world mutation or other failure occurs.",
     source := "base/intfuncs.jl:5-43,152,161; suffix representability and evaluation-order invariant",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.GcdNaryBitsAllInputs,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.gcdNaryBitsAllInputs_proven,
     notes := "Native naryBitsOps uses installed Base unary/binary methods without assumed laws. Varargs carries values.length + 2 <= 2^63 - 1. Every suffix of length at least two must fit; only the empty-rest source invocation additionally requires the singleton magnitude of b to fit. Registered dependency: JuliaLean.base.intfuncs.Models2Group16.naryTail through gcdNary." },
   { id := "intfuncs-lcm-nary-native-all-inputs",
     juliaFile := "base/intfuncs.jl",
     juliaFns := ["lcm(a::Real, b::Real, c::Real...)"],
     statement := "At every native integer width and for every constructible argument tuple, the selected n-ary lcm body returns the mathematical lcm exactly when every required suffix magnitude fits; otherwise it raises OverflowError before any enclosing call, even when a leading zero makes the final mathematical lcm representable. The world is unchanged.",
     source := "base/intfuncs.jl:98-135,154,162; suffix representability and evaluation-order invariant",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.LcmNaryBitsAllInputs,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.lcmNaryBitsAllInputs_proven,
     notes := "No representability premise excludes inputs: success and overflow are both specified. A nonempty rest tuple ends in a binary call, not unary abs of its final input. Native naryBitsOps uses actual installed callees. Registered dependency: JuliaLean.base.intfuncs.Models2Group16.naryTail through lcmNary." },
-  { id := "intfuncs-nary-open-dispatch-accounting",
-    juliaFile := "base/intfuncs.jl",
-    juliaFns := ["gcd(a::Real, b::Real, c::Real...)", "lcm(a::Real, b::Real, c::Real...)"],
-    statement := "For arbitrary effectful unary, binary and selected custom n-ary methods, completed gcd/lcm executions honor the first selected custom suffix, preserve the fixed function identity and original prefix operands, pass each actual result handle to the next outer call, and stop at the unique first exception without evaluating remaining outer calls.",
-    source := "base/intfuncs.jl:161-162 (dispatch, operand/reference provenance, call-accounting and exception-flow invariants)",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.NaryOpenDispatchAccounting,
-    thm := none,
-    notes := "Universally quantified carriers can contain type tags and shared references; arbitrary selected methods have no correctness, algebraic, state or termination laws. recordCall preserves outcomes/effects; selection metadata is inspected without running its action. Registered dependency: JuliaLean.base.intfuncs.Models2Group16.naryTail through both public bodies. Infinite selected calls are permitted." }
 ]
 
 end JuliaLean.Proofs.base.intfuncs.Models2Group16
@@ -18920,7 +22411,6 @@ def UnsupportedRealGcdLcmRejection : Prop :=
     UnsupportedRealFailure "gcd" (JuliaLean.base.intfuncs.gcd_NoMethod (A := Output) a b) ∧
     UnsupportedRealFailure "lcm" (JuliaLean.base.intfuncs.lcm_NoMethod (A := Output) a b)
 
-/-- Entries for integration into the preserved proof namespace's additive list. -/
 def arrayEntryDrafts : List Entry := [
   { id := "intfuncs-real-fallback-methoderror",
     juliaFile := "base/intfuncs.jl",
@@ -18945,9 +22435,9 @@ def arrayEntryDrafts : List Entry := [
     juliaFns := ["lcm(abc::AbstractArray{<:Real})"],
     statement := "For every array handle and arbitrary effectful dispatch, completed array lcm preserves saved-length and result provenance, native 0/1 and Integer/lcm tokens, at most six calls, branch isolation, two distinct empty-path eltype observations, singleton only-to-abs flow, reduction without identity work, consecutive worlds, and selected failures or the post-interpolation ArgumentError.",
     source := "base/intfuncs.jl:167-176 (data-origin, call-accounting and state/error invariants); doc/src/manual/interfaces.md:208-230; base/iterators.jl:1629-1659",
-    status := .todo,
+    status := .proven,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.LcmArrayOpenDispatchProvenance,
-    thm := none,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.lcmArrayOpenDispatchProvenance_proven,
     notes := "The observations allow nonnative length results, failed Bool validation, invalid subtype arguments, different results/world changes from the two eltype calls, interpolation errors, offset/custom arrays, arbitrary reducer behavior and divergence. Every selected action is invoked once per observation; no callback law or expected model-body equality is assumed." }
 ]
 
@@ -19012,16 +22502,6 @@ def GcdxUpdateIdealInvariant : Prop :=
           (Nat.gcd (a.val * s1.val + b.val * t1.val).natAbs (2 ^ t.bits))
 
 def gcdxEntryDrafts : List Entry := [
-  { id := "intfuncs-gcdx-integer-native-bezout",
-    juliaFile := "base/intfuncs.jl",
-    juliaFns := ["gcdx(a::T, b::T) where {T<:Integer}",
-      "_gcdx_update(s0::T, q::T, s1::T) where {T<:Unsigned}", "_gcdx_update(s0, q, s1)"],
-    statement := "For every native integer width and input pair, gcdx terminates with the mathematical nonnegative gcd and modular Bezout coefficients, with zero coefficients for both-zero input; an unrepresentable gcd raises DomainError, and the world is unchanged.",
-    source := "base/intfuncs.jl:189-190,192-204,224-260",
-    status := .todo,
-    prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.GcdxIntegerBitsBezout,
-    thm := none,
-    notes := "No native input or intermediate-range premise is excluded. gcdxIntegerBits actually invokes gcdxInteger, gcdxUpdateSelected, gcdxUpdateUnsigned/gcdxUpdateGeneric, and the installed tuple indexed-iterate model. The source's distinct zero calls, repeated predicates/abs, custom update dispatch, non-Bool errors and unbounded loop are preserved in the model. This property is a concrete Base instantiation; no callee correctness laws are assumed." },
   { id := "intfuncs-gcdx-update-native-ideal",
     juliaFile := "base/intfuncs.jl",
     juliaFns := ["_gcdx_update(s0::T, q::T, s1::T) where {T<:Unsigned}", "_gcdx_update(s0, q, s1)"],
@@ -19516,7 +22996,7 @@ def invmodEntryDrafts : List Entry := [
     source := "base/intfuncs.jl:289-341 (operand/type provenance, short-circuit and call/state/error invariants)",
     status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.InvmodOpenDispatchProvenance,
     thm := none,
-    notes := "No callee laws or native-only domain restriction. The generic _bezout_coef route executes bezoutCoefGeneric; only selected custom overrides are parameters. All three gcdx destructuring calls, changing typemax results, custom logical negation, and state on failure remain observable. Shared-runtime semantics and frozen models are unchanged." },
+    notes := "No callee laws or native-only domain restriction. The generic _bezout_coef route executes bezoutCoefGeneric; only selected custom overrides are parameters. All three gcdx destructuring calls, changing typemax results, custom logical negation, and state on failure remain observable. Shared-runtime semantics and models are unchanged." },
   { id := "intfuncs-bezout-coef-dispatch-provenance",
     juliaFile := "base/intfuncs.jl", juliaFns := ["_bezout_coef(n, m)"],
     statement := "For arbitrary gcdx result carriers and selected indexed_iterate/inequality effects, the internal coefficient helper preserves 1/2/3 extraction order and iterator-state origins, performs the ignored third extraction, compares the observed gcd against native 1, and returns the observed second component or the unique selected failure/non-unit DomainError without losing state.",
@@ -20172,8 +23652,9 @@ def powerTailEntryDrafts : List Entry := [
     juliaFns := ["power_by_squaring(x::Bool, p::Unsigned)", "power_by_squaring(x::Bool, p::Integer)"],
     statement := "For all selected unsigned/integer exponent operations, Bool power preserves arbitrary equality results through bitwise OR, original operands, diagnostic float-before-negation order, the native Bool disjunction, at most four calls, worlds and first failures or its final DomainError.",
     source := "base/intfuncs.jl:444-448;388-392 (operand, branch, state/error invariants)",
-    status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BoolPowerOpenDispatchProvenance,
-    thm := none, notes := "Equality is not asserted to be Bool. Known Bool OR/negation use installed models; the known Integer diagnostic executes the real Models2Group16.throwPowerDomainInteger body. Selected custom diagnostics may return normally, after which equality and OR still execute. No selected-callee laws." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BoolPowerOpenDispatchProvenance,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.boolPowerOpenDispatchProvenance_proven,
+    notes := "Known Bool OR/negation and Integer diagnostics execute the installed models. Selected custom diagnostics may return normally and allow the later equality and OR calls. No selected-callee laws." },
   { id := "intfuncs-power-call-identity-effects",
     juliaFile := "base/intfuncs.jl",
     juliaFns := ["^(x::T, p::T) where {T<:Integer}", "^(x::Number, p::Integer)", "literal_pow(f, x, ::Val{p}) where {p}", "literal_pow(::typeof(^), x::AbstractFloat, ::Val{p}) where {p}", "literal_pow(::typeof(^), x::AbstractFloat, ::Val{-1})"],
@@ -20834,21 +24315,15 @@ def pow2EntryDrafts : List Entry := [
   { id := "intfuncs-nextpow2-unsigned-rounding", juliaFile := "base/intfuncs.jl",
     juliaFns := ["_nextpow2(x::Unsigned)"],
     statement := "Every unsigned native input terminates without mutation; nonzero inputs whose ceiling power fits return the least power of two above them, while zero and overflow of the finite power range return zero.",
-    source := "base/intfuncs.jl:589", status := .todo,
+    source := "base/intfuncs.jl:589", status := .proven,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.NextPow2UnsignedBitsRounding,
-    thm := none, notes := "Internal mathematical rounding invariant. All unsigned native widths and values; installed oneValue, oneunitValue, top_set_bit and native shifts. Covers pow2BitsOne and pow2BitsOneunit dependencies." },
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.nextPow2UnsignedBitsRounding_proven, notes := "Internal mathematical rounding invariant. All unsigned native widths and values; installed oneValue, oneunitValue, top_set_bit and native shifts. Covers pow2BitsOne and pow2BitsOneunit dependencies." },
   { id := "intfuncs-prevpow2-unsigned-rounding", juliaFile := "base/intfuncs.jl",
     juliaFns := ["_prevpow2(x::Unsigned)"],
     statement := "Every unsigned native input terminates without mutation; zero returns zero and each positive input returns the greatest mathematical power of two at most that input.",
-    source := "base/intfuncs.jl:591", status := .todo,
+    source := "base/intfuncs.jl:591", status := .proven,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.PrevPow2UnsignedBitsRounding,
-    thm := none, notes := "All unsigned native values, including zero's wrapped huge shift count. No callee correctness assumptions." },
-  { id := "intfuncs-pow2-integer-recursive-frames", juliaFile := "base/intfuncs.jl",
-    juliaFns := ["_nextpow2(x::Integer)", "_prevpow2(x::Integer)"],
-    statement := "For arbitrary effectful dispatch, recursive Integer power helpers conserve saved type frames in reverse order, account for negative-branch negations, retain actual unsigned-result provenance, preserve the returned reinterpret result and stop at the first error.",
-    source := "base/intfuncs.jl:589-592", status := .todo,
-    prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.Pow2IntegerOpenFrameAccounting,
-    thm := none, notes := "Actually executes nextpow2Integer and prevpow2Integer with their fuel-free pow2IntegerLoop helper. Known recursive Integer and Unsigned bodies are closed; only selected custom dispatch is open. No callee laws or termination premise." },
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.prevPow2UnsignedBitsRounding_proven, notes := "All unsigned native values, including zero's wrapped huge shift count. No callee correctness assumptions." },
   { id := "intfuncs-pow2-unsigned-effect-accounting", juliaFile := "base/intfuncs.jl",
     juliaFns := ["_nextpow2(x::Unsigned)", "_prevpow2(x::Unsigned)"],
     statement := "Unsigned power helpers retain the source's five effectful calls and every failure prefix; next power calls oneunit twice on the original object and shifts the first returned handle, without identifying the two results.",
@@ -20958,29 +24433,29 @@ def decimalEntryDrafts : List Entry := [
     juliaFile := "base/intfuncs.jl", juliaFns := ["bit_ndigits0z(x::Base.BitUnsigned64)"],
     statement := "At every unsigned native width up to 64 bits, decimal counting finishes without changing the world. Success lies from zero to twenty and within one of the mathematical digit count; the original twenty powers of ten give the exact count. Errors are only BoundsError from a table shorter than twenty cells.",
     source := "base/intfuncs.jl:718-729 (decimal-length, mutation and exception invariants)",
-    status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BitDigits64CurrentTable,
-    thm := none,
+    status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BitDigits64CurrentTable,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.bitDigits64CurrentTable_proven,
     notes := "Includes every valid current mutable table: altered contents, aliases, offset storage and resizing. Actually depends on decimalReadTable, decimalArrayError and bitDigits64Body. The exact-count implication checks current contents rather than freezing the const array." },
   { id := "intfuncs-bit-decimal128-current-table",
     juliaFile := "base/intfuncs.jl", juliaFns := ["bit_ndigits0z(x::UInt128)"],
     statement := "For every UInt128 value and valid current table, decimal counting finishes with unchanged world. Success lies from zero to thirty-nine, differs from mathematical decimal length by at most one, and is exact for the original table contents. Errors are only BoundsError from a table shorter than twenty cells.",
     source := "base/intfuncs.jl:730-737 (decimal-length, termination and exception invariants)",
-    status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BitDigits128CurrentTable,
-    thm := none,
+    status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BitDigits128CurrentTable,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.bitDigits128CurrentTable_proven,
     notes := "Actually depends on decimalUInt64 and both smaller decimal helpers. Includes every UInt128 input, including values requiring two loop iterations. No fuel or mathematical replacement of native loop arithmetic is used." },
   { id := "intfuncs-decimal-unsigned-current-table",
     juliaFile := "base/intfuncs.jl", juliaFns := ["ndigits0z(x::BitUnsigned)"],
     statement := "For every native unsigned value and valid current table, ndigits0z terminates without state changes and returns a count from zero to thirty-nine within one of mathematical decimal length. Original powers-of-ten contents give the exact count; any error is BoundsError from a shortened table.",
     source := "base/intfuncs.jl:740 (decimal-length and mutable-world invariant)",
-    status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.DecimalUnsignedCurrentTable,
-    thm := none,
+    status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.DecimalUnsignedCurrentTable,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.decimalUnsignedCurrentTable_proven,
     notes := "Complete five-type native unsigned union, concretely dispatched to both bit-count bodies. Zero has mathematical decimal length zero." },
   { id := "intfuncs-decimal-signed-current-table",
     juliaFile := "base/intfuncs.jl", juliaFns := ["ndigits0z(x::BitSigned)"],
     statement := "Every native signed value, including minimum, is counted by mathematical magnitude to within one for any valid current table, with finite execution and unchanged world. Original powers-of-ten contents give the exact decimal length; only BoundsError from a shortened table is possible.",
     source := "base/intfuncs.jl:739 (magnitude, decimal-length and mutable-world invariant)",
-    status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.DecimalSignedCurrentTable,
-    thm := none,
+    status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.DecimalSignedCurrentTable,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.decimalSignedCurrentTable_proven,
     notes := "All five signed widths and all mutated/resized table states. Wrapping abs followed by unsigned must preserve mathematical magnitude even at typemin." }
 ]
 
@@ -21025,7 +24500,7 @@ def digitObserve {W C Pair State R : Type} (call : DigitCall) (arguments : List 
       some (.error (error, (next, trace ++ [⟨call, arguments, world, .error error, next⟩])))
 
 /-- Keep the concrete global table in its real world position. It is neither
-copied into a frozen model parameter nor replaced by a callback. Selected
+copied into a model parameter nor replaced by a callback. Selected
 calls can mutate it before the actual decimal method reads it. -/
 def digitObserveDecimal {W C Pair State R : Type} (call : DigitCall)
     (arguments : List (DigitAtom C Pair State)) (encode : R → DigitAtom C Pair State)
@@ -21393,7 +24868,7 @@ def digitGenericEntryDrafts : List Entry := [
     statement := "Both Bool digit helpers return native 0 or 1, with zero exactly for false and one exactly for true, for every base argument including invalid bases.",
     source := "base/intfuncs.jl:761,798 (full-domain native range and Boolean value invariant)",
     status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.DigitBoolNativeRange, thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.digitBoolNativeRange_proven,
-    notes := "Reuses unchanged ndigitsNegative_Bool and ndigitsPositive_Bool. Complements the frozen BoolDigitCounts property without a base-validity restriction or a body equality." },
+    notes := "Reuses unchanged ndigitsNegative_Bool and ndigitsPositive_Bool. Complements the BoolDigitCounts property without a base-validity restriction or a body equality." },
   { id := "intfuncs-top-set-bit-open-invariant", juliaFile := "base/intfuncs.jl",
     juliaFns := ["top_set_bit(x::Integer)"],
     statement := "Generic top_set_bit preserves the actual zero-test short circuit, original operand, selected exponent result and native one literal, arbitrary addition result, at most three calls, every world change and the first failure.",
@@ -21826,7 +25301,7 @@ def formattingAppendEntryDrafts : List Entry := [
     statement := "Every append_c_digits execution preserves the original buffer and native destination sequence; completed calls write exactly the nonnegative requested length, while each pair retains one actual live table cell's low/high bytes despite intervening aliasing mutation.",
     source := "base/intfuncs.jl:938-952; base/essentials.jl:1073-1077", status := .todo,
     prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.AppendCDigitsPositionAndTableProvenance, thm := none,
-    notes := "All native lengths/positions and arbitrary effectful division, iterable destructuring, oftype, remainder and buffer dispatch. Covers formattingReadPair, formattingPairsHeap/Array and formattingDivremPair through actual calls. No frozen table or callee laws." },
+    notes := "All native lengths/positions and arbitrary effectful division, iterable destructuring, oftype, remainder and buffer dispatch. Covers formattingReadPair, formattingPairsHeap/Array and formattingDivremPair through actual calls. No table or callee laws." },
   { id := "intfuncs-append-nine-branch-accounting", juliaFile := "base/intfuncs.jl",
     juliaFns := ["append_nine_digits(digits::Unsigned, buf, pos::Int)"],
     statement := "The zero branch attempts nine ASCII-zero writes at consecutive native positions; successful base paths return the wrapped position plus nine, selected custom paths retain their actual result, and store failures preserve their attempted prefix.",
@@ -22179,7 +25654,7 @@ def DecKnownTableReadSharedMemory : Prop :=
 /-- A preceding native byte store is observed by the subsequent concrete
 UInt16 Array read precisely when their wrapped physical addresses overlap.
 Both bytes are selected independently from the same heap. This explicitly
-exercises cross-type aliasing rather than using separate frozen table cells.
+exercises cross-type aliasing rather than using separate table cells.
 The physical-slot premise describes successful read validity, not a public
 method restriction; the companion table-read property covers failure slots.
 Julia source invariant: base/intfuncs.jl:996-998,1007-1009. -/
@@ -23157,10 +26632,10 @@ def IsqrtOpenProvenance : Prop :=
         (events.map (·.call)).getLast?.bind isqrtCallError = some error
 
 
-@[simp] private theorem io_pure {W A : Type} (v : A) (w : W) :
+@[simp] theorem io_pure {W A : Type} (v : A) (w : W) :
     (pure v : JuliaLean.base.io.M W A) w = some (.ok (v, w)) := rfl
 
-@[simp] private theorem io_bind {W A B : Type} (m : JuliaLean.base.io.M W A)
+@[simp] theorem io_bind {W A B : Type} (m : JuliaLean.base.io.M W A)
     (f : A → JuliaLean.base.io.M W B) (w : W) :
     (m >>= f) w = match m w with
       | none => none
@@ -23171,10 +26646,10 @@ def IsqrtOpenProvenance : Prop :=
   | none => rfl
   | some r => cases r <;> rfl
 
-@[simp] private theorem io_throw {W A : Type} (e : JuliaLean.base.io.Error) (w : W) :
+@[simp] theorem io_throw {W A : Type} (e : JuliaLean.base.io.Error) (w : W) :
     (throw e : JuliaLean.base.io.M W A) w = some (.error (e, w)) := rfl
 
-@[simp] private theorem io_liftJl {W A : Type} (x : Jl A) (w : W) :
+@[simp] theorem io_liftJl {W A : Type} (x : Jl A) (w : W) :
     (JuliaLean.base.io.liftJl x : JuliaLean.base.io.M W A) w =
       match x with
       | .ok r => some (.ok (r, w))
@@ -23546,7 +27021,7 @@ theorem signedAbsDiffInvariant_proven : SignedAbsDiffInvariant := by
 -- 20. intfuncs-invmod-type-native-ring-law
 theorem invmodTypeNativeRingLaw_proven : InvmodTypeNativeRingLaw := by
   intro W world s t n
-  have h := JuliaLean.ChatGPT.Batch4.Group12.IntfuncsRingInverseType_proven s t n
+  have h := JuliaLean.Derived.Topic4.Group12.IntfuncsRingInverseType_proven s t n
   unfold RingInverseType JuliaLean.base.intfuncs.invmod_Type at h
   unfold invmodType invmodTypeBitsOps invmodTypeSelected
   simp only [io_bind, io_pure, io_liftJl]
@@ -23749,10 +27224,10 @@ theorem gcdxUpdateIdealInvariant_proven : GcdxUpdateIdealInvariant := by
       JuliaLean.base.intfuncs.gcdxUpdate JuliaLean.base.intfuncs.gcdxUpdate_Unsigned
     cases t.signed <;> simp [hmulSame]
   refine ⟨update s0 q s1, update t0 q t1, hsel s0 q s1, hsel t0 q t1, ?_⟩
-  have hideal := JuliaLean.ChatGPT.Batch4.Group12.bezoutUpdateIdeal.2 t a b s0 s1 t0 t1 q
+  have hideal := JuliaLean.Derived.Topic4.Group12.bezoutUpdateIdeal.2 t a b s0 s1 t0 t1 q
   dsimp only at hideal
-  rw [JuliaLean.ChatGPT.Batch4.Group12.wrappedTripleGcd,
-      JuliaLean.ChatGPT.Batch4.Group12.wrappedTripleGcd] at hideal
+  rw [JuliaLean.Derived.Topic4.Group12.wrappedTripleGcd,
+      JuliaLean.Derived.Topic4.Group12.wrappedTripleGcd] at hideal
   exact hideal
 
 private theorem small_toJInt_val {t : IntTy} (n : Nat) (h : n ≤ t.bits) :
@@ -23805,6 +27280,190 @@ theorem isPow2IntegerBitsMathematical_proven : IsPow2IntegerBitsMathematical := 
     exact ⟨(JuliaLean.base.int.ctpop_int x).val.toNat == 1, rfl, h⟩
   · simp only [hx, decide_false, Bool.false_eq_true, ↓reduceIte, Bool.false_and] at h ⊢
     exact ⟨false, rfl, by simpa using h⟩
+
+section
+
+open JuliaLean.base.int (lit sub sub_int top_set_bit shl_Int shl_BitInteger_BitUnsigned unsigned)
+open JuliaLean.Proofs.base.int (neg_sub_one_emod nonneg_of_unsigned pattern pattern_of_unsigned
+  pattern_shl_int pattern_shl_Int pattern_unsigned pattern_unsigned_count sub_int_val
+  topSetBit_proven val_of_unsigned_pattern)
+
+private theorem nativePow2_one_val (t : IntTy) : (lit t 1).val = 1 := by
+  cases t <;> decide
+
+private theorem nativePow2_one {t : IntTy} (x : JInt t) : pow2BitsOne x = .ok (lit t 1) := by
+  have hfit : t.min ≤ (1 : Int) ∧ (1 : Int) ≤ t.max := by cases t <;> decide
+  change JuliaLean.base.int.convert t (lit .i64 1) = _
+  unfold JuliaLean.base.int.convert JInt.convert
+  rw [nativePow2_one_val, dite_eq_left hfit]
+  exact congrArg Except.ok (Subtype.ext (nativePow2_one_val t).symm)
+
+private theorem nativePow2_oneunit {t : IntTy} (x : JInt t) :
+    pow2BitsOneunit x = .ok (lit t 1) := by
+  unfold pow2BitsOneunit JuliaLean.base.number.oneunitValue
+  rw [nativePow2_one]
+  change JuliaLean.base.int.convert t (lit t 1) = _
+  unfold JuliaLean.base.int.convert JInt.convert
+  rw [dite_eq_left (lit t 1).property]
+
+private theorem nativePow2_one_pattern {t : IntTy} (ht : t.signed = false) :
+    pattern (lit t 1) = 1 := by
+  simp only [pattern_of_unsigned ht, nativePow2_one_val, Int.toNat_one]
+
+private theorem nativePow2_top_bounds {t : IntTy} (ht : t.signed = false) (x : JInt t) :
+    let r := (top_set_bit x).val
+    0 ≤ r ∧ r.toNat ≤ t.bits ∧ x.val < (2 : Int) ^ r.toNat ∧
+      (0 < r.toNat → (2 : Int) ^ (r.toNat - 1) ≤ x.val) := by
+  obtain ⟨hn, hw, hh, hl⟩ := topSetBit_proven t x
+  have hp := val_of_unsigned_pattern ht x
+  dsimp only
+  refine ⟨hn, by omega, ?_, ?_⟩
+  · simpa only [Int.natCast_pow, Int.ofNat_two, hp] using (Int.ofNat_lt.mpr hh)
+  · intro hpos
+    simpa only [Int.natCast_pow, Int.ofNat_two, hp] using (Int.ofNat_le.mpr (hl (by omega)))
+
+private theorem nativePow2_shift_mod (n w : Nat) :
+    ((2 ^ n % 2 ^ w : Nat) : Int) = if n < w then (2 : Int) ^ n else 0 := by
+  by_cases h : n < w
+  · simp only [ite_eq_left h, Nat.mod_eq_of_lt (Nat.pow_lt_pow_of_lt (by decide : 1 < (2 : Nat)) h),
+      Int.natCast_pow, Int.ofNat_two]
+  · rw [ite_eq_right h, Nat.mod_eq_zero_of_dvd (Nat.pow_dvd_pow 2 (Nat.le_of_not_gt h)),
+      Int.ofNat_zero]
+
+private theorem nativePow2_pow_le {n m : Nat} (h : n ≤ m) : (2 : Int) ^ n ≤ 2 ^ m := by
+  simpa only [Int.natCast_pow, Int.ofNat_two] using
+    (Int.ofNat_le.mpr (Nat.pow_le_pow_right (by decide : (2 : Nat) > 0) h))
+
+theorem nextPow2UnsignedBitsRounding_proven : NextPow2UnsignedBitsRounding := by
+  intro W world t ht x
+  let difference := sub x (lit t 1)
+  let count := top_set_bit difference
+  let exponent := count.val.toNat
+  refine ⟨shl_Int (lit t 1) count, ?_, ?_⟩
+  · simp only [nextpow2Unsigned, nextpow2UnsignedBitsOps, io_bind, io_liftJl, io_pure,
+      nativePow2_oneunit] <;> rfl
+  obtain ⟨hn, hw, hhi, hlo⟩ := nativePow2_top_bounds ht difference
+  change exponent ≤ t.bits at hw
+  change difference.val < (2 : Int) ^ exponent at hhi
+  change 0 < exponent → (2 : Int) ^ (exponent - 1) ≤ difference.val at hlo
+  have hs : (shl_Int (lit t 1) count).val = if exponent < t.bits then (2 : Int) ^ exponent else 0 := by
+    rw [← val_of_unsigned_pattern ht (shl_Int (lit t 1) count), pattern_shl_Int _ _ hn,
+      nativePow2_one_pattern ht, Nat.one_mul]
+    exact nativePow2_shift_mod exponent t.bits
+  rw [hs]
+  have hd : difference.val = wrapInt t (x.val - 1) := by
+    change (sub_int x (lit t 1)).val = _
+    rw [sub_int_val, nativePow2_one_val]
+  by_cases hx : x.val = 0
+  · rw [ite_eq_left (show x.val = 0 ∨ (2 : Int) ^ (t.bits - 1) < x.val from Or.inl hx)]
+    have hd0 : difference.val = (2 : Int) ^ t.bits - 1 := by
+      have hp : (0 : Int) < 2 ^ t.bits := Int.pow_pos (by decide)
+      rw [hd, hx]
+      simpa [wrapInt, ht] using (neg_sub_one_emod 0 (2 ^ t.bits) hp)
+    apply ite_eq_right
+    intro hlt
+    have hpow := Int.pow_lt_pow_of_lt (by decide : (1 : Int) < 2) hlt
+    omega
+  have hnonneg := nonneg_of_unsigned ht x
+  have hmax := x.property.2
+  have hd' : difference.val = x.val - 1 := by
+    rw [hd]
+    apply wrapInt_of_inRange
+    have hmin : t.min = 0 := by simp [IntTy.min, ht]
+    omega
+  rw [hd'] at hhi hlo
+  have hwidth : 0 < t.bits := by cases t <;> decide
+  by_cases hlarge : (2 : Int) ^ (t.bits - 1) < x.val
+  · rw [ite_eq_left (show x.val = 0 ∨ (2 : Int) ^ (t.bits - 1) < x.val from Or.inr hlarge)]
+    apply ite_eq_right
+    intro hlt
+    have hp := nativePow2_pow_le (show exponent ≤ t.bits - 1 by omega)
+    omega
+  · rw [ite_eq_right (show ¬ (x.val = 0 ∨ (2 : Int) ^ (t.bits - 1) < x.val) from
+      fun h => h.elim hx hlarge)]
+    have hlt : exponent < t.bits := by
+      apply Nat.lt_of_not_ge
+      intro hge
+      have he : exponent - 1 = t.bits - 1 := by omega
+      have hp := hlo (by omega)
+      rw [he] at hp
+      omega
+    rw [ite_eq_left hlt]
+    refine ⟨exponent, hlt, rfl, by omega, ?_⟩
+    intro k hk
+    apply Nat.le_of_not_gt
+    intro hlt'
+    have hp := nativePow2_pow_le (show k ≤ exponent - 1 by omega)
+    have hprev := hlo (by omega)
+    omega
+
+private theorem nativePow2_prev_upper {x : Int} {n : Nat} (hn : 0 < n)
+    (hx : x < (2 : Int) ^ n) : x < 2 * (2 : Int) ^ (n - 1) := by
+  have he : n - 1 + 1 = n := by omega
+  rw [Int.mul_comm, ← Int.pow_succ, Nat.succ_eq_add_one, he]
+  exact hx
+
+theorem prevPow2UnsignedBitsRounding_proven : PrevPow2UnsignedBitsRounding := by
+  intro W world t ht x
+  let count := sub (top_set_bit x) (lit .i64 1)
+  let exponent := (top_set_bit x).val.toNat - 1
+  refine ⟨shl_BitInteger_BitUnsigned (lit t 1) (unsigned count), ?_, ?_⟩
+  · simp only [prevpow2Unsigned, prevpow2UnsignedBitsOps, io_bind, io_liftJl, io_pure,
+      nativePow2_one] <;> rfl
+  obtain ⟨hn, hw, hhi, hlo⟩ := nativePow2_top_bounds ht x
+  have hwidth : t.bits ≤ 128 := by cases t <;> decide
+  have hc : count.val = (top_set_bit x).val - 1 := by
+    change (sub_int (top_set_bit x) (lit .i64 1)).val = _
+    rw [sub_int_val, nativePow2_one_val]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ _ ∧ _ ≤ 9223372036854775807
+    omega
+  have hs : (shl_BitInteger_BitUnsigned (lit t 1) (unsigned count)).val =
+      if pattern (unsigned count) < t.bits then (2 : Int) ^ pattern (unsigned count) else 0 := by
+    rw [← val_of_unsigned_pattern ht (shl_BitInteger_BitUnsigned (lit t 1) (unsigned count)),
+      shl_BitInteger_BitUnsigned, pattern_shl_int, nativePow2_one_pattern ht, Nat.one_mul]
+    exact nativePow2_shift_mod _ _
+  by_cases hx : x.val = 0
+  · have hz : (top_set_bit x).val = 0 := by
+      apply Int.le_antisymm _ hn
+      apply Int.le_of_not_gt
+      intro hp
+      have hlow := hlo (by omega)
+      have hpow : (0 : Int) < 2 ^ exponent := Int.pow_pos (by decide)
+      change (2 : Int) ^ exponent ≤ x.val at hlow
+      omega
+    have hcount : count = lit .i64 (-1) := by
+      apply Subtype.ext
+      change count.val = -1
+      omega
+    have hlarge : pattern (unsigned count) = 18446744073709551615 := by
+      rw [hcount, pattern_unsigned] <;> decide
+    rw [ite_eq_left hx]
+    exact hs.trans (ite_eq_right (by omega : ¬ pattern (unsigned count) < t.bits))
+  · have hnonneg := nonneg_of_unsigned ht x
+    have hpos : 0 < (top_set_bit x).val.toNat := by
+      apply Nat.pos_of_ne_zero
+      intro hz
+      rw [hz, Int.pow_zero] at hhi
+      exact hx (by omega)
+    have hlt : exponent < t.bits := by dsimp only [exponent]; omega
+    have hc0 : 0 ≤ count.val := by rw [hc]; omega
+    have hpattern : pattern (unsigned count) = exponent :=
+      calc
+        pattern (unsigned count) = count.val.toNat := pattern_unsigned_count count hc0
+        _ = ((top_set_bit x).val - 1).toNat := congrArg Int.toNat hc
+        _ = exponent := Int.toNat_sub' (top_set_bit x).val 1
+    have hshift := congrArg (fun n : Nat => if n < t.bits then (2 : Int) ^ n else 0) hpattern
+    have hresult : (shl_BitInteger_BitUnsigned (lit t 1) (unsigned count)).val =
+        (2 : Int) ^ exponent := hs.trans (hshift.trans (ite_eq_left hlt))
+    rw [ite_eq_right hx]
+    refine ⟨exponent, hlt, hresult, ?_, ?_⟩
+    · rw [hresult]
+      exact hlo hpos
+    · rw [hresult]
+      exact nativePow2_prev_upper hpos hhi
+
+end
 
 -- 27. intfuncs-gcd-real-bits-mathematical
 private theorem promoteBits_spec {s t : IntTy} (a : JInt s) (b : JInt t) :
@@ -24275,8 +27934,9 @@ def tailEntryDrafts : List Entry := tailIsqrtEntryDrafts ++ [
     juliaFile := "base/intfuncs.jl", juliaFns := ["binomial(x::Number, k::Integer)"],
     statement := "Generalized binomial preserves constructor-before-init evaluation, original operand identities, output and failure provenance, and all state transitions. Its actual term closure uses native one and passes the original index to division, with intermediate identity retained.",
     source := "base/intfuncs.jl:1428-1433",
-    status := .todo, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BinomialNumberEffects,
-    thm := none, notes := "Covers every selected constructor/product and arithmetic implementation without laws. The callback-boundary observer excludes nested term events from the outer trace; the same registered property independently checks the actual binomialNumberTerm helper." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.intfuncs.Models2Group16.BinomialNumberEffects,
+    thm := some `JuliaLean.Proofs.base.intfuncs.Models2Group16.binomialNumberEffects_proven,
+    notes := "Covers every selected constructor/product and arithmetic implementation without laws. The callback-boundary observer excludes nested term events from the outer trace; the same registered property independently checks the actual binomialNumberTerm helper." },
   { id := "intfuncs-clamp-native-projection",
     juliaFile := "base/intfuncs.jl", juliaFns := ["clamp(x::X, lo::L, hi::H) where {X,L,H}"],
     statement := "Across every native integer width and all triples, clamp is the mathematical projection onto ordered bounds, retains documented endpoint priority for reversed bounds, returns one of its inputs, and leaves the world unchanged.",
@@ -24344,7 +28004,7 @@ private theorem le_of_eq2 {n m : Nat} (k1 k2 : Nat)
   | none => rfl
   | some r => cases r <;> rfl
 
-@[simp] private theorem recordCall_apply {W E A : Type}
+@[simp] theorem recordCall_apply {W E A : Type}
     (ev : Except JuliaLean.base.io.Error A → E) (act : JuliaLean.base.io.M W A)
     (wt : W × List E) :
     recordCall ev act wt = match act wt.1 with
@@ -24372,7 +28032,7 @@ private theorem le_of_eq2 {n m : Nat} (k1 k2 : Nat)
       | some (.error (err, next)) => some (.error (err, (next, wt.2))) := by
   rcases wt with ⟨w, tr⟩; rfl
 
-@[simp] private theorem gcdxAssertBool_apply {W Other : Type} (v : Bool ⊕ Other) (w : W) :
+@[simp] theorem gcdxAssertBool_apply {W Other : Type} (v : Bool ⊕ Other) (w : W) :
     gcdxAssertBool v w = match v with
       | .inl b => some (.ok (b, w))
       | .inr _ => some (.error (.foreignError "TypeError" "", w)) := by
@@ -25688,7 +29348,7 @@ theorem clampRangeOpenProvenance_proven : ClampRangeOpenProvenance := by
                                     · intro a b res hm; simp at hm; rcases hm with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl⟩
                                     · intro t v res hm; simp at hm; rcases hm with ⟨rfl, rfl, rfl⟩; exact Or.inl rfl
 
-private theorem convert_self {t : IntTy} (x : JInt t) :
+theorem convert_self {t : IntTy} (x : JInt t) :
     JuliaLean.base.int.convert t x = .ok x := by
   unfold JuliaLean.base.int.convert JInt.convert
   rw [dite_eq_left x.property]
@@ -25881,7 +29541,7 @@ theorem ioWhileLoop_of_eq_cases' {World S A : Type}
 
 
 -- Helper list lemmas for trace invariants
-private theorem take_length_append_singleton {α : Type} (xs : List α) (x : α) :
+theorem take_length_append_singleton {α : Type} (xs : List α) (x : α) :
     (xs ++ [x]).take xs.length = xs := by
   simp
 
@@ -27168,7 +30828,7 @@ theorem clampBangOpenMutationAccounting_proven : ClampBangOpenMutationAccounting
                           · rw [← List.cons_append, hstatesEq, List.append_assoc]; rfl
 
 -- 9. models2-g16-dec-live-table-memory
-private theorem lit_u16_val_self (x : JInt .u16) :
+theorem lit_u16_val_self (x : JInt .u16) :
     JuliaLean.base.int.lit .u16 x.val = x := by
   apply Subtype.ext
   change wrapInt .u16 x.val = x.val
@@ -27204,7 +30864,7 @@ private theorem indexedPointer_u16_val (abi : DecABI)
   change (p.address.val + wrapInt .u64 (wrapInt .i64 (2 * wrapInt .i64 (wrapInt .i64 (slot + 1) - 1)))) % (2 ^ 64 : Int) = _
   exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mpr (Int.emod_eq_zero_of_dvd hsum)
 
-@[simp] private theorem hm_bind_run {α β : Type} (action : JuliaLean.base.essentials.HM α)
+@[simp] theorem hm_bind_run {α β : Type} (action : JuliaLean.base.essentials.HM α)
     (next : α → JuliaLean.base.essentials.HM β) (heap : JuliaLean.base.essentials.Heap) :
     (action >>= next).run heap =
       match action.run heap with
@@ -27216,13 +30876,13 @@ private theorem indexedPointer_u16_val (abi : DecABI)
   | none => rfl
   | some result => cases result <;> rfl
 
-@[simp] private theorem hm_pure_run {α : Type} (value : α) (heap : JuliaLean.base.essentials.Heap) :
+@[simp] theorem hm_pure_run {α : Type} (value : α) (heap : JuliaLean.base.essentials.Heap) :
     (pure value : JuliaLean.base.essentials.HM α).run heap = some (.ok (value, heap)) := rfl
 
-@[simp] private theorem hm_throw_run {α : Type} (e : JuliaLean.base.essentials.Err) (heap : JuliaLean.base.essentials.Heap) :
+@[simp] theorem hm_throw_run {α : Type} (e : JuliaLean.base.essentials.Err) (heap : JuliaLean.base.essentials.Heap) :
     (throw e : JuliaLean.base.essentials.HM α).run heap = some (.error e) := rfl
 
-@[simp] private theorem hm_get_run (heap : JuliaLean.base.essentials.Heap) :
+@[simp] theorem hm_get_run (heap : JuliaLean.base.essentials.Heap) :
     (get : JuliaLean.base.essentials.HM JuliaLean.base.essentials.Heap).run heap = some (.ok (heap, heap)) := rfl
 
 theorem decKnownTableReadSharedMemory_proven : DecKnownTableReadSharedMemory := by
@@ -27338,6 +30998,1135 @@ theorem decByteStoreTableAlias_proven : DecByteStoreTableAlias := by
         apply hreadOther second.toNat (by omega)
         intro hnat; apply heq; omega
     rw [hb1, hb2]
+
+private theorem gcdIntegerBits_step {W : Type} (t : IntTy) (a b : JInt t) (w : W) :
+    gcdInteger (gcdIntegerBitsOps t : GcdOps W (JInt t)) a b w =
+      if b.val = 0 then (JuliaLean.base.io.liftJl (JuliaLean.base.checked.checkedAbsBits a)) w
+      else gcdInteger (gcdIntegerBitsOps t : GcdOps W (JInt t)) b
+        (JuliaLean.base.int.lit t (a.val.tmod b.val)) w := by
+  conv => lhs; unfold gcdInteger; rw [JuliaLean.base.io.whileLoop.eq_def]
+  simp only [gcdIntegerBitsOps, io_bind, io_pure, io_liftJl,
+    JuliaLean.base.operators.notEqual, JuliaLean.Proofs.base.int.eq_eq]
+  have hz : (JuliaLean.base.int.lit .i64 0).val = 0 := rfl
+  rw [hz]
+  by_cases hb : b.val = 0
+  · simp [hb, gcdInteger]
+    cases JuliaLean.base.checked.checkedAbsBits a <;> rfl
+  · simp [hb, hz, JuliaLean.Proofs.base.int.remSame_eq, gcdInteger]
+
+theorem gcdIntegerBitsMathematical_proven : GcdIntegerBitsMathematical := by
+  intro W world t a b
+  suffices ∀ (fuel : Nat) (a b : JInt t), b.val.natAbs < fuel →
+      let expected : Int := Nat.gcd a.val.natAbs b.val.natAbs
+      let observed := gcdInteger (gcdIntegerBitsOps t : GcdOps W (JInt t)) a b world
+      if expected ≤ t.max then
+        ∃ result, observed = some (.ok (result, world)) ∧ result.val = expected
+      else ∃ message, observed = some (.error (.jl (.overflowError message), world)) by
+    exact this (b.val.natAbs + 1) a b (by omega)
+  intro fuel
+  induction fuel with
+  | zero => intro a b h; omega
+  | succ fuel ih =>
+    intro a b hf
+    dsimp only
+    rw [gcdIntegerBits_step]
+    by_cases hb : b.val = 0
+    · rw [if_pos hb]
+      simp only [hb, Int.natAbs_zero, Nat.gcd_zero_right]
+      exact gcdUnaryIntegerBitsMagnitude_proven W world t a
+    · rw [if_neg hb]
+      let r := JuliaLean.base.int.lit t (a.val.tmod b.val)
+      have hcall : JuliaLean.base.int.remSame a b = .ok r := by
+        rw [JuliaLean.Proofs.base.int.remSame_eq, if_neg hb]
+      have hr := ((JuliaLean.Proofs.base.int.divRemSame_proven t a b).2.2.2 r).mp hcall
+      have hrlt : r.val.natAbs < b.val.natAbs := by
+        rw [hr.2, Int.natAbs_tmod]
+        exact Nat.mod_lt _ (by omega)
+      have hg : Nat.gcd b.val.natAbs r.val.natAbs = Nat.gcd a.val.natAbs b.val.natAbs := by
+        rw [hr.2, Int.natAbs_tmod, Nat.gcd_comm b.val.natAbs, ← Nat.gcd_rec]
+        exact Nat.gcd_comm _ _
+      have hresult := ih b r (by omega)
+      dsimp only at hresult
+      rw [hg] at hresult
+      exact hresult
+
+private theorem traceAdjacent_cons {A : Type} (P : A → A → Prop) (a b : A) (tail : List A)
+    (head : P a b)
+    (rest : ∀ i x y, (b :: tail)[i]? = some x → (b :: tail)[i+1]? = some y → P x y) :
+    ∀ i x y, (a :: b :: tail)[i]? = some x → (a :: b :: tail)[i+1]? = some y → P x y := by
+  intro i x y hx hy
+  cases i with
+  | zero => simp at hx hy; subst x; subst y; exact head
+  | succ i => exact rest i x y hx hy
+
+theorem binomialNumberEffects_proven : BinomialNumberEffects := by
+  intro W V Iter Other ops x k world
+  constructor
+  · unfold binomialNumberGeneric
+    generalize binomialNumberTerm (observeBinomialNumberOps ops) x = term
+    simp only [observeBinomialNumberOps, io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+    rcases ops.negative k (JuliaLean.base.int.lit .i64 0) world with
+      _ | (⟨err, w₁⟩ | ⟨negative, w₁⟩)
+    case' ok =>
+      simp only [gcdxAssertBool_apply, io_throw]
+      cases negative
+      case' inl flag =>
+        cases flag
+        case' true =>
+          try simp only [ite_true, io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+          rcases ops.zero x w₁ with _ | (⟨_, _⟩ | ⟨z, w₂⟩)
+          case' ok =>
+            dsimp only
+            try simp only [io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+            rcases ops.one k w₂ with _ | (⟨_, _⟩ | ⟨one, w₃⟩)
+            case' ok =>
+              dsimp only
+              try simp only [tailObserve_apply, Prod.fst, Prod.snd]
+              rcases ops.divide z one w₃ with _ | (⟨_, _⟩ | ⟨_, _⟩)
+        case' false =>
+          try simp only [Bool.false_eq_true, ite_false, io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+          rcases ops.oneTo k w₁ with _ | (⟨_, _⟩ | ⟨iter, w₂⟩)
+          case' ok =>
+            dsimp only
+            try simp only [io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+            rcases ops.oneunit x w₂ with _ | (⟨_, _⟩ | ⟨unit, w₃⟩)
+            case' ok =>
+              dsimp only
+              try simp only [io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+              rcases ops.one k w₃ with _ | (⟨_, _⟩ | ⟨one, w₄⟩)
+              case' ok =>
+                dsimp only
+                try simp only [io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+                rcases ops.divide unit one w₄ with _ | (⟨_, _⟩ | ⟨initial, w₅⟩)
+                case' ok =>
+                  dsimp only
+                  try simp only [tailObserve_apply, Prod.fst, Prod.snd]
+                  rcases ops.product (fun i => tailDropLog (term i)) iter initial w₅ with
+                    _ | (⟨_, _⟩ | ⟨_, _⟩)
+    all_goals dsimp only
+    all_goals try simp only [List.nil_append, List.cons_append]
+    all_goals first | exact True.intro | (
+      refine ⟨⟨rfl, rfl, ?_⟩, ?_⟩
+      · repeat refine traceAdjacent_cons _ _ _ _ rfl ?_
+        exact adj_1 _ _
+      · simp [BinomialNumberOuterInvariant, BinomialNumberTerminal, List.filterMap_cons,
+          binomialNumberReturn, binomialNumberError]
+        repeat apply And.intro
+        all_goals first
+          | (intro i j oi oj hi hj
+             have hi' : i = 1 := by
+               cases i with
+               | zero => simp at hi
+               | succ i =>
+                 cases i with
+                 | zero => rfl
+                 | succ i =>
+                   simp only [List.getElem?_cons_succ] at hi
+                   have hm := List.mem_of_getElem? hi
+                   simp at hm
+             have hj' : j = 2 := by
+               cases j with
+               | zero => simp at hj
+               | succ j =>
+                 cases j with
+                 | zero => simp at hj
+                 | succ j =>
+                   cases j with
+                   | zero => rfl
+                   | succ j =>
+                     simp only [List.getElem?_cons_succ] at hj
+                     have hm := List.mem_of_getElem? hj
+                     simp at hm
+             omega)
+          | grind)
+  · intro i
+    simp only [binomialNumberTerm, observeBinomialNumberOps, io_bind, tailObserve_apply,
+      Prod.fst, Prod.snd]
+    rcases ops.subtractLiteral i (JuliaLean.base.int.lit .i64 1) world with
+      _ | (⟨_, _⟩ | ⟨offset, w₁⟩)
+    case' ok =>
+      dsimp only
+      try simp only [io_bind, tailObserve_apply, Prod.fst, Prod.snd]
+      rcases ops.subtract x offset w₁ with _ | (⟨_, _⟩ | ⟨numerator, w₂⟩)
+      case' ok =>
+        dsimp only
+        try simp only [tailObserve_apply, Prod.fst, Prod.snd]
+        rcases ops.divide numerator i w₂ with _ | (⟨_, _⟩ | ⟨_, _⟩)
+    all_goals dsimp only
+    all_goals try simp only [List.nil_append, List.cons_append]
+    all_goals first | exact True.intro | (
+      refine ⟨⟨rfl, rfl, ?_⟩, ?_⟩
+      · repeat refine traceAdjacent_cons _ _ _ _ rfl ?_
+        exact adj_1 _ _
+      · simp [BinomialTermInvariant, BinomialNumberTerminal, List.filterMap_cons,
+          binomialNumberReturn, binomialNumberError] <;> grind)
+
+private theorem boolPowerNotFalse :
+    JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool false = true := rfl
+
+private theorem boolPowerNotTrue :
+    JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot.notBool true = false := rfl
+
+local macro "finish_bool_power" : tactic => `(tactic|
+  (simp only [boolPowerOr, io_pure, io_bind, io_throw, List.nil_append,
+      List.cons_append, List.append_nil]
+   first
+   | exact True.intro
+   | refine ⟨⟨by simp only [List.length_cons, List.length_nil]; omega, rfl, ?_, ?_⟩,
+       ⟨rfl, rfl⟩, ?_⟩
+     · intro call
+       cases call <;> first | exact Nat.le_refl 1 | exact Nat.zero_le 1
+     · first
+       | apply causal_1
+       | apply causal_2
+       | apply causal_3
+       | apply causal_4
+       all_goals
+         change BoolPowerCausal _ _ _ _ _
+         dsimp [BoolPowerCausal]
+         first
+         | exact ⟨rfl, rfl, rfl⟩
+         | exact ⟨rfl, rfl, rfl, rfl⟩
+         | exact ⟨rfl, Or.inl rfl⟩
+         | exact ⟨rfl, Or.inr (Or.inl rfl)⟩
+         | exact ⟨rfl, Or.inr (Or.inr ⟨rfl, Or.inl rfl⟩)⟩
+         | exact ⟨rfl, Or.inr (Or.inr ⟨rfl, Or.inr rfl⟩)⟩
+         | exact ⟨_, rfl, rfl⟩
+     · dsimp [BoolPowerTerminal, PowerTailSelectedTerminal]
+       first
+       | exact Or.inl ⟨rfl, _, rfl, rfl⟩
+       | exact Or.inr ⟨rfl, rfl, _, _, rfl, rfl, rfl⟩
+       | exact Or.inl ⟨rfl, _, _, rfl, rfl, rfl, rfl⟩
+       | exact Or.inr ⟨rfl, _, _, _, rfl, rfl, rfl, rfl, by decide⟩))
+
+local macro "bool_power_equal " ops:ident p:ident x:term "," w:ident : tactic => `(tactic|
+  (try simp only [io_bind, io_pure, powerTailObserve_apply]
+   cases BoolPowerOps.equal $ops $p (JuliaLean.base.int.lit .i64 0) $w with
+  | none => exact True.intro
+  | some result =>
+    cases result with
+    | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+    | ok pair =>
+      obtain ⟨value, next⟩ := pair
+      cases value with
+      | boolean equal => cases equal <;> finish_bool_power
+      | other other =>
+        simp only [boolPowerOr, io_bind, powerTailObserve_apply]
+        cases BoolPowerOps.orOther $ops other $x next with
+        | none => exact True.intro
+        | some result =>
+          cases result with
+          | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+          | ok pair => obtain ⟨_, _⟩ := pair; finish_bool_power))
+
+theorem boolPowerOpenDispatchProvenance_proven : BoolPowerOpenDispatchProvenance := by
+  intro W P Other F N ops integer x p world
+  cases integer with
+  | false =>
+    cases x <;> simp only [PowerTailExecution, powerBoolUnsigned, observeBoolPowerOps,
+      io_bind, io_pure, powerTailObserve_apply, Bool.false_eq_true, ite_false]
+    · bool_power_equal ops p false, world
+    · bool_power_equal ops p true, world
+  | true =>
+    cases x with
+    | true =>
+      simp only [PowerTailExecution, powerBoolInteger, observeBoolPowerOps, io_bind,
+        io_pure, powerTailObserve_apply, boolPowerNotTrue, Bool.false_eq_true, ite_false, ite_true]
+      cases ops.less p (JuliaLean.base.int.lit .i64 0) world with
+      | none => exact True.intro
+      | some result =>
+        cases result with
+        | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+        | ok pair =>
+          obtain ⟨negative, w⟩ := pair
+          cases negative <;>
+            simp only [Bool.false_eq_true, ite_false, ite_true] <;> bool_power_equal ops p true, w
+    | false =>
+      simp only [PowerTailExecution, powerBoolInteger, observeBoolPowerOps, io_bind,
+        io_pure, powerTailObserve_apply, boolPowerNotFalse, Bool.false_eq_true, ite_false, ite_true]
+      cases ops.less p (JuliaLean.base.int.lit .i64 0) world with
+      | none => exact True.intro
+      | some result =>
+        cases result with
+        | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+        | ok pair =>
+          obtain ⟨negative, w⟩ := pair
+          cases negative with
+          | false =>
+            simp only [Bool.false_eq_true, ite_false]
+            bool_power_equal ops p false, w
+          | true =>
+            simp only [ite_true]
+            cases ops.selectDiagnostic false p with
+            | custom callee =>
+              simp only [io_bind, io_pure, powerTailObserve_apply]
+              cases callee false p w with
+              | none => exact True.intro
+              | some result =>
+                cases result with
+                | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+                | ok pair =>
+                  obtain ⟨⟨⟩, next⟩ := pair
+                  bool_power_equal ops p false, next
+            | integer =>
+              simp only [throwPowerDomainInteger, io_bind, io_throw, powerTailObserve_apply]
+              cases ops.diagnostic.float p w with
+              | none => exact True.intro
+              | some result =>
+                cases result with
+                | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+                | ok pair =>
+                  obtain ⟨_, next⟩ := pair
+                  simp only [io_bind, io_throw, powerTailObserve_apply]
+                  cases ops.diagnostic.neg p next with
+                  | none => exact True.intro
+                  | some result =>
+                    cases result with
+                    | error pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+                    | ok pair => obtain ⟨_, _⟩ := pair; finish_bool_power
+
+private theorem i64DecimalLit (n : Int) (hlo : 0 ≤ n) (hhi : n ≤ 100000) :
+    (JuliaLean.base.int.lit .i64 n).val = n := by
+  change wrapInt .i64 n = n
+  apply wrapInt_of_inRange
+  change -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807
+  omega
+
+private theorem decimalEstimateArithmetic (lz : JInt64) (h0 : 0 ≤ lz.val) (h64 : lz.val ≤ 64) :
+    let r := lz.val.toNat
+    let e := 1233 * r / 4096 + 1
+    let product := JuliaLean.base.int.mulSame (JuliaLean.base.int.lit .i64 1233) lz
+    let nd := JuliaLean.base.int.add
+      (JuliaLean.base.int.shr_Int product (JuliaLean.base.int.lit .i64 12))
+      (JuliaLean.base.int.lit .i64 1)
+    r ≤ 64 ∧ 1 ≤ e ∧ e ≤ 20 ∧ nd.val = (e : Int) := by
+  let r := lz.val.toNat
+  have hlz : (r : Int) = lz.val := Int.toNat_of_nonneg h0
+  have hr : r ≤ 64 := Int.ofNat_le.mp (by rw [hlz]; exact h64)
+  let product := JuliaLean.base.int.mulSame (JuliaLean.base.int.lit .i64 1233) lz
+  have hp : product.val = 1233 * (r : Int) := by
+    change (JuliaLean.base.int.mulSame (JuliaLean.base.int.lit .i64 1233) lz).val = _
+    rw [JuliaLean.Proofs.base.int.mulSame_val, ← hlz, i64DecimalLit 1233 (by decide) (by decide)]
+    apply wrapInt_of_inRange
+    change -9223372036854775808 ≤ 1233 * (r : Int) ∧ 1233 * (r : Int) ≤ 9223372036854775807
+    omega
+  let quotient := JuliaLean.base.int.shr_Int product (JuliaLean.base.int.lit .i64 12)
+  have hq : quotient.val = ((1233 * r / 4096 : Nat) : Int) := by
+    change (JuliaLean.base.int.shr_Int product (JuliaLean.base.int.lit .i64 (12 : Nat))).val = _
+    rw [opusBinGcd.shr_val product 12 (by decide), hp]
+    change 1233 * (r : Int) / 4096 = _
+    omega
+  have hqbound : 1233 * r / 4096 + 1 ≤ 20 := by omega
+  have hqpos : 1 ≤ 1233 * r / 4096 + 1 := by omega
+  have hadd : (JuliaLean.base.int.add quotient (JuliaLean.base.int.lit .i64 1)).val =
+      ((1233 * r / 4096 + 1 : Nat) : Int) := by
+    rw [JuliaLean.base.int.add, JuliaLean.Proofs.base.int.add_int_val, hq,
+      i64DecimalLit 1 (by decide) (by decide)]
+    rw [show ((1233 * r / 4096 : Nat) : Int) + 1 =
+      ((1233 * r / 4096 + 1 : Nat) : Int) by omega]
+    exact i64DecimalLit _ (by omega) (by omega)
+  exact ⟨hr, hqpos, hqbound, hadd⟩
+
+
+private theorem decimalStateBind {σ A B : Type}
+    (action : ExceptT JuliaLean.base.array.Error (StateM σ) A)
+    (next : A → ExceptT JuliaLean.base.array.Error (StateM σ) B) (old : σ) :
+    (action >>= next).run old = match action.run old with
+      | (.error error, state) => (.error error, state)
+      | (.ok x, state) => (next x).run state := by
+  simp only [ExceptT.run, ExceptT.bind, ExceptT.mk, StateT.bind, Bind.bind]
+  cases h : action old with
+  | mk r state => cases r <;> rfl
+
+private theorem decimalStateThrow {σ A : Type} (error : JuliaLean.base.array.Error) (old : σ) :
+    (throw error : ExceptT JuliaLean.base.array.Error (StateM σ) A).run old = (.error error, old) := rfl
+
+private theorem decimalStateGet {A : Type} (s : JuliaLean.base.array.MutableMemory A) :
+    (get : JuliaLean.base.array.MutationM A (JuliaLean.base.array.MutableMemory A)).run s = (.ok s, s) := rfl
+
+private theorem decimalVectorHeader {A : Type} (s : JuliaLean.base.array.MutableMemory A)
+    (handle : Nat) (a : JuliaLean.base.array.MutableVector) (h : s.arrays[handle]? = some a) :
+    (JuliaLean.base.array.mutableVector handle).run s = (.ok a, s) := by
+  simp only [JuliaLean.base.array.mutableVector, decimalStateBind, decimalStateGet, h]
+  rfl
+
+private theorem decimalMemoryRead {A : Type} (s : JuliaLean.base.array.MutableMemory A)
+    (mem : Nat) (slots : List (Option A)) (h : s.memories[mem]? = some slots) :
+    (JuliaLean.base.array.memoryRead mem).run s = (.ok slots, s) := by
+  simp only [JuliaLean.base.array.memoryRead, decimalStateBind, decimalStateGet, h]
+  rfl
+
+private theorem bitDigits64Estimate {t : IntTy} (x : JInt t) (hw : t.bits ≤ 64) :
+    let r := (JuliaLean.base.int.top_set_bit x).val.toNat
+    let e := 1233 * r / 4096 + 1
+    let product := JuliaLean.base.int.mulSame (JuliaLean.base.int.lit .i64 1233)
+      (JuliaLean.base.int.top_set_bit x)
+    let nd := JuliaLean.base.int.add
+      (JuliaLean.base.int.shr_Int product (JuliaLean.base.int.lit .i64 12))
+      (JuliaLean.base.int.lit .i64 1)
+    r ≤ (64 : Nat) ∧ 1 ≤ e ∧ e ≤ 20 ∧ nd.val = (e : Int) := by
+  have htop := JuliaLean.Proofs.base.int.topSetBit_proven t x
+  exact decimalEstimateArithmetic _ htop.1 (Int.le_trans htop.2.1 (Int.ofNat_le.mpr hw))
+
+private theorem decimalReadTable_get {W : Type} (world : DecimalWorld W)
+    (i : JInt64) (hi : 1 ≤ i.val) :
+    decimalReadTable i world =
+      match (world.2.memory.contents world.2.handle)[(i.val - 1).toNat]? with
+      | some (some x) => some (.ok (x, world))
+      | _ => some (.error (.jl .boundsError, world)) := by
+  rcases world with ⟨w, table⟩
+  have valid := table.valid
+  unfold JuliaLean.base.array.MutableMemory.validVector at valid
+  cases ha : table.memory.arrays[table.handle]? with
+  | none => rw [ha] at valid; exact valid.elim
+  | some a =>
+    rw [ha] at valid
+    dsimp only at valid
+    cases hm : table.memory.memories[a.reference.1]? with
+    | none => rw [hm] at valid; exact valid.elim
+    | some slots =>
+      rw [hm] at valid
+      obtain ⟨hs, ho, hend, _⟩ := valid
+      let j := (i.val - 1).toNat
+      let k := (a.reference.2.val + i.val - 2).toNat
+      have hcontents : table.memory.contents table.handle =
+          (slots.drop (a.reference.2.val - 1).toNat).take a.size.val.toNat := by
+        simp only [JuliaLean.base.array.MutableMemory.contents, ha, hm, Option.getD_some]
+      have hindex : (a.reference.2.val - 1).toNat + j = k := by dsimp [j, k]; omega
+      have lookup : (table.memory.contents table.handle)[j]? =
+          if j < a.size.val.toNat then slots[k]? else none := by
+        rw [hcontents, List.getElem?_take, List.getElem?_drop, hindex]
+      have hget : (JuliaLean.base.array.mutableGet table.handle i).run table.memory =
+          if 1 ≤ i.val ∧ i.val ≤ a.size.val then
+            ((match slots[k]? with
+              | some (some x) => .ok x
+              | some none => .error .undefinedReference
+              | none => .error .bounds), table.memory)
+          else (.error .bounds, table.memory) := by
+        have hi' : i ≤ a.size ↔ i.val ≤ a.size.val := Iff.rfl
+        by_cases h : i.val ≤ a.size.val
+        · rw [if_pos ⟨hi, h⟩]
+          have hb : 1 ≤ i.val ∧ i ≤ a.size := ⟨hi, hi'.mpr h⟩
+          simp only [JuliaLean.base.array.mutableGet, decimalStateBind,
+            decimalVectorHeader _ _ _ ha, hb, and_self, decide_true, Bool.not_true, Bool.false_eq_true,
+            ite_false, decimalMemoryRead _ _ _ hm]
+          generalize slots[k]? = cell
+          cases cell with
+          | none => rfl
+          | some cell => cases cell <;> rfl
+        · rw [if_neg (fun hp => h hp.2)]
+          have hb : ¬ (1 ≤ i.val ∧ i ≤ a.size) := fun hp => h (hi'.mp hp.2)
+          simp only [JuliaLean.base.array.mutableGet, decimalStateBind,
+            decimalVectorHeader _ _ _ ha, hb, decide_false, Bool.not_false, ite_true, decimalStateThrow]
+      simp only [decimalReadTable, io_bind, JuliaLean.base.io.getWorld, io_pure, io_throw]
+      rw [hget]
+      rw [lookup]
+      by_cases h : i.val ≤ a.size.val
+      · rw [if_pos ⟨hi, h⟩, if_pos (by dsimp [j]; omega)]
+        cases hk : slots[k]? with
+        | none => rfl
+        | some cell =>
+          have hc : (table.memory.contents table.handle)[j]? = some cell := by
+            rw [lookup, if_pos (by dsimp [j]; omega), hk]
+          obtain ⟨x, rfl⟩ := table.assigned cell (List.mem_of_getElem? hc)
+          rfl
+      · rw [if_neg (fun hp => h hp.2), if_neg (by dsimp [j]; omega)]
+        rfl
+
+private theorem decimalPowersCellValue (j : Nat) (hj : j ≤ 19) :
+    (JuliaLean.base.int.lit .u64 ((10 : Nat) ^ j)).val = (10 : Int) ^ j := by
+  change wrapInt .u64 ((10 : Int) ^ j) = (10 : Int) ^ j
+  have hnat : (10 : Nat) ^ j ≤ 10 ^ 19 := Nat.pow_le_pow_right (by decide) hj
+  have hpow : (10 : Int) ^ j ≤ 10 ^ 19 := by
+    exact_mod_cast hnat
+  have hnonneg : 0 ≤ (10 : Int) ^ j := Int.pow_nonneg (by decide)
+  have h19 : (10 : Int) ^ 19 ≤ 18446744073709551615 := by decide
+  exact wrapInt_of_inRange .u64 _ ⟨hnonneg, Int.le_trans hpow h19⟩
+
+private theorem decimalCorrectionDistance (n : Int) (b c : Bool) :
+    ((n - (if b then 1 else 0)) - (n - (if c then 1 else 0))).natAbs ≤ 1 := by
+  cases b <;> cases c <;> omega
+
+private theorem decimalMathematical_of_digitCount {z count : Int} (hz : 0 ≤ z)
+    (hc : DigitCount z 10 0 count) :
+    DecimalMathematicalCount z.toNat count.toNat := by
+  rcases hc with ⟨hcount, _, hc⟩
+  rw [if_pos (by decide : (0 : Int) < 10)] at hc
+  by_cases h : z = 0
+  · have := hc.1 h
+    simp [DecimalMathematicalCount, h, this]
+  · obtain ⟨hpos, hup, hlow⟩ := hc.2 h
+    rw [DecimalMathematicalCount, if_neg (by omega)]
+    have hzabs : (z.natAbs : Int) = (z.toNat : Int) := by omega
+    rw [hzabs] at hup hlow
+    refine ⟨by omega, ?_, ?_⟩
+    · have hlow' := hlow (by omega)
+      apply Int.ofNat_le.mp
+      simpa only [Int.natCast_pow, show ((10 : Nat) : Int) = 10 from rfl] using hlow'
+    · apply Int.ofNat_lt.mp
+      simpa only [Int.natCast_pow, show ((10 : Nat) : Int) = 10 from rfl] using hup
+
+private theorem estimate_sub_one {nd : Int} {e : Nat} (hnd : nd = e) :
+    (nd - 1).toNat = e - 1 := by omega
+
+private theorem decimalSubtractEstimate (nd : JInt64) (e : Nat)
+    (he1 : 1 ≤ e) (he20 : e ≤ 20) (hnd : nd.val = e) (b : Bool) :
+    (JuliaLean.base.int.sub nd (JuliaLean.base.int.ofBool .i64 b)).val =
+      (e : Int) - (if b then 1 else 0) := by
+  have hb : (JuliaLean.base.int.ofBool .i64 b).val = if b then 1 else 0 := by
+    cases b <;> decide
+  rw [JuliaLean.base.int.sub, JuliaLean.Proofs.base.int.sub_int_val, hnd, hb]
+  apply JuliaLean.wrapInt_of_inRange
+  change -9223372036854775808 ≤ (e : Int) - (if b then 1 else 0) ∧
+    (e : Int) - (if b then 1 else 0) ≤ 9223372036854775807
+  cases b <;> simp <;> omega
+
+open JuliaLean.Derived.Topic4.Group12 in
+private theorem bitDigits64BodyCurrent {W : Type} {t : IntTy} (x : JInt t)
+    (hu : t.signed = false) (hw : t.bits ≤ 64) (world : DecimalWorld W) :
+    DecimalCurrentTableOutcome world x.val.toNat 20 (bitDigits64Body x world) := by
+  let lz := JuliaLean.base.int.top_set_bit x
+  let r := lz.val.toNat
+  let e := 1233 * r / 4096 + 1
+  let nd := JuliaLean.base.int.add
+    (JuliaLean.base.int.shr_Int
+      (JuliaLean.base.int.mulSame (JuliaLean.base.int.lit .i64 1233) lz)
+      (JuliaLean.base.int.lit .i64 12)) (JuliaLean.base.int.lit .i64 1)
+  have hestimate : r ≤ 64 ∧ 1 ≤ e ∧ e ≤ 20 ∧ nd.val = e := bitDigits64Estimate x hw
+  obtain ⟨hr, he1, he20, hnd⟩ := hestimate
+  have hj : (nd.val - 1).toNat = e - 1 := estimate_sub_one hnd
+  have htop := JuliaLean.Proofs.base.int.topSetBit_proven t x
+  have hpattern := JuliaLean.Proofs.base.int.val_of_unsigned_pattern hu x
+  have hx0 := JuliaLean.Proofs.base.int.nonneg_of_unsigned hu x
+  have hhi : x.val < (2 : Int) ^ r := by
+    simpa only [r, lz, Int.natCast_pow, Int.ofNat_two, hpattern] using Int.ofNat_lt.mpr htop.2.2.1
+  have hlo (h : 0 < r) : (2 : Int) ^ (r - 1) ≤ x.val := by
+    have hp : 0 < lz.val := by dsimp [r] at h; omega
+    simpa only [r, lz, Int.natCast_pow, Int.ofNat_two, hpattern] using
+      Int.ofNat_le.mpr (htop.2.2.2 hp)
+  obtain ⟨exactCount, hexact, hmath, _⟩ := decimalApprox_spec r hr x.val hx0 hhi hlo
+  let d := exactCount.val.toNat
+  have hexactVal : exactCount.val = (e : Int) - (if x.val < (10 : Int) ^ (e - 1) then 1 else 0) := by
+    let k : Int := (e : Int) - if x.val < (10 : Int) ^ (e - 1) then 1 else 0
+    have h : JuliaLean.base.int.lit .i64 k = exactCount := Except.ok.inj hexact
+    suffices hk : (JuliaLean.base.int.lit .i64 k).val = k from (congrArg Subtype.val h).symm.trans hk
+    have hk : ∃ b : Bool, k = (e : Int) - (if b then 1 else 0) := by
+      dsimp only [k]
+      split
+      · exact ⟨true, rfl⟩
+      · exact ⟨false, rfl⟩
+    obtain ⟨b, hb⟩ := hk
+    rw [hb]
+    apply i64DecimalLit <;> cases b <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;>
+      clear htop hnd hx0 hhi hlo hexact hmath h hb <;> omega
+  have hd : (d : Int) = exactCount.val := Int.toNat_of_nonneg hmath.1
+  have hstd (h : DecimalStandardTable world.2) :
+      (world.2.memory.contents world.2.handle)[e - 1]? =
+        some (some (JuliaLean.base.int.lit .u64 ((10 : Nat) ^ (e - 1)))) := by
+    rw [DecimalStandardTable] at h
+    rw [h, List.getElem?_map, List.getElem?_range (by omega : e - 1 < 20)]
+    rfl
+  unfold bitDigits64Body
+  change DecimalCurrentTableOutcome world x.val.toNat 20
+    ((decimalReadTable nd >>= fun power =>
+      pure (JuliaLean.base.int.sub nd
+        (JuliaLean.base.int.ofBool .i64 (JuliaLean.base.int.lt x power)))) world)
+  rw [io_bind, decimalReadTable_get world nd (by omega), hj]
+  cases hcell : (world.2.memory.contents world.2.handle)[e - 1]? with
+  | none =>
+    refine ⟨_, rfl, rfl, rfl, ?_⟩
+    have := List.getElem?_eq_none_iff.mp hcell
+    omega
+  | some cell =>
+    obtain ⟨power, rfl⟩ := world.2.assigned cell (List.mem_of_getElem? hcell)
+    let less := JuliaLean.base.int.lt x power
+    let count := JuliaLean.base.int.sub nd (JuliaLean.base.int.ofBool .i64 less)
+    have hc := decimalSubtractEstimate nd e he1 he20 hnd less
+    have hdelta : (count.val - (d : Int)).natAbs ≤ 1 := by
+      change (count.val - (d : Int)).natAbs ≤ 1
+      rw [hd, hexactVal, show count.val = _ from hc]
+      by_cases hp : x.val < (10 : Int) ^ (e - 1)
+      · rw [if_pos hp]; exact decimalCorrectionDistance _ less true
+      · rw [if_neg hp]; exact decimalCorrectionDistance _ less false
+    refine ⟨.ok (count, world), rfl, rfl, ?_, ?_, d,
+      decimalMathematical_of_digitCount hx0 hmath, hdelta, ?_⟩
+    · change 0 ≤ count.val
+      rw [show count.val = _ from hc]
+      clear htop hnd hhi hlo hexact hmath hexactVal hcell hstd hdelta hc
+      cases less <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;> omega
+    · change count.val ≤ 20
+      rw [show count.val = _ from hc]
+      clear htop hnd hhi hlo hexact hmath hexactVal hcell hstd hdelta hc
+      cases less <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;> omega
+    · intro hs
+      have hp := hstd hs
+      rw [hcell] at hp
+      have hp' := Option.some.inj (Option.some.inj hp)
+      have hidx : e - 1 ≤ 19 := Nat.sub_le_sub_right he20 1
+      have hv := (congrArg Subtype.val hp').trans (decimalPowersCellValue _ hidx)
+      rw [hd, hexactVal, show count.val = _ from hc]
+      change (e : Int) - (if JuliaLean.base.int.lt x power then 1 else 0) = _
+      simp only [JuliaLean.Proofs.base.int.lt_eq, hv, decide_eq_true_eq]
+
+theorem bitDigits64CurrentTable_proven : BitDigits64CurrentTable := by
+  intro W x world
+  cases x <;> exact bitDigits64BodyCurrent _ (by decide) (by decide) world
+
+private theorem decimalOutcome_bound {W : Type} {world : DecimalWorld W} {magnitude b c : Nat}
+    {observed : Option (Except (JuliaLean.base.io.Error × DecimalWorld W) (JInt64 × DecimalWorld W))}
+    (hb : b ≤ c) (h : DecimalCurrentTableOutcome world magnitude b observed) :
+    DecimalCurrentTableOutcome world magnitude c observed := by
+  obtain ⟨outcome, heq, hs⟩ := h
+  refine ⟨outcome, heq, ?_⟩
+  cases outcome with
+  | error pair => exact hs
+  | ok pair =>
+    obtain ⟨count, final⟩ := pair
+    exact ⟨hs.1, hs.2.1, Int.le_trans hs.2.2.1 (Int.ofNat_le.mpr hb), hs.2.2.2⟩
+
+private abbrev DecimalWideState := JInt .u128 × JInt64
+
+private def decimalWideStep {W : Type} (state : DecimalWideState) :
+    JuliaLean.base.io.M (DecimalWorld W) (Sum DecimalWideState DecimalWideState) := do
+  let limit := JuliaLean.base.int.lit .u64 10000000000000000000
+  if JuliaLean.base.operators.greaterThan JuliaLean.base.int.lt state.1 limit then
+    let (a, b) := JuliaLean.base.int.promoteSameSign state.1 limit
+    let quotient ← JuliaLean.base.io.liftJl (JuliaLean.base.int.divSame a b)
+    let quotient := JuliaLean.base.int.remT .u128 quotient
+    pure (.inr (quotient, JuliaLean.base.int.add state.2 (JuliaLean.base.int.lit .i64 19)))
+  else pure (.inl state)
+
+private theorem decimalWideStep_run {W : Type} (x : JInt .u128) (n : JInt64) (w : DecimalWorld W) :
+    decimalWideStep (x, n) w =
+      if 10000000000000000000 < x.val then
+        some (.ok (.inr (JuliaLean.base.int.lit .u128 (x.val / 10000000000000000000),
+          JuliaLean.base.int.add n (JuliaLean.base.int.lit .i64 19)), w))
+      else some (.ok (.inl (x, n), w)) := by
+  let limit := JuliaLean.base.int.lit .u64 10000000000000000000
+  have hlim : limit.val = 10000000000000000000 :=
+    wrapInt_of_inRange .u64 10000000000000000000 (by decide)
+  have hleft : JuliaLean.base.int.widenTo .u128 x = x := by
+    apply Subtype.ext
+    exact wrapInt_of_inRange _ _ x.property
+  have hright : JuliaLean.base.int.widenTo .u128 limit =
+      JuliaLean.base.int.lit .u128 10000000000000000000 := by
+    change JuliaLean.base.int.lit .u128 limit.val = _
+    rw [hlim]
+  by_cases hx : 10000000000000000000 < x.val
+  · let q := JuliaLean.base.int.lit .u128 (x.val / 10000000000000000000)
+    have hrem : JuliaLean.base.int.remT .u128 q = q := by
+      apply Subtype.ext
+      rw [JuliaLean.Proofs.base.int.remT_val]
+      exact wrapInt_of_inRange _ _ q.property
+    have htest : JuliaLean.base.int.lt (JuliaLean.base.int.lit .u64 10000000000000000000) x = true := by
+      change JuliaLean.base.int.lt limit x = true
+      rw [JuliaLean.Proofs.base.int.lt_eq, hlim]
+      simp only [hx, decide_true]
+    unfold decimalWideStep
+    simp only [JuliaLean.base.operators.greaterThan, htest, ite_true, if_pos hx]
+    change ((JuliaLean.base.io.liftJl (JuliaLean.base.int.divSame
+      (JuliaLean.base.int.widenTo .u128 x) (JuliaLean.base.int.widenTo .u128 limit))) >>=
+      fun quotient : JInt .u128 => (pure (.inr (JuliaLean.base.int.remT .u128 quotient,
+        JuliaLean.base.int.add n (JuliaLean.base.int.lit .i64 19))) :
+        JuliaLean.base.io.M (DecimalWorld W) (Sum DecimalWideState DecimalWideState))) w = _
+    rw [hleft, hright, JuliaLean.Derived.Topic4.Group12.decimal128Divide]
+    change some (Except.ok (Sum.inr (JuliaLean.base.int.remT .u128 q, _), w)) = _
+    rw [hrem]
+  · have htest : JuliaLean.base.int.lt (JuliaLean.base.int.lit .u64 10000000000000000000) x = false := by
+      change JuliaLean.base.int.lt limit x = false
+      rw [JuliaLean.Proofs.base.int.lt_eq, hlim]
+      simp only [hx, decide_false]
+    unfold decimalWideStep
+    simp only [JuliaLean.base.operators.greaterThan, htest, Bool.false_eq_true, ite_false, if_neg hx, io_pure]
+
+private theorem decimalWideStep_final {W : Type} (x : JInt .u128) (n : JInt64) (w : DecimalWorld W)
+    (hx : x.val ≤ 10000000000000000000) :
+    JuliaLean.base.io.whileLoop decimalWideStep (x, n) w = some (.ok ((x, n), w)) := by
+  rw [JuliaLean.base.io.whileLoop.eq_def, decimalWideStep_run, if_neg (Int.not_lt.mpr hx)]
+
+private theorem decimalWideStep_more {W : Type} (x : JInt .u128) (n : JInt64) (w : DecimalWorld W)
+    (hx : 10000000000000000000 < x.val) :
+    JuliaLean.base.io.whileLoop decimalWideStep (x, n) w =
+      JuliaLean.base.io.whileLoop decimalWideStep
+        (JuliaLean.base.int.lit .u128 (x.val / 10000000000000000000),
+          JuliaLean.base.int.add n (JuliaLean.base.int.lit .i64 19)) w := by
+  conv => lhs; rw [JuliaLean.base.io.whileLoop.eq_def]
+  rw [decimalWideStep_run, if_pos hx]
+
+private theorem decimalNarrow128 (x : JInt .u128) (hx : x.val ≤ 10000000000000000000) :
+    ∃ y : JInt .u64, JuliaLean.base.int.convert .u64 x = .ok y ∧ y.val = x.val := by
+  have hfit : IntTy.min .u64 ≤ x.val ∧ x.val ≤ IntTy.max .u64 := by
+    have h0 : 0 ≤ x.val := x.property.1
+    change 0 ≤ x.val ∧ x.val ≤ 18446744073709551615
+    omega
+  refine ⟨⟨x.val, hfit⟩, ?_, rfl⟩
+  simp only [JuliaLean.base.int.convert, JInt.convert, dif_pos hfit]
+
+open JuliaLean.Derived.Topic4.Group12 in
+private theorem decimalMathematical_shift {x y d : Nat} (hx : 0 < x) (hy : 0 < y)
+    (hquot : (y : Int) = (x : Int) / 10000000000000000000)
+    (h : DecimalMathematicalCount y d) : DecimalMathematicalCount x (d + 19) := by
+  rw [DecimalMathematicalCount, if_neg (by omega : y ≠ 0)] at h
+  obtain ⟨hd, hlo, hhi⟩ := h
+  have hc := decimalDigitCountPositive (y : Int) d (by omega) (by omega)
+    (by exact_mod_cast hlo) (by exact_mod_cast hhi)
+  have hc' := decimalShiftCount (x : Int) (y : Int) (d : Int) (by omega) (by omega) hquot hc
+  have hm := decimalMathematical_of_digitCount (by omega) hc'
+  rw [Int.toNat_natCast, show ((d : Int) + 19).toNat = d + 19 by omega] at hm
+  exact hm
+
+private theorem decimalResult_eq {W A : Type} (x y : A) (w w' : W)
+    (h : (some (Except.ok (x, w)) : Option (Except (JuliaLean.base.io.Error × W) (A × W))) =
+      some (Except.ok (y, w'))) : x = y :=
+  congrArg Prod.fst (Except.ok.inj (Option.some.inj h))
+
+private theorem decimal64SmallBound {W : Type} (x : JInt .u64) (w w' : DecimalWorld W)
+    (hx : x.val ≤ 3) (c : JInt64) (hcall : decimalUInt64 x w = some (.ok (c, w'))) :
+    c.val ≤ 1 := by
+  let lz := JuliaLean.base.int.top_set_bit x
+  let r := lz.val.toNat
+  let e := 1233 * r / 4096 + 1
+  let nd := JuliaLean.base.int.add
+    (JuliaLean.base.int.shr_Int
+      (JuliaLean.base.int.mulSame (JuliaLean.base.int.lit .i64 1233) lz)
+      (JuliaLean.base.int.lit .i64 12)) (JuliaLean.base.int.lit .i64 1)
+  have he : r ≤ 64 ∧ 1 ≤ e ∧ e ≤ 20 ∧ nd.val = e := bitDigits64Estimate x (by decide)
+  have ht := JuliaLean.Proofs.base.int.topSetBit_proven .u64 x
+  have hpat := JuliaLean.Proofs.base.int.val_of_unsigned_pattern (by decide) x
+  have hr : r ≤ 2 := by
+    by_cases h : r ≤ 2
+    · exact h
+    exfalso
+    have hp : 0 < lz.val := by dsimp only [r] at h; omega
+    have hb := ht.2.2.2 hp
+    change 2 ^ (r - 1) ≤ _ at hb
+    have hr' : 2 ≤ r - 1 := by omega
+    have h4 : (2 : Nat) ^ 2 ≤ 2 ^ (r - 1) := Nat.pow_le_pow_right (by decide) hr'
+    omega
+  have he1 : e = 1 := by dsimp only [e]; clear ht hpat; omega
+  change ((decimalReadTable nd >>= fun power => pure (JuliaLean.base.int.sub nd
+      (JuliaLean.base.int.ofBool .i64 (JuliaLean.base.int.lt x power)))) w) = _ at hcall
+  have hnd : 1 ≤ nd.val := by rw [he.2.2.2, he1]; decide
+  rw [io_bind, decimalReadTable_get w nd hnd] at hcall
+  generalize (w.2.memory.contents w.2.handle)[(nd.val - 1).toNat]? = cell at hcall
+  cases cell with
+  | none => exact False.elim (by
+      change some (Except.error (JuliaLean.base.io.Error.jl .boundsError, w)) =
+        some (Except.ok (c, w')) at hcall
+      have hh := congrArg (Option.map (@Except.isOk _ _)) hcall
+      exact Bool.noConfusion (Option.some.inj hh))
+  | some cell =>
+    cases cell with
+    | none => exact False.elim (by
+        change some (Except.error (JuliaLean.base.io.Error.jl .boundsError, w)) =
+          some (Except.ok (c, w')) at hcall
+        have hh := congrArg (Option.map (@Except.isOk _ _)) hcall
+        exact Bool.noConfusion (Option.some.inj hh))
+    | some power =>
+      change some (Except.ok (JuliaLean.base.int.sub nd
+        (JuliaLean.base.int.ofBool .i64 (JuliaLean.base.int.lt x power)), w)) = _ at hcall
+      have hcEq : JuliaLean.base.int.sub nd
+          (JuliaLean.base.int.ofBool .i64 (JuliaLean.base.int.lt x power)) = c :=
+        decimalResult_eq _ c w w' hcall
+      rw [← hcEq]
+      have hval := decimalSubtractEstimate nd e he.2.1 he.2.2.1 he.2.2.2
+        (JuliaLean.base.int.lt x power)
+      rw [hval, he1]
+      split <;> decide
+
+private theorem decimalWideNumerics (result c : Int) (k b d : Nat) (hb : k + b ≤ 39)
+    (hval : result = (k : Int) + c) (hc0 : 0 ≤ c) (hcb : c ≤ b) :
+    0 ≤ result ∧ result ≤ 39 ∧ result - ((k + d : Nat) : Int) = c - (d : Int) := by
+  omega
+
+private theorem decimalWideExact (result c : Int) (k d : Nat)
+    (hval : result = (k : Int) + c) (hc : c = (d : Int)) :
+    result = ((k + d : Nat) : Int) := by omega
+
+
+private theorem decimalWideFinish {W : Type} (x z : JInt .u128) (w : DecimalWorld W)
+    (k b : Nat) (hk : k ≤ 38) (hb : k + b ≤ 39)
+    (hloop : JuliaLean.base.io.whileLoop decimalWideStep
+      (x, JuliaLean.base.int.lit .i64 0) w =
+      some (.ok ((z, JuliaLean.base.int.lit .i64 (k : Int)), w)))
+    (hz : z.val ≤ 10000000000000000000)
+    (hcount : ∀ d : Nat, DecimalMathematicalCount z.val.toNat d →
+      DecimalMathematicalCount x.val.toNat (k + d))
+    (hsmall : ∀ y : JInt .u64, y.val = z.val → ∀ count final,
+      decimalUInt64 y w = some (.ok (count, final)) → count.val ≤ 20 → count.val ≤ (b : Int)) :
+    DecimalCurrentTableOutcome w x.val.toNat 39 (bitDigits128 x w) := by
+  obtain ⟨y, hy, hyv⟩ := decimalNarrow128 z hz
+  change DecimalCurrentTableOutcome w x.val.toNat 39
+    (((JuliaLean.base.io.whileLoop decimalWideStep (x, JuliaLean.base.int.lit .i64 0)) >>=
+      fun (z, n) => JuliaLean.base.io.liftJl (JuliaLean.base.int.convert .u64 z) >>=
+        fun y => decimalUInt64 y >>= fun c => pure (JuliaLean.base.int.add n c)) w)
+  rw [io_bind, hloop]
+  simp only [io_bind, hy, io_liftJl, io_pure]
+  have hh := bitDigits64CurrentTable_proven W (.u64 y) w
+  change DecimalCurrentTableOutcome w y.val.toNat 20 (decimalUInt64 y w) at hh
+  obtain ⟨outcome, hcall, hspec⟩ := hh
+  rw [hcall]
+  cases outcome with
+  | error pair => exact ⟨_, rfl, hspec⟩
+  | ok pair =>
+    obtain ⟨c, w'⟩ := pair
+    have hcb := hsmall y hyv c w' hcall hspec.2.2.1
+    obtain ⟨hfinal, hc0, hc20, d, hd, hdelta, hstd⟩ := hspec
+    subst w'
+    rw [hyv] at hd
+    let result := JuliaLean.base.int.add (JuliaLean.base.int.lit .i64 (k : Int)) c
+    have hval : result.val = (k : Int) + c.val :=
+      JuliaLean.Derived.Topic4.Group12.addSmallDecimalCount _ (by omega) c hc0 hc20
+    obtain ⟨hn0, hnb, hdiff⟩ := decimalWideNumerics _ _ k b d hb hval hc0 hcb
+    refine ⟨.ok (result, w), rfl, rfl, hn0, hnb, k + d, hcount d hd, ?_, ?_⟩
+    · rw [hdiff]; exact hdelta
+    · intro hs
+      exact decimalWideExact _ _ _ _ hval (hstd hs)
+
+open JuliaLean.Derived.Topic4.Group12 in
+theorem bitDigits128CurrentTable_proven : BitDigits128CurrentTable := by
+  intro W x w
+  have hx0 : 0 ≤ x.val := x.property.1
+  have hxmax : x.val ≤ 340282366920938463463374607431768211455 := x.property.2
+  by_cases hx : x.val ≤ 10000000000000000000
+  · apply decimalWideFinish x x w 0 20 (by decide) (by decide)
+      (decimalWideStep_final _ _ _ hx) hx
+    · intro d hd; simpa only [Nat.zero_add] using hd
+    · intro u hu c final hcall hc; exact hc
+  · let y := JuliaLean.base.int.lit .u128 (x.val / 10000000000000000000)
+    have hyv : y.val = x.val / 10000000000000000000 := decimal128QuotientVal x
+    have hy0 : 0 < y.val := by rw [hyv]; omega
+    have hymax : y.val ≤ 34028236692093846346 := by rw [hyv]; omega
+    have hs := decimalWideStep_more x (JuliaLean.base.int.lit .i64 0) w (by omega)
+    change _ = JuliaLean.base.io.whileLoop decimalWideStep (y, JuliaLean.base.int.lit .i64 19) w at hs
+    have shiftXY d (hd : DecimalMathematicalCount y.val.toNat d) :
+        DecimalMathematicalCount x.val.toNat (d + 19) := by
+      apply decimalMathematical_shift (by omega) (by omega) (by omega) hd
+    by_cases hy : y.val ≤ 10000000000000000000
+    · rw [decimalWideStep_final _ _ _ hy] at hs
+      apply decimalWideFinish x y w 19 20 (by decide) (by decide) hs hy
+      · intro d hd; rw [Nat.add_comm]; exact shiftXY d hd
+      · intro u hu c final hcall hc; exact hc
+    · let z := JuliaLean.base.int.lit .u128 (y.val / 10000000000000000000)
+      have hzv : z.val = y.val / 10000000000000000000 := decimal128QuotientVal y
+      have hz0 : 0 < z.val := by rw [hzv]; omega
+      have hz3 : z.val ≤ 3 := by rw [hzv]; omega
+      have hz : z.val ≤ 10000000000000000000 := by omega
+      have hstep := decimalWideStep_more y (JuliaLean.base.int.lit .i64 19) w (by omega)
+      change _ = JuliaLean.base.io.whileLoop decimalWideStep (z, JuliaLean.base.int.lit .i64 38) w at hstep
+      rw [hstep, decimalWideStep_final _ _ _ hz] at hs
+      apply decimalWideFinish x z w 38 1 (by decide) (by decide) hs hz
+      · intro d hd
+        have hshift : DecimalMathematicalCount y.val.toNat (d + 19) :=
+          decimalMathematical_shift (by omega) (by omega) (by omega) hd
+        rw [show 38 + d = (d + 19) + 19 by omega]
+        exact shiftXY _ hshift
+      · intro u hu c final hcall _
+        exact decimal64SmallBound u w final (by rw [hu]; exact hz3) c hcall
+
+theorem decimalUnsignedCurrentTable_proven : DecimalUnsignedCurrentTable := by
+  intro W x w
+  cases x with
+  | small y => exact decimalOutcome_bound (by decide : 20 ≤ 39) (bitDigits64CurrentTable_proven W y w)
+  | u128 y => exact bitDigits128CurrentTable_proven W y w
+
+theorem decimalSignedCurrentTable_proven : DecimalSignedCurrentTable := by
+  intro W x w
+  cases x with
+  | i8 x =>
+    simpa only [decimalSignedMagnitude, decimalSigned, decimalUnsignedMagnitude,
+      decimalUnsigned64Magnitude, JuliaLean.Proofs.base.int.unsigned_abs_val (s := .i8) (by decide),
+      Int.toNat_natCast] using (decimalUnsignedCurrentTable_proven W
+        (.small (.u8 (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)))) w)
+  | i16 x =>
+    simpa only [decimalSignedMagnitude, decimalSigned, decimalUnsignedMagnitude,
+      decimalUnsigned64Magnitude, JuliaLean.Proofs.base.int.unsigned_abs_val (s := .i16) (by decide),
+      Int.toNat_natCast] using (decimalUnsignedCurrentTable_proven W
+        (.small (.u16 (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)))) w)
+  | i32 x =>
+    simpa only [decimalSignedMagnitude, decimalSigned, decimalUnsignedMagnitude,
+      decimalUnsigned64Magnitude, JuliaLean.Proofs.base.int.unsigned_abs_val (s := .i32) (by decide),
+      Int.toNat_natCast] using (decimalUnsignedCurrentTable_proven W
+        (.small (.u32 (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)))) w)
+  | i64 x =>
+    simpa only [decimalSignedMagnitude, decimalSigned, decimalUnsignedMagnitude,
+      decimalUnsigned64Magnitude, JuliaLean.Proofs.base.int.unsigned_abs_val (s := .i64) (by decide),
+      Int.toNat_natCast] using (decimalUnsignedCurrentTable_proven W
+        (.small (.u64 (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x)))) w)
+  | i128 x =>
+    simpa only [decimalSignedMagnitude, decimalSigned, decimalUnsignedMagnitude,
+      JuliaLean.Proofs.base.int.unsigned_abs_val (s := .i128) (by decide),
+      Int.toNat_natCast] using (decimalUnsignedCurrentTable_proven W
+        (.u128 (JuliaLean.base.int.unsigned (JuliaLean.base.int.abs x))) w)
+
+private def naryCombine : NumberTheoryFunction → Nat → Nat → Nat
+  | .gcd => Nat.gcd
+  | .lcm => Nat.lcm
+
+private def naryNeutral : NumberTheoryFunction → Nat
+  | .gcd => 0
+  | .lcm => 1
+
+private theorem naryCombine_assoc (fn : NumberTheoryFunction) (a b c : Nat) :
+    naryCombine fn (naryCombine fn a b) c = naryCombine fn a (naryCombine fn b c) := by
+  cases fn
+  · exact Nat.gcd_assoc a b c
+  · exact Nat.lcm_assoc a b c
+
+private theorem naryCombine_neutral (fn : NumberTheoryFunction) (a : Nat) :
+    naryCombine fn (naryNeutral fn) a = a := by
+  cases fn
+  · exact Nat.gcd_zero_left a
+  · exact Nat.lcm_one_left a
+
+private theorem naryFold_assoc (fn : NumberTheoryFunction) (xs : List Int) (a b : Nat) :
+    xs.foldl (fun acc x => naryCombine fn acc x.natAbs) (naryCombine fn a b) =
+      naryCombine fn a (xs.foldl (fun acc x => naryCombine fn acc x.natAbs) b) := by
+  induction xs generalizing b with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons, naryCombine_assoc, ih]
+
+private theorem naryMathematical_cons (fn : NumberTheoryFunction) (x : Int) (xs : List Int) :
+    naryMathematicalValue fn (x :: xs) = naryCombine fn x.natAbs (naryMathematicalValue fn xs) := by
+  have h (xs : List Int) : naryMathematicalValue fn xs =
+      xs.foldl (fun acc x => naryCombine fn acc x.natAbs) (naryNeutral fn) := by
+    cases fn <;> rfl
+  have hright (a : Nat) : naryCombine fn a (naryNeutral fn) = a := by
+    cases fn
+    · exact Nat.gcd_zero_right a
+    · exact Nat.lcm_one_right a
+  rw [h, h, List.foldl_cons, naryCombine_neutral, ← naryFold_assoc, hright]
+
+private abbrev NumberTheoryM (W : Type) (t : IntTy) := JuliaLean.base.io.M W (JInt t)
+
+private theorem naryUnary_exact (W : Type) (w : W) (t : IntTy) (fn : NumberTheoryFunction) (a : JInt t) :
+    NativeNonnegativeOutcome w a.val.natAbs ((naryBitsOps t).unary fn a w) := by
+  cases fn
+  · exact gcdUnaryIntegerBitsMagnitude_proven W w t a
+  · exact lcmUnaryBitsMagnitude_proven W w t a
+
+private theorem nativeNonnegative_lift (W : Type) (w : W) (t : IntTy) (n : Nat)
+    (action : Jl (JInt t)) (h : ExactOrOverflow action (n : Int)) :
+    NativeNonnegativeOutcome w n (JuliaLean.base.io.liftJl action w) := by
+  unfold NativeNonnegativeOutcome ExactOrOverflow at *
+  by_cases hmax : (n : Int) ≤ t.max
+  · have hfit : fits t (n : Int) := ⟨Int.le_trans (intTy_min_nonpos t) (Int.natCast_nonneg n), hmax⟩
+    rw [if_pos hfit] at h
+    rw [if_pos hmax]
+    obtain ⟨r, hr, hv⟩ := h
+    exact ⟨r, by rw [hr, io_liftJl], hv⟩
+  · rw [if_neg (fun hf : fits t (n : Int) => hmax hf.2)] at h
+    rw [if_neg hmax]
+    cases action with
+    | ok r => exact h.elim
+    | error e =>
+      cases e with
+      | overflowError msg => exact ⟨msg, rfl⟩
+      | _ => exact h.elim
+
+private theorem naryBinary_exact (W : Type) (w : W) (t : IntTy) (fn : NumberTheoryFunction)
+    (a b : JInt t) :
+    NativeNonnegativeOutcome w (naryCombine fn a.val.natAbs b.val.natAbs) ((naryBitsOps t).binary fn a b w) := by
+  cases fn
+  · exact nativeNonnegative_lift _ _ _ _ _ (opusBinGcd.gcdExact_proven _ _ _)
+  · exact nativeNonnegative_lift _ _ _ _ _ (opusBinGcd.lcmExact_proven _ _ _)
+
+private def NarySuffixFits {t : IntTy} (fn : NumberTheoryFunction) (xs : List (JInt t)) : Prop :=
+  ∀ i : Nat, i + 2 ≤ xs.length → (naryMathematicalValue fn ((xs.drop i).map Subtype.val) : Int) ≤ t.max
+
+private theorem narySuffixFits_cons {t : IntTy} (fn : NumberTheoryFunction) (x : JInt t)
+    (y : JInt t) (ys : List (JInt t)) :
+    NarySuffixFits fn (x :: y :: ys) ↔
+    (naryMathematicalValue fn ((x :: y :: ys).map Subtype.val) : Int) ≤ t.max ∧ NarySuffixFits fn (y :: ys) := by
+  constructor
+  · intro h
+    constructor
+    · exact h 0 (by simp)
+    · intro i hi
+      exact h (i + 1) (by simp only [List.length_cons] at hi ⊢; omega)
+  · rintro ⟨h0, ht⟩ i hi
+    cases i with
+    | zero => exact h0
+    | succ i => exact ht i (by simp only [List.length_cons] at hi ⊢; omega)
+
+private def NaryExecution {W : Type} {t : IntTy} (w : W) (success : Prop) (n : Nat)
+    (action : NumberTheoryM W t) : Prop :=
+  (success → ∃ r, action w = some (.ok (r,w)) ∧ r.val = (n : Int)) ∧
+  (¬success → ∃ e, action w = some (.error (.jl (.overflowError e), w)))
+
+private theorem naryExecution_of_outcome {W : Type} {t : IntTy} (w : W) (n : Nat)
+    (action : NumberTheoryM W t) (h : NativeNonnegativeOutcome w n (action w)) :
+    NaryExecution w ((n : Int) ≤ t.max) n action := by
+  unfold NativeNonnegativeOutcome at h
+  by_cases hfit : (n : Int) ≤ t.max
+  · rw [if_pos hfit] at h
+    exact ⟨fun _ => h, fun hn => (hn hfit).elim⟩
+  · rw [if_neg hfit] at h
+    exact ⟨fun hf => (hfit hf).elim, fun _ => h⟩
+
+private theorem naryBinary_compose {W : Type} {t : IntTy}
+    (w : W) (fn : NumberTheoryFunction) (a : JInt t) (tail : NumberTheoryM W t)
+    (p : Prop) (n : Nat) (h : NaryExecution w p n tail) :
+    NaryExecution w (p ∧ (naryCombine fn a.val.natAbs n : Int) ≤ t.max)
+      (naryCombine fn a.val.natAbs n) (tail >>= (naryBitsOps t).binary fn a) := by
+  constructor
+  · rintro ⟨hp, hf⟩
+    obtain ⟨r, hrun, hval⟩ := h.1 hp
+    have hbin := naryExecution_of_outcome _ _ _ (naryBinary_exact W w t fn a r)
+    rw [hval, Int.natAbs_natCast] at hbin
+    obtain ⟨s, hs, hv⟩ := hbin.1 hf
+    exact ⟨s, by rw [io_bind, hrun]; exact hs, hv⟩
+  · intro hnot
+    by_cases hp : p
+    · obtain ⟨r, hrun, hval⟩ := h.1 hp
+      have hbin := naryExecution_of_outcome _ _ _ (naryBinary_exact W w t fn a r)
+      rw [hval, Int.natAbs_natCast] at hbin
+      obtain ⟨e, he⟩ := hbin.2 (fun hf => hnot ⟨hp, hf⟩)
+      exact ⟨e, by rw [io_bind, hrun]; exact he⟩
+    · obtain ⟨e, he⟩ := h.2 hp
+      exact ⟨e, by rw [io_bind, he]⟩
+
+private theorem naryNative_tail {W : Type} {t : IntTy} (w : W) (fn : NumberTheoryFunction) :
+    ∀ (rest : List (JInt t)) (a : JInt t),
+      NaryExecution w
+        (NarySuffixFits fn (a :: rest) ∧ (rest = [] → (a.val.natAbs : Int) ≤ t.max))
+        (naryMathematicalValue fn ((a :: rest).map Subtype.val))
+        (naryTail (naryBitsOps t) fn a rest)
+  | [], a => by
+    have h := naryExecution_of_outcome _ _ _ (naryUnary_exact W w t fn a)
+    cases fn <;>
+      simpa [NarySuffixFits, naryMathematicalValue, naryTail, Nat.gcd_zero_left, Nat.lcm_one_left] using h
+  | [b], a => by
+    have h := naryExecution_of_outcome _ _ _ (naryBinary_exact W w t fn a b)
+    rw [narySuffixFits_cons]
+    cases fn <;>
+      simpa [NarySuffixFits, naryMathematicalValue, naryTail, naryCombine,
+        Nat.gcd_zero_left, Nat.lcm_one_left] using h
+  | b :: c :: cs, a => by
+    have h := naryBinary_compose w fn a _ _ _ (naryNative_tail w fn (c :: cs) b)
+    simp only [naryTail, naryBitsOps, List.cons_ne_nil, false_implies, and_true] at *
+    rw [narySuffixFits_cons, List.map_cons, naryMathematical_cons, and_comm]
+    exact h
+
+private theorem nativeNary_all (fn : NumberTheoryFunction) : NaryBitsMathematicalOutcome fn := by
+  intro W w t a b rest
+  have h := naryBinary_compose w fn a _ _ _ (naryNative_tail w fn rest.values b)
+  have hfit : NaryRequiredMagnitudesFit t fn a b rest ↔
+      (NarySuffixFits fn (b :: rest.values) ∧
+        (rest.values = [] → (b.val.natAbs : Int) ≤ t.max)) ∧
+      (naryCombine fn a.val.natAbs (naryMathematicalValue fn ((b :: rest.values).map Subtype.val)) : Int) ≤ t.max := by
+    change (NarySuffixFits fn (a :: b :: rest.values) ∧ _) ↔ _
+    rw [narySuffixFits_cons, List.map_cons, naryMathematical_cons]
+    exact ⟨fun h => ⟨⟨h.1.2, h.2⟩, h.1.1⟩, fun h => ⟨⟨h.2, h.1.1⟩, h.1.2⟩⟩
+  dsimp only
+  rw [hfit]
+  have hv : naryMathematicalValue fn ((a :: b :: rest.values).map Subtype.val) =
+      naryCombine fn a.val.natAbs (naryMathematicalValue fn ((b :: rest.values).map Subtype.val)) :=
+    naryMathematical_cons fn a.val _
+  rw [hv]
+  cases fn <;> exact h
+
+theorem gcdNaryBitsAllInputs_proven : GcdNaryBitsAllInputs := nativeNary_all .gcd
+
+theorem lcmNaryBitsAllInputs_proven : LcmNaryBitsAllInputs := nativeNary_all .lcm
+
+private theorem causal_6 {α : Type} (P : List α → α → Prop) (a b c d e f : α)
+    (ha : P [] a) (hb : P [a] b) (hc : P [a,b] c)
+    (hd : P [a,b,c] d) (he : P [a,b,c,d] e) (hf : P [a,b,c,d,e] f) :
+    ∀ before event after, [a,b,c,d,e,f] = before ++ event :: after → P before event := by
+  intro before event after h
+  cases before with
+  | nil => simp at h; obtain ⟨rfl, _⟩ := h; exact ha
+  | cons x xs =>
+    have hx : a = x := List.cons.inj h |>.1
+    subst x
+    exact causal_5 (fun pre ev => P (a :: pre) ev) b c d e f hb hc hd he hf xs event after
+      (List.cons.inj h).2
+
+theorem arrayCall_run {W E A : Type}
+    (event : RationalCallSnapshot W A → E) (action : JuliaLean.base.io.M W A)
+    (w : W) (trace : List E) :
+    observeArrayCall event action (w, trace) = match action w with
+    | none => none
+    | some (.ok (v, next)) => some (.ok (v, (next, trace ++ [event ⟨w, .ok v, next⟩])))
+    | some (.error (e, next)) => some (.error (e, (next, trace ++ [event ⟨w, .error e, next⟩]))) := rfl
+
+private theorem lcmLiteralZero : (JuliaLean.base.int.lit .i64 0).val = 0 := rfl
+private theorem lcmLiteralOne : (JuliaLean.base.int.lit .i64 1).val = 1 := rfl
+
+local macro "lcm_array_account" : tactic => `(tactic|
+  (dsimp [LcmArrayCallAccounting, lcmArrayLengthCalls, lcmArrayCompareCalls, lcmArrayTypeCalls,
+      lcmArraySubtypeCalls, lcmArrayOneCalls, lcmArrayStringCalls, lcmArrayOnlyCalls,
+      lcmArrayAbsCalls, lcmArrayReductionCalls, lcmArrayComparisonResults, lcmArraySubtypeOutputs,
+      lcmArrayOnlyOutputs, lcmArrayTypeOutputs, List.filterMap, Except.toOption]
+   all_goals simp [lcmLiteralZero, lcmLiteralOne, List.mem_cons, List.not_mem_nil, Prod.mk.injEq]))
+
+local macro "lcm_array_finish" : tactic => `(tactic|
+  (try simp only [io_throw, List.nil_append, List.cons_append]
+   first
+   | exact True.intro
+   | refine ⟨?_, ?_, ⟨rfl, rfl⟩, ?_⟩
+     · unfold LcmArrayCausalProvenance
+       first
+       | apply causal_1
+       | apply causal_2
+       | apply causal_3
+       | apply causal_4
+       | apply causal_5
+       | apply causal_6
+       all_goals
+         dsimp [lcmArrayLengthOutputs, lcmArrayTypeOutputs, lcmArrayComparisonResults,
+           lcmArrayCompareCalls, lcmArrayLengthCalls, lcmArrayTypeCalls, lcmArraySubtypeCalls,
+           lcmArraySubtypeOutputs, lcmArrayOnlyOutputs, lcmArrayOnlyCalls, List.filterMap, Except.toOption]
+         all_goals simp [lcmLiteralZero, lcmLiteralOne]
+     · lcm_array_account
+     · dsimp [LcmArrayTerminal]
+       first
+       | exact ⟨rfl, rfl, rfl⟩
+       | exact ⟨rfl, Or.inl ⟨rfl, _, rfl, rfl⟩⟩
+       | exact ⟨rfl, Or.inr ⟨rfl, _, _, _, _, rfl, rfl, rfl, rfl⟩⟩))
+
+local macro "lcm_array_call " "(" action:term ")" value:ident next:ident : tactic => `(tactic|
+  (try simp only [io_bind, arrayCall_run, Prod.fst, Prod.snd]
+   rcases ($action) with _ | (⟨_, _⟩ | ⟨$value, $next⟩)
+   · exact True.intro
+   · lcm_array_finish))
+
+theorem lcmArrayOpenDispatchProvenance_proven : LcmArrayOpenDispatchProvenance := by
+  intro W A L Ty V R ops a w
+  unfold lcmArray observeLcmArrayOps
+  lcm_array_call (ops.length a w) length w1
+  lcm_array_call (ops.equal length (JuliaLean.base.int.lit .i64 0) w1) empty w2
+  cases empty with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false]
+    lcm_array_call (ops.equal length (JuliaLean.base.int.lit .i64 1) w2) singleton w3
+    cases singleton with
+    | true =>
+      simp only [ite_true]
+      lcm_array_call (ops.only a w3) item w4
+      lcm_array_call (ops.abs item w4) result final
+      lcm_array_finish
+    | false =>
+      simp only [Bool.false_eq_true, ite_false]
+      lcm_array_call (ops.reduceWithoutInit .lcm a w3) result final
+      lcm_array_finish
+  | true =>
+    simp only [ite_true]
+    lcm_array_call (ops.eltype a w2) ty w3
+    lcm_array_call (ops.subtype ty .integer w3) integer w4
+    cases integer with
+    | true =>
+      simp only [ite_true]
+      lcm_array_call (ops.eltype a w4) second w5
+      lcm_array_call (ops.one second w5) result final
+      lcm_array_finish
+    | false =>
+      simp only [Bool.false_eq_true, ite_false]
+      lcm_array_call (ops.eltype a w4) second w5
+      lcm_array_call (ops.string "lcm has no identity for " second w5) message final
+      lcm_array_finish
 
 end JuliaLean.Proofs.base.intfuncs.Models2Group16
 

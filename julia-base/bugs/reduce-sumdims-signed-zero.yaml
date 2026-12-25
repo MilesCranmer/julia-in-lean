@@ -1,0 +1,76 @@
+id: reduce-sumdims-signed-zero
+covers:
+  - reduce-sumdims-exact
+title: "sum with dims loses the sign of a singleton negative zero"
+priority: P3
+kind: wrong-result
+area: Reduce
+files: [base/reducedim.jl]
+functions: ["sum(A::AbstractArray; dims)", "reducedim_init", "mapreducedim!"]
+summary: |
+  only(sum([-0.0]; dims=1)) is positive zero, while sum([-0.0]) is negative
+  zero. The two values compare unequal with isequal, so dimensional and whole
+  reduction disagree on a singleton slice.
+likelihood: |
+  Signed zero occurs in IEEE floating-point calculations and controls signs of
+  later infinities and branch-cut results. A singleton negative-zero slice is
+  small, though code that depends on its sign is uncommon.
+maybe_intended: |
+  The sum-with-dims docstring does not state a signed-zero guarantee. Closed
+  issue #11618 treated loss of signed zero in whole-array sum as a bug, and the
+  whole-array implementation now preserves the singleton value.
+reproducer: |
+  Stored at repro/reduce-sumdims-signed-zero.jl.
+output:
+  release: |
+    sum(A; dims=1) = 0.0
+    sum(A) = -0.0
+    isequal = false
+    REPRODUCED reduce-sumdims-signed-zero
+  nightly: |
+    sum(A; dims=1) = 0.0
+    sum(A) = -0.0
+    isequal = false
+    REPRODUCED reduce-sumdims-signed-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  The dimensional singleton sum is -0.0, matching the whole-array sum of the
+  same slice and preserving the input's IEEE sign.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/reducedim.jl:464-510 says sum with dims sums the elements over each
+  selected dimension. Closed issue #11618 records signed-zero preservation as
+  required sum behavior; Julia's current whole-array sum returns -0.0 here.
+cause: |
+  base/reducedim.jl:190-193 specializes numeric dimensional sums by allocating
+  each output cell with op(+0.0, +0.0), which is +0.0. The implicit dims route
+  selects that initializer at lines 351-352. The loop at lines 272-282 then
+  computes +0.0 + -0.0, which rounds to +0.0. The whole-array route at lines
+  345-346 uses _mapreduce without this positive-zero seed and preserves the
+  singleton -0.0.
+possible_fix: |
+  Initialize each nonempty dimensional slice from its first mapped element, as
+  the whole-array reduction does, while retaining the typed identity only for
+  empty slices.
+duplicates:
+  issues:
+    - {number: 11618, state: closed, relation: related}
+    - {number: 18341, state: closed, relation: related}
+    - {number: 18336, state: closed, relation: related}
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "sum dims signed zero"'
+    - 'gh search issues --repo JuliaLang/julia "sum negative zero dims"'
+    - 'gh search issues --repo JuliaLang/julia "reducedim negative zero"'
+    - 'gh search issues --repo JuliaLang/julia "sum -0.0"'
+    - 'gh search prs --repo JuliaLang/julia "sum dims signed zero"'
+    - 'gh search prs --repo JuliaLang/julia "reducedim negative zero"'
+  notes: |
+    No direct dimensional-sum duplicate was found. Issue #11618 is the closed
+    whole-array signed-zero bug. Issues #18341 and #18336 discuss the same
+    positive-zero initialization problem and related cumulative reductions.
+lean:
+  property: JuliaLean.Proofs.base.reducedim.SumDimsExact
+  theorem: JuliaLean.Proofs.base.reducedim.TopicSectionD.sumDimsExact_refuted
+  notes: |
+    mapreduceDimsSliceValues_refuted proves the same discrepancy at the generic
+    mapreduce-with-dims layer.

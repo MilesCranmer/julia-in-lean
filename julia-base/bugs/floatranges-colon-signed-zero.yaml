@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatRanges.ColonFirstIdentical
   theorem: JuliaLean.FloatRanges.colonFirstIdentical_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.ColonFirstIdenticalReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

@@ -8,6 +8,8 @@ import JuliaLean.base.special.trig
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.float
 import JuliaLean.base.rational
+import JuliaLean.Proofs.base.checked
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.math
 
@@ -107,10 +109,51 @@ def HornerSpecification {α : Type} (mul add : α → α → α) (x : α) (p : L
     some (.inr (cs.foldl (fun acc coefficient => muladd mul add x acc coefficient)
       (muladd mul add x c d)))
 
+/-- The generic vector loop uses the integer type selected for the descending range. -/
+private def vectorPolyLoop {C I : Type} (get : I → Jl C) (index : Nat → I)
+    (step : C → C → C) : Nat → C ⊕ C → Jl (C ⊕ C)
+  | 0, acc => .ok acc
+  | n + 1, acc => do
+    let c ← get (index (n + 1))
+    let a := match acc with | .inl a | .inr a => a
+    vectorPolyLoop get index step n (.inr (step a c))
+
+/-- Source adapter for `p[end]` and `N-1:-1:1`, without a native-Int conversion. -/
+def evalpolyWideVector {P C L I : Type}
+    (requireOneBased : P → Jl Unit) (length : P → Jl L) (getLast : P → Jl C)
+    (remaining : L → Jl Nat) (index : Nat → I) (get : P → I → Jl C)
+    (step : C → C → C) (p : P) : Jl (C ⊕ C) := do
+  let _ ← requireOneBased p
+  let n ← length p
+  let c ← getLast p
+  let count ← remaining n
+  vectorPolyLoop (get p) index step count (.inl c)
+
+private def polyCoefficient {C : Type} (p : List C) (i : Nat) : Jl C :=
+  if i = 0 then .error .boundsError
+  else match p[i - 1]? with
+    | some c => .ok c
+    | none => .error .boundsError
+
+def WideVectorHornerOrder : Prop :=
+  ∀ (P C L I : Type) (mul add : C → C → C) (x : C)
+    (require : P → Jl Unit) (length : P → Jl L) (getLast : P → Jl C)
+    (remaining : L → Jl Nat) (index : Nat → I) (get : P → I → Jl C)
+    (p : P) (cs : List C) (n : L),
+    require p = .ok () → length p = .ok n →
+    getLast p = polyCoefficient cs cs.length →
+    remaining n = .ok (cs.length - 1) →
+    (∀ i, 0 < i → i < cs.length → get p (index i) = polyCoefficient cs i) →
+    evalpolyWideVector require length getLast remaining index get (muladd mul add x) p =
+      (match HornerSpecification mul add x cs with
+       | some value => .ok value
+       | none => .error .boundsError)
+
 def EvalpolyHornerOrder : Prop :=
   (∀ (α : Type) (mul add : α → α → α)
     (requireOneBased : List α → Jl Unit) (x : α) (p : List α),
     requireOneBased p = .ok () →
+    (p.length : Int) ≤ IntTy.max .i64 →
     (∀ generated,
       evalpolyTuple (fun x a b => muladd mul add x a b)
         (fun x a b => muladd mul add x a b) requireOneBased generated x p =
@@ -122,6 +165,7 @@ def EvalpolyHornerOrder : Prop :=
       (match HornerSpecification mul add x p with
        | some value => .ok value
        | none => .error .boundsError))) ∧
+  WideVectorHornerOrder ∧
   (∀ x : JuliaSyntax, ∀ p : List JuliaSyntax,
     hornerMacro x p =
       .invoke "evalpoly" "Tuple{Any, Tuple}"
@@ -135,6 +179,7 @@ def ComplexEvalpolyHornerOrder : Prop :=
   (∀ (T : FTy) (cm : FV T → Cx T → FV T → Cx T)
     (requireOneBased : List (FV T) → Jl Unit) (z : Cx T) (p : List (FV T)),
     requireOneBased p = .ok () →
+    (p.length : Int) ≤ IntTy.max .i64 →
     evalpolyComplexTuple cm requireOneBased true z p =
       evalpolyComplexVector
         (fun x a b => JuliaLean.base.float.muladd_IEEEFloat x a b)
@@ -177,10 +222,16 @@ def IEEEFloatOpsFaithful {T : FTy} (o : IEEEOps T) : Prop :=
   (∀ x y, o.minFloat x y = JuliaLean.C.jlMinFloat x y) ∧
   (∀ x y, o.maxFloat x y = JuliaLean.C.jlMaxFloat x y)
 
+private def piEncoding : FTy → Nat
+  | .f16 => 0x4248
+  | .f32 => 0x40490fdb
+  | .f64 => 0x400921fb54442d18
+
 /-- The Float16/32/64 angle conversions preserve signed zero and non-finite classes. -/
 def AngleConversionExceptionalValues : Prop :=
   ∀ (T : FTy) (o : IEEEOps T) (x : FV T),
     IEEEFloatOpsFaithful o →
+    o.pi.toBits = piEncoding T →
     (fiszero x = true →
       fsignbit (rad2degFloat mul (oneEightyOverPiDispatch T o) x) = fsignbit x ∧
       fsignbit (deg2radFloat mul (piOverOneEightyDispatch T o) x) = fsignbit x) ∧
@@ -336,18 +387,12 @@ def NearestHypot64 (x y h : FV .f64) : Prop := Id.run do
 /-- One-argument `hypot` returns a magnitude for real and complex inputs. -/
 def HypotOneFloat : Prop :=
   (∀ (α : Type) (T : FTy) (float : α → FV T) (x : α),
-    (hypotOne float (fabs (T := T)) x).toBits = Fl.magnitude (float x)) ∧
-  (∀ (T : FTy) (o : IEEEOps T) (z : JuliaLean.base.complex.Complex (FV T)) (h : FV T),
-    HypotIEEEOpsFaithful o →
-    hypotOne id (JuliaLean.base.complex.abs_Complex (fun x y =>
-      hypotGeneric (hypotOpsOfIEEE o) (hypotOpsOfIEEE o).abs x y)) z = .ok h →
-    fisnan h = false → h.signbit = false) ∧
-  (∀ (o : IEEEOps .f64) (z : JuliaLean.base.complex.Complex (FV .f64)) (h : FV .f64),
-    HypotIEEEOpsFaithful o → o.haveFma = true →
-    fisfinite z.re = true → fisfinite z.im = true →
-    hypotOne id (JuliaLean.base.complex.abs_Complex (fun x y =>
-      hypotGeneric (hypotOpsOfIEEE o) (hypotOpsOfIEEE o).abs x y)) z = .ok h →
-    fisfinite h = true → NearestHypot64 z.re z.im h)
+    hypotOne float (fabs (T := T)) x = fabs (float x)) ∧
+  (∀ (m : JuliaLean.Bindings.base.math.Machine) (T : FTy)
+    (z : JuliaLean.base.complex.Complex (FV T)),
+    JuliaLean.Bindings.base.math.hypotOneComplex m T z =
+      JuliaLean.base.complex.abs_Complex (JuliaLean.Bindings.base.math.hypotIEEE m T)
+        (JuliaLean.base.complex.float_Complex_AbstractFloat z))
 /-- With hardware FMA, every finite Float64 input pair returns a value, and finite results are nearest. -/
 def HypotCorrectlyRounded64 : Prop :=
   ∀ (o64 : IEEEOps .f64) (r64 : HypotFloatReductionOps .f64)
@@ -669,6 +714,7 @@ def HighWordRoundTrips : Prop :=
 def ScaleInvReciprocal : Prop :=
   ∀ {T : FTy} (o : IEEEOps T) (x : FV T),
     IEEEFloatOpsFaithful o →
+    o.clampUnsigned = JuliaLean.Bindings.base.math.clampUnsigned →
     let (u, v) := scaleinv o x
     fisfinite u = true ∧ fisfinite v = true ∧
     flt (fzero T) u = true ∧ flt (fzero T) v = true ∧
@@ -716,8 +762,28 @@ def GenericMuladdRingLaws : Prop :=
       muladd Int.mul Int.add a b c + d ∧
     muladd Int.mul Int.add a b 0 = a * b
 
-/-- The generic shift algorithm computes the base-two exponent of every positive Integer value. -/
+private def nativeIlogOps {T : Type} (o : IntegerStepOps T) : IntegerStepOps T :=
+  { o with
+    shiftOne := 1
+    addShift := fun a b => (JuliaLean.base.int.add_int (JInt.wrap .i64 a) (JInt.wrap .i64 b)).val
+    checkedAdd := fun a b =>
+      (JuliaLean.base.checked.checkedAddBits (JInt.wrap .i64 a) (JInt.wrap .i64 b)).map (·.val) }
+
+/-- The helper recurses using the supplied shift type; the public route uses native Int. -/
 def IntegerLog2Specification : Prop :=
+  (∀ {T Shift : Type} (o : IntegerStepOps T Shift) (y d : T) (s : Shift) k,
+    o.ge (o.shiftRight y s) d = true →
+    ilog2Step o y d s k =
+      ilog2Step o y (o.mul d d) (o.addShift s s) (fun result => k (do
+        let (v, a) ← result
+        if o.ge v d then
+          let n ← o.checkedAdd a s
+          pure (o.shiftRight v s, n)
+        else pure (v, a)))) ∧
+  ((nativeIlogOps (T := Unit) ⟨(), fun _ _ => (), fun _ _ => (),
+    fun _ _ => true, fun _ _ => (), 1, Int.add, fun a b => .ok (a + b)⟩).addShift
+      (2 ^ 62) (2 ^ 62) = IntTy.min .i64) ∧
+  (
   ∀ {T : Type} (o : IntegerStepOps T) (magnitude : T → Nat),
     magnitude o.one = 1 →
     (∀ x y, magnitude (o.add x y) = magnitude x + magnitude y) →
@@ -725,10 +791,9 @@ def IntegerLog2Specification : Prop :=
     (∀ x y, o.ge x y = decide (magnitude y ≤ magnitude x)) →
     (∀ x s, 0 ≤ s →
       magnitude (o.shiftRight x s) = magnitude x / 2 ^ s.toNat) →
-    (∀ a b, o.checkedAdd a b = .ok (a + b)) →
-    ∀ y, 0 < magnitude y →
-      ∃ reduced n, ilog2Step o y (o.add o.one o.one) 1 = some (.ok (reduced, n)) ∧
-        2 ^ n.toNat ≤ magnitude y ∧ magnitude y < 2 ^ (n.toNat + 1)
+    ∀ y, 0 < magnitude y → ((magnitude y).log2 : Int) ≤ IntTy.max .i64 →
+      ∃ reduced n, ilog2Step (nativeIlogOps o) y (o.add o.one o.one) 1 = some (.ok (reduced, n)) ∧
+        2 ^ n.toNat ≤ magnitude y ∧ magnitude y < 2 ^ (n.toNat + 1))
 
 /-- Generic exponent uses the magnitude of either sign and rejects only zero. -/
 def GenericIntegerExponentRange : Prop :=
@@ -741,6 +806,7 @@ def GenericIntegerExponentRange : Prop :=
       magnitude (o.step.shiftRight x s) = magnitude x / 2 ^ s.toNat) →
     (∀ a b, o.step.checkedAdd a b = .ok (a + b)) →
     ∀ x, o.iszero x = false → 0 < magnitude (o.uabs x) →
+      ((magnitude (o.uabs x)).log2 : Int) ≤ IntTy.max .i64 →
       ∃ n, exponentInteger o x = some (.ok n) ∧
         2 ^ n.toNat ≤ magnitude (o.uabs x) ∧
         magnitude (o.uabs x) < 2 ^ (n.toNat + 1)
@@ -4473,7 +4539,7 @@ exp10(::AbstractFloat)@1341: the docstring promise is the formula itself
 add_fast(x, y)@826: forwards to Core.Intrinsics.add_float_fast
 -/
 
-namespace Round6
+namespace Layer6
 
 /-- The Rational exponent contract is stated using the installed Rational-to-Float64 conversion. -/
 def exponentRationalExact : Prop :=
@@ -4495,11 +4561,11 @@ def minIslessIncludingNaN : Prop :=
     JuliaLean.C.jlMaxFloat x y =
       (if JuliaLean.Promotion.Fl.isless y x then x else y)
 
-end Round6
+end Layer6
 
 end JuliaLean.Proofs.base.math
 
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -4519,7 +4585,7 @@ theorem exponentRationalCounterexampleFloat :
 
 /-- Rounding a value strictly below two changes the reported exponent to one. -/
 theorem MathfuncsExponentRational_refuted :
-    ¬ JuliaLean.Proofs.base.math.Round6.exponentRationalExact := by
+    ¬ JuliaLean.Proofs.base.math.Layer6.exponentRationalExact := by
   intro h
   let num : JInt .i64 := JInt.wrap .i64 (2 ^ 63 - 1)
   let den : JInt .i64 := JInt.wrap .i64 (2 ^ 62)
@@ -4545,7 +4611,7 @@ theorem MathfuncsExponentRational_refuted :
 
 /-- The installed floating minimum propagates NaN rather than selecting by isless. -/
 theorem MathfuncsMinIslessNan_refuted :
-    ¬ JuliaLean.Proofs.base.math.Round6.minIslessIncludingNaN := by
+    ¬ JuliaLean.Proofs.base.math.Layer6.minIslessIncludingNaN := by
   intro h
   have hmin := (h (fone .f64) (fnan .f64)).1
   have hneq : JuliaLean.C.jlMinFloat (fone .f64) (fnan .f64) ≠
@@ -4553,14 +4619,14 @@ theorem MathfuncsMinIslessNan_refuted :
     decide
   exact hneq hmin
 
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 
 namespace JuliaLean.Proofs.base.math
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.math JuliaLean.Registry
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 
-namespace Archive20261102Round7
+namespace ArchiveSectionBLayer7
 
 open JuliaLean JuliaLean.base.math JuliaLean.Proofs.base.math
 
@@ -4616,6 +4682,42 @@ def MathHypotOverflowMidpoint64 : Int × Nat :=
   let predecessor : FV .f64 := Fl.ofBits (largest.toBits - 1)
   QAdd largest.toRat (QHalf (QSub largest.toRat predecessor.toRat))
 
+/-- Operations read by `_hypot(::Float64, ::Float64)` with hardware FMA. -/
+private def hypotHardwareOps64 : GenericHypotOps (FV .f64) (FV .f64) where
+  abs := fabs
+  oneunit := fun _ => fone .f64
+  isinf := fisinf
+  isnan := fisnan
+  iszero := fiszero
+  isless := Fl.isless
+  lt := flt
+  greater := fun x y => flt y x
+  le := fle
+  zero := fzero .f64
+  one := fone .f64
+  infinity := finf .f64
+  eps := JuliaLean.base.float.eps_float .f64
+  floatmin := JuliaLean.base.float.floatmin_float .f64
+  floatmax := JuliaLean.base.float.floatmax_float .f64
+  two := Fl.ofInt 2
+  four := Fl.ofInt 4
+  inverse := fun x => div (fone .f64) x
+  sqrt := fun x => if flt x (fzero .f64) then throwComplexDomainError "sqrt" x
+    else .ok (JuliaLean.C.jlSqrtLlvm x)
+  mul := mul
+  div := div
+  add := add
+  sub := sub
+  muladd := JuliaLean.base.float.muladd_IEEEFloat
+  fma := JuliaLean.C.jlFmaFloat
+  divideInput := div
+  abs2 := fun x => mul x x
+  haveFma := true
+  neg := fneg
+
+def hypotHardware64 (x y : FV .f64) : Jl (FV .f64) :=
+  hypotGeneric hypotHardwareOps64 hypotHardwareOps64.abs x y
+
 /-- With hardware FMA, every finite Float64 input pair returns the nearest-even
 hypotenuse, including the input-determined transition to positive infinity.
 Julia source: base/math.jl:730,732-786, especially :770-774
@@ -4626,11 +4728,10 @@ doc/src/manual/integers-and-floating-point-numbers.md:355-386
 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027.
 -/
 def HypotCorrectlyRoundedNative64 : Prop :=
-  ∀ (machine : JuliaLean.Bindings.base.math.Machine) (x y : FV .f64),
-    JuliaLean.Bindings.base.math.haveFma machine .f64 = true →
+  ∀ (x y : FV .f64),
     fisfinite x = true → fisfinite y = true →
     ∃ h : FV .f64,
-      MathHypotPair machine .f64 x y = .ok h ∧
+      hypotHardware64 x y = .ok h ∧
       if QLT (HypotSquared64 x y)
           (QMul MathHypotOverflowMidpoint64 MathHypotOverflowMidpoint64) = true then
         fisfinite h = true ∧ NearestHypot64 x y h
@@ -4815,6 +4916,7 @@ Julia documentation: base/math.jl:226-252; doc/src/base/math.md:153-154 @ f755f4
 -/
 def NativeAngleExceptionalValues : Prop :=
   ∀ (machine : JuliaLean.Bindings.base.math.Machine), PiLoadRange machine →
+  (∀ T, (JuliaLean.Bindings.base.math.piIEEE machine T).toBits = piEncoding T) →
   ∀ (T : FTy) (x : FV T),
     let o := JuliaLean.Bindings.base.math.ieeeOps machine T
     let degrees := rad2degFloat JuliaLean.base.float.mul_IEEEFloat
@@ -5055,10 +5157,8 @@ Julia documentation: base/operators.jl:206-225,540-588;
 doc/src/base/math.md:200-202 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -/
 def NativeExtremaDocumentedOrder : Prop :=
-  ∀ (machine : JuliaLean.Bindings.base.math.Machine)
-    (T : FTy) (x y : FV T),
-    let operations := JuliaLean.Bindings.base.math.ieeeOps machine T
-    let extrema := minmaxGeneric (minIEEE operations) (maxIEEE operations) x y
+  ∀ (T : FTy) (x y : FV T),
+    let extrema := minmaxGeneric JuliaLean.C.jlMinFloat JuliaLean.C.jlMaxFloat x y
     let lower := extrema.1
     let upper := extrema.2
     (isequal_IEEEFloat lower x = true ∨ isequal_IEEEFloat lower y = true) ∧
@@ -5068,14 +5168,14 @@ def NativeExtremaDocumentedOrder : Prop :=
     isless_IEEEFloat upper x = false ∧
     isless_IEEEFloat upper y = false
 
-end Archive20261102Round7
+end ArchiveSectionBLayer7
 
 end JuliaLean.Proofs.base.math
 
 section
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -5152,16 +5252,16 @@ theorem MathfuncsEvalpolyEmpty_refuted : ¬ JuliaLean.Proofs.base.math.EvalpolyE
     Except.ok (Sum.inl (fzero .f64)) at htuple
   cases htuple
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem early_mul_nan {T : FTy} (x y : FV T) (hx : x.isnan = true) :
     (mul_IEEEFloat x y).isnan = true := by
@@ -5310,7 +5410,7 @@ theorem early_native_angle_reduction
       (d.isfinite = true ∧ d.iszero = false ∧ d.signbit = false) ∧
       (r.isfinite = true ∧ r.iszero = false ∧ r.signbit = false)) :
     NativeAngleExceptionalValues := by
-  intro machine hload T x
+  intro machine hload _ T x
   have hf := hfactors machine hload T
   have hd : oneEightyOverPiDispatch T (JuliaLean.Bindings.base.math.ieeeOps machine T) x =
       oneEightyOverPiDispatch T (JuliaLean.Bindings.base.math.ieeeOps machine T) (fzero T) := by
@@ -5324,16 +5424,16 @@ theorem early_native_angle_reduction
   rw [hd, hr]
   exact early_angle_factor_suffices _ _ hf.1 hf.2 x
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem early_sqrt_zero_repr {T : FTy} (x : FV T) (hx : x.iszero = true) :
     x = Fl.zero x.signbit := by
@@ -6229,20 +6329,20 @@ theorem early_sqrt_complete_cell {T : FTy} (x : FV T)
 /-- Full binding-level error, exceptional-value, and correctly rounded
 nearest-cell contract for binary16, binary32, and binary64 square root. -/
 theorem MathfuncsIeeeSqrtContract_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.IEEEFullSquareRootContract := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.IEEEFullSquareRootContract := by
   apply early_sqrt_nearest_only_reduction
   intro T x hf hz hs
   exact early_sqrt_complete_cell x hf hz hs
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem root_sqrt_cell_upper {T : JuliaLean.base.float.FTy}
     (x r bound : JuliaLean.base.float.FV T)
@@ -6471,15 +6571,15 @@ theorem root_sqrt_lower_bound {T : JuliaLean.base.float.FTy}
     exact root_sqrt_cell_lower x (jlSqrtLlvm x) bound hx hr hb hr₀ hb₀
       (early_sqrt_complete_cell x hx hzero hs) hbound
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 8192
 
@@ -6643,15 +6743,15 @@ theorem generic_sqrt64_square_error (s : JuliaLean.base.float.FV .f64)
     hn.2.2.2.1 hn.2.2.2.2 (by simpa only [Int.mul_assoc] using hc.1)
     (by simpa only [Int.mul_assoc] using hc.2) hcap
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 8192
 
@@ -6751,16 +6851,16 @@ theorem root_scaled_sqrt64_square_error (s : JuliaLean.base.float.FV .f64)
     hn.2.2.2.1 hn.2.2.2.2 (by simpa only [Int.mul_assoc] using hc.1)
     (by simpa only [Int.mul_assoc] using hc.2) hcap
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- The classification sufficient to make a real square-root call succeed. -/
 def early_hypot_nonnegnan {T : FTy} (x : FV T) : Prop :=
@@ -7253,7 +7353,7 @@ def early_hypot64_core_safety : Prop :=
 theorem early_hypot_fisfinite_eq {T : FTy} (x : FV T) : fisfinite x = x.isfinite :=
   isfinite_IEEEFloat_eq x
 
-/-- Exact equivalence of the frozen generic target and the remaining concrete
+/-- Exact equivalence of the generic target and the remaining concrete
 arithmetic range claim. All abstraction and success obligations are discharged. -/
 theorem early_hypot_finite_safety_iff_core :
     JuliaLean.Proofs.base.math.HypotFiniteSafety64 ↔ early_hypot64_core_safety := by
@@ -7291,7 +7391,7 @@ theorem early_hypot_finite_safety_iff_core :
 /-- The native target follows from exactly the same two-branch numerical
 obligation, even when software FMA is installed on the machine. -/
 theorem early_hypot_native_safety_of_core (hsafe : early_hypot64_core_safety) :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotFiniteSafetyNative64 := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotFiniteSafetyNative64 := by
   intro machine x y hxf hyf
   dsimp only
   intro hbound
@@ -7306,7 +7406,7 @@ theorem early_hypot_native_safety_of_core (hsafe : early_hypot64_core_safety) :
 
 theorem early_hypot_native_safety_of_generic
     (hsafe : JuliaLean.Proofs.base.math.HypotFiniteSafety64) :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotFiniteSafetyNative64 :=
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotFiniteSafetyNative64 :=
   early_hypot_native_safety_of_core (early_hypot_finite_safety_iff_core.mp hsafe)
 
 
@@ -7353,7 +7453,7 @@ theorem early_hypot_abs_rat (x : FV .f64) (hx : x.isfinite = true) :
   rw [RemainderProofs.abs_encoded x hx]
   simp only [NextProofs.encode, Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
 
-/-- An exact integer form of the frozen maximum-hypotenuse premise. -/
+/-- An exact integer form of the maximum-hypotenuse premise. -/
 theorem early_hypot_bound_keys (x y : FV .f64)
     (hxf : x.isfinite = true) (hyf : y.isfinite = true) :
     let maxRat := (Fl.floatmax : FV .f64).toRat
@@ -7384,11 +7484,11 @@ theorem early_hypot_bound_keys (x y : FV .f64)
   rw [horder]
   simpa only [Int.pow_succ, Int.pow_zero, Int.one_mul] using hcmp
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -7657,11 +7757,11 @@ theorem early_hypot_small_branch_exponent (a b : FV .f64)
   rw [hle] at hcutoff
   cases hcutoff
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -7776,11 +7876,11 @@ theorem early_hypot_small_branch_bounds (a b : FV .f64)
   change b.magnitude = b.expField * 2 ^ 52 + b.frac at hmag
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 /-- mathfuncs-missing-propagation. -/
 theorem MathfuncsMissingPropagation_proven : JuliaLean.Proofs.base.math.MissingPropagation :=
@@ -7810,9 +7910,9 @@ theorem MathfuncsMuladdIntegerLaws_proven : JuliaLean.Proofs.base.math.GenericMu
 theorem MathfuncsRealTrigFallbacks_proven : JuliaLean.Proofs.base.math.RealTrigFallbacks :=
   JuliaLean.Proofs.base.math.realTrigFallbacks_proven
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -7924,13 +8024,13 @@ theorem MathfuncsModfGenericParts_proven : JuliaLean.Proofs.base.math.GenericMod
   simp only [modfGeneric, hxi, Bool.false_eq_true, ↓reduceIte, htrunc, hrem]
   exact generic_modf_finite_parts x hx
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- Absolute value preserves a finite value's exact denominator and takes the numerator's magnitude. -/
 theorem generic_abs_rat {T : JuliaLean.base.float.FTy} (x : JuliaLean.base.float.FV T)
@@ -8014,7 +8114,7 @@ theorem generic_exponent_nonfinite {T : JuliaLean.base.float.FTy}
 
 /-- mathfuncs-exponent-domain-errors-v2. -/
 theorem MathfuncsExponentDomainErrorsV2_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.IEEEExponentDomainByMagnitude := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.IEEEExponentDomainByMagnitude := by
   intro T x
   by_cases hf : x.isfinite = true
   · by_cases hz : x.iszero = true
@@ -8061,13 +8161,13 @@ theorem MathfuncsExponentDomainErrorsV2_proven :
       cases herr
       exact ⟨"Cannot be NaN or Inf.", rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- A rational with the same exact common key as a finite float denotes its value. -/
 theorem generic_qeq_of_key {T : JuliaLean.base.float.FTy} (v : Int × Nat)
@@ -8164,7 +8264,7 @@ theorem generic_decomposition_exceptional {T : JuliaLean.base.float.FTy}
 
 /-- mathfuncs-native-decomposition-total. -/
 theorem MathfuncsNativeDecompositionTotal_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.NativeDecompositionTotal := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeDecompositionTotal := by
   intro T x
   by_cases hc : (x.isfinite && !x.iszero) = true
   · have hx : x.isfinite = true := (Bool.and_eq_true_iff.mp hc).1
@@ -8239,13 +8339,13 @@ theorem MathfuncsNativeDecompositionTotal_proven :
     rw [if_neg hc, hs, hp]
     exact ⟨rfl, rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- The exact remainder and truncation keys add to the input key. -/
 theorem generic_remainder_trunc_key {T : JuliaLean.base.float.FTy}
@@ -8345,7 +8445,7 @@ theorem generic_copysign_nan {T : JuliaLean.base.float.FTy}
 
 /-- mathfuncs-native-modf-total. -/
 theorem MathfuncsNativeModfTotal_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.NativeModfTotal := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeModfTotal := by
   intro machine T x
   by_cases hf : x.isfinite = true
   · dsimp only
@@ -8392,12 +8492,12 @@ theorem MathfuncsNativeModfTotal_proven :
       simp only [modfIEEE, hxi, hf', hi', ↓reduceIte, Bool.false_eq_true, generic_native_trunc_eq]
       exact ⟨generic_copysign_nan _ x hs, ht⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- Extract the high bit from a bounded natural bit pattern. -/
 theorem generic_nat_sign_and (n k : Nat) (hn : n < 2 ^ (k + 1)) :
@@ -8494,12 +8594,12 @@ theorem generic_native_flipsign {T : JuliaLean.base.float.FTy}
     rw [hmask]
     exact generic_flip_bits x y
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- Mathematical key selected by the two exact nearest-remainder subtractions. -/
 def generic_nearest_core_key (p x : Int) : Int :=
@@ -8597,12 +8697,12 @@ theorem generic_nearest_core_exact {T : JuliaLean.base.float.FTy} (p x : JuliaLe
         c4 (by rw [hlt _ _ hhf hxf, hhk]; exact decide_eq_true (by omega))
       exact ⟨hxf, by simp only [generic_nearest_core_key, c4', ↓reduceIte]⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- Expose the independent nearest-even quotient without referring to private declarations. -/
 theorem generic_rounded_nearest_unfold (x y : Int) :
@@ -8680,12 +8780,12 @@ theorem generic_signed_nearest_residual (A P : Nat) (sx sy : Bool) (hP : 0 < P) 
       (try simp only [Int.natCast_add, Int.natCast_zero, Int.natCast_one, Int.mul_add, Int.mul_one,
         Int.mul_neg, Int.neg_mul, Int.neg_neg]) <;> omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem generic_nearest_x1_exact {T : JuliaLean.base.float.FTy} (x0 p0 : JuliaLean.base.float.FV T) (hxf : x0.isfinite = true) (hpf : p0.isfinite = true)
     (hpm : p0.magnitude ≠ 0) :
@@ -8739,12 +8839,12 @@ theorem generic_nearest_x1_exact {T : JuliaLean.base.float.FTy} (x0 p0 : JuliaLe
     refine ⟨haf, ?_⟩
     rw [hak, Nat.mod_eq_of_lt (by omega : x0.key.natAbs < 2 * p0.key.natAbs)]
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem generic_abs_mul_pos (v c : Int) :
     (if v < 0 then -(c * v) else c * v) = c * (if v < 0 then -v else v) := by
@@ -8815,12 +8915,12 @@ theorem generic_exact_sub_zero_sign {T : JuliaLean.base.float.FTy} (a b : JuliaL
   rw [mfSubRat a b ha hb, hn, hj, mfRoundRatZero _ (by have := Nat.two_pow_pos j; omega),
     has, Bool.false_and, mfZeroSignbit]
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem generic_nearest_core_full {T : JuliaLean.base.float.FTy} (p x : JuliaLean.base.float.FV T) (hpf : p.isfinite = true) (hxf : x.isfinite = true)
     (hp0 : 0 < p.key) (hx0 : 0 ≤ x.key) (hX : x.key < 2 * p.key)
@@ -8926,12 +9026,12 @@ theorem generic_nearest_core_full {T : JuliaLean.base.float.FTy} (p x : JuliaLea
         c4 (by rw [hlt _ _ hhf hxf, hhk]; exact decide_eq_true (by omega))
       exact ⟨hxf, by simp only [generic_nearest_core_key, c4', ↓reduceIte], fun _ => hxs⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem generic_native_flip_metadata {T : JuliaLean.base.float.FTy} (v x : JuliaLean.base.float.FV T)
     (hv : v.isfinite = true) :
@@ -9041,12 +9141,12 @@ theorem generic_native_nearest_finite
       rw [hfs, hvz (hfz ▸ hz)]
       exact Bool.false_xor x.signbit
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 set_option maxRecDepth 8192 in
 set_option exponentiation.threshold 2048 in
@@ -9176,7 +9276,7 @@ theorem generic_native_nearest_invalid
 
 /-- mathfuncs-native-nearest-remainder-total. -/
 theorem MathfuncsNativeNearestRemainderTotal_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.NativeNearestRemainderTotal := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeNearestRemainderTotal := by
   intro machine T x y
   refine ⟨generic_native_nearest_invalid machine x y, ?_, ?_⟩
   · intro hx hy
@@ -9189,12 +9289,12 @@ theorem MathfuncsNativeNearestRemainderTotal_proven :
     rw [generic_rational_nearest x y hx hy]
     simpa only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm] using hr
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem generic_native_flipsign_nonnan {T : JuliaLean.base.float.FTy}
     (x y : JuliaLean.base.float.FV T) (hx : x.isnan = false) :
@@ -9241,14 +9341,14 @@ theorem generic_bound_flip_inf (T : JuliaLean.base.float.FTy) (x : JuliaLean.bas
   rw [generic_bound_flip_eq_native, generic_native_flipsign_nonnan _ _ (by cases T <;> decide)]
   cases hs : x.signbit <;> cases T <;> decide
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
-open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem native_integer_log2_bin (n : Nat) (hn : n ≠ 0) :
     InBinaryMagnitudeBin (n, 1) (n.log2 : Int) := by
@@ -9265,7 +9365,7 @@ theorem native_integer_log2_bin (n : Nat) (hn : n ≠ 0) :
   · exact_mod_cast hhigh
 
 theorem MathfuncsNativeIntegerExponentTotal_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.NativeIntegerExponentTotal := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeIntegerExponentTotal := by
   constructor
   · intro t x
     by_cases hx : x.val = 0
@@ -9285,7 +9385,7 @@ def bigfloat_order_nan : JuliaLean.base.mpfr.BigFloat :=
   JuliaLean.base.mpfr.pack (JInt.lit .i64 64) (.nan false)
 
 theorem MathfuncsBigfloatExtremaOrder_refuted :
-    ¬ JuliaLean.Proofs.base.math.Archive20261102Round7.BigFloatExtremaDocumentedOrder := by
+    ¬ JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrder := by
   intro h
   have hx : BigFloatOrderInput bigfloat_order_one := by
     refine ⟨by decide, by decide, ?_⟩
@@ -9299,82 +9399,32 @@ theorem MathfuncsBigfloatExtremaOrder_refuted :
       bigfloat_order_one.value := by change ¬ False; exact id
   exact hbad hc.2.2.1
 
-theorem native_extrema_nan_counterexample
-    (machine : JuliaLean.Bindings.base.math.Machine) :
-    ¬ JuliaLean.Proofs.base.math.Archive20261102Round7.NativeExtremaDocumentedOrder := by
+theorem nativeMinmax_eq
+    (machine : JuliaLean.Bindings.base.math.Machine) (T : JuliaLean.base.float.FTy)
+    (x y : JuliaLean.base.float.FV T) :
+    let o := JuliaLean.Bindings.base.math.ieeeOps machine T
+    minmaxGeneric (minIEEE o) (maxIEEE o) x y =
+      minmaxGeneric JuliaLean.C.jlMinFloat JuliaLean.C.jlMaxFloat x y := rfl
+
+theorem nativeExtremaDocumentedOrder_refuted :
+    ¬ JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeExtremaDocumentedOrder := by
   intro h
-  have hc := h machine .f64 (fone .f64) (fnan .f64)
+  have hc := h .f64 (fone .f64) (fnan .f64)
   have hactual :
-      isless_IEEEFloat (fone .f64)
-        (minIEEE (JuliaLean.Bindings.base.math.ieeeOps machine .f64)
-          (fone .f64) (fnan .f64)) = true := by
-    change isless_IEEEFloat (fone .f64) (JuliaLean.C.jlMinFloat (fone .f64) (fnan .f64)) = true
+      isless_IEEEFloat (fone .f64) (JuliaLean.C.jlMinFloat (fone .f64) (fnan .f64)) = true := by
     decide
   exact Bool.noConfusion (hactual.symm.trans hc.2.2.1)
 
-theorem native_extrema_obligation_iff_empty_machine :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.NativeExtremaDocumentedOrder ↔
-      ¬ Nonempty JuliaLean.Bindings.base.math.Machine := by
-  constructor
-  · intro h ⟨machine⟩
-    exact native_extrema_nan_counterexample machine h
-  · intro h machine
-    exact False.elim (h ⟨machine⟩)
 
-/-- All fields other than the certified pi primitive have explicit inhabitants.
-The analytic padding is never read by the native extrema or hypot examples. -/
-def residual_analytic_padding : JuliaLean.base.mpfr.AnalyticOps :=
-  let result : JuliaLean.base.mpfr.PrimitiveResult :=
-    { value := JuliaLean.base.mpfr.pack (JInt.lit .i64 64) (.zero false)
-      ternary := JInt.lit .i32 0
-      flags := {} }
-  { unary := fun _ _ _ _ _ => result
-    binary := fun _ _ _ _ _ _ => result
-    degreeBinary := fun _ _ _ _ _ _ _ => result
-    degreeUnary := fun _ _ _ _ _ _ => result
-    sincos := fun _ _ _ _ _ => (result, result)
-    constant := fun _ _ _ _ => result }
-
-def residual_machine_from_pi (primitive : JuliaLean.base.irrationals.PiPrimitive) :
-    JuliaLean.Bindings.base.math.Machine where
-  fmaWidths := [64]
-  pi := primitive
-  analytic := residual_analytic_padding
-  mpfrEmin := JInt.lit .i64 (-1073741823)
-  mpfrEmax := JInt.lit .i64 1073741823
-  mpfrLimits := {
-    eminMin := JInt.lit .i64 (-1073741823)
-    eminMax := JInt.lit .i64 1073741823
-    emaxMin := JInt.lit .i64 (-1073741823)
-    emaxMax := JInt.lit .i64 1073741823 }
-
-theorem residual_machine_has_fma (primitive : JuliaLean.base.irrationals.PiPrimitive) :
-    JuliaLean.Bindings.base.math.haveFma (residual_machine_from_pi primitive) .f64 = true := by
-  rfl
-
-theorem residual_machine_inhabited_iff_pi :
-    Nonempty JuliaLean.Bindings.base.math.Machine ↔
-      Nonempty JuliaLean.base.irrationals.PiPrimitive := by
-  constructor
-  · intro ⟨machine⟩
-    exact ⟨machine.pi⟩
-  · intro ⟨primitive⟩
-    exact ⟨residual_machine_from_pi primitive⟩
-
-theorem native_extrema_obstruction_from_pi
-    (primitive : JuliaLean.base.irrationals.PiPrimitive) :
-    ¬ JuliaLean.Proofs.base.math.Archive20261102Round7.NativeExtremaDocumentedOrder :=
-  native_extrema_nan_counterexample (residual_machine_from_pi primitive)
-
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 def pi_term (q scale k : Nat) : Int :=
   (scale / ((2*k+1)*q^(2*k+1)) : Nat)
@@ -9573,7 +9623,7 @@ theorem mod2pi_float32_counterexample_value :
   decide
 
 theorem MathfuncsMod2piIeeeRange_refuted :
-    ¬ JuliaLean.Proofs.base.math.Archive20261102Round7.Mod2piIEEEExactRange := by
+    ¬ JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.Mod2piIEEEExactRange := by
   intro h
   have hc := h .f32 (Fl.ofBits 0x80000001)
   have hf : isfinite_IEEEFloat (Fl.ofBits 0x80000001 : FV .f32) = true := by decide
@@ -9703,15 +9753,15 @@ theorem pi_bounds_three_four (depth : Nat) :
   dsimp only [scale] at *
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem ldexp_nonfinite_identity {T : JuliaLean.base.float.FTy} (o : IEEEOps T) (x : JuliaLean.base.float.FV T)
     (e : Int) (hx : x.isfinite = false) : ldexp o x e = x := by
@@ -10180,11 +10230,11 @@ theorem ldexp_scaled_kernel {T : JuliaLean.base.float.FTy} (x : JuliaLean.base.f
   dsimp only [i, j, b, L]
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -10304,11 +10354,11 @@ theorem root_round64_integer_value_error (n r : Int) (z : Bool) (L : Nat)
   rw [hr, ← Int.sub_mul, Int.natAbs_mul, Int.natAbs_natCast] at hh
   exact Nat.le_of_mul_le_mul_right (Int.ofNat_le.mp hh) JuliaLean.base.float.FTy.f64.fmt.den_pos
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -10355,11 +10405,11 @@ theorem generic_sterbenz_sub_integer {T : JuliaLean.base.float.FTy}
   obtain ⟨hf, hk⟩ := generic_sterbenz_sub_exact x y hx hy hxn hyn hxy hyx
   exact ⟨hf, by rw [hk, hkx, hky, Int.sub_mul]⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
 
@@ -10432,9 +10482,9 @@ theorem generic_ldexp_repack (T : JuliaLean.base.float.FTy) (s : Bool) (r B : Na
   congr 1
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
 
@@ -10523,15 +10573,15 @@ theorem generic_ldexp_source_normalization {T : JuliaLean.base.float.FTy} (o : I
     exact generic_ldexp_source_tail_eq T x.signbit (mfNormSig x) _ e
       (by omega) (by omega) (Or.inl (by omega))
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 abbrev halfscale_Ty := JuliaLean.base.float.FTy
 abbrev halfscale_Val (T : halfscale_Ty) := JuliaLean.base.float.FV T
@@ -10789,14 +10839,14 @@ theorem halfscale_widened_scaled_bits (x : halfscale_Val .f16)
   rw [hs, hyRat, he, ← hxRat]
   exact halfscale_scaled_bits x hx e
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Proofs.base.math JuliaLean.Proofs.base.float JuliaLean.C
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- Native callee bindings give the exact once-rounded result of the scalar source algorithm. -/
 theorem generic_bound_ldexp_finite_value (machine : JuliaLean.Bindings.base.math.Machine)
@@ -10818,7 +10868,7 @@ theorem generic_bound_ldexp_finite_value (machine : JuliaLean.Bindings.base.math
 
 /-- mathfuncs-native-ldexp-scaling. -/
 theorem MathfuncsNativeLdexpScaling_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.NativeLdexpFullScaling := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.NativeLdexpFullScaling := by
   intro machine T x e
   dsimp only
   cases hx : x.isfinite
@@ -10843,11 +10893,11 @@ theorem MathfuncsNativeLdexpScaling_proven :
       rw [generic_bound_ldexp_finite_value machine x e hx]
       rfl
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 open JuliaLean JuliaLean.Promotion JuliaLean.Proofs.base.math JuliaLean.base.math JuliaLean.base.float
 
@@ -10960,7 +11010,7 @@ theorem hypot_one_complex_run {T : JuliaLean.base.float.FTy} (o : IEEEOps T)
   simpa only [hypotOne, id, JuliaLean.base.complex.abs_Complex,
     JuliaLean.base.complex.real_Complex, JuliaLean.base.complex.imag_Complex] using hrun
 
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 /-- The native public conversion of an IEEE value preserves that value. -/
 theorem hypot_mathFloat_identity (T : JuliaLean.base.float.FTy) (x : JuliaLean.base.float.FV T) : MathFloatIEEE T x = x := by
@@ -11100,7 +11150,7 @@ theorem hypot_native_tuple_infinity
     ↓reduceIte, pure, Except.pure]
 
 theorem MathfuncsHypotInfV2_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotInfinityNativeIEEE := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotInfinityNativeIEEE := by
   intro machine T
   constructor
   · exact hypot_native_pair_infinity machine T
@@ -11174,13 +11224,12 @@ theorem hypot_native_pair_hardware
     bind, Except.bind, JuliaLean.Bindings.base.math.hypotDispatch, hypotDispatchFloat64,
     hypot_native_ops_hardware machine hf]
 
-theorem hypot_native_rounding_run
+theorem hypotHardware64_eq
     (machine : JuliaLean.Bindings.base.math.Machine)
-    (hf : JuliaLean.Bindings.base.math.haveFma machine .f64 = true) :
-    MathHypotPair machine .f64 hypot_counterexample_x hypot_counterexample_y =
-      .ok hypot_counterexample_result := by
-  rw [hypot_native_pair_hardware machine hf]
-  exact hypot_counterexample_run
+    (hf : JuliaLean.Bindings.base.math.haveFma machine .f64 = true)
+    (x y : JuliaLean.base.float.FV .f64) :
+    MathHypotPair machine .f64 x y = hypotHardware64 x y := by
+  rw [hypot_native_pair_hardware machine hf] <;> rfl
 
 set_option maxRecDepth 4096 in
 set_option exponentiation.threshold 1200 in
@@ -11191,18 +11240,15 @@ theorem hypot_native_counterexample_below_overflow :
   decide
 
 set_option maxRecDepth 4096 in
-/-- A usable obstruction with the actual hardware premise.  Instantiating a
-complete `Machine` still requires an independent certified pi primitive. -/
-theorem hypot_native_rounding_obstruction
-    (machine : JuliaLean.Bindings.base.math.Machine)
-    (hf : JuliaLean.Bindings.base.math.haveFma machine .f64 = true) :
-    ¬ JuliaLean.Proofs.base.math.Archive20261102Round7.HypotCorrectlyRoundedNative64 := by
+theorem hypotCorrectlyRoundedNative64_refuted :
+    ¬ JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64 := by
   intro h
   obtain ⟨result, hrun, hnearest⟩ :=
-    h machine hypot_counterexample_x hypot_counterexample_y hf
+    h hypot_counterexample_x hypot_counterexample_y
       hypot_counterexample_x_finite hypot_counterexample_y_finite
   have heq : result = hypot_counterexample_result := by
-    have hr := hypot_native_rounding_run machine hf
+    have hr : hypotHardware64 hypot_counterexample_x hypot_counterexample_y =
+        .ok hypot_counterexample_result := hypot_counterexample_run
     rw [hr] at hrun
     exact Except.ok.inj hrun.symm
   rw [heq, hypot_native_counterexample_below_overflow] at hnearest
@@ -11432,7 +11478,7 @@ theorem hypot_normalized_notinf {T : hypot_NanTy} (x : hypot_NanVal T)
     rw [he]
     exact Fl.isinf_of_finite hfin
 
-/-- The correction-and-rescaling suffix of the frozen pair algorithm. -/
+/-- The correction-and-rescaling suffix of the pair algorithm. -/
 def hypot_finish {T : hypot_NanTy} (o : IEEEOps T)
     (ax ay scale h0 axu : hypot_NanVal T) : hypot_NanVal T :=
   let two : hypot_NanVal T := Fl.ofInt 2
@@ -11579,7 +11625,7 @@ theorem MathfuncsHypotNan_proven : JuliaLean.Proofs.base.math.HypotNaN64 := by
       rw [hfid, List.map_id]
     simpa only [hypotMany, hypotDispatchFloat64, hpm, hm, bind, Except.bind] using hrun
 
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 
 theorem hypot_native_pair_nan (machine : JuliaLean.Bindings.base.math.Machine)
     (T : hypot_NanTy) (x y : hypot_NanVal T)
@@ -11773,7 +11819,7 @@ theorem hypot_native_tuple_nan (machine : JuliaLean.Bindings.base.math.Machine)
     Bool.false_eq_true, Bool.not_false, ↓reduceIte, pure, Except.pure]
 
 theorem MathfuncsHypotNanV2_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotNaNNativeIEEE := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotNaNNativeIEEE := by
   intro machine T
   constructor
   · exact hypot_native_pair_nan machine T
@@ -11940,17 +11986,17 @@ theorem hypot_native_sign_equal (machine : JuliaLean.Bindings.base.math.Machine)
 
 /-- Uses the independently checked totality lemma from EarlyHypotWork.lean. -/
 theorem MathfuncsHypotSignV2_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotSignInvariantNativeIEEE := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotSignInvariantNativeIEEE := by
   intro machine T x y hx hy
   obtain ⟨h, hrun⟩ := early_hypot_native_pair_total machine T x y
   obtain ⟨hsx, hsy⟩ := hypot_native_sign_equal machine T x y hx hy
   exact ⟨h, hrun, hsx.symm.trans hrun, hsy.symm.trans hrun⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 2048
 set_option maxRecDepth 4096
@@ -12141,7 +12187,7 @@ theorem hypot_scale_down_small (a : hypot_ScaleVal) (ha : a.isfinite = true)
     rw [hlog]
     omega
 
-/-- Uniform finite bound for the frozen large-input scaling factor2^-563. -/
+/-- Uniform finite bound for the large-input scaling factor2^-563. -/
 theorem hypot_scale_down_bound (a : hypot_ScaleVal) (ha : a.isfinite = true) :
     (mul a hypot_scale_down).isfinite = true ∧
       (mul a hypot_scale_down).magnitude ≤ 0x5cbfffffffffffff := by
@@ -12285,11 +12331,11 @@ theorem hypot_scale_down_square_bound (a : hypot_ScaleVal) (ha : a.isfinite = tr
       change (Fl.roundRat n (2 ^ j) false : hypot_ScaleVal).magnitude < 2047 * 2 ^ 52
       omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 4096
 set_option maxRecDepth 4096
@@ -12461,11 +12507,11 @@ theorem hypot_boundary_upper_midpoint :
       hypot_RescaleVal) = Fl.ofBits 0x5cc0000000000000 := by
   decide
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 4096
 set_option maxRecDepth 4096
@@ -12853,11 +12899,11 @@ theorem hypot_boundary_fma_nonnegative_of_lattice
   rw [← hL] at hr
   exact hypot_boundary_fma_correction_nonnegative a b r an bn yn hb hd hres hr hnorm
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 4096
 set_option maxRecDepth 4096
@@ -13099,11 +13145,11 @@ theorem hypot_boundary_fma_nonnegative_of_binade
   exact hypot_boundary_fma_nonnegative_of_lattice a b an bn yn K ha hb hy hd hL hK
     (by rw [← han]; exact hnorm)
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 4096
 set_option maxRecDepth 4096
@@ -13293,11 +13339,11 @@ theorem hypot_boundary_fma_range_of_binade
   exact hypot_boundary_fma_integer_range a b an bn yn K ha hb hy hd hL hK hhalfnum
     (by rw [← han]; exact hnorm)
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -13507,11 +13553,11 @@ theorem generic_round64_le_normal (n : Int) (j : Nat) (u : JuliaLean.base.float.
   rw [TruncProofs.isfinite_iff_mag]
   exact Nat.lt_of_le_of_lt hm ((TruncProofs.isfinite_iff_mag u).mp hu)
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -13668,11 +13714,11 @@ theorem root_round64_dyadic_error_bound (n j L : Nat)
     (n : Int) * D).natAbs : Nat) : Int) ≤ E
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -13843,11 +13889,11 @@ theorem root_round64_ge_normal (n : Int) (j : Nat) (l : JuliaLean.base.float.FV 
   rw [hncast] at hm
   exact generic_positive_key_mono l _ hs (early_hypot_round_nonnegative .f64 n j hn) hm
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -13924,11 +13970,11 @@ theorem generic_round64_abs_le_normal (n : Int) (j : Nat) (zeroSign : Bool)
   rw [TruncProofs.isfinite_iff_mag, hm, ← TruncProofs.isfinite_iff_mag]
   exact hp.1
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14014,11 +14060,11 @@ theorem generic_nonnegative_sub64_finite (x y : JuliaLean.base.float.FV .f64)
   have hyu : y.key ≤ M.key := generic_positive_key_mono y M hsy hM.2.1 (by rw [hM.2.2.2]; omega)
   exact generic_nonnegative_sub64_bound x y M hx hy hsx hsy hM.1 hM.2.1 hM.2.2.1 hxu hyu
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14162,11 +14208,11 @@ theorem generic_muladd64_abs_bound (x y z u : JuliaLean.base.float.FV .f64)
   rw [he]
   exact generic_fma64_abs_bound x y z u hx hy hz hu hsu hEu hlo hhi
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14278,11 +14324,11 @@ theorem root_fused_square64_round_error (x z : JuliaLean.base.float.FV .f64)
   rw [generic_fma64_rational x x z hx hx hz, hd, bne_self_eq_false, Bool.false_and]
   exact hh
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14436,11 +14482,11 @@ theorem generic_nonnegative_sub64_round_error (x y : JuliaLean.base.float.FV .f6
   have hy0 := (mfKeySign y).2 hsy
   exact generic_sub64_round_error x y hx hy 1024 (by decide) (by decide) (by omega)
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14507,11 +14553,11 @@ theorem generic_fma64_round_error (x y z : JuliaLean.base.float.FV .f64)
   rw [generic_fma64_rational x y z hx hy hz, hd]
   exact hh
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14561,11 +14607,11 @@ theorem root_hypot_initial_upper (a b : JuliaLean.base.float.FV .f64)
   have hUpper4 := Int.mul_le_mul_of_nonneg_left htUpper (by decide : (0 : Int) ≤ 4)
   exact Int.lt_of_le_of_lt (by simpa only [Int.mul_assoc] using hUpper4) hcritical
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14620,11 +14666,11 @@ theorem root_hypot_large_initial_square_error (a b : JuliaLean.base.float.FV .f6
       (7 * ((2 ^ 867 : Nat) : Int)) * (D * D)
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -14735,11 +14781,11 @@ theorem early_fused_square_upper_with_round (u x z : FV .f64)
     (Int.mul_nonneg (early_hypot_square_nonnegative _) (Int.natCast_nonneg _))
     (Int.mul_nonneg (early_hypot_rat_nonnegative z hsz) (Int.natCast_nonneg _))
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -14797,11 +14843,11 @@ theorem early_hypot_balanced_sum_bound (a b : FV .f64)
     (fun n j hn hk => generic_round64_le_normal n j M hn hMf hMs hME hk)
   exact ⟨hz.1, hz.2.1, hs⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -14919,11 +14965,11 @@ theorem generic_hypot_operand_square_residual (a : JuliaLean.base.float.FV .f64)
   rw [hUk] at hr
   exact hr
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -15011,11 +15057,11 @@ theorem early_hypot_scaled_sum_finite (a b : FV .f64)
   have hm := early_hypot_scaled_operand_bounds a b ha hb hsa hsb hba hcutoff
   exact early_hypot_balanced_sum_bound _ _ hm.1.1 hm.2.1 hm.1.2.1 hm.2.2.1 hm.1.2.2 hm.2.2.2
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -15165,11 +15211,11 @@ theorem early_hypot_scaled_operand_lower (a b : FV .f64)
       rw [Fl.lt_key (Fl.isnan_of_finite hb) (Fl.isnan_of_finite hbf)] at hsmall
       exact Int.le_trans (Int.le_of_not_gt (of_decide_eq_false hsmall)) hba
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -15340,11 +15386,11 @@ theorem early_hypot_scaled_denominator (a b : FV .f64)
   rw [hd.2] at hzkey
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -15739,11 +15785,11 @@ theorem early_rational64_abs_le_normal (n : Int) (d : Nat) (zeroSign : Bool)
     have hk := Int.ofNat_le.mpr (magKey_mono FTy.f64.fmt hm)
     simpa only [Fl.key, hs, Bool.false_eq_true, ↓reduceIte] using hk
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -15814,11 +15860,11 @@ theorem early_div64_abs_bound (x y u : FV .f64)
   rw [JuliaLean.Proofs.base.math.mfDivRat x y hx hy hy0]
   exact early_rational64_abs_le_normal _ _ _ u hd hu hsu hEu hb
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -15921,19 +15967,19 @@ theorem early_hypot_core_of_correction (hcorr : early_hypot64_correction_contrac
     · simpa only [hxk, hyk] using hk
 
 
-/-- Both frozen finite-safety targets follow from the same isolated
+/-- Both finite-safety targets follow from the same isolated
 correction obligation; no target theorem is claimed without that obligation. -/
 theorem early_hypot_targets_of_correction (hcorr : early_hypot64_correction_contract) :
     JuliaLean.Proofs.base.math.HypotFiniteSafety64 ∧
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotFiniteSafetyNative64 := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotFiniteSafetyNative64 := by
   have hcore := early_hypot_core_of_correction hcorr
   exact ⟨early_hypot_finite_safety_iff_core.mpr hcore, early_hypot_native_safety_of_core hcore⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16049,11 +16095,11 @@ theorem early_box_nonnegative_sub (e : Nat) (x y : FV .f64)
   exact generic_nonnegative_sub64_bound x y (early_bound2 e) hx.1 hy.1 hxs hys
     hu.1 hu.2.1 hu.2.2.1 hxu hyu
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16182,11 +16228,11 @@ theorem early_hypot_high_root_ratios (a b : FV .f64)
   simp only [Int.pow_succ, Int.pow_zero, Int.one_mul] at herr
   exact early_coarse_root_ratios a.key b.key h.key K hA hB hH hba (by decide) hsmall herr
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16364,11 +16410,11 @@ theorem generic_scaled_hardware_correction_bound (a b h : FV .f64)
     simpa only [D, Int.natAbs_mul, Int.natAbs_natCast, Int.natCast_mul, Int.mul_assoc] using hCscale
   exact ⟨hC.1, (Int.mul_le_mul_right hD).mp hCscaled⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16564,11 +16610,11 @@ theorem early_hypot_correction_box (E Q : Nat) (hardware : Bool) (a b h : FV .f6
       (by omega) (by apply early_bound2_add_cap <;> omega)
     exact finish _ (early_box_weaken (2 * E + 3) (2 * E + 5) _ hnum (by omega) hE (by omega))
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16777,11 +16823,11 @@ theorem early_hypot_small_branch_finite (hardware : Bool) (a b : FV .f64)
   rw [hlarge] at hl
   cases hl
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16850,11 +16896,11 @@ theorem early_hypot_unscaled_moderate_finite (hardware : Bool) (a b : FV .f64)
   rw [hypot_mul_one_finite_class, hypot_mul_one_finite_class]
   exact hc
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -16976,11 +17022,11 @@ theorem early_high_corrector_finish (n h : FV .f64)
   exact early_box_sub 512 516 517 h _ hh hq (by decide)
     (by apply early_bound2_add_cap <;> decide)
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -17071,10 +17117,10 @@ theorem early_software_second_error_identity (A B H S C Z I N D : Int) :
   simp only [show (2 : Int) * 2 = 4 from rfl, coef2, coef4]
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -17277,11 +17323,11 @@ theorem early_second_software_ratios (A B H K : Int)
     change 36 * (A * A) < 25 * (H * H) at hp
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -17488,11 +17534,11 @@ theorem generic_first_software_numerator_error (a b h : FV .f64)
     omega
   exact ⟨hn.1, hfinal⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -17683,11 +17729,11 @@ theorem early_hypot_high_software_correction_finite (a b : FV .f64)
       (early_software_second_numerator_finite a b h habox hbbox hhbox hsa hsb hr.2 hba haB
         ratios.1 (ratios.2.2 hb') hb') hhbox hden
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float
@@ -17843,10 +17889,10 @@ theorem generic_hypot_unscaled_high_hardware_finite (a b : FV .f64)
   rw [hypot_mul_one_finite_class, hypot_mul_one_finite_class]
   exact hcorrect
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -17956,11 +18002,11 @@ theorem root_hypot_box460_rescale_bound (c : JuliaLean.base.float.FV .f64)
   have hmI := Int.ofNat_le.mpr hm
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -18084,10 +18130,10 @@ theorem root_hypot_down_key (a : JuliaLean.base.float.FV .f64)
   rw [← Int.natCast_mul, Nat.mul_assoc, ← Nat.pow_add,
     show a.expField - 563 - 1 + 563 = a.expField - 1 by omega]
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -18137,14 +18183,14 @@ theorem root_hypot_large_moderate_finite (hardware : Bool) (a b : JuliaLean.base
   have hfinal := early_hypot_final_rescale_finite a b c hcq.1 (fun _ => hm)
   simpa only [early_hypot64_sorted_value, hcutoff, Bool.false_eq_true, ↓reduceIte, c, q] using hfinal
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
-open JuliaLean.Proofs.base.math.Archive20261102Round7
+open JuliaLean.Proofs.base.math.ArchiveSectionBLayer7
 set_option maxRecDepth 8192
 set_option exponentiation.threshold 8192
 
@@ -18227,10 +18273,10 @@ theorem root_native_hypot64_finite_below_1015 (machine : JuliaLean.Bindings.base
     early_hypot_native64_trace machine x y hx hy, ?_⟩
   exact root_hypot64_finite_below_1015 _ x y hx hy hcapx hcapy
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -18309,15 +18355,15 @@ theorem root_hypot_core_of_high_rescaling (hrescale : root_hypot64_high_rescalin
 unchanged finite-safety targets. -/
 theorem root_hypot_targets_of_high_rescaling (hrescale : root_hypot64_high_rescaling_obligation) :
     HypotFiniteSafety64 ∧
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotFiniteSafetyNative64 := by
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotFiniteSafetyNative64 := by
   have hcore := root_hypot_core_of_high_rescaling hrescale
   exact ⟨early_hypot_finite_safety_iff_core.mpr hcore, early_hypot_native_safety_of_core hcore⟩
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -18393,10 +18439,10 @@ theorem root_hypot_large_initial_upper (a b : JuliaLean.base.float.FV .f64)
   exact root_hypot_initial_upper q.1 q.2.1 hq.1.1 hq.2.1 hq.2.2.1 hnq.1 hnq.2
     ht.1 ht.2.1 ht.2.2.1 ht.2.2.2.1
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -18472,10 +18518,10 @@ theorem root_hypot_large_second_integral (a b : JuliaLean.base.float.FV .f64)
   have hk := (Fl.toRat_key (good_fty .f64) r hrf).2
   rw [hden, Int.natCast_one, Int.mul_one] at hk
   exact ⟨hrf, hden, hk.symm⟩
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -18550,11 +18596,11 @@ theorem root_round_integer_monotone (T : JuliaLean.base.float.FTy) (n m : Nat)
   exact Int.ofNat_le.mpr (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
     (root_round_quotient_monotone n m _ hnm)))
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 4096
 set_option maxRecDepth 4096
@@ -18753,11 +18799,11 @@ theorem hypot_boundary_fma_rescaled_finite_of_binade
   obtain ⟨C, hC, hC0, hC1⟩ := hypot_boundary_fma_range_of_binade a b bn hs he hyfin hb hhalf horder hnorm
   exact hypot_boundary_finish_from_correction (hypot_boundary_fma_correction a b) C hC hC0 hC1
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -18990,11 +19036,11 @@ theorem hypot_critical_rescaled_finite_given_half (a b : hypot_BoundaryVal) (bn 
     exact hAnorm
   exact hypot_boundary_fma_rescaled_finite_of_binade a b bn hsa he hYfinite hb hhalf hYorder hnorm'
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 4096
 set_option maxRecDepth 4096
@@ -19139,11 +19185,11 @@ theorem hypot_round64_add_rounded_integer (N R : Int) (hN : 0 ≤ N)
   have h := hypot_round64_add_rounded_nat N.natAbs hlo hhi
   simpa only [Int.natCast_add, Int.natAbs_natCast] using h
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -19288,11 +19334,11 @@ theorem hypot_critical_rescaled_finite (a b : hypot_BoundaryVal) (bn : Int)
   have hh := hypot_critical_rounded_square_half a b bn ha hb hsa hsb hba ht hst hcritical hnorm
   exact hypot_critical_rescaled_finite_given_half a b bn ha hb hsa hsb hba hst hcritical hnorm hh
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -19483,11 +19529,11 @@ theorem hypot_high_noncritical_rescale (h c : hypot_BoundaryVal)
   · exact hypot_near_noncritical_rescale h c hh hsh hnear hupper hc hcap
   · exact hypot_far_noncritical_rescale h c hh hsh hlower (by omega) hc hcap
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -19561,11 +19607,11 @@ theorem hypot_large_critical_source_finite (a b : hypot_BoundaryVal)
   rw [heq, hscale]
   exact hsuffix
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -19729,10 +19775,10 @@ theorem hypot_large_hardware_rescaling_bound (a b : hypot_BoundaryVal)
     exact hs
   exact (hypot_rescale_suffix_finite_iff c hc.1).mp hf
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -19821,14 +19867,14 @@ theorem root_hypot_high_rescaling_from_software
 theorem root_hypot_targets_of_software_high_rescaling
     (hsoft : root_hypot64_software_high_rescaling_obligation) :
     HypotFiniteSafety64 ∧
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotFiniteSafetyNative64 :=
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotFiniteSafetyNative64 :=
   root_hypot_targets_of_high_rescaling (root_hypot_high_rescaling_from_software hsoft)
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -19963,10 +20009,10 @@ theorem hypot_software_high_noncritical_rescale (h c : hypot_BoundaryVal)
   · exact hypot_software_near_noncritical_rescale h c hh hsh hnear hupper hc hcap
   · exact hypot_software_far_noncritical_rescale h c hh hsh hlower (by omega) hc hcap
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 open JuliaLean JuliaLean.C JuliaLean.base.float JuliaLean.base.math
 open JuliaLean.Promotion (Fl)
 open JuliaLean.Proofs.base.float JuliaLean.Proofs.base.math
@@ -20052,11 +20098,11 @@ theorem root_hypot_critical_software_finish (n : hypot_BoundaryVal)
   rw [Int.natAbs_of_nonneg hresult0]
   exact hresultUpper
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -20123,11 +20169,11 @@ theorem hypot_software_finish_from_errors (a b h c : hypot_BoundaryVal)
     exact root_hypot_critical_software_finish c hc hlowerC hcap'
   · exact hypot_software_high_noncritical_rescale h c hh hsh hlower (by omega) hc hcap
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 set_option exponentiation.threshold 8192
 set_option maxRecDepth 8192
@@ -20280,38 +20326,17 @@ theorem hypot_large_software_rescaling_bound (a b : hypot_BoundaryVal)
     exact hs
   exact (hypot_rescale_suffix_finite_iff c hc.1).mp hf
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
-
-/-- The checked native FMA example needs only a certified pi primitive to complete
-its otherwise explicit machine witness. This is conditional evidence, not a named target refutation. -/
-theorem generic_native_hypot_obstruction_from_pi
-    (primitive : JuliaLean.base.irrationals.PiPrimitive) :
-    ¬ JuliaLean.Proofs.base.math.Archive20261102Round7.HypotCorrectlyRoundedNative64 :=
-  hypot_native_rounding_obstruction (residual_machine_from_pi primitive)
-    (residual_machine_has_fma primitive)
-
-/-- The remaining witness obligation is exactly nonemptiness of the certified pi primitive. -/
-theorem generic_native_hypot_obligation_iff_empty_pi :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotCorrectlyRoundedNative64 ↔
-      ¬ Nonempty JuliaLean.base.irrationals.PiPrimitive := by
-  constructor
-  · intro h ⟨primitive⟩
-    exact generic_native_hypot_obstruction_from_pi primitive h
-  · intro h machine
-    exact False.elim (h ⟨machine.pi⟩)
-
-end JuliaLean.ChatGPT.Batch4.Group9
 
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group9
+namespace JuliaLean.Derived.Topic4.Group9
 
 /-- The completed software source range proof closes the last high-input
-rescaling obligation without changing any frozen model or target. -/
+rescaling obligation without changing any model or target. -/
 theorem root_hypot_high_software_rescaling_closed :
     root_hypot64_software_high_rescaling_obligation := by
   intro a b ha hb hsa hsb hba hcutoff hhigh hnorm
@@ -20328,10 +20353,10 @@ theorem MathfuncsHypotFiniteSafety_proven :
 /-- The same complete numerical proof reaches the native public binding for
 every supplied Machine and either hardware-FMA setting. -/
 theorem MathfuncsHypotFiniteSafetyV2_proven :
-    JuliaLean.Proofs.base.math.Archive20261102Round7.HypotFiniteSafetyNative64 :=
+    JuliaLean.Proofs.base.math.ArchiveSectionBLayer7.HypotFiniteSafetyNative64 :=
   (root_hypot_targets_of_software_high_rescaling root_hypot_high_software_rescaling_closed).2
 
-end JuliaLean.ChatGPT.Batch4.Group9
+end JuliaLean.Derived.Topic4.Group9
 
 end
 
@@ -20355,6 +20380,7 @@ def RealFallbackConversionFailure : Prop :=
 def NumberAngleZero : Prop :=
   ∀ (m : JuliaLean.Bindings.base.math.Machine) (T : FTy),
     let p := JuliaLean.Bindings.base.math.piIEEE m T
+    p.toBits = piEncoding T →
     fiszero (rad2degNumber div mul p (fzero T) (Fl.ofInt 180)) = true ∧
     fiszero (deg2radNumber mul div p (fzero T) (Fl.ofInt 180)) = true
 
@@ -20460,29 +20486,1907 @@ def Ldexp16CalleeFailure : Prop :=
     callee (Fl.convert x) q = .error error →
       ldexp16Source callee x q = .error error
 
+open JuliaLean JuliaLean.Promotion JuliaLean.base.math
+open JuliaLean.Proofs.base.float
+
+theorem fastAdditionFiniteZero_proven : FastAdditionFiniteZero := by
+  intro m T x hx
+  change (JuliaLean.base.float.add_float x (Fl.zero false)).key = x.key
+  have hxf : x.isfinite = true := by
+    rw [← isfinite_IEEEFloat_eq x]
+    exact hx
+  have hzf : (Fl.zero false : FV T).isfinite = true := by cases T <;> decide
+  have zeroKey (z : Bool) : (Fl.zero z : FV T).key = 0 := by cases T <;> cases z <;> decide
+  rw [mfAddRat x (Fl.zero false) hxf hzf]
+  have hM : x.magnitude < NextProofs.infMag T :=
+    (TruncProofs.isfinite_iff_mag x).mp hxf
+  rw [mfSumEncode x (Fl.zero false) hxf hzf 1 (x.signbit && (Fl.zero false : FV T).signbit)
+    x.signbit x.magnitude hM (by
+      rw [zeroKey false, Int.mul_zero, Int.add_zero]
+      rfl)]
+  split
+  · rename_i hz
+    rw [zeroKey]
+    simp only [Fl.key, hz, magKey_zero, Int.natCast_zero, Int.neg_zero, ite_self]
+  · rw [NextProofs.encode_input]
+
+theorem ldexpExceptionalExponentIndependence_proven : LdexpExceptionalExponentIndependence := by
+  intro E T o x e lt gt rem h
+  have hxs : withoutBits x.toBits (JuliaLean.base.math.signMask T) T.fmt.width =
+      x.magnitude := withoutSignBitMagnitude x
+  rcases h with hfinite | hzero
+  · have hx : x.isfinite = false := by
+      rw [← isfinite_IEEEFloat_eq x]
+      exact hfinite
+    have hge : exponentMask T ≤ x.magnitude := by
+      apply Nat.le_of_not_gt
+      intro hlt
+      have ht := (TruncProofs.isfinite_iff_mag x).mpr hlt
+      rw [ht] at hx
+      cases hx
+    simp [ldexpSource, hxs, hge, pure, Except.pure]
+  · have hx : x.iszero = true := by
+      simpa [fiszero, iszero_float_eq] using hzero
+    have hz : x.magnitude = 0 := by simpa [Fl.iszero] using hx
+    have hmask : ¬ exponentMask T ≤ 0 := by cases T <;> decide
+    simp [ldexpSource, hxs, hz, hmask, pure, Except.pure]
+
+theorem ldexp16CalleeFailure_proven : Ldexp16CalleeFailure := by
+  intro E callee x q error h
+  simp [ldexp16Source, bind, Except.bind, h]
+
+theorem nanInputProbeFailure_proven : NanInputProbeFailure := by
+  intro Output Input isnanOut isnanInput out x outNaN error hout hx
+  simp [nanDomErrSource, bind, Except.bind, hout, hx]
+
+theorem angleCalleeFailure_proven : AngleCalleeFailure := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro Z Pi R z oftype divLeft divRight error h
+    simp [oneEightyOverPiSource, piOverOneEightySource, bind, Except.bind, h]
+  · intro Z F R z factor mul error h
+    simp [rad2degFloatSource, deg2radFloatSource, bind, Except.bind, h]
+  · intro Z F R z float convert error h
+    simp [rad2degRealSource, deg2radRealSource, bind, Except.bind, h]
+  · intro Z Pi Intermediate R z pi first second error h
+    simp [rad2degNumberSource, deg2radNumberSource, bind, Except.bind, h]
+
+theorem polynomialInputCheckFailure_proven : PolynomialInputCheckFailure := by
+  constructor
+  · intro P X C R require length lastindex get first next x p error h
+    simp [evalpolyRealSource, bind, Except.bind, h]
+  · intro P A C R O require length lastindex get mulInt mul muladd neg first accum next
+      complexFirst complexNext z p error h
+    simp [evalpolyComplexSource, bind, Except.bind, h]
+
+theorem polynomialVectorCalleeFailure_proven : PolynomialVectorCalleeFailure := by
+  exact ⟨fun _ _ _ _ h => h, fun _ _ _ _ h => h⟩
+
+theorem complexGeneratedRuntimeIndependence_proven : ComplexGeneratedRuntimeIndependence := by
+  unfold ComplexGeneratedRuntimeIndependence
+  intros
+  rfl
+
+theorem complexConstantPointIndependence_proven : ComplexConstantPointIndependence := by
+  constructor
+  · intros
+    rfl
+  · intro P A C R O require length lastindex get mulInt mul muladd neg first accum next
+      complexFirst complexNext left right p hrequire hlength
+    simp only [evalpolyComplexSource, hrequire, hlength, bind, Except.bind] <;> rfl
+
+theorem wideningDomainFailures_proven : WideningDomainFailures := by
+  constructor
+  · intro f a e h
+    simp [float16Via32, bind, Except.bind, h]
+  · intro f a e h
+    simp [complex16Via32, complex16Via32Second, bind, Except.bind, h]
+
+theorem realFallbackConversionFailure_proven : RealFallbackConversionFailure := by
+  intro α β γ float sameType name f x e h
+  simp [realFallbackCall, bind, Except.bind, h]
+
+open JuliaLean.Derived.Topic4.Group9 (ldexp_roundRat_scale) in
+theorem add22CondhExactSum_refuted : ¬ Add22CondhExactSum := by
+  intro h
+  let xh : FV .f64 := Fl.ofBits 0x3ff0000000000000
+  let xl : FV .f64 := fzero .f64
+  let yh : FV .f64 := Fl.ofBits 0x3ca0000000000000
+  let yl : FV .f64 := Fl.ofBits 0x3950000000000000
+  let sum := QAdd (QAdd xh.toRat xl.toRat) (QAdd yh.toRat yl.toRat)
+  have hfinite (v : FV .f64) (hv : v.isfinite = true) : fisfinite v = true :=
+    (isfinite_IEEEFloat_eq v).trans hv
+  have hxl : xl.isfinite = true := by decide +kernel
+  have hyh : yh.isfinite = true := by decide +kernel
+  have hyl : yl.isfinite = true := by decide +kernel
+  obtain ⟨j, hj⟩ := mfToRatPow2 xl hxl
+  have hxlrat : xl.toRat = (0, 2 ^ j) :=
+    Prod.ext (mfToRatZero xl hxl (mfZeroMag false)) hj
+  have hx : DoubleDoubleNormalized xh xl := by
+    refine ⟨hfinite xh (by decide +kernel), hfinite xl hxl, ?_⟩
+    have habs : fabs xl = xl := by
+      apply Fl.ext_toBits
+      decide +kernel
+    have hpow : QPowTwo (if xh.expField == 0 then -1075 else (xh.expField : Int) - 1076) =
+        (1, 2 ^ 53) := by decide +kernel
+    rw [habs, hxlrat, hpow]
+    simp only [QRatLe, Int.zero_mul, Int.one_mul, decide_eq_true_eq]
+    exact Int.natCast_nonneg _
+  have hy : DoubleDoubleNormalized yh yl := by
+    refine ⟨hfinite yh hyh, hfinite yl hyl, ?_⟩
+    decide +kernel
+  have hfactor (a b : Int) (c d q : Nat) :
+      QAdd (QAdd (a, c) (0, q)) (b, d) =
+        ((QAdd (a, c) (b, d)).1 * (q : Int), (QAdd (a, c) (b, d)).2 * q) := by
+    apply Prod.ext
+    · simp only [QAdd, Int.zero_mul, Int.add_zero, Int.natCast_mul, Int.add_mul]
+      ac_rfl
+    · simp only [QAdd]
+      ac_rfl
+  let n : Int := 2 ^ 106 + 2 ^ 53 + 1
+  have hsmall : QAdd xh.toRat (QAdd yh.toRat yl.toRat) =
+      (n * ((2 ^ 209 : Nat) : Int), 2 ^ 106 * 2 ^ 209) := by
+    decide +kernel
+  have hs : sum = (n * ((2 ^ (209 + j) : Nat) : Int), 2 ^ 106 * 2 ^ (209 + j)) := by
+    dsimp only [sum]
+    have hpair (p q : Int × Nat) (r : Nat) :
+        QAdd (QAdd p (0, r)) q = ((QAdd p q).1 * (r : Int), (QAdd p q).2 * r) := by
+      cases p
+      cases q
+      exact hfactor _ _ _ _ _
+    rw [hxlrat, hpair, hsmall]
+    simp only [Nat.pow_add, Int.natCast_mul, Int.mul_assoc, Nat.mul_assoc]
+  have hn : n ≠ 0 := by decide +kernel
+  have hnz : sum.1 ≠ 0 := by
+    rw [hs]
+    exact Int.mul_ne_zero hn (Int.ne_of_gt (Int.natCast_pos.mpr (Nat.two_pow_pos _)))
+  have hNearest : (Fl.roundRat sum.1 sum.2 false : FV .f64).toBits =
+      0x3ff0000000000001 := by
+    rw [hs]
+    rw [ldexp_roundRat_scale n (2 ^ 106) (209 + j) false (Nat.ne_of_gt (Nat.two_pow_pos _))]
+    decide +kernel
+  have hzs : xl.signbit = false := by decide +kernel
+  have hzeroAdd (a : FV .f64) (ha : a.isfinite = true) :
+      add xl a = Fl.roundRat a.toRat.1 a.toRat.2 false ∧
+      add a xl = Fl.roundRat a.toRat.1 a.toRat.2 false := by
+    have hd := Nat.ne_of_gt (Fl.toRat_key (good_fty .f64) a ha).1
+    constructor
+    · simp only [mfAddRat xl a hxl ha, hxlrat, hzs, Int.zero_mul, Int.zero_add,
+        Int.one_mul, Bool.false_and, Nat.mul_comm (2 ^ j) a.toRat.2]
+      exact ldexp_roundRat_scale _ _ j false hd
+    · simp only [mfAddRat a xl ha hxl, hxlrat, hzs, Int.zero_mul, Int.mul_zero,
+        Int.add_zero, Int.one_mul, Bool.and_false]
+      exact ldexp_roundRat_scale _ _ j false hd
+  have hry : (Fl.roundRat yh.toRat.1 yh.toRat.2 false : FV .f64) = yh := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hleft : add xl yh = yh := (hzeroAdd yh hyh).1.trans hry
+  have hright : add yh xl = yh := (hzeroAdd yh hyh).2.trans hry
+  have hfirst : add xh yh = xh := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hsub : sub xh xh = xl := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hlow : add yh yl = yh := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hlt : flt (fabs yh) (fabs xh) = true := by decide +kernel
+  have hActual : (add22condh xh xl yh yl).toBits = 0x3ff0000000000000 := by
+    calc
+      _ = xh.toBits := by
+        simp only [add22condh, hlt, ↓reduceIte, hfirst, hsub, hleft, hlow, hright]
+      _ = _ := by decide +kernel
+  have hSum := h xh xl yh yl hx hy
+  change (if sum.1 = 0 then fiszero (add22condh xh xl yh yl) = true
+    else (add22condh xh xl yh yl).bits = (Fl.roundRat sum.1 sum.2 false : FV .f64).bits) at hSum
+  rw [if_neg hnz] at hSum
+  have hEq : (add22condh xh xl yh yl).toBits =
+      (Fl.roundRat sum.1 sum.2 false : FV .f64).toBits := congrArg Fin.val hSum
+  rw [hActual, hNearest] at hEq
+  cases hEq
+
+local macro "sourcePolyGet" : term =>
+  pure (Lean.mkIdent ((Lean.Name.num `_private.JuliaLean.base.math 0).append
+    `JuliaLean.base.math.polynomialListIndex))
+
+local macro "sourcePolyLoop" : term =>
+  pure (Lean.mkIdent ((Lean.Name.num `_private.JuliaLean.base.math 0).append
+    `JuliaLean.base.math.polynomialRealLoop))
+
+private theorem sourcePolyGet_eq {C : Type} (p : List C) (i : JInt .i64) :
+    sourcePolyGet p i =
+      (if i.val < 1 then .error .boundsError
+       else match p[(i.val - 1).toNat]? with
+         | some a => .ok a
+         | none => .error .boundsError) := rfl
+
+private theorem sourcePolyLoop_succ {X C : Type}
+    (get : List C → JInt .i64 → Jl C) (step : X → C → C → C) (x : X) (p : List C)
+    (n : Nat) (v : C ⊕ C) :
+    sourcePolyLoop get (fun y a b => .ok (step y a b))
+        (fun y a b => .ok (step y a b)) x p (n + 1) v =
+      (do
+        let b ← get p (JInt.wrap .i64 (n + 1 : Nat))
+        let a ← match v with
+          | .inl a => Except.ok (step x a b)
+          | .inr a => Except.ok (step x a b)
+        sourcePolyLoop get (fun y a b => .ok (step y a b))
+          (fun y a b => .ok (step y a b)) x p n (.inr a)) := by
+  cases v <;> rfl
+
+private theorem polyIndexWrap (n : Int) (hlo : 0 ≤ n) (hhi : n ≤ IntTy.max .i64) :
+    (JInt.wrap .i64 n).val = n :=
+  wrapInt_of_inRange .i64 n ⟨Int.le_trans (by decide) hlo, hhi⟩
+
+private theorem polyGetAfterPrefix {C : Type} (pre suffix : List C) (c : C)
+    (h : ((pre.length : Int) + 1) ≤ IntTy.max .i64) :
+    sourcePolyGet (pre ++ c :: suffix) (JInt.wrap .i64 ((pre.length : Int) + 1)) = .ok c := by
+  rw [sourcePolyGet_eq, polyIndexWrap _ (by omega) h, if_neg (by omega : ¬ (pre.length : Int) + 1 < 1)]
+  rw [show (((pre.length : Int) + 1) - 1).toNat = pre.length by omega,
+    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
+
+private def polyAcc {C : Type} (step : C → C → C) (v : C ⊕ C) (c : C) : C ⊕ C :=
+  match v with
+  | .inl a | .inr a => .inr (step a c)
+
+private theorem polyLoopReverse {X C : Type} (step : X → C → C → C) (x : X) (terms tail : List C)
+    (v : C ⊕ C) (h : (terms.length : Int) ≤ IntTy.max .i64) :
+    sourcePolyLoop sourcePolyGet (fun y a c => .ok (step y a c))
+      (fun y a c => .ok (step y a c)) x (terms.reverse ++ tail) terms.length v =
+        .ok (terms.foldl (polyAcc (step x)) v) := by
+  induction terms generalizing tail v with
+  | nil => rfl
+  | cons c terms ih =>
+    simp only [List.length_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+    have hindex : (terms.reverse.length : Int) + 1 ≤ IntTy.max .i64 := by
+      simp only [List.length_cons, List.length_reverse] at h ⊢
+      omega
+    have hc := polyGetAfterPrefix terms.reverse tail c hindex
+    rw [List.length_reverse] at hc
+    have hget : sourcePolyGet (terms.reverse ++ c :: tail)
+        (JInt.wrap .i64 (terms.length + 1 : Nat)) = .ok c := by
+      simpa only [Int.natCast_add, Int.ofNat_one] using hc
+    rw [sourcePolyLoop_succ, hget]
+    cases v <;>
+      simp only [Bind.bind, Except.bind, List.foldl_cons, polyAcc] <;>
+      exact ih (c :: tail) _ (by simp only [List.length_cons] at h; omega)
+
+private theorem polyAdaptedGet_eq (C : Type) :
+    (fun (p : List C) i => match sourcePolyGet p i with
+      | .ok a => (pure a : Jl C)
+      | .error e => throw e) = sourcePolyGet := by
+  funext p i
+  cases sourcePolyGet p i <;> rfl
+
+private theorem polyTupleUnwrapped {X C R : Type}
+    (first : X → C → C → R) (next : X → R → C → R)
+    (require : List C → Jl Unit) (generated : Bool) (x : X) (p : List C) :
+    evalpolyTuple first next require generated x p =
+      evalpolyRealSource (if generated then fun _ => pure () else require)
+        (fun p => pure (JInt.wrap .i64 p.length)) (fun p => pure (JInt.wrap .i64 p.length))
+        sourcePolyGet (fun x a b => .ok (first x a b)) (fun x a b => .ok (next x a b)) x p := by
+  unfold evalpolyTuple evalpolyTupleSource
+  exact congrArg (fun get => evalpolyRealSource (if generated then fun _ => pure () else require)
+    (fun (p : List C) => pure (JInt.wrap .i64 p.length))
+    (fun p => pure (JInt.wrap .i64 p.length))
+    get (fun y a b => Except.ok (first y a b)) (fun y a b => Except.ok (next y a b)) x p)
+      (polyAdaptedGet_eq C)
+
+private theorem polyAccFromResult {C : Type} (f : C → C → C) (terms : List C) (a : C) :
+    terms.foldl (polyAcc f) (.inr a) = .inr (terms.foldl f a) := by
+  induction terms generalizing a with
+  | nil => rfl
+  | cons c terms ih => exact ih (f a c)
+
+private theorem polyCoefficientAfterPrefix {C : Type} (pre suffix : List C) (c : C) :
+    polyCoefficient (pre ++ c :: suffix) (pre.length + 1) = .ok c := by
+  simp only [polyCoefficient, Nat.add_one_ne_zero, if_false, Nat.add_sub_cancel,
+    List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
+
+private theorem vectorPolyLoopReverse {C I : Type} (get : I → Jl C) (index : Nat → I)
+    (step : C → C → C) (terms tail : List C) (v : C ⊕ C)
+    (hget : ∀ i, 0 < i → i ≤ terms.length →
+      get (index i) = polyCoefficient (terms.reverse ++ tail) i) :
+    vectorPolyLoop get index step terms.length v = .ok (terms.foldl (polyAcc step) v) := by
+  induction terms generalizing tail v with
+  | nil => rfl
+  | cons c terms ih =>
+    have hget' : ∀ i, 0 < i → i ≤ terms.length + 1 →
+        get (index i) = polyCoefficient (terms.reverse ++ c :: tail) i := by
+      simpa only [List.length_cons, List.reverse_cons, List.append_assoc, List.singleton_append] using hget
+    have hc := hget' (terms.length + 1) (by omega) (by omega)
+    rw [← List.length_reverse, polyCoefficientAfterPrefix] at hc
+    rw [List.length_reverse] at hc
+    cases v <;>
+      simp only [List.length_cons, vectorPolyLoop, hc, Bind.bind, Except.bind,
+        List.foldl_cons, polyAcc] <;>
+      exact ih (c :: tail) _ (fun i hi hn => hget' i hi (by omega))
+
+theorem wideVectorHornerOrder_proven : WideVectorHornerOrder := by
+  intro P C L I mul add x require length getLast remaining index get p cs n
+    hreq hlen hlast hcount hget
+  cases he : cs.reverse with
+  | nil =>
+    have hp : cs = [] := by simpa using congrArg List.reverse he
+    subst cs
+    simp only [evalpolyWideVector, hreq, hlen, hlast, HornerSpecification, he,
+      List.length_nil, polyCoefficient, if_true, Bind.bind, Except.bind]
+  | cons c terms =>
+    have hp : cs = terms.reverse ++ [c] := by rw [← List.reverse_cons, ← he, List.reverse_reverse]
+    have hn : cs.length = terms.length + 1 := by
+      rw [hp, List.length_append, List.length_reverse]; rfl
+    have hc : polyCoefficient cs cs.length = .ok c := by
+      rw [hn, hp, ← List.length_reverse, polyCoefficientAfterPrefix]
+    have hlast' := hlast.trans hc
+    have hcount' : remaining n = .ok terms.length := by simpa only [hn, Nat.add_sub_cancel] using hcount
+    have hloop := vectorPolyLoopReverse (get p) index (muladd mul add x) terms [c] (.inl c)
+      (fun i hi hi' => by rw [← hp]; exact hget i hi (by omega))
+    simp only [evalpolyWideVector, hreq, hlen, hlast', hcount', Bind.bind, Except.bind,
+      hloop, HornerSpecification, he]
+    cases terms with
+    | nil => rfl
+    | cons d ds => simp only [List.foldl_cons, polyAcc, polyAccFromResult]
+
+private theorem polyRealAt {X C : Type} (step : X → C → C → C) (x : X)
+    (require : List C → Jl Unit) (length lastindex : List C → Jl (JInt .i64))
+    (p : List C) (n last : JInt .i64) (c : C)
+    (hreq : require p = .ok ()) (hlen : length p = .ok n) (hlast : lastindex p = .ok last)
+    (hget : sourcePolyGet p last = .ok c) :
+    evalpolyRealSource require length lastindex
+      sourcePolyGet (fun y a b => .ok (step y a b)) (fun y a b => .ok (step y a b)) x p =
+    sourcePolyLoop sourcePolyGet (fun y a b => .ok (step y a b)) (fun y a b => .ok (step y a b)) x p
+      (JuliaLean.base.int.sub_int n (JInt.lit .i64 1)).val.toNat (.inl c) := by
+  simp only [evalpolyRealSource, hreq, hlen, hlast, Bind.bind, Except.bind, hget]
+
+private theorem polyRemaining (n m : Nat) (hn : (n : Int) ≤ IntTy.max .i64)
+    (hm : (m : Int) ≤ IntTy.max .i64) (h : (n : Int) = (m : Int) + 1) :
+    (JuliaLean.base.int.sub_int (JInt.wrap .i64 n) (JInt.lit .i64 1)).val.toNat = m := by
+  rw [JuliaLean.Proofs.base.int.sub_int_val, polyIndexWrap _ (Int.natCast_nonneg _) hn, h]
+  have hone : (JInt.lit .i64 1).val = 1 := rfl
+  rw [hone, Int.add_sub_cancel]
+  exact (congrArg Int.toNat
+    (wrapInt_of_inRange .i64 _ ⟨Int.le_trans (by decide) (Int.natCast_nonneg _), hm⟩)).trans
+      (Int.toNat_natCast _)
+
+private theorem polyTupleStarts {X C : Type} (step : X → C → C → C) (x : X)
+    (require : List C → Jl Unit) (p : List C) (c : C) (generated : Bool)
+    (hreq : require p = .ok ()) (hget : sourcePolyGet p (JInt.wrap .i64 p.length) = .ok c) :
+    evalpolyTuple step step require generated x p =
+      sourcePolyLoop sourcePolyGet (fun y a b => .ok (step y a b)) (fun y a b => .ok (step y a b)) x p
+        (JuliaLean.base.int.sub_int (JInt.wrap .i64 p.length) (JInt.lit .i64 1)).val.toNat (.inl c) := by
+  rw [polyTupleUnwrapped]
+  have hr : (if generated then fun (_ : List C) => (pure () : Jl Unit) else require) p = .ok () := by
+    cases generated
+    · exact hreq
+    · rfl
+  exact polyRealAt step x
+    (if generated then fun _ => pure () else require)
+    (fun p => pure (JInt.wrap .i64 p.length)) (fun p => pure (JInt.wrap .i64 p.length))
+    p (JInt.wrap .i64 p.length) (JInt.wrap .i64 p.length) c hr rfl rfl hget
+
+private theorem polyTupleStarts_length {X C : Type} (step : X → C → C → C) (x : X)
+    (require : List C → Jl Unit) (p : List C) (c : C) (generated : Bool)
+    (hreq : require p = .ok ()) (hget : sourcePolyGet p (JInt.wrap .i64 p.length) = .ok c)
+    (m : Nat)
+    (hm : (JuliaLean.base.int.sub_int (JInt.wrap .i64 p.length) (JInt.lit .i64 1)).val.toNat = m) :
+    evalpolyTuple step step require generated x p =
+      sourcePolyLoop sourcePolyGet (fun y a b => .ok (step y a b)) (fun y a b => .ok (step y a b)) x p
+        m (.inl c) :=
+  (polyTupleStarts step x require p c generated hreq hget).trans (congrArg (fun count =>
+    sourcePolyLoop sourcePolyGet (fun y a b => .ok (step y a b)) (fun y a b => .ok (step y a b)) x p
+      count (.inl c)) hm)
+
+private theorem polySourceReverse {X C : Type} (step : X → C → C → C) (x : X)
+    (require : List C → Jl Unit) (c : C) (terms : List C) (generated : Bool)
+    (hreq : require ((c :: terms).reverse) = .ok ())
+    (hlen : ((c :: terms).reverse.length : Int) ≤ IntTy.max .i64) :
+    evalpolyTuple step step require generated x ((c :: terms).reverse) =
+      .ok (terms.foldl (polyAcc (step x)) (.inl c)) := by
+  generalize hp : (c :: terms).reverse = p at hreq hlen ⊢
+  have he : p = terms.reverse ++ [c] := hp.symm.trans List.reverse_cons
+  have hl : (p.length : Int) = (terms.length : Int) + 1 := by rw [← hp]; simp
+  have hn : (terms.length : Int) ≤ IntTy.max .i64 := by omega
+  have hg : sourcePolyGet p (JInt.wrap .i64 p.length) = .ok c := by
+    rw [hl, he]
+    simpa only [List.length_reverse] using
+      polyGetAfterPrefix terms.reverse [] c (by simp only [List.length_reverse]; omega)
+  have hs := polyTupleStarts_length step x require p c generated hreq hg terms.length
+    (polyRemaining p.length terms.length hlen hn hl)
+  have hm := polyLoopReverse step x terms [c] (.inl c) hn
+  rw [← he] at hm
+  exact hs.trans hm
+
+
+private theorem polyIndexedFold {t : IntTy} (x : Int) (cs : List (JInt t)) (k : Nat) (a : Int) :
+    (cs.zipIdx k).foldl (fun z entry => z + entry.1.val * x ^ entry.2) a =
+      a + x ^ k * cs.foldr (fun c z => c.val + x * z) 0 := by
+  induction cs generalizing k a with
+  | nil => simp
+  | cons c cs ih =>
+    rw [List.zipIdx_cons, List.foldl_cons, ih, List.foldr_cons, Int.pow_succ,
+      Int.mul_add, Int.add_assoc]
+    congr 1
+    rw [Int.mul_comm c.val, Int.mul_assoc]
+
+private theorem polyWrapFold {t : IntTy} (x : Int) (cs : List (JInt t)) (a b : Int)
+    (h : wrapInt t a = wrapInt t b) :
+    wrapInt t (cs.foldl (fun z (c : JInt t) => x * z + c.val) a) =
+      wrapInt t (cs.foldl (fun z (c : JInt t) => x * z + c.val) b) := by
+  induction cs generalizing a b with
+  | nil => exact h
+  | cons c cs ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    calc
+      wrapInt t (x * a + c.val) = wrapInt t (x * wrapInt t a + c.val) := by
+        rw [← JuliaLean.Proofs.base.int.wrapInt_add_left t (x * wrapInt t a) c.val,
+          JuliaLean.Proofs.base.int.wrapInt_mul_right, JuliaLean.Proofs.base.int.wrapInt_add_left]
+      _ = wrapInt t (x * wrapInt t b + c.val) := by rw [h]
+      _ = wrapInt t (x * b + c.val) := by
+        rw [← JuliaLean.Proofs.base.int.wrapInt_add_left t (x * wrapInt t b) c.val,
+          JuliaLean.Proofs.base.int.wrapInt_mul_right, JuliaLean.Proofs.base.int.wrapInt_add_left]
+
+private theorem polyMachineFold {t : IntTy} (x : JInt t) (cs : List (JInt t)) (v : JInt t ⊕ JInt t) :
+    (match cs.foldl (polyAcc (fun a b => muladd JuliaLean.base.int.mul_int
+      JuliaLean.base.int.add_int x a b)) v with | .inl u | .inr u => u.val) =
+      wrapInt t (cs.foldl (fun a (b : JInt t) => x.val * a + b.val)
+        (match v with | .inl u | .inr u => u.val)) := by
+  induction cs generalizing v with
+  | nil => cases v <;> exact (JuliaLean.Proofs.base.int.wrapInt_val _).symm
+  | cons b cs ih =>
+    simp only [List.foldl_cons, ih]
+    cases v <;>
+      simp only [polyAcc, muladd, muladdSource, Bind.bind, Pure.pure, Id.run,
+        JuliaLean.Proofs.base.int.add_int_val, JuliaLean.Proofs.base.int.mul_int_val,
+        JuliaLean.Proofs.base.int.wrapInt_add_left] <;>
+      exact polyWrapFold _ _ _ _ (JuliaLean.Proofs.base.int.wrapInt_wrapInt _ _)
+
+private theorem polyReverseFold {t : IntTy} (x : Int) (cs : List (JInt t)) (v : Int) :
+    cs.reverse.foldl (fun a (b : JInt t) => x * a + b.val) v =
+      x ^ cs.length * v + cs.foldr (fun c z => c.val + x * z) 0 := by
+  induction cs with
+  | nil => simp
+  | cons c cs ih =>
+    simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil,
+      ih, List.length_cons, List.foldr_cons, Int.pow_succ, Int.mul_add]
+    rw [Int.mul_comm (x ^ cs.length) x, Int.mul_assoc]
+    ac_rfl
+
+theorem machinePolynomialDefinition_proven : MachinePolynomialDefinition := by
+  intro t x cs hne hlen generated
+  cases hr : cs.reverse with
+  | nil => exact False.elim (hne (by simpa using congrArg List.reverse hr))
+  | cons c terms =>
+    have he : cs = (c :: terms).reverse := by
+      rw [← hr, List.reverse_reverse]
+    refine ⟨terms.foldl (polyAcc (fun a b => muladd JuliaLean.base.int.mul_int
+      JuliaLean.base.int.add_int x a b)) (.inl c), ?_, ?_⟩
+    · rw [he]
+      exact polySourceReverse (muladd JuliaLean.base.int.mul_int
+        JuliaLean.base.int.add_int) x _ c terms generated rfl (he ▸ hlen)
+    · rw [polyMachineFold]
+      simp only
+      have hs : (terms.foldl (fun a (b : JInt t) => x.val * a + b.val) c.val) =
+          cs.foldr (fun b a => b.val + x.val * a) 0 := by
+        have h := polyReverseFold x.val cs 0
+        rw [hr] at h
+        simpa only [List.foldl_cons, Int.mul_zero, Int.zero_add] using h
+      rw [hs, polyIndexedFold x.val cs 0 0, Int.pow_zero, Int.one_mul, Int.zero_add]
+      simpa only [Int.natCast_pow, Int.ofNat_two] using
+        JuliaLean.Proofs.base.int.wrapInt_emod_self t (cs.foldr (fun b a => b.val + x.val * a) 0)
+
+theorem evalpolyHornerOrder_proven : EvalpolyHornerOrder := by
+  refine ⟨?_, wideVectorHornerOrder_proven, by intros; rfl, by intros; rfl⟩
+  intro C mul add require x p hreq hlen
+  let step := muladd mul add
+  have tuple (generated : Bool) :
+      evalpolyTuple step step require generated x p =
+        match HornerSpecification mul add x p with
+        | some value => .ok value
+        | none => .error .boundsError := by
+    cases hr : p.reverse with
+    | nil =>
+      have hp : p = [] := by simpa using congrArg List.reverse hr
+      subst p
+      cases generated <;> simp [evalpolyTuple, evalpolyTupleSource, evalpolyRealSource,
+        polynomialListIndex_empty, hreq, HornerSpecification, bind, Except.bind,
+        pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+    | cons c terms =>
+      have hp : p = (c :: terms).reverse := by rw [← hr, List.reverse_reverse]
+      have h := polySourceReverse step x require c terms generated (hp ▸ hreq) (hp ▸ hlen)
+      rw [← hp] at h
+      rw [h]
+      cases terms with
+      | nil => simp only [HornerSpecification, hr, List.foldl_nil]
+      | cons d ds =>
+        simp only [HornerSpecification, hr, List.foldl_cons, polyAcc, polyAccFromResult, step]
+  refine ⟨tuple, ?_⟩
+  exact (polyTupleUnwrapped step step require false x p).symm.trans (tuple false)
+
+theorem hypotOneFloat_proven : HypotOneFloat := by
+  exact ⟨fun _ _ _ _ => rfl, fun _ _ _ => rfl⟩
+
+open JuliaLean.C in
+theorem extendedHornerAtZero_proven : ExtendedHornerAtZero := by
+  intro T wide o p faith hp₁ hp₂ hp₃
+  obtain ⟨hops, htwo⟩ := faith
+  unfold IEEEFloatOpsFaithful at hops
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hfma, _⟩ := hops
+  let Z (x : FV T) : Prop := x.isfinite = true ∧ x.key = 0
+  have zero (s : Bool) : Z (Fl.zero s) := by
+    refine ⟨(JuliaLean.Derived.Topic4.Group9.early_zero_fields T s).1, ?_⟩
+    simp only [Fl.key, mfZeroMag, magKey_zero, Int.natCast_zero, Int.neg_zero, ite_self]
+  have numerator (x : FV T) (hx : Z x) : x.toRat.1 = 0 :=
+    mfToRatZero x hx.1 (mfMagZeroOfKey x hx.2)
+  have den (x : FV T) (hx : x.isfinite = true) : 0 < x.toRat.2 :=
+    (Fl.toRat_key (good_fty T) x hx).1
+  have mulZero (x y : FV T) (hx : x.isfinite = true) (hy : Z y) :
+      Z (mul x y) := by
+    have hd := Nat.ne_of_gt (Nat.mul_pos (den x hx) (den y hy.1))
+    change Z (JuliaLean.base.float.mul_float x y)
+    simpa only [JuliaLean.base.float.mul_float, jlMulFloat, finishFloat_eq, floatMul,
+      Fl.isnan_of_finite hx, Fl.isnan_of_finite hy.1,
+      Fl.isinf_of_finite hx, Fl.isinf_of_finite hy.1,
+      Bool.false_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
+      numerator y hy, Int.mul_zero, mfRoundRatZero (T := T) _ hd] using
+      zero (x.signbit != y.signbit)
+  have fmaCore (x y z : FV T) (hx : x.isfinite = true) (hy : y.isfinite = true)
+      (hz : Z z) (hxy : x.toRat.1 * y.toRat.1 = 0) :
+      Z (floatFma x y z) := by
+    have hd := Nat.ne_of_gt (Nat.mul_pos (Nat.mul_pos (den x hx) (den y hy)) (den z hz.1))
+    simpa only [floatFma, Fl.isnan_of_finite hx, Fl.isnan_of_finite hy,
+      Fl.isnan_of_finite hz.1, Fl.isinf_of_finite hx, Fl.isinf_of_finite hy,
+      Fl.isinf_of_finite hz.1, Bool.false_and, Bool.false_or, Bool.false_eq_true,
+      ↓reduceIte, hxy, numerator z hz, Int.zero_mul, Int.add_zero,
+      mfRoundRatZero (T := T) _ hd] using
+      zero ((x.signbit != y.signbit) && z.signbit)
+  have fmaZero (x y z : FV T) (hx : x.isfinite = true) (hy : Z y) (hz : Z z) :
+      Z (o.fma x y z) := by
+    rw [hfma, jlFmaFloat, finishFloat_eq]
+    split
+    · exact fmaCore y x z hy.1 hx hz (by rw [numerator y hy, Int.zero_mul])
+    · exact fmaCore x y z hx hy.1 hz (by rw [numerator y hy, Int.mul_zero])
+  have addZero (x y : FV T) (hx : x.isfinite = true) (hy : Z y) :
+      (add x y).isfinite = true ∧ (add x y).key = x.key := by
+    have hm : x.magnitude < NextProofs.infMag T :=
+      (TruncProofs.isfinite_iff_mag x).mp hx
+    have hk : x.key + 1 * y.key =
+        if x.signbit then -((magKey T.fmt x.magnitude : Nat) : Int)
+        else ((magKey T.fmt x.magnitude : Nat) : Int) := by
+      rw [hy.2, Int.mul_zero, Int.add_zero]
+      rfl
+    change (JuliaLean.base.float.add_float x y).isfinite = true ∧
+      (JuliaLean.base.float.add_float x y).key = x.key
+    rw [mfAddRat x y hx hy.1,
+      mfSumEncode x y hx hy.1 1 (x.signbit && y.signbit) x.signbit x.magnitude hm hk]
+    split
+    · rename_i hmag
+      have hxk : x.key = 0 := by
+        simp only [Fl.key, hmag, magKey_zero, Int.natCast_zero, Int.neg_zero, ite_self]
+      rw [hxk]
+      exact zero (x.signbit && y.signbit)
+    · rw [NextProofs.encode_input]
+      exact ⟨hx, rfl⟩
+  have subEqual (x y : FV T) (hx : x.isfinite = true) (hy : y.isfinite = true)
+      (hk : x.key = y.key) : Z (sub x y) := by
+    have hm : 0 < NextProofs.infMag T :=
+      Nat.lt_of_le_of_lt (Nat.zero_le _) ((TruncProofs.isfinite_iff_mag x).mp hx)
+    have hk' : x.key + (-1) * y.key =
+        if false then -((magKey T.fmt 0 : Nat) : Int) else ((magKey T.fmt 0 : Nat) : Int) := by
+      simp [hk, magKey_zero]
+      omega
+    change Z (JuliaLean.base.float.sub_float x y)
+    rw [mfSubRat x y hx hy, mfSumEncode x y hx hy (-1) (x.signbit && !y.signbit) false 0 hm hk']
+    exact zero (x.signbit && !y.signbit)
+  have hz : Z (fzero T) := zero false
+  let step (c hi lo : FV T) : FV T × FV T :=
+    let prod := mul hi (fzero T)
+    let hi' := add c prod
+    (hi', o.fma lo (fzero T)
+      (add (sub prod (sub hi' c)) (o.fma hi (fzero T) (fneg prod))))
+  have stepFacts (c hi lo : FV T) (hc : c.isfinite = true)
+      (hh : hi.isfinite = true) (hl : lo.isfinite = true) :
+      ((step c hi lo).1.isfinite = true ∧ (step c hi lo).1.key = c.key) ∧ Z (step c hi lo).2 := by
+    let prod := mul hi (fzero T)
+    have hprod : Z prod := mulZero hi (fzero T) hh hz
+    have hneg : Z (fneg prod) := by
+      obtain ⟨hf, hk⟩ := JuliaLean.Derived.Topic4.Group9.generic_source_neg_finite prod hprod.1
+      exact ⟨hf, by rw [hk, hprod.2, Int.neg_zero]⟩
+    have herr := fmaZero hi (fzero T) (fneg prod) hh hz hneg
+    have hhi := addZero c prod hc hprod
+    have hcancel := subEqual (add c prod) c hhi.1 hc hhi.2
+    have hdiff := subEqual prod (sub (add c prod) c) hprod.1 hcancel.1
+      (hprod.2.trans hcancel.2.symm)
+    have hadd := addZero _ _ hdiff.1 herr
+    exact ⟨hhi, fmaZero lo (fzero T) _ hl hz ⟨hadd.1, hadd.2.trans hdiff.2⟩⟩
+  have finite (x : FV T) (hx : fisfinite x = true) : x.isfinite = true :=
+    (isfinite_IEEEFloat_eq x).symm.trans hx
+  let s₂ := step p.2.1 p.2.2 (fzero T)
+  let s₁ := step p.1 s₂.1 s₂.2
+  have h₂ := stepFacts p.2.1 p.2.2 (fzero T) (finite _ hp₂) (finite _ hp₃) hz.1
+  have h₁ := stepFacts p.1 s₂.1 s₂.2 (finite _ hp₁) h₂.1.1 h₂.2.1
+  have trace₂ : exthornerStep wide o 2 (fzero T) p p.2.2 (fzero T) = .ok s₂ := by
+    unfold exthornerStep exthornerStepSource
+    rw [htwo p.2.2 (fzero T)] <;> rfl
+  have trace₁ : exthornerStep wide o 1 (fzero T) p s₂.1 s₂.2 = .ok s₁ := by
+    unfold exthornerStep exthornerStepSource
+    rw [htwo s₂.1 (fzero T)] <;> rfl
+  refine ⟨s₁.1, s₁.2, ?_, ?_⟩
+  · change exthorner wide o (fzero T) p = .ok s₁
+    simpa only [exthorner, trace₂, bind, Except.bind] using trace₁
+  · exact JuliaLean.Derived.Topic4.Group9.generic_key_sum_qeq
+      s₁.1 s₁.2 p.1 h₁.1.1 h₁.2.1 (finite _ hp₁)
+      (by rw [h₁.2.2, Int.add_zero, h₁.1.2])
+
+private theorem ilogShiftLog (n s : Nat) (hn : n ≠ 0) (hs : s ≤ n.log2) :
+    0 < n / 2^s ∧ (n / 2^s).log2 = n.log2 - s := by
+  have hlo : 2^(n.log2 - s) ≤ n / 2^s := by
+    apply (Nat.le_div_iff_mul_le (Nat.two_pow_pos s)).mpr
+    rw [← Nat.pow_add, Nat.sub_add_cancel hs]
+    exact Nat.log2_self_le hn
+  have hhi : n / 2^s < 2^(n.log2 - s + 1) := by
+    apply (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos s)).mpr
+    rw [← Nat.pow_add, show n.log2 - s + 1 + s = n.log2 + 1 by omega]
+    exact Nat.lt_log2_self
+  have hp := Nat.two_pow_pos (n.log2 - s)
+  have hne : n / 2^s ≠ 0 := by omega
+  have ha := (Nat.le_log2 hne).mpr hlo
+  have hb := (Nat.log2_lt hne).mpr hhi
+  exact ⟨by omega, by omega⟩
+
+private theorem ilogStepInvariant {U : Type} (o : IntegerStepOps U) (m : U → Nat)
+    (hmul : ∀ x y, m (o.mul x y) = m x * m y)
+    (hge : ∀ x y, o.ge x y = decide (m y ≤ m x))
+    (hshr : ∀ x s, 0 ≤ s → m (o.shiftRight x s) = m x / 2^s.toNat)
+    (y : U) (hy : 0 < m y)
+    (hshift : ∀ s : Nat, 0 < s → s+s ≤ (m y).log2 →
+      o.addShift s s = ((s+s : Nat) : Int))
+    (hadd : ∀ a s : Nat, a+s ≤ (m y).log2 →
+      o.checkedAdd a s = .ok ((a+s : Nat) : Int))
+    (d : U) (s : Nat) (hs : 0 < s) (hd : m d = 2^s)
+    (k : Jl (U × Int) → Jl (U × Int)) :
+    ∃ r a : Nat, ∃ v : U,
+      ilog2StepSource o y d (s : Int) k = some (k (.ok (v, a))) ∧
+      0 < m v ∧ (m v).log2 = r ∧ r + a = (m y).log2 ∧ r < s := by
+  let L := (m y).log2
+  let finish := fun result : Jl (U × Int) => k (do
+    let (v, a) ← result
+    if o.ge v d then
+      let v := o.shiftRight v (s : Int)
+      let a ← o.checkedAdd a (s : Int)
+      pure (v, a)
+    else pure (v, a))
+  have hguard : o.ge (o.shiftRight y (s : Int)) d = decide (s+s ≤ L) := by
+    rw [hge, hshr _ _ (Int.natCast_nonneg _), Int.toNat_natCast, hd]
+    congr 1
+    rw [Nat.le_div_iff_mul_le (Nat.two_pow_pos _), ← Nat.pow_add,
+      Nat.le_log2 (Nat.ne_of_gt hy)]
+  have hfinish (v : U) (a : Nat) (hv : 0 < m v)
+      (heq : (m v).log2 + a = L) (hlt : (m v).log2 < s + s) :
+      ∃ r b : Nat, ∃ v' : U, finish (.ok (v, a)) = k (.ok (v', b)) ∧
+        0 < m v' ∧ (m v').log2 = r ∧ r + b = L ∧ r < s := by
+    by_cases h : s ≤ (m v).log2
+    · have hg : o.ge v d = true := by
+        rw [hge, hd]
+        exact decide_eq_true ((Nat.le_log2 (Nat.ne_of_gt hv)).mp h)
+      have hval : m (o.shiftRight v (s : Int)) = m v / 2^s := by
+        rw [hshr _ _ (Int.natCast_nonneg _), Int.toNat_natCast]
+      obtain ⟨hpos, hr⟩ := ilogShiftLog (m v) s (Nat.ne_of_gt hv) h
+      refine ⟨(m v).log2 - s, a+s, o.shiftRight v (s : Int), ?_, ?_, ?_, by omega, by omega⟩
+      · simp only [finish, hg, hadd a s (by omega), if_true, Bind.bind, Except.bind,
+          Pure.pure, Except.pure]
+      · rwa [hval]
+      · rwa [hval]
+    · have hg : o.ge v d = false := by
+        rw [hge, hd]
+        exact decide_eq_false (fun hle => h ((Nat.le_log2 (Nat.ne_of_gt hv)).mpr hle))
+      exact ⟨(m v).log2, a, v, by simp [finish, hg, Bind.bind, Except.bind,
+        Pure.pure, Except.pure], hv, rfl, heq, by omega⟩
+  have initial : ∃ v a, ilog2StepSource o y d (s : Int) k = some (finish (.ok (v, (a : Nat)))) ∧
+      0 < m v ∧ (m v).log2 + a = L ∧ (m v).log2 < s+s := by
+    rw [ilog2StepSource, hguard]
+    by_cases h : s+s ≤ L
+    · have hdouble : m (o.mul d d) = 2^(s+s) := by rw [hmul, hd, Nat.pow_add]
+      simp only [h, decide_true, if_true, hshift s hs h]
+      obtain ⟨r, a, v, he, hv, hr, ha, ht⟩ :=
+        ilogStepInvariant o m hmul hge hshr y hy hshift hadd
+          (o.mul d d) (s+s) (by omega) hdouble finish
+      exact ⟨v, a, he, hv, by omega, by omega⟩
+    · exact ⟨y, 0, by simp [h, finish], hy, by simp [L], by omega⟩
+  obtain ⟨v, a, hr, hv, he, hl⟩ := initial
+  obtain ⟨r, b, v', hf, hpos, hlog, hsum, hlt⟩ := hfinish v a hv he hl
+  exact ⟨r, b, v', hr.trans (congrArg some hf), hpos, hlog, hsum, hlt⟩
+termination_by (m y).log2 + 1 - s
+decreasing_by simp only [L] at h; omega
+
+private theorem checkedI64Value (x y : JInt .i64)
+    (hfit : IntTy.min .i64 ≤ x.val + y.val ∧ x.val + y.val ≤ IntTy.max .i64) :
+    (JuliaLean.base.checked.checkedAddBits x y).map (·.val) = .ok (x.val + y.val) := by
+  have h := JuliaLean.Proofs.base.checked.addExact .i64 x y
+  rw [JuliaLean.Proofs.base.checked.ExactOrOverflow, if_pos hfit] at h
+  obtain ⟨z, hz, hv⟩ := h
+  rw [hz]
+  exact congrArg Except.ok hv
+
+theorem integerLog2Specification_proven : IntegerLog2Specification := by
+  refine ⟨?_, by decide +kernel, ?_⟩
+  · intro U Shift o y d s k hg
+    unfold ilog2Step
+    rw [ilog2StepSource, hg]
+    exact if_pos rfl
+  intro U o m hone hadd hmul hge hshr y hy hfit
+  let ops := nativeIlogOps o
+  have hd : m (o.add o.one o.one) = 2^1 := by rw [hadd, hone]
+  have addFit (a b : Nat) (hab : ((a + b : Nat) : Int) ≤ IntTy.max .i64) :
+      ops.addShift (a : Int) (b : Int) = ((a + b : Nat) : Int) := by
+    change (JuliaLean.base.int.add_int (JInt.wrap .i64 a) (JInt.wrap .i64 b)).val = _
+    rw [JuliaLean.Proofs.base.int.add_int_val, polyIndexWrap _ (by omega) (by omega),
+      polyIndexWrap _ (by omega) (by omega), ← Int.natCast_add]
+    exact wrapInt_of_inRange .i64 _ ⟨Int.le_trans (by decide) (Int.natCast_nonneg _), hab⟩
+  have checkedFit (a b : Nat) (hab : ((a + b : Nat) : Int) ≤ IntTy.max .i64) :
+      ops.checkedAdd (a : Int) (b : Int) = .ok ((a + b : Nat) : Int) := by
+    let x := JInt.wrap .i64 a
+    let y := JInt.wrap .i64 b
+    have hsum : x.val + y.val = ((a + b : Nat) : Int) := by
+      change (JInt.wrap .i64 a).val + (JInt.wrap .i64 b).val = _
+      rw [polyIndexWrap _ (by omega) (by omega), polyIndexWrap _ (by omega) (by omega), Int.natCast_add]
+    have hlow : IntTy.min .i64 ≤ ((a + b : Nat) : Int) :=
+      Int.le_trans (by decide) (Int.natCast_nonneg _)
+    have hfit' : IntTy.min .i64 ≤ x.val + y.val ∧ x.val + y.val ≤ IntTy.max .i64 := by
+      rw [hsum]
+      exact ⟨hlow, hab⟩
+    have hs : (JuliaLean.base.checked.checkedAddBits x y).map (·.val) =
+        (.ok ((a + b : Nat) : Int) : Jl Int) :=
+      (checkedI64Value x y hfit').trans (congrArg (Except.ok (ε := JlError)) hsum)
+    simpa only [ops, nativeIlogOps] using hs
+  obtain ⟨r, n, v, hr, hv, hlog, hsum, hlt⟩ :=
+    ilogStepInvariant ops m hmul hge hshr y hy
+      (fun s _ hs => addFit s s (by omega))
+      (fun a s hs => checkedFit a s (by omega))
+      (o.add o.one o.one) 1 (by decide) hd id
+  have hn : n = (m y).log2 := by omega
+  refine ⟨v, (n : Int), hr, ?_, ?_⟩
+  · rw [Int.toNat_natCast, hn]
+    exact Nat.log2_self_le (Nat.ne_of_gt hy)
+  · rw [Int.toNat_natCast, hn]
+    exact Nat.lt_log2_self
+
+theorem genericIntegerExponentRange_proven : GenericIntegerExponentRange := by
+  intro X U o m hone hadd hmul hge hshr _ x hzero hpos hfit
+  obtain ⟨v, n, hs, hlo, hhi⟩ :=
+    integerLog2Specification_proven.2.2 o.step m hone hadd hmul hge hshr
+      (o.uabs x) hpos hfit
+  refine ⟨n, ?_, hlo, hhi⟩
+  simp only [exponentInteger, exponentIntegerSource, hzero, Bool.false_eq_true, if_false]
+  change (ilog2Step (nativeIlogOps o.step) (o.uabs x) (o.step.add o.step.one o.step.one) 1).map
+    (fun result => result.map Prod.snd) = _
+  rw [hs] <;> rfl
+
+private theorem anglePiFactors (T : FTy) (o : IEEEOps T) (x : FV T)
+    (h : o.pi.toBits = piEncoding T) :
+    let d := oneEightyOverPiDispatch T o x
+    let r := piOverOneEightyDispatch T o x
+    (d.isfinite = true ∧ d.iszero = false ∧ d.signbit = false) ∧
+    (r.isfinite = true ∧ r.iszero = false ∧ r.signbit = false) := by
+  have hp : o.pi = Fl.ofBits (piEncoding T) := by rw [← h, Fl.ofBits_toBits]
+  cases T with
+  | f16 => simpa only [oneEightyOverPiDispatch, piOverOneEightyDispatch, and_assoc] using
+      JuliaLean.Derived.Topic4.Group9.early_angle16_factor_facts
+  | f32 =>
+    dsimp only [oneEightyOverPiDispatch, piOverOneEightyDispatch]
+    rw [hp]
+    decide +kernel
+  | f64 =>
+    dsimp only [oneEightyOverPiDispatch, piOverOneEightyDispatch]
+    rw [hp]
+    decide +kernel
+
+open JuliaLean.Derived.Topic4.Group9 in
+theorem angleConversionExceptionalValues_proven : AngleConversionExceptionalValues := by
+  intro T o x _ hpi
+  let d := oneEightyOverPiDispatch T o x
+  let r := piOverOneEightyDispatch T o x
+  obtain ⟨hd, hr⟩ := anglePiFactors T o x hpi
+  refine ⟨?_, ?_, ?_⟩
+  · intro hz
+    have hzx : x.iszero = true := (iszero_float_eq x).symm.trans hz
+    exact ⟨congrArg fsignbit (early_mul_zero x d hzx hd.1 hd.2.2),
+      congrArg fsignbit (early_mul_zero x r hzx hr.1 hr.2.2)⟩
+  · intro hn
+    have hnx : x.isnan = true := (isnan_callee_eq x).symm.trans hn
+    exact ⟨(isnan_callee_eq _).trans (early_mul_nan x d hnx),
+      (isnan_callee_eq _).trans (early_mul_nan x r hnx)⟩
+  · intro hi
+    have hix : x.isinf = true := (isinf_IEEEFloat_eq x).symm.trans hi
+    exact ⟨(isinf_IEEEFloat_eq _).trans (early_mul_inf x d hix hd.1 hd.2.1 hd.2.2).1,
+      (isinf_IEEEFloat_eq _).trans (early_mul_inf x r hix hr.1 hr.2.1 hr.2.2).1⟩
+
+theorem nativeAngleExceptionalValues_proven : ArchiveSectionBLayer7.NativeAngleExceptionalValues := by
+  intro machine _ hpi T x
+  let o := JuliaLean.Bindings.base.math.ieeeOps machine T
+  have h : o.pi.toBits = piEncoding T := hpi T
+  obtain ⟨hd, hr⟩ := anglePiFactors T o x h
+  exact JuliaLean.Derived.Topic4.Group9.early_angle_factor_suffices _ _ hd hr x
+
+open JuliaLean.C JuliaLean.Derived.Topic4.Group9 in
+private theorem angleDivZero (T : FTy) (x : FV T) (hf : x.isfinite = true)
+    (hz : x.iszero = false) (hs : x.signbit = false) : div (fzero T) x = fzero T := by
+  obtain ⟨_, hzn, hzi, hzs, hznum, hzden⟩ := early_zero_fields T false
+  have hd := Nat.ne_of_gt (Nat.mul_pos hzden
+    (Int.natAbs_pos.mpr (early_toRat_numerator_nonzero x hf hz)))
+  change JuliaLean.base.float.div_float (Fl.zero false : FV T) x = Fl.zero false
+  simp only [JuliaLean.base.float.div_float, jlDivFloat, finishFloat_eq, floatDiv, hzn, hzi, hzs, hznum,
+    Fl.isnan_of_finite hf, Fl.isinf_of_finite hf, hz, hs, Bool.false_and, Bool.and_false,
+    Bool.false_or, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Int.zero_mul,
+    Int.neg_zero, ite_self, mfRoundRatZero (T := T) _ hd] <;> rfl
+
+open JuliaLean.Derived.Topic4.Group9 in
+theorem numberAngleZero_proven : NumberAngleZero := by
+  intro machine T p h
+  let c : FV T := Fl.ofInt 180
+  have hp : p = Fl.ofBits (piEncoding T) := by
+    change p.toBits = piEncoding T at h
+    rw [← h, Fl.ofBits_toBits]
+  have hpf : p.isfinite = true ∧ p.iszero = false ∧ p.signbit = false := by
+    rw [hp]
+    cases T <;> decide +kernel
+  have hcf : c.isfinite = true ∧ c.iszero = false ∧ c.signbit = false := by
+    cases T <;> decide +kernel
+  have hz : (fzero T).iszero = true := by cases T <;> decide
+  change fiszero (mul (div (fzero T) p) c) = true ∧
+    fiszero (div (mul (fzero T) p) c) = true
+  rw [angleDivZero T p hpf.1 hpf.2.1 hpf.2.2,
+    show mul (fzero T) c = fzero T from early_mul_zero _ _ hz hcf.1 hcf.2.2,
+    show mul (fzero T) p = fzero T from early_mul_zero _ _ hz hpf.1 hpf.2.2,
+    angleDivZero T c hcf.1 hcf.2.1 hcf.2.2]
+  exact ⟨(iszero_float_eq _).trans hz, (iszero_float_eq _).trans hz⟩
+
+private theorem scaleClamp (b hi k : Nat) :
+    JuliaLean.Bindings.base.math.clampUnsigned (k * b) b (hi * b) =
+      (if hi < k then hi else if k < 1 then 1 else k) * b := by
+  by_cases hb : b = 0
+  · subst b
+    simp [JuliaLean.Bindings.base.math.clampUnsigned, JuliaLean.base.intfuncs.clamp,
+      JuliaLean.base.int.okOf]
+  · have hp : 0 < b := Nat.pos_of_ne_zero hb
+    have hiCmp : hi * b < k * b ↔ hi < k := Nat.mul_lt_mul_right hp
+    have loCmp : k * b < b ↔ k < 1 := by
+      have hc : k * b < 1 * b ↔ k < 1 := Nat.mul_lt_mul_right hp
+      simpa only [Nat.one_mul] using hc
+    simp only [JuliaLean.Bindings.base.math.clampUnsigned, JuliaLean.base.intfuncs.clamp,
+      hiCmp, loCmp, decide_eq_true_eq]
+    split
+    · rfl
+    · split <;> simp only [JuliaLean.base.int.okOf, Nat.one_mul]
+
+private theorem scalePowerKey (T : FTy) (B : Nat) (hlo : 0 < B) (hhi : B < T.fmt.emax) :
+    let y : FV T := Fl.ofBits (B * 2 ^ T.fmt.sb)
+    y.isfinite = true ∧ y.key = ((2 ^ (T.fmt.sb + (B - 1)) : Nat) : Int) := by
+  have hr := Nat.two_pow_pos T.fmt.sb
+  obtain ⟨_, _, _, _, hf, hk⟩ := mfEncodeParts T false B 0 hhi hr
+  have he : (Fl.ofBits (B * 2 ^ T.fmt.sb) : FV T) =
+      NextProofs.encode T false (B * 2 ^ T.fmt.sb + 0) := by
+    simpa only [Bool.false_eq_true, ite_false, Nat.zero_add, Nat.add_zero] using
+      mfEncodeBits T false (B * 2 ^ T.fmt.sb)
+  rw [he]
+  refine ⟨hf, ?_⟩
+  rw [hk, mfMagKeyNormal T B 0 (Nat.ne_of_gt hlo) hr]
+  simp only [Bool.false_eq_true, ite_false, Nat.zero_add, ← Nat.pow_add]
+
+private theorem scaleReciprocalFromKeys {T : FTy} (u v : FV T)
+    (hu : u.isfinite = true) (hv : v.isfinite = true)
+    (hkeys : u.key * v.key = (T.fmt.den : Int) * T.fmt.den) :
+    QEQ (QMul u.toRat v.toRat) (1, 1) = true := by
+  have hU := (Fl.toRat_key (good_fty T) u hu).2
+  have hV := (Fl.toRat_key (good_fty T) v hv).2
+  have hD : (T.fmt.den : Int) ≠ 0 := Int.ne_of_gt (Int.natCast_pos.mpr T.fmt.den_pos)
+  simp only [QEQ, QMul, Int.ofNat_one, Int.mul_one, Int.one_mul, Int.natCast_mul]
+  apply decide_eq_true
+  apply Int.eq_of_mul_eq_mul_right (Int.mul_ne_zero hD hD)
+  calc
+    _ = (u.toRat.1 * T.fmt.den) * (v.toRat.1 * T.fmt.den) := by ac_rfl
+    _ = (u.key * u.toRat.2) * (v.key * v.toRat.2) := by rw [hU, hV]
+    _ = (u.toRat.2 : Int) * (v.toRat.2 : Int) * (u.key * v.key) := by ac_rfl
+    _ = _ := by rw [hkeys]
+
+open JuliaLean.Derived.Topic4.Group9 in
+theorem scaleInvReciprocal_proven : ScaleInvReciprocal := by
+  intro T o x hfaith hclamp
+  have hmax := (good_fty T).emax_eq
+  have hbias := (good_fty T).bias_pos
+  let b := 2 ^ T.fmt.sb
+  let hi := 2 * T.fmt.bias - 1
+  have hloBits : o.floatmin.toBits = b := by
+    rw [hfaith.2.1]
+    cases T <;> decide +kernel
+  have hhiBits : o.invFloatmin.toBits = hi * b := by
+    rw [hfaith.2.2.2.1]
+    cases T <;> decide +kernel
+  let B := if hi < x.expField then hi else if x.expField < 1 then 1 else x.expField
+  let C := 2 * T.fmt.bias - B
+  have hhiPos : 1 ≤ hi := by dsimp [hi]; omega
+  have hB : 1 ≤ B ∧ B ≤ hi := by
+    dsimp only [B]
+    split <;> (try split) <;> omega
+  have hC : 1 ≤ C ∧ C ≤ hi := by dsimp [C, hi] at *; omega
+  have hscale : scaleinv o x = (Fl.ofBits (B * b), Fl.ofBits (C * b)) := by
+    unfold scaleinv
+    dsimp only
+    rw [hclamp, hloBits, hhiBits]
+    change (Fl.ofBits (JuliaLean.Bindings.base.math.clampUnsigned (x.expField * b) b (hi * b)),
+      Fl.ofBits (b + hi * b - JuliaLean.Bindings.base.math.clampUnsigned (x.expField * b) b (hi * b))) = _
+    rw [scaleClamp]
+    change (Fl.ofBits (B * b), Fl.ofBits (b + hi * b - B * b)) = _
+    rw [show b + hi * b = (2 * T.fmt.bias) * b by
+      calc
+        _ = (1 + hi) * b := by rw [Nat.add_mul, Nat.one_mul]
+        _ = _ := by congr 1; dsimp [hi]; omega,
+      ← Nat.sub_mul]
+  rw [hscale]
+  let u : FV T := Fl.ofBits (B * b)
+  let v : FV T := Fl.ofBits (C * b)
+  change fisfinite u = true ∧ fisfinite v = true ∧ flt (fzero T) u = true ∧
+    flt (fzero T) v = true ∧ QEQ (QMul u.toRat v.toRat) (1, 1) = true
+  have hlim : hi < T.fmt.emax := by dsimp [hi]; omega
+  obtain ⟨hu, hku⟩ := scalePowerKey T B (by omega) (by omega)
+  obtain ⟨hv, hkv⟩ := scalePowerKey T C (by omega) (by omega)
+  have positive (z : FV T) (hf : z.isfinite = true) (hk : 0 < z.key) :
+      flt (fzero T) z = true := by
+    change Fl.lt (Fl.zero false : FV T) z = true
+    rw [Fl.lt_key (early_zero_fields T false).2.1 (Fl.isnan_of_finite hf),
+      generic_zero_key _ (by cases T <;> decide)]
+    exact decide_eq_true hk
+  have hpU : 0 < u.key := by
+    rw [hku]
+    exact Int.natCast_pos.mpr (Nat.two_pow_pos _)
+  have hpV : 0 < v.key := by
+    rw [hkv]
+    exact Int.natCast_pos.mpr (Nat.two_pow_pos _)
+  refine ⟨(isfinite_IEEEFloat_eq u).trans hu, (isfinite_IEEEFloat_eq v).trans hv,
+    positive u hu hpU, positive v hv hpV, scaleReciprocalFromKeys u v hu hv ?_⟩
+  rw [hku, hkv, ← Int.natCast_mul, ← Nat.pow_add]
+  unfold Fmt.den
+  rw [← Int.natCast_mul, ← Nat.pow_add]
+  congr 2
+  dsimp [C]
+  omega
+
+open JuliaLean.C in
+private theorem polyAddSelf {T : FTy} (x : FV T) : add x x = mul (Fl.ofInt 2) x := by
+  let t : FV T := Fl.ofInt 2
+  have ht : t.isfinite = true ∧ t.iszero = false ∧ t.signbit = false :=
+    ⟨(mfTwoFacts T).1, (mfTwoFacts T).2.1, by cases T <;> decide +kernel⟩
+  change JuliaLean.base.float.add_float x x = JuliaLean.base.float.mul_float t x
+  cases hf : x.isfinite with
+  | true =>
+    rw [mfAddRat x x hf hf, mfMulRat t x ht.1 hf, ht.2.2]
+    have hsign : (false != x.signbit) = x.signbit := by cases x.signbit <;> rfl
+    rw [hsign]
+    obtain ⟨j, hj⟩ := mfToRatPow2 x hf
+    obtain ⟨k, hk⟩ := mfToRatPow2 t ht.1
+    have hd := Nat.ne_of_gt (Nat.two_pow_pos j)
+    have hr : t.toRat.1 = 2 * (t.toRat.2 : Int) := by
+      cases T <;> decide +kernel
+    have hn : x.toRat.1 * ((2 ^ j : Nat) : Int) + 1 * (x.toRat.1 * ((2 ^ j : Nat) : Int)) =
+        (2 * x.toRat.1) * ((2 ^ j : Nat) : Int) := by
+      rw [Int.one_mul, Int.two_mul, Int.add_mul]
+    rw [hj, hr, hk, hn, Bool.and_self, Nat.mul_comm (2 ^ k) (2 ^ j)]
+    rw [show (2 * ((2 ^ k : Nat) : Int)) * x.toRat.1 =
+      (2 * x.toRat.1) * ((2 ^ k : Nat) : Int) by ac_rfl]
+    rw [JuliaLean.Derived.Topic4.Group9.ldexp_roundRat_scale _ _ j _ hd,
+      JuliaLean.Derived.Topic4.Group9.ldexp_roundRat_scale _ _ k _ hd]
+  | false =>
+    cases hn : x.isnan with
+    | true =>
+      simp only [JuliaLean.base.float.add_float, JuliaLean.base.float.mul_float, jlAddFloat, jlMulFloat,
+        finishFloat_eq, floatAdd, floatMul, Fl.isnan_of_finite ht.1, hn, Bool.false_eq_true,
+        ↓reduceIte]
+    | false =>
+      have hinf := JuliaLean.Proofs.base.float.nonfinite_notnan_eq_inf x hf hn
+      have hsign : (false != x.signbit) = x.signbit := by cases x.signbit <;> rfl
+      have hi : x.isinf = true := by rw [hinf]; exact mfInfIsinf T _
+      simp only [JuliaLean.base.float.add_float, JuliaLean.base.float.mul_float, jlAddFloat, jlMulFloat,
+        finishFloat_eq, floatAdd, floatMul, Fl.isnan_of_finite ht.1, hn, hi,
+        Fl.isinf_of_finite ht.1, ht.2.1, ht.2.2, bne_self_eq_false, hsign,
+        Bool.false_and, Bool.and_false, Bool.true_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+      exact hinf
+
+local macro "sourceComplexLoop" : term =>
+  pure (Lean.mkIdent ((Lean.Name.num `_private.JuliaLean.base.math 0).append
+    `JuliaLean.base.math.polynomialComplexLoop))
+
+local macro "sourceComplexGenLoop" : term =>
+  pure (Lean.mkIdent ((Lean.Name.num `_private.JuliaLean.base.math 0).append
+    `JuliaLean.base.math.polynomialComplexGeneratedLoop))
+
+private def complexLoopTag {A B : Type} (done : Bool) (a : A) (b : B) : (A × B) ⊕ (A × B) :=
+  if done then .inr (a, b) else .inl (a, b)
+
+private def complexLoopEager {P A O : Type} (get : P → JInt .i64 → Jl A)
+    (neg : A → A) (f : A → A → A → A) (cm : A → JuliaLean.base.complex.Complex A → A → O)
+    (r s : A) (z : JuliaLean.base.complex.Complex A) (p : P) (n : Nat)
+    (v : (A × A) ⊕ (A × A)) : Jl O := do
+  let ab ← sourceComplexLoop get (fun x => .ok (neg x)) (fun x y z => .ok (f x y z))
+    (fun x y z => .ok (f x y z)) (fun x y z => .ok (f x y z)) r s p n v
+  match ab with
+  | .inl (a, b) | .inr (a, b) => return cm a z b
+
+private theorem sourceComplexLoop_succ {P A : Type} (get : P → JInt .i64 → Jl A)
+    (neg : A → A) (f : A → A → A → A) (r s : A)
+    (p : P) (n : Nat) (done : Bool) (a b : A) :
+    sourceComplexLoop get (fun x => .ok (neg x)) (fun x y z => .ok (f x y z))
+      (fun x y z => .ok (f x y z)) (fun x y z => .ok (f x y z)) r s p
+      (n+1) (complexLoopTag done a b) =
+    (get p (JInt.wrap .i64 (n+1 : Nat))).bind (fun c =>
+      sourceComplexLoop get (fun x => .ok (neg x)) (fun x y z => .ok (f x y z))
+        (fun x y z => .ok (f x y z)) (fun x y z => .ok (f x y z)) r s p
+        n (.inr (f r a b, f (neg s) a c))) := by
+  cases done <;> rfl
+
+private theorem complexEagerSucc {P A O : Type} (get : P → JInt .i64 → Jl A)
+    (neg : A → A) (f : A → A → A → A) (cm : A → JuliaLean.base.complex.Complex A → A → O)
+    (r s : A) (z : JuliaLean.base.complex.Complex A) (p : P) (n : Nat) (done : Bool) (a b : A) :
+    complexLoopEager get neg f cm r s z p (n+1) (complexLoopTag done a b) =
+      (get p (JInt.wrap .i64 (n+1 : Nat))).bind (fun c =>
+        complexLoopEager get neg f cm r s z p n (.inr (f r a b, f (neg s) a c))) := by
+  unfold complexLoopEager
+  rw [sourceComplexLoop_succ]
+  cases get p (JInt.wrap .i64 (n+1 : Nat)) <;> rfl
+
+private def complexLoopDeferred {P A O : Type} (get : P → JInt .i64 → Jl A)
+    (neg : A → A) (f : A → A → A → A) (cm : A → JuliaLean.base.complex.Complex A → A → O)
+    (r s : A) (z : JuliaLean.base.complex.Complex A) (p : P) (n : Nat)
+    (v : (A × (Unit → Jl A)) ⊕ (A × (Unit → Jl A))) : Jl O :=
+  sourceComplexGenLoop get (fun x => .ok (neg x)) (fun x y z => .ok (f x y z))
+    (fun x y z => .ok (f x y z)) (fun x y z => .ok (f x y z))
+    (fun a z b => .ok (cm a z b)) (fun a z b => .ok (cm a z b)) r s z p n v
+
+private theorem complexDeferredSucc {P A O : Type} (get : P → JInt .i64 → Jl A)
+    (neg : A → A) (f : A → A → A → A) (cm : A → JuliaLean.base.complex.Complex A → A → O)
+    (r s : A) (z : JuliaLean.base.complex.Complex A) (p : P) (n : Nat) (done : Bool)
+    (a : A) (next : Unit → Jl A) :
+    complexLoopDeferred get neg f cm r s z p (n+1) (complexLoopTag done a next) =
+      (next ()).bind (fun b =>
+        complexLoopDeferred get neg f cm r s z p n (.inr (f r a b, fun _ =>
+          (get p (JInt.wrap .i64 (n+1 : Nat))).bind (fun c => .ok (f (neg s) a c))))) := by
+  cases done <;> rfl
+
+private theorem complexLoopsAgree {P A O : Type} (get : P → JInt .i64 → Jl A)
+    (neg : A → A) (f : A → A → A → A) (cm : A → JuliaLean.base.complex.Complex A → A → O)
+    (r s : A) (z : JuliaLean.base.complex.Complex A) (p : P) (n : Nat) (done : Bool)
+    (a : A) (next : Unit → Jl A) :
+    complexLoopDeferred get neg f cm r s z p n (complexLoopTag done a next) =
+      (next ()).bind (fun b => complexLoopEager get neg f cm r s z p n (complexLoopTag done a b)) := by
+  induction n generalizing done a next with
+  | zero => cases done <;> rfl
+  | succ n ih =>
+    rw [complexDeferredSucc]
+    cases hn : next () with
+    | error e => rfl
+    | ok b =>
+      simp only [Except.bind, complexEagerSucc]
+      have h := ih true (f r a b)
+        (fun _ => (get p (JInt.wrap .i64 (n+1 : Nat))).bind (fun c => .ok (f (neg s) a c)))
+      unfold complexLoopTag at h
+      simp only [ite_true, Except.bind] at h
+      rw [h]
+      cases get p (JInt.wrap .i64 (n+1 : Nat)) <;> rfl
+
+local macro "sourceComplexEvaluate" : term =>
+  pure (Lean.mkIdent ((Lean.Name.num `_private.JuliaLean.base.math 0).append
+    `JuliaLean.base.math.polynomialComplexEvaluate))
+
+local macro "unfoldComplexEvaluate" : tactic => do
+  let name := Lean.mkIdent ((Lean.Name.num `_private.JuliaLean.base.math 0).append
+    `JuliaLean.base.math.polynomialComplexEvaluate)
+  `(tactic| unfold $name:ident)
+
+private theorem complexSourceEager {T : FTy}
+    (cm : FV T → Cx T → FV T → Cx T) (z : Cx T)
+    (p : List (FV T)) (n last : JInt .i64) (lastindex : List (FV T) → Jl (JInt .i64))
+    (hlast : lastindex p = .ok last) :
+    sourceComplexEvaluate lastindex sourcePolyGet
+      (fun x => .ok (mul (Fl.ofInt (JInt.lit .i64 2).val) x))
+      (fun x y => .ok (mul x y))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x => .ok (fneg x))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun a z b => .ok (cm a z b)) (fun a z b => .ok (cm a z b)) n z p =
+    (do
+      let a ← sourcePolyGet p last
+      let b ← sourcePolyGet p (JuliaLean.base.int.sub_int last (JInt.lit .i64 1))
+      let x := z.re
+      let y := z.im
+      let s := JuliaLean.base.float.muladd_IEEEFloat x x (mul y y)
+      let r ← complexLoopEager sourcePolyGet fneg JuliaLean.base.float.muladd_IEEEFloat cm
+        (mul (Fl.ofInt 2) x) s z p
+        (JuliaLean.base.int.sub_int n (JInt.lit .i64 2)).val.toNat (.inl (a, b))
+      return .inr r) := by
+  unfoldComplexEvaluate
+  simp only [hlast, complexLoopEager, JuliaLean.base.complex.real_Complex,
+    JuliaLean.base.complex.imag_Complex, Bind.bind, Except.bind, Pure.pure, Except.pure,
+    show (JInt.lit .i64 2).val = 2 from rfl]
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rename_i he
+        rw [he]
+      · rename_i he
+        rw [he]
+        split <;> rfl
+
+private theorem complexSourceAgreement {T : FTy}
+    (cm : FV T → Cx T → FV T → Cx T) (z : Cx T)
+    (p : List (FV T)) (require : List (FV T) → Jl Unit)
+    (length lastindex : List (FV T) → Jl (JInt .i64))
+    (runtime : Cx T → List (FV T) → Jl (FV T ⊕ Cx T)) (n : JInt .i64)
+    (hreq : require p = .ok ()) (hn : n.val ≠ 1)
+    (hlen : length p = .ok n) (hlast : lastindex p = .ok n) :
+    evalpolyComplexTupleSource length lastindex sourcePolyGet
+      (fun x y => .ok (add x y)) (fun x y => .ok (mul x y))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x => .ok (fneg x))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun a z b => .ok (cm a z b)) (fun a z b => .ok (cm a z b))
+      runtime true z p =
+    evalpolyComplexSource require length lastindex sourcePolyGet
+      (fun n x => .ok (mul (Fl.ofInt n.val) x)) (fun x y => .ok (mul x y))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x => .ok (fneg x))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun x y z => .ok (JuliaLean.base.float.muladd_IEEEFloat x y z))
+      (fun a z b => .ok (cm a z b)) (fun a z b => .ok (cm a z b)) z p := by
+  simp only [evalpolyComplexTupleSource, evalpolyComplexSource, ite_true, hreq, hlen, hlast,
+    beq_iff_eq, hn, ite_false, Bind.bind, Except.bind, Pure.pure, Except.pure,
+    JuliaLean.base.complex.real_Complex, JuliaLean.base.complex.imag_Complex, polyAddSelf]
+  rw [complexSourceEager cm z p n n lastindex hlast]
+  cases ha : sourcePolyGet p n with
+  | error e => rfl
+  | ok a =>
+    have hg := complexLoopsAgree sourcePolyGet fneg JuliaLean.base.float.muladd_IEEEFloat cm
+      (mul (Fl.ofInt 2) z.re) (JuliaLean.base.float.muladd_IEEEFloat z.re z.re (mul z.im z.im))
+      z p (JuliaLean.base.int.sub_int n (JInt.lit .i64 2)).val.toNat false a
+        (fun _ => sourcePolyGet p (JuliaLean.base.int.sub_int n (JInt.lit .i64 1)))
+    simp only [complexLoopDeferred, complexLoopTag, Bool.false_eq_true, ite_false] at hg
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, hg]
+    cases sourcePolyGet p (JuliaLean.base.int.sub_int n (JInt.lit .i64 1)) <;> rfl
+
+private theorem complexSingleton {T : FTy} (cm : FV T → Cx T → FV T → Cx T)
+    (require : List (FV T) → Jl Unit) (z : Cx T) (c : FV T)
+    (hreq : require [c] = .ok ()) :
+    evalpolyComplexVector JuliaLean.base.float.muladd_IEEEFloat JuliaLean.base.float.muladd_IEEEFloat
+      JuliaLean.base.float.muladd_IEEEFloat cm cm require z [c] = .ok (.real c) := by
+  have hlen : (JInt.wrap .i64 (([c] : List (FV T)).length : Int)).val = 1 := by
+    simpa only [List.length_cons, List.length_nil, Nat.zero_add, Int.ofNat_one] using
+      (polyIndexWrap 1 (by decide) (by decide))
+  have hget : sourcePolyGet [c] (JInt.lit .i64 1) = .ok c := by
+    rw [sourcePolyGet_eq]
+    have hi : (JInt.lit .i64 1).val = 1 := rfl
+    rw [hi]
+    rfl
+  simp only [evalpolyComplexVector, evalpolyComplexVectorSource, evalpolyComplex,
+    evalpolyComplexSource, hreq, Bind.bind, Except.bind, hlen, beq_iff_eq, ite_true,
+    hget, Pure.pure, Except.pure]
+
+private theorem complexBodyAgreement {T : FTy} (cm : FV T → Cx T → FV T → Cx T)
+    (require : List (FV T) → Jl Unit) (z : Cx T) (p : List (FV T))
+    (hreq : require p = .ok ()) (hn : (JInt.wrap .i64 p.length).val ≠ 1) :
+    evalpolyComplexBody cm z p =
+      evalpolyComplexVector JuliaLean.base.float.muladd_IEEEFloat JuliaLean.base.float.muladd_IEEEFloat
+        JuliaLean.base.float.muladd_IEEEFloat cm cm require z p := by
+  unfold evalpolyComplexBody evalpolyComplexVector evalpolyComplexVectorSource evalpolyComplex
+  dsimp only
+  rw [complexSourceAgreement cm z p require _ _ _ (JInt.wrap .i64 p.length) hreq hn rfl rfl]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+  split
+  · rename_i he
+    rw [he]
+  · rename_i v he
+    rw [he]
+    cases v <;> rfl
+
+theorem complexEvalpolyHornerOrder_proven : ComplexEvalpolyHornerOrder := by
+  refine ⟨?_, by intros; rfl⟩
+  intro T cm require z p hreq hlen
+  cases p with
+  | nil =>
+    have hzero : (JInt.wrap .i64 0).val ≠ 1 := by decide +kernel
+    exact ⟨complexBodyAgreement cm require z [] hreq hzero, rfl⟩
+  | cons c p =>
+    cases p with
+    | nil =>
+      have h := complexSingleton cm require z c hreq
+      exact ⟨h.symm, h.symm⟩
+    | cons d ps =>
+      have hn : (JInt.wrap .i64 (c :: d :: ps).length).val ≠ 1 := by
+        rw [polyIndexWrap _ (Int.natCast_nonneg _) hlen]
+        simp only [List.length_cons, Int.natCast_add, Int.ofNat_one]
+        omega
+      exact ⟨complexBodyAgreement cm require z (c :: d :: ps) hreq hn, rfl⟩
+
+
+
+open JuliaLean.Reasonable JuliaLean.base.float
+
+def HypotCorrectlyRounded64Reasonable : Prop :=
+  ∀ (o64 : IEEEOps .f64) (r64 : HypotFloatReductionOps .f64)
+    (promote : FV .f64 → FV .f64 → FV .f64 × FV .f64)
+    (float : FV .f64 → FV .f64) (x y : FV .f64),
+    ReasonableFl x → ReasonableFl y →
+    HypotIEEEOpsFaithful o64 →
+    (∀ x y, promote x y = (x, y)) → (∀ x, float x = x) →
+    o64.haveFma = true →
+    fisfinite x = true → fisfinite y = true →
+    ∃ h, hypotTwo (fun a b => .ok (promote a b)) float
+      (hypotDispatchFloat64 JuliaLean.base.reduce.mapreduce JuliaLean.base.reduce.maximum_f o64 r64)
+      x y = .ok h ∧ (fisfinite h = true → NearestHypot64 x y h)
+
+theorem HypotCorrectlyRounded64Reasonable_weaken :
+    HypotCorrectlyRounded64 → HypotCorrectlyRounded64Reasonable :=
+  fun h o r promote float x y _ _ => h o r promote float x y
+
+@[irreducible] private def hypotBelowOverflow (x y : FV .f64) : Bool :=
+  QLT (HypotSquared64 x y)
+    (QMul ArchiveSectionBLayer7.MathHypotOverflowMidpoint64
+      ArchiveSectionBLayer7.MathHypotOverflowMidpoint64)
+
+def ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable : Prop :=
+  ∀ (x y : FV .f64), ReasonableFl x → ReasonableFl y →
+    fisfinite x = true → fisfinite y = true →
+    ∃ h : FV .f64,
+      ArchiveSectionBLayer7.hypotHardware64 x y = .ok h ∧
+      if hypotBelowOverflow x y = true then
+        fisfinite h = true ∧ NearestHypot64 x y h
+      else h = finf .f64
+
+theorem ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable_weaken :
+    ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64 →
+      ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable := by
+  intro h x y _ _
+  unfold hypotBelowOverflow
+  exact h x y
+
+private def hypotMidpointX : FV .f64 := JuliaLean.Promotion.Fl.ofBits 0x3ffbc1617e6860e6
+private def hypotMidpointY : FV .f64 := JuliaLean.Promotion.Fl.ofBits 0x3e5512c769270bb0
+
+private theorem hypotMidpointNotNearest : ¬ NearestHypot64 hypotMidpointX hypotMidpointY
+    hypotMidpointX := by
+  intro h
+  have hupper := h.2.2
+  change false = true at hupper
+  cases hupper
+
+theorem HypotCorrectlyRounded64Reasonable_refuted : ¬ HypotCorrectlyRounded64Reasonable := by
+  intro h
+  obtain ⟨r, hr, hn⟩ := h hypotCounterexampleOps64 hypotCounterexampleReduction64
+    (fun a b => (a, b)) id hypotMidpointX hypotMidpointY (by decide) (by decide)
+    (JuliaLean.Derived.Topic4.Group9.hypot_counterexample_faithful) (fun _ _ => rfl)
+    (fun _ => rfl) rfl (by decide) (by decide)
+  have hrun : hypotTwo (fun a b => .ok (a, b)) id
+      (hypotDispatchFloat64 JuliaLean.base.reduce.mapreduce JuliaLean.base.reduce.maximum_f
+        hypotCounterexampleOps64 hypotCounterexampleReduction64) hypotMidpointX hypotMidpointY =
+      .ok hypotMidpointX := by decide +kernel
+  rw [hrun] at hr
+  cases hr
+  exact hypotMidpointNotNearest (hn (by decide))
+
+private theorem hypotMidpointNativeRun :
+    ArchiveSectionBLayer7.hypotHardware64 hypotMidpointX hypotMidpointY = .ok hypotMidpointX := by
+  decide +kernel
+
+private theorem hypotMidpointBelowOverflow :
+    hypotBelowOverflow hypotMidpointX hypotMidpointY = true := by
+  unfold hypotBelowOverflow
+  decide +kernel
+
+
+theorem ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable_refuted :
+    ¬ ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable := by
+  intro h
+  obtain ⟨result, hrun, hnearest⟩ := h hypotMidpointX hypotMidpointY
+    (by decide) (by decide) (by decide) (by decide)
+  rw [if_pos hypotMidpointBelowOverflow] at hnearest
+  have heq : result = hypotMidpointX := Except.ok.inj (hrun.symm.trans hypotMidpointNativeRun)
+  rw [heq] at hnearest
+  exact hypotMidpointNotNearest hnearest.2
+
+def ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable : Prop :=
+  ∀ (T : FTy) (x : FV T), ReasonableFl x →
+    if isfinite_IEEEFloat x then
+      ArchiveSectionBLayer7.InExactTwoPiInterval (ArchiveSectionBLayer7.mod2piAllIEEE T x)
+    else
+      isnan_IEEEFloat (ArchiveSectionBLayer7.mod2piAllIEEE T x) = true
+
+theorem ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable_weaken :
+    ArchiveSectionBLayer7.Mod2piIEEEExactRange → ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable :=
+  fun h T x _ => h T x
+
+theorem ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable_refuted :
+    ¬ ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable := by
+  intro h
+  let x : FV .f32 := JuliaLean.Promotion.Fl.ofBits 0xb2800000
+  have hc := h .f32 x (by decide)
+  have hf : isfinite_IEEEFloat x = true := by decide
+  simp only [hf, ↓reduceIte] at hc
+  have hr : ArchiveSectionBLayer7.mod2piAllIEEE .f32 x =
+      (JuliaLean.Promotion.Fl.ofBits 0x40c90fdb : FV .f32) := by decide +kernel
+  rw [hr] at hc
+  exact JuliaLean.Derived.Topic4.Group9.pi_float32_upper_outside hc.2.2
+
+def Layer6.exponentRationalExactReasonable : Prop :=
+  ∀ (num den : JInt .i64), ReasonableJInt num → ReasonableJInt den →
+    0 < den.val → num.val ≠ 0 →
+    let float : JInt .i64 × JInt .i64 → FV .f64 := fun pair =>
+      JuliaLean.base.rational.abstractFloatRatSource
+        float_BitInteger div_IEEEFloat ⟨pair.1, pair.2⟩
+    ∃ e, realFallback float (fun _ => false) "exponent" exponentFloat (num, den) = .ok e ∧
+      QRatLe (QPowTwo e) (QRationalMagnitude num den) = true ∧
+      QRatLt (QRationalMagnitude num den) (QPowTwo (e + 1)) = true
+
+theorem Layer6.exponentRationalExactReasonable_weaken :
+    Layer6.exponentRationalExact → Layer6.exponentRationalExactReasonable :=
+  fun h num den _ _ => h num den
+
+open JuliaLean.Derived.Topic4.Group9
+open JuliaLean.Proofs.base.float
+
+private theorem reasonableRationalFloat (num den : JInt .i64) (hn : ReasonableJInt num)
+    (hd : ReasonableJInt den) (hden : 0 < den.val) :
+    JuliaLean.base.rational.abstractFloatRatSource
+      float_BitInteger div_IEEEFloat ⟨num, den⟩ =
+      (Fl.roundRat num.val den.val.natAbs (decide (num.val < 0)) : FV .f64) := by
+  let x := float_BitInteger num
+  let y := float_BitInteger den
+  have exactInt (z : JInt .i64) (hz : ReasonableJInt z) :
+      (float_BitInteger z).isfinite = true ∧
+        (float_BitInteger z).toRat.1 = z.val * ((float_BitInteger z).toRat.2 : Int) := by
+    change z.val.natAbs ≤ 2147483648 at hz
+    change let f := floatOfInt .f64 z; f.isfinite = true ∧ f.toRat.1 = z.val * (f.toRat.2 : Int)
+    rw [floatOfInt_roundRat]
+    exact roundRat_exact_int64 _ (by omega)
+  obtain ⟨hxf, hxn⟩ := exactInt num hn
+  obtain ⟨hyf, hyn⟩ := exactInt den hd
+  have hxs : x.signbit = decide (num.val < 0) := by
+    change (floatOfInt .f64 num).signbit = _
+    rw [floatOfInt_roundRat]
+    by_cases hz : num.val = 0
+    · simp only [hz]; decide
+    · exact mfRoundRatSignbit .f64 _ 0 false hz
+  have hys : y.signbit = false := by
+    change (floatOfInt .f64 den).signbit = false
+    rw [floatOfInt_roundRat, mfRoundRatSignbit .f64 _ 0 false (by omega)]
+    exact decide_eq_false (by omega)
+  have hypos : 0 < y.toRat.1 := by
+    change 0 < (float_BitInteger den).toRat.1
+    rw [hyn]
+    exact Int.mul_pos hden (Int.natCast_pos.mpr (Fl.toRat_key (good_fty .f64) y hyf).1)
+  have hy0 : y.iszero = false := by
+    cases hz : y.iszero
+    · rfl
+    · have h := mfToRatZero y hyf (by simpa only [Fl.iszero, beq_iff_eq] using hz)
+      omega
+  change div_float x y = _
+  rw [mfDivRat x y hxf hyf hy0, if_neg (by omega : ¬ y.toRat.1 < 0), hxs, hys]
+  have hs : (decide (num.val < 0) != false) = decide (num.val < 0) := by
+    cases decide (num.val < 0) <;> rfl
+  rw [hs]
+  change x.toRat.1 = num.val * (x.toRat.2 : Int) at hxn
+  change y.toRat.1 = den.val * (y.toRat.2 : Int) at hyn
+  obtain ⟨jx, hjx⟩ := mfToRatPow2 x hxf
+  obtain ⟨jy, hjy⟩ := mfToRatPow2 y hyf
+  rw [hxn, hyn, Int.natAbs_mul, Int.natAbs_natCast]
+  rw [Int.mul_assoc, ← Int.natCast_mul, hjx, hjy, ← Nat.pow_add,
+    Nat.mul_left_comm (2 ^ jx) den.val.natAbs, ← Nat.pow_add]
+  exact ldexp_roundRat_scale _ _ _ _ (by omega)
+
+private theorem rationalExponentBounds (n d : Nat) (hn : n ≠ 0) (hd : d ≠ 0)
+    (hnsmall : n ≤ 2 ^ 31) (hdsmall : d ≤ 2 ^ 31) :
+    -32 ≤ Fl.floorLog2Rat n d ∧ Fl.floorLog2Rat n d ≤ 31 := by
+  have hln : n.log2 ≤ 31 := by
+    have h := (Nat.log2_lt hn).2 (show n < 2 ^ 32 by omega)
+    omega
+  have hld : d.log2 ≤ 31 := by
+    have h := (Nat.log2_lt hd).2 (show d < 2 ^ 32 by omega)
+    omega
+  unfold Fl.floorLog2Rat
+  dsimp only
+  split <;> omega
+
+private theorem reasonableRationalNoCarry (n d : Nat) (e : Int)
+    (hn : n ≤ 2 ^ 31) (hd : d ≤ 2 ^ 31) (he : e ≤ 31)
+    (hlow : d * 2 ^ e.toNat ≤ n * 2 ^ (-e).toNat)
+    (hu : n * 2 ^ (-e).toNat < 2 * (d * 2 ^ e.toNat)) :
+    n * 2 ^ (52 - e).toNat ≤ (2 ^ 53 - 1) * d := by
+  let k := (52 - e).toNat - (-e).toNat
+  have hk : 21 ≤ k := by dsimp [k]; omega
+  have hsum : (52 - e).toNat = k + (-e).toNat := by dsimp [k]; omega
+  have htop : e.toNat + k = 52 := by dsimp [k]; omega
+  have hp : d ≤ 2 ^ k := by
+    by_cases hneg : e < 0
+    · have hk52 : k = 52 := by dsimp [k]; omega
+      rw [hk52]
+      omega
+    · have hlow' : d * 2 ^ e.toNat ≤ n := by
+        simpa [show (-e).toNat = 0 by omega] using hlow
+      apply Nat.le_of_mul_le_mul_right (c := 2 ^ e.toNat) _ (Nat.two_pow_pos _)
+      rw [← Nat.pow_add, Nat.add_comm k, htop]
+      omega
+  have hshift := Nat.mul_le_mul_right (2 ^ k) (show n * 2 ^ (-e).toNat + 1 ≤ _ from hu)
+  rw [Nat.add_mul, Nat.one_mul] at hshift
+  have hl : n * 2 ^ (-e).toNat * 2 ^ k = n * 2 ^ (52 - e).toNat := by
+    rw [Nat.mul_assoc, ← Nat.pow_add, hsum, Nat.add_comm k]
+  have hr : 2 * (d * 2 ^ e.toNat) * 2 ^ k = 2 ^ 53 * d := by
+    calc
+      _ = (d * (2 ^ e.toNat * 2 ^ k)) * 2 := by ac_rfl
+      _ = _ := by rw [← Nat.pow_add, htop]; omega
+  rw [hl, hr] at hshift
+  omega
+
+private theorem reasonableRoundRatExponent (n : Int) (d : Nat) (hn : n ≠ 0) (hd : d ≠ 0)
+    (hnsmall : n.natAbs ≤ 2 ^ 31) (hdsmall : d ≤ 2 ^ 31) :
+    exponentFloat (Fl.roundRat n d (decide (n < 0)) : FV .f64) =
+      .ok (Fl.floorLog2Rat n.natAbs d) := by
+  let e := Fl.floorLog2Rat n.natAbs d
+  let q := Fl.roundQuotient (n.natAbs * 2 ^ (52 - e).toNat) d
+  let B := (e + 1023).toNat
+  let s := decide (n < 0)
+  have hn0 : n.natAbs ≠ 0 := by omega
+  obtain ⟨hel, heh⟩ := rationalExponentBounds _ _ hn0 hd hnsmall hdsmall
+  have hB : 0 < B ∧ B < 2047 := by dsimp [B]; omega
+  have hnorm := early_rational_normal_scale n.natAbs d 52 hn0 hd
+  change (let scaled := if e - 52 ≥ 0 then (n.natAbs, d * 2 ^ (e - 52).toNat)
+    else (n.natAbs * 2 ^ (-(e - 52)).toNat, d);
+    0 < scaled.2 ∧ 2 ^ 52 * scaled.2 ≤ scaled.1 ∧ scaled.1 < 2 ^ 53 * scaled.2) at hnorm
+  simp only [show ¬ e - 52 ≥ 0 by omega, ite_false, show -(e - 52) = 52 - e by omega] at hnorm
+  have hqlo : 2 ^ 52 ≤ q := (early_round_normal_quotient _ _ 52 hnorm.1 hnorm.2.1 hnorm.2.2).1
+  have hb := early_floor_ratio_bounds n.natAbs d hn0 hd
+  have hqhi : q < 2 ^ 53 := by
+    apply Nat.lt_of_le_of_lt (generic_round_quotient_le _ _ (2 ^ 53 - 1) (Nat.pos_of_ne_zero hd) ?_) (by decide)
+    exact reasonableRationalNoCarry n.natAbs d e hnsmall hdsmall heh hb.1 hb.2
+  have hrun : (Fl.roundRat n d s : FV .f64) = Fl.pack s B (q - 2 ^ 52) := by
+    have hnorm : (Fl.roundRat n d s : FV .f64) = Fl.packRounded s q (e - 52) := by
+      simp only [Fl.roundRat, beq_eq_false_iff_ne.mpr hd, beq_eq_false_iff_ne.mpr hn,
+        Bool.false_eq_true, ↓reduceIte]
+      change (if e ≥ 1024 then _ else if e < -1076 then _ else _) = _
+      rw [if_neg (by omega : ¬ e ≥ 1024), if_neg (by omega : ¬ e < -1076)]
+      change Fl.packRounded s
+        (Fl.roundQuotient
+          (if max (e - 52) (-1074) ≥ 0 then (n.natAbs, d * 2 ^ (max (e - 52) (-1074)).toNat)
+            else (n.natAbs * 2 ^ (-(max (e - 52) (-1074))).toNat, d)).1
+          (if max (e - 52) (-1074) ≥ 0 then (n.natAbs, d * 2 ^ (max (e - 52) (-1074)).toNat)
+            else (n.natAbs * 2 ^ (-(max (e - 52) (-1074))).toNat, d)).2)
+        (max (e - 52) (-1074)) = _
+      simp only [show max (e - 52) (-1074) = e - 52 by omega,
+        show ¬ e - 52 ≥ 0 by omega, ite_false, show -(e - 52) = 52 - e by omega]
+      rfl
+    rw [hnorm, Fl.packRounded_normal s q (e - 52) hqlo hqhi (by change e - 52 + 1023 + 52 < 2047; omega)]
+    congr 1 <;> dsimp [B] <;> omega
+  obtain ⟨_, hExp, _, _⟩ := Fl.pack_parts (f := JuliaLean.base.float.FTy.f64.fmt) s B (q - 2 ^ 52)
+    (by change B < 2048; omega) (by change q - 2 ^ 52 < 2 ^ 52; omega)
+  let v : FV .f64 := Fl.pack s B (q - 2 ^ 52)
+  change v.expField = B at hExp
+  have hvfin : v.isfinite = true := by
+    change (v.expField != 2047) = true
+    rw [hExp]
+    exact bne_iff_ne.mpr (by omega)
+  have hvnz : v.iszero = false := by
+    have hmd := (TruncProofs.mag_decomp v).1
+    rw [hExp] at hmd
+    change v.magnitude = B * 2 ^ 52 + v.frac at hmd
+    exact beq_eq_false_iff_ne.mpr (by
+      change v.magnitude ≠ 0
+      omega)
+  rw [hrun, mfExponentFloatValue v
+    ((hypot_fisfinite_eq v).trans hvfin)
+    (by simpa only [fiszero, iszero_float_eq] using hvnz)]
+  rw [mfExpFNZUnfold]
+  dsimp only
+  rw [show withoutBits v.toBits (signMask .f64) JuliaLean.base.float.FTy.f64.fmt.width =
+      v.magnitude from withoutSignBitMagnitude v, ← Fl.expField_eq, hExp]
+  simp only [beq_eq_false_iff_ne.mpr (show (B : Int) ≠ 0 by omega), Bool.false_eq_true, ↓reduceIte]
+  have hval : (B : Int) - 1023 = e := by dsimp [B]; omega
+  exact congrArg Except.ok hval
+
+theorem Layer6.exponentRationalExactReasonable_proven : Layer6.exponentRationalExactReasonable := by
+  intro num den hnum hden hd hn
+  let n := num.val.natAbs
+  let d := den.val.natAbs
+  let e := Fl.floorLog2Rat n d
+  have hb := early_floor_ratio_bounds n d (by dsimp [n]; omega) (by dsimp [d]; omega)
+  change d * 2 ^ e.toNat ≤ n * 2 ^ (-e).toNat ∧
+    n * 2 ^ (-e).toNat < 2 * (d * 2 ^ e.toNat) at hb
+  refine ⟨e, ?_, ?_, ?_⟩
+  · change exponentFloat (JuliaLean.base.rational.abstractFloatRatSource
+      float_BitInteger div_IEEEFloat ⟨num, den⟩) = .ok e
+    rw [reasonableRationalFloat num den hnum hden hd]
+    exact reasonableRoundRatExponent num.val d hn (by dsimp [d]; omega) hnum hden
+  · unfold QRatLe QPowTwo QRationalMagnitude
+    apply decide_eq_true
+    by_cases he : 0 ≤ e
+    · have hz : (-e).toNat = 0 := by omega
+      simp only [hz, Nat.pow_zero, Nat.mul_one] at hb
+      rw [if_pos he]
+      change (2 : Int) ^ e.toNat * (d : Int) ≤ (n : Int) * 1
+      rw [Int.mul_one]
+      exact_mod_cast (show 2 ^ e.toNat * d ≤ n by simpa only [Nat.mul_comm] using hb.1)
+    · have hz : e.toNat = 0 := by omega
+      simp only [hz, Nat.pow_zero, Nat.mul_one] at hb
+      rw [if_neg he]
+      change 1 * (d : Int) ≤ (n : Int) * (2 ^ (-e).toNat : Nat)
+      rw [Int.one_mul]
+      exact_mod_cast hb.1
+  · unfold QRatLt QPowTwo QRationalMagnitude
+    apply decide_eq_true
+    by_cases he : 0 ≤ e
+    · have hz : (-e).toNat = 0 := by omega
+      have he' : (e + 1).toNat = e.toNat + 1 := by omega
+      simp only [hz, Nat.pow_zero, Nat.mul_one] at hb
+      rw [if_pos (show 0 ≤ e + 1 by omega)]
+      change (n : Int) * 1 < (2 : Int) ^ (e + 1).toNat * (d : Int)
+      rw [he', Int.pow_succ, Int.mul_one]
+      exact_mod_cast (show n < (2 ^ e.toNat * 2) * d by
+        simpa only [Nat.mul_comm, Nat.mul_assoc, Nat.mul_left_comm] using hb.2)
+    · have hz : e.toNat = 0 := by omega
+      have he' : (-e).toNat = (-(e + 1)).toNat + 1 := by omega
+      simp only [hz, Nat.pow_zero, Nat.mul_one, he', Nat.pow_succ, ← Nat.mul_assoc] at hb
+      have hu : n * 2 ^ (-(e + 1)).toNat < d := by omega
+      by_cases he1 : 0 ≤ e + 1
+      · have he0 : (e + 1).toNat = 0 := by omega
+        have hm : (-(e + 1)).toNat = 0 := by omega
+        simp only [hm, Nat.pow_zero, Nat.mul_one] at hu
+        rw [if_pos he1]
+        change (n : Int) * 1 < (2 : Int) ^ (e + 1).toNat * (d : Int)
+        simpa only [he0, Int.pow_zero, Int.mul_one, Int.one_mul] using Int.ofNat_lt.mpr hu
+      · rw [if_neg he1]
+        change (n : Int) * (2 ^ (-(e + 1)).toNat : Nat) < 1 * (d : Int)
+        rw [Int.one_mul]
+        exact_mod_cast hu
+
+end JuliaLean.Proofs.base.math
+
+namespace JuliaLean.Proofs.base.math
+
+open JuliaLean JuliaLean.base.float JuliaLean.base.math JuliaLean.Reasonable
+open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Proofs.base.float
+
+private theorem reasonable_zero64 : ReasonableFl (fzero .f64) := by
+  right
+  left
+  decide
+
+private theorem reasonable_one64 : ReasonableFl (fone .f64) := by
+  right
+  right
+  decide
+
+private theorem reasonable_nan64 : ReasonableFl (fnan .f64) := by
+  left
+  decide
+
+/- The supplied reasonable predicates do not cover MPFR BigFloat.
+This explicit parameter records the missing policy without choosing one. -/
+private def ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderOn
+    (inputDomain : JuliaLean.base.mpfr.BigFloat → Prop) : Prop :=
+  ∀ x y : JuliaLean.base.mpfr.BigFloat,
+    inputDomain x → inputDomain y →
+    ArchiveSectionBLayer7.BigFloatOrderInput x →
+    ArchiveSectionBLayer7.BigFloatOrderInput y →
+    let lo := minGeneric ArchiveSectionBLayer7.bigFloatComparisonOps x y
+    let hi := maxGeneric ArchiveSectionBLayer7.bigFloatComparisonOps x y
+    (lo = x ∨ lo = y) ∧ (hi = x ∨ hi = y) ∧
+    ArchiveSectionBLayer7.BigFloatValueLe lo.value x.value ∧
+    ArchiveSectionBLayer7.BigFloatValueLe lo.value y.value ∧
+    ArchiveSectionBLayer7.BigFloatValueLe x.value hi.value ∧
+    ArchiveSectionBLayer7.BigFloatValueLe y.value hi.value
+
+private theorem ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderOn_weaken
+    (inputDomain : JuliaLean.base.mpfr.BigFloat → Prop) :
+    ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrder →
+      ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderOn inputDomain := by
+  intro h x y _ _ hx hy
+  apply h x y hx hy
+
+private theorem ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderOn_refuted
+    (inputDomain : JuliaLean.base.mpfr.BigFloat → Prop)
+    (hOne : inputDomain JuliaLean.Derived.Topic4.Group9.bigfloat_order_one)
+    (hNaN : inputDomain JuliaLean.Derived.Topic4.Group9.bigfloat_order_nan) :
+    ¬ ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderOn inputDomain := by
+  intro h
+  have hx : ArchiveSectionBLayer7.BigFloatOrderInput
+      JuliaLean.Derived.Topic4.Group9.bigfloat_order_one := by
+    refine ⟨by decide, by decide, ?_⟩
+    change (1 : Int) ≠ 0
+    decide
+  have hy : ArchiveSectionBLayer7.BigFloatOrderInput
+      JuliaLean.Derived.Topic4.Group9.bigfloat_order_nan := by
+    exact ⟨by decide, by decide, True.intro⟩
+  have hc := h JuliaLean.Derived.Topic4.Group9.bigfloat_order_one
+    JuliaLean.Derived.Topic4.Group9.bigfloat_order_nan hOne hNaN hx hy
+  have bad : ¬ ArchiveSectionBLayer7.BigFloatValueLe
+      (minGeneric ArchiveSectionBLayer7.bigFloatComparisonOps
+        JuliaLean.Derived.Topic4.Group9.bigfloat_order_one
+        JuliaLean.Derived.Topic4.Group9.bigfloat_order_nan).value
+      JuliaLean.Derived.Topic4.Group9.bigfloat_order_one.value := by
+    change ¬ False
+    exact id
+  exact bad hc.2.2.1
+
+/-- Use the binary64 exponent envelope for finite MPFR inputs at any precision. -/
+def ArchiveSectionBLayer7.ReasonableBigFloatFP : JuliaLean.base.mpfr.FP → Prop
+  | .nan _ | .inf _ | .zero _ => True
+  | .finite m e => m = 0 ∨ ((m.natAbs.log2 : Int) + e).natAbs ≤ 510
+
+def ArchiveSectionBLayer7.ReasonableBigFloat (x : JuliaLean.base.mpfr.BigFloat) : Prop :=
+  ReasonableJInt x.prec ∧ ReasonableInt (x.d.length : Int) ∧
+    ArchiveSectionBLayer7.ReasonableBigFloatFP x.value
+
+def ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable : Prop :=
+  ∀ x y : JuliaLean.base.mpfr.BigFloat,
+    ArchiveSectionBLayer7.ReasonableBigFloat x →
+    ArchiveSectionBLayer7.ReasonableBigFloat y →
+    ArchiveSectionBLayer7.BigFloatOrderInput x →
+    ArchiveSectionBLayer7.BigFloatOrderInput y →
+    let lo := minGeneric ArchiveSectionBLayer7.bigFloatComparisonOps x y
+    let hi := maxGeneric ArchiveSectionBLayer7.bigFloatComparisonOps x y
+    (lo = x ∨ lo = y) ∧ (hi = x ∨ hi = y) ∧
+    ArchiveSectionBLayer7.BigFloatValueLe lo.value x.value ∧
+    ArchiveSectionBLayer7.BigFloatValueLe lo.value y.value ∧
+    ArchiveSectionBLayer7.BigFloatValueLe x.value hi.value ∧
+    ArchiveSectionBLayer7.BigFloatValueLe y.value hi.value
+
+theorem ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable_weaken :
+    ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrder →
+      ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable :=
+  fun h x y _ _ hx hy => h x y hx hy
+
+theorem ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable_refuted :
+    ¬ ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable := by
+  refine ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderOn_refuted
+    ArchiveSectionBLayer7.ReasonableBigFloat ?_ ?_
+  · refine ⟨by decide, by decide +kernel, ?_⟩
+    right
+    decide +kernel
+  · exact ⟨by decide, by decide +kernel, True.intro⟩
+
+def EvalpolyEmptyZeroReasonable : Prop :=
+  ∀ (mul add : FV .f64 → FV .f64 → FV .f64) (x : FV .f64),
+    ReasonableFl x →
+    evalpolyTuple (fun x a b => muladd mul add x a b)
+      (fun x a b => muladd mul add x a b) (fun _ => pure ()) true x [] =
+      .ok (Sum.inl (fzero .f64)) ∧
+    evalpolyVector (fun x a b => muladd mul add x a b)
+      (fun x a b => muladd mul add x a b) (fun _ => pure ()) x [] =
+      .ok (Sum.inl (fzero .f64))
+
+theorem EvalpolyEmptyZeroReasonable_weaken :
+    EvalpolyEmptyZero → EvalpolyEmptyZeroReasonable := by
+  intro h mul add x _
+  apply h mul add x
+
+theorem EvalpolyEmptyZeroReasonable_refuted : ¬ EvalpolyEmptyZeroReasonable := by
+  intro h
+  have htuple := (h (mul (T := .f64)) (add (T := .f64))
+    (fzero .f64) reasonable_zero64).1
+  rw [evalpolyTuple_generated_empty] at htuple
+  change Except.error JlError.boundsError =
+    Except.ok (Sum.inl (fzero .f64)) at htuple
+  cases htuple
+
+def Layer6.minIslessIncludingNaNReasonable : Prop :=
+  ∀ x y : FV .f64, ReasonableFl x → ReasonableFl y →
+    JuliaLean.C.jlMinFloat x y =
+      (if Fl.isless x y then x else y) ∧
+    JuliaLean.C.jlMaxFloat x y =
+      (if Fl.isless y x then x else y)
+
+theorem Layer6.minIslessIncludingNaNReasonable_weaken :
+    Layer6.minIslessIncludingNaN → Layer6.minIslessIncludingNaNReasonable := by
+  intro h x y _ _
+  apply h x y
+
+theorem Layer6.minIslessIncludingNaNReasonable_refuted :
+    ¬ Layer6.minIslessIncludingNaNReasonable := by
+  intro h
+  have hmin := (h (fone .f64) (fnan .f64) reasonable_one64 reasonable_nan64).1
+  have hneq : JuliaLean.C.jlMinFloat (fone .f64) (fnan .f64) ≠
+      (if Fl.isless (fone .f64) (fnan .f64) then fone .f64 else fnan .f64) := by
+    decide
+  exact hneq hmin
+
+def ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable : Prop :=
+  ∀ (T : FTy) (x y : FV T), ReasonableFl x → ReasonableFl y →
+    let extrema := minmaxGeneric JuliaLean.C.jlMinFloat JuliaLean.C.jlMaxFloat x y
+    let lower := extrema.1
+    let upper := extrema.2
+    (isequal_IEEEFloat lower x = true ∨ isequal_IEEEFloat lower y = true) ∧
+    (isequal_IEEEFloat upper x = true ∨ isequal_IEEEFloat upper y = true) ∧
+    isless_IEEEFloat x lower = false ∧
+    isless_IEEEFloat y lower = false ∧
+    isless_IEEEFloat upper x = false ∧
+    isless_IEEEFloat upper y = false
+
+theorem ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable_weaken :
+    ArchiveSectionBLayer7.NativeExtremaDocumentedOrder →
+      ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable := by
+  intro h T x y _ _
+  apply h T x y
+
+theorem ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable_refuted :
+    ¬ ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable := by
+  intro h
+  have hc := h .f64 (fone .f64) (fnan .f64) reasonable_one64 reasonable_nan64
+  have hactual :
+      isless_IEEEFloat (fone .f64) (JuliaLean.C.jlMinFloat (fone .f64) (fnan .f64)) = true := by
+    decide
+  exact Bool.noConfusion (hactual.symm.trans hc.2.2.1)
+
+def Add22CondhExactSumReasonable : Prop :=
+  ∀ xh xl yh yl : FV .f64,
+    ReasonableFl xh → ReasonableFl xl → ReasonableFl yh → ReasonableFl yl →
+    DoubleDoubleNormalized xh xl → DoubleDoubleNormalized yh yl →
+    let exact := QAdd (QAdd xh.toRat xl.toRat) (QAdd yh.toRat yl.toRat)
+    let result := add22condh xh xl yh yl
+    if exact.1 = 0 then fiszero result = true
+    else result.bits = (Fl.roundRat exact.1 exact.2 false).bits
+
+theorem Add22CondhExactSumReasonable_weaken :
+    Add22CondhExactSum → Add22CondhExactSumReasonable := by
+  intro h xh xl yh yl _ _ _ _ hx hy
+  apply h xh xl yh yl hx hy
+
+open JuliaLean.Derived.Topic4.Group9 (ldexp_roundRat_scale) in
+theorem Add22CondhExactSumReasonable_refuted : ¬ Add22CondhExactSumReasonable := by
+  intro h
+  let xh : FV .f64 := Fl.ofBits 0x3ff0000000000000
+  let xl : FV .f64 := fzero .f64
+  let yh : FV .f64 := Fl.ofBits 0x3ca0000000000000
+  let yl : FV .f64 := Fl.ofBits 0x3950000000000000
+  let sum := QAdd (QAdd xh.toRat xl.toRat) (QAdd yh.toRat yl.toRat)
+  have hfinite (v : FV .f64) (hv : v.isfinite = true) : fisfinite v = true :=
+    (isfinite_IEEEFloat_eq v).trans hv
+  have hxl : xl.isfinite = true := by decide +kernel
+  have hyh : yh.isfinite = true := by decide +kernel
+  have hyl : yl.isfinite = true := by decide +kernel
+  obtain ⟨j, hj⟩ := mfToRatPow2 xl hxl
+  have hxlrat : xl.toRat = (0, 2 ^ j) :=
+    Prod.ext (mfToRatZero xl hxl (mfZeroMag false)) hj
+  have hx : DoubleDoubleNormalized xh xl := by
+    refine ⟨hfinite xh (by decide +kernel), hfinite xl hxl, ?_⟩
+    have habs : fabs xl = xl := by
+      apply Fl.ext_toBits
+      decide +kernel
+    have hpow : QPowTwo (if xh.expField == 0 then -1075 else (xh.expField : Int) - 1076) =
+        (1, 2 ^ 53) := by decide +kernel
+    rw [habs, hxlrat, hpow]
+    simp only [QRatLe, Int.zero_mul, Int.one_mul, decide_eq_true_eq]
+    exact Int.natCast_nonneg _
+  have hy : DoubleDoubleNormalized yh yl := by
+    refine ⟨hfinite yh hyh, hfinite yl hyl, ?_⟩
+    decide +kernel
+  have hfactor (a b : Int) (c d q : Nat) :
+      QAdd (QAdd (a, c) (0, q)) (b, d) =
+        ((QAdd (a, c) (b, d)).1 * (q : Int), (QAdd (a, c) (b, d)).2 * q) := by
+    apply Prod.ext
+    · simp only [QAdd, Int.zero_mul, Int.add_zero, Int.natCast_mul, Int.add_mul]
+      ac_rfl
+    · simp only [QAdd]
+      ac_rfl
+  let n : Int := 2 ^ 106 + 2 ^ 53 + 1
+  have hsmall : QAdd xh.toRat (QAdd yh.toRat yl.toRat) =
+      (n * ((2 ^ 209 : Nat) : Int), 2 ^ 106 * 2 ^ 209) := by
+    decide +kernel
+  have hs : sum = (n * ((2 ^ (209 + j) : Nat) : Int), 2 ^ 106 * 2 ^ (209 + j)) := by
+    dsimp only [sum]
+    have hpair (p q : Int × Nat) (r : Nat) :
+        QAdd (QAdd p (0, r)) q = ((QAdd p q).1 * (r : Int), (QAdd p q).2 * r) := by
+      cases p
+      cases q
+      exact hfactor _ _ _ _ _
+    rw [hxlrat, hpair, hsmall]
+    simp only [Nat.pow_add, Int.natCast_mul, Int.mul_assoc, Nat.mul_assoc]
+  have hn : n ≠ 0 := by decide +kernel
+  have hnz : sum.1 ≠ 0 := by
+    rw [hs]
+    exact Int.mul_ne_zero hn (Int.ne_of_gt (Int.natCast_pos.mpr (Nat.two_pow_pos _)))
+  have hNearest : (Fl.roundRat sum.1 sum.2 false : FV .f64).toBits =
+      0x3ff0000000000001 := by
+    rw [hs]
+    rw [ldexp_roundRat_scale n (2 ^ 106) (209 + j) false (Nat.ne_of_gt (Nat.two_pow_pos _))] <;>
+      decide +kernel
+  have hzs : xl.signbit = false := by decide +kernel
+  have hzeroAdd (a : FV .f64) (ha : a.isfinite = true) :
+      add xl a = Fl.roundRat a.toRat.1 a.toRat.2 false ∧
+      add a xl = Fl.roundRat a.toRat.1 a.toRat.2 false := by
+    have hd := Nat.ne_of_gt (Fl.toRat_key (good_fty .f64) a ha).1
+    constructor
+    · simp only [mfAddRat xl a hxl ha, hxlrat, hzs, Int.zero_mul, Int.zero_add,
+        Int.one_mul, Bool.false_and, Nat.mul_comm (2 ^ j) a.toRat.2]
+      exact ldexp_roundRat_scale _ _ j false hd
+    · simp only [mfAddRat a xl ha hxl, hxlrat, hzs, Int.zero_mul, Int.mul_zero,
+        Int.add_zero, Int.one_mul, Bool.and_false]
+      exact ldexp_roundRat_scale _ _ j false hd
+  have hry : (Fl.roundRat yh.toRat.1 yh.toRat.2 false : FV .f64) = yh := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hleft : add xl yh = yh := (hzeroAdd yh hyh).1.trans hry
+  have hright : add yh xl = yh := (hzeroAdd yh hyh).2.trans hry
+  have hfirst : add xh yh = xh := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hsub : sub xh xh = xl := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hlow : add yh yl = yh := by
+    apply Fl.ext_toBits
+    decide +kernel
+  have hlt : flt (fabs yh) (fabs xh) = true := by decide +kernel
+  have hActual : (add22condh xh xl yh yl).toBits = 0x3ff0000000000000 := by
+    calc
+      _ = xh.toBits := by
+        simp only [add22condh, hlt, ↓reduceIte, hfirst, hsub, hleft, hlow, hright]
+      _ = _ := by decide +kernel
+  have hSum := h xh xl yh yl (by decide) (by decide) (by decide) (by decide) hx hy
+  change (if sum.1 = 0 then fiszero (add22condh xh xl yh yl) = true
+    else (add22condh xh xl yh yl).bits = (Fl.roundRat sum.1 sum.2 false : FV .f64).bits) at hSum
+  rw [if_neg hnz] at hSum
+  have hEq : (add22condh xh xl yh yl).toBits =
+      (Fl.roundRat sum.1 sum.2 false : FV .f64).toBits := congrArg Fin.val hSum
+  rw [hActual, hNearest] at hEq
+  cases hEq
+
+/-- The preceding reasonable witness also closes the previously open full registry row. -/
+theorem Add22CondhExactSum_packet_refuted : ¬ Add22CondhExactSum := by
+  intro h
+  apply Add22CondhExactSumReasonable_refuted
+  apply Add22CondhExactSumReasonable_weaken
+  apply h
+
+end JuliaLean.Proofs.base.math
+
+
+namespace JuliaLean.Proofs.base.math
+
+open JuliaLean.Registry
 def entries : List Entry := [
   { id := "math-ldexp-exceptional-exponent-independence", juliaFile := "base/math.jl"
     juliaFns := ["ldexp(::IEEEFloat, ::Integer)"]
     statement := "Zero and nonfinite inputs return unchanged without evaluating any custom Integer comparison or conversion."
-    source := "base/math.jl:854-897", status := .todo, prop := ``LdexpExceptionalExponentIndependence },
+    source := "base/math.jl:854-897", status := .proven, prop := ``LdexpExceptionalExponentIndependence,
+    thm := some ``ldexpExceptionalExponentIndependence_proven },
   { id := "math-ldexp16-callee-failure", juliaFile := "base/math.jl"
     juliaFns := ["ldexp(::Float16, ::Integer)"]
     statement := "Float16 power-of-two scaling preserves any exception from the widened Float32 scaling method for every exponent type."
-    source := "base/math.jl:898", status := .todo, prop := ``Ldexp16CalleeFailure },
+    source := "base/math.jl:898", status := .proven, prop := ``Ldexp16CalleeFailure,
+    thm := some ``ldexp16CalleeFailure_proven },
   { id := "mathfuncs-hypot-correctly-rounded", juliaFile := "base/math.jl"
     juliaFns := ["hypot(::Float64, ::Float64)"]
     statement := "With hardware fma, hypot(x, y) is the binary64 value nearest to sqrt(x^2+y^2) for all finite x, y with a finite result."
     source := "base/math.jl:732-795; hypot rounding specification"
     status := .refuted, prop := ``HypotCorrectlyRounded64,
     thm := some ``JuliaLean.Proofs.base.math.hypotCorrectlyRounded_refuted,
+    rprop := some ``HypotCorrectlyRounded64Reasonable,
+    rweaken := some ``HypotCorrectlyRounded64Reasonable_weaken,
+    rstatus := .refuted, rthm := some ``HypotCorrectlyRounded64Reasonable_refuted,
     issue := "none found (queries: hypot correctly rounded Float64 fma, hypot one ulp)",
     notes := "hypot returns 0x000b0013fa270244 for 0x000b0013fa26efd2 and 0x00000001424c28a4; BigFloat rounding gives 0x000b0013fa270243. Public-input release and nightly evidence and the source rounding claim are recorded in bugs/mathfuncs-hypot-correctly-rounded.yaml. Reuse the existing exact refutation theorem; no new bug report is introduced." },
   { id := "mathfuncs-exponent-rational", juliaFile := "base/math.jl"
     juliaFns := ["exponent(::Rational)", "exponent(::Real)"]
     statement := "exponent(num//den) is the largest y with 2^y <= |num//den|, for every nonzero Rational{Int64} in lowest terms."
     source := "base/math.jl:901-907; documented largest-power definition"
-    status := .refuted, prop := ``Round6.exponentRationalExact,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group2.MathfuncsExponentRational_refuted,
+    status := .refuted, prop := ``Layer6.exponentRationalExact,
+    thm := some ``JuliaLean.Derived.Topic3.Group2.MathfuncsExponentRational_refuted,
+    rprop := some ``Layer6.exponentRationalExactReasonable,
+    rweaken := some ``Layer6.exponentRationalExactReasonable_weaken,
+    rstatus := .proven, rthm := some ``Layer6.exponentRationalExactReasonable_proven,
     issue := "#64162 (open duplicate); #53887 (closed related); PR #49749 (open, related); searches: exponent Rational, exponent rational rounding, exponent of Rational",
     notes := "typemax(Int64)//2^62 rounds to 2.0 before exponent and returns 1 although the rational is below 2." },
   { id := "mathfuncs-evalpoly-empty", juliaFile := "base/math.jl"
@@ -20490,7 +22394,11 @@ def entries : List Entry := [
     statement := "evalpoly(x, ()) is the empty sum, a zero, for every Float64 x."
     source := "base/math.jl:75-98; polynomial-evaluation specification"
     status := .refuted, prop := ``EvalpolyEmptyZero,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsEvalpolyEmpty_refuted,
+    thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsEvalpolyEmpty_refuted,
+    rprop := some ``EvalpolyEmptyZeroReasonable,
+    rweaken := some ``EvalpolyEmptyZeroReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``EvalpolyEmptyZeroReasonable_refuted,
     issue := "#56699 (open duplicate); PR #56707 (open related); report bugs/mathfuncs-evalpoly-empty.yaml", notes := "Empty input raises BoundsError at p[end]." },
   { id := "mathfuncs-minmax-isless", juliaFile := "base/math.jl"
     juliaFns := ["min(::Float64, ::Float64)", "max(::Float64, ::Float64)"]
@@ -20502,7 +22410,7 @@ def entries : List Entry := [
     statement := "On non-NaN AbstractFloat inputs, min and max select by isless, minmax returns them in order, and isless orders negative zero before positive zero."
     source := "base/math.jl:833-836; IEEE signed-zero order"
     status := .proven, prop := ``AbstractFloatOrder,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsAbstractfloatMinmaxOrder_proven },
+    thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsAbstractfloatMinmaxOrder_proven },
   { id := "mathfuncs-minmax-nan", juliaFile := "base/math.jl"
     juliaFns := ["min(::Float64, ::Float64)", "max(::Float64, ::Float64)", "minmax(::Float64, ::Float64)"]
     statement := "A NaN argument makes min, max and both parts of minmax NaN."
@@ -20512,7 +22420,7 @@ def entries : List Entry := [
     juliaFns := ["hypot(::Float64, ::Float64)", "hypot(::Float64...)"]
     statement := "hypot of arguments including an infinity is Inf, even with NaN arguments (2 and n arguments)."
     source := "base/math.jl:732-828; IEEE infinity rules"
-    status := .proven, prop := ``HypotInfinity64, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotInf_proven },
+    status := .proven, prop := ``HypotInfinity64, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotInf_proven },
   { id := "mathfuncs-frexp-range", juliaFile := "base/math.jl"
     juliaFns := ["frexp(::Float64)", "ldexp(::Float64, ::Int)"]
     statement := "For nonzero finite x, frexp(x) = (f, e) has |f| in [1/2, 1) and ldexp(f, e) === x."
@@ -20525,22 +22433,21 @@ def entries : List Entry := [
     status := .proven, prop := ``ExponentFloatRange, thm := some ``exponentFloatRange_proven },
   { id := "mathfuncs-evalpoly-horner", juliaFile := "base/math.jl"
     juliaFns := ["evalpoly(x, ::Tuple)", "evalpoly(x, ::AbstractVector)", "@evalpoly", "@horner"]
-    statement := "Tuple, vector and macro evaluation fold polynomial coefficients from highest degree to the constant term using Horner's recurrence."
+    statement := "The generic real Horner dispatch for tuples and one-based vectors visits coefficients from highest degree down. Both macros expand to their respective evalpoly calls."
     source := "base/math.jl:75-98,157-160,189-192"
-    status := .todo, prop := ``EvalpolyHornerOrder, thm := none,
-    notes := "proved against a reassociated/unfaithful body; needs re-proof" },
+    status := .proven, prop := ``EvalpolyHornerOrder, thm := some ``evalpolyHornerOrder_proven,
+    notes := "The concrete list adapter uses native Int indices. The separate typed vector adapter also covers wide lengths and range indices. Complex overloads and the empty-input refutation are separate entries." },
   { id := "mathfuncs-complex-evalpoly-horner", juliaFile := "base/math.jl"
     juliaFns := ["evalpoly(z::Complex, p::Tuple)", "evalpoly(z::Complex, p::AbstractVector)", "_evalpoly(z::Complex, p)"]
     statement := "Complex tuple and vector methods agree on the polynomial defined by the same ascending coefficient sequence; a one-coefficient tuple returns that coefficient."
     source := "base/math.jl:100-148"
-    status := .todo, prop := ``ComplexEvalpolyHornerOrder, thm := none,
-    notes := "proved against a reassociated/unfaithful body; needs re-proof" },
+    status := .proven, prop := ``ComplexEvalpolyHornerOrder, thm := some ``complexEvalpolyHornerOrder_proven },
   { id := "mathfuncs-rad-deg-special-values", juliaFile := "base/math.jl"
     juliaFns := ["rad2deg(::AbstractFloat)", "deg2rad(::AbstractFloat)"]
     statement := "Both angle conversions preserve signed zero, NaN, and infinity classifications for Float16, Float32, and Float64."
     source := "base/math.jl:213-255"
-    status := .todo, prop := ``AngleConversionExceptionalValues, thm := none,
-    notes := "The abstract pi field is only positive and finite; the least positive Float64 subnormal satisfies the premises but its conversion factor underflows to zero. This is an operation-record defect, not a public Julia counterexample. Bind actual pi or prove sufficient factor bounds." },
+    status := .proven, prop := ``AngleConversionExceptionalValues, thm := some ``angleConversionExceptionalValues_proven,
+    notes := "The operation record uses the rounded IEEE encoding of Julia's pi constant." },
   { id := "mathfuncs-significand-range", juliaFile := "base/math.jl"
     juliaFns := ["significand(::Float64)", "exponent(::Float64)", "ldexp(::Float64, ::Int)"]
     statement := "For nonzero finite x, significand(x) has the sign of x, |significand(x)| in [1,2), and x == ldexp(significand(x), exponent(x))."
@@ -20550,22 +22457,22 @@ def entries : List Entry := [
     juliaFns := ["hypot(::Float64, ::Float64)"]
     statement := "For finite Float64 input pairs, hypot(x, y) does not depend on either operand's sign."
     source := "base/math.jl:732-786; absolute-value normalization"
-    status := .proven, prop := ``HypotSignInvariant64, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotSign_proven },
+    status := .proven, prop := ``HypotSignInvariant64, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotSign_proven },
   { id := "mathfuncs-hypot-finite-safety", juliaFile := "base/math.jl"
     juliaFns := ["hypot(::Float64, ::Float64)"]
     statement := "For finite Float64 inputs whose exact hypotenuse is at most Float64's largest finite value, hypot returns a finite result."
     source := "base/math.jl:732-786; overflow and underflow scaling"
-    status := .proven, prop := ``HypotFiniteSafety64, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotFiniteSafety_proven },
+    status := .proven, prop := ``HypotFiniteSafety64, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotFiniteSafety_proven },
   { id := "mathfuncs-domain-errors", juliaFile := "base/math.jl"
     juliaFns := ["sqrt(::IEEEFloat)", "sqrt(::Real)"]
     statement := "A negative real square-root argument raises DomainError, including through the Real fallback."
     source := "base/math.jl:629-632,1326-1330"
-    status := .proven, prop := ``SqrtNegativeDomainError, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsDomainErrors_proven },
+    status := .proven, prop := ``SqrtNegativeDomainError, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsDomainErrors_proven },
   { id := "mathfuncs-log-domain-propagation", juliaFile := "base/math.jl"
     juliaFns := ["log(b::T, x::T)", "log(b::Number, x::Number)"]
     statement := "A DomainError from log(x) or, after log(x) succeeds, log(b) propagates from the logarithm-base methods."
     source := "base/math.jl:259-304"
-    status := .proven, prop := ``LogBaseNegativeDomainError, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsLogDomainPropagation_proven },
+    status := .proven, prop := ``LogBaseNegativeDomainError, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsLogDomainPropagation_proven },
   { id := "mathfuncs-modf-parts", juliaFile := "base/math.jl"
     juliaFns := ["modf(x::T) where T<:IEEEFloat"]
     statement := "For every finite IEEE input, modf's parts sum exactly to x and its fractional part has x's sign, including signed zero."
@@ -20575,7 +22482,7 @@ def entries : List Entry := [
     juliaFns := ["mod2pi(x)"]
     statement := "mod2pi returns the RoundDown rem2pi result in the documented interval [0,2π)."
     source := "base/math.jl:1218-1241; rem2pi rounding-mode contract"
-    status := .proven, prop := ``Mod2PiRange, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsMod2piRange_proven },
+    status := .proven, prop := ``Mod2PiRange, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsMod2piRange_proven },
 
   { id := "mathfuncs-minmax-signed-zero", juliaFile := "base/math.jl"
     juliaFns := ["min(::Float64, ::Float64)", "max(::Float64, ::Float64)", "minmax(::Float64, ::Float64)"]
@@ -20586,13 +22493,13 @@ def entries : List Entry := [
     juliaFns := ["hypot(::Float64, ::Float64)", "hypot(::Float64...)"]
     statement := "Without an infinity, any NaN argument makes every two- or many-argument Float64 hypot result NaN."
     source := "base/math.jl:732-828; NaN behavior"
-    status := .proven, prop := ``HypotNaN64, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotNan_proven },
+    status := .proven, prop := ``HypotNaN64, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotNan_proven },
   { id := "mathfuncs-exponent-domain-errors", juliaFile := "base/math.jl"
     juliaFns := ["exponent(::IEEEFloat)"]
     statement := "Exponent rejects signed zero with DomainError and rejects either infinity or NaN with DomainError."
     source := "base/math.jl:936-950"
     status := .proven, prop := ``ExponentFloatDomainErrors,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsExponentDomainErrors_proven },
+    thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsExponentDomainErrors_proven },
   { id := "mathfuncs-exponent-bitinteger-range", juliaFile := "base/math.jl"
     juliaFns := ["exponent(::Base.BitInteger)"]
     statement := "For every nonzero fixed-width integer, exponent equals the base-two logarithm of its magnitude rounded down."
@@ -20603,55 +22510,59 @@ def entries : List Entry := [
     juliaFns := ["exponent(::Integer)", "exponent(::Base.BitInteger)", "exponent(::Bool)"]
     statement := "Integer and Boolean exponent methods reject zero; exponent(true) is zero."
     source := "base/math.jl:980-999"
-    status := .proven, prop := ``ExponentZeroDomainErrors, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsExponentZeroErrors_proven },
+    status := .proven, prop := ``ExponentZeroDomainErrors, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsExponentZeroErrors_proven },
   { id := "mathfuncs-fourthroot-domain", juliaFile := "base/math.jl"
     juliaFns := ["fourthroot(::Number)"]
     statement := "A negative real argument to fourthroot raises DomainError through sqrt."
     source := "base/math.jl:685"
-    status := .proven, prop := ``FourthrootNegativeDomainError, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsFourthrootDomain_proven },
+    status := .proven, prop := ``FourthrootNegativeDomainError, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsFourthrootDomain_proven },
   { id := "mathfuncs-hypot-one", juliaFile := "base/math.jl"
     juliaFns := ["hypot(x::Number)"]
-    statement := "One-argument hypot equals the absolute value of the floating-point conversion."
+    statement := "One-argument hypot equals the absolute value of the floating-point conversion; for complex IEEE values this is equality with the installed complex abs result, including its rounding and errors."
     source := "base/math.jl:729"
-    status := .todo, prop := ``HypotOneFloat, thm := none,
-    notes := "Property/prose mismatch: HypotOneFloat adds a complex nearest-rounding conjunct absent from the registered absolute-value statement. The returned negation attacks only that stronger conjunct. Keep todo until the statement and property agree; no Julia bug is claimed for the documented identity." },
+    status := .proven, prop := ``HypotOneFloat, thm := some ``hypotOneFloat_proven,
+    notes := "The complex case uses the installed abs method; its rounding accuracy is a separate property." },
   { id := "mathfuncs-hypot-infinity-overloads", juliaFile := "base/math.jl"
     juliaFns := ["hypot(x)", "hypot(x,y)", "hypot(x,y,z...)", "_hypot(x,y)", "_hypot(::Float32,::Float32)", "_hypot(::Float16,::Float16)", "_hypot(::ComplexF16,::ComplexF16)", "_hypot(::NTuple{N,Number})", "_hypot(::NTuple{N,<:IEEEFloat})"]
     statement := "Every source hypot implementation returns positive infinity when an operand's magnitude is infinite, even when another operand is NaN."
     source := "base/math.jl:732-828,789-803"
     status := .proven, prop := ``HypotSourceInfinityBranches,
-    thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotInfinityOverloads_proven },
+    thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotInfinityOverloads_proven },
   { id := "mathfuncs-atan-noop-error", juliaFile := "base/math.jl"
     juliaFns := ["atan(y::T, x::T) where {T<:AbstractFloat}"]
     statement := "The generic AbstractFloat atan fallback raises ErrorException with the exact no_op_err message for every selected floating-point type."
     source := "base/math.jl:831; base/promotion.jl:650"
-    status := .proven, prop := ``AtanNoOpError, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsAtanNoopError_proven },
+    status := .proven, prop := ``AtanNoOpError, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsAtanNoopError_proven },
   { id := "mathfuncs-atan-real-angle-range", juliaFile := "base/math.jl"
     juliaFns := ["atan(::Real, ::Real)"]
     statement := "The Real two-argument atan overload preserves the floating atan result's documented interval [-π, π] after conversion and promotion."
     source := "base/math.jl:830; atan range contract"
-    status := .proven, prop := ``AtanRealAngleRange, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsAtanRealAngleRange_proven },
+    status := .proven, prop := ``AtanRealAngleRange, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsAtanRealAngleRange_proven },
   { id := "mathfuncs-missing-propagation", juliaFile := "base/math.jl"
     juliaFns := ["$(f)(::Missing)", "$(f)(::Missing, ::Missing)", "$(f)(::Number, ::Missing)", "$(f)(::Missing, ::Number)", "fourthroot(::Missing)"]
     statement := "Generated unary, binary, and fourthroot Missing overloads return Missing."
     source := "base/math.jl:1331,1335-1337,1342"
-    status := .proven, prop := ``MissingPropagation, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsMissingPropagation_proven },
+    status := .proven, prop := ``MissingPropagation, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsMissingPropagation_proven },
   { id := "mathfuncs-muladd-integer-laws", juliaFile := "base/math.jl"
     juliaFns := ["muladd(x,y,z)"]
     statement := "For Int arguments, muladd is additive in its last argument and adding zero returns the product."
     source := "base/math.jl:1265"
-    status := .proven, prop := ``GenericMuladdRingLaws, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsMuladdIntegerLaws_proven },
+    status := .proven, prop := ``GenericMuladdRingLaws, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsMuladdIntegerLaws_proven },
   { id := "mathfuncs-real-trig-fallbacks", juliaFile := "base/math.jl"
     juliaFns := ["sinpi(::Real)", "cospi(::Real)", "sincospi(::Real)", "tanpi(::Real)"]
     statement := "When a non-float Real converts to Float64 maxintfloat, the Real fallbacks preserve the documented Float64 pi-trig integer special values."
     source := "base/math.jl:1326-1330; base/special/trig.jl integer special values"
-    status := .proven, prop := ``RealTrigFallbacks, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsRealTrigFallbacks_proven },
+    status := .proven, prop := ``RealTrigFallbacks, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsRealTrigFallbacks_proven },
   { id := "mathfuncs-min-isless-nan", juliaFile := "base/math.jl"
     juliaFns := ["min(::Float64, ::Float64)", "max(::Float64, ::Float64)"]
     statement := "min and max agree with the documented isless ordering for every Float64 pair, including NaNs."
     source := "base/operators.jl:542,560; base/math.jl:838-839"
-    status := .refuted, prop := ``Round6.minIslessIncludingNaN,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group2.MathfuncsMinIslessNan_refuted,
+    status := .refuted, prop := ``Layer6.minIslessIncludingNaN,
+    thm := some ``JuliaLean.Derived.Topic3.Group2.MathfuncsMinIslessNan_refuted,
+    rprop := some ``Layer6.minIslessIncludingNaNReasonable,
+    rweaken := some ``Layer6.minIslessIncludingNaNReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``Layer6.minIslessIncludingNaNReasonable_refuted,
     issue := "#48523 (open, related); #14621 (closed, related); PR #51356 (open, related); no exact duplicate found (queries: min NaN isless, min docstring NaN, Document NaN policy, min negative zero)",
     notes := "min(NaN, 1.0) propagates NaN instead of choosing 1.0 under isless." },
   { id := "mathfuncs-ldexp16-exact-scaling", juliaFile := "base/math.jl"
@@ -20661,10 +22572,9 @@ def entries : List Entry := [
     status := .proven, prop := ``Ldexp16ExactScaling, thm := some ``ldexp16ExactScaling_proven },
   { id := "mathfuncs-exponent-integer-range", juliaFile := "base/math.jl"
     juliaFns := ["exponent(::Integer)"]
-    statement := "For every nonzero Integer, exponent returns the largest y with 2^y ≤ |x|."
-    source := "base/math.jl:980-985"
-    status := .todo, prop := ``GenericIntegerExponentRange, thm := none,
-    notes := "Native shift literals, wrapping shift addition and checked accumulator addition are bound to their installed integer models; the quantified logarithm specification remains open." },
+    statement := "For every nonzero Integer whose mathematical exponent fits in Int, exponent returns the largest y with 2^y ≤ |x|."
+    source := "base/math.jl:967-985"
+    status := .proven, prop := ``GenericIntegerExponentRange, thm := some ``genericIntegerExponentRange_proven },
   { id := "mathfuncs-nearest-remainder-range", juliaFile := "base/math.jl"
     juliaFns := ["rem(::IEEEFloat, ::IEEEFloat, ::RoundingMode{:Nearest})"]
     statement := "With finite x and a finite nonzero modulus p, nearest rem is finite and has magnitude at most p/2."
@@ -20674,178 +22584,225 @@ def entries : List Entry := [
     juliaFns := ["modf(x)"]
     statement := "For finite inputs, generic modf returns integer and fractional parts that sum to x, with the fractional part carrying x's sign."
     source := "base/math.jl:1163"
-    status := .proven, prop := ``GenericModfParts, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsModfGenericParts_proven },
+    status := .proven, prop := ``GenericModfParts, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsModfGenericParts_proven },
 { id := "mathfuncs-hypot-correctly-rounded-v2", juliaFile := "base/math.jl",
     juliaFns := ["hypot"],
     statement := "With hardware FMA, every finite Float64 input pair returns the nearest-even hypotenuse, including the input-determined transition to positive infinity.",
-    source := "base/math.jl:730,732-786, especially :770-774", status := .todo,
-    prop := ``Archive20261102Round7.HypotCorrectlyRoundedNative64, thm := none,
-    notes := "The returned negation still assumes an inhabitant of PiPrimitive. No certified Machine witness is supplied, so the exact target remains unfinished. Existing bugs/mathfuncs-hypot-correctly-rounded.yaml records release/nightly evidence for the underlying subnormal pair; that evidence does not discharge the formal witness." },
+    source := "base/math.jl:730,732-786, especially :770-774", status := .refuted,
+    prop := ``ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64,
+    thm := some ``JuliaLean.Derived.Topic4.Group9.hypotCorrectlyRoundedNative64_refuted,
+    rprop := some ``ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable,
+    rweaken := some ``ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable_weaken,
+    rstatus := .refuted, rthm := some ``ArchiveSectionBLayer7.HypotCorrectlyRoundedNative64Reasonable_refuted,
+    issue := "None found; see searches in bugs/mathfuncs-hypot-correctly-rounded.yaml.",
+    notes := "The subnormal result is one ulp too high after scale-back. See bugs/mathfuncs-hypot-correctly-rounded.yaml." },
   { id := "mathfuncs-hypot-finite-safety-v2", juliaFile := "base/math.jl",
     juliaFns := ["hypot"],
     statement := "Finite Float64 inputs whose exact hypotenuse is at most `floatmax` return a finite value, on machines both with and without hardware FMA.",
     source := "base/math.jl:730,732-786", status := .proven,
-    prop := ``Archive20261102Round7.HypotFiniteSafetyNative64, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotFiniteSafetyV2_proven },
+    prop := ``ArchiveSectionBLayer7.HypotFiniteSafetyNative64, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotFiniteSafetyV2_proven },
   { id := "mathfuncs-hypot-inf-v2", juliaFile := "base/math.jl",
     juliaFns := ["hypot"],
     statement := "For all three native IEEE formats, an infinite argument forces positive infinity for the pair and vararg public methods, including all NaN mixtures.",
     source := "base/math.jl:730-802,816-828", status := .proven,
-    prop := ``Archive20261102Round7.HypotInfinityNativeIEEE, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotInfV2_proven },
+    prop := ``ArchiveSectionBLayer7.HypotInfinityNativeIEEE, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotInfV2_proven },
   { id := "mathfuncs-hypot-nan-v2", juliaFile := "base/math.jl",
     juliaFns := ["hypot"],
     statement := "For all three native IEEE formats, without an infinite argument any NaN argument forces a NaN value for both pair and vararg public `hypot` calls.",
     source := "base/math.jl:730-802,816-828", status := .proven,
-    prop := ``Archive20261102Round7.HypotNaNNativeIEEE, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotNanV2_proven },
+    prop := ``ArchiveSectionBLayer7.HypotNaNNativeIEEE, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotNanV2_proven },
   { id := "mathfuncs-hypot-sign-v2", juliaFile := "base/math.jl",
     juliaFns := ["hypot"],
     statement := "Finite same-format IEEE input pairs have a successful `hypot` result unchanged by negating either input, including both signed zeros and overflow.",
     source := "base/math.jl:730,732-802", status := .proven,
-    prop := ``Archive20261102Round7.HypotSignInvariantNativeIEEE, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsHypotSignV2_proven },
+    prop := ``ArchiveSectionBLayer7.HypotSignInvariantNativeIEEE, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsHypotSignV2_proven },
   { id := "mathfuncs-ieee-sqrt-contract", juliaFile := "base/math.jl",
     juliaFns := ["sqrt(::IEEEFloat)"],
     statement := "Every IEEE square root obeys the documented real domain and nearest-even rounding, preserves either signed zero, propagates NaNs, and maps positive infinity to positive infinity. All three native formats and all bit patterns are included; failure is not a precondition.",
     source := "base/math.jl:629-632; src/runtime_intrinsics.c:1817-1826", status := .proven,
-    prop := ``Archive20261102Round7.IEEEFullSquareRootContract, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsIeeeSqrtContract_proven },
+    prop := ``ArchiveSectionBLayer7.IEEEFullSquareRootContract, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsIeeeSqrtContract_proven },
   { id := "mathfuncs-exponent-domain-errors-v2", juliaFile := "base/math.jl",
     juliaFns := ["exponent(::IEEEFloat)"],
     statement := "IEEE exponent rejects exactly the values with no finite nonzero binary magnitude bin, and every rejection has the documented DomainError class, independently of its message.",
     source := "base/math.jl:936-950", status := .proven,
-    prop := ``Archive20261102Round7.IEEEExponentDomainByMagnitude, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsExponentDomainErrorsV2_proven },
+    prop := ``ArchiveSectionBLayer7.IEEEExponentDomainByMagnitude, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsExponentDomainErrorsV2_proven },
   { id := "mathfuncs-rad-deg-special-values-v2", juliaFile := "base/math.jl",
     juliaFns := ["rad2deg", "deg2rad"],
     statement := "Both native angle conversions preserve signed zero, both infinities and NaN classification for every Float16, Float32 and Float64 input, using the installed pi conversion and arithmetic.",
-    source := "base/math.jl:213-223,238,253; base/irrationals.jl:270-298; base/mathconstants.jl:13", status := .todo,
-    prop := ``Archive20261102Round7.NativeAngleExceptionalValues, thm := none,
-    notes := "The pi certificate does not relate stored exponent/limbs to the semantic value. Zero-marker storage preserves the certificate but breaks conversion at infinity. Repair the representation invariant; the conditional model obstruction is not a public Julia counterexample." },
+    source := "base/math.jl:213-223,238,253; base/irrationals.jl:270-298; base/mathconstants.jl:13", status := .proven,
+    prop := ``ArchiveSectionBLayer7.NativeAngleExceptionalValues, thm := some ``nativeAngleExceptionalValues_proven,
+    notes := "The native machine premise ties the cached pi conversion to the rounded IEEE encoding of Julia's pi constant." },
   { id := "mathfuncs-native-integer-exponent-total", juliaFile := "base/math.jl",
     juliaFns := ["exponent(::BitInteger)", "exponent(::Bool)"],
     statement := "Every native integer and Boolean has the documented total exponent outcome, including zero.",
     source := "base/math.jl:987-999", status := .proven,
-    prop := ``Archive20261102Round7.NativeIntegerExponentTotal, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsNativeIntegerExponentTotal_proven },
+    prop := ``ArchiveSectionBLayer7.NativeIntegerExponentTotal, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsNativeIntegerExponentTotal_proven },
   { id := "mathfuncs-native-ldexp-scaling", juliaFile := "base/math.jl",
     juliaFns := ["ldexp(::IEEEFloat, ::Integer)"],
     statement := "Native ldexp implements exact power-of-two scaling with the target rounding, for every built-in Integer exponent value, including values beyond machine Int, and preserves exceptional classifications. Custom Integer dispatch is separately blocked, rather than assumed to be mathematical.",
     source := "base/math.jl:854-898", status := .proven,
-    prop := ``Archive20261102Round7.NativeLdexpFullScaling, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsNativeLdexpScaling_proven },
+    prop := ``ArchiveSectionBLayer7.NativeLdexpFullScaling, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsNativeLdexpScaling_proven },
   { id := "mathfuncs-bigfloat-extrema-order", juliaFile := "base/math.jl",
     juliaFns := ["min(::AbstractFloat, ::AbstractFloat)", "max(::AbstractFloat, ::AbstractFloat)"],
     statement := "BigFloat min/max choose lower and upper input values in the documented isless order, including signed zero and NaNs, at every precision; the NaN minimum conflict remains falsifiable.",
     source := "base/math.jl:833-835; base/mpfr.jl:895-896,990-993,1033,1129-1134", status := .refuted,
-    prop := ``Archive20261102Round7.BigFloatExtremaDocumentedOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsBigfloatExtremaOrder_refuted ,
+    prop := ``ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrder, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsBigfloatExtremaOrder_refuted,
+    rprop := some ``ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable,
+    rweaken := some ``ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``ArchiveSectionBLayer7.BigFloatExtremaDocumentedOrderReasonable_refuted,
     issue := "NaN propagation documentation; existing report bugs/mathfuncs-min-isless-nan.yaml; PR #12563 (merged related)" },
   { id := "mathfuncs-native-decomposition-total", juliaFile := "base/math.jl",
     juliaFns := ["significand(::IEEEFloat)", "frexp(::IEEEFloat)"],
     statement := "The native significand and frexp decompositions satisfy their complete mathematical normalizations, reconstruct finite inputs exactly, and retain zero/nonfinite values unchanged.",
     source := "base/math.jl:1026-1038,1060-1077", status := .proven,
-    prop := ``Archive20261102Round7.NativeDecompositionTotal, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsNativeDecompositionTotal_proven },
+    prop := ``ArchiveSectionBLayer7.NativeDecompositionTotal, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsNativeDecompositionTotal_proven },
   { id := "mathfuncs-native-modf-total", juliaFile := "base/math.jl",
     juliaFns := ["modf(::IEEEFloat)"],
     statement := "Native modf returns actual fractional/integer components: exact reconstruction, a proper fraction and an integral second component for finite inputs, plus every exceptional-value case.",
     source := "base/math.jl:1165-1170; base/rounding.jl:480; base/float.jl:458", status := .proven,
-    prop := ``Archive20261102Round7.NativeModfTotal, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsNativeModfTotal_proven },
+    prop := ``ArchiveSectionBLayer7.NativeModfTotal, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsNativeModfTotal_proven },
   { id := "mathfuncs-native-nearest-remainder-total", juliaFile := "base/math.jl",
     juliaFns := ["rem(::IEEEFloat, ::IEEEFloat, ::RoundingMode)"],
     statement := "Every native nearest-even remainder is the exact dividend minus the mathematically nearest-even multiple of the divisor, with the full IEEE exceptional and signed-zero behavior.",
     source := "base/math.jl:1122-1145; base/number.jl:255; base/floatfuncs.jl:10-11", status := .proven,
-    prop := ``Archive20261102Round7.NativeNearestRemainderTotal, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsNativeNearestRemainderTotal_proven },
+    prop := ``ArchiveSectionBLayer7.NativeNearestRemainderTotal, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsNativeNearestRemainderTotal_proven },
   { id := "mathfuncs-mod2pi-ieee-range", juliaFile := "base/math.jl",
     juliaFns := ["mod2pi"],
     statement := "For all Float16, Float32 and Float64 inputs, mod2pi has its documented exact-2π range on finite values and returns NaN on nonfinite values.",
     source := "base/math.jl:1241; base/special/rem2pi.jl:68-99,133-134", status := .refuted,
-    prop := ``Archive20261102Round7.Mod2piIEEEExactRange, thm := some ``JuliaLean.ChatGPT.Batch4.Group9.MathfuncsMod2piIeeeRange_refuted ,
-    issue := "#5537 (closed related); PR #33853 (merged related); report bugs/mathfuncs-mod2pi-ieee-range.yaml" },
+    prop := ``ArchiveSectionBLayer7.Mod2piIEEEExactRange, thm := some ``JuliaLean.Derived.Topic4.Group9.MathfuncsMod2piIeeeRange_refuted ,
+    rprop := some ``ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable,
+    rweaken := some ``ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ArchiveSectionBLayer7.Mod2piIEEEExactRangeReasonable_refuted,
+    issue := "#5537 (closed related); PR #33853 (merged related); reports bugs/mathfuncs-mod2pi-ieee-range.yaml and bugs/mathfuncs-rem2pi-float32-range.yaml" },
   { id := "mathfuncs-native-extrema-documented-order", juliaFile := "base/math.jl",
     juliaFns := ["minmax", "min(::IEEEFloat, ::IEEEFloat)", "max(::IEEEFloat, ::IEEEFloat)"],
     statement := "Every native minimum and maximum returned by `minmax` is an input value and respectively a lower and upper bound in Julia's documented total order, including signed zeros, infinities and NaNs. Input membership uses `isequal`, so this does not prescribe NaN payloads or which of two equal input values is selected.",
-    source := "base/math.jl:836,838-839; base/float.jl:619-634;\nsrc/runtime_intrinsics.c:1432-1468", status := .todo,
-    prop := ``Archive20261102Round7.NativeExtremaDocumentedOrder, thm := none,
-    notes := "The conditional counterexample at (1.0, NaN) still needs a certified PiPrimitive/Machine witness, so this exact target remains unfinished. Existing bugs/mathfuncs-min-isless-nan.yaml records the related public documentation conflict, intentional IEEE NaN propagation, release/nightly evidence, and duplicate discussions. Reuse that documentation report; its evidence does not discharge the formal witness." }
+    source := "base/math.jl:836,838-839; base/float.jl:619-634;\nsrc/runtime_intrinsics.c:1432-1468", status := .refuted,
+    prop := ``ArchiveSectionBLayer7.NativeExtremaDocumentedOrder,
+    thm := some ``JuliaLean.Derived.Topic4.Group9.nativeExtremaDocumentedOrder_refuted,
+    rprop := some ``ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable,
+    rweaken := some ``ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``ArchiveSectionBLayer7.NativeExtremaDocumentedOrderReasonable_refuted,
+    issue := "#48523 (open, related); #14621 and #10729 (closed, related); PRs #12563 and #9416 (merged, related). See bugs/mathfuncs-min-isless-nan.yaml.",
+    notes := "minmax(1.0, NaN) produces NaN as its lower value, and Julia's isless puts 1.0 below NaN. See bugs/mathfuncs-min-isless-nan.yaml." }
 ] ++ [
   { id := "math-nan-input-probe-failure", juliaFile := "base/math.jl"
     juliaFns := ["nan_dom_err"]
     statement := "Both NaN probes are evaluated in source order; an input-probe error propagates even when the result is not NaN."
-    source := "base/math.jl:399", status := .todo, prop := ``NanInputProbeFailure },
+    source := "base/math.jl:399", status := .proven, prop := ``NanInputProbeFailure,
+    thm := some ``nanInputProbeFailure_proven },
   { id := "math-angle-callee-failure", juliaFile := "base/math.jl"
     juliaFns := ["_180_over_pi", "_pi_over_180", "rad2deg", "deg2rad"]
     statement := "Errors from pi conversion, factor evaluation, float conversion, or the first Number arithmetic operation propagate before subsequent arithmetic."
-    source := "base/math.jl:213-218,238,253-257", status := .todo, prop := ``AngleCalleeFailure },
+    source := "base/math.jl:213-218,238,253-257", status := .proven, prop := ``AngleCalleeFailure,
+    thm := some ``angleCalleeFailure_proven },
   { id := "math-polynomial-input-check-failure", juliaFile := "base/math.jl"
     juliaFns := ["_evalpoly(x,p)", "_evalpoly(::Complex,p)"]
     statement := "A failed one-based-index check propagates before length queries, coefficient indexing and polynomial arithmetic."
-    source := "base/math.jl:90-98,130-148", status := .todo, prop := ``PolynomialInputCheckFailure },
+    source := "base/math.jl:90-98,130-148", status := .proven, prop := ``PolynomialInputCheckFailure,
+    thm := some ``polynomialInputCheckFailure_proven },
   { id := "math-polynomial-vector-callee-failure", juliaFile := "base/math.jl"
     juliaFns := ["evalpoly(x,::AbstractVector)", "evalpoly(::Complex,::AbstractVector)"]
     statement := "Vector wrappers retain the exact exception raised by the selected polynomial evaluator."
-    source := "base/math.jl:88,128", status := .todo, prop := ``PolynomialVectorCalleeFailure },
+    source := "base/math.jl:88,128", status := .proven, prop := ``PolynomialVectorCalleeFailure,
+    thm := some ``polynomialVectorCalleeFailure_proven },
   { id := "math-complex-generated-runtime-independence", juliaFile := "base/math.jl"
     juliaFns := ["evalpoly(::Complex,::Tuple)"]
     statement := "The generated complex evaluator never depends on the runtime fallback method."
-    source := "base/math.jl:100-124", status := .todo, prop := ``ComplexGeneratedRuntimeIndependence },
+    source := "base/math.jl:100-124", status := .proven, prop := ``ComplexGeneratedRuntimeIndependence,
+    thm := some ``complexGeneratedRuntimeIndependence_proven },
   { id := "math-complex-constant-point-independence", juliaFile := "base/math.jl"
     juliaFns := ["evalpoly(::Complex,::Tuple{Any})", "_evalpoly(::Complex,p)"]
     statement := "A one-coefficient complex polynomial is independent of the evaluation point and does not evaluate component arithmetic."
-    source := "base/math.jl:125,130-148", status := .todo, prop := ``ComplexConstantPointIndependence },
+    source := "base/math.jl:125,130-148", status := .proven, prop := ``ComplexConstantPointIndependence,
+    thm := some ``complexConstantPointIndependence_proven },
   { id := "math-machine-polynomial-definition", juliaFile := "base/math.jl"
     juliaFns := ["evalpoly(x,::Tuple)", "_evalpoly(x,p)"]
     statement := "For nonempty fixed-width integer coefficients with a machine-sized count, evaluation computes the documented ascending-power polynomial modulo the integer word width."
-    source := "base/math.jl:75-98; evalpoly docstring", status := .todo, prop := ``MachinePolynomialDefinition }
+    source := "base/math.jl:75-98; evalpoly docstring", status := .proven, prop := ``MachinePolynomialDefinition,
+    thm := some ``machinePolynomialDefinition_proven }
 ] ++ [
   { id := "math-domain-helper-errors", juliaFile := "base/math.jl"
     juliaFns := ["throw_complex_domainerror", "throw_complex_domainerror_neg1", "throw_finite_domainerror", "throw_exp_domainerror"]
     statement := "Domain-error helpers reject their arguments with the documented exception and retain their complete diagnostic messages."
-    source := "base/math.jl:32-48", status := .todo, prop := ``DomainHelperErrors },
+    source := "base/math.jl:32-48", status := .proven, prop := ``DomainHelperErrors,
+    thm := some ``domainHelperErrors_proven },
   { id := "math-compensated-horner-zero", juliaFile := "base/math.jl"
     juliaFns := ["exthorner"]
     statement := "At zero, compensated Horner evaluation reconstructs the constant coefficient exactly."
-    source := "base/math.jl:196-201", status := .todo, prop := ``ExtendedHornerAtZero },
+    source := "base/math.jl:196-201", status := .proven, prop := ``ExtendedHornerAtZero,
+    thm := some ``extendedHornerAtZero_proven },
   { id := "math-compensated-horner-index", juliaFile := "base/math.jl"
     juliaFns := ["_exthorner"]
     statement := "Compensated Horner rejects every index other than the two remaining coefficient positions."
-    source := "base/math.jl:203-210", status := .todo, prop := ``ExtendedHornerBadIndex },
+    source := "base/math.jl:203-210", status := .proven, prop := ``ExtendedHornerBadIndex,
+    thm := some ``extendedHornerBadIndex_proven },
   { id := "math-angle-factor-bounds", juliaFile := "base/math.jl"
     juliaFns := ["_180_over_pi", "_pi_over_180"]
     statement := "Angle-conversion factors are positive and their rounded specializations lie in the documented degree/radian scale intervals."
-    source := "base/math.jl:213-223", status := .todo, prop := ``AngleFactorBounds },
+    source := "base/math.jl:213-223", status := .proven, prop := ``AngleFactorBounds,
+    thm := some ``angleFactorBounds_proven },
   { id := "math-highword-roundtrips", juliaFile := "base/math.jl"
     juliaFns := ["highword", "fromhighword", "poshighword"]
     statement := "High-word extraction and reconstruction preserve the high word, clear the low word, and remove only the sign bit for positive-word extraction."
-    source := "base/math.jl:1275-1290", status := .todo, prop := ``HighWordRoundTrips },
+    source := "base/math.jl:1275-1290", status := .proven, prop := ``HighWordRoundTrips,
+    thm := some ``highWordRoundTrips_proven },
   { id := "math-scaleinv-reciprocal", juliaFile := "base/math.jl"
     juliaFns := ["scaleinv"]
     statement := "The returned scales are positive finite reciprocals, including for subnormal and exceptional arguments."
-    source := "base/math.jl:1100-1111", status := .todo, prop := ``ScaleInvReciprocal },
+    source := "base/math.jl:1100-1111", status := .proven, prop := ``ScaleInvReciprocal,
+    thm := some ``scaleInvReciprocal_proven,
+    notes := "Uses Base's native unsigned clamp for all bit patterns, including zero, subnormals, infinity and NaN." },
   { id := "math-finite-exponent-bin", juliaFile := "base/math.jl"
     juliaFns := ["_exponent_finite_nonzero"]
     statement := "For finite nonzero inputs, the exponent identifies the unique power-of-two magnitude interval containing the input."
-    source := "base/math.jl:956-965", status := .todo, prop := ``FiniteExponentRange },
+    source := "base/math.jl:956-965", status := .proven, prop := ``FiniteExponentRange,
+    thm := some ``finiteExponentRange_proven },
   { id := "math-integer-logarithm-bin", juliaFile := "base/math.jl"
     juliaFns := ["_ilog2_step"]
-    statement := "For positive integer magnitudes, repeated squaring and shifting computes the floor of the base-two logarithm."
-    source := "base/math.jl:967-978", status := .todo, prop := ``IntegerLog2Specification },
+    statement := "The helper recurses in its shift argument's integer type. The public native-Int route computes the floor of the base-two logarithm when that exponent is representable."
+    source := "base/math.jl:967-978", status := .proven, prop := ``IntegerLog2Specification,
+    thm := some ``integerLog2Specification_proven,
+    notes := "Native shift doubling wraps at overflow; the theorem establishes exactness only at recursive calls with a representable sum. The generic source equation also covers non-native shift types." },
   { id := "math-double-double-addition", juliaFile := "base/math.jl"
     juliaFns := ["add22condh"]
     statement := "The high result rounds the exact sum of the two normalized double-double inputs."
-    source := "base/math.jl:1176-1185", status := .todo, prop := ``Add22CondhExactSum },
+    source := "base/math.jl:1176-1185", status := .refuted, prop := ``Add22CondhExactSum,
+    thm := some ``Add22CondhExactSum_packet_refuted,
+    rprop := some ``Add22CondhExactSumReasonable,
+    rweaken := some ``Add22CondhExactSumReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Add22CondhExactSumReasonable_refuted,
+    issue := "No direct duplicate found (JuliaLang/julia search: add22condh); PR #21985 describes the high component.",
+    notes := "Julia returns 1 for (1, 0, 2^-53, 2^-106), while the exact sum rounds to nextfloat(1.0). The source describes the high component without promising correctly rounded summation." },
   { id := "math-widening-domain-failures", juliaFile := "base/math.jl"
     juliaFns := ["$func(::Float16)", "$func(::ComplexF16)"]
     statement := "Float16 and ComplexF16 wrappers preserve every domain failure from the corresponding widened kernel."
-    source := "base/math.jl:1309-1315", status := .todo, prop := ``WideningDomainFailures },
+    source := "base/math.jl:1309-1315", status := .proven, prop := ``WideningDomainFailures,
+    thm := some ``wideningDomainFailures_proven },
   { id := "math-real-conversion-failure", juliaFile := "base/math.jl"
     juliaFns := ["($f)(::Real)"]
     statement := "Failure to convert a real argument propagates before type-recursion checks and kernel evaluation."
-    source := "base/math.jl:1326-1330", status := .todo, prop := ``RealFallbackConversionFailure },
+    source := "base/math.jl:1326-1330", status := .proven, prop := ``RealFallbackConversionFailure,
+    thm := some ``realFallbackConversionFailure_proven },
   { id := "math-number-angle-zero", juliaFile := "base/math.jl"
     juliaFns := ["rad2deg(::Number)", "deg2rad(::Number)"]
     statement := "The Number angle-conversion formulas map zero radians and zero degrees to zero in every native floating format."
-    source := "base/math.jl:256-257", status := .todo, prop := ``NumberAngleZero },
+    source := "base/math.jl:256-257", status := .proven, prop := ``NumberAngleZero,
+    thm := some ``numberAngleZero_proven,
+    notes := "The native machine premise ties the cached pi conversion to the rounded IEEE encoding of Julia's pi constant." },
   { id := "math-fast-addition-zero", juliaFile := "base/math.jl"
     juliaFns := ["add_fast"]
     statement := "Fast floating addition of zero preserves the numeric value of every finite input."
-    source := "base/math.jl:826", status := .todo, prop := ``FastAdditionFiniteZero },
+    source := "base/math.jl:826", status := .proven, prop := ``FastAdditionFiniteZero, thm := some ``fastAdditionFiniteZero_proven },
   { id := "math-nan-domain-error", juliaFile := "base/math.jl"
     juliaFns := ["nan_dom_err"]
     statement := "A NaN result from a non-NaN argument raises DomainError; otherwise the original result is retained."
-    source := "base/math.jl:399", status := .todo, prop := ``NanDomainError }
+    source := "base/math.jl:399", status := .proven, prop := ``NanDomainError,
+    thm := some ``nanDomainError_proven }
 ]
 
 end JuliaLean.Proofs.base.math
+

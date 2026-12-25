@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Sort.PartialsortpermIndexType
   theorem: JuliaLean.Sort.partialsortpermIndexType_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.PartialSortpermIndexTypeCorrectReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

@@ -168,13 +168,13 @@ theorem scalarCollection_proven : ScalarCollection := by
     intro idx
     rcases hOneGeneric idx with ⟨u, hu, heq⟩
     simp [isOne, JuliaLean.base.number.isone, one, JuliaLean.base.number.oneValue,
-      oneType, JuliaLean.base.number.oneType, convert, JuliaLean.base.number.convertNumber,
+      oneType, JuliaLean.base.number.oneType, convert, JuliaLean.base.number.convertNumber_eq,
       Bind.bind, Except.bind, hu, heq]
   have hOneValueBit : ∀ value : JInt t, oneBit value = .ok (JInt.lit t 1) := by
     intro value
     cases t <;>
       simp [oneBit, JuliaLean.base.number.oneValue, oneTypeBit,
-        JuliaLean.base.number.oneType, convertBit, JuliaLean.base.number.convertNumber,
+        JuliaLean.base.number.oneType, convertBit, JuliaLean.base.number.convertNumber_eq,
         JuliaLean.base.int.convert, JInt.convert, JInt.lit, JInt.wrap, wrapInt,
         IntTy.min, IntTy.max, IntTy.signed, IntTy.bits] <;> omega
   have hLitOne : (JInt.lit t 1).val = 1 := by
@@ -344,12 +344,12 @@ theorem integerPredicates_proven : IntegerPredicates := by
         JuliaLean.base.number.isone, JuliaLean.base.number.isfinite,
         zero, one, oneT, JuliaLean.base.number.zeroValue,
         JuliaLean.base.number.oneValue, JuliaLean.base.number.oneType,
-        oftype, convert, JuliaLean.base.number.convertNumber,
+        oftype, convert, JuliaLean.base.number.convertNumber_eq,
         hSub, hZ0, hEq0, hU1, hEq1, Bind.bind, Except.bind]
     · rintro ⟨hSub, hZ0, hEqFalse⟩
       simp [isfiniteN, iszeroN, JuliaLean.base.number.isfinite, JuliaLean.base.number.iszero,
         zero, JuliaLean.base.number.zeroValue, oftype, convert,
-        JuliaLean.base.number.convertNumber, hSub, hZ0, hEqFalse,
+        JuliaLean.base.number.convertNumber_eq, hSub, hZ0, hEqFalse,
         Bind.bind, Except.bind]
   · intro hZeroI hOneI hEqI hSubI
     rcases hZeroI n with ⟨z, hz, hzVal⟩
@@ -358,17 +358,17 @@ theorem integerPredicates_proven : IntegerPredicates := by
     rcases hZeroI diff with ⟨zd, hzd, hzdVal⟩
     have hIsZeroN : iszeroI n = .ok (decide (intVal n = 0)) := by
       simp [iszeroI, JuliaLean.base.number.iszero, zeroI, JuliaLean.base.number.zeroValue,
-        oftypeI, convertI, JuliaLean.base.number.convertNumber,
+        oftypeI, convertI, JuliaLean.base.number.convertNumber_eq,
         Bind.bind, Except.bind, hz, hEqI, hzVal]
     have hIsOneN : isoneI n = .ok (decide (intVal n = 1)) := by
       simp [isoneI, JuliaLean.base.number.isone, oneI, JuliaLean.base.number.oneValue,
-        oneTI, JuliaLean.base.number.oneType, convertI, JuliaLean.base.number.convertNumber,
+        oneTI, JuliaLean.base.number.oneType, convertI, JuliaLean.base.number.convertNumber_eq,
         Bind.bind, Except.bind, ho, hEqI, hoVal]
     have hIsFiniteN : isfiniteI n = .ok true := by
       have hDiffZero : intVal diff = intVal zd := by omega
       simp [isfiniteI, JuliaLean.base.number.isfinite, iszeroI, JuliaLean.base.number.iszero,
         zeroI, JuliaLean.base.number.zeroValue, oftypeI, convertI,
-        JuliaLean.base.number.convertNumber, Bind.bind, Except.bind,
+        JuliaLean.base.number.convertNumber_eq, Bind.bind, Except.bind,
         hdiff, hzd, hEqI, hDiffZero]
     refine ⟨rfl, hIsZeroN, hIsOneN, hIsFiniteN, ?_⟩
     rw [hIsZeroN, hIsOneN]
@@ -376,7 +376,7 @@ theorem integerPredicates_proven : IntegerPredicates := by
     omega
   · cases t <;>
       simp only [oftypeBit, convertBit, zeroBit, oneTypeBit, oneBit, equalBit, iszeroBit,
-        JuliaLean.base.number.convertNumber, JuliaLean.base.number.zeroValue,
+        JuliaLean.base.number.convertNumber_eq, JuliaLean.base.number.zeroValue,
         JuliaLean.base.number.oneType, JuliaLean.base.number.oneValue,
         JuliaLean.base.number.iszero, JuliaLean.base.number.isone,
         JuliaLean.base.number.isfinite, JuliaLean.base.number.isintegerInteger,
@@ -386,7 +386,7 @@ theorem integerPredicates_proven : IntegerPredicates := by
       simp [JInt.lit, JInt.wrap, wrapInt, IntTy.min, IntTy.max,
         IntTy.signed, IntTy.bits, JuliaLean.Proofs.base.int.sub_int_val]
   · simp [oftypeInt, convertInt, zeroInt, oneTypeInt, oneInt, equalInt, iszeroInt,
-      JuliaLean.base.number.convertNumber, JuliaLean.base.number.convertSame,
+      JuliaLean.base.number.convertNumber_eq, JuliaLean.base.number.convertSame,
       JuliaLean.base.number.zeroValue, JuliaLean.base.number.oneType,
       JuliaLean.base.number.oneValue, JuliaLean.base.number.iszero,
       JuliaLean.base.number.isone, JuliaLean.base.number.isfinite,
@@ -477,7 +477,7 @@ theorem integerZeroOneUnits_proven : IntegerZeroOneUnits := by
         JuliaLean.base.number.zeroValue, JuliaLean.base.number.zeroType,
         JuliaLean.base.number.oneValue, JuliaLean.base.number.oneType,
         JuliaLean.base.number.oneunitValue, JuliaLean.base.number.oneunitType,
-        oftype, convert, JuliaLean.base.number.convertNumber,
+        oftype, convert, JuliaLean.base.number.convertNumber_eq,
         JuliaLean.base.number.convertSame, Bind.bind, Except.bind,
         hz0, hu1, hConstructU1, hAddL, hAddR, hMulL, hMulR]
   · have hLit0 : (JInt.lit t 0).val = wrapInt t 0 := rfl
@@ -509,7 +509,7 @@ theorem integerZeroOneUnits_proven : IntegerZeroOneUnits := by
           JuliaLean.base.number.zeroValue, JuliaLean.base.number.zeroType,
           JuliaLean.base.number.oneType, JuliaLean.base.number.oneValue,
           JuliaLean.base.number.oneunitValue, JuliaLean.base.number.oneunitType,
-          JuliaLean.base.number.convertNumber, JuliaLean.base.number.convertSame,
+          JuliaLean.base.number.convertNumber_eq, JuliaLean.base.number.convertSame,
           JuliaLean.base.int.convert, JInt.convert, JInt.lit, JInt.wrap, wrapInt,
           IntTy.min, IntTy.max, IntTy.signed, IntTy.bits,
           Bind.bind, Except.bind] <;> omega
@@ -517,7 +517,7 @@ theorem integerZeroOneUnits_proven : IntegerZeroOneUnits := by
       JuliaLean.base.number.zeroValue, JuliaLean.base.number.zeroType,
       JuliaLean.base.number.oneType, JuliaLean.base.number.oneValue,
       JuliaLean.base.number.oneunitValue, JuliaLean.base.number.oneunitType,
-      JuliaLean.base.number.convertNumber, JuliaLean.base.number.convertSame,
+      JuliaLean.base.number.convertNumber_eq, JuliaLean.base.number.convertSame,
       Bind.bind, Except.bind]
 /-- For real integers, absolute value is nonnegative and sign copies preserve magnitude. -/
 def IntegerMagnitudeSigns : Prop := ∀ x y : Int,
@@ -632,13 +632,13 @@ theorem unsignedSignIdentity_proven : UnsignedSignIdentity := by
   by_cases hn : n = 0
   · simp [JuliaLean.base.number.signUnsigned,
       JuliaLean.base.number.zeroValue, JuliaLean.base.number.oneType,
-      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber,
+      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber_eq,
       JuliaLean.base.int.ifelse, Bind.bind, Except.bind, Pure.pure,
       Except.pure, hn]
   · have hpositive : 0 < n := Nat.pos_of_ne_zero hn
     simp [JuliaLean.base.number.signUnsigned,
       JuliaLean.base.number.zeroValue, JuliaLean.base.number.oneType,
-      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber,
+      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber_eq,
       JuliaLean.base.int.ifelse, Bind.bind, Except.bind, Pure.pure,
       Except.pure, hn, hpositive]
 /-- Under exact division, the Number inverse fallback returns a multiplicative inverse. -/
@@ -836,19 +836,19 @@ theorem integerRealSign_proven : IntegerRealSign := by
   by_cases hneg : x < 0
   · simp [JuliaLean.base.number.signReal,
       JuliaLean.base.number.zeroValue, JuliaLean.base.number.oneType,
-      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber,
+      JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber_eq,
       JuliaLean.base.number.convertSame, JuliaLean.base.int.ifelse, hneg,
       Bind.bind, Except.bind, Pure.pure, Except.pure, Int.neg_one_mul] <;> omega
   · by_cases hpos : 0 < x
     · simp [JuliaLean.base.number.signReal,
         JuliaLean.base.number.zeroValue, JuliaLean.base.number.oneType,
-        JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber,
+        JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber_eq,
         JuliaLean.base.number.convertSame, JuliaLean.base.int.ifelse, hneg, hpos,
         Bind.bind, Except.bind, Pure.pure, Except.pure] <;> omega
     · have hzero : x = 0 := by omega
       simp [JuliaLean.base.number.signReal,
         JuliaLean.base.number.zeroValue, JuliaLean.base.number.oneType,
-        JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber,
+        JuliaLean.base.number.oneValue, JuliaLean.base.number.convertNumber_eq,
         JuliaLean.base.number.convertSame, JuliaLean.base.int.ifelse, hzero,
         Bind.bind, Except.bind, Pure.pure, Except.pure]
 
@@ -876,7 +876,40 @@ theorem realScalarIdentities_proven : RealScalarIdentities := by
 
 open JuliaLean.Registry
 
+open JuliaLean JuliaLean.base.number
+
+def ConversionFailures : Prop :=
+  (∀ {A B Got : Type} (target : String) (construct : A → Jl (B ⊕ Got)) x error,
+    construct x = .error error → convertNumberSource target construct x = .error (.constructor error)) ∧
+  (∀ {A B Got : Type} (target : String) (construct : A → Jl (B ⊕ Got)) x got,
+    construct x = .ok (.inr got) → convertNumberSource target construct x = .error (.typeAssert target got))
+
+theorem conversionFailures_proven : ConversionFailures := by
+  constructor <;> intros <;>
+    simp_all [convertNumberSource, Except.mapError, bind, Except.bind, pure, Except.pure]
+
+def BottomConstructionErrors : Prop :=
+  ∀ {A B : Type} (slurp : List B),
+    zeroBottom (α := A) slurp = .error (.argumentError "cannot construct a value of type Union{} for return result") ∧
+    oneBottom (α := A) slurp = .error (.argumentError "cannot construct a value of type Union{} for return result") ∧
+    oneunitBottom (α := A) slurp = .error (.argumentError "cannot construct a value of type Union{} for return result") ∧
+    bigBottom (α := A) slurp = .error (.argumentError "cannot construct a value of type Union{} for return result")
+
+theorem bottomConstructionErrors_proven : BottomConstructionErrors := by
+  intro A B slurp
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 def entries : List Entry := [
+  { id := "number-conversion-failures", juliaFile := "base/number.jl"
+    juliaFns := ["convert(::Type{T},::Number)"]
+    statement := "Conversion propagates constructor exceptions and rejects a constructed value outside the requested target type."
+    source := "base/number.jl:7", status := .proven
+    prop := ``ConversionFailures, thm := some ``conversionFailures_proven },
+  { id := "number-bottom-construction-errors", juliaFile := "base/number.jl"
+    juliaFns := ["zero(::Type{Union{}})", "one(::Type{Union{}})", "oneunit(::Type{Union{}})", "big(::Type{Union{}})"]
+    statement := "All bottom-type numeric constructors reject construction with the installed Union{} constructor diagnostic, regardless of extra arguments."
+    source := "base/number.jl:365,407,432,453", status := .proven
+    prop := ``BottomConstructionErrors, thm := some ``bottomConstructionErrors_proven },
   { id := "number-real-scalar-identities", juliaFile := "base/number.jl"
     juliaFns := ["convert(::Type{T}, x::T)", "conj(x::Real)", "transpose(x::Number)",
       "adjoint(x::Number)", "angle(z::Real)", "map(f, x::Number, ys::Number...)"]
@@ -978,13 +1011,8 @@ def entries : List Entry := [
 
 /-! Nothing to promise:
 convertSame@6 (`convert(::Type{T},x::T)`): identical-type conversion returns its input.
-convertNumber@7 (`convert(::Type{T},x::Number)`): delegates conversion to the target type's constructor.
 angle@276 (`angle(z::Real)`): forwards to atan(zero(z),z).
 map@334 (`map(f,x::Number,ys::Number...)`): forwards the scalar and tuple of arguments to f.
-zeroBottom@365 (`zero(::Type{Union{}},slurp...)`): delegates construction to the uninhabited target type.
-oneBottom@407 (`one(::Type{Union{}},slurp...)`): delegates construction to the uninhabited target type.
-oneunitBottom@432 (`oneunit(::Type{Union{}},slurp...)`): delegates construction to the uninhabited target type.
-bigBottom@453 (`big(::Type{Union{}},slurp...)`): delegates construction to the uninhabited target type.
 conj@273 (`conj(x::Real)`): forwards the real value unchanged.
 transpose@274 (`transpose(x::Number)`): forwards the number unchanged.
 adjoint@275 (`adjoint(x::Number)`): forwards to `conj(x)`.

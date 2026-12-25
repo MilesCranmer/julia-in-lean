@@ -70,3 +70,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.ListTrailingBlankTight
   theorem: JuliaLean.Markdown.listTrailingBlankTight_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.ListTrailingBlankTightReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

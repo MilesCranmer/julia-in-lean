@@ -1,0 +1,69 @@
+id: linearalgebra-rank-diagonal-nan
+title: "rank of Diagonal([NaN]) silently returns zero"
+priority: P2
+kind: wrong-result
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/generic.jl, stdlib/LinearAlgebra/src/diagonal.jl]
+functions: ["rank(::Diagonal)", "svdvals(::Diagonal{<:Number})"]
+summary: |
+  rank(Diagonal([NaN])) returns 0. The equivalent dense matrix rejects the NaN,
+  and LinearAlgebra's merged nonfinite-SVD policy likewise requires rank to
+  throw rather than turn unordered singular values into a numerical rank.
+likelihood: |
+  NaNs routinely propagate into numerical pipelines. Silently classifying a
+  one-by-one NaN matrix as rank zero can send downstream code down a valid
+  rank-deficient path instead of reporting invalid numerical input.
+maybe_intended: |
+  Returning NaN is impossible because rank has integer output, but zero is a
+  plausible and incorrect value. The dense path and merged SVD checks establish
+  ArgumentError as the intended handling for nonfinite rank inputs.
+reproducer: |
+  Stored at repro/linearalgebra-rank-diagonal-nan.jl. Run with
+  `julia repro/linearalgebra-rank-diagonal-nan.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    svdvals(D) = [NaN]
+    rank(D) = 0
+    dense rank = throws ArgumentError: ArgumentError: invalid argument #4 to LAPACK call
+    REPRODUCED linearalgebra-rank-diagonal-nan
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    svdvals(D) = [NaN]
+    rank(D) = 0
+    dense rank = throws ArgumentError: ArgumentError: invalid argument #4 to LAPACK call
+    REPRODUCED linearalgebra-rank-diagonal-nan
+reproduced: {release: true, nightly: true}
+expected: |
+  rank(Diagonal([NaN])) throws ArgumentError for invalid nonfinite input, as the
+  dense rank path does, rather than returning the valid-looking rank zero.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  generic.jl:1081-1127 defines rank by counting singular values above a tolerance.
+  Merged LinearAlgebra PR 1798 explicitly changes nonfinite rank inputs to throw
+  because zero is incorrect.
+cause: |
+  diagonal.jl:1137 computes svdvals(D) by sorting abs.(D.diag), so NaN survives
+  without the finite-input check used by dense SVD. generic.jl:1123-1127 then
+  forms a NaN tolerance, and count(>(NaN), [NaN]) is zero.
+possible_fix: |
+  Apply the same finite-input validation to specialized Diagonal singular-value
+  and rank paths before computing or counting singular values.
+duplicates:
+  issues:
+    - {number: 1058, state: closed, relation: related}
+  prs:
+    - {number: 1798, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl rank Diagonal NaN'
+    - 'repo:JuliaLang/LinearAlgebra.jl svdvals Diagonal NaN'
+    - 'repo:JuliaLang/LinearAlgebra.jl rank diagonal nonfinite'
+    - 'repo:JuliaLang/julia rank Diagonal NaN'
+  notes: |
+    No exact duplicate was identified. PR 1798 adds finite-input checks to LAPACK
+    SVD wrappers and documents rank zero as an incorrect nonfinite result. The
+    specialized Diagonal svdvals method bypasses those wrappers and checks.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

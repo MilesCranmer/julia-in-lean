@@ -68,3 +68,6 @@ duplicates:
 lean:
   property: JuliaLean.Reduce.SumDimsInit
   theorem: JuliaLean.Reduce.sumDimsInit_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Reduce.SumDimsInitReasonable_refuted (`JuliaLean/Proofs/base/reducedim.lean`)

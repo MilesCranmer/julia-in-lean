@@ -48,3 +48,6 @@ duplicates:
 lean:
   property: JuliaLean.SortTuplesCov.LegacySortScratch
   theorem: JuliaLean.SortTuplesCov.legacySortScratch_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.Layer17.LegacyQuickSortScratchCorrectReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

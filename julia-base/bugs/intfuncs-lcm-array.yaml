@@ -53,5 +53,5 @@ duplicates:
     - "PRs: lcm array typemin"
     - "PRs: lcm typemin array method"
 lean:
-  property: JuliaLean.Proofs.base.intfuncs.approvedRound5.LcmArrayExact
-  theorem: JuliaLean.Proofs.base.intfuncs.approvedRound5.lcmArrayExact_refuted
+  property: JuliaLean.Proofs.base.intfuncs.approvedLayer5.LcmArrayExact
+  theorem: JuliaLean.Proofs.base.intfuncs.approvedLayer5.lcmArrayExact_refuted

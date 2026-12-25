@@ -1,0 +1,63 @@
+id: strings-stringview-length-bound-overflow
+title: "length(view, i, j) rejects valid intervals when a StringView has typemax(Int) code units"
+priority: P2
+kind: wrong-exception
+area: Strings
+files: [base/strings/string.jl]
+functions: ["length(::StringView, ::Int, ::Int)", "_length"]
+summary: |
+  A StringView can wrap a valid virtual AbstractVector{UInt8} with typemax(Int)
+  elements without allocating its contents. For this view, length(view, 1, 1)
+  throws BoundsError although the requested interval contains one ASCII character.
+likelihood: |
+  Very low. It requires a virtual or memory-mapped backing vector whose length is
+  exactly typemax(Int); ordinary allocated strings cannot reach this size.
+maybe_intended: ""
+reproducer: |
+  struct MaximumLengthBytes <: AbstractVector{UInt8} end
+  Base.size(::MaximumLengthBytes) = (typemax(Int),)
+  Base.IndexStyle(::Type{MaximumLengthBytes}) = IndexLinear()
+  function Base.getindex(v::MaximumLengthBytes, i::Int)
+      checkbounds(v, i)
+      return 0x61
+  end
+  sample = Base.StringView(MaximumLengthBytes())
+  length(sample, 1, 1)
+output:
+  release: |
+    StringView is unavailable on Julia 1.13.2
+  nightly: |
+    ncodeunits = 9223372036854775807
+    first code unit = 97
+    length(sample, 1, 1) result type = BoundsError
+    REPRODUCED strings-stringview-length-bound-overflow
+reproduced: {release: false, nightly: true}
+expected: |
+  length(view, 1, 1) returns 1, since the sole code unit in the interval is ASCII a.
+promised_by: |
+  length(s, i, j) returns the number of characters whose code-unit indices are in
+  the valid interval i:j. Base accepts StringView backed by AbstractVector{UInt8}
+  and its ncodeunits method returns the backing vector's length.
+cause: |
+  _length at base/strings/string.jl:616-619 compares both endpoints against
+  ncodeunits(s) + 1 in wrapping Int arithmetic. At typemax(Int), this upper bound
+  becomes typemin(Int), so valid positive endpoints are rejected before reading
+  any character. This is separate from the final-step addition in nextind and the
+  eachsplit end sentinel.
+possible_fix: |
+  Express the lower and upper endpoint checks without adding one to ncodeunits.
+duplicates:
+  issues: []
+  queries: ["StringView length", "StringView typemax", "length typemax string", "_length overflow"]
+  search_notes: |
+    Checked on 2026-11-07. The first three queries returned no issues.
+    The "_length overflow" query returned #12624, about floating-point colon
+    ranges, which does not describe this StringView failure. No exact match was
+    identified in these focused searches; this was not an exhaustive search.
+lean:
+  property: JuliaLean.Proofs.base.strings.string.CharacterLengthRange
+  theorem: JuliaLean.Proofs.base.strings.string.characterLengthRange_refuted_maximum
+  notes: |
+    JuliaLean.Proofs.base.strings.string.CharacterLengthRangeReasonable_refuted
+    (`JuliaLean/Proofs/base/strings/string.lean`) compiles with the same witness.
+covers: [strings-character-length-range]

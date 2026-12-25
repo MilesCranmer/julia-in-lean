@@ -57,3 +57,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.BaseParserNoThrow
   theorem: JuliaLean.Toml.baseParserNoThrow_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.BaseParserNoThrowReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

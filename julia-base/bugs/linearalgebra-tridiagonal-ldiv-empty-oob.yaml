@@ -1,0 +1,95 @@
+id: linearalgebra-tridiagonal-ldiv-empty-oob
+title: "ldiv!(::Tridiagonal, B) on a 0x0 Tridiagonal executes @inbounds out-of-bounds read d[0] and writes B[0, j], corrupting adjacent memory"
+priority: P0
+kind: crash
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/tridiag.jl]
+functions: ["ldiv!(A::Tridiagonal, B::AbstractVecOrMat)"]
+summary: |
+  In `stdlib/LinearAlgebra/src/tridiag.jl:1111-1170`, `ldiv!(A::Tridiagonal, B::AbstractVecOrMat)`
+  checks `n == size(B, 1)` and then enters an `@inbounds` block without guarding `n == 0`.
+  When `A = Tridiagonal(Float64[], Float64[], Float64[])` is `0×0`, the forward elimination
+  loop `for i in 1:n-1` (`1:-1`) is empty, so execution immediately runs
+  `iszero(d[0]) && checknonsingular(0)` (out-of-bounds read at index `0` of 0-element `A.d`)
+  followed by `for j in 1:nrhs; B[0, j] /= d[0]` (out-of-bounds read and write before `B`'s
+  buffer for every column of `B`, including `nrhs == 1` for a 0-element vector `Float64[]`).
+  Under default bounds checking, calling `ldiv!(Tridiagonal(Float64[], Float64[], Float64[]), view(X, 2:1, 1:3))`
+  silently corrupts live memory outside the `0×3` view (`X[1, :]` is overwritten from
+  `[10.0, 20.0, 30.0]` to `[Inf, Inf, Inf]`). Under `--check-bounds=yes`, both `0×3` and
+  0-element `Float64[]` calls immediately crash with `BoundsError: attempt to access 0-element Vector{Float64} at index [0]`.
+likelihood: |
+  Any dimension-polymorphic linear solver or block-tridiagonal routine calling `ldiv!(T, B)`
+  on a `Tridiagonal` system silently corrupts adjacent memory before `B` (or reads unowned
+  memory before `T.d`, potentially throwing a spurious `SingularException(0)` if `d[0] == 0.0`)
+  on the `0×0` base case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  X = [10.0 20.0 30.0; 40.0 50.0 60.0]
+  V = view(X, 2:1, 1:3) # valid 0x3 view
+  ldiv!(Tridiagonal(Float64[], Float64[], Float64[]), V)
+  X[1, :]  # silently corrupted from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+
+  # Under --check-bounds=yes:
+  # ldiv!(Tridiagonal(Float64[], Float64[], Float64[]), zeros(0, 3)) -> BoundsError at index [0]
+  # ldiv!(Tridiagonal(Float64[], Float64[], Float64[]), Float64[])   -> BoundsError at index [0]
+output:
+  release: |
+    ldiv!(Tridiagonal(0x0), view(X, 2:1, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    --check-bounds=yes 0x3  : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes 0-vec: exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    REPRODUCED linearalgebra-tridiagonal-ldiv-empty-oob
+  nightly: |
+    ldiv!(Tridiagonal(0x0), view(X, 2:1, 1:3)) corrupted X[1, :] from [10.0, 20.0, 30.0] to [Inf, Inf, Inf]
+    --check-bounds=yes 0x3  : exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    --check-bounds=yes 0-vec: exit=1 err=ERROR: BoundsError: attempt to access 0-element Vector{Float64} at index [0]
+    REPRODUCED linearalgebra-tridiagonal-ldiv-empty-oob
+reproduced: {release: true, nightly: true}
+expected: |
+  `ldiv!(Tridiagonal(Float64[], Float64[], Float64[]), B)` on a conforming `0 × nrhs`
+  matrix or `0`-element vector `B` should return `B` immediately without reading `d[0]` or
+  writing `B[0, j]`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  Memory safety of `@inbounds` in `LinearAlgebra`: every `@inbounds` access must stay within
+  array bounds for all valid conforming inputs. `Tridiagonal(Float64[], Float64[], Float64[])`
+  and `zeros(0, 3)` / `view(X, 2:1, 1:3)` are valid conforming one-based arrays.
+cause: |
+  `stdlib/LinearAlgebra/src/tridiag.jl:1124-1168`:
+      @inbounds begin
+          for i in 1:n-1
+              ...
+          end
+          iszero(d[n]) && checknonsingular(n)
+          # backward substitution
+          for j in 1:nrhs
+              B[n,j] /= d[n]
+              ...
+          end
+      end
+  Missing `iszero(n) && return B` guard before the `@inbounds` block causes out-of-bounds
+  indexing `d[0]` and `B[0, j]` whenever `n == 0`.
+possible_fix: |
+  Add `iszero(n) && return B` (or `isempty(B) && return B`; `iszero(n)` also protects
+  the `nrhs == 0` `iszero(d[0])` read) right after the dimension check in
+  `ldiv!(A::Tridiagonal, B::AbstractVecOrMat)`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Tridiagonal ldiv empty OR SymTridiagonal ldiv empty"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "LU Tridiagonal ldiv OR ldiv! Tridiagonal OR ldiv! LDLt OR Bidiagonal _rdiv"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "LU Tridiagonal ldiv OR ldiv! Tridiagonal OR ldiv! LDLt OR _rdiv!"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "Bidiagonal rdiv empty OR Bidiagonal segfault OR Tridiagonal ldiv empty"'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    LinearAlgebra.jl#1894 concerns `ldiv!(::Tridiagonal, B)` mutating `A`'s arrays during
+    Gaussian elimination, not the `0×0` `@inbounds` out-of-bounds read/write.
+lean:
+  property: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTridiagonalLdivEmptyOob.TridiagLdivAlwaysInbounds
+  theorem: JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTridiagonalLdivEmptyOob.tridiagLdivAlwaysInbounds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTridiagonalLdivEmptyOob.tridiagLdivAlwaysInbounds_refuted
+    - JuliaLean.Proofs.Bugs.EmptyMatrixBounds.LinearAlgebraTridiagonalLdivEmptyOob.tridiagLdivAlwaysInbounds_reasonable_refuted
+    Witness theorems: tridiag_ldiv_0x0_0x3_oob, tridiag_ldiv_0x0_vec_oob in
+    JuliaLean/Proofs/Bugs/EmptyMatrixBounds.lean.

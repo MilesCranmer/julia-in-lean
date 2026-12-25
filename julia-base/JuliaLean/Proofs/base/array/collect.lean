@@ -20,6 +20,8 @@ import JuliaLean.base.essentials
 import JuliaLean.Proofs.base.array.common.convert
 import JuliaLean.Proofs.base.array.common.copy
 import JuliaLean.Proofs.base.array.common.grow
+import JuliaLean.Proofs.base.array.findnext
+import JuliaLean.Reasonable
 
 attribute [local instance] JuliaLean.Proofs.base.array.layoutAllocationProjection
 attribute [local instance] JuliaLean.Proofs.base.array.nativeAllocationProjection
@@ -618,7 +620,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -687,7 +689,7 @@ abbrev collectHeapIndices {Tag α Style Indices : Type} (layout : Tag → Option
     collectIndicesGeneric (fun ax => JInt.wrap .i64 (ax.2 : Int))
       (fun a dims => heapAllocateIntDims layout a.elementType dims)
       HeapArray.axes cartesian indexed axes axes src
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -699,7 +701,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -736,7 +738,7 @@ def typedCollect {Tag α : Type} (layout : Tag → Option MemoryLayout) (L : Typ
   JuliaLean.base.array.collect () (fun _ => ()) (fun _ => ())
     (fun (_ : Unit) ys (_ : Unit) (_ : Unit) => typedCollectSized layout L et shape ys) xs
 end TypedCollect
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -748,7 +750,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -860,7 +862,7 @@ def CompleteTypedCollectSpec : Prop :=
     (∀ e, xs.mapM value = .error e → ∃ next, unknown = (.error e, next)) ∧
     (∀ values, xs.mapM value = .ok values → ∃ next, unknown = (.ok s.arrays.length, next) ∧
       next.validVector s.arrays.length ∧ next.contents s.arrays.length = values.map some)
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -872,12 +874,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section lifts
 variable {E U α β : Type}
 
@@ -900,7 +902,7 @@ def liftRange (x : JuliaLean.base.range.JlX β) : M E U α β :=
   | .ok b => pure b
   | .error e => fail (.range e)
 end lifts
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -912,12 +914,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 
 /-! ## Shapes and axes -/
 
@@ -957,7 +959,7 @@ inductive Container (Tag A C : Type) where
 inductive SimilarArg (R : Type) where
   | length (n : IntegerValue)
   | axes (axs : List (Axis R))
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -969,12 +971,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section models
 variable {E U α Tag R V A C X : Type}
 
@@ -1095,7 +1097,7 @@ def similarFor (layout : Tag → Option MemoryLayout) (ops : BigIntegerOps) (tag
   | .hasShape _, .axes axs => similarForAxes (similarAxes layout ops tag own axisSimilar) c t itr axs
   | _, _ => fail (.base (.method "_similar_for"))
 end models
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -1107,12 +1109,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section expected
 variable {E U α Tag R V : Type}
 
@@ -1141,7 +1143,7 @@ def axesAllocation (layout : Tag → Option MemoryLayout) (target : Tag) (other 
   | some rs => do Sum.inl <$> allocInts layout target (← rs.mapM (fun r => intValue r.stop))
   | none => Sum.inr <$> liftUser (other axs)
 end expected
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -1153,12 +1155,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect2
+namespace JuliaLean.Proofs.base.array.layer6dcollect2
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 
 /-! ## `multidimcov-array-v2-collect-alloc` -/
 
@@ -1215,7 +1217,7 @@ def CollectAllocSpec : Prop :=
       (∀ n axs, similarFor' (.base c) (.hasShape n) (.axes axs) =
         (axesAllocation layout (tag t) (axisSimilar c t) axs :
           M E U α (Sum (HeapArray Tag) V)).run.run w))
-end JuliaLean.Proofs.base.array.round6dcollect2
+end JuliaLean.Proofs.base.array.layer6dcollect2
 end JuliaLean.Proofs.base.array
 
 
@@ -1227,11 +1229,11 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round8
+namespace JuliaLean.Proofs.base.array.layer8
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 namespace Collectors
-open JuliaLean.Proofs.base.array.round6dcollect2
+open JuliaLean.Proofs.base.array.layer6dcollect2
 open JuliaLean.base.generator (IteratorSize)
 open JuliaLean.base.range (OneTo)
 section adapters
@@ -1331,7 +1333,7 @@ def similarFor (layout : Tag → Option MemoryLayout) (ops : BigIntegerOps) (tag
   | _, _ => fail (.base (.method "_similar_for"))
 end adapters
 end Collectors
-end JuliaLean.Proofs.base.array.round8
+end JuliaLean.Proofs.base.array.layer8
 end JuliaLean.Proofs.base.array
 
 
@@ -1343,11 +1345,11 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round8
+namespace JuliaLean.Proofs.base.array.layer8
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 namespace Collectors
-open JuliaLean.Proofs.base.array.round6dcollect2
+open JuliaLean.Proofs.base.array.layer6dcollect2
 open JuliaLean.base.generator (IteratorSize)
 open JuliaLean.base.range (OneTo)
 
@@ -1399,7 +1401,7 @@ def CollectAllocSpec : Prop :=
       (similarForGeneric generic c t itr isz shp :
         M E U α V).run.run w = ((generic c t) : M E U α V).run.run w)
 end Collectors
-end JuliaLean.Proofs.base.array.round8
+end JuliaLean.Proofs.base.array.layer8
 end JuliaLean.Proofs.base.array
 
 
@@ -1411,12 +1413,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section lifts
 variable {E U α β : Type}
 
@@ -1448,7 +1450,7 @@ def liftArray (x : JuliaLean.base.abstractarray.Result β) : M E U α β :=
   | .ok b => pure b
   | .error e => fail (.array e)
 end lifts
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1460,12 +1462,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 
 /-! ## Shapes and axes -/
 
@@ -1505,7 +1507,7 @@ inductive Container (Tag A C : Type) where
 inductive SimilarArg (R : Type) where
   | length (n : IntegerValue)
   | axes (axs : List (Axis R))
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1517,12 +1519,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section models
 variable {E U α Tag R V A C X : Type}
 
@@ -1643,7 +1645,7 @@ def similarFor (layout : Tag → Option MemoryLayout) (ops : BigIntegerOps) (tag
   | .hasShape _, .axes axs => similarForAxes (similarAxes layout ops tag own axisSimilar) c t itr axs
   | _, _ => fail (.base (.method "_similar_for"))
 end models
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1655,12 +1657,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section expected
 variable {E U α Tag R V : Type}
 
@@ -1689,7 +1691,7 @@ def axesAllocation (layout : Tag → Option MemoryLayout) (target : Tag) (other 
   | some rs => do Sum.inl <$> allocInts layout target (← rs.mapM (fun r => intValue r.stop))
   | none => Sum.inr <$> liftUser (other axs)
 end expected
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1701,12 +1703,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 
 /-! ## `array-collect-known-eltype` -/
 
@@ -1733,7 +1735,7 @@ structure UserDest (E U V β K K' S' : Type) where
   next : K' → S' → UM E U (Option (K × S'))
   setindex : V → K → β → UM E U Unit
   push : V → β → UM E U Unit
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1745,12 +1747,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section collectModels
 variable {E U α Tag R V A C β St K K' S' : Type}
 
@@ -1829,7 +1831,7 @@ def collectDispatch (layout : Tag → MemoryLayoutMetadata) (ops : BigIntegerOps
       (similarFor layout ops tag own axisSimilar) (copyInto isa asTyped convert d (eltype it)) cont it isz
   | .eltypeUnknown, isz => unknownEltype cont it isz
 end collectModels
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1841,12 +1843,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 section collectExpected
 variable {E U α Tag V β St K S' : Type}
 
@@ -1922,7 +1924,7 @@ where
       try simp_wf
       assumption
 end collectExpected
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -1934,12 +1936,12 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace JuliaLean.Proofs.base.array.round6dcollect3
+namespace JuliaLean.Proofs.base.array.layer6dcollect3
 
 open JuliaLean JuliaLean.base.array
 open JuliaLean.base.range (OneTo UnitRange)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 
 /-- `collect(itr)` (array.jl:771, docstring at array.jl:719-770: "Return an `Array` of all items in
 a collection or iterator. ... If the argument is array-like or is an iterator with the `HasShape`
@@ -1960,7 +1962,7 @@ array arguments dispatch to `collect(::AbstractArray)` (array.jl:773) and are no
   order, at the successive indices of its own `eachindex`.
 * `SizeUnknown` (array.jl:780) is not covered here: its outcome depends on the growable-vector
   allocation limit, which the installed `mutableStorage.allocate` and `mutableAllocate` do not
-  model (proposal R6dc2.2).
+  model.
 * `IsInfinite`: `MethodError`. -/
 def KnownEltypeCollectSpec : Prop :=
   ∀ (E U α Tag R V A C β St K K' S' : Type) (ops : BigIntegerOps) (tag : Type → Tag)
@@ -2016,7 +2018,7 @@ def KnownEltypeCollectSpec : Prop :=
       viaCollect = (fail (.base (.method "_collect")) : M E U α (Collected Tag V)).run.run w ∧
       ∀ cont, viaSimilar cont =
         (fail (.base (.method "_collect")) : M E U α (Collected Tag V)).run.run w)
-end JuliaLean.Proofs.base.array.round6dcollect3
+end JuliaLean.Proofs.base.array.layer6dcollect3
 end JuliaLean.Proofs.base.array
 
 
@@ -2344,7 +2346,7 @@ namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
 open JuliaLean.base.range (OneTo UnitRange)
-open JuliaLean.Proofs.base.array.round6dcollect3
+open JuliaLean.Proofs.base.array.layer6dcollect3
 section
 variable {E U α β St : Type}
 
@@ -2822,8 +2824,8 @@ set_option maxHeartbeats 1000000
 namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
-open JuliaLean.Proofs.base.array.round6dcollect3
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer6dcollect3
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 open JuliaLean.base.range (OneTo)
 section
 variable {E U α R V A C X B Tag : Type}
@@ -2941,8 +2943,8 @@ set_option maxHeartbeats 1000000
 namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
-open JuliaLean.Proofs.base.array.round6dcollect3
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer6dcollect3
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 open JuliaLean.base.range (OneTo)
 section
 variable {α : Type}
@@ -3059,8 +3061,8 @@ set_option maxHeartbeats 1000000
 namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
-open JuliaLean.Proofs.base.array.round6dcollect3
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer6dcollect3
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 open JuliaLean.base.range (OneTo)
 open JuliaLean.base.generator (IteratorSize IteratorEltype)
 section
@@ -3227,8 +3229,8 @@ set_option maxHeartbeats 1000000
 namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
-open JuliaLean.Proofs.base.array.round6dcollect2
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer6dcollect2
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 open JuliaLean.base.range (OneTo)
 open JuliaLean.base.generator (IteratorSize)
 section
@@ -3266,7 +3268,7 @@ theorem intValue2_bit (i : I) : (intValue (.bit .i64 i) : M E U α Int) = pure i
     (IntegerValue.bit .i64 i).val ≤ IntTy.i64.max from ival_bounds i)
 
 theorem liftBase_convert {ops : BigIntegerOps} (hops : ops.Lawful) (x : IntegerValue) :
-    (liftBase (JuliaLean.Proofs.base.array.round8.convertInteger ops .i64 x) : M E U α I) =
+    (liftBase (JuliaLean.Proofs.base.array.layer8.convertInteger ops .i64 x) : M E U α I) =
       (do let v ← intValue x; pure (JInt.wrap .i64 v)) := by
   rw [convertInteger_i64 hops]
   unfold intValue
@@ -3275,9 +3277,9 @@ theorem liftBase_convert {ops : BigIntegerOps} (hops : ops.Lawful) (x : IntegerV
   · rw [m2_fail_bind]; rfl
 
 theorem toShapeInteger8_eq {ops : BigIntegerOps} (hops : ops.Lawful) (x : IntegerValue) :
-    (JuliaLean.Proofs.base.array.round8.Collectors.toShapeInteger ops x : M E U α I) =
+    (JuliaLean.Proofs.base.array.layer8.Collectors.toShapeInteger ops x : M E U α I) =
       (do let v ← intValue x; pure (JInt.wrap .i64 v)) := by
-  unfold JuliaLean.Proofs.base.array.round8.Collectors.toShapeInteger
+  unfold JuliaLean.Proofs.base.array.layer8.Collectors.toShapeInteger
   split
   · rename_i i
     rw [intValue2_bit, pure_bind, wrap_ival]
@@ -3285,15 +3287,15 @@ theorem toShapeInteger8_eq {ops : BigIntegerOps} (hops : ops.Lawful) (x : Intege
   · exact liftBase_convert hops _
 
 theorem toShapeAxis8_eq {ops : BigIntegerOps} (hops : ops.Lawful) (r : OneTo IntegerValue) :
-    (JuliaLean.Proofs.base.array.round8.Collectors.toShapeAxis ops r : M E U α I) =
+    (JuliaLean.Proofs.base.array.layer8.Collectors.toShapeAxis ops r : M E U α I) =
       (do let v ← intValue r.stop; pure (JInt.wrap .i64 v)) := by
-  unfold JuliaLean.Proofs.base.array.round8.Collectors.toShapeAxis
+  unfold JuliaLean.Proofs.base.array.layer8.Collectors.toShapeAxis
   simp only [JuliaLean.base.abstractarray.toShapeOneTo,
     JuliaLean.base.abstractarray.toShapeIntegerHelper, toShapeInteger8_eq hops]
   rfl
 
 theorem mapM_toShapeAxis8 {ops : BigIntegerOps} (hops : ops.Lawful) (rs : List (OneTo IntegerValue)) :
-    (rs.mapM (JuliaLean.Proofs.base.array.round8.Collectors.toShapeAxis ops) : M E U α (List I)) =
+    (rs.mapM (JuliaLean.Proofs.base.array.layer8.Collectors.toShapeAxis ops) : M E U α (List I)) =
       (do let vs ← rs.mapM (fun r => intValue r.stop); pure (vs.map (JInt.wrap .i64))) := by
   induction rs with
   | nil => simp only [List.mapM_nil, pure_bind, List.map_nil]
@@ -3303,9 +3305,9 @@ theorem mapM_toShapeAxis8 {ops : BigIntegerOps} (hops : ops.Lawful) (rs : List (
 theorem similarLength8_base {ops : BigIntegerOps} (hops : ops.Lawful)
     (layout : Tag → Option MemoryLayout) (tag : Type → Tag) (own : C → Type → SimilarArg R → M E U α V)
     (c : BaseContainer Tag A) (t : Type) (len : IntegerValue) :
-    (JuliaLean.Proofs.base.array.round8.Collectors.similarLength layout ops tag own (.base c) t len) =
+    (JuliaLean.Proofs.base.array.layer8.Collectors.similarLength layout ops tag own (.base c) t len) =
       (do Sum.inl <$> allocInts layout (tag t) [← intValue len]) := by
-  simp only [JuliaLean.Proofs.base.array.round8.Collectors.similarLength, JuliaLean.base.abstractarray.similarTypeVarargs]
+  simp only [JuliaLean.Proofs.base.array.layer8.Collectors.similarLength, JuliaLean.base.abstractarray.similarTypeVarargs]
   split
   · rename_i n heq
     cases heq
@@ -3321,9 +3323,9 @@ theorem similarAxes8_base {ops : BigIntegerOps} (hops : ops.Lawful)
     (layout : Tag → Option MemoryLayout) (tag : Type → Tag) (own : C → Type → SimilarArg R → M E U α V)
     (axisSimilar : BaseContainer Tag A → Type → List (Axis R) → M E U α V)
     (c : BaseContainer Tag A) (t : Type) (axs : List (Axis R)) :
-    (JuliaLean.Proofs.base.array.round8.Collectors.similarAxes layout ops tag own axisSimilar (.base c) t axs) =
-      JuliaLean.Proofs.base.array.round8.Collectors.axesAllocation layout (tag t) (axisSimilar c t) axs := by
-  simp only [JuliaLean.Proofs.base.array.round8.Collectors.similarAxes, JuliaLean.Proofs.base.array.round8.Collectors.axesAllocation]
+    (JuliaLean.Proofs.base.array.layer8.Collectors.similarAxes layout ops tag own axisSimilar (.base c) t axs) =
+      JuliaLean.Proofs.base.array.layer8.Collectors.axesAllocation layout (tag t) (axisSimilar c t) axs := by
+  simp only [JuliaLean.Proofs.base.array.layer8.Collectors.similarAxes, JuliaLean.Proofs.base.array.layer8.Collectors.axesAllocation]
   rcases h : oneTos axs with _ | rs
   · rfl
   · cases rs with
@@ -3337,9 +3339,9 @@ theorem similarAxes8_base {ops : BigIntegerOps} (hops : ops.Lawful)
 theorem arraySimilar8_eq {ops : BigIntegerOps} (hops : ops.Lawful)
     (layout : Tag → Option MemoryLayout) (tag : Type → Tag)
     (axisStorage : Type → List (Axis R) → M E U α V) (t : Type) (axs : List (Axis R)) :
-    (JuliaLean.Proofs.base.array.round8.Collectors.arraySimilar layout ops tag axisStorage t axs) =
-      JuliaLean.Proofs.base.array.round8.Collectors.axesAllocation layout (tag t) (axisStorage t) axs := by
-  simp only [JuliaLean.Proofs.base.array.round8.Collectors.arraySimilar, JuliaLean.Proofs.base.array.round8.Collectors.axesAllocation]
+    (JuliaLean.Proofs.base.array.layer8.Collectors.arraySimilar layout ops tag axisStorage t axs) =
+      JuliaLean.Proofs.base.array.layer8.Collectors.axesAllocation layout (tag t) (axisStorage t) axs := by
+  simp only [JuliaLean.Proofs.base.array.layer8.Collectors.arraySimilar, JuliaLean.Proofs.base.array.layer8.Collectors.axesAllocation]
   rcases h : oneTos axs with _ | rs
   · rfl
   · cases rs with
@@ -3368,28 +3370,28 @@ theorem zeroVector_run (l : MemoryLayout) (layout : Tag → Option MemoryLayout)
   rfl
 
 
-theorem collectAllocSpec : JuliaLean.Proofs.base.array.round8.Collectors.CollectAllocSpec := by
+theorem collectAllocSpec : JuliaLean.Proofs.base.array.layer8.Collectors.CollectAllocSpec := by
   intro E U α Tag R V A C G X ops tag elementLayout lengthQ axesQ axisStorage axisSimilar own generic
     t itr w hops
   dsimp only
   have hz : ([zero] : List I).map (·.val) = [0] := rfl
   refine ⟨?_, ?_, fun n => ?_, ?_, fun c => ⟨?_, fun len => ?_, fun n axs => ?_⟩,
     fun c => ⟨?_, fun len => ?_, fun n axs => ?_⟩, fun c isz shp => rfl⟩
-  · simp only [arrayFor, JuliaLean.Proofs.base.array.round8.Collectors.shapeOf, pure_bind,
-      JuliaLean.Proofs.base.array.round8.Collectors.arrayForInner, arrayForUnknown,
+  · simp only [arrayFor, JuliaLean.Proofs.base.array.layer8.Collectors.shapeOf, pure_bind,
+      JuliaLean.Proofs.base.array.layer8.Collectors.arrayForInner, arrayForUnknown,
       heapVectorAllocate]
     exact zeroVector_run (elementLayout (tag t)) (fun target => some (elementLayout target)) (tag t) rfl [zero] hz w
   · congr 2
-    simp only [arrayFor, JuliaLean.Proofs.base.array.round8.Collectors.shapeOf, similarShapeLength,
-      bind_map_left, JuliaLean.Proofs.base.array.round8.Collectors.arrayForInner, arrayForLength,
+    simp only [arrayFor, JuliaLean.Proofs.base.array.layer8.Collectors.shapeOf, similarShapeLength,
+      bind_map_left, JuliaLean.Proofs.base.array.layer8.Collectors.arrayForInner, arrayForLength,
       liftBase_convert hops, bind_assoc, pure_bind, map_bind]
   · congr 2
-    simp only [arrayFor, JuliaLean.Proofs.base.array.round8.Collectors.shapeOf, similarShapeAxes,
-      bind_map_left, JuliaLean.Proofs.base.array.round8.Collectors.arrayForInner, arrayForShape,
+    simp only [arrayFor, JuliaLean.Proofs.base.array.layer8.Collectors.shapeOf, similarShapeAxes,
+      bind_map_left, JuliaLean.Proofs.base.array.layer8.Collectors.arrayForInner, arrayForShape,
       arraySimilar8_eq hops]
   · rfl
-  · simp only [JuliaLean.Proofs.base.array.round8.Collectors.similarFor, similarForUnknown,
-      JuliaLean.Proofs.base.array.round8.Collectors.similarInt,
+  · simp only [JuliaLean.Proofs.base.array.layer8.Collectors.similarFor, similarForUnknown,
+      JuliaLean.Proofs.base.array.layer8.Collectors.similarInt,
       JuliaLean.base.abstractarray.similarTypeVarargs, baseSimilarDims2_eq, allocUndef,
       heapAllocateIntDims]
     exact zeroVector_run (elementLayout (tag t)) (fun target => some (elementLayout target)) (tag t) rfl [zero] hz w
@@ -3924,7 +3926,7 @@ set_option maxRecDepth 4096
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 /-- The complete unknown-size part of the typed-collection target is already established. -/
@@ -3985,7 +3987,7 @@ theorem allocationSizedLengthAllocationError {Tag α X Z : Type}
     (sizedLengthCollect layout length toInt copy target itr).run heap = .error e := by
   simp only [sizedLengthCollect, collectTyped, collectSized, similarShapeLength,
     arrayForLength, vector_bind_run, vector_pure_run, vector_lift_run, hconvert, Except.map, he]
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -4226,6 +4228,25 @@ def ArrayForUnknownEmptyInvariant : Prop :=
         (arrayForUnknownRuntime (α := α) layout).run before = (.ok handle, after) ∧
         FreshVectorContents before after handle []
 
+theorem ArrayForUnknownEmptyInvariant_proven : ArrayForUnknownEmptyInvariant := by
+  intro α layout before
+  cases layout with
+  | none => rfl
+  | some layout =>
+    let after : MutableMemory α :=
+      { memories := before.memories ++ [[]]
+        arrays := before.arrays ++ [⟨(before.memories.length, one), zero⟩] }
+    have hv : VecAt after before.arrays.length before.memories.length one zero [] := by
+      refine ⟨by simp [after], by simp [after], by simp, by simp, by simp, by simp⟩
+    refine ⟨before.arrays.length, after, ?_, ?_⟩
+    · exact opusGrowth.mutableAllocate_zero_run layout before
+    · refine ⟨Nat.le_refl _, hv.valid, ?_, ?_, ?_⟩
+      · simpa [vwWindow] using hv.contents
+      · change (mutableLength (α := α) before.arrays.length).run after = (.ok zero, after)
+        exact mutableLength_run after before.arrays.length
+          ⟨(before.memories.length, one), zero⟩ hv.1
+      · constructor <;> simp [after]
+
 /-- This inference-only helper cannot return an iterator value at runtime.
 The initial iterator's effects and failure are retained. A protocol-compliant
 empty result throws nothing and a value/state pair reaches a non-Bool condition.
@@ -4241,6 +4262,19 @@ def IteratorUpperBoundFailureInvariant : Prop :=
     | some (.error error, after) => result = some (.error (.inl error), after)
     | some (.ok none, after) => result = some (.error (.inr (.inl .thrownNothing)), after)
     | some (.ok (some _), after) => result = some (.error (.inr (.inl (.typeError "if"))), after)
+
+theorem IteratorUpperBoundFailureInvariant_proven : IteratorUpperBoundFailureInvariant := by
+  intro E World Iter State run itr before
+  dsimp only
+  cases hrun : run itr none before with
+  | none => simp [iteratorUpperBoundRuntime, hrun]
+  | some output =>
+    rcases output with ⟨result, after⟩
+    cases result with
+    | error error => simp [iteratorUpperBoundRuntime, hrun]
+    | ok value =>
+      cases value <;> simp only [iteratorUpperBoundRuntime, hrun] <;>
+        rw [iteratorUpperBoundLoop.eq_def] <;> rfl
 end JuliaLean.Proofs.base.array.Models1Group13
 
 
@@ -4388,6 +4422,239 @@ theorem JuliaLean.Proofs.base.array.Completion6.SizedCollectLengthFailures_prove
   | (apply JuliaLean.Proofs.base.array.Completion3.firstNativeFailure_bind_right; exact JuliaLean.Proofs.base.array.Completion3.firstNativeFailure_bind _ _ _)
   | (split <;> simp_all <;> exact JuliaLean.Proofs.base.array.Completion3.firstNativeFailure_bind _ _ _)
 
+namespace JuliaLean.Proofs.base.array.Part2
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
+
+private abbrev reasonableNat (n : Nat) : Prop := ReasonableInt (n : Int)
+
+private def reasonableHeap {α : Type} (heap : VectorHeap α) : Prop :=
+  reasonableNat heap.length ∧ ∀ slots ∈ heap, reasonableNat slots.length
+
+private def reasonableHeader {Tag : Type} (a : HeapArray Tag) : Prop :=
+  reasonableNat a.handle ∧ reasonableNat a.dimensions.length ∧
+  (∀ d ∈ a.dimensions, reasonableNat d) ∧ reasonableNat a.axes.length ∧
+  ∀ ax ∈ a.axes, ReasonableInt ax.1 ∧ reasonableNat ax.2
+
+private theorem arrayCollectionAllocationError {Tag α Style Indices : Type}
+    (layout : Tag → Option MemoryLayout)
+    (destStyle srcStyle : HeapArray Tag → Style)
+    (unaliased : Style → HeapArray Tag → Style → HeapArray Tag → VectorM α (HeapArray Tag))
+    (cartesian : List (Int × Nat) → Indices)
+    (indexed : HeapArray Tag → Indices → HeapArray Tag → Indices → VectorM α (HeapArray Tag))
+    (heap : VectorHeap α) (src : HeapArray Tag)
+    (hdims : src.dimensions = src.axes.map Prod.snd)
+    (hfit : heapDimensionsFit src.dimensions = true) (e : Error)
+    (ha : (heapAllocateArray layout src.elementType src.dimensions).run heap = .error e) :
+    (collectArray HeapArray.axes
+      (collectHeapIndices layout destStyle srcStyle unaliased cartesian indexed) src).run heap =
+        .error e := by
+  have haInt :
+      (heapAllocateIntDims layout src.elementType
+        (src.axes.map (fun ax => JInt.wrap .i64 (ax.2 : Int)))).run heap = .error e := by
+    have ha' := ha
+    simp only [heapAllocateArray, hfit, Bool.not_true, Bool.false_eq_true, ite_false,
+      Int.ofNat_eq_natCast] at ha'
+    simpa only [heapAllocateIntDims, hdims, List.map_map, Function.comp_def] using ha'
+  by_cases hzero : src.axes = []
+  · have hd : src.dimensions = [] := by simpa only [hzero, List.map_nil] using hdims
+    have haZero : (heapAllocateArray layout src.elementType []).run heap = .error e := by
+      simpa only [hd] using ha
+    simp only [collectArray, collectHeapIndices, hzero, ite_true, collectIndicesZero,
+      vector_bind_run, haZero]
+  · by_cases hone : src.axes.all (fun ax => decide (ax.1 = 1)) = true
+    · simp only [collectArray, collectHeapIndices, hzero, ite_false, hone, ite_true,
+        collectIndicesOneTo, vector_bind_run, haInt]
+    · simp only [collectArray, collectHeapIndices, hzero, ite_false, hone, Bool.false_eq_true,
+        collectIndicesGeneric, vector_bind_run, haInt]
+
+def ArrayCollectionSpecReasonable : Prop :=
+  ∀ (Tag α Style Indices : Type) (layout : Tag → Option MemoryLayout)
+    (destStyle srcStyle : HeapArray Tag → Style)
+    (unaliased : Style → HeapArray Tag → Style → HeapArray Tag →
+      VectorM α (HeapArray Tag))
+    (cartesian : List (Int × Nat) → Indices)
+    (indexed : HeapArray Tag → Indices → HeapArray Tag → Indices →
+      VectorM α (HeapArray Tag)),
+    CollectUnaliasedLaw destStyle srcStyle unaliased →
+    CollectCartesianLaw cartesian indexed →
+    ∀ (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
+    reasonableHeap heap → reasonableHeader src → reasonableNat xs.length →
+    (∀ l, layout src.elementType = some l → reasonableNat l.size) →
+    heap[src.handle]? = some xs → src.dimensions = src.axes.map Prod.snd →
+    src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
+    heapDimensionsFit src.dimensions = true →
+    let operation := collectArray HeapArray.axes
+      (collectHeapIndices layout destStyle srcStyle unaliased cartesian indexed) src
+    (operation.run heap =
+      (xs.mapM collectReadSlot).map (fun values =>
+        (HeapArray.mk heap.length src.elementType src.dimensions
+          (src.dimensions.map (fun n => (1, n))), heap ++ [values]))) ∧
+    (∀ values : List α, xs = values.map some → operation.run heap =
+      .ok (HeapArray.mk heap.length src.elementType src.dimensions
+        (src.dimensions.map (fun n => (1, n))), heap ++ [xs])) ∧
+    (none ∈ xs → operation.run heap = .error .undefinedReference)
+
+theorem ArrayCollectionSpecReasonable_weaken :
+    ArrayCollectionSpec → ArrayCollectionSpecReasonable := by
+  intro h Tag α Style Indices layout destStyle srcStyle unaliased cartesian indexed
+    hu hc heap src xs _ _ _ _ hs hd hn hm hf
+  apply And.intro
+  · apply (h Tag α Style Indices layout destStyle srcStyle unaliased cartesian indexed
+      hu hc heap src xs hs hd hn hm hf).1
+  · apply And.intro
+    · intro values hv
+      apply (h Tag α Style Indices layout destStyle srcStyle unaliased cartesian indexed
+        hu hc heap src xs hs hd hn hm hf).2.1 values hv
+    · apply (h Tag α Style Indices layout destStyle srcStyle unaliased cartesian indexed
+        hu hc heap src xs hs hd hn hm hf).2.2
+
+
+def ArrayCollectionSpecCorrected : Prop :=
+  ∀ (Tag α Style Indices : Type) (layout : Tag → Option MemoryLayout)
+    (destStyle srcStyle : HeapArray Tag → Style)
+    (unaliased : Style → HeapArray Tag → Style → HeapArray Tag →
+      VectorM α (HeapArray Tag))
+    (cartesian : List (Int × Nat) → Indices)
+    (indexed : HeapArray Tag → Indices → HeapArray Tag → Indices →
+      VectorM α (HeapArray Tag)),
+    CollectUnaliasedLaw destStyle srcStyle unaliased →
+    CollectCartesianLaw cartesian indexed →
+    ∀ (heap : VectorHeap α) (src : HeapArray Tag) (xs : List (Option α)),
+    heap[src.handle]? = some xs → src.dimensions = src.axes.map Prod.snd →
+    src.dimensions.prod = xs.length → xs.length < 2 ^ 63 →
+    heapDimensionsFit src.dimensions = true →
+    let operation := collectArray HeapArray.axes
+      (collectHeapIndices layout destStyle srcStyle unaliased cartesian indexed) src
+    (∀ e, (heapAllocateArray layout src.elementType src.dimensions).run heap = .error e →
+      operation.run heap = .error e) ∧
+    (∀ (el : MemoryLayout), layout src.elementType = some el →
+      arrayAllocError el (src.dimensions.map (fun n : Nat => (n : Int))) = none →
+    (operation.run heap =
+      (xs.mapM collectReadSlot).map (fun values =>
+        (HeapArray.mk heap.length src.elementType src.dimensions
+          (src.dimensions.map (fun n => (1, n))), heap ++ [values]))) ∧
+    (∀ values : List α, xs = values.map some → operation.run heap =
+      .ok (HeapArray.mk heap.length src.elementType src.dimensions
+        (src.dimensions.map (fun n => (1, n))), heap ++ [xs])) ∧
+    (none ∈ xs → operation.run heap = .error .undefinedReference))
+
+theorem ArrayCollectionSpecCorrected_proven : ArrayCollectionSpecCorrected := by
+  intro Tag α Style Indices layout destStyle srcStyle unaliased cartesian indexed
+    hu hc heap src xs hs hd hn hm hf
+  constructor
+  · intro e he
+    exact arrayCollectionAllocationError layout destStyle srcStyle unaliased cartesian indexed
+      heap src hd hf e he
+  · intro el hel ha
+    exact JuliaLean.Derived.Topic5.Group3.allocationArrayCollectionOnDomain
+      layout el destStyle srcStyle unaliased cartesian indexed
+      hu hc heap src xs hs hd hn hm hf hel ha
+
+/-- The original collection claim would require allocation to succeed even when
+the layout lookup or native allocation checks fail. -/
+theorem arrayCollectionReasonable_allocationNecessary
+    (claim : ArrayCollectionSpecReasonable)
+    (Tag α Style Indices : Type) (layout : Tag → Option MemoryLayout)
+    (destStyle srcStyle : HeapArray Tag → Style)
+    (unaliased : Style → HeapArray Tag → Style → HeapArray Tag → VectorM α (HeapArray Tag))
+    (cartesian : List (Int × Nat) → Indices)
+    (indexed : HeapArray Tag → Indices → HeapArray Tag → Indices → VectorM α (HeapArray Tag))
+    (hu : CollectUnaliasedLaw destStyle srcStyle unaliased)
+    (hc : CollectCartesianLaw cartesian indexed)
+    (heap : VectorHeap α) (src : HeapArray Tag) (values : List α)
+    (hrHeap : reasonableHeap heap) (hrHeader : reasonableHeader src)
+    (hrLength : reasonableNat (values.map some).length)
+    (hrLayout : ∀ l, layout src.elementType = some l → reasonableNat l.size)
+    (hs : heap[src.handle]? = some (values.map some))
+    (hd : src.dimensions = src.axes.map Prod.snd)
+    (hn : src.dimensions.prod = (values.map some).length)
+    (hm : (values.map some).length < 2 ^ 63)
+    (hf : heapDimensionsFit src.dimensions = true) :
+    (∃ dest allocated,
+      (heapAllocateArray layout src.elementType src.dimensions).run heap =
+        .ok (dest, allocated)) ∧ layout src.elementType ≠ none := by
+  have hsuccess := (claim Tag α Style Indices layout destStyle srcStyle unaliased
+    cartesian indexed hu hc heap src (values.map some)
+    hrHeap hrHeader hrLength hrLayout hs hd hn hm hf).2.1 values rfl
+  cases ha : (heapAllocateArray layout src.elementType src.dimensions).run heap with
+  | error e =>
+    have herror := arrayCollectionAllocationError layout destStyle srcStyle unaliased
+      cartesian indexed heap src hd hf e ha
+    rw [herror] at hsuccess
+    cases hsuccess
+  | ok result =>
+    rcases result with ⟨dest, allocated⟩
+    refine ⟨⟨dest, allocated, rfl⟩, ?_⟩
+    intro hl
+    have hnative :
+        (heapArrayUndef layout src.elementType
+          (src.dimensions.map (fun n : Nat => JInt.wrap .i64 (Int.ofNat n)))).run heap =
+          .ok (dest, allocated) := by
+      simpa only [heapAllocateArray, hf, Bool.not_true, Bool.false_eq_true, ite_false] using ha
+    exact opusGrowth.heapArrayUndef_none layout src.elementType hl
+      (src.dimensions.map (fun n : Nat => JInt.wrap .i64 (Int.ofNat n)))
+      heap dest allocated hnative
+
+private theorem sizedLengthCollectRun {Tag α X Z : Type}
+    (layout : Tag → Option MemoryLayout) (length : X → Z)
+    (toInt : Z → Except Error I)
+    (copy : HeapArray Tag → X → VectorM α (HeapArray Tag))
+    (target : Tag) (itr : X) (heap : VectorHeap α) :
+    (sizedLengthCollect layout length toInt copy target itr).run heap =
+      match toInt (length itr) with
+      | .error e => .error e
+      | .ok n =>
+        match (heapVectorAllocate layout target n).run heap with
+        | .error e => .error e
+        | .ok (dest, allocated) => (copy dest itr).run allocated := by
+  simp only [sizedLengthCollect, collectTyped, collectSized, similarShapeLength,
+    arrayForLength, vector_bind_run, vector_pure_run, vector_lift_run, Except.map]
+  cases toInt (length itr) with
+  | error _ => dsimp only
+  | ok n =>
+    dsimp only
+    cases (heapVectorAllocate layout target n).run heap with
+    | error _ => rfl
+    | ok result => cases result <;> rfl
+
+/-- Length conversion and allocation precede copying. The contents guarantee
+holds when the allocator produces the specified fresh destination. -/
+def SizedLengthCollectAllocationAwareSpec : Prop :=
+  ∀ (Tag α β X Z : Type) (layout : Tag → Option MemoryLayout)
+    (values : X → List β) (length : X → Z) (toInt : Z → Except Error I)
+    (convert : β → Except Error α)
+    (copy : HeapArray Tag → X → VectorM α (HeapArray Tag)),
+    SizedCopyLaw values convert copy →
+    ∀ target itr heap,
+    ((sizedLengthCollect layout length toInt copy target itr).run heap =
+      match toInt (length itr) with
+      | .error e => .error e
+      | .ok n =>
+        match (heapVectorAllocate layout target n).run heap with
+        | .error e => .error e
+        | .ok (dest, allocated) => (copy dest itr).run allocated) ∧
+    (∀ n, toInt (length itr) = .ok n →
+      (values itr).length < 2 ^ 63 →
+      (heapVectorAllocate layout target n).run heap =
+        freshShapeAllocation target [(values itr).length] heap →
+      (sizedLengthCollect layout length toInt copy target itr).run heap =
+        ((values itr).mapM convert).map
+          (fun converted => collectedShape target [(values itr).length] converted heap))
+
+theorem SizedLengthCollectAllocationAwareSpec_proven :
+    SizedLengthCollectAllocationAwareSpec := by
+  intro Tag α β X Z layout values length toInt convert copy hcopy target itr heap
+  constructor
+  · exact sizedLengthCollectRun layout length toInt copy target itr heap
+  · intro n hconvert hsize ha
+    exact JuliaLean.Derived.Topic5.Group3.allocationSizedLengthAfterAllocation
+      layout values length toInt convert copy hcopy target itr heap n hconvert hsize ha
+
+end JuliaLean.Proofs.base.array.Part2
+
 namespace JuliaLean.Proofs.base.array
 def entriesCollect1 : List JuliaLean.Registry.Entry := [
   { id := "array-collect-sized-widening", juliaFile := "base/array.jl",
@@ -4403,14 +4670,16 @@ def entriesCollect2 : List JuliaLean.Registry.Entry := [
       "_collect_indices(indsA::Tuple{Vararg{OneTo}}, A)", "_collect_indices(indsA, A)"],
     statement := "`collect(A::AbstractArray)` (array.jl:773; `collect` docstring at array.jl:723-770: \"Return an `Array` of all items in a collection or iterator ... the result has the same shape and number of dimensions as `collection`\") for a heap array of any number of dimensions: a fresh array of the same element type and dimensions holding the same values in order, appended to the heap so no existing array changes; an unassigned slot raises `UndefRefError`.",
     source := "base/array.jl:723-770, array.jl:773", status := .todo,
+    rprop := some ``JuliaLean.Proofs.base.array.Part2.ArrayCollectionSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.array.Part2.ArrayCollectionSpecReasonable_weaken,
     prop := ``ArrayCollectionSpec, thm := none,
     notes := "Incomplete allocation domain: ArrayCollectionSpec quantifies a live source independently of layout src.elementType and demands a successful fresh copy even when that layout is absent or arrayAllocError rejects its dimensions. Absent native metadata for a live array is not a Julia counterexample. Account for allocation errors with runtime-valid metadata; no exact full certificate was returned." },
   { id := "array-collect-known-eltype", juliaFile := "base/array.jl",
     juliaFns := ["collect(itr)", "collect_similar(cont, itr)",
       "_collect(cont, itr, ::HasEltype, isz::Union{HasLength,HasShape})"],
-    statement := "`collect(itr)` (array.jl:771; docstring at 719-770: \"Return an `Array` of all items in a collection or iterator ... an iterator with the `HasShape` trait, the result will have the same shape and number of dimensions as the argument\") and `collect_similar(cont, itr)` (775) through `_collect(cont, itr, ::HasEltype, isz)` (777), for every non-array iterator of known element type with a `HasLength` or `HasShape` size (user `iterate`, `length`, `axes`, any conversions): the size query runs once, Base-`similar` containers give the array allocated for the queried length or `OneTo` axes (as in collect-alloc) holding the k-th stored element (`x isa T ? x : convert(T, x)`) in slot k, extra elements throw `ArgumentError` after the earlier stores, missing ones leave slots unassigned, iteration and conversion exceptions propagate after the earlier stores, and user-typed destinations (own or axis-type `similar`) receive the elements in order at the successive indices of their own `eachindex`; `IsInfinite` throws `MethodError`. The `SizeUnknown` method (780) is blocked on model proposal R6dc2.2.",
+    statement := "`collect(itr)` (array.jl:771; docstring at 719-770: \"Return an `Array` of all items in a collection or iterator ... an iterator with the `HasShape` trait, the result will have the same shape and number of dimensions as the argument\") and `collect_similar(cont, itr)` (775) through `_collect(cont, itr, ::HasEltype, isz)` (777), for every non-array iterator of known element type with a `HasLength` or `HasShape` size (user `iterate`, `length`, `axes`, any conversions): the size query runs once, Base-`similar` containers give the array allocated for the queried length or `OneTo` axes (as in collect-alloc) holding the k-th stored element (`x isa T ? x : convert(T, x)`) in slot k, extra elements throw `ArgumentError` after the earlier stores, missing ones leave slots unassigned, iteration and conversion exceptions propagate after the earlier stores, and user-typed destinations (own or axis-type `similar`) receive the elements in order at the successive indices of their own `eachindex`; `IsInfinite` throws `MethodError`. The `SizeUnknown` method (780) is not modelled.",
     source := "base/array.jl:719-779", status := .proven,
-    prop := ``JuliaLean.Proofs.base.array.round6dcollect3.KnownEltypeCollectSpec, thm := some ``opusGrowth.knownEltypeCollectSpec }
+    prop := ``JuliaLean.Proofs.base.array.layer6dcollect3.KnownEltypeCollectSpec, thm := some ``opusGrowth.knownEltypeCollectSpec }
 ]
 def entriesCollect3 : List JuliaLean.Registry.Entry := [
   { id := "multidimcov-array-v2-collect-typed", juliaFile := "base/array.jl",
@@ -4550,13 +4819,13 @@ def entriesCollect8 : List JuliaLean.Registry.Entry := [
   { id := "array-for-unknown-empty", juliaFile := "base/array.jl",
     juliaFns := ["_array_for_inner(::Type{T}, ::SizeUnknown, ::Nothing) where {T}"],
     statement := "Unknown-size collection allocation returns a fresh empty vector preserving prior objects, or a type error without mutation for invalid element layout.",
-    source := "base/array.jl:711; src/genericmemory.c:75-102", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group13.ArrayForUnknownEmptyInvariant, thm := none },
+    source := "base/array.jl:711; src/genericmemory.c:75-102", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group13.ArrayForUnknownEmptyInvariant, thm := some ``JuliaLean.Proofs.base.array.Models1Group13.ArrayForUnknownEmptyInvariant_proven },
   { id := "array-iterator-upper-bound-failure", juliaFile := "base/array.jl",
     juliaFns := ["_iterator_upper_bound(itr)"],
     statement := "The inference-only iterator helper retains initial iterator effects, errors and divergence; an empty protocol result throws nothing and a nonempty result raises TypeError at the non-Bool conditional, without returning a value.",
-    source := "base/array.jl:803-815", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group13.IteratorUpperBoundFailureInvariant, thm := none }
+    source := "base/array.jl:803-815", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group13.IteratorUpperBoundFailureInvariant, thm := some ``JuliaLean.Proofs.base.array.Models1Group13.IteratorUpperBoundFailureInvariant_proven }
 ]
 end JuliaLean.Proofs.base.array
 

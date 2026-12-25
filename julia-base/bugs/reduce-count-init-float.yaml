@@ -1,4 +1,6 @@
 id: reduce-count-init-float
+covers:
+  - reducedim-count-contract
 title: "count(::Array{Bool}; init=0.0) throws MethodError while count over a tuple returns 1.0"
 priority: P3
 kind: wrong-exception
@@ -54,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.Reduce.CountInitAgrees
   theorem: JuliaLean.Reduce.countInitAgrees_refuted
+  notes: |
+    JuliaLean.Proofs.base.reduce.CountInitAgreesReasonable_refuted
+    (`JuliaLean/Proofs/base/reduce.lean`) compiles with the same witness.

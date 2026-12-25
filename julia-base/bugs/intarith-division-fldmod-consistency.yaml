@@ -69,3 +69,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.div.BitIntegerMixedFldmodConsistency
   theorem: JuliaLean.Proofs.base.div.bitIntegerMixedFldmodConsistency_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.BitIntegerMixedFldmodConsistencyReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

@@ -1,0 +1,85 @@
+id: errorshow-empty-setindex-hint-boundserror
+title: "The setindex! hint logs BoundsError for a zero-argument MethodError"
+priority: P3
+kind: wrong-result
+area: ErrorShow
+files: [base/errorshow.jl]
+functions: ["Base.nonsetable_type_hint_handler", "Base.Experimental.show_error_hints", "showerror(::IO, ::MethodError)"]
+summary: |
+  A MethodError from setindex!() has no argument types. Its nonsetable_type_hint_handler
+  reads arg_types[1] anyway and throws BoundsError. Directly calling the handler throws;
+  public showerror catches and logs the internal BoundsError, then returns the original
+  MethodError text without a hint.
+likelihood: |
+  Low: requires a zero-argument setindex! MethodError, which is an unusual invalid call.
+maybe_intended: ""
+reproducer: |
+  function reproduce()
+      ex = MethodError(setindex!, ())
+      direct_error = try
+          Base.nonsetable_type_hint_handler(IOBuffer(), ex, Any[], Any[])
+          nothing
+      catch err
+          err
+      end
+      println("direct handler: ", direct_error isa Exception ? "threw $(typeof(direct_error))" : "returned normally")
+
+      io = IOBuffer()
+      showerror_error = try
+          showerror(io, ex)
+          nothing
+      catch err
+          err
+      end
+      println("public showerror: ", showerror_error isa Exception ? "threw $(typeof(showerror_error))" : "returned normally")
+      println("rendered MethodError: ", repr(String(take!(io))))
+
+      if direct_error isa BoundsError && showerror_error === nothing
+          println("REPRODUCED errorshow-empty-setindex-hint-boundserror")
+      end
+  end
+
+  reproduce()
+output:
+  release: |
+    direct handler: threw BoundsError
+    public showerror: returned normally
+    rendered MethodError: "MethodError: no method matching setindex!()\nThis error has been manually thrown, explicitly, so the method may exist but be intentionally marked as unimplemented."
+    REPRODUCED errorshow-empty-setindex-hint-boundserror
+    Experimental.show_error_hints logged: Hint-handler nonsetable_type_hint_handler for MethodError in Base caused an error
+    BoundsError: attempt to access 0-element Vector{Any} at index [1]
+  nightly: |
+    direct handler: threw BoundsError
+    public showerror: returned normally
+    rendered MethodError: "MethodError: no method matching setindex!()\nThis error has been manually thrown, explicitly, so the method may exist but be intentionally marked as unimplemented."
+    REPRODUCED errorshow-empty-setindex-hint-boundserror
+    Experimental.show_error_hints logged: Hint-handler nonsetable_type_hint_handler for MethodError in Base caused an error
+    BoundsError: attempt to access 0-element Vector{Any} at index [1]
+reproduced: {release: true, nightly: true}
+expected: |
+  The hint handler should skip a setindex! MethodError with no argument types. Public
+  showerror should print the MethodError without logging an internal BoundsError.
+promised_by: |
+  Error-hint handlers add diagnostic hints while preserving the original exception's
+  rendering. A missing hint argument should not make the handler fail or generate an
+  internal error log.
+cause: |
+  Base.nonsetable_type_hint_handler checks that ex.f is setindex! and immediately reads
+  arg_types[1]. It does not check whether arg_types is empty. Experimental.show_error_hints
+  catches the resulting BoundsError and logs it, so public showerror returns normally while
+  recording an internal error.
+possible_fix: |
+  Return without producing a hint when arg_types is empty.
+duplicates:
+  issues: []
+  queries:
+    - "issues/prs: nonsetable_type_hint_handler zero arguments"
+    - "issues/prs: setindex! MethodError error hint BoundsError"
+    - "issues/prs: show_error_hints empty arg_types"
+lean:
+  property: JuliaLean.ErrorShow.ExtendedContracts.SetindexHintTotal
+  theorem: JuliaLean.ErrorShow.ExtendedContracts.emptySetindex_refutes_full
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.ErrorShow.ExtendedContracts.emptySetindex_refutes_reasonable
+      (JuliaLean/Proofs/base/errorshow/ExtendedContracts.lean)

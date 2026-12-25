@@ -3,6 +3,7 @@ import JuliaLean.Proofs.base.abstractset.collection_rows
 import JuliaLean.base.abstractset
 import JuliaLean.base.checked
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/abstractset.jl`
@@ -1765,18 +1766,349 @@ theorem AbstractUnionSpec_refuted : ¬ AbstractUnionSpec := by
 
 end
 
+section
+open JuliaLean.Reasonable
+
+private def ReasonableCollection {α : Type} (o : Calls α) (s : o.C) : Prop :=
+  ReasonableInt (o.elements s).length ∧
+  ∀ n, o.length s = .ok n → ReasonableJInt n
+
+private def ReasonableCollections {α : Type} (o : Calls α) (sets : List o.C) : Prop :=
+  ReasonableInt sets.length ∧ ∀ s ∈ sets, ReasonableCollection o s
+
+def DictsSetUnionReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (s t : o.C),
+    ReasonableCollection o s → ReasonableCollection o t →
+    o.isAbstractSet s = true → o.isAbstractSet t = true →
+    (∀ x, (unionBangAbstractSetMany o s [t]).bind (fun result => o.member result x) = do
+      let left ← o.member s x
+      let right ← o.member t x
+      pure (left || right)) ∧
+    (∀ result, unionBangAbstractSetMany o s [t] = .ok result →
+      o.length result = .ok (int (Int.ofNat (distinctCount o.equal
+        (o.elements s ++ o.elements t)))))
+
+theorem DictsSetUnionReasonable_weaken : DictsSetUnion → DictsSetUnionReasonable :=
+  fun h α o s t _ _ => h α o s t
+
+def DictsUnionMaxValuesBreakReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (T : JuliaType) (s itr : o.C),
+    ReasonableCollection o s → ReasonableCollection o itr →
+    o.isAbstractSet s = true →
+    SameOutcome o (unionBangAbstractSetIterator o T s itr)
+      (pushAll o (o.elements itr) s)
+
+theorem DictsUnionMaxValuesBreakReasonable_weaken :
+    DictsUnionMaxValuesBreak → DictsUnionMaxValuesBreakReasonable :=
+  fun h α o T s itr _ _ => h α o T s itr
+
+def AbstractUnionSpecReasonable : Prop :=
+  (∀ (α : Type) (o : Calls α) (s : o.C) (sets : List o.C),
+    ReasonableCollection o s → ReasonableCollections o sets → o.isAbstractSet s = true →
+    ∀ x, (unionGeneric o (unionBangAbstractSetMany o) s sets).bind
+      (fun result => o.member result x) = do
+        let left ← o.member s x
+        let right ← anyCollectionMember o sets x
+        pure (left || right)) ∧
+  (∀ (α : Type) (o : Calls α) (s : o.C) (sets : List o.C),
+    ReasonableCollection o s → ReasonableCollections o sets → o.isAbstractSet s = true →
+    ∀ x, (unionBangAbstractSetMany o s sets).bind
+      (fun result => o.member result x) = do
+        let left ← o.member s x
+        let right ← anyCollectionMember o sets x
+        pure (left || right)) ∧
+  (∀ (α : Type) (o : Calls α) (s : o.C) (sets : List o.C) (result : o.C),
+    ReasonableCollection o s → ReasonableCollections o sets →
+    o.isAbstractSet s = true → unionBangAbstractSetMany o s sets = .ok result →
+    o.length result = .ok (int (Int.ofNat (distinctCount o.equal
+      (o.elements s ++ sets.flatMap o.elements))))) ∧
+  (∀ (α : Type) (o : Calls α) (s : o.C) (x : α),
+    ReasonableCollection o s → o.isAbstractSet s = true →
+    (unionAbstractSetUnary o s).bind (fun result => o.member result x) =
+      o.member s x) ∧
+  MaxValuesCapacity
+
+theorem AbstractUnionSpecReasonable_weaken : AbstractUnionSpec → AbstractUnionSpecReasonable :=
+  fun h => ⟨fun α o s sets _ _ => h.1 α o s sets,
+    fun α o s sets _ _ => h.2.1 α o s sets,
+    fun α o s sets result _ _ => h.2.2.1 α o s sets result,
+    fun α o s x _ => h.2.2.2.1 α o s x, h.2.2.2.2⟩
+
+namespace IdSetEarlyExit
+
+-- The identity tags 1, 0 and -1 stand for Int(1), true and false, respectively.
+private abbrev calls : Calls Int := { Sentinel.calls with elementType := fun _ => .bool }
+
+private def dest : Sentinel.Collection := ⟨.finiteSet, [1]⟩
+private def src : Sentinel.Collection := ⟨.finiteSet, [0, -1]⟩
+
+private theorem destReasonable : ReasonableCollection calls dest := by
+  refine ⟨by decide, ?_⟩
+  intro n h
+  change Except.ok (ε := Unit) (int 1) = .ok n at h
+  cases h
+  decide
+
+private theorem srcReasonable : ReasonableCollection calls src := by
+  refine ⟨by decide, ?_⟩
+  intro n h
+  change Except.ok (ε := Unit) (int 2) = .ok n at h
+  cases h
+  decide
+
+theorem DictsSetUnionReasonable_refuted : ¬ DictsSetUnionReasonable := by
+  intro h
+  have hm := (h Int calls dest src destReasonable srcReasonable (by decide) (by decide)).1 (-1)
+  revert hm
+  decide
+
+theorem DictsUnionMaxValuesBreakReasonable_refuted : ¬ DictsUnionMaxValuesBreakReasonable := by
+  intro h
+  have hh := h Int calls .bool dest src destReasonable srcReasonable (by decide)
+  change SameMembers calls (⟨.finiteSet, [0, 1]⟩ : Sentinel.Collection)
+    (⟨.finiteSet, [-1, 0, 1]⟩ : Sentinel.Collection) at hh
+  have hm := hh (-1)
+  revert hm
+  decide
+
+theorem AbstractUnionSpecReasonable_refuted : ¬ AbstractUnionSpecReasonable := by
+  intro h
+  have hrs : ReasonableCollections calls [src] := by
+    refine ⟨by decide, ?_⟩
+    intro s hs
+    cases List.mem_singleton.mp hs
+    exact srcReasonable
+  have hm := h.2.1 Int calls dest [src] destReasonable hrs (by decide) (-1)
+  revert hm
+  decide
+
+end IdSetEarlyExit
+/-! ## Reasonable-input tiers for retained collection counterexamples -/
+
+private def ReasonableElements {α : Type} (o : Calls α) (s : o.C) : Prop :=
+  ReasonableInt (o.elements s).length
+private instance {α : Type} (o : Calls α) (s : o.C) :
+    Decidable (ReasonableElements o s) :=
+  inferInstanceAs (Decidable (ReasonableInt (o.elements s).length))
+
+
+def IdSetSymdiffIdentityReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (s itr : o.C) (x : α) (same : α → α → Bool),
+    ReasonableElements o s → ReasonableElements o itr →
+    o.isAbstractSet s = true →
+    (symdiffBangAbstractSetIterator o s itr).bind (fun result => o.member result x) = do
+      let inSet ← o.member s x
+      let inItr := (o.elements itr).any (fun y => same x y)
+      pure (inSet != inItr)
+
+theorem IdSetSymdiffIdentityReasonable_weaken :
+    IdSetSymdiffIdentity → IdSetSymdiffIdentityReasonable := by
+  intro h α o s itr x same _ _
+  exact h α o s itr x same
+
+theorem IdSetSymdiffIdentityReasonable_refuted :
+    ¬ IdSetSymdiffIdentityReasonable := by
+  intro h
+  have hf := h Bool Observed.arrays Observed.emptyIdentity Observed.bothArrays false
+    (fun x y => x == y)
+    (by decide) (by decide) (by decide)
+  revert hf
+  decide
+
+def IssubsetVectorSemanticsReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    o.isAbstractSet a = false → o.isAbstractSet b = false →
+    ((issubset o a b = .ok true) ↔ SubsetByMembership o a b)
+
+theorem IssubsetVectorSemanticsReasonable_weaken :
+    IssubsetVectorSemantics → IssubsetVectorSemanticsReasonable := by
+  intro h α o a b _ _
+  exact h α o a b
+
+theorem IssubsetVectorSemanticsReasonable_refuted :
+    ¬ IssubsetVectorSemanticsReasonable := by
+  intro h
+  have hh := h Bool Observed.zeros Observed.pos (Observed.neg 71)
+    (by decide) (by decide) (by decide) (by decide)
+  have hall : SubsetByMembership Observed.zeros Observed.pos (Observed.neg 71) := by
+    intro x hx
+    cases x <;> unfold HasMember <;> decide
+  have hf := hh.mpr hall
+  exact (by decide : issubset Observed.zeros Observed.pos (Observed.neg 71) ≠ .ok true) hf
+
+def IdSetIssubsetInReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    o.isAbstractSet a = true →
+    ((issubset o a b = .ok true) ↔ SubsetByMembership o a b)
+
+theorem IdSetIssubsetInReasonable_weaken :
+    IdSetIssubsetIn → IdSetIssubsetInReasonable := by
+  intro h α o a b _ _
+  exact h α o a b
+
+theorem IdSetIssubsetInReasonable_refuted :
+    ¬ IdSetIssubsetInReasonable := by
+  intro h
+  have hh := h Bool Observed.arrays Observed.identities Observed.oneValue
+    (by decide) (by decide) (by decide)
+  have hall : SubsetByMembership Observed.arrays Observed.identities Observed.oneValue := by
+    intro x hx
+    cases x <;> unfold HasMember <;> decide
+  have hf := hh.mpr hall
+  exact (by decide :
+    issubset Observed.arrays Observed.identities Observed.oneValue ≠ .ok true) hf
+
+def IdSetIssetequalSubsetsReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    o.isAbstractSet a = true →
+    (issetequalDispatch o a b = do
+      let ab ← issubset o a b
+      let ba ← issubset o b a
+      pure (ab && ba))
+
+theorem IdSetIssetequalSubsetsReasonable_weaken :
+    IdSetIssetequalSubsets → IdSetIssetequalSubsetsReasonable := by
+  intro h α o a b _ _
+  exact h α o a b
+
+theorem IdSetIssetequalSubsetsReasonable_refuted :
+    ¬ IdSetIssetequalSubsetsReasonable := by
+  intro h
+  have hf := h Bool Observed.arrays Observed.identities Observed.bothArrays
+    (by decide) (by decide) (by decide)
+  revert hf
+  decide
+
+def IsdisjointSizeIndependentReasonable : Prop :=
+  ∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    ((isdisjoint o a b = .ok true) ↔ DisjointByMembership o a b)
+
+theorem IsdisjointSizeIndependentReasonable_weaken :
+    IsdisjointSizeIndependent → IsdisjointSizeIndependentReasonable := by
+  intro h α o a b _ _
+  exact h α o a b
+
+theorem IsdisjointSizeIndependentReasonable_refuted :
+    ¬ IsdisjointSizeIndependentReasonable := by
+  intro h
+  have hh := (h Bool Observed.zeros Observed.pos (Observed.neg 70)
+    (by decide) (by decide)).mp (by decide)
+  have hf := hh false (by unfold HasCollectionElement; decide)
+  exact (by decide : Observed.zeros.member (Observed.neg 70) false ≠ .ok false) hf
+
+def RangeIsdisjointSpecReasonable : Prop :=
+  (∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    o.isIntegerRange a = true →
+    ((isdisjointRange o a b = .ok true) ↔ ¬ CollectionsOverlap o a b)) ∧
+  ∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    o.isIntegerRange a = true →
+    ∃ r : Bool, isdisjointRange o a b = .ok r
+
+theorem RangeIsdisjointSpecReasonable_weaken :
+    RangeIsdisjointSpec → RangeIsdisjointSpecReasonable := by
+  intro h
+  exact ⟨fun α o a b _ _ => h.1 α o a b, fun α o a b _ _ => h.2 α o a b⟩
+
+theorem RangeIsdisjointSpecReasonable_refuted :
+    ¬ RangeIsdisjointSpecReasonable := by
+  intro h
+  obtain ⟨r, hr⟩ := h.2 Bool zeroRangeCalls (Observed.neg 3) (Observed.neg 2)
+    (by decide) (by decide) rfl
+  cases r <;> revert hr <;> decide
+
+def AbstractDisjointFilterSpecReasonable : Prop :=
+  IsdisjointSizeIndependentReasonable ∧
+  (∀ (α : Type) (o : Calls α) (a b : o.C),
+    ReasonableElements o a → ReasonableElements o b →
+    ((isdisjointRange o a b = .ok true) ↔ ¬ CollectionsOverlap o a b) ∧
+    ((lessThanAbstractSet o a b = .ok true) ↔ ProperSubsetByMembership o a b) ∧
+    ((lessEqualAbstractSet o a b = .ok true) ↔ SubsetByMembership o a b)) ∧
+  (∀ (α : Type) (o : Calls α) (pred : α → Except o.Error Bool) (s : o.C) (x : α),
+    ReasonableElements o s →
+    (filterAbstractSet o pred s).bind (fun result => o.member result x) = do
+      let inSet ← o.member s x
+      let accepted ← pred x
+      pure (inSet && accepted)) ∧
+  (∀ (α : Type) (o : Calls α) (pred : α → Except o.Error Bool) (s : o.C) (x : α),
+    ReasonableElements o s →
+    (unsafeFilterAbstractSet o pred s).bind (fun result => o.member result x) = do
+      let inSet ← o.member s x
+      let accepted ← pred x
+      pure (inSet && accepted))
+
+theorem AbstractDisjointFilterSpecReasonable_weaken :
+    AbstractDisjointFilterSpec → AbstractDisjointFilterSpecReasonable := by
+  intro h
+  refine ⟨IsdisjointSizeIndependentReasonable_weaken h.1, ?_, ?_, ?_⟩
+  · intro α o a b _ _
+    exact h.2.1 α o a b
+  · intro α o pred s x _
+    exact h.2.2.1 α o pred s x
+  · intro α o pred s x _
+    exact h.2.2.2 α o pred s x
+
+theorem AbstractDisjointFilterSpecReasonable_refuted :
+    ¬ AbstractDisjointFilterSpecReasonable := by
+  intro h
+  exact IsdisjointSizeIndependentReasonable_refuted h.1
+
+
+end
+
 /-! Nothing to promise:
-- `sizehint!@4`: the AbstractSet fallback is a no-op capacity hint; it has no contents contract.
-- `hasfastin(x)@369`: convenience forwarding to the type-level method, whose default is specified above.
 - `_isdisjoint(a, b)@573`: a local branch helper with no independent public behavior.
 - `_overlapping_range_isdisjoint(a, b)@610`: fallback dispatch helper covered by `isdisjoint`.
 - `_overlapping_range_isdisjoint(a, b)@612`: private integer-range helper covered by `isdisjoint`.
 - `mapfilter(pred, f, itr, res)@636`: private loop helper; its observable collection contract is stated through `filter`.
 -/
 
+def AbstractSetSizehintIdentity : Prop :=
+  ∀ (C N : Type) (s : C) (n : N), sizehintAbstractSet s n = s
+
+theorem abstractSetSizehintIdentity_proven : AbstractSetSizehintIdentity := by
+  intro C N s n
+  rfl
+
+def HasfastinValueTypeAgreement : Prop :=
+  ∀ (C T : Type) (classify : T → Bool) (typeOf : C → T) (x : C),
+    hasFastinValue classify typeOf x = classify (typeOf x)
+
+theorem hasfastinValueTypeAgreement_proven : HasfastinValueTypeAgreement := by
+  intro C T classify typeOf x
+  rfl
+
+def IsdisjointPartialApplication : Prop :=
+  ∀ (α : Type) (o : Calls α) (fixed argument : o.C),
+    Fix2.apply (isdisjointFix2 o fixed) argument = isdisjoint o argument fixed
+
+theorem isdisjointPartialApplication_proven : IsdisjointPartialApplication := by
+  intro α o fixed argument
+  rfl
+
 /-! ## Registry entries -/
 
 def entries : List Entry := [
+  { id := "abstractset-sizehint-identity", juliaFile := "base/abstractset.jl",
+    juliaFns := ["sizehint!(s::AbstractSet,n)"],
+    statement := "The AbstractSet fallback returns the original set unchanged for every hint argument.",
+    source := "base/abstractset.jl:4", status := .proven,
+    prop := ``AbstractSetSizehintIdentity, thm := some ``abstractSetSizehintIdentity_proven },
+  { id := "abstractset-hasfastin-value-type", juliaFile := "base/abstractset.jl",
+    juliaFns := ["hasfastin(x)"],
+    statement := "A value has fast membership exactly when its type has fast membership.",
+    source := "base/abstractset.jl:369", status := .proven,
+    prop := ``HasfastinValueTypeAgreement, thm := some ``hasfastinValueTypeAgreement_proven },
+  { id := "abstractset-isdisjoint-partial-application", juliaFile := "base/abstractset.jl",
+    juliaFns := ["isdisjoint(a)"],
+    statement := "Calling isdisjoint(a) with b compares b against a and preserves the complete result or exception.",
+    source := "base/abstractset.jl:608", status := .proven,
+    prop := ``IsdisjointPartialApplication, thm := some ``isdisjointPartialApplication_proven },
   { id := "dicts-set-union-finite-capacity", juliaFile := "base/abstractset.jl",
     juliaFns := ["union!(s::AbstractSet, sets...)", "union!(s::AbstractSet{T}, itr)"],
     statement := "With common equality and a finite-domain or below-capacity premise, successful union! has union membership and cardinality; the general case is refuted by dicts-set-union.",
@@ -1804,19 +2136,26 @@ def entries : List Entry := [
     statement := "After union!(s, t), membership is exactly membership in s or t, and the set length counts the distinct union.",
     source := "union! docstring base/abstractset.jl:62-84", status := .refuted,
     prop := ``DictsSetUnion, thm := some ``DictsSetUnion_refuted,
-    issue := "none found (queries: union! max_values; max_values break; Set Bool InexactError)" },
+    rprop := some ``DictsSetUnionReasonable, rweaken := some ``DictsSetUnionReasonable_weaken,
+    rstatus := .refuted, rthm := some ``IdSetEarlyExit.DictsSetUnionReasonable_refuted,
+    issue := "bugs/abstractset-union-typemax-sentinel.yaml; bugs/iddicts-idset-eltype.yaml" },
   { id := "dicts-union-max-values-break", juliaFile := "base/abstractset.jl",
     juliaFns := ["union!(s::AbstractSet{T}, itr)", "max_values(::Type)", "max_values(T::Union)", "max_values(::Type{Bool})", "max_values(::Type{Nothing})"],
     statement := "The finite-keyspace early exit has the same result or exception as pushing every iterator element in order.",
     source := "union! docstring base/abstractset.jl:62-84; finite keyspace invariant", status := .refuted,
     prop := ``DictsUnionMaxValuesBreak, thm := some ``DictsUnionMaxValuesBreak_refuted,
-    issue := "none found (queries: union! max_values; max_values break; Set Bool InexactError)" },
+    rprop := some ``DictsUnionMaxValuesBreakReasonable,
+    rweaken := some ``DictsUnionMaxValuesBreakReasonable_weaken,
+    rstatus := .refuted, rthm := some ``IdSetEarlyExit.DictsUnionMaxValuesBreakReasonable_refuted,
+    issue := "bugs/abstractset-union-typemax-sentinel.yaml; bugs/iddicts-idset-eltype.yaml" },
   { id := "bitsetscov-abstractset-union", juliaFile := "base/abstractset.jl",
     juliaFns := ["union(s, sets...)", "union(s::AbstractSet)", "union!(s::AbstractSet, sets...)", "union!(s::AbstractSet{T}, itr)", "max_values(::Type)", "max_values(T::Union)", "max_values(::Type{Bool})", "max_values(::Type{Nothing})", "max_values(T::Union{map(X -> Type{X}, BitIntegerSmall_types)...})"],
     statement := "Union preserves every input member and max_values gives the finite element capacity, saturating at typemax(Int) for union types.",
     source := "union and union! docstrings base/abstractset.jl:13-112", status := .refuted,
     prop := ``AbstractUnionSpec, thm := some ``AbstractUnionSpec_refuted,
-    issue := "none found (queries: union! max_values; max_values break; Set Bool InexactError)" },
+    rprop := some ``AbstractUnionSpecReasonable, rweaken := some ``AbstractUnionSpecReasonable_weaken,
+    rstatus := .refuted, rthm := some ``IdSetEarlyExit.AbstractUnionSpecReasonable_refuted,
+    issue := "bugs/abstractset-union-typemax-sentinel.yaml; bugs/iddicts-idset-eltype.yaml" },
   { id := "abstractset-array-order", juliaFile := "base/abstractset.jl",
     juliaFns := ["union(s, sets...)", "intersect(s)", "setdiff(s)", "symdiff(s, sets...)", "symdiff(s)"],
     statement := "Array union keeps distinct elements in first-appearance order, while one-argument intersection and difference and symmetric difference retain source-relative order.",
@@ -1847,6 +2186,9 @@ def entries : List Entry := [
     statement := "For an identity-based set, symmetric difference toggles membership by object identity for each input element.",
     source := "symdiff! docstring base/abstractset.jl:281-289; IdSet identity semantics", status := .refuted,
     prop := ``IdSetSymdiffIdentity, thm := some ``IdSetSymdiffIdentity_refuted,
+    rprop := some ``IdSetSymdiffIdentityReasonable,
+    rweaken := some ``IdSetSymdiffIdentityReasonable_weaken, rstatus := .refuted,
+    rthm := some ``IdSetSymdiffIdentityReasonable_refuted,
     issue := "related #61893 (open); none found (queries: IdSet symdiff, symdiff Set itr, symdiff IdSet, symdiff, IdSet)" },
   { id := "bitsetscov-abstractset-symdiff", juliaFile := "base/abstractset.jl",
     juliaFns := ["symdiff(s, sets...)", "symdiff(s)", "symdiff!(s::AbstractSet, itrs...)", "symdiff!(s::AbstractSet, itr)", "symdiff!(s::AbstractSet, itr::AbstractSet)"],
@@ -1863,12 +2205,18 @@ def entries : List Entry := [
     statement := "For collections with linear membership, issubset returns true exactly when every member of a is a member of b, independent of the optimization threshold.",
     source := "issubset docstring base/abstractset.jl:310-330 (using in)", status := .refuted,
     prop := ``IssubsetVectorSemantics, thm := some ``IssubsetVectorSemantics_refuted,
+    rprop := some ``IssubsetVectorSemanticsReasonable,
+    rweaken := some ``IssubsetVectorSemanticsReasonable_weaken, rstatus := .refuted,
+    rthm := some ``IssubsetVectorSemanticsReasonable_refuted,
     issue := "#61893" },
   { id := "iddicts-idset-issubset", juliaFile := "base/abstractset.jl",
     juliaFns := ["issubset(a, b)"],
     statement := "For an identity-based set a, issubset(a, b) is true exactly when every a member is in b.",
     source := "issubset docstring base/abstractset.jl:310-330", status := .refuted,
     prop := ``IdSetIssubsetIn, thm := some ``IdSetIssubsetIn_refuted,
+    rprop := some ``IdSetIssubsetInReasonable,
+    rweaken := some ``IdSetIssubsetInReasonable_weaken, rstatus := .refuted,
+    rthm := some ``IdSetIssubsetInReasonable_refuted,
     issue := "related #61893 (open); none found (queries: issubset IdSet, IdSet issubset, issubset AbstractSet length, issubset length shortcut, issubset)" },
   { id := "bitsetscov-abstractset-subset", juliaFile := "base/abstractset.jl",
     juliaFns := ["issubset(a, b)", "hasfastin(::Type)", "hasfastin(::Union{Type{<:AbstractSet},Type{<:AbstractDict},Type{<:AbstractRange}})", "⊇(a, b)", "issubset(a)", "⊇(a)", "⊊(a::AbstractSet, b::AbstractSet)", "⊊(a::AbstractSet, b)", "⊊(a, b::AbstractSet)", "⊊(a, b)", "⊋(a, b)", "⊋(a)", "⊊(a)", "⊈(a, b)", "⊉(a, b)", "⊉(a)", "⊈(a)"],
@@ -1885,24 +2233,36 @@ def entries : List Entry := [
     statement := "For identity-based sets, issetequal agrees with the conjunction of subset checks in either argument order.",
     source := "issetequal docstring base/abstractset.jl:504-510", status := .refuted,
     prop := ``IdSetIssetequalSubsets, thm := some ``IdSetIssetequalSubsets_refuted,
+    rprop := some ``IdSetIssetequalSubsetsReasonable,
+    rweaken := some ``IdSetIssetequalSubsetsReasonable_weaken, rstatus := .refuted,
+    rthm := some ``IdSetIssetequalSubsetsReasonable_refuted,
     issue := "related #61893 (open), #41748 (closed); none found (queries: IdSet issetequal, issetequal IdSet, issetequal length, issetequal, IdSet ==)" },
   { id := "bitsetscov-isdisjoint-threshold", juliaFile := "base/abstractset.jl",
     juliaFns := ["isdisjoint(a, b)"],
     statement := "isdisjoint reports true exactly when the collections have no common members, regardless of which size-based search branch runs.",
     source := "isdisjoint docstring base/abstractset.jl:551-571", status := .refuted,
     prop := ``IsdisjointSizeIndependent, thm := some ``IsdisjointSizeIndependent_refuted,
+    rprop := some ``IsdisjointSizeIndependentReasonable,
+    rweaken := some ``IsdisjointSizeIndependentReasonable_weaken, rstatus := .refuted,
+    rthm := some ``IsdisjointSizeIndependentReasonable_refuted,
     issue := "related #61893" },
   { id := "bitsetscov-isdisjoint-zero-step", juliaFile := "base/abstractset.jl",
     juliaFns := ["isdisjoint(a::AbstractRange{T}, b::AbstractRange{T})"],
     statement := "Integer range disjointness returns a Bool and agrees with whether the generated ranges share any element, including zero-step ranges.",
     source := "isdisjoint docstring base/abstractset.jl:551-571; range fast path base/abstractset.jl:586-618", status := .refuted,
     prop := ``RangeIsdisjointSpec, thm := some ``RangeIsdisjointSpec_refuted,
+    rprop := some ``RangeIsdisjointSpecReasonable,
+    rweaken := some ``RangeIsdisjointSpecReasonable_weaken, rstatus := .refuted,
+    rthm := some ``RangeIsdisjointSpecReasonable_refuted,
     issue := "related #47796; none found for zero-step isdisjoint" },
   { id := "bitsetscov-abstractset-disjoint-filter", juliaFile := "base/abstractset.jl",
     juliaFns := ["isdisjoint(a, b)", "isdisjoint(a::AbstractRange{T}, b::AbstractRange{T})", "isdisjoint(a)", "<(a::AbstractSet, b::AbstractSet)", "<=(a::AbstractSet, b::AbstractSet)", "filter(pred, s::AbstractSet)", "unsafe_filter!(pred, s::AbstractSet)"],
     statement := "Disjointness and range comparisons match member overlap, containment ordering matches subset relations, and filtering keeps exactly accepted members.",
     source := "isdisjoint docstring base/abstractset.jl:551-571; range methods 586-618; filtering methods 625-641", status := .refuted,
     prop := ``AbstractDisjointFilterSpec, thm := some ``AbstractDisjointFilterSpec_refuted,
+    rprop := some ``AbstractDisjointFilterSpecReasonable,
+    rweaken := some ``AbstractDisjointFilterSpecReasonable_weaken, rstatus := .refuted,
+    rthm := some ``AbstractDisjointFilterSpecReasonable_refuted,
     issue := "related #61893 (open) (queries: isdisjoint threshold; isdisjoint isequal; isdisjoint range; isdisjoint DivideError)" }
 ]
 
@@ -1911,7 +2271,7 @@ def entries : List Entry := [
 | Julia method | Property |
 |---|---|
 | eltype(::Type{<:AbstractSet{T}})@3 | bitsetscov-abstractset-basic |
-| sizehint!(::AbstractSet, n)@4 | Nothing to promise |
+| sizehint!(::AbstractSet, n)@4 | abstractset-sizehint-identity |
 | copy!(::AbstractSet, ::AbstractSet)@6 | bitsetscov-abstractset-basic |
 | union(s, sets...)@57 | bitsetscov-abstractset-union, abstractset-array-order |
 | union(s::AbstractSet)@58 | bitsetscov-abstractset-union |
@@ -1940,7 +2300,7 @@ def entries : List Entry := [
 | issubset(a, b)@335 | dicts-set-compare, dicts-issubset-vector-threshold, iddicts-idset-issubset, bitsetscov-abstractset-subset |
 | hasfastin(::Type)@367 | bitsetscov-abstractset-subset |
 | hasfastin(::Union{Type{<:AbstractSet},Type{<:AbstractDict},Type{<:AbstractRange}})@368 | bitsetscov-abstractset-subset |
-| hasfastin(x)@369 | Nothing to promise |
+| hasfastin(x)@369 | abstractset-hasfastin-value-type |
 | ⊇(a, b)@371 | bitsetscov-abstractset-subset |
 | issubset(a)@384 | bitsetscov-abstractset-subset |
 | ⊇(a)@397 | bitsetscov-abstractset-subset |
@@ -1963,7 +2323,7 @@ def entries : List Entry := [
 | _isdisjoint(a, b)@573 | Nothing to promise |
 | isdisjoint(a, b)@572 | bitsetscov-isdisjoint-threshold, bitsetscov-abstractset-disjoint-filter |
 | isdisjoint(a::AbstractRange{T}, b::AbstractRange{T})@586 | bitsetscov-isdisjoint-zero-step, bitsetscov-abstractset-disjoint-filter |
-| isdisjoint(a)@608 | bitsetscov-abstractset-disjoint-filter |
+| isdisjoint(a)@608 | abstractset-isdisjoint-partial-application |
 | _overlapping_range_isdisjoint(a::AbstractRange{T}, b::AbstractRange{T})@610 | Nothing to promise |
 | _overlapping_range_isdisjoint(a::AbstractRange{T}, b::AbstractRange{T}) where T<:Integer@612 | Nothing to promise |
 | ==(a::AbstractSet, b::AbstractSet)@622 | dicts-set-compare, bitsetscov-abstractset-subset |

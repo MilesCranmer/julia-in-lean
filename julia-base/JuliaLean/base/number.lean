@@ -1,5 +1,6 @@
 import JuliaLean.Core
 import JuliaLean.base.operators
+import JuliaLean.base.boot
 
 /-!
 # Model of `base/number.jl`
@@ -11,6 +12,41 @@ other generic or user-extensible functions are typed parameters; Julia's dispatc
 namespace JuliaLean.base.number
 
 open JuliaLean
+
+inductive ConversionError (Got : Type) where
+  | constructor (error : JlError)
+  | typeAssert (expectedType : String) (got : Got)
+
+/--
+Julia source: base/number.jl:7-7 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+convert(::Type{T}, x::Number) where {T<:Number} = T(x)::T
+```
+-/
+def convertNumberSource {α β Got : Type} (targetType : String)
+    (construct : α → Jl (β ⊕ Got)) (x : α) : Except (ConversionError Got) β := do
+  let result ← (construct x).mapError ConversionError.constructor
+  match result with
+  | .inl value => pure value
+  | .inr got => .error (.typeAssert targetType got)
+
+/--
+Julia source: base/boot.jl:398-398 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+```julia
+Union{}(a...) = throw(ArgumentError("cannot construct a value of type Union{} for return result"))
+```
+-/
+private def constructBottomJl {α : Type} (n : Int) : Jl α :=
+  match h : (JuliaLean.BootCov.Misc.unionBottomCtor [n] : JuliaLean.BootCov.R Int) with
+  | .error (.argument message) => .error (.argumentError message)
+  | .ok _ => nomatch h
+  | .error (.inexact _ _) => nomatch h
+  | .error .bounds => nomatch h
+  | .error (.typeError _) => nomatch h
+  | .error .typeName => nomatch h
+  | .error (.method _) => nomatch h
+  | .error .undefRef => nomatch h
+  | .error (.error _) => nomatch h
 
 /--
 Julia source: base/number.jl:6-6 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -26,7 +62,17 @@ Julia source: base/number.jl:7-7 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 convert(::Type{T}, x::Number) where {T<:Number} = T(x)::T
 ```
 -/
-def convertNumber {α β : Type} (convert : α → Jl β) (x : α) : Jl β := convert x
+def convertNumber {α β : Type} (convert : α → Jl β) (x : α) : Jl β :=
+  (convertNumberSource (Got := Empty) "" (fun value => (convert value).map Sum.inl) x).mapError
+    (fun error => match error with
+      | .constructor error => error
+      | .typeAssert _ got => nomatch got)
+
+@[simp] theorem convertNumber_eq {α β : Type} (convert : α → Jl β) (x : α) :
+    convertNumber convert x = convert x := by
+  cases h : convert x <;>
+    simp [convertNumber, convertNumberSource, h, Except.map, Except.mapError,
+      bind, Except.bind, pure, Except.pure]
 
 /--
 Julia source: base/number.jl:22-22 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -542,8 +588,8 @@ Julia source: base/number.jl:365-365 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 zero(::Type{Union{}}, slurp...) = Union{}(0)
 ```
 -/
-def zeroBottom {α β : Type} (constructBottom : Int → Jl α) (_slurp : List β) : Jl α :=
-  constructBottom 0
+def zeroBottom {α β : Type} (_slurp : List β) : Jl α :=
+  constructBottomJl 0
 
 /--
 Julia source: base/number.jl:405-405 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -568,8 +614,8 @@ Julia source: base/number.jl:407-407 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 one(::Type{Union{}}, slurp...) = Union{}(1)
 ```
 -/
-def oneBottom {α β : Type} (constructBottom : Int → Jl α) (_slurp : List β) : Jl α :=
-  constructBottom 1
+def oneBottom {α β : Type} (_slurp : List β) : Jl α :=
+  constructBottomJl 1
 
 /--
 Julia source: base/number.jl:430-430 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -598,8 +644,8 @@ Julia source: base/number.jl:432-432 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 oneunit(::Type{Union{}}, slurp...) = Union{}(1)
 ```
 -/
-def oneunitBottom {α β : Type} (constructBottom : Int → Jl α) (_slurp : List β) : Jl α :=
-  constructBottom 1
+def oneunitBottom {α β : Type} (_slurp : List β) : Jl α :=
+  constructBottomJl 1
 
 /--
 Julia source: base/number.jl:452-452 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -619,8 +665,8 @@ Julia source: base/number.jl:453-453 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 big(::Type{Union{}}, slurp...) = Union{}(0)
 ```
 -/
-def bigBottom {α β : Type} (constructBottom : Int → Jl α) (_slurp : List β) : Jl α :=
-  constructBottom 0
+def bigBottom {α β : Type} (_slurp : List β) : Jl α :=
+  constructBottomJl 0
 
 end JuliaLean.base.number
 

@@ -1,3 +1,4 @@
+import JuliaLean.base.bool
 import JuliaLean.base.int
 import JuliaLean.base.float
 import JuliaLean.base.promotion
@@ -149,6 +150,32 @@ def rem_AbstractFloat_Ties {α : Type} (mod : α → α → α) (isnan iszero : 
     if lt m n then return r
     if lt n m then return mod x (neg y)
   return if tiesUp || signbit x = signbit y then mod x (neg y) else r
+
+/-- Exception-preserving dispatch for user-defined `AbstractFloat` operations. -/
+def rem_AbstractFloat_TiesM {A E : Type} (mod : A → A → Except E A)
+    (isnan iszero : A → Except E Bool) (lt gt : A → A → Except E Bool)
+    (floatmax abs : A → Except E A) (two : A) (mul div : A → A → Except E A)
+    (neg : A → Except E A) (signbit : A → Except E Bool) (tiesUp : Bool)
+    (x y : A) : Except E A := do
+  let r ← mod x y
+  if ← isnan r then return r
+  if !(← iszero r) then
+    let absR ← abs r
+    let halfMax ← div (← floatmax r) two
+    let (m, n) ← if ← lt absR halfMax then do
+      let m ← abs (← mul two r)
+      let n ← abs y
+      pure (m, n)
+    else do
+      let m ← abs r
+      let n ← abs (← div y two)
+      pure (m, n)
+    if ← lt m n then return r
+    if ← gt m n then return ← mod x (← neg y)
+  if tiesUp then return ← mod x (← neg y)
+  let sx ← signbit x
+  let sy ← signbit y
+  if sx = sy then mod x (← neg y) else pure r
 
 /--
 Julia source: base/div.jl:196-196 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -523,14 +550,20 @@ div(a::T, b::T, ::typeof(RoundToZero)) where {T<:Union{BitSigned, BitUnsigned}} 
 def div_BitInteger_ToZero {t : IntTy} (div : JInt t → JInt t → Jl (JInt t))
     (a : JInt t) (b : JInt t) : Jl (JInt t) := div a b
 
+structure MissingDivision (Value : Type) where
+  functionName : String
+  left : Value
+  right : Value
+  rounding : RoundingMode
+
 /--
 Julia source: base/div.jl:422-422 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 ```julia
 div(a::Bool, b::Bool, r::RoundingMode) = div(a, b)
 ```
 -/
-def div_Bool_RoundingMode (div : Bool → Bool → Jl Bool) (a b : Bool)
-    (_r : RoundingMode) : Jl Bool := div a b
+def div_Bool_RoundingMode (a b : Bool) (_r : RoundingMode) : Jl Bool :=
+  JuliaLean.base.bool.divBool a b
 
 /--
 Julia source: base/div.jl:424-426 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -540,8 +573,8 @@ for rm in (RoundUp, RoundDown, RoundToZero, RoundFromZero)
 end
 ```
 -/
-def div_Bool_Generated (div : Bool → Bool → Jl Bool) (a b : Bool)
-    (_r : BoolRoundingMode) : Jl Bool := div a b
+def div_Bool_Generated (a b : Bool) (_r : BoolRoundingMode) : Jl Bool :=
+  JuliaLean.base.bool.divBool a b
 
 /--
 Julia source: base/div.jl:427-431 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -553,8 +586,8 @@ function div(x::Bool, y::Bool, rnd::Union{typeof(RoundNearest),
 end
 ```
 -/
-def div_Bool_Nearest (div : Bool → Bool → Jl Bool) (x y : Bool)
-    (_r : NearestMode) : Jl Bool := div x y
+def div_Bool_Nearest (x y : Bool) (_r : NearestMode) : Jl Bool :=
+  JuliaLean.base.bool.divBool x y
 
 /--
 Julia source: base/div.jl:432-432 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -638,8 +671,8 @@ Julia source: base/div.jl:444-444 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 fld(x::T, y::T) where {T<:Real} = throw(MethodError(div, (x, y, RoundDown)))
 ```
 -/
-def fld_Real_SameType_MethodError {α : Type} (_x _y : α) : Jl α :=
-  .error (.methodError "div")
+def fld_Real_SameType_MethodError {α : Type} (x y : α) : Except (MissingDivision α) α :=
+  .error ⟨"div", x, y, .Down⟩
 
 /--
 Julia source: base/div.jl:445-445 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -647,8 +680,8 @@ Julia source: base/div.jl:445-445 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 cld(x::T, y::T) where {T<:Real} = throw(MethodError(div, (x, y, RoundUp)))
 ```
 -/
-def cld_Real_SameType_MethodError {α : Type} (_x _y : α) : Jl α :=
-  .error (.methodError "div")
+def cld_Real_SameType_MethodError {α : Type} (x y : α) : Except (MissingDivision α) α :=
+  .error ⟨"div", x, y, .Up⟩
 
 /--
 Julia source: base/div.jl:448-456 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -733,6 +766,15 @@ div(x::T, y::T, r::RoundingMode) where {T<:AbstractFloat} = round(x / y - rem(x,
 def div_AbstractFloat {α : Type} (div : α → α → α) (rem : α → α → RoundingMode → α)
     (sub : α → α → α) (round : α → α) (x y : α) (r : RoundingMode) : α :=
   round (sub (div x y) (div (rem x y r) y))
+
+/-- Left-to-right evaluation of the generic quotient, including errors in overloaded calls. -/
+def div_AbstractFloatM {A E : Type} (div : A → A → Except E A)
+    (rem : A → A → RoundingMode → Except E A) (sub : A → A → Except E A)
+    (round : A → Except E A) (x y : A) (r : RoundingMode) : Except E A := do
+  let q ← div x y
+  let m ← rem x y r
+  let correction ← div m y
+  round (← sub q correction)
 
 /-- BitInteger operator adapters used by the source methods above. -/
 def bitSignbit {t : IntTy} (x : JInt t) : Bool := JuliaLean.base.int.signbit x

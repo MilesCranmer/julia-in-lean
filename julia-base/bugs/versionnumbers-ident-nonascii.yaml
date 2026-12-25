@@ -66,3 +66,6 @@ duplicates:
 lean:
   property: JuliaLean.VersionNumbers.ParseIdentCharset
   theorem: JuliaLean.VersionNumbers.parseIdentCharset_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.VersionNumbers.ParseIdentCharsetReasonable_refuted (`JuliaLean/Proofs/base/version.lean`)

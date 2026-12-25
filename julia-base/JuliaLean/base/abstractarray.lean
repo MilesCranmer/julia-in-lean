@@ -7564,7 +7564,7 @@ def hvncatFillLoopLinked {m : Type → Type} [Monad m] [MonadExceptOf ArrayError
     (fun lo hi => pure (hvncatIntRange lo hi)) eachindex get set a rowFirst xs
 
 /-- Callee-closed generated/fallback fill at
-base/abstractarray.jl:2556-2627. The frozen generated model is reused, and its
+base/abstractarray.jl:2556-2627. The generated model is reused, and its
 non-generated/large-tuple branch invokes the existing hvncatFillLoop body.
 Both paths use the same current-store array and tuple primitives. The runtime
 fieldcount is the actual immutable tuple arity and rank is the actual Array
@@ -7661,7 +7661,7 @@ def hvncatFillUsingLoop {m : Type → Type} [Monad m] [MonadExceptOf ArrayError 
 base/abstractarray.jl:2514-2525. The positivity, allocation and argument-count
 checks are the existing source model. Its fill invokes both concrete generated
 and fallback bodies above. Allocation and current-store observations/writes are
-the frozen array runtime boundary. fieldcount is the actual tuple type arity;
+the array runtime boundary. fieldcount is the actual tuple type arity;
 dims is the native-sized dimension tuple for rank dims.length. This is an
 internal method-body model; it does not claim implementation of array allocation. -/
 -- Source: base/abstractarray.jl:2514-2525 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -9263,7 +9263,7 @@ def uintTupleContains (needle : JInt .u64) (xs : List (JInt .u64)) : Bool :=
 /-- Closed dispatch for `_isdisjoint` at base/abstractarray.jl:1606-1614 on the
 UInt tuples promised by dataids. Existing leaf method models are reused. This
 is not a claim about arbitrary heterogeneous Tuple values or custom equality.
-The frozen proof helper `disjointCalls` gives equivalent UInt dispatch but cannot
+The proof helper `disjointCalls` gives equivalent UInt dispatch but cannot
 be imported into the canonical model because that would create an import cycle. -/
 -- Source: base/abstractarray.jl:1606-1614 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- _isdisjoint(as::Tuple{}, bs::Tuple{}) = true
@@ -10100,7 +10100,7 @@ namespace JuliaLean.base.abstractarray.Models1Group3
 
 /-- The array RHS overload returns the RHS after assignment, independently
 of the primitive setindex! return value. The indexed-store boundary is the
-same one used by the frozen source mirror, now with its result correctly
+same one used by the source mirror, now with its result correctly
 observed. Effects and errors remain in m; no copy/conversion callback is
 introduced. Source: base/abstractarray.jl:1942; assignment lowering is
 specified at base/array.jl:1014-1016. -/
@@ -11108,7 +11108,7 @@ def emptyHvncatOneDimension {m : Type → Type} [Monad m] [MonadExceptOf ArrayEr
     elementType dimension rowFirst emptyHvncatArguments
 
 /-- Closed no-value balanced native dimensions composition. Array
-allocation captures the original MachineTuple because the frozen mirror
+allocation captures the original MachineTuple because the mirror
 passes exactly its values and length; this preserves the representation
 proof rather than constructing an unrestricted list-shaped Array. Native
 length is closed, and the actual numeric fill remains the continuation.
@@ -11142,7 +11142,7 @@ def emptyHvncatNativeDimensions {m : Type → Type} [Monad m] [MonadExceptOf Arr
 /-- Full arbitrary-inner-tuple specialization of the one-level method.
 It retains the source's first length check and subsequent first-field read.
 Non-native first members fail dispatch to _typed_hvncat_1d; later arbitrary
-members are never inspected. The existing one-level frozen model restricts
+members are never inspected. The existing one-level model restricts
 all inner fields to I64, so it cannot represent this required domain.
 Source: base/abstractarray.jl:2732-2736. -/
 -- Source: base/abstractarray.jl:2732-2736 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -12243,7 +12243,7 @@ def copyArray {m : Type → Type} [Monad m] {A R Mem D : Type}
 
 end JuliaLean.base.abstractarray.ArrayCallees
 
-namespace JuliaLean.base.abstractarray.Completion20261105
+namespace JuliaLean.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.base.abstractarray
 
@@ -12258,9 +12258,9 @@ def copyMutableDense {m : Type → Type} [Monad m] {A R Mem D : Type}
     (a : A) : m A :=
   ArrayCallees.copyArray ref length allocateMemory memoryref copy size newArray a
 
-end JuliaLean.base.abstractarray.Completion20261105
+end JuliaLean.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.base.abstractarray.Completion20261105
+namespace JuliaLean.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion assertType)
@@ -14329,7 +14329,7 @@ def circshiftInplace {m : Type → Type} [Monad m] [MonadExceptOf ArrayError m]
   let _ ← reverseAll array
   return array
 
-end JuliaLean.base.abstractarray.Completion20261105
+end JuliaLean.base.abstractarray.CompletionSectionC
 
 namespace JuliaLean.AbstractArrays
 

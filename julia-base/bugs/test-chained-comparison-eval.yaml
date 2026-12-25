@@ -1,0 +1,106 @@
+id: test-chained-comparison-eval
+title: "@test crashes with UndefVarError on chained broadcast comparisons (`1 .< 2 .< 3`) and breaks short-circuiting by eagerly evaluating all operands in chained comparisons"
+priority: P1
+kind: crash
+area: Test
+files: [stdlib/Test/src/Test.jl]
+functions:
+  - "Test.@test"
+  - "Test.get_test_result"
+  - "Test.eval_test_comparison"
+summary: |
+  In `stdlib/Test/src/Test.jl:761-769`, `get_test_result` handles chained comparisons
+  (`ex.head === :comparison`) by escaping every element of `ex.args` (both operands and
+  operator symbols) and passing them directly as arguments to `Expr(:comparison, $(escaped_terms...))`
+  before calling `eval_test_comparison`. Because Julia evaluates all arguments to `Expr(...)`
+  eagerly from left to right before calling `eval_test_comparison`:
+  1. Any chained broadcast comparison such as `@test 1 .< 2 .< 3` or `@test 1 .== 1 .== 1`
+     escapes the dotted operator symbol (`esc(:(.<))`, `esc(:(.==))`) as a bare variable reference
+     and immediately crashes with `UndefVarError: .< not defined` (even though `1 .< 2 .< 3 === true`
+     and non-chained `@test 1 .< 2` works after PR #57839).
+  2. Every operand in the comparison chain is evaluated upfront before any comparison runs,
+     defeating Julia's documented left-to-right short-circuiting of chained comparisons:
+     `@test !(2 < 1 < Int[][1])` crashes with `BoundsError: attempt to access 0-element Vector{Int64} at index [1]`
+     even though `!(2 < 1 < Int[][1]) === true` in Julia without evaluating `Int[][1]`.
+likelihood: |
+  High in everyday test suites: chained range/bounds checks like `@test 0 <= i < length(v) && ...`
+  or `@test !(2 < 1 < v[i])` rely on chained-comparison short-circuiting, and scalar/elementwise
+  dotted comparisons like `@test 1 .< 2 .< 3` are valid Julia syntax that evaluate cleanly outside
+  `@test` (and for binary `@test 1 .< 2`) yet fail with `UndefVarError` inside `@test`.
+maybe_intended: ""
+reproducer: |
+  using Test
+  1 .< 2 .< 3                  # => true
+  @test 1 .< 2 .< 3            # => Test.Error: UndefVarError: `.<` not defined in `Main`
+  1 .== 1 .== 1                # => true
+  @test 1 .== 1 .== 1          # => Test.Error: UndefVarError: `.==` not defined in `Main`
+  !(2 < 1 < Int[][1])          # => true (short-circuits at 2 < 1)
+  @test !(2 < 1 < Int[][1])    # => Test.Error: BoundsError: attempt to access 0-element Vector{Int64} at index [1]
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    actual (1 .< 2 .< 3) = true; @test result = Test.Error (test_error): UndefVarError(:.<, 0x000000000000995d, Main)
+    actual (1 .== 1 .== 1) = true; @test result = Test.Error (test_error): UndefVarError(:.==, 0x000000000000995d, Main)
+    actual !(2 < 1 < Int[][1]) = true; @test result = Test.Error (test_error): BoundsError(Int64[], (1,))
+    REPRODUCED test-chained-comparison-eval
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    actual (1 .< 2 .< 3) = true; @test result = Test.Error (test_error): UndefVarError(:.<, 0x000000000000b22f, Main)
+    actual (1 .== 1 .== 1) = true; @test result = Test.Error (test_error): UndefVarError(:.==, 0x000000000000b22f, Main)
+    actual !(2 < 1 < Int[][1]) = true; @test result = Test.Error (test_error): BoundsError(Int64[], (1,))
+    REPRODUCED test-chained-comparison-eval
+reproduced: {release: true, nightly: true}
+expected: |
+  `@test 1 .< 2 .< 3`, `@test 1 .== 1 .== 1`, and `@test !(2 < 1 < Int[][1])` should all pass,
+  matching standard Julia evaluation of the tested expressions (`true` in all three cases),
+  handling dotted broadcast comparison operators and evaluating chained comparison operands
+  lazily left-to-right with short-circuiting.
+promised_by: |
+  `Test.@test` docstring (`stdlib/Test/src/Test.jl:469`):
+  "Tests that the expression `ex` evaluates to `true`". `@test ex` is expected to preserve the
+  evaluation semantics of `ex`, including chained broadcast operators and Julia's documented
+  left-to-right short-circuiting of chained comparisons (`doc/src/manual/mathematical-operations.md`).
+  `eval_test_comparison` itself even contains the comment `# chained comparisons stop running at the first false`
+  (`stdlib/Test/src/Test.jl:386`), showing short-circuiting was intended.
+cause: |
+  In `stdlib/Test/src/Test.jl:761-769`:
+  ```julia
+  if isa(ex, Expr) && ex.head === :comparison
+      escaped_terms = Any[esc(arg) for arg in ex.args]
+      testret = :(eval_test_comparison(
+          Expr(:comparison, $(escaped_terms...)),
+          $(ex.args), $(QuoteNode(source)), $negate))
+  ```
+  All elements of `ex.args` are eagerly evaluated in the call to `Expr(:comparison, ...)`:
+  (a) dotted operator symbols like `:.<` are emitted as bare variable references `esc(:(.<))`
+  instead of broadcast calls (unlike `_escaped_call` for `:call` expressions), causing `UndefVarError`;
+  (b) operand expressions beyond the first failing comparison are evaluated before `eval_test_comparison`
+  begins, breaking short-circuiting.
+possible_fix: |
+  In `get_test_result` (`stdlib/Test/src/Test.jl:761-775`), generate short-circuiting evaluation code
+  for `:comparison` expressions (evaluating each operand only if all prior pairwise comparisons
+  succeeded, and lowering dotted comparison operators via `Broadcast.broadcasted`/`Broadcast.materialize`
+  just as `_escaped_call` does for binary `:call` expressions), recording only evaluated operands for
+  failure display.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia "eval_test_comparison"'
+    - 'JuliaLang/julia PRs "eval_test_comparison"'
+    - 'JuliaLang/julia label:testsystem comparison OR chained OR short-circuit OR broadcast'
+    - 'JuliaLang/julia "@test" "chained"'
+    - 'JuliaLang/julia "@test" "short-circuit"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. PR #57839 added broadcast support for binary
+    `:call` expressions (`1 .== 1`) and split `eval_test` into `eval_test_comparison`/`eval_test_function`,
+    but left `:comparison` chains escaping all args eagerly and failing on dotted operators.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.TestChainedComparisonEval.TestChainedComparisonMatchesJulia
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.TestChainedComparisonEval.TestChainedComparisonMatchesJulia_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.TestChainedComparisonEval.TestChainedComparisonMatchesJulia_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.TestChainedComparisonEval.TestChainedComparisonMatchesJuliaReasonable_refuted
+    Also proved both concrete witnesses `witness_bcast_chain_undefvar` (`1 .< 2 .< 3`) and
+    `witness_shortcircuit_chain_boundserror` (`!(2 < 1 < Int[][1])`) in
+    JuliaLean/Proofs/Bugs/DatesTestShow.lean.

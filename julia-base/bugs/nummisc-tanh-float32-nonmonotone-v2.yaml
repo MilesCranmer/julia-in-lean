@@ -52,5 +52,8 @@ duplicates:
   search_evidence: |
     Open issue 64225 reports the same Float32 polynomial monotonicity defect at another adjacent input pair near 0.49214557. It is a duplicate of the defect, not of this exact input pair.
 lean:
-  property: JuliaLean.Proofs.base.special.hyperbolicArchive20261101.TanhMonotone
-  theorem: JuliaLean.ChatGPT.Batch4.Group15.NummiscTanhFloat32NonmonotoneV2_refuted
+  property: JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotone
+  theorem: JuliaLean.Derived.Topic4.Group15.NummiscTanhFloat32NonmonotoneV2_refuted
+  notes: |
+    JuliaLean.Proofs.base.special.hyperbolicArchiveSectionA.TanhMonotoneReasonable_refuted
+    (`JuliaLean/Proofs/base/special/hyperbolic.lean`) compiles with the same witness.

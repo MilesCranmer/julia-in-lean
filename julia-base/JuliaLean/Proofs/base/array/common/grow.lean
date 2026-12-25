@@ -961,13 +961,13 @@ set_option maxHeartbeats 1000000
 section
 variable {α : Type}
 
-theorem integerValue_toInt {ops : round4.BigIntegerOps} (hops : ops.Lawful) (x : round4.IntegerValue) :
+theorem integerValue_toInt {ops : layer4.BigIntegerOps} (hops : ops.Lawful) (x : layer4.IntegerValue) :
     x.toInt ops = if IntTy.i64.min ≤ x.val ∧ x.val ≤ IntTy.i64.max then .ok (JInt.wrap .i64 x.val)
       else .error .inexact := by
-  unfold round4.IntegerValue.toInt
+  unfold layer4.IntegerValue.toInt
   cases x with
   | bit t y =>
-    simp only [round4.IntegerValue.convertTo, round4.IntegerValue.val, JuliaLean.base.int.convert,
+    simp only [layer4.IntegerValue.convertTo, layer4.IntegerValue.val, JuliaLean.base.int.convert,
       JInt.convert]
     split
     · rename_i h
@@ -977,14 +977,14 @@ theorem integerValue_toInt {ops : round4.BigIntegerOps} (hops : ops.Lawful) (x :
     · rename_i h
       simp only [h, ite_false, Except.mapError]
   | bool b =>
-    simp only [round4.IntegerValue.convertTo, round4.IntegerValue.val, hops.1]
+    simp only [layer4.IntegerValue.convertTo, layer4.IntegerValue.val, hops.1]
     split <;> rename_i h1 <;> split <;> rename_i h2 <;> first | rfl | exact absurd h1 h2 | exact absurd h2 h1
   | big v =>
-    simp only [round4.IntegerValue.convertTo, round4.IntegerValue.val, hops.1]
+    simp only [layer4.IntegerValue.convertTo, layer4.IntegerValue.val, hops.1]
     by_cases h1 : IntTy.i64.min ≤ v ∧ v ≤ IntTy.i64.max <;> simp [h1]
 
-theorem integerToInt_run {ops : round4.BigIntegerOps} (x : round4.IntegerValue) (s : MutableMemory α) :
-    (round4.integerToInt ops x : MutationM α I).run s = (x.toInt ops, s) := rfl
+theorem integerToInt_run {ops : layer4.BigIntegerOps} (x : layer4.IntegerValue) (s : MutableMemory α) :
+    (layer4.integerToInt ops x : MutationM α I).run s = (x.toInt ops, s) := rfl
 
 theorem growend_neg_run {layout : MemoryLayoutMetadata} (s : MutableMemory α) (handle : Nat)
     (x : I) (hx : x.val < 0) :
@@ -1460,20 +1460,20 @@ set_option maxHeartbeats 1000000
 namespace opusGrowth
 open JuliaLean JuliaLean.base.array
 section
-open JuliaLean.Proofs.base.array.round6dcollect2
-open JuliaLean.Proofs.base.array.round4 (IntegerValue BigIntegerOps)
+open JuliaLean.Proofs.base.array.layer6dcollect2
+open JuliaLean.Proofs.base.array.layer4 (IntegerValue BigIntegerOps)
 open JuliaLean.base.range (OneTo)
 open JuliaLean.base.generator (IteratorSize)
 section
 variable {E U α R V A C X B Tag : Type}
 
 theorem convertInteger_i64 {ops : BigIntegerOps} (hops : ops.Lawful) (x : IntegerValue) :
-    JuliaLean.Proofs.base.array.round8.convertInteger ops .i64 x =
+    JuliaLean.Proofs.base.array.layer8.convertInteger ops .i64 x =
       if IntTy.i64.min ≤ x.val ∧ x.val ≤ IntTy.i64.max then .ok (JInt.wrap .i64 x.val)
       else .error .inexact := by
   cases x with
   | bit t y =>
-    simp only [JuliaLean.Proofs.base.array.round8.convertInteger, IntegerValue.val, JuliaLean.base.int.convert, JInt.convert]
+    simp only [JuliaLean.Proofs.base.array.layer8.convertInteger, IntegerValue.val, JuliaLean.base.int.convert, JInt.convert]
     split
     · rename_i h
       have h' : -9223372036854775808 ≤ y.val ∧ y.val ≤ 9223372036854775807 := h
@@ -1487,7 +1487,7 @@ theorem convertInteger_i64 {ops : BigIntegerOps} (hops : ops.Lawful) (x : Intege
     rw [if_pos hb]
     cases b <;> rfl
   | big v =>
-    simp only [JuliaLean.Proofs.base.array.round8.convertInteger, IntegerValue.val, hops.1]
+    simp only [JuliaLean.Proofs.base.array.layer8.convertInteger, IntegerValue.val, hops.1]
     by_cases h1 : IntTy.i64.min ≤ v ∧ v ≤ IntTy.i64.max <;> simp [h1]
 end
 end
@@ -1639,7 +1639,7 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 namespace solArrayGrow
 open JuliaLean JuliaLean.base.array
-open JuliaLean.Proofs.base.array.round4 JuliaLean.Proofs.base.array.round7
+open JuliaLean.Proofs.base.array.layer4 JuliaLean.Proofs.base.array.layer7
 open JuliaLean.Proofs.base.array.opusGrowth
 set_option maxHeartbeats 1000000
 
@@ -3300,13 +3300,13 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayFilter
+namespace DerivedTopic1.ArrayFilter
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 attribute [local irreducible] JInt.wrap wrapInt
 
 /-- A store into the first unused result slot preserves the accumulated prefix. -/
-theorem batch1_filterStore (heap : VectorHeap α) (pre : List α) (old : Option α)
+theorem topic1_filterStore (heap : VectorHeap α) (pre : List α) (old : Option α)
     (tail : List (Option α)) (x : α)
     (hn : pre.length + (old :: tail).length < 2 ^ 62) :
     (heapSet heap.length x (JInt.wrap .i64 ((pre.length : Int) + 1))).run
@@ -3328,7 +3328,7 @@ theorem batch1_filterStore (heap : VectorHeap α) (pre : List α) (old : Option 
     simp only [List.length_map, Nat.sub_self, List.set_cons_zero]
   rw [hslot, List.set_append_right _ _ (Nat.le_refl _), Nat.sub_self]
   rfl
-end ChatGPTBatch1.ArrayFilter
+end DerivedTopic1.ArrayFilter
 end
 end JuliaLean.Proofs.base.array
 
@@ -3344,13 +3344,13 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.ArrayRange
+namespace DerivedTopic1.ArrayRange
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 attribute [local irreducible] JInt.wrap wrapInt
 
-theorem batch1_integer_intLe (ops : BigIntegerOps) (ho : ops.Lawful) (i : I)
+theorem topic1_integer_intLe (ops : BigIntegerOps) (ho : ops.Lawful) (i : I)
     (v : IntegerValue) : IntegerValue.intLe ops i v = decide (i.val ≤ v.val) := by
   cases v with
   | bit t v => exact JuliaLean.Proofs.base.int.le_eq i v
@@ -3361,7 +3361,7 @@ theorem batch1_integer_intLe (ops : BigIntegerOps) (ho : ops.Lawful) (i : I)
       show (JInt.wrap .i64 1).val = 1 from ival_wrap _ (by omega)]
   | big v => exact ho.2.2.2.2 i.val v
 
-theorem batch1_integer_leInt (ops : BigIntegerOps) (ho : ops.Lawful) (v : IntegerValue)
+theorem topic1_integer_leInt (ops : BigIntegerOps) (ho : ops.Lawful) (v : IntegerValue)
     (i : I) : IntegerValue.leInt ops v i = decide (v.val ≤ i.val) := by
   cases v with
   | bit t v => exact JuliaLean.Proofs.base.int.le_eq v i
@@ -3371,7 +3371,7 @@ theorem batch1_integer_leInt (ops : BigIntegerOps) (ho : ops.Lawful) (v : Intege
       show (JInt.wrap .i64 0).val = 0 from ival_wrap _ (by omega),
       show (JInt.wrap .i64 1).val = 1 from ival_wrap _ (by omega)]
   | big v => exact ho.2.2.2.2 v i.val
-end ChatGPTBatch1.ArrayRange
+end DerivedTopic1.ArrayRange
 end
 end JuliaLean.Proofs.base.array
 
@@ -3387,21 +3387,21 @@ set_option maxHeartbeats 1000000
 section
 set_option maxRecDepth 4096
 set_option maxHeartbeats 2000000
-namespace ChatGPTBatch1.Array
+namespace DerivedTopic1.Array
 
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayFilter
-open _root_.JuliaLean.Proofs.base.array.ChatGPTBatch1.ArrayRange
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayFilter
+open _root_.JuliaLean.Proofs.base.array.DerivedTopic1.ArrayRange
 
 
 
 
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
-open JuliaLean.Proofs.base.array.round6b (IntegerArgument bytePointer)
+open JuliaLean.Proofs.base.array.layer6b (IntegerArgument bytePointer)
 
 attribute [local irreducible] JInt.wrap wrapInt
 
-theorem batch1_stateBind_run (x : StateT σ (Except ε) α) (f : α → StateT σ (Except ε) β)
+theorem topic1_stateBind_run (x : StateT σ (Except ε) α) (f : α → StateT σ (Except ε) β)
     (s : σ) : (x >>= f).run s =
       match x.run s with
       | .error e => .error e
@@ -3411,9 +3411,9 @@ theorem batch1_stateBind_run (x : StateT σ (Except ε) α) (f : α → StateT �
   | error e => rfl
   | ok pair => cases pair; rfl
 
-theorem batch1_statePure_run (a : α) (s : σ) :
+theorem topic1_statePure_run (a : α) (s : σ) :
     (pure a : StateT σ (Except ε) α).run s = .ok (a, s) := rfl
-end ChatGPTBatch1.Array
+end DerivedTopic1.Array
 end
 end JuliaLean.Proofs.base.array
 
@@ -3426,22 +3426,22 @@ section
 
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 4096
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 open JuliaLean.src.genericmemory_c
 
 theorem integerLiftRun {α β : Type} (x : Except Error β) (s : MutableMemory α) :
-    (round4.stateExceptLift x : MutationM α β).run s = (x, s) := rfl
+    (layer4.stateExceptLift x : MutationM α β).run s = (x, s) := rfl
 
-/-- A conversion error happens before the frozen unsetting call touches the store. -/
+/-- A conversion error happens before the unsetting call touches the store. -/
 theorem unsetIntegerConversionError {α : Type} (runtime : DictLayout)
-    (ops : round4.BigIntegerOps) (s : MutableMemory α) (a : Nat)
-    (i : round4.IntegerValue) (e : Error)
-    (he : round4.arrayToIndex ops i = .error e) :
-    (unsetindexInteger (fun i => round4.stateExceptLift (round4.arrayToIndex ops i))
+    (ops : layer4.BigIntegerOps) (s : MutableMemory α) (a : Nat)
+    (i : layer4.IntegerValue) (e : Error)
+    (he : layer4.arrayToIndex ops i = .error e) :
+    (unsetindexInteger (fun i => layer4.stateExceptLift (layer4.arrayToIndex ops i))
       (fun a i => do mutableUnset runtime a i; pure a) a i).run s = (.error e, s) := by
   simp only [unsetindexInteger, stateExcept_bind, integerLiftRun, he]
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3459,7 +3459,7 @@ set_option maxRecDepth 4096
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
 
 /-- Allocation of natural dimensions, retaining the actual allocation outcome. -/
@@ -3485,7 +3485,7 @@ theorem allocationNaturalDimensionsSuccess {Tag α : Type}
         heap ++ [List.replicate shape.prod none]) := by
   rw [allocationNaturalDimensionsRun layout target el shape heap hel hfit]
   simp only [allocOutcome, ha, opusGrowth.dims_cast_toNat]
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3511,7 +3511,7 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.src.genericmemory_c
 open JuliaLean.Proofs.base.array
 
@@ -3537,7 +3537,7 @@ theorem deleteSecondInvalid {α : Type} (layout : MemoryLayoutMetadata)
     Bool.not_false, ite_true]
   by_cases hj : j.val < (i + one).val <;>
     simp only [hj, ite_true, ite_false, stateExcept_throw, stateExcept_bind]
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 
@@ -3569,9 +3569,9 @@ set_option maxRecDepth 8192
 
 set_option maxHeartbeats 200000
 set_option maxRecDepth 8192
-namespace JuliaLean.ChatGPT.Batch5.Group3
+namespace JuliaLean.Derived.Topic5.Group3
 open JuliaLean JuliaLean.base.array JuliaLean.Proofs.base.array
-open JuliaLean.Proofs.base.array.round4
+open JuliaLean.Proofs.base.array.layer4
 
 attribute [local irreducible] JInt.wrap wrapInt
 
@@ -3609,7 +3609,7 @@ def filterIndexStep {σ K : Type} (v : VectorOf σ K)
     (f : K → Except Error (Option Bool)) (input output : I) : SetVecG σ K (ForInStep I) := do
   let x ← liftV (v.ops.getAt input)
   liftV (v.ops.setAt x output)
-  let keep ← liftV (baseLift (round4.boolResult f x))
+  let keep ← liftV (baseLift (layer4.boolResult f x))
   pure (.yield (if keep then output + one else output))
 
 /-- Predicate errors stop a filter iteration after the element's output write. -/
@@ -3618,7 +3618,7 @@ theorem filterIndexStepPredicateError {σ K : Type} (v : VectorOf σ K)
     (q : JuliaLean.base.set.SetModel K) (s afterRead afterWrite : σ) (x : K) (e : Error)
     (hread : (v.ops.getAt input).run s = (.ok x, afterRead))
     (hwrite : (v.ops.setAt x output).run afterRead = (.ok (), afterWrite))
-    (hpred : round4.boolResult f x = .error e) :
+    (hpred : layer4.boolResult f x = .error e) :
     ((filterIndexStep v f input output).run q).run s = (.error e, afterWrite) := by
   simp only [filterIndexStep, filterBindRun, filterLiftRun, hread, hwrite, Except.map,
     filterBaseLiftRun, hpred]
@@ -3629,7 +3629,7 @@ theorem filterIndexLoopPredicateError {σ K : Type} (v : VectorOf σ K)
     (q : JuliaLean.base.set.SetModel K) (s afterRead afterWrite : σ) (x : K) (e : Error)
     (hread : (v.ops.getAt input).run s = (.ok x, afterRead))
     (hwrite : (v.ops.setAt x output).run afterRead = (.ok (), afterWrite))
-    (hpred : round4.boolResult f x = .error e) :
+    (hpred : layer4.boolResult f x = .error e) :
     ((forIn (input :: rest) output (filterIndexStep v f)).run q).run s = (.error e, afterWrite) := by
   simp only [List.forIn_cons, filterBindRun,
     filterIndexStepPredicateError v f input output q s afterRead afterWrite x e hread hwrite hpred]
@@ -3656,7 +3656,7 @@ theorem filterForInVector {σ K β : Type} (v : VectorOf σ K) (initial : β)
 /-- Expanding only the iteration interface exposes the exact source filter's indexed loop. -/
 theorem filterVectorExpand {σ K : Type} (v : VectorOf σ K)
     (f : K → Except Error (Option Bool)) :
-    vecFilterBangG (fun x => liftV (baseLift (round4.boolResult f x))) v = (do
+    vecFilterBangG (fun x => liftV (baseLift (layer4.boolResult f x))) v = (do
       let output ← liftV v.ops.firstindex
       let first ← liftV v.ops.firstindex
       let last ← liftV v.ops.lastindex
@@ -3665,7 +3665,7 @@ theorem filterVectorExpand {σ K : Type} (v : VectorOf σ K)
   simp only [vecFilterBangG, filterBang, filterFinish,
     filterForInVector, pure_bind, bind_assoc]
   rfl
-end JuliaLean.ChatGPT.Batch5.Group3
+end JuliaLean.Derived.Topic5.Group3
 end
 
 

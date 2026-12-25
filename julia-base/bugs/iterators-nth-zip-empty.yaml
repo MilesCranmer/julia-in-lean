@@ -49,5 +49,8 @@ duplicates:
     - "issues: Iterators.nth zip empty BoundsError"
     - "PRs: Iterators.nth zip empty BoundsError"
 lean:
-  property: JuliaLean.Proofs.base.iterators.Round4.NthZipNonpositive
+  property: JuliaLean.Proofs.base.iterators.Layer4.NthZipNonpositive
   theorem: JuliaLean.Proofs.base.iterators.nthZipNonpositive_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.Layer4.NthZipNonpositiveReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)

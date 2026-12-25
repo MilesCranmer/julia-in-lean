@@ -66,6 +66,10 @@ duplicates:
     - 'JuliaLang/TOML.jl issues "TOML error location line column"'
     - 'JuliaLang/TOML.jl PRs "TOML error location line column"'
 lean:
-  property: JuliaLean.Proofs.base.toml.parser.Round2.ParseInvalidInitialBareKeyLocation
-  theorem: JuliaLean.ChatGPT.Batch2.Group1.TomlR1ParseErrorLocation_refuted
+  property: JuliaLean.Proofs.base.toml.parser.Layer2.ParseInvalidInitialBareKeyLocation
+  theorem: JuliaLean.Proofs.base.toml.parser.JuliaLean.Derived.Topic2.Group1.TomlR1ParseErrorLocation_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.toml.parser.JuliaLean.Derived.Topic2.Group1.TomlR1TryparseErrorLocationReasonable_refuted (`JuliaLean/Proofs/base/toml/parser.lean`)
+    - JuliaLean.Proofs.base.toml.parser.JuliaLean.Derived.Topic2.Group1.TomlR1ParseErrorLocationReasonable_refuted (`JuliaLean/Proofs/base/toml/parser.lean`)
 covers: [toml-r1-parse-error-location, toml-r1-tryparse-error-location]

@@ -1,0 +1,69 @@
+id: irrational-cmp-nan-asymmetry
+title: "cmp on Irrational and NaN returns 1 in both directions"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/irrationals.jl, base/operators.jl]
+functions:
+  - "cmp(x::AbstractIrrational, y::Real)"
+  - "cmp(x::Real, y::AbstractIrrational)"
+summary: |
+  On Julia nightly commit f755f49a9e41380d7da126b3c1db9fe7f83dd027,
+  `cmp(π, NaN)` and `cmp(NaN, π)` both return 1. The documented comparison
+  uses the total order implemented by `isless`, which orders NaN after regular
+  numbers, so the results should be -1 and 1 respectively. Julia 1.13.2 returns
+  the expected pair.
+likelihood: |
+  Any caller using `cmp` to compare an irrational constant with a floating-point
+  NaN receives an inconsistent ordering. NaN values commonly enter numeric
+  reductions and sorting pipelines, and `cmp` is documented to use Julia's total
+  order.
+maybe_intended: ""
+reproducer: |
+  Run `julia repro/irrational-cmp-nan-asymmetry.jl`.
+  The reproducer prints `REPRODUCED irrational-cmp-nan-asymmetry` on the pinned
+  nightly and `NO MISMATCH` on Julia 1.13.2.
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    cmp(π, NaN) = -1
+    cmp(NaN, π) = 1
+    NO MISMATCH
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    cmp(π, NaN) = 1
+    cmp(NaN, π) = 1
+    REPRODUCED irrational-cmp-nan-asymmetry
+reproduced: {release: false, nightly: true}
+expected: |
+  `cmp` follows the total order defined by `isless`: ordinary real numbers sort
+  before NaN, so `cmp(π, NaN) == -1` and `cmp(NaN, π) == 1`.
+promised_by: |
+  `base/operators.jl` documents `cmp(x, y)` as using the total order implemented
+  by `isless`. The same file documents that `isless` orders normally unordered
+  values such as NaN after regular values.
+cause: |
+  `base/irrationals.jl` defines both cross-type `cmp` methods as
+  `x < y ? -1 : 1`. IEEE comparisons with NaN return false in both directions,
+  so each method returns 1. These methods bypass the generic `cmp`, which checks
+  `isless(x, y)` and then `isless(y, x)`.
+possible_fix: |
+  Implement the cross-type methods using the total `isless` ordering, including
+  the NaN case, or remove the specializations and use the generic `cmp` fallback.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --search "Irrational cmp NaN" --state all'
+    - 'gh issue list -R JuliaLang/julia --search "cmp Irrational NaN" --state all'
+    - 'gh pr list -R JuliaLang/julia --search "cmp Irrational NaN" --state all'
+  notes: |
+    Searches returned unrelated results only. No other report here covers it.
+lean:
+  property: JuliaLean.Proofs.Bugs.Irrationals.IrrationalCmpNanAsymmetry.CmpAntisymmetric
+  theorem: JuliaLean.Proofs.Bugs.Irrationals.IrrationalCmpNanAsymmetry.CmpAntisymmetric_refuted
+  notes: |
+    The reasonable-input property and its refutation are
+    `JuliaLean.Proofs.Bugs.Irrationals.IrrationalCmpNanAsymmetry.CmpAntisymmetricReasonable` and
+    `JuliaLean.Proofs.Bugs.Irrationals.IrrationalCmpNanAsymmetry.CmpAntisymmetricReasonable_refuted`.
+    Both compile.

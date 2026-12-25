@@ -1,0 +1,88 @@
+id: paths-relpath-trailing-separator
+title: relpath drops a trailing separator and can change a directory-only path into a file path
+priority: P2
+kind: wrong-result
+area: Paths
+files:
+- base/path.jl
+functions:
+- relpath(::AbstractString, ::AbstractString)
+summary: |
+  relpath(file * "/", root) returns "entry" rather than "entry/". A trailing
+  separator is semantically significant on Unix: the original path requires the final
+  component to be a directory, while resolving the returned relative path can name an
+  ordinary file. In the reproducer, read(target, String) throws SystemError but reading
+  joinpath(root, relpath(target, root)) succeeds and returns the file contents.
+likelihood: |
+  Code commonly uses trailing separators to mark or require directories. Passing such a
+  path through relpath silently removes that requirement, so later filesystem operations
+  can act on a file that the original path rejected.
+maybe_intended: |
+  No. The relpath docstring promises a relative filepath to the supplied path. It says
+  that the filesystem is not inspected, which makes preserving the path's syntactic
+  directory marker necessary rather than optional.
+reproducer: |
+  mktempdir() do root
+      file = joinpath(root, "entry")
+      write(file, "payload")
+      target = file * "/"
+      relative = relpath(target, root)
+      resolved = joinpath(root, relative)
+
+      println("target suffix = ", repr("entry/"))
+      println("relpath(target, root) = ", repr(relative))
+      println("isdirpath(target) = ", isdirpath(target))
+      println("isdirpath(resolved) = ", isdirpath(resolved))
+      println("read(resolved, String) = ", repr(read(resolved, String)))
+      try
+          read(target, String)
+      catch err
+          println("read(target, String) = ", nameof(typeof(err)))
+      end
+  end
+output:
+  release: |
+    target suffix = "entry/"
+    relpath(target, root) = "entry"
+    isdirpath(target) = true
+    isdirpath(resolved) = false
+    read(resolved, String) = "payload"
+    read(target, String) = SystemError
+  nightly: |
+    target suffix = "entry/"
+    relpath(target, root) = "entry"
+    isdirpath(target) = true
+    isdirpath(resolved) = false
+    read(resolved, String) = "payload"
+    read(target, String) = SystemError
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  relpath(file * "/", root) should preserve the trailing separator, for example by
+  returning "entry/", so resolving the result retains the directory-only semantics.
+promised_by: |
+  relpath docstring, base/path.jl:912-916: "Return a relative filepath to path" and
+  "the filesystem is not accessed to confirm the existence or nature of path".
+cause: |
+  base/path.jl:946 constructs pathpart only through the last nonempty component of
+  path_arr. The empty component created by the trailing separator is deliberately
+  excluded, and lines 948-956 never restore it.
+possible_fix: |
+  Record isdirpath(path) before splitting, then append a path separator to the computed
+  relative path when needed to preserve that marker.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+  - relpath trailing slash
+  - relpath trailing separator
+  - relpath loses slash
+  - relpath isdirpath
+  - relpath ENOTDIR
+  notes: |
+    GitHub issue and pull-request searches for the queries above found no exact report.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

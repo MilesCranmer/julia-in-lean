@@ -1,0 +1,104 @@
+id: show-expr-nonfinite-scalar-mul
+title: "show_unquoted / repr juxtaposes non-finite floats (Inf, NaN, Inf32, NaN32), operator symbols, and empty symbols in `c * sym`, corrupting `:($(Inf) * x)` to `:Infx` and crashing with BoundsError"
+priority: P1
+kind: wrong-result
+area: Show
+files: [base/show.jl]
+functions:
+  - "Base.show_unquoted"
+  - "Base.show(::IO, ::Expr)"
+  - "Base.print(::IO, ::Expr)"
+  - "Base.repr"
+summary: |
+  `Base.show_unquoted` (`base/show.jl:2180-2192`) formats `Expr(:call, :*, c, sym)` using
+  juxtaposed scalar-multiplication syntax (`"100x"`) whenever `c isa Union{Int, Int64, Float32, Float64}`
+  and `sym isa Symbol` with `string(sym)[1] ∉ ('e', 'E', 'f', ...)`. This guard omits three
+  necessary conditions, causing silent AST corruption, unparseable output, and crashes:
+  1. It does not check `isfinite(c)`: `Expr(:call, :*, Inf, :x)` prints as `"Infx"`
+     (`repr` -> `":(Infx)"`), which parses and evaluates to the single identifier `:Infx` instead
+     of `Expr(:call, :*, Inf, :x)`. The same silent corruption happens for `NaN` (`"NaNx"` -> `:NaNx`),
+     `-Inf` (`"-Infx"` -> `:(-Infx)`), `Inf32` (`"Inf32x"` -> `:Inf32x`), and `NaN32` (`"NaN32x"` -> `:NaN32x`).
+  2. It does not check `Base.isidentifier(sym)`: `Expr(:call, :*, 2, :in)` prints `"2in"`
+     (`repr` -> `":(2in)"`, `Meta.ParseError`), and `Expr(:call, :*, 2, :+)` prints `"2+"`
+     (`repr` -> `":(2+)"`, `Meta.ParseError`).
+  3. It indexes `string(sym)[1]` without checking `!isempty(s)`: `Expr(:call, :*, 2, Symbol(""))`
+     crashes `string(ex)` and `repr(ex)` with `BoundsError: attempt to access "" at index [1]`.
+likelihood: |
+  High in symbolic math, code generation, macros, and REPL display whenever a floating-point
+  value `c` is interpolated into `:($c * x)` and happens to be `Inf`, `-Inf`, or `NaN`:
+  both `string(ex)` and `repr(ex)` silently turn the multiplication AST into a bogus variable
+  name (`Infx` / `NaNx`), violating both documented AST printing round-trip laws.
+maybe_intended: ""
+reproducer: |
+  for c in (Inf, NaN, Inf32, NaN32)
+      ex = Expr(:call, :*, c, :x)
+      @show string(ex) Meta.parse(string(ex)) eval(Meta.parse(repr(ex)))
+  end
+  # string(Expr(:call, :*, Inf, :x)) == "Infx", eval(Meta.parse(repr(ex))) === :Infx
+  # string(Expr(:call, :*, NaN, :x)) == "NaNx", eval(Meta.parse(repr(ex))) === :NaNx
+  Meta.parse(repr(Expr(:call, :*, 2, :in)))  # ParseError on ":(2in)"
+  Meta.parse(repr(Expr(:call, :*, 2, :+)))   # ParseError on ":(2+)"
+  string(Expr(:call, :*, 2, Symbol("")))     # BoundsError("", 1)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    ex = Expr(:call, :*, Inf, :x) => string="Infx" Meta.parse=:Infx eval(Meta.parse(repr))=:Infx
+    ex = Expr(:call, :*, NaN, :x) => string="NaNx" Meta.parse=:NaNx eval(Meta.parse(repr))=:NaNx
+    ex = Expr(:call, :*, Inf32, :x) => string="Inf32x" Meta.parse=:Inf32x eval(Meta.parse(repr))=:Inf32x
+    ex = Expr(:call, :*, NaN32, :x) => string="NaN32x" Meta.parse=:NaN32x eval(Meta.parse(repr))=:NaN32x
+    ex = Expr(:call, :*, -Inf, :x) => string="-Infx" Meta.parse=:(-Infx)
+    ex = Expr(:call, :*, 2, :in) => repr=":(2in)" parse => Base.Meta.ParseError
+    ex = Expr(:call, :*, 2, :+) => repr=":(2+)" parse => Base.Meta.ParseError
+    ex = Expr(:call, :*, 2, Symbol("")) => string threw BoundsError: BoundsError("", 1)
+    REPRODUCED show-expr-nonfinite-scalar-mul
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    ex = Expr(:call, :*, Inf, :x) => string="Infx" Meta.parse=:Infx eval(Meta.parse(repr))=:Infx
+    ex = Expr(:call, :*, NaN, :x) => string="NaNx" Meta.parse=:NaNx eval(Meta.parse(repr))=:NaNx
+    ex = Expr(:call, :*, Inf32, :x) => string="Inf32x" Meta.parse=:Inf32x eval(Meta.parse(repr))=:Inf32x
+    ex = Expr(:call, :*, NaN32, :x) => string="NaN32x" Meta.parse=:NaN32x eval(Meta.parse(repr))=:NaN32x
+    ex = Expr(:call, :*, -Inf, :x) => string="-Infx" Meta.parse=:(-Infx)
+    ex = Expr(:call, :*, 2, :in) => repr=":(2in)" parse => Base.Meta.ParseError
+    ex = Expr(:call, :*, 2, :+) => repr=":(2+)" parse => Base.Meta.ParseError
+    ex = Expr(:call, :*, 2, Symbol("")) => string threw BoundsError: BoundsError("", 1)
+    REPRODUCED show-expr-nonfinite-scalar-mul
+reproduced: {release: true, nightly: true}
+expected: |
+  `Expr(:call, :*, Inf, :x)` should print with an explicit `*` (`"Inf * x"`), and similarly for
+  `-Inf`, `NaN`, `Inf32`, `NaN32`, non-identifier symbols (`:in`, `:+`), and `Symbol("")`
+  (`"2 * var\"\""`), so that `string(ex)` never throws `BoundsError` and both
+  `Meta.parse(string(ex)) == ex` and `eval(Meta.parse(repr(ex))) == ex` hold.
+promised_by: |
+  AST printing specification in `base/show.jl:1637-1639`:
+  - Rule 1: `Meta.parse(string(ex)) == ex`
+  - Rule 2: `eval(Meta.parse(repr(ex))) == ex`
+  and `Base.repr` docstring (`base/strings/io.jl`).
+cause: |
+  In `base/show.jl:2181-2186`, the juxtaposed scalar-multiplication branch checks only
+  `isa(func_args[1], Union{Int, Int64, Float32, Float64}) && isa(func_args[2], Symbol)` and
+  immediately indexes `string(func_args[2]::Symbol)[1]`, without requiring
+  `isfinite(func_args[1])`, `isidentifier(func_args[2])`, or `!isempty(s)`.
+possible_fix: |
+  Require `isfinite(func_args[1])` and `isidentifier(func_args[2])` (which also ensures the
+  symbol string is non-empty and excludes keywords/operators such as `:in` and `:+`) before
+  entering the juxtaposed scalar-multiplication branch in `base/show.jl:2181-2186`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia show_unquoted "Inf" OR "Infx" OR "NaNx" OR show_unquoted hcat'
+    - 'JuliaLang/julia show_unquoted "scalar multiplication" OR "juxtapose" show_unquoted OR "2in" OR "Infx" OR "NaNx"'
+    - 'JuliaLang/julia in:title "show_unquoted"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. The other `show-expr-*` reports
+    cover unrelated AST forms (transpose, unary literals, dotted operators, typed concat, etc.).
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.ShowExprNonfiniteScalarMul.ShowScalarMulRoundTrips
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.ShowExprNonfiniteScalarMul.ShowScalarMulRoundTrips_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.ShowExprNonfiniteScalarMul.ShowScalarMulRoundTrips_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.ShowExprNonfiniteScalarMul.ShowScalarMulRoundTripsReasonable_refuted
+    Also proved concrete witnesses `witness_inf_mul_x_corrupts_to_ident`,
+    `witness_nan_mul_x_corrupts_to_ident`, `witness_neginf_mul_x_corrupts_to_neg_ident`,
+    `witness_two_mul_in_parseerror`, and `witness_two_mul_empty_sym_boundserror` in
+    JuliaLean/Proofs/Bugs/DatesTestShow.lean.

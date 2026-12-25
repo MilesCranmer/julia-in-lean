@@ -54,5 +54,9 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.array.WrapDocumented
   theorem: JuliaLean.Proofs.base.array.wrapDocumented_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.WrapDocumentedReasonable_refuted (`JuliaLean/Proofs/base/array/array.lean`)
+    - JuliaLean.Proofs.base.array.Part2.WrapMemoryInBoundsReasonable_refuted (`JuliaLean/Proofs/base/array/wrap_memory_safety.lean`)
 
 covers: [memsafety-array-wrap-memory]

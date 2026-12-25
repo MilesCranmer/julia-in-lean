@@ -59,3 +59,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.RangeQuotedReparses
   theorem: JuliaLean.Show.rangeQuotedReparses_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.RangeQuotedReparsesReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

@@ -1,0 +1,79 @@
+id: sort-searchsorted-integer-range-negative-zero
+title: "searchsorted falsely matches negative zero in an integer range"
+priority: P2
+kind: wrong-result
+area: Sort
+files: [base/sort.jl]
+functions: ["searchsorted", "searchsortedlast(::AbstractRange{<:Integer}, ::Real, ::FastRangeOrderings)"]
+summary: |
+  Under the default isless ordering, searchsorted(-1:1, -0.0) reports a
+  match at index 2, even though -0.0 sorts before the integer 0 at that index.
+  Searching the same values in a vector returns the empty range 2:1.
+likelihood: |
+  A three-element integer range and an ordinary Float64 query suffice. Code
+  that checks whether the result is empty can mistake an absent value for a
+  match. The positive-zero query correctly returns 2:2.
+maybe_intended: |
+  Numeric equality equates -0.0 and 0, whereas the default search uses
+  equivalence under isless. The integer range optimization must preserve that
+  ordering.
+reproducer: |
+  r = -1:1
+  v = collect(r)
+  from_range = searchsorted(r, -0.0)
+  from_vector = searchsorted(v, -0.0)
+  control = searchsorted(r, 0.0)
+  println("searchsorted(-1:1, -0.0) = ", from_range)
+  println("searchsorted([-1, 0, 1], -0.0) = ", from_vector)
+  println("searchsorted(-1:1, 0.0) = ", control)
+  println("isless(-0.0, 0) = ", isless(-0.0, 0))
+  if first(from_range) == 2 && last(from_range) == 2 &&
+     first(from_vector) == 2 && last(from_vector) == 1 && control == 2:2 && isless(-0.0, 0)
+      println("REPRODUCED sort-searchsorted-integer-range-negative-zero")
+  end
+output:
+  release: |
+    searchsorted(-1:1, -0.0) = 2:2
+    searchsorted([-1, 0, 1], -0.0) = 2:1
+    searchsorted(-1:1, 0.0) = 2:2
+    isless(-0.0, 0) = true
+    REPRODUCED sort-searchsorted-integer-range-negative-zero
+  nightly: |
+    searchsorted(-1:1, -0.0) = 2:2
+    searchsorted([-1, 0, 1], -0.0) = 2:1
+    searchsorted(-1:1, 0.0) = 2:2
+    isless(-0.0, 0) = true
+    REPRODUCED sort-searchsorted-integer-range-negative-zero
+reproduced: {release: true, nightly: true}
+expected: |
+  searchsorted(-1:1, -0.0) should return 2:1, an empty range at the
+  insertion point immediately before the integer zero.
+promised_by: |
+  At f755f49a, the searchsorted docstring (base/sort.jl:314-321) promises an
+  empty range at the insertion point if no element is equivalent to the query.
+  The sort! docstring defines equivalent values as those for which neither is
+  less than the other (base/sort.jl:1649-1655).
+cause: |
+  At f755f49a, the integer-range searchsortedlast fast path floors the query
+  with floor(Integer, x) and calculates the upper index from that integer
+  (base/sort.jl:269-283). For -0.0, flooring produces integer 0 and discards
+  the sign, so the calculation includes index 2. The first boundary is already
+  2; searchsorted combines the two boundaries at base/sort.jl:301-302.
+possible_fix: |
+  Use the active ordering on the original query when checking the candidate
+  boundary. The integer approximation can locate a candidate, but it cannot
+  decide whether the integer zero belongs in the result.
+duplicates:
+  issues: []
+  prs:
+    - {number: 64504, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "searchsorted" "-0.0"'
+  notes: |
+    PR #64504 fixes insorted using numeric membership on ranges. Its signed-zero
+    example uses a floating-point range where searchsorted already works. The
+    issue and PR searches found no exact duplicate of the integer-range bug.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem verified for this report.

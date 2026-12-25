@@ -1,0 +1,102 @@
+id: linearalgebra-diagonal-empty-tridiagonal-lu
+title: "lu, Tridiagonal, SymTridiagonal, and Bidiagonal on a 0x0 Diagonal pass -1 to similar and crash with invalid GenericMemory size"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files:
+  - stdlib/LinearAlgebra/src/special.jl
+  - stdlib/LinearAlgebra/src/diagonal.jl
+functions:
+  - "lu(A::AbstractMatrix, ...)"
+  - "Tridiagonal(A::Diagonal)"
+  - "SymTridiagonal(A::Diagonal)"
+  - "Bidiagonal(A::Diagonal)"
+  - "LinearAlgebra._lucopy(A::Diagonal, T)"
+summary: |
+  `stdlib/LinearAlgebra/src/special.jl:8-11` converts a `Diagonal` matrix to `Bidiagonal`,
+  `SymTridiagonal`, or `Tridiagonal` by allocating off-diagonal vectors via
+  `similar(A.diag, length(A.diag) - 1)` without clamping at `0`. When `A = Diagonal(Float64[])`
+  is `0×0` (`length(A.diag) == 0`), `length(A.diag) - 1 == -1`, so `Tridiagonal(D0)`,
+  `SymTridiagonal(D0)`, `Bidiagonal(D0)`, and `lu(D0)` (which calls `_lucopy(A::Diagonal, T)`
+  at `special.jl:50` -> `Tridiagonal(A)`) all crash with
+  `ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width`.
+  (On nightly `f755f49a`, `kron(D0, SymTridiagonal(Float64[], Float64[]))` and
+  `kron(D0, Tridiagonal(Float64[], Float64[], Float64[]))` at `diagonal.jl:866, 871-872` hit
+  the identical `length(kdv) - 1 == -1` crash.) Meanwhile, `lu!(D0)`, `lu(zeros(0, 0))`, and
+  `Bidiagonal(D0, :U)` all succeed and return valid `0×0` results.
+likelihood: |
+  Common in dimension-polymorphic or block-structured linear algebra code where a `Diagonal`
+  block can be empty (`0×0`): calling `lu(D)` or converting `D` to a banded type immediately
+  crashes with a low-level `GenericMemory` negative-size allocation error.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  D0 = Diagonal(Float64[])
+  lu(D0)              # ArgumentError: invalid GenericMemory size: ...
+  Tridiagonal(D0)     # ArgumentError: invalid GenericMemory size: ...
+  SymTridiagonal(D0)  # ArgumentError: invalid GenericMemory size: ...
+  Bidiagonal(D0)      # ArgumentError: invalid GenericMemory size: ...
+  lu!(D0)             # LU{Float64, Diagonal{Float64, Vector{Float64}}, Vector{Int64}} (0x0)
+  lu(zeros(0, 0))     # LU{Float64, Matrix{Float64}, Vector{Int64}} (0x0)
+  Bidiagonal(D0, :U)  # 0x0 Bidiagonal{Float64, Vector{Float64}}
+output:
+  release: |
+    lu(D0)               => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    Tridiagonal(D0)      => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    SymTridiagonal(D0)   => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    Bidiagonal(D0)       => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    lu!(D0) ok = true, lu(zeros(0,0)) ok = true, Bidiagonal(D0, :U) ok = true
+    REPRODUCED linearalgebra-diagonal-empty-tridiagonal-lu
+  nightly: |
+    lu(D0)               => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    Tridiagonal(D0)      => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    SymTridiagonal(D0)   => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    Bidiagonal(D0)       => ArgumentError: ArgumentError: invalid GenericMemory size: the number of elements is either negative or too large for system address width
+    lu!(D0) ok = true, lu(zeros(0,0)) ok = true, Bidiagonal(D0, :U) ok = true
+    REPRODUCED linearalgebra-diagonal-empty-tridiagonal-lu
+reproduced: {release: true, nightly: true}
+expected: |
+  `Tridiagonal(D0)`, `SymTridiagonal(D0)`, `Bidiagonal(D0)`, and `lu(D0)` should all succeed
+  on `0×0` `Diagonal` matrices with 0-length off-diagonal vectors, matching `lu!(D0)`,
+  `lu(zeros(0, 0))`, and `Bidiagonal(D0, :U)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `Diagonal(Float64[])`, `Tridiagonal(Float64[], Float64[], Float64[])`,
+  `SymTridiagonal(Float64[], Float64[])`, `Bidiagonal(Float64[], Float64[], :U)`,
+  `lu!(Diagonal(Float64[]))`, and `lu(zeros(0, 0))` are all valid `0×0` objects supported by
+  `LinearAlgebra`. Converting between `0×0` structured matrix types and factoring them via `lu`
+  must not pass `-1` to `similar`.
+cause: |
+  `stdlib/LinearAlgebra/src/special.jl:8-11`:
+      Bidiagonal(A::Diagonal) = Bidiagonal(A.diag, fill!(similar(A.diag, length(A.diag)-1), 0), :U)
+      SymTridiagonal(A::Diagonal) = SymTridiagonal(A.diag, fill!(similar(A.diag, length(A.diag)-1), 0))
+      Tridiagonal(A::Diagonal) = Tridiagonal(fill!(similar(A.diag, length(A.diag)-1), 0), A.diag,
+                                             fill!(similar(A.diag, length(A.diag)-1), 0))
+  `special.jl:50`:
+      _lucopy(A::Diagonal, T) = copymutable_oftype(Tridiagonal(A), T)
+  When `length(A.diag) == 0`, `length(A.diag) - 1 == -1`, causing `similar(A.diag, -1)` to
+  fail inside `Memory{T}(undef, -1)`. The same unclamped `length(kdv) - 1` appears in
+  `kron(::Diagonal, ::SymTridiagonal)` and `kron(::Diagonal, ::Tridiagonal)` at
+  `stdlib/LinearAlgebra/src/diagonal.jl:866, 871-872`.
+possible_fix: |
+  Clamp off-diagonal lengths to `max(length(A.diag) - 1, 0)` in `special.jl:8-11` (and
+  `max(length(kdv) - 1, 0)` / `isempty` guard in `diagonal.jl:864-874`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "lu Diagonal empty OR Diagonal lu GenericMemory"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "Diagonal lu empty OR lu(Diagonal"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "lu Diagonal empty OR Diagonal lu"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --limit 20 --search "Tridiagonal(Diagonal OR SymTridiagonal(Diagonal OR Bidiagonal(Diagonal"'
+  notes: |
+    No matching upstream issue or PR found. LinearAlgebra.jl#375 was a 2016 issue about
+    adding `lufact` methods for `Diagonal`, `Bidiagonal`, and `SymTridiagonal` in general.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraDiagonalEmptyTridiagonalLu.LuDiagonalTotalOnNonnegSize
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraDiagonalEmptyTridiagonalLu.luDiagonalTotalOnNonnegSize_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraDiagonalEmptyTridiagonalLu.luDiagonalTotalOnNonnegSize_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.LinearAlgebraDiagonalEmptyTridiagonalLu.luDiagonalTotalOnNonnegSize_reasonable_refuted
+    Witness theorem: lu_diagonal_empty_negative_alloc in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

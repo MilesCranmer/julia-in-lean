@@ -78,5 +78,8 @@ duplicates:
     - 'issues and PRs: isqrt DomainError'
     - 'issues and PRs: isqrt'
 lean:
-  property: JuliaLean.Proofs.base.gmp.Round1.IntegerSquareRootBracket
-  theorem: JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpIsqrtBracket_refuted
+  property: JuliaLean.Proofs.base.gmp.Layer1.IntegerSquareRootBracket
+  theorem: JuliaLean.Derived.Topic4.Group7.BignumsGmpIsqrtBracket_refuted
+  notes: |
+    JuliaLean.Proofs.base.gmp.Layer1.IntegerSquareRootBracketReasonable_refuted
+    (`JuliaLean/Proofs/base/gmp.lean`) compiles with the same witness.

@@ -75,5 +75,5 @@ duplicates:
     - tool: gh search prs --repo JuliaLang/julia
       query: cmp BigFloat
 lean:
-  property: JuliaLean.Proofs.base.mpfr.Round1.CmpIEEETotalOrder
-  theorem: JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1009V2_refuted
+  property: JuliaLean.Proofs.base.mpfr.Layer1.CmpIEEETotalOrder
+  theorem: JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1009V2_refuted

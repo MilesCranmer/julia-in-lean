@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.Base64Uuid.EofThenReadByte
   theorem: JuliaLean.Base64Uuid.eofThenReadByte_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Base64Uuid.EofThenReadByteReasonable_refuted (`JuliaLean/Proofs/stdlib/Base64/src/Base64.lean`)

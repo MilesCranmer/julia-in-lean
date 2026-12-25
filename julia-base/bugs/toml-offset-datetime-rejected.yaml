@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.OffsetDateTimeAccepted
   theorem: JuliaLean.Toml.offsetDateTimeAccepted_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.OffsetDateTimeAcceptedReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

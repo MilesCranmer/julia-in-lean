@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.Show.SymbolReprTotal
   theorem: JuliaLean.Show.symbolReprTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Show.SymbolReprTotalReasonable_refuted (`JuliaLean/Proofs/base/show/printingEntries.lean`)

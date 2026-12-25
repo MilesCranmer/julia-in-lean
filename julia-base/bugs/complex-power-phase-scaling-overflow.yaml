@@ -1,0 +1,74 @@
+id: complex-power-phase-scaling-overflow
+title: "Complex power overflows finite components by materializing the result magnitude"
+priority: P2
+kind: wrong-result
+area: Complex
+files: [base/complex.jl]
+functions: ["^(::Float64, ::ComplexF64)", "Base._cpow"]
+summary: |
+  2.0^complex(1024.0, inv(log(2.0))) returns Inf + Inf*im. The exact
+  magnitude is 2^1024, but its phase is one radian, so both completed Float64
+  components are finite: about 9.713e307 + 1.513e308im. A 256-bit BigFloat
+  evaluation confirms both values.
+likelihood: |
+  The real part of the exponent is at the Float64 overflow boundary, while the
+  base and phase are ordinary values. Complex powers used for oscillatory
+  scaling near the dynamic-range limit can encounter this case.
+maybe_intended: |
+  The magnitude alone exceeds floatmax, but a complex result is represented by
+  its Cartesian components. Both components fit in Float64, so neither needs to
+  overflow.
+reproducer: |
+  p = complex(1024.0, inv(log(2.0)))
+  2.0^p
+  Compare with ComplexF64(BigFloat(2)^Complex{BigFloat}(p)) at 256-bit
+  precision.
+output:
+  release: |
+    2.0^1024.0 + 1.4426950408889634im = Inf + Inf*im; expected = 9.71297746009434e307 + 1.5127066125749877e308im
+    2.0^10.0 + 1.4426950408889634im = 553.2695612089751 + 861.666288443286im; expected = 553.2695612089751 + 861.666288443286im
+    REPRODUCED complex-power-phase-scaling-overflow
+  nightly: |
+    2.0^1024.0 + 1.4426950408889634im = Inf + Inf*im; expected = 9.71297746009434e307 + 1.5127066125749877e308im
+    2.0^10.0 + 1.4426950408889634im = 553.2695612089751 + 861.666288443286im; expected = 553.2695612089751 + 861.666288443286im
+    REPRODUCED complex-power-phase-scaling-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Return finite components approximately
+  9.71297746009434e307 + 1.5127066125749877e308im, matching the component-wise
+  conversion of the 256-bit Complex{BigFloat} result.
+promised_by: |
+  Base's power operation computes the mathematical complex power. For positive
+  real z and complex p, base/complex.jl:846-852 and 875-879 at f755f49a use
+  z^real(p) with phase imag(p)*log(z); the completed Cartesian result above is
+  representable.
+cause: |
+  base/complex.jl:851 computes 2.0^1024.0 as the scalar magnitude, which
+  overflows to Inf. Line 876 then multiplies that infinity by cis(1.0), losing
+  the finite results of scaling by cos(1) and sin(1). The log-space magnitude
+  fix at lines 857-871 does not address this final polar-to-Cartesian overflow.
+possible_fix: |
+  Keep the magnitude as a scaled mantissa and exponent through the cis
+  multiplication, then restore the exponent independently for each Cartesian
+  component.
+duplicates:
+  issues:
+    - {number: 54692, state: closed, relation: related}
+  prs:
+    - {number: 61800, state: merged, relation: related}
+    - {number: 24570, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "complex power" "overflow" "finite components"'
+    - 'repo:JuliaLang/julia "cpow" "overflow" "Complex"'
+    - 'repo:JuliaLang/julia "complex power" "overflow"'
+    - 'repo:JuliaLang/julia "cpow" "overflow"'
+  notes: |
+    No exact duplicate was identified. Issue 54692 and PR 61800 fix an earlier
+    Inf*0 failure while combining two scalar magnitude factors. This witness
+    remains after that merged fix because the corrected scalar magnitude still
+    overflows before the final multiplication by cis. PR 24570 introduced the
+    current complex-power decomposition.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

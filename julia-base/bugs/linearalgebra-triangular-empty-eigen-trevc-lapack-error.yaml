@@ -1,0 +1,94 @@
+id: linearalgebra-triangular-empty-eigen-trevc-lapack-error
+title: "eigen and eigvecs on 0x0 triangular matrices fail with LAPACK argument #6 error in LAPACK.trevc!"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/lapack.jl, stdlib/LinearAlgebra/src/triangular.jl]
+functions: ["LAPACK.trevc!", "eigvecs(A::UpperTriangular)", "eigvecs(A::LowerTriangular)", "eigen(A::AbstractTriangular)"]
+summary: |
+  Both the real (`stdlib/LinearAlgebra/src/lapack.jl:3824-3859`) and complex
+  (`stdlib/LinearAlgebra/src/lapack.jl:3967-4005`) methods of `LAPACK.trevc!` compute
+  `ldt, ldvl, ldvr = stride(T, 2), stride(VL, 2), stride(VR, 2)` without clamping to `max(1, ...)`.
+  For any `0×0` `UpperTriangular`, `LowerTriangular`, `UnitUpperTriangular`, or
+  `UnitLowerTriangular` matrix of `Float32`, `Float64`, `ComplexF32`, or `ComplexF64`,
+  `stride(T, 2) == 0`, violating LAPACK's `LDT >= max(1, N)` precondition (`DTREVC3`/`STREVC3`/
+  `ZTREVC3`/`CTREVC3` on master; `DTREVC`/`ZTREVC` on 1.13.2) and throwing
+  `ArgumentError: invalid argument #6 to LAPACK call`. By contrast, `eigvals(UpperTriangular(zeros(0, 0)))`,
+  `eigen(zeros(0, 0))`, and `eigvecs(zeros(0, 0))` all succeed.
+likelihood: |
+  Any generic linear algebra or Schur-decomposition code calling `eigen` or `eigvecs` on a
+  triangular matrix wrapper crashes on the `0×0` empty case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  eigen(UpperTriangular(zeros(0, 0)))             # ArgumentError: invalid argument #6 to LAPACK call
+  eigvecs(UpperTriangular(zeros(0, 0)))           # ArgumentError: invalid argument #6 to LAPACK call
+  eigen(LowerTriangular(zeros(0, 0)))             # ArgumentError: invalid argument #6 to LAPACK call
+  eigen(UnitUpperTriangular(zeros(0, 0)))         # ArgumentError: invalid argument #6 to LAPACK call
+  eigen(UpperTriangular(zeros(ComplexF64, 0, 0))) # ArgumentError: invalid argument #6 to LAPACK call
+output:
+  release: |
+    eigen(UpperTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigvecs(UpperTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigen(LowerTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigen(UnitUpperTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigen(UpperTriangular(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigvals(UpperTriangular(zeros(0, 0))) = OK (Vector{Float64})
+    eigen(zeros(0, 0)) = OK (Eigen{Float64, Float64, Matrix{Float64}, Vector{Float64}})
+    REPRODUCED linearalgebra-triangular-empty-eigen-trevc-lapack-error
+     ** On entry to DTREVC parameter number  6 had an illegal value
+     ** On entry to DTREVC parameter number  6 had an illegal value
+     ** On entry to DTREVC parameter number  6 had an illegal value
+     ** On entry to DTREVC parameter number  6 had an illegal value
+     ** On entry to ZTREVC parameter number  6 had an illegal value
+  nightly: |
+    eigen(UpperTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigvecs(UpperTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigen(LowerTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigen(UnitUpperTriangular(zeros(0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigen(UpperTriangular(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #6 to LAPACK call
+    eigvals(UpperTriangular(zeros(0, 0))) = OK (Vector{Float64})
+    eigen(zeros(0, 0)) = OK (Eigen{Float64, Float64, Matrix{Float64}, Vector{Float64}})
+    REPRODUCED linearalgebra-triangular-empty-eigen-trevc-lapack-error
+     ** On entry to DTREVC3 parameter number  6 had an illegal value
+     ** On entry to DTREVC3 parameter number  6 had an illegal value
+     ** On entry to DTREVC3 parameter number  6 had an illegal value
+     ** On entry to DTREVC3 parameter number  6 had an illegal value
+     ** On entry to ZTREVC3 parameter number  6 had an illegal value
+reproduced: {release: true, nightly: true}
+expected: |
+  `eigen` and `eigvecs` on any `0×0` triangular matrix (`UpperTriangular`, `LowerTriangular`,
+  `UnitUpperTriangular`, `UnitLowerTriangular`) should succeed and return empty eigenvalues
+  and `0×0` eigenvectors, matching `eigen(zeros(0, 0))` and `eigvals(UpperTriangular(zeros(0, 0)))`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `eigen(zeros(0, 0))`, `eigvecs(zeros(0, 0))`, and `eigvals(UpperTriangular(zeros(0, 0)))`
+  all succeed on `0×0` matrices, and other LAPACK wrappers in `stdlib/LinearAlgebra/src/lapack.jl`
+  clamp leading dimensions with `max(1, stride(..., 2))` to satisfy LAPACK's `LD >= max(1, N)` contract.
+cause: |
+  In `stdlib/LinearAlgebra/src/lapack.jl` lines 3834 (real) and 3973 (complex):
+      ldt, ldvl, ldvr = stride(T, 2), stride(VL, 2), stride(VR, 2)
+  For a `0×0` matrix, `stride(..., 2)` is `0`, which fails LAPACK's validation `LDT >= max(1, N)`
+  (and `LDVL >= 1`, `LDVR >= 1`) before `DTREVC3`/`ZTREVC3` can return immediately for `N == 0`.
+possible_fix: |
+  Clamp the leading dimensions to `max(1, stride(T, 2))`, `max(1, stride(VL, 2))`, and
+  `max(1, stride(VR, 2))` in both real and complex `LAPACK.trevc!` (or return early when
+  `n == 0`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "trevc OR DTREVC OR ZTREVC OR eigvecs empty triangular" --limit 10'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "trevc OR DTREVC OR ZTREVC" --limit 10'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    Issue #1597 / PR #1603 concerned eigenvector normalization, and PR #1609 switched from
+    `trevc` to `trevc3` without clamping leading dimensions.
+lean:
+  property: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraTriangularEmptyEigenTrevcLapack.TrevcTriangularValid
+  theorem: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraTriangularEmptyEigenTrevcLapack.trevcTriangularValid_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraTriangularEmptyEigenTrevcLapack.trevcTriangularValid_refuted
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraTriangularEmptyEigenTrevcLapack.trevcTriangularValid_reasonable_refuted
+    Sanity & witness theorems: trevc_nonempty_ok, trevc_empty_arg6 in
+    JuliaLean/Proofs/Bugs/LinalgEmptyInputs.lean.

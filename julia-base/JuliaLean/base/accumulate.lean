@@ -48,6 +48,475 @@ inductive AccumulationArithmeticStyle where
   | other
   deriving Repr, DecidableEq
 
+namespace Source
+
+inductive ConditionExpectedType where
+  | boolean
+  deriving Repr, DecidableEq
+
+-- Source: base/accumulate.jl:38-41 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function accumulate_pairwise(op, v::AbstractVector{T}) where T
+--     out = similar(v, _accumulate_promote_op(op, v))
+--     return accumulate_pairwise!(op, out, v)
+-- end
+-- /Source
+def accumulatePairwise {m : Type → Type} [Monad m] {Op A B Ty R : Type}
+    (promote : Op → A → m Ty) (similar : A → Ty → m B)
+    (accumulate : Op → B → A → m R) (op : Op) (input : A) : m R := do
+  let out ← similar input (← promote op input)
+  accumulate op out input
+
+-- Source: base/accumulate.jl:51-52 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumsum!(B::AbstractArray{T}, A; dims::Integer) where {T} =
+--     accumulate!(add_sum, B, A, dims=dims)
+-- /Source
+def cumsumBangArray {m : Type → Type} {Op A B D R : Type}
+    (accumulate : Op → B → A → Option D → m R) (addSum : Op)
+    (out : B) (input : A) (dim : D) : m R :=
+  accumulate addSum out input (some dim)
+
+-- Source: base/accumulate.jl:54-57 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function cumsum!(out::AbstractArray, v::AbstractVector; dims::Integer=1)
+--     # we dispatch on the possibility of numerical stability issues
+--     _cumsum!(out, v, dims, ArithmeticStyle(eltype(out)))
+-- end
+-- /Source
+def cumsumBangVector {m : Type → Type} [Monad m] {A B D Ty Style R : Type}
+    (eltype : B → m Ty) (arithmeticStyle : Ty → m Style)
+    (cumsum : B → A → D → Style → m R) (out : B) (input : A) (dim : D) : m R := do
+  cumsum out input dim (← arithmeticStyle (← eltype out))
+
+-- Source: base/accumulate.jl:59-61 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _cumsum!(out::AbstractArray{T}, v, dim, ::ArithmeticRounds) where {T}
+--     dim == 1 ? accumulate_pairwise!(add_sum, out, v) : copyto!(out, v)
+-- end
+-- /Source
+def cumsumDimRounds {m : Type → Type} [Monad m] {Op A B D R Other : Type}
+    (equal : D → JInt .i64 → m (Bool ⊕ Other))
+    (jlTypeError : String → ConditionExpectedType → Other → m Empty)
+    (pairwise : Op → B → A → m R) (copyTo : B → A → m R)
+    (addSum : Op) (out : B) (input : A) (dim : D) : m R := do
+  match ← equal dim (JInt.lit .i64 1) with
+  | .inl answer => if answer then pairwise addSum out input else copyTo out input
+  | .inr value => nomatch (← jlTypeError "if" .boolean value)
+
+-- Source: base/accumulate.jl:62-64 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _cumsum!(out::AbstractArray, v, dim, ::ArithmeticUnknown)
+--     _cumsum!(out, v, dim, ArithmeticRounds())
+-- end
+-- /Source
+def cumsumDimUnknown {m : Type → Type} {A B D R : Type}
+    (cumsum : B → A → D → AccumulationArithmeticStyle → m R)
+    (out : B) (input : A) (dim : D) : m R :=
+  cumsum out input dim .rounds
+
+-- Source: base/accumulate.jl:65-67 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _cumsum!(out::AbstractArray{T}, v, dim, ::ArithmeticStyle) where {T}
+--     dim == 1 ? accumulate!(add_sum, out, v) : copyto!(out, v)
+-- end
+-- /Source
+def cumsumDimGeneric {m : Type → Type} [Monad m] {Op A B D R Other : Type}
+    (equal : D → JInt .i64 → m (Bool ⊕ Other))
+    (jlTypeError : String → ConditionExpectedType → Other → m Empty)
+    (accumulate : Op → B → A → m R) (copyTo : B → A → m R)
+    (addSum : Op) (out : B) (input : A) (dim : D) : m R := do
+  match ← equal dim (JInt.lit .i64 1) with
+  | .inl answer => if answer then accumulate addSum out input else copyTo out input
+  | .inr value => nomatch (← jlTypeError "if" .boolean value)
+
+-- Source: base/accumulate.jl:116-119 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function cumsum(A::AbstractArray{T}; dims::Integer) where T
+--     out = similar(A, _accumulate_promote_op(add_sum, A))
+--     return cumsum!(out, A, dims=dims)
+-- end
+-- /Source
+def cumsumArray {m : Type → Type} [Monad m] {Op A B Ty D R : Type}
+    (promote : Op → A → m Ty) (similar : A → Ty → m B)
+    (cumsum : B → A → D → m R) (addSum : Op) (input : A) (dim : D) : m R := do
+  let out ← similar input (← promote addSum input)
+  cumsum out input dim
+
+-- Source: base/accumulate.jl:149-149 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumsum(x::AbstractVector) = cumsum(x, dims=1)
+-- /Source
+def cumsumVectorDefault {m : Type → Type} {A R : Type}
+    (cumsum : A → JInt .i64 → m R) (input : A) : m R :=
+  cumsum input (JInt.lit .i64 1)
+
+-- Source: base/accumulate.jl:150-150 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumsum(itr) = accumulate(add_sum, itr)
+-- /Source
+def cumsumIterator {m : Type → Type} {Op A R : Type}
+    (accumulate : Op → A → m R) (addSum : Op) (input : A) : m R :=
+  accumulate addSum input
+
+-- Source: base/accumulate.jl:161-162 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumprod!(B::AbstractArray{T}, A; dims::Integer) where {T} =
+--     accumulate!(mul_prod, B, A, dims=dims)
+-- /Source
+def cumprodBangArray {m : Type → Type} {Op A B D R : Type}
+    (accumulate : Op → B → A → Option D → m R) (mulProd : Op)
+    (out : B) (input : A) (dim : D) : m R :=
+  accumulate mulProd out input (some dim)
+
+-- Source: base/accumulate.jl:172-172 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumprod!(y::AbstractVector, x::AbstractVector) = cumprod!(y, x, dims=1)
+-- /Source
+def cumprodBangVector {m : Type → Type} {A B R : Type}
+    (cumprod : B → A → JInt .i64 → m R) (out : B) (input : A) : m R :=
+  cumprod out input (JInt.lit .i64 1)
+
+-- Source: base/accumulate.jl:196-198 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function cumprod(A::AbstractArray; dims::Integer)
+--     return accumulate(mul_prod, A, dims=dims)
+-- end
+-- /Source
+def cumprodArray {m : Type → Type} {Op A D R : Type}
+    (accumulate : Op → A → Option D → m R) (mulProd : Op)
+    (input : A) (dim : D) : m R :=
+  accumulate mulProd input (some dim)
+
+-- Source: base/accumulate.jl:230-230 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumprod(x::AbstractVector) = cumprod(x, dims=1)
+-- /Source
+def cumprodVectorDefault {m : Type → Type} {A R : Type}
+    (cumprod : A → JInt .i64 → m R) (input : A) : m R :=
+  cumprod input (JInt.lit .i64 1)
+
+-- Source: base/accumulate.jl:231-231 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- cumprod(itr) = accumulate(mul_prod, itr)
+-- /Source
+def cumprodIterator {m : Type → Type} {Op A R : Type}
+    (accumulate : Op → A → m R) (mulProd : Op) (input : A) : m R :=
+  accumulate mulProd input
+
+-- Source: base/accumulate.jl:358-360 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _accumulate!(op, B, A, dims::Nothing, init::Union{Nothing, Some})
+--     throw(ArgumentError("Keyword argument dims must be provided for multidimensional arrays"))
+-- end
+-- /Source
+def accumulateDimensionsMissing {m : Type → Type} [Monad m] [MonadExceptOf AccumulateError m]
+    {Op A B Init R : Type} (_op : Op) (_out : B) (_input : A) (_init : Option Init) : m R :=
+  throw (.julia (.argumentError "Keyword argument dims must be provided for multidimensional arrays"))
+
+-- Source: base/accumulate.jl:362-366 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _accumulate!(op, B, A::AbstractVector, dims::Nothing, init::Nothing)
+--     isempty(A) && return B
+--     v1 = reduce_first(op, first(A))
+--     _accumulate1!(op, B, v1, A, 1)
+-- end
+-- /Source
+def accumulateVectorNoInit {m : Type → Type} [Monad m] {Op A B X Y : Type}
+    (isempty : A → m Bool) (first : A → m X) (reduceFirst : Op → X → m Y)
+    (accumulate : Op → B → Y → A → JInt .i64 → m B)
+    (op : Op) (out : B) (input : A) : m B := do
+  if ← isempty input then return out
+  let value ← reduceFirst op (← first input)
+  accumulate op out value input (JInt.lit .i64 1)
+
+-- Source: base/accumulate.jl:368-372 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- function _accumulate!(op, B, A::AbstractVector, dims::Nothing, init::Some)
+--     isempty(A) && return B
+--     v1 = op(something(init), first(A))
+--     _accumulate1!(op, B, v1, A, 1)
+-- end
+-- /Source
+def accumulateVectorWithInit {m : Type → Type} [Monad m] {Op A B X Y Init : Type}
+    (isempty : A → m Bool) (first : A → m X) (apply : Op → Init → X → m Y)
+    (accumulate : Op → B → Y → A → JInt .i64 → m B)
+    (op : Op) (out : B) (input : A) (init : Init) : m B := do
+  if ← isempty input then return out
+  let value ← apply op init (← first input)
+  accumulate op out value input (JInt.lit .i64 1)
+
+/-- Symbol names and values travel together in the NamedTuple backing `kw`. -/
+abbrev KeywordPacket (Value : Type) :=
+  {entries : List (String × Value) // (entries.map Prod.fst).Nodup}
+
+def unsupportedKeywordNames (packet : KeywordPacket Value) : List String :=
+  (packet.val.map Prod.fst).filter (· != "init")
+
+/-- `accumulate!`, lines 347–356. `showSymbol` is the selected Base symbol
+printer in the interpolation of the resulting vector of unsupported names. -/
+def accumulateBangKeywords [Monad m] [MonadExceptOf AccumulateError m]
+    (showSymbol : String → String) (run : Op → B → A → Option D → Option Value → m B)
+    (op : Op) (out : B) (input : A) (dims : Option D) (kw : KeywordPacket Value) : m B :=
+  match kw.val with
+  | [] => run op out input dims none
+  | [("init", value)] => run op out input dims (some value)
+  | _ => throw (.julia (.argumentError
+      ("accumulate! does not support the keyword arguments [" ++
+        String.intercalate ", " ((unsupportedKeywordNames kw).map showSymbol) ++ "]")))
+
+/-- `accumulate`, lines 281–294. The iterator branch receives all keyword
+values. The array branch validates the packet before inference and allocation. -/
+def accumulateKeywords [Monad m] [MonadExceptOf AccumulateError m]
+    (showSymbol : String → String) (isVector : A → Bool)
+    (iteratorAccumulate : Op → A → KeywordPacket Value → m It)
+    (collect : It → m B) (promote : Op → A → Option Value → m Ty)
+    (similar : A → Ty → m B) (run : Op → B → A → Option D → Option Value → m B)
+    (op : Op) (input : A) (dims : Option D) (kw : KeywordPacket Value) : m B := do
+  if dims.isNone && !isVector input then
+    return ← collect (← iteratorAccumulate op input kw)
+  let init ← match kw.val with
+    | [] => pure none
+    | [("init", value)] => pure (some value)
+    | _ => throw (.julia (.argumentError
+        ("accumulate does not support the keyword arguments [" ++
+          String.intercalate ", " ((unsupportedKeywordNames kw).map showSymbol) ++ "]")))
+  let out ← similar input (← promote op input init)
+  accumulateBangKeywords showSymbol run op out input dims kw
+
+/-- The selected indexing and operator calls share the surrounding monad's
+state. Input and output can refer to the same array. -/
+structure SliceOps (m : Type → Type) (Op A B Axis Index Region Coord X Y Init : Type) where
+  first : Axis → m Index
+  last : Axis → m Index
+  succ : Index → m Index
+  pred : Index → m Index
+  range : Index → Index → m (List Index)
+  get : A → Coord → Index → Coord → m X
+  getOut : B → Coord → Index → Coord → m Y
+  set : B → Coord → Index → Coord → Y → m Unit
+  reduceFirst : Op → X → m Y
+  applyInit : Op → Init → X → m Y
+  apply : Op → Y → X → m Y
+
+/-- Both `_accumulaten!` methods, lines 404–434. The initial pass finishes
+before any scan reads the previously stored (and possibly converted) value. -/
+def accumulateSlices [Monad m] [ForIn m Region Coord]
+    (ops : SliceOps m Op A B Axis Index Region Coord X Y Init)
+    (op : Op) (out : B) (input : A) (left : Region) (axis : Axis) (right : Region)
+    (init : Option Init) : m B := do
+  let ii ← ops.first axis
+  for j in right do
+    for i in left do
+      let value ← ops.get input i ii j
+      let initial ← match init with
+        | none => ops.reduceFirst op value
+        | some initial => ops.applyInit op initial value
+      ops.set out i ii j initial
+  for j in right do
+    let start ← ops.succ (← ops.first axis)
+    let stop ← ops.last axis
+    for k in (← ops.range start stop) do
+      for i in left do
+        let previous ← ops.getOut out i (← ops.pred k) j
+        let value ← ops.get input i k j
+        ops.set out i k j (← ops.apply op previous value)
+  pure out
+
+/-- The first dimension keeps the running value in a local, so storing a
+converted element never changes the input to the next call to `op`. -/
+structure FirstAxisOps (m : Type → Type)
+    (Op A B Axis Axes Index Region Coord X Y Init : Type) where
+  firstAxis : Axes → m Axis
+  otherAxes : Axes → m Axes
+  cartesian : Axes → m Region
+  first : Axis → m Index
+  last : Axis → m Index
+  succ : Index → m Index
+  range : Index → Index → m (List Index)
+  get : A → Index → Coord → m X
+  set : B → Index → Coord → Y → m Unit
+  reduceFirst : Op → X → m Y
+  applyInit : Op → Init → X → m Y
+  apply : Op → Y → X → m Y
+
+def accumulateFirstDimension [Monad m] [ForIn m Region Coord]
+    (ops : FirstAxisOps m Op A B Axis Axes Index Region Coord X Y Init)
+    (op : Op) (out : B) (input : A) (axes : Axes) (init : Option Init) : m Unit := do
+  let axis ← ops.firstAxis axes
+  for coord in (← ops.cartesian (← ops.otherAxes axes)) do
+    let value ← ops.get input (← ops.first axis) coord
+    let mut tmp ← match init with
+      | none => ops.reduceFirst op value
+      | some initial => ops.applyInit op initial value
+    ops.set out (← ops.first axis) coord tmp
+    let start ← ops.succ (← ops.first axis)
+    let stop ← ops.last axis
+    for index in (← ops.range start stop) do
+      tmp ← ops.apply op tmp (← ops.get input index coord)
+      ops.set out index coord tmp
+
+/-- Dispatch and arithmetic at the selected array/axis interfaces in
+`_accumulate!` (lines 374–402). -/
+structure DimensionOps (m : Type → Type)
+    (Op A B D Axis Axes Index Region Coord X Y Init : Type) where
+  positive : D → m Bool
+  axes : A → m Axes
+  outputAxes : B → m Axes
+  axesEqual : Axes → Axes → m Bool
+  ndims : A → m (JInt .i64)
+  greater : D → JInt .i64 → m Bool
+  isFirst : D → m Bool
+  atDimension : Axes → D → m Axis
+  empty : Axis → m Bool
+  cartesian : Axes → m Region
+  singleton : m Axis
+  cartesianZero : m Region
+  firstAxis : FirstAxisOps m Op A B Axis Axes Index Region Coord X Y Init
+  axesBefore : Axes → D → m Axes
+  axesAfter : Axes → D → m Axes
+  slices : SliceOps m Op A B Axis Index Region Coord X Y Init
+
+def accumulateDimension [Monad m] [MonadExceptOf AccumulateError m] [ForIn m Region Coord]
+    (ops : DimensionOps m Op A B D Axis Axes Index Region Coord X Y Init)
+    (op : Op) (out : B) (input : A) (dims : D) (init : Option Init) : m B := do
+  unless ← ops.positive dims do
+    throw (.julia (.argumentError "dims must be a positive integer"))
+  let axes ← ops.axes input
+  unless ← ops.axesEqual (← ops.outputAxes out) axes do
+    throw (.dimensionMismatch "shape of B must match A")
+  if ← ops.greater dims (← ops.ndims input) then
+    return ← accumulateSlices ops.slices op out input (← ops.cartesian axes)
+      (← ops.singleton) (← ops.cartesianZero) init
+  if ← ops.empty (← ops.atDimension axes dims) then return out
+  if ← ops.isFirst dims then
+    accumulateFirstDimension ops.firstAxis op out input axes init
+  else
+    let left ← ops.cartesian (← ops.axesBefore (← ops.axes input) dims)
+    let right ← ops.cartesian (← ops.axesAfter (← ops.axes input) dims)
+    let _ ← accumulateSlices ops.slices op out input left (← ops.atDimension axes dims) right init
+  pure out
+
+abbrev NativeIndex := JInt .i64
+
+structure PairwiseOps (m : Type → Type) (Op A B Linear V : Type) where
+  inputIndices : A → m Linear
+  outputIndices : B → m Linear
+  differ : Linear → Linear → m Bool
+  length : Linear → m NativeIndex
+  first : Linear → m NativeIndex
+  load : A → NativeIndex → m V
+  store : B → NativeIndex → V → m Unit
+  reduceFirst : Op → V → m V
+  apply : Op → V → V → m V
+  returnAsElement : B → V → m V
+
+private def scanOne : NativeIndex := JInt.lit .i64 1
+
+/-- Native start and end expressions wrap; range iteration uses an exact count
+to avoid overflowing on its own final increment. -/
+def pairwiseLeaf [Monad m] (ops : PairwiseOps m Op A B L V)
+    (op : Op) (out : B) (input : A) (initial : V) (i1 n : NativeIndex) : m V := do
+  let mut subtotal ← ops.load input i1
+  ops.store out i1 (← ops.apply op initial subtotal)
+  let start := i1 + scanOne
+  let stop := (i1 + n) - scanOne
+  for delta in [: (stop.val - start.val + 1).toNat] do
+    let i := JInt.wrap .i64 (start.val + Int.ofNat delta)
+    subtotal ← ops.apply op subtotal (← ops.load input i)
+    ops.store out i (← ops.apply op initial subtotal)
+  ops.returnAsElement out subtotal
+
+/-- `_accumulate_pairwise!`, lines 7–23. `remaining` is the exact nonnegative
+part of the native count, used to justify the terminating positive splits. -/
+def pairwiseLoop [Monad m] (ops : PairwiseOps m Op A B L V)
+    (op : Op) (out : B) (input : A) (initial : V) (i1 n : NativeIndex)
+    (remaining : Nat) : m V := do
+  if h : remaining < 128 then
+    pairwiseLeaf ops op out input initial i1 n
+  else
+    let half := remaining / 2
+    let shift := JInt.wrap .i64 (Int.ofNat half)
+    let lower ← pairwiseLoop ops op out input initial i1 shift half
+    let upperInit ← ops.apply op initial lower
+    let upper ← pairwiseLoop ops op out input upperInit (i1 + shift) (n - shift) (remaining - half)
+    ops.returnAsElement out (← ops.apply op lower upper)
+termination_by remaining
+decreasing_by all_goals omega
+
+def accumulatePairwiseLoop [Monad m] (ops : PairwiseOps m Op A B L V)
+    (op : Op) (out : B) (input : A) (initial : V) (i1 n : NativeIndex) : m V :=
+  pairwiseLoop ops op out input initial i1 n n.val.toNat
+
+/-- `accumulate_pairwise!`, lines 25–36. Both index-set observations precede
+the first access, and success returns the original output identity. -/
+def accumulatePairwiseBang [Monad m] [MonadExceptOf AccumulateError m]
+    (ops : PairwiseOps m Op A B L V) (op : Op) (out : B) (input : A) : m B := do
+  let indices ← ops.inputIndices input
+  if ← ops.differ indices (← ops.outputIndices out) then
+    throw (.dimensionMismatch "input and output array sizes and indices must match")
+  let n ← ops.length indices
+  if n.val = 0 then return out
+  let i ← ops.first indices
+  let first ← ops.reduceFirst op (← ops.load input i)
+  ops.store out i first
+  if n.val = 1 then return out
+  let _ ← accumulatePairwiseLoop ops op out input first (i + scanOne) (n - scanOne)
+  pure out
+
+structure LinearScanOps (m : Type → Type) (Op A B D Linear S V : Type) where
+  positive : D → m Bool
+  greaterThanOne : D → m Bool
+  inputIndices : A → m Linear
+  outputIndices : B → m Linear
+  equal : Linear → Linear → m Bool
+  copy : B → A → m B
+  iterate : Linear → m (Option (NativeIndex × S))
+  next : Linear → S → m (Option (NativeIndex × S))
+  missingInitial : m (NativeIndex × S)
+  load : A → NativeIndex → m V
+  store : B → NativeIndex → V → Bool → m Unit
+  apply : Op → V → V → m V
+
+private def scanLinearRest {m : Type → Type} [Monad m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (ops : LinearScanOps m Op A B D L S V) (op : Op) (out : B) (input : A)
+    (indices : L) (state : S) (acc : V) : m B := do
+  match ← ops.next indices state with
+  | none => pure out
+  | some (i, next) =>
+    let value ← ops.apply op acc (← ops.load input i)
+    ops.store out i value false
+    scanLinearRest ops op out input indices next value
+partial_fixpoint
+
+/-- `_accumulate1!`, lines 436–452. The first assignment checks bounds.
+Later steps use the live iterator state and return the original array. -/
+def accumulateLinearBang {m : Type → Type} [Monad m] [MonadExceptOf AccumulateError m]
+    [∀ α, Lean.Order.CCPO (m α)] [Lean.Order.MonoBind m]
+    (ops : LinearScanOps m Op A B D L S V) (op : Op) (out : B) (initial : V)
+    (input : A) (dim : D) : m B := do
+  unless ← ops.positive dim do
+    throw (.julia (.argumentError "dim must be a positive integer"))
+  let indices ← ops.inputIndices input
+  unless ← ops.equal indices (← ops.outputIndices out) do
+    throw (.dimensionMismatch "LinearIndices of A and B don't match")
+  if ← ops.greaterThanOne dim then return ← ops.copy out input
+  let (i, state) ← match ← ops.iterate indices with
+    | some pair => pure pair
+    | none => ops.missingInitial
+  ops.store out i initial true
+  scanLinearRest ops op out input indices state initial
+
+/-- `accumulate(op, xs::Tuple; init)`, lines 296–303. `V` is a carrier
+for values of any Julia type; the accumulator and input values may change
+type on every step. The immutable input tuple carries its native arity proof. -/
+def accumulateTupleFold [Monad m] [MonadExceptOf JuliaLean.base.tuple.TupleError m]
+    (reduceFirst : Op → V → m (JuliaLean.base.reduce.FoldInit V))
+    (apply : Op → V → V → m (JuliaLean.base.reduce.FoldInit V))
+    (op : Op) (xs : JuliaLean.base.operators.Models2Group15.Arguments V)
+    (init : JuliaLean.base.reduce.FoldInit V) : m (List (JuliaLean.base.reduce.FoldInit V)) := do
+  let args : JuliaLean.base.operators.Models2Group15.Arguments
+      (V ⊕ (List (JuliaLean.base.reduce.FoldInit V) × JuliaLean.base.reduce.FoldInit V)) :=
+    ⟨xs.values.map Sum.inl, by simpa using xs.sizeFits⟩
+  let state ← JuliaLean.base.operators.Models2Group15.afoldlMany
+    ⟨fun op ys x =>
+      match ys, x with
+      | .inr (results, state), .inl value => do
+        let result ← match state with
+          | .initial => reduceFirst op value
+          | .value acc => apply op acc value
+        pure (.inr (results ++ [result], result))
+      | _, _ => throw .typeError⟩ op (.inr ([], init)) args
+  match state with
+  | .inr (results, _) => pure results
+  | .inl _ => throw .typeError
+
+end Source
+
 structure AccumulateArrayOps (A B I X Y : Type) where
   axes : A → List (List I)
   outputAxes : B → List (List I)
@@ -345,14 +814,14 @@ end
 -/
 private def accumulateVectorNoInit {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (op : Op) (out : B) (input : A) :
-    AccResult B := do
-  if ops.arrays.isEmpty input then return out
-  match ops.arrays.linearIndices input with
-  | [] => throw (.julia .boundsError)
-  | firstIndex :: _ => do
-      let firstInput ← ops.arrays.getLinear input firstIndex
-      let firstValue ← ops.reduceFirst op firstInput
-      accumulateLinear ops op out input firstValue ops.oneDim
+    AccResult B :=
+  Source.accumulateVectorNoInit (fun input => pure (ops.arrays.isEmpty input))
+    (fun input => match ops.arrays.linearIndices input with
+      | [] => throw (.julia .boundsError)
+      | firstIndex :: _ => ops.arrays.getLinear input firstIndex)
+    ops.reduceFirst
+    (fun op out value input _ => accumulateLinear ops op out input value ops.oneDim)
+    op out input
 
 /--
 Julia source: base/accumulate.jl:368-373 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -367,14 +836,14 @@ end
 -/
 private def accumulateVectorWithInit {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (op : Op) (out : B) (input : A)
-    (init : Init) : AccResult B := do
-  if ops.arrays.isEmpty input then return out
-  match ops.arrays.linearIndices input with
-  | [] => throw (.julia .boundsError)
-  | firstIndex :: _ => do
-      let firstInput ← ops.arrays.getLinear input firstIndex
-      let firstValue ← ops.applyInit op init firstInput
-      accumulateLinear ops op out input firstValue ops.oneDim
+    (init : Init) : AccResult B :=
+  Source.accumulateVectorWithInit (fun input => pure (ops.arrays.isEmpty input))
+    (fun input => match ops.arrays.linearIndices input with
+      | [] => throw (.julia .boundsError)
+      | firstIndex :: _ => ops.arrays.getLinear input firstIndex)
+    ops.applyInit
+    (fun op out value input _ => accumulateLinear ops op out input value ops.oneDim)
+    op out input init
 
 /--
 Julia source: base/accumulate.jl:358-361 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -388,7 +857,7 @@ end
 def accumulateDimensionsMissing {Op A B I X Y P Init D : Type}
     (_ops : AccumulateOps Op A B I X Y P Init D) (_op : Op) (_out : B) (_input : A)
     (_init : Option Init) : AccResult B :=
-  argumentError "Keyword argument dims must be provided for multidimensional arrays"
+  Source.accumulateDimensionsMissing _op _out _input _init
 
 /--
 Julia source: base/accumulate.jl:404-419 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -748,9 +1217,11 @@ end
 ```
 -/
 def accumulatePairwise {Op A B I X Y P Init D : Type}
-    (ops : AccumulateOps Op A B I X Y P Init D) (op : Op) (input : A) : AccResult B := do
-  let out ← ops.similarPromoted op input none
-  accumulatePairwiseBang ops op out input
+    (ops : AccumulateOps Op A B I X Y P Init D) (op : Op) (input : A) : AccResult B :=
+  Source.accumulatePairwise
+    (fun op input => pure (op, input))
+    (fun input pair => ops.similarPromoted pair.1 input none)
+    (accumulatePairwiseBang ops) op input
 
 /--
 Julia source: base/accumulate.jl:59-61 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -763,8 +1234,10 @@ end
 def cumsumDimRounds {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) (dim : D) :
     AccResult B :=
-  if ops.dimEquals dim 1 then accumulatePairwiseBang ops ops.sumOp out input
-  else ops.arrays.copyTo out input
+  Source.cumsumDimRounds
+    (fun dim _ => pure (.inl (ops.dimEquals dim 1) : Bool ⊕ Empty))
+    (fun _ _ (invalid : Empty) => nomatch invalid)
+    (accumulatePairwiseBang ops) ops.arrays.copyTo ops.sumOp out input dim
 
 /--
 Julia source: base/accumulate.jl:62-64 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -777,7 +1250,8 @@ end
 def cumsumDimUnknown {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) (dim : D) :
     AccResult B :=
-  cumsumDimRounds ops out input dim
+  Source.cumsumDimUnknown (fun out input dim _ => cumsumDimRounds ops out input dim)
+    out input dim
 
 /--
 Julia source: base/accumulate.jl:65-68 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -791,10 +1265,11 @@ end
 def cumsumDimGeneric {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) (dim : D) :
     AccResult B :=
-  if ops.dimEquals dim 1 then
-    accumulateBangCore ops ops.sumOp out input none none
-  else
-    ops.arrays.copyTo out input
+  Source.cumsumDimGeneric
+    (fun dim _ => pure (.inl (ops.dimEquals dim 1) : Bool ⊕ Empty))
+    (fun _ _ (invalid : Empty) => nomatch invalid)
+    (fun op out input => accumulateBangCore ops op out input none none)
+    ops.arrays.copyTo ops.sumOp out input dim
 
 /--
 Julia source: base/accumulate.jl:44-53 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -814,7 +1289,9 @@ cumsum!(B::AbstractArray{T}, A; dims::Integer) where {T} =
 def cumsumBangArray {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) (dim : D) :
     AccResult B :=
-  accumulateBang ops ops.sumOp out input (some dim) ops.emptyKeywords
+  Source.cumsumBangArray
+    (fun op out input dims => accumulateBang ops op out input dims ops.emptyKeywords)
+    ops.sumOp out input dim
 
 /--
 Julia source: base/accumulate.jl:54-58 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -829,10 +1306,12 @@ end
 def cumsumBangVector {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) (dim : D) :
     AccResult B :=
-  match ops.arithmeticStyle out with
-  | .rounds => cumsumDimRounds ops out input dim
-  | .unknown => cumsumDimUnknown ops out input dim
-  | .other => cumsumDimGeneric ops out input dim
+  Source.cumsumBangVector (fun out => pure out)
+    (fun out => pure (ops.arithmeticStyle out))
+    (fun out input dim style => match style with
+      | .rounds => cumsumDimRounds ops out input dim
+      | .unknown => cumsumDimUnknown ops out input dim
+      | .other => cumsumDimGeneric ops out input dim) out input dim
 
 /--
 Julia source: base/accumulate.jl:69-120 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -892,9 +1371,10 @@ end
 ````
 -/
 def cumsumArray {Op A B I X Y P Init D : Type}
-    (ops : AccumulateOps Op A B I X Y P Init D) (input : A) (dim : D) : AccResult B := do
-  let out ← ops.similarPromoted ops.sumOp input none
-  cumsumBangArray ops out input dim
+    (ops : AccumulateOps Op A B I X Y P Init D) (input : A) (dim : D) : AccResult B :=
+  Source.cumsumArray (fun op input => pure (op, input))
+    (fun input pair => ops.similarPromoted pair.1 input none)
+    (cumsumBangArray ops) ops.sumOp input dim
 
 /--
 Julia source: base/accumulate.jl:149-149 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -904,7 +1384,7 @@ cumsum(x::AbstractVector) = cumsum(x, dims=1)
 -/
 def cumsumVectorDefault {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (input : A) : AccResult B :=
-  cumsumArray ops input ops.oneDim
+  Source.cumsumVectorDefault (fun input _ => cumsumArray ops input ops.oneDim) input
 
 -- Source: base/accumulate.jl:121-148 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- """
@@ -946,7 +1426,8 @@ cumsum(itr) = accumulate(add_sum, itr)
 -/
 def cumsumIterator {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (input : A) : AccResult B :=
-  ops.iteratorAccumulate ops.sumOp input ops.emptyKeywords
+  Source.cumsumIterator
+    (fun op input => ops.iteratorAccumulate op input ops.emptyKeywords) ops.sumOp input
 
 /--
 Julia source: base/accumulate.jl:153-161 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -965,7 +1446,9 @@ cumprod!(B::AbstractArray{T}, A; dims::Integer) where {T} =
 def cumprodBangArray {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) (dim : D) :
     AccResult B :=
-  accumulateBang ops ops.productOp out input (some dim) ops.emptyKeywords
+  Source.cumprodBangArray
+    (fun op out input dims => accumulateBang ops op out input dims ops.emptyKeywords)
+    ops.productOp out input dim
 
 /--
 Julia source: base/accumulate.jl:162-173 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -986,7 +1469,8 @@ cumprod!(y::AbstractVector, x::AbstractVector) = cumprod!(y, x, dims=1)
 -/
 def cumprodBangVector {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (out : B) (input : A) : AccResult B :=
-  cumprodBangArray ops out input ops.oneDim
+  Source.cumprodBangVector (fun out input _ => cumprodBangArray ops out input ops.oneDim)
+    out input
 
 /--
 Julia source: base/accumulate.jl:174-198 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1020,7 +1504,9 @@ end
 -/
 def cumprodArray {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (input : A) (dim : D) : AccResult B :=
-  accumulateArray ops ops.productOp input (some dim) ops.emptyKeywords
+  Source.cumprodArray
+    (fun op input dims => accumulateArray ops op input dims ops.emptyKeywords)
+    ops.productOp input dim
 
 /--
 Julia source: base/accumulate.jl:230-230 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1030,7 +1516,7 @@ cumprod(x::AbstractVector) = cumprod(x, dims=1)
 -/
 def cumprodVectorDefault {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (input : A) : AccResult B :=
-  cumprodArray ops input ops.oneDim
+  Source.cumprodVectorDefault (fun input _ => cumprodArray ops input ops.oneDim) input
 
 -- Source: base/accumulate.jl:199-229 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- 
@@ -1075,7 +1561,8 @@ cumprod(itr) = accumulate(mul_prod, itr)
 -/
 def cumprodIterator {Op A B I X Y P Init D : Type}
     (ops : AccumulateOps Op A B I X Y P Init D) (input : A) : AccResult B :=
-  ops.iteratorAccumulate ops.productOp input ops.emptyKeywords
+  Source.cumprodIterator
+    (fun op input => ops.iteratorAccumulate op input ops.emptyKeywords) ops.productOp input
 /-- The nested functions `f`, `g` and `h` of `_accumulate_promote_op`, passed to `promote_op` as
 function values. -/
 inductive PromoteOpMock where
@@ -1108,6 +1595,67 @@ inductive PromoteMockError where
   | accumulate (error : AccumulateError)
   | undefVarError (name : String)
   deriving Repr, DecidableEq
+
+namespace Source
+
+-- Source: base/accumulate.jl:461-464 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+--     function f(op, v, init)
+--         val = first(something(iterate(v)))
+--         return isnothing(init) ? Base.reduce_first(op, val) : op(init, val)
+--     end
+-- /Source
+def runF {m : Type → Type} [Monad m] [MonadExceptOf AccumulateError m]
+    {Op Iter X IterState Init R : Type} (iterate : Iter → m (Option (X × IterState)))
+    (isnothing : Init → m Bool) (reduceFirst : Op → X → m R)
+    (apply : Op → Init → X → m R) (op : Op) (values : Iter) (init : Init) : m R := do
+  let some (value, _) ← iterate values |
+    throw (.julia (.argumentError "No value arguments present"))
+  if ← isnothing init then reduceFirst op value else apply op init value
+
+-- Source: base/accumulate.jl:481-486 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+--     function h(op, v, r)
+--         for val in v
+--             r = op(r, val)
+--         end
+--         return r
+--     end
+-- /Source
+def runH {m : Type → Type} [Monad m] {Op Iter X R : Type} [ForIn m Iter X]
+    (apply : Op → R → X → m R) (op : Op) (values : Iter) (initial : R) : m R := do
+  let mut result := initial
+  for value in values do
+    result ← apply op result value
+  pure result
+
+/-- `g(op, v, r)`, lines 470–476. The undefined-local exception captures
+the task's current world age at the read of `k`. -/
+def runG {m : Type → Type} [Monad m] {Op Iter X R : Type} [ForIn m Iter X]
+    (apply : Op → R → X → m R) (worldAge : m (JInt .u64))
+    (undefinedLocal : String → JInt .u64 → String → m R)
+    (op : Op) (values : Iter) (initial : R) : m R := do
+  let mut last := none
+  for value in values do
+    last := some (← apply op initial value)
+  match last with
+  | some result => pure result
+  | none => undefinedLocal "k" (← worldAge) "local"
+
+/-- The inference queries in lines 488–490 use `TupleOrBottom` before
+calling the compiler, and the standard `promote_type` algorithm before
+the final query. `rule` supplies the selected promotion rules. -/
+def accumulatePromoteOp {Value : Type}
+    (typeof : Value → JuliaLean.base.promotion.PType)
+    (returnType : PromoteOpMock → JuliaLean.base.promotion.PType → JuliaLean.base.promotion.PType)
+    (rule : JuliaLean.base.promotion.PType → JuliaLean.base.promotion.PType →
+      Option JuliaLean.base.promotion.PType)
+    (op values init : Value) : JuliaLean.base.promotion.JlPartial JuliaLean.base.promotion.PType :=
+  let infer := JuliaLean.base.promotion.promoteOp JuliaLean.base.promotion.tupleOrBottom returnType
+  let r := infer .f [typeof op, typeof values, typeof init]
+  let k := infer .g [typeof op, typeof values, r]
+  (JuliaLean.base.promotion.promoteTypeValue rule r k).map fun joined =>
+    infer .h [typeof op, typeof values, joined]
+
+end Source
 
 
 /--
@@ -1164,10 +1712,9 @@ namespace PromoteOpMock
 variable {X T : Type}
 
 /-- `f(op, v, init)`: `first(something(iterate(v)))` reduced with `init`. -/
-def runF (o : PromoteOpOps X T) (op v init : X) : AccResult X := do
-  -- `something(nothing)` throws `ArgumentError`; `first` of the `(value, state)` tuple is `value`
-  let some val ← o.iterate v | .error (.julia (.argumentError "No value arguments present"))
-  if o.isnothing init then o.reduceFirst op val else o.call op init val
+def runF (o : PromoteOpOps X T) (op v init : X) : AccResult X :=
+  Source.runF (fun v => (fun item => item.map (fun value => (value, ()))) <$> o.iterate v)
+    (fun init => pure (o.isnothing init)) o.reduceFirst o.call op v init
 
 /-- `g(op, v, r)`: the last `op(r, val)`, with `k` unassigned when `v` is empty. -/
 def runG (o : PromoteOpOps X T) (op v r : X) : Except PromoteMockError X := do
@@ -1181,10 +1728,7 @@ def runG (o : PromoteOpOps X T) (op v r : X) : Except PromoteMockError X := do
 
 /-- `h(op, v, r)`: `r = op(r, val)` over `v`. -/
 def runH (o : PromoteOpOps X T) (op v r : X) : AccResult X := do
-  let mut r := r
-  for val in ← o.elements v do
-    r ← o.call op r val
-  pure r
+  Source.runH o.call op (← o.elements v) r
 
 end PromoteOpMock
 

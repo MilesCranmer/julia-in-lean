@@ -1,0 +1,59 @@
+id: extbase-once-thread-store-failure
+title: "OncePerThread hangs after an initializer result fails conversion"
+priority: P1
+kind: hang
+area: Channels
+files: [base/lock.jl]
+functions: ["(::OncePerThread)()", "getindex(::OncePerThread, ::Integer)", "init_perthread"]
+summary: |
+  An OncePerThread{Int} initializer that returns 1.5 raises InexactError while
+  storing its result, but leaves the per-thread slot in PerStateConcurrent.
+  The initializing call has already unwound, so every later call for that
+  thread spins forever waiting for a publisher that no longer exists.
+likelihood: |
+  Needs an initializer whose runtime result cannot be converted to the declared
+  OncePerThread element type. This can occur when an initializer's inferred or
+  data-dependent result differs from its declared cache type.
+maybe_intended: |
+  Raising InexactError for the bad result is expected. Leaving the slot marked
+  Concurrent after the initializing call exits is not: subsequent calls cannot
+  return or report the prior failure.
+reproducer: |
+  once = Base.OncePerThread{Int}(() -> 1.5)
+  tid = Threads.threadid()
+  try once[tid] catch error; @assert error isa InexactError; end
+  once[tid]  # spins forever
+output:
+  release: |
+    FIRST_CONVERSION_ERROR=true CALLS=1
+    second_call_timeout=true bound_seconds=3.0
+    REPRODUCED extbase-once-thread-store-failure (10/10 runs)
+  nightly: |
+    FIRST_CONVERSION_ERROR=true CALLS=1
+    second_call_timeout=true bound_seconds=3.0
+    REPRODUCED extbase-once-thread-store-failure (10/10 runs)
+reproduced: {release: true, nightly: true}
+expected: |
+  The failed initialization leaves a terminal error state, or permits a later
+  call to retry. A later call must not wait forever after the initializer exits.
+promised_by: |
+  The OncePerThread implementation's PerStateConcurrent branch assumes another
+  active call will publish completion (base/lock.jl:974-987). The public wrapper
+  is documented to run its initializer once per thread and return the cached T.
+cause: |
+  init_perthread marks ss[tid] PerStateConcurrent before invoking the callback.
+  Its catch at base/lock.jl:991-999 covers callback exceptions, but the typed
+  store `xs[tid] = result` at line 1003 occurs afterward. Conversion can throw
+  before ss[tid] is set to PerStateHasrun, and the finally only unlocks
+  PerThreadLock. No active initializer remains to change the Concurrent state.
+possible_fix: |
+  Cover result conversion and storage with the same failure transition as the
+  callback, setting the slot to PerStateErrored before rethrowing, or convert
+  before publishing PerStateConcurrent if the protocol permits it.
+duplicates:
+  issues:
+    - {number: 63400, state: open, relation: related}
+  queries: ["issues: OncePerThread InexactError", "issues: OncePerThread Concurrent conversion", "issues: OncePerThread wrong type", "issues: OncePerThread store failure hang", "issues: PerStateConcurrent", "prs: OncePerThread conversion", "prs: PerStateConcurrent"]
+lean:
+  property: JuliaLean.Interleave.ExtBase.Once.ThreadNoAbandonedInitialization
+  theorem: JuliaLean.Interleave.ExtBase.Once.threadNoAbandonedInitialization_refuted

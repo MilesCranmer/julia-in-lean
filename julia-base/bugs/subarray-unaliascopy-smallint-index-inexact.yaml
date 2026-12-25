@@ -1,0 +1,90 @@
+id: subarray-unaliascopy-smallint-index-inexact
+title: "@views broadcasting and Base.unaliascopy throw InexactError on small-integer index vectors longer than typemax(T)"
+priority: P2
+kind: wrong-exception
+area: SubArray
+files: [base/subarray.jl]
+functions: ["Base.unaliascopy(::SubArray)", "Base._trimmedindex(::AbstractArray{<:Real})"]
+summary: |
+  Unaliasing a SubArray whose index vector has a small integer element type
+  (such as Vector{UInt8} or Vector{Int8}) throws InexactError whenever the
+  index vector has more elements than typemax(eltype(idx)), even when every
+  index value is small and in bounds. For a = collect(1:256) and idx =
+  repeat(UInt8[1, 2], 128), a[1:256] .= a[idx] succeeds, while
+  @views a[1:256] .= a[idx] throws InexactError: trunc(UInt8, 256). Likewise
+  Base.unaliascopy(view([10, 20], fill(UInt8(1), 256))) throws InexactError
+  although collect(view([10, 20], fill(UInt8(1), 256))) succeeds.
+likelihood: |
+  Compact integer index arrays (UInt8/Int8/UInt16 lookup tables, palette or
+  categorical codes) routinely index small arrays with more than 127 or 255
+  elements. Any aliasing copyto! or @views broadcast involving such a view
+  crashes with InexactError.
+maybe_intended: ""
+reproducer: |
+  a = collect(1:256)
+  idx = repeat(UInt8[1, 2], 128)
+  a[1:256] .= a[idx]          # succeeds
+  @views a[1:256] .= a[idx]   # InexactError: trunc(UInt8, 256)
+
+  Base.unaliascopy(view([10, 20], fill(UInt8(1), 256)))  # InexactError: trunc(UInt8, 256)
+output:
+  release: |
+    without @views first 4 : [1, 2, 1, 2]
+    with    @views         : InexactError: trunc(UInt8, 256)
+    collect(view) length   : 256 first=10
+    Base.unaliascopy(view) : InexactError: trunc(UInt8, 256)
+    REPRODUCED subarray-unaliascopy-smallint-index-inexact
+  nightly: |
+    without @views first 4 : [1, 2, 1, 2]
+    with    @views         : InexactError: trunc(UInt8, 256)
+    collect(view) length   : 256 first=10
+    Base.unaliascopy(view) : InexactError: trunc(UInt8, 256)
+    REPRODUCED subarray-unaliascopy-smallint-index-inexact
+reproduced: {release: true, nightly: true}
+expected: |
+  @views a[1:256] .= a[idx] should match a[1:256] .= a[idx], and
+  Base.unaliascopy(view(small, idx1)) should return an unaliased SubArray with
+  the same 256 elements as view(small, idx1).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/abstractarray.jl:1582-1583 documents unaliascopy(A) as returning a copy
+  of A with the same type and logical values that does not alias A, and
+  base/views.jl:297-303 documents @views as converting slices to views without
+  changing broadcast results. Indexing an array with Vector{UInt8} of length
+  256 whose entries are all 1 or 2 is completely valid.
+cause: |
+  The trimming optimization in unaliascopy(V::SubArray) at base/subarray.jl:119-131
+  allocates a packed destination of size _trimmedshape(V.indices...) = (length(idx),)
+  (line 136) and rewrites each array index via _trimmedindex(i) at line 153:
+      _trimmedindex(i::AbstractArray{<:ScalarIndex}) =
+          oftype(i, reshape(eachindex(IndexLinear(), i), axes(i)))
+  This attempts to convert every linear position 1:length(i) into eltype(i)
+  (UInt8), throwing InexactError whenever length(i) > typemax(eltype(i)).
+  Because unaliascopy must return typeof(V), trimming cannot pack a
+  Vector{UInt8} of length > 255 into a 1:length(i) Vector{UInt8}.
+possible_fix: |
+  Fall back to the untrimmed generic unaliascopy(V) (copying V.parent and
+  V.indices, line 115) whenever any trimmed index dimension exceeds
+  typemax(eltype(i)), or only trim index arrays whose original parent axis is
+  larger than typemax(eltype(i)) cannot hold.
+duplicates:
+  issues:
+    - {number: 54100, state: open, relation: related}
+    - {number: 47644, state: closed, relation: related}
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "unaliascopy"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "_trimmedindex"'
+    - 'gh issue list -R JuliaLang/julia --state all --search "unaliascopy InexactError"'
+  notes: |
+    No exact upstream duplicate found. Issue #54100 concerns custom
+    OrdinalRange subtypes in unaliascopy; issue #47644 concerned
+    CartesianIndex{1} conversion in _trimmedindex.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArrayAliasing.SubArrayUnaliasCopyUInt8.SubArrayUnaliasCopySucceeds
+  theorem: JuliaLean.Proofs.Bugs.ArrayAliasing.SubArrayUnaliasCopyUInt8.subArrayUnaliasCopySucceeds_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.SubArrayUnaliasCopyUInt8.subArrayUnaliasCopySucceeds_refuted
+    - JuliaLean.Proofs.Bugs.ArrayAliasing.SubArrayUnaliasCopyUInt8.subArrayUnaliasCopySucceeds_reasonable_refuted
+    General lemma: trimmedIndex_inexact_of_gt_max in
+    JuliaLean/Proofs/Bugs/ArrayAliasing.lean.

@@ -1,0 +1,66 @@
+id: rooting-abstractarray-pointer-conversion
+title: "pointer(::AbstractArray) drops storage owned by cconvert result"
+priority: P1
+kind: wrong-result
+area: GC
+files: [base/abstractarray.jl]
+functions: ["pointer(::AbstractArray)", "pointer(::AbstractArray, ::Integer)"]
+summary: |
+  This is open issue #59685. The generic AbstractArray pointer fallback immediately
+  applies unsafe_convert to cconvert and returns only the raw pointer. If a valid
+  custom cconvert method allocates temporary backing storage, preserving the
+  original array does not keep that storage alive. The reproducer shows
+  the failure under normal and multi-threaded GC on release and nightly.
+likelihood: |
+  This requires an AbstractArray extension whose pointer conversion owns temporary
+  storage. Such conversions are uncommon but are an explicitly supported reason for
+  the two-stage cconvert and unsafe_convert protocol.
+maybe_intended: |
+  pointer is unsafe and callers must preserve the array, but the documented caller
+  discipline cannot preserve an unnamed cconvert result discarded inside Base.
+reproducer: |
+  A custom AbstractVector cconvert method returns a fresh owner with a copied byte
+  buffer. Its finalizer overwrites and retains that buffer. The reproducer preserves
+  the original vector across forced collections and then reads the returned pointer;
+  it observes the finalizer's overwrite under normal and multi-threaded GC settings.
+output:
+  release: |
+    REPRODUCED rooting-abstractarray-pointer-conversion
+  nightly: |
+    REPRODUCED rooting-abstractarray-pointer-conversion
+reproduced: {release: true, nightly: true}
+expected: |
+  The backing storage represented by the cconvert result must remain alive for the
+  documented pointer-use interval, or the generic pointer method must reject
+  conversions whose lifetime cannot be tied to the preserved AbstractArray.
+promised_by: |
+  The calling-C manual says cconvert may allocate memory and return an object that
+  owns it, and that the conversion result must remain referenced while the pointer is
+  used (doc/src/manual/calling-c-and-fortran-code.md:245-275,843-851).
+cause: |
+  base/abstractarray.jl:1279 composes unsafe_convert with cconvert in one expression
+  and returns only the resulting Ptr. The cconvert owner is no longer available for
+  GC preservation after pointer returns. The indexed method at lines 1280-1283
+  inherits the same lifetime failure.
+possible_fix: |
+  Remove the generic composition or change the pointer-conversion interface so the
+  caller can retain the cconvert owner for the complete pointer-use interval. Merely
+  preserving the temporary inside pointer is insufficient after pointer returns.
+duplicates:
+  issues:
+    - {number: 59685, state: open, relation: duplicate}
+    - {number: 63436, state: open, relation: related}
+    - {number: 51764, state: closed, relation: related}
+  search_notes: |
+    Issue #59685 is the existing open report. A fix is pending in open PR
+    #63436; PR #51764 introduced the related cconvert composition.
+  queries:
+    - "pointer cconvert AbstractArray GC preserve"
+    - "unsafe_convert cconvert temporary pointer GC"
+    - "generic pointer fallback cconvert result"
+    - "GC.@preserve pointer AbstractArray"
+    - "cconvert pointer"
+    - "pointer AbstractArray cconvert"
+lean:
+  property: JuliaLean.Rooting.AbstractArrayPointerRooted
+  theorem: JuliaLean.Rooting.abstractArrayPointerRooted_refuted

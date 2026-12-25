@@ -90,4 +90,7 @@ duplicates:
     range findfirst and proposes unsigned-distance arithmetic. It remains open.
 lean:
   property: JuliaLean.Proofs.base.array.RangeTargetSearchSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group2.ArrayRangeTargetSearchOverflow_refuted
+  theorem: JuliaLean.Derived.Topic4.Group2.ArrayRangeTargetSearchOverflow_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.RangeTargetSearchSpecReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

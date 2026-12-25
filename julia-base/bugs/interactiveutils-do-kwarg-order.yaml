@@ -1,0 +1,113 @@
+id: interactiveutils-do-kwarg-order
+title: "@which, @code_typed, @code_lowered, @edit, and @less misplace the do-block closure after positional arguments when keyword arguments precede ';'"
+priority: P1
+kind: wrong-result
+area: InteractiveUtils
+files: [stdlib/InteractiveUtils/src/macros.jl]
+functions:
+  - "InteractiveUtils.gen_call_with_extracted_types"
+  - "InteractiveUtils.@which"
+  - "InteractiveUtils.@code_typed"
+  - "InteractiveUtils.@code_lowered"
+  - "InteractiveUtils.@code_warntype"
+  - "InteractiveUtils.@code_llvm"
+  - "InteractiveUtils.@code_native"
+  - "InteractiveUtils.@edit"
+  - "InteractiveUtils.@less"
+  - "InteractiveUtils.@functionloc"
+  - "InteractiveUtils.@methods"
+summary: |
+  In Julia, a `do`-block call `f(args..., k=v) do y; ... end` always passes the anonymous
+  closure as the first positional argument (`f(y -> ..., args...; k=v)`), whether keyword
+  arguments are written before or after a semicolon. However, `gen_call_with_extracted_types`
+  (`stdlib/InteractiveUtils/src/macros.jl:403-412`), which backs `@which`, `@code_typed`,
+  `@code_lowered`, `@code_warntype`, `@code_llvm`, `@code_native`, `@edit`, `@less`,
+  `@functionloc`, and `@methods`, computes the insertion index via:
+    `i = findlast(a -> isexpr(a, :kw) || isexpr(a, :parameters), ex0.args[1].args)`
+    `insert!(args, isnothing(i) ? 2 : 1 + i, ex0.args[2])`
+  Because `:kw` nodes appear *after* positional arguments (unlike `:parameters`, which appears at
+  index 2 before positional arguments), any call with a comma-separated keyword argument such as
+  `f(10, k=1) do y; y * 2; end` or `f(10, k=1; ) do y; y * 2; end` inserts the `do` closure
+  *after* the positional arguments, transforming `f(10, k=1) do y; ... end` into
+  `f(10, y -> ...; k=1)`. Consequently, reflection macros silently inspect the wrong method when
+  an overload with swapped argument types exists, or fail with
+  `ErrorException("no unique matching method found for the specified argument types")` when only
+  `f(::Function, ...)` is defined.
+likelihood: |
+  High in everyday Julia code: writing keyword arguments with a comma in `do`-block calls (for
+  example `open("file", lock=false) do io ... end`, `map(xs, ...) do x ... end`, or custom APIs
+  `f(x, k=1) do y ... end`) is valid, idiomatic Julia, and inspecting such calls with `@which`,
+  `@code_typed`, `@edit`, or `@less` silently picks the wrong method or errors.
+maybe_intended: ""
+reproducer: |
+  using InteractiveUtils
+
+  f_swap(g::Function, x::Int; k::Int=0) = (:correct_fn_first, g(x) + k)
+  f_swap(x::Int, g::Function; k::Int=0) = (:wrong_int_first, g(x) + k)
+  f_only(g::Function, x::Int; k::Int=0) = g(x) + k
+
+  f_swap(10, k=1) do y; y * 2; end         # returns (:correct_fn_first, 21)
+  @which f_swap(10, k=1) do y; y * 2; end  # wrongly returns f_swap(::Int, ::Function; k)
+  @which f_swap(10; k=1) do y; y * 2; end  # correctly returns f_swap(::Function, ::Int; k)
+  @which f_only(10, k=1) do y; y * 2; end  # throws ErrorException: no unique matching method found
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    f_swap(10, k=1) do ... actual result   = (:correct_fn_first, 21)
+    @which f_swap(10, k=1) do ...          = kwcall(::NamedTuple, ::typeof(f_swap), x::Int64, g::Function) @ Main repro/interactiveutils-do-kwarg-order.jl:5
+    @which f_swap(10; k=1) do ...          = kwcall(::NamedTuple, ::typeof(f_swap), g::Function, x::Int64) @ Main repro/interactiveutils-do-kwarg-order.jl:4
+    @which f_swap(10, k=1; ) do ...        = kwcall(::NamedTuple, ::typeof(f_swap), x::Int64, g::Function) @ Main repro/interactiveutils-do-kwarg-order.jl:5
+    @code_typed f_swap(10, k=1) return ty  = Tuple{Symbol, Int64}
+    @code_typed f_swap(10; k=1) return ty  = Tuple{Symbol, Int64}
+    @which f_only(10, k=1) do ...          = ErrorException: ErrorException("no unique matching method found for the specified argument types")
+    REPRODUCED interactiveutils-do-kwarg-order
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    f_swap(10, k=1) do ... actual result   = (:correct_fn_first, 21)
+    @which f_swap(10, k=1) do ...          = kwcall(::NamedTuple, ::typeof(f_swap), x::Int64, g::Function) @ Main repro/interactiveutils-do-kwarg-order.jl:5
+    @which f_swap(10; k=1) do ...          = kwcall(::NamedTuple, ::typeof(f_swap), g::Function, x::Int64) @ Main repro/interactiveutils-do-kwarg-order.jl:4
+    @which f_swap(10, k=1; ) do ...        = kwcall(::NamedTuple, ::typeof(f_swap), x::Int64, g::Function) @ Main repro/interactiveutils-do-kwarg-order.jl:5
+    @code_typed f_swap(10, k=1) return ty  = Tuple{Symbol, Int64}
+    @code_typed f_swap(10; k=1) return ty  = Tuple{Symbol, Int64}
+    @which f_only(10, k=1) do ...          = ErrorException: ErrorException("no unique matching method found for the specified argument types")
+    REPRODUCED interactiveutils-do-kwarg-order
+reproduced: {release: true, nightly: true}
+expected: |
+  `@which f_swap(10, k=1) do y; y * 2; end` and `@which f_swap(10, k=1; ) do y; y * 2; end`
+  should return the same `f_swap(g::Function, x::Int; k::Int=0)` method as
+  `@which f_swap(10; k=1) do y; y * 2; end`, and `@which f_only(10, k=1) do y; y * 2; end`
+  should return `f_only(g::Function, x::Int; k::Int=0)`.
+promised_by: |
+  Docstrings of `@which`, `@code_typed`, `@edit`, `@less`, and `gen_call_with_extracted_types`
+  (`stdlib/InteractiveUtils/src/macros.jl:404,698-704`): `@which` "returns the `Method` object
+  for the method that would be called for those arguments", and line 404 explicitly states
+  `Normalize f(args...) do ... end calls to f(do_anonymous_function, args...)`, matching Julia's
+  `do`-block lowering where the anonymous function is always the first positional argument.
+cause: |
+  In `stdlib/InteractiveUtils/src/macros.jl:408-410`,
+  `i = findlast(a -> isexpr(a, :kw) || isexpr(a, :parameters), ex0.args[1].args)` searches for
+  the last `:kw` or `:parameters` node instead of checking only for a leading `:parameters` node
+  at index 2. When pre-semicolon `:kw` arguments follow positional arguments, `1 + i` places
+  `ex0.args[2]` after those positional arguments rather than before them.
+possible_fix: |
+  Insert `ex0.args[2]` at index 3 if `length(args) >= 2 && isexpr(args[2], :parameters)`, and
+  at index 2 otherwise (matching Julia lowering of `:do` expressions).
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia InteractiveUtils "do" keyword OR gen_call_with_extracted_types "do"'
+    - 'JuliaLang/julia "gen_call_with_extracted_types" "do" OR "ill-formed do call"'
+    - 'JuliaLang/julia prs: gen_call_with_extracted_types "do"'
+    - 'JuliaLang/julia in:title "@which"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.InteractiveUtilsDoKwargOrder.DoCallNormalizationMatchesLowering
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.InteractiveUtilsDoKwargOrder.DoCallNormalizationMatchesLowering_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.InteractiveUtilsDoKwargOrder.DoCallNormalizationMatchesLowering_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.InteractiveUtilsDoKwargOrder.DoCallNormalizationMatchesLoweringReasonable_refuted
+    Also proved concrete witnesses `witness_do_comma_kw_swaps_args` and
+    `witness_do_params_and_comma_kw_swaps_args` in
+    JuliaLean/Proofs/Bugs/DatesTestShow.lean.

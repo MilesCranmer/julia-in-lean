@@ -1,0 +1,101 @@
+id: statistics-cov-empty-observations-negzero
+title: "Statistics.cov returns finite -0.0 instead of NaN on empty Float64[] and 0×k matrices with corrected=true"
+priority: P1
+kind: wrong-result
+area: Statistics
+files: [stdlib/Statistics/src/Statistics.jl]
+functions:
+  - "Statistics.cov(x::AbstractVector; corrected::Bool=true)"
+  - "Statistics.cov(X::AbstractMatrix; dims::Int=1, corrected::Bool=true)"
+  - "Statistics.covzm(x::AbstractVector; corrected::Bool=true)"
+  - "Statistics.covzm(x::AbstractMatrix, vardim::Int=1; corrected::Bool=true)"
+summary: |
+  Computing the sample covariance with default `corrected=true` on 0 observations silently
+  returns finite `-0.0` instead of `NaN`: `cov(Float64[]) === -0.0` and
+  `cov(zeros(0, 2)) == [-0.0 -0.0; -0.0 -0.0]`. By contrast, `var(Float64[]) === NaN`,
+  `var(zeros(0, 2); dims=1) == [NaN NaN]`, `cov(zeros(1, 2)) == [NaN NaN; NaN NaN]`,
+  `cov(Float64[]; corrected=false) === NaN`, and
+  `cov(zeros(0, 2); corrected=false) == [NaN NaN; NaN NaN]`. The cause is `Statistics.jl:550`
+  and `555-556`, which divide `unscaled_covzm` (`+0.0`) by `n - Int(corrected) = 0 - 1 = -1`
+  without checking `n == 0`: in IEEE-754 arithmetic, `+0.0 / (-1)` and `+0.0 * (1 // -1)`
+  both produce finite `-0.0`, silently masking an undefined empty-sample covariance as a
+  valid zero covariance matrix.
+likelihood: |
+  Common in data pipelines where filtered subsets or time windows can contain 0 rows:
+  `cov(X)` silently returns a finite zero covariance matrix `[-0.0 -0.0; -0.0 -0.0]`
+  instead of `NaN`, whereas `var(X; dims=1)` and `cov(X; corrected=false)` return `NaN`
+  and downstream checks (`any(isnan, Σ)`) fail to detect the missing data.
+maybe_intended: ""
+reproducer: |
+  using Statistics
+  cov(Float64[])                     # -0.0  (expected NaN)
+  cov(Float64[]; corrected=false)    # NaN
+  var(Float64[])                     # NaN
+  cov(zeros(0, 2))                   # [-0.0 -0.0; -0.0 -0.0]  (expected [NaN NaN; NaN NaN])
+  cov(zeros(0, 2); corrected=false)  # [NaN NaN; NaN NaN]
+  cov(zeros(1, 2))                   # [NaN NaN; NaN NaN]
+  var(zeros(0, 2); dims=1)           # [NaN NaN]
+output:
+  release: |
+    cov(Float64[])                     => -0.0
+    cov(Float64[]; corrected=false)    => NaN
+    var(Float64[])                     => NaN
+    cov(zeros(0, 2))                   => [-0.0 -0.0; -0.0 -0.0]
+    cov(zeros(0, 2); corrected=false)  => [NaN NaN; NaN NaN]
+    cov(zeros(1, 2))                   => [NaN NaN; NaN NaN]
+    var(zeros(0, 2); dims=1)           => [NaN NaN]
+    REPRODUCED statistics-cov-empty-observations-negzero
+  nightly: |
+    cov(Float64[])                     => -0.0
+    cov(Float64[]; corrected=false)    => NaN
+    var(Float64[])                     => NaN
+    cov(zeros(0, 2))                   => [-0.0 -0.0; -0.0 -0.0]
+    cov(zeros(0, 2); corrected=false)  => [NaN NaN; NaN NaN]
+    cov(zeros(1, 2))                   => [NaN NaN; NaN NaN]
+    var(zeros(0, 2); dims=1)           => [NaN NaN]
+    REPRODUCED statistics-cov-empty-observations-negzero
+reproduced: {release: true, nightly: true}
+expected: |
+  `cov(Float64[])` should return `NaN` and `cov(zeros(0, 2))` should return
+  `[NaN NaN; NaN NaN]`, matching `var(Float64[])`, `var(zeros(0, 2); dims=1)`,
+  `cov(zeros(1, 2))`, and `cov(zeros(0, 2); corrected=false)`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  Sample covariance of a vector equals its sample variance (`cov(x) == var(x)`), and the
+  diagonal of `cov(X)` equals `var(X; dims=1)`. `Statistics.var` explicitly guards `n <= 1`
+  (when `corrected=true`) and `n == 0` (when `corrected=false`) to return `NaN`, and
+  `cov` with `n = 1, corrected = true` or `n = 0, corrected = false` already returns `NaN`.
+cause: |
+  `stdlib/Statistics/src/Statistics.jl:550-558`:
+      covzm(x::AbstractVector; corrected::Bool=true) = unscaled_covzm(x) / (length(x) - Int(corrected))
+      function covzm(x::AbstractMatrix, vardim::Int=1; corrected::Bool=true)
+          C = unscaled_covzm(x, vardim)
+          T = promote_type(typeof(first(C) / 1), eltype(C))
+          A = convert(AbstractMatrix{T}, C)
+          b = 1//(size(x, vardim) - corrected)
+          A .= A .* b
+          return A
+      end
+  When `n == 0` and `corrected == true`, `n - corrected == -1`, so `unscaled_covzm` (`+0.0`)
+  is divided by `-1` (or multiplied by `1 // -1`), yielding finite `-0.0` instead of `NaN`.
+possible_fix: |
+  Guard `n <= Int(corrected)` (or clamp the denominator with `max(n - Int(corrected), 0)`
+  so `n = 0` divides by `0` / fills with `NaN`), matching `var` and `cov(..., corrected=false)`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "cov zeros(0 OR cov empty matrix"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "covzm OR cov(zeros(0 OR cov BoundsError"'
+    - 'gh issue list -R JuliaStats/Statistics.jl --state all --limit 20 --search "cov empty OR covzm OR cor empty OR cov BoundsError"'
+    - 'gh issue list -R JuliaStats/Statistics.jl --state all --limit 20 --search "cov(Float64[]) OR cov empty OR -0.0"'
+  notes: |
+    No matching upstream issue or PR found in either JuliaLang/julia or JuliaStats/Statistics.jl.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovEmptyObservationsNegZero.CovMatchesVarOnZeroSample
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovEmptyObservationsNegZero.covMatchesVarOnZeroSample_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovEmptyObservationsNegZero.covMatchesVarOnZeroSample_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.StatisticsCovEmptyObservationsNegZero.covMatchesVarOnZeroSample_reasonable_refuted
+    Witness theorem: cov_empty_negzero in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

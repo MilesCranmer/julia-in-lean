@@ -57,5 +57,8 @@ duplicates:
     - "Web: site:github.com/JuliaLang/julia power_by_squaring zero overflow"
 lean:
   property: JuliaLean.Proofs.base.rational.Models1Group20.PowerNativeComplexIntegerCorrect
-  theorem: JuliaLean.ChatGPT.Batch10.Group2.Models1G20PowerNativeComplexInteger_refuted
+  theorem: JuliaLean.Derived.Topic10.Group2.Models1G20PowerNativeComplexInteger_refuted
+  notes: |
+    JuliaLean.Proofs.base.rational.Models1Group20.PowerNativeRationalCorrectReasonable_refuted
+    (`JuliaLean/Proofs/base/rational/RationalRangesAndRounding.lean`) compiles with the same witness.
 covers: [rational-power-native-rational-integer]

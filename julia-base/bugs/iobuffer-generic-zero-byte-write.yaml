@@ -1,0 +1,105 @@
+id: iobuffer-generic-zero-byte-write
+covers: [iobuffers-no-out-of-bounds]
+title: "Zero-byte writes to a generic IOBuffer read past the source and overwrite its backing view"
+priority: P1
+kind: crash
+area: IOBuffers
+files: [base/iobuffer.jl, base/io.jl, base/strings/io.jl]
+functions: ["_unsafe_write(::AbstractVector{UInt8}, ::Ptr{UInt8}, ::Int, ::UInt)", "unsafe_write(::GenericIOBuffer, ::Ptr{UInt8}, ::UInt)", "write", "print"]
+summary: |
+  A zero-byte write to an IOBuffer backed by a non-dense AbstractVector enters
+  a loop intended to run zero times, but unsigned underflow makes its range
+  0:typemax(UInt). Public calls such as write(io, UInt8[]), write(io, ""), and
+  print(io, "") therefore read beyond the empty source, overwrite bytes in the
+  buffer's backing view, and eventually throw BoundsError. With an eight-byte
+  backing view and an empty view into a controlled nine-byte source, the call
+  copies the first eight source bytes and reads the ninth before the failed
+  destination store, while still reporting position zero.
+likelihood: |
+  Empty writes and prints are routine. The defect requires an IOBuffer backed
+  by a non-dense AbstractVector{UInt8}, such as a view with vector indices;
+  IOBuffer explicitly accepts AbstractVector storage. A one-byte backing view
+  already causes a BoundsError and mutation. A longer view copies more memory
+  from beyond the logical source before throwing.
+maybe_intended: |
+  No. A zero-byte write should return zero and leave the stream unchanged.
+  IOBuffer's warning that it owns writable scratch storage does not permit an
+  empty write to mutate that storage or read outside its source. Dense and
+  Vector-backed IOBuffer storage already returns zero for the same calls.
+reproducer: |
+  src = UInt8[41, 42]
+  out = UInt8[0]
+  io = IOBuffer(view(out, [1]); write=true)
+  GC.@preserve src unsafe_write(io, pointer(src), UInt(0)) # BoundsError; out == [41]
+
+  controlled = UInt8.(41:49)
+  out8 = zeros(UInt8, 8)
+  io8 = IOBuffer(view(out8, collect(1:8)); write=true)
+  write(io8, view(controlled, 1:0)) # BoundsError; out8 == controlled[1:8]
+output:
+  release: |
+    unsafe_write(io, pointer(src), UInt(0)) => BoundsError; out = UInt8[0x29]; position = 0
+    write(io, UInt8[]) => BoundsError; out = UInt8[0x00]; position = 0
+    write(io, view(src, 1:0)) => BoundsError; out = UInt8[0x29]; position = 0
+    write(io, "") => BoundsError; out = UInt8[0x00]; position = 0
+    print(io, "") => BoundsError; out = UInt8[0x00]; position = 0
+    write(io, src[1:0]) on a Vector-backed buffer => 0
+    write(io, empty view with 9-byte parent) => BoundsError; out = UInt8[0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30]; position = 0
+    REPRODUCED iobuffer-generic-zero-byte-write
+  nightly: |
+    unsafe_write(io, pointer(src), UInt(0)) => BoundsError; out = UInt8[0x29]; position = 0
+    write(io, UInt8[]) => BoundsError; out = UInt8[0x00]; position = 0
+    write(io, view(src, 1:0)) => BoundsError; out = UInt8[0x29]; position = 0
+    write(io, "") => BoundsError; out = UInt8[0x00]; position = 0
+    print(io, "") => BoundsError; out = UInt8[0x00]; position = 0
+    write(io, src[1:0]) on a Vector-backed buffer => 0
+    write(io, empty view with 9-byte parent) => BoundsError; out = UInt8[0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30]; position = 0
+    REPRODUCED iobuffer-generic-zero-byte-write
+reproduced: {release: true, nightly: true}
+expected: |
+  Every zero-length write should return 0 (and print should return nothing),
+  without reading source memory, changing the backing array, or moving the
+  IOBuffer position.
+promised_by: |
+  The write docstring at base/io.jl:267-271 says write copies a value's binary
+  representation and returns the number of bytes written. The unsafe_write
+  docstring at base/io.jl:327-334 says it copies exactly nbytes from its source.
+  The IOBuffer constructor at base/iobuffer.jl:173-180 accepts any
+  AbstractVector{UInt8}. A zero-byte source has no byte that may be loaded.
+cause: |
+  unsafe_write at base/iobuffer.jl:902-920 computes to_write == 0 and dispatches
+  to the AbstractVector helper. At lines 923-928, that helper loops over
+  `0:nb-1`; when nb is UInt(0), subtraction wraps and the range becomes
+  `0:typemax(UInt)`. Each iteration loads from p before calling setindex!, so
+  an N-byte destination causes N successful out-of-contract source loads and
+  stores, then one further source load before the destination BoundsError.
+  String writes at base/strings/io.jl:242-246 and contiguous array writes at
+  base/io.jl:940-952 pass their zero lengths through unsafe_write.
+possible_fix: |
+  Return immediately from the AbstractVector helper when nb is zero, or use a
+  loop form whose zero-length UInt range is empty, matching the dense helper's
+  UInt(1):nb loop.
+duplicates:
+  issues: []
+  prs:
+    - {number: 57570, state: merged, relation: introduced}
+  queries:
+    - "IOBuffer SubArray write empty"
+    - "unsafe_write nb=0"
+    - "_unsafe_write AbstractVector"
+    - "IOBuffer view write BoundsError"
+    - "IOBuffer zero length write"
+    - "IOBuffer empty string write"
+    - "unsafe_write zero bytes"
+    - "IOBuffer non-dense view write"
+  notes: |
+    No direct duplicate was found. PR #57570 introduced the generic
+    AbstractVector helper while refactoring IOBuffer. The report
+    bugs/iobuffers-view-grow.yaml concerns growth and take! failures on the same
+    accepted SubArray storage, rather than zero-byte writes or source over-read.
+lean:
+  property: JuliaLean.Proofs.base.iobuffer.NoOutOfBounds
+  theorem: JuliaLean.Proofs.base.iobuffer.noOutOfBounds_refuted
+  notes: |
+    The compiled registry refutation uses this report's zero-byte unsafe_write
+    witness on IOBuffer(view(out, [1]); write=true).

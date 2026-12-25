@@ -1,59 +1,109 @@
 id: ranges-collect-full-width-crash
-title: "collect(typemin(Int):typemax(Int)) segfaults: Array(r) writes past a vector sized by the wrapped length"
+covers:
+  - arrayops-unique
+  - set-allunique-generic
+  - set-allunique-mapped
+title: "A full-width UnitRange has length zero, causing memory corruption and wrong comparisons"
 priority: P1
 kind: crash
 area: Ranges
-files: [base/range.jl]
-functions: ["Array{T,1}(::AbstractRange{T})", "collect(::AbstractRange)"]
+files: [base/range.jl, base/abstractarray.jl, base/iterators.jl, base/generator.jl, base/set.jl]
+functions: ["length(::UnitRange)", "cmp(::AbstractVector, ::AbstractVector)", "cmp(::T, ::T) where T<:AbstractRange", "isless(::AbstractVector, ::AbstractVector)", "length(::Iterators.Take)", "collect(::AbstractRange)", "collect(::Iterators.Take)", "allunique", "allequal"]
 summary: |
-  For a range with 2^64 elements, length(r) wraps to 0. Array(r) allocates a
-  vector of length(r) slots and then stores every iterated element with
-  @inbounds, so it writes far past the empty vector and Julia crashes with
-  signal 11. Memory unsafety from plain Base code without user @inbounds.
+  For a range with 2^64 elements, length(r) wraps to zero. Array(r) allocates
+  no storage and then writes every iterated element with @inbounds, so collecting
+  the range writes out of bounds and crashes. Comparison with a one-element
+  prefix returns the reversed ordering on Julia 1.13.2 and throws BoundsError on
+  nightly. The same false length propagates through Iterators.take(r, 2):
+  iteration produces two values, while length is zero, collect throws because
+  its destination is too short, and allunique and allequal incorrectly take
+  their zero-or-one-element shortcuts.
 likelihood: |
   Needs a full-width 64-bit (or 128-bit) range such as typemin(Int):typemax(Int)
-  or 0:typemax(UInt); such ranges are easy to write, but collecting one is
-  never useful. Rated P1 because the input is extreme; memory unsafety would
-  justify P0 if crashes on edge inputs count as P0.
+  or 0:typemax(UInt). Collecting the whole range is not useful, but comparing it,
+  taking its first few elements, and applying ordinary predicates are reasonable.
+  The direct collect path remains P1 because plain Base code writes out of bounds.
 maybe_intended: ""
 reproducer: |
-  r = typemin(Int):typemax(Int)
-  println("length(r) = ", length(r), ", isempty(r) = ", isempty(r))
-  cmd = `$(Base.julia_cmd()) --startup-file=no -e 'collect(typemin(Int):typemax(Int)); println("collect returned")'`
-  p = run(pipeline(ignorestatus(cmd); stdout=devnull, stderr=devnull))
-  println("child exit code = ", p.exitcode, ", signal = ", p.termsignal)
-  length(r) == 0 && !isempty(r) && (p.termsignal != 0 || p.exitcode != 0) &&
-      println("REPRODUCED ranges-collect-full-width-crash")
+  Run repro/ranges-collect-full-width-crash.jl. It checks comparison with the
+  one-element prefix and the two-element Take consequences in-process, then
+  launches collection of the full range in a child process so the memory-unsafe
+  failure cannot kill the parent.
 output:
   release: |
     length(r) = 0, isempty(r) = false
+    length(t) = 0
+    collect(filter(_ -> true, t)) = [-9223372036854775808, -9223372036854775807]
+    collect(t) = ArgumentError("destination has fewer elements than required")
+    allunique(Base.Generator(_ -> 0, t)) = true
+    allunique(_ -> 0, t) = true
+    allequal(t) = true
+    cmp(r, singleton) = -1
+    cmp(singleton, r) = 1
+    isless(singleton, r) = false
+    cmp(1:3, 1:1) = 1
     child exit code = 0, signal = 11
     REPRODUCED ranges-collect-full-width-crash
   nightly: |
     length(r) = 0, isempty(r) = false
+    length(t) = 0
+    collect(filter(_ -> true, t)) = [-9223372036854775808, -9223372036854775807]
+    collect(t) = ArgumentError("destination has fewer elements than required")
+    allunique(Base.Generator(_ -> 0, t)) = true
+    allunique(_ -> 0, t) = true
+    allequal(t) = true
+    cmp(r, singleton) = BoundsError: attempt to access 0-element UnitRange{Int64} at index [0]
+    cmp(singleton, r) = BoundsError: attempt to access 1-element UnitRange{Int64} at index [0]
+    isless(singleton, r) = BoundsError: attempt to access 1-element UnitRange{Int64} at index [0]
+    cmp(1:3, 1:1) = 1
     child exit code = 0, signal = 11
     REPRODUCED ranges-collect-full-width-crash
 reproduced: {release: true, nightly: true}
 expected: |
-  An OverflowError or OutOfMemoryError (the result cannot be allocated), never
-  a segmentation fault.
+  Operations must not trust a wrapped range length. Full collection should raise
+  OverflowError or OutOfMemoryError rather than write out of bounds. The full
+  range is lexicographically greater than its one-element prefix, so cmp must
+  return 1 and -1 in the two directions and isless(prefix, full) must be true.
+  Taking two elements should report length two and collect them; mapping both to
+  zero should make allunique false, and the two unequal range values should make
+  allequal false.
 promised_by: |
-  Invariant: Base code must not perform out-of-bounds stores; the @inbounds
-  loop at base/range.jl:1427-1430 is only safe if iteration yields at most
-  length(r) elements.
+  The isless(AbstractVector, AbstractVector) docstring at
+  base/abstractarray.jl:3142-3144 promises lexicographic element comparison after
+  starting indices. Iterators.take at base/iterators.jl:788-792 says it generates
+  at most the first n elements. allunique and allequal at base/set.jl:481-488 and
+  610-617 define results over iterated values. Base code must never perform the
+  out-of-bounds stores reached by collecting the full range.
 cause: |
-  base/range.jl:1425 allocates Vector{T}(undef, length(r)); for
-  typemin(Int):typemax(Int), length (base/range.jl:794-803) returns 0 because
-  oneunit + (stop - start) wraps. The loop at base/range.jl:1427-1430 iterates
-  all 2^64 elements and stores them with @inbounds a[i] = x.
+  UnitRange length at base/range.jl:794-803 wraps oneunit + (stop - start) to
+  zero. On Julia 1.13.2, base/abstractarray.jl:3026-3035 compares the iterated
+  common prefix and then compares the wrapped lengths, reversing this prefix
+  ordering. Nightly PR #60337 added base/range.jl:1195-1203; it chooses
+  min(lastindex(r1), lastindex(r2)) as the last shared index, gets zero from the
+  full-width range, and indexes both ranges at zero. base/iterators.jl:823
+  computes Take length as the minimum of the wrapped zero and two even though
+  iteration at lines 827-832 yields two values. Generator copies the false length
+  at base/generator.jl:52. allunique and allequal trust lengths below two at
+  base/set.jl:515-520 and 648-655. Full range collection allocates length(r) slots
+  and writes iteration results @inbounds at base/range.jl:1425-1430.
 possible_fix: |
-  Use checked_length(r) in Array{T,1}(r) (base/range.jl:1425), or drop
-  @inbounds / stop iterating after length(r) elements.
+  Make full-width range length fail explicitly or provide checked length metadata
+  to consumers. At minimum, comparison and collection must use checked length,
+  and Take and the set predicates must not use a wrapped range length as an exact
+  element count.
 duplicates:
   issues:
     - {number: 58245, state: open, relation: duplicate}
     - {number: 45389, state: open, relation: related}
-  queries: ["collect typemin typemax segfault", "collect range segfault", "checked_length", "typemax range length", "Array AbstractRange inbounds"]
+    - {number: 60334, state: closed, relation: related}
+  prs:
+    - {number: 60337, state: merged, relation: related}
+  queries: ["collect typemin typemax segfault", "UnitRange length typemin typemax", "cmp UnitRange typemin typemax", "range cmp BoundsError index 0", "isless UnitRange length overflow", "range comparison full width length", "cmp AbstractRange overflow", "Iterators.take full range length", "allunique length range overflow", "allequal length range overflow", "destination has fewer elements than required Take range", "checked_length"]
 lean:
   property: JuliaLean.Ranges.CollectStoresInBounds
   theorem: JuliaLean.Ranges.collectStoresInBounds_refuted
+  notes: |
+    The comparison witness and the witnesses for
+    ArrayUniqueSpec, AlluniqueGenericSpec, and AlluniqueMappedSpec are
+    consequences of this same full-width UnitRange length overflow. The latter
+    three use Iterators.take(typemin(Int):typemax(Int), 2).

@@ -70,4 +70,4 @@ duplicates:
   queries: ["issues: allunique range", "issues: allequal range", "issues: allunique floating", "prs: allunique range", "prs: allequal range", "prs: allunique iszero"]
 lean:
   property: JuliaLean.Proofs.base.set.RangeUniqueSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group14.DictsRangeAlluniqueSubulp_refuted
+  theorem: JuliaLean.Derived.Topic4.Group14.DictsRangeAlluniqueSubulp_refuted

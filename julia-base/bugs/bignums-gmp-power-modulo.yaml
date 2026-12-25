@@ -78,5 +78,8 @@ duplicates:
     - 'issues and PRs: powermod negative exponent'
     - 'issues and PRs: powermod'
 lean:
-  property: JuliaLean.Proofs.base.gmp.Round1.ModularPowerFullDomain
-  theorem: JuliaLean.ChatGPT.Batch4.Group7.BignumsGmpPowerModulo_refuted
+  property: JuliaLean.Proofs.base.gmp.Layer1.ModularPowerFullDomain
+  theorem: JuliaLean.Derived.Topic4.Group7.BignumsGmpPowerModulo_refuted
+  notes: |
+    JuliaLean.Proofs.base.gmp.Layer1.ModularPowerFullDomainReasonable_refuted
+    (`JuliaLean/Proofs/base/gmp.lean`) compiles with the same witness.

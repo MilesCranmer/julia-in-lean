@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.Printf.NegativePrecision
   theorem: JuliaLean.Printf.negativePrecision_refuted
+  notes: |
+    JuliaLean.Printf.NegativePrecisionReasonable_refuted
+    (`JuliaLean/Proofs/stdlib/Printf/src/Printf.lean`) compiles with the same witness.

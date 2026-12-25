@@ -59,3 +59,6 @@ duplicates:
 lean:
   property: JuliaLean.ConcurrencyCov.Threads.ThreadpoolDescriptionGc
   theorem: JuliaLean.ConcurrencyCov.Threads.threadpoolDescriptionGc_refuted
+  notes: |
+    JuliaLean.ConcurrencyCov.Threads.ThreadpoolDescriptionGcReasonable_refuted
+    (`JuliaLean/Proofs/base/threadingconstructs/concurrency_entries.lean`) compiles with the same witness.

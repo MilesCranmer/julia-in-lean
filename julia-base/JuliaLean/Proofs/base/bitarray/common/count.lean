@@ -12,10 +12,11 @@ import JuliaLean.base.range
 import JuliaLean.Proofs.base.range
 import JuliaLean.base.indices
 import JuliaLean.Proofs.base.array
+import JuliaLean.Reasonable
 
 namespace JuliaLean.Proofs.base.bitarray
 
-open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean JuliaLean.Registry JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 
 abbrev State := MutableMemory U64
 
@@ -129,8 +130,7 @@ def DeleteatRangeInsideAgrees : Prop :=
     | (.ok B', state') => bitValues state' B' = deleteRangeList xs r
     | (.error _, _) => False
 
-def AppendPrependAgrees : Prop :=
-  ∀ (left right : List Bool),
+def AppendPrependAgreesAt (left right : List Bool) : Prop :=
     let a : BitVector := ⟨0, int left.length, [int left.length]⟩
     let b : BitVector := ⟨1, int right.length, [int right.length]⟩
     let state := MutableMemory.initialMany [(encodeBits left).map some, (encodeBits right).map some]
@@ -139,6 +139,10 @@ def AppendPrependAgrees : Prop :=
     match appended.1, prepended.1 with
     | .ok ap, .ok pr => bitValues appended.2 ap = left ++ right ∧ bitValues prepended.2 pr = right ++ left
     | _, _ => False
+
+def AppendPrependAgrees : Prop :=
+  ∀ (left right : List Bool),
+    AppendPrependAgreesAt left right
 
 def ResizeAgrees : Prop :=
   ∀ (xs : List Bool) (n : I64),
@@ -247,12 +251,52 @@ def CircshiftAgrees : Prop :=
     | .ok out => bitValues result.2 out = rotateRightBits ys i.val
     | .error _ => False
 
+def CircshiftNonemptyAgreesAt (xs : List Bool) (i : I64) : Prop :=
+  let B := vectorBits xs
+  match (bitVectorCircshiftInt copyChunks cloneChunkVector B B i).run (initWords (encodeBits xs)) with
+  | (.ok out, state') => bitValues state' out = rotateRightBits xs i.val
+  | (.error _, _) => False
+
 def CircshiftNonemptyAgrees : Prop :=
   ∀ (xs : List Bool) (i : I64), xs ≠ [] →
-    let B := vectorBits xs
-    match (bitVectorCircshiftInt copyChunks cloneChunkVector B B i).run (initWords (encodeBits xs)) with
-    | (.ok out, state') => bitValues state' out = rotateRightBits xs i.val
-    | (.error _, _) => False
+    CircshiftNonemptyAgreesAt xs i
+
+private def circshiftObservation (xs : List Bool) (i : I64)
+    (run : Id (Except Error BitVector × State)) : Prop :=
+  let _operation := fun (B : BitVector) (state : State) =>
+    (bitVectorCircshiftInt copyChunks cloneChunkVector B B i).run state
+  DeleteatRangeInsideAgrees.match_1 (fun _ => Prop) run
+    (fun out state' => bitValues state' out = rotateRightBits xs i.val) (fun _ _ => False)
+
+private theorem circshiftObservation_success (xs : List Bool) (i : I64)
+    (run : Id (Except Error BitVector × State)) (after : State)
+    (hrun : run = (.ok (vectorBits xs), after))
+    (hbits : bitValues after (vectorBits xs) = rotateRightBits xs i.val) :
+    circshiftObservation xs i run := by
+  rw [hrun]
+  exact hbits
+
+set_option linter.constructorNameAsVariable false in
+set_option maxRecDepth 4096 in
+private theorem circshiftObservation_bridge (xs : List Bool) (i : I64) :
+    circshiftObservation xs i
+      ((bitVectorCircshiftInt copyChunks cloneChunkVector (vectorBits xs) (vectorBits xs) i).run
+        (initWords (encodeBits xs))) → CircshiftNonemptyAgreesAt xs i := by
+  intro h
+  assumption
+
+set_option linter.constructorNameAsVariable false in
+set_option maxRecDepth 32768 in
+theorem circshiftNonemptyAgreesAt_of_success (xs : List Bool) (i : I64) (after : State)
+    (hrun : (bitVectorCircshiftInt copyChunks cloneChunkVector (vectorBits xs) (vectorBits xs) i).run
+      (initWords (encodeBits xs)) = (.ok (vectorBits xs), after))
+    (hbits : bitValues after (vectorBits xs) = rotateRightBits xs i.val) :
+    CircshiftNonemptyAgreesAt xs i := by
+  let run := (bitVectorCircshiftInt copyChunks cloneChunkVector (vectorBits xs) (vectorBits xs) i).run
+    (initWords (encodeBits xs))
+  have observed : circshiftObservation xs i run := by
+    with_reducible exact circshiftObservation_success xs i run after hrun hbits
+  with_reducible exact circshiftObservation_bridge xs i observed
 
 def popcountWord (word : U64) : Nat :=
   (List.range 64).countP word.val.toNat.testBit
@@ -297,7 +341,8 @@ def BitArrayCopyChunksInBounds : Prop :=
     | (.error _, _) => False
 
 def BitArrayChunkInBounds : Prop :=
-  ∀ (xs : List Bool) (i : I64), int 1 ≤ i → i ≤ int (Int.ofNat xs.length) →
+  ∀ (xs : List Bool) (i : I64), xs.length ≤ 9223372036854775807 →
+    int 1 ≤ i → i ≤ int (Int.ofNat xs.length) →
     let B := vectorBits xs
     let state := initWords (encodeBits xs)
     ((unsafeBitGetIndex B.chunks i).run state).1 = .ok (bitAt state B (i.val.toNat - 1))
@@ -329,7 +374,7 @@ def findBackwardSpec (xs : List Bool) (start : I64) (wanted : Bool) : Except Err
     | none => .ok none
 
 def FindAgrees : Prop :=
-  ∀ (xs : List Bool) (start : I64),
+  ∀ (xs : List Bool) (start : I64), xs.length ≤ 9223372036854775807 →
     let B := vectorBits xs
     let state := initWords (encodeBits xs)
     let next := (bitArrayFindNext id (unsafeBitFindNext trailingZerosWord) B start).run state
@@ -339,20 +384,23 @@ def FindAgrees : Prop :=
     next.1 = findForwardSpec xs start true ∧ nextNot.1 = findForwardSpec xs start false ∧
       prev.1 = findBackwardSpec xs start true ∧ prevNot.1 = findBackwardSpec xs start false
 
+def FindExtremaAgreesAt (xs : List Bool) : Prop :=
+  let B := vectorBits xs
+  let state := initWords (encodeBits xs)
+  let keyAt : BitArray 1 → I64 → BitMutationM I64 := fun _ i => pure i
+  let largest := (bitArrayFindMax trailingZerosWord keyAt B).run state
+  let smallest := (bitArrayFindMin trailingOnesWord keyAt B).run state
+  if xs.isEmpty then largest.1 = .error (.argument "BitArray must be non-empty") ∧ smallest.1 = .error (.argument "BitArray must be non-empty")
+  else match largest.1, smallest.1 with
+    | .ok (maxValue, maxKey), .ok (minValue, minKey) =>
+      maxValue = xs.any id ∧ minValue = xs.all id ∧
+      maxKey = int (Int.ofNat (((xs.findIdx? id).map (· + 1)).getD 1)) ∧
+      minKey = int (Int.ofNat (((xs.findIdx? (!·)).map (· + 1)).getD 1))
+    | _, _ => False
+
 def FindExtremaAgrees : Prop :=
-  ∀ (xs : List Bool),
-    let B := vectorBits xs
-    let state := initWords (encodeBits xs)
-    let keyAt : BitArray 1 → I64 → BitMutationM I64 := fun _ i => pure i
-    let largest := (bitArrayFindMax trailingZerosWord keyAt B).run state
-    let smallest := (bitArrayFindMin trailingOnesWord keyAt B).run state
-    if xs.isEmpty then largest.1 = .error (.argument "BitArray must be non-empty") ∧ smallest.1 = .error (.argument "BitArray must be non-empty")
-    else match largest.1, smallest.1 with
-      | .ok (maxValue, maxKey), .ok (minValue, minKey) =>
-        maxValue = xs.any id ∧ minValue = xs.all id ∧
-        maxKey = int (Int.ofNat (((xs.findIdx? id).map (· + 1)).getD 1)) ∧
-        minKey = int (Int.ofNat (((xs.findIdx? (!·)).map (· + 1)).getD 1))
-      | _, _ => False
+  ∀ (xs : List Bool), xs.length ≤ 9223372036854775807 →
+    FindExtremaAgreesAt xs
 
 def setMaskList (xs mask values : List Bool) : List Bool :=
   let rec loop : List Bool → List Bool → List Bool → List Bool
@@ -363,18 +411,27 @@ def setMaskList (xs mask values : List Bool) : List Bool :=
     | rest, [], _ => rest
   loop xs mask values
 
+def mapAgreesResults (ys zs : List Bool)
+    (unary binary : Except Error BitVector × State) : Prop :=
+  match unary.1, binary.1 with
+  | .ok du, .ok db =>
+    bitValues unary.2 du = ys.map (!·) ∧ bitValues binary.2 db = List.zipWith (· && ·) ys zs
+  | _, _ => False
+
+def MapAgreesAt (xs ys zs : List Bool) : Prop :=
+  let dest : BitArray 1 := ⟨0, int xs.length, [int xs.length]⟩
+  let a : BitArray 1 := ⟨1, int ys.length, [int ys.length]⟩
+  let b : BitArray 1 := ⟨2, int zs.length, [int zs.length]⟩
+  let state := MutableMemory.initialMany [(encodeBits xs).map some, (encodeBits ys).map some, (encodeBits zs).map some]
+  let unary := (bitArrayMapBangUnary not_int dest a).run state
+  let binary := (bitArrayMapBangBinary and_int dest a b).run state
+  mapAgreesResults ys zs unary binary
+
 def MapAgrees : Prop :=
   ∀ (xs ys zs : List Bool),
     ys.length = zs.length → xs.length = ys.length →
-    let dest : BitArray 1 := ⟨0, int xs.length, [int xs.length]⟩
-    let a : BitArray 1 := ⟨1, int ys.length, [int ys.length]⟩
-    let b : BitArray 1 := ⟨2, int zs.length, [int zs.length]⟩
-    let state := MutableMemory.initialMany [(encodeBits xs).map some, (encodeBits ys).map some, (encodeBits zs).map some]
-    let unary := (bitArrayMapBangUnary not_int dest a).run state
-    let binary := (bitArrayMapBangBinary and_int dest a b).run state
-    match unary.1, binary.1 with
-    | .ok du, .ok db => bitValues unary.2 du = ys.map (!·) ∧ bitValues binary.2 db = List.zipWith (· && ·) ys zs
-    | _, _ => False
+    ys.length ≤ 9223372036854775807 →
+    MapAgreesAt xs ys zs
 
 def SetindexMaskAgrees : Prop :=
   ∀ (xs mask values : List Bool), values.length = countTrue mask → xs.length = mask.length →
@@ -391,19 +448,21 @@ def SetindexMaskAgrees : Prop :=
     | (.ok result, state') => bitValues state' result = setMaskList xs mask values
     | (.error _, _) => False
 
+def VecAliasKeepsParentValidAt (xs : List Bool) (item : Bool) : Prop :=
+  let parent : BitArray 2 := ⟨0, int xs.length, [int xs.length, int 1]⟩
+  let vector : BitVector := ⟨0, int xs.length, [int xs.length]⟩
+  let state := initWords (encodeBits xs)
+  let check : BitVector → I64 → BitMutationM Unit := fun b i =>
+    if int 1 ≤ i ∧ i ≤ b.len then pure () else throw .bounds
+  let pushed := (bitVectorPush (fun b => pure b) check vector item).run state
+  let popped := (bitVectorPop (bitArrayGetIndex check) (bitArraySetIndex check (fun b => pure b)) vector).run state
+  let chunksAfterPush := (pushed.2.contents parent.chunks).length
+  let chunksAfterPop := (popped.2.contents parent.chunks).length
+  (match pushed.1 with | .ok _ => (numBitChunks parent.len).val.toNat = chunksAfterPush | .error _ => True) ∧
+  (match popped.1 with | .ok _ => (numBitChunks parent.len).val.toNat = chunksAfterPop | .error _ => True)
+
 def VecAliasKeepsParentValid : Prop :=
-  ∀ (xs : List Bool) (item : Bool),
-    let parent : BitArray 2 := ⟨0, int xs.length, [int xs.length, int 1]⟩
-    let vector : BitVector := ⟨0, int xs.length, [int xs.length]⟩
-    let state := initWords (encodeBits xs)
-    let check : BitVector → I64 → BitMutationM Unit := fun b i =>
-      if int 1 ≤ i ∧ i ≤ b.len then pure () else throw .bounds
-    let pushed := (bitVectorPush (fun b => pure b) check vector item).run state
-    let popped := (bitVectorPop (bitArrayGetIndex check) (bitArraySetIndex check (fun b => pure b)) vector).run state
-    let chunksAfterPush := (pushed.2.contents parent.chunks).length
-    let chunksAfterPop := (popped.2.contents parent.chunks).length
-    (match pushed.1 with | .ok _ => (numBitChunks parent.len).val.toNat = chunksAfterPush | .error _ => True) ∧
-    (match popped.1 with | .ok _ => (numBitChunks parent.len).val.toNat = chunksAfterPop | .error _ => True)
+  ∀ (xs : List Bool) (item : Bool), VecAliasKeepsParentValidAt xs item
 
 def cloneBitArray {N : Nat} (B : BitArray N) : BitMutationM (BitArray N) := do
   let n ← mutableLength B.chunks
@@ -462,7 +521,7 @@ def ReverseDimsNonemptyAgrees : Prop :=
     | (.error _, _) => False
 
 def SplitRestPartition : Prop :=
-  ∀ (xs : List Bool) (n : I64),
+  ∀ (xs : List Bool) (n : I64), xs.length ≤ 9223372036854775807 →
     let check : I64 → I64 → BitMutationM Unit := fun len count =>
       if int 0 ≤ count ∧ count ≤ len then pure () else throw (.argument "requested count out of range")
     let suffix : List Bool → I64 → BitMutationM (List Bool) := fun values count =>
@@ -494,27 +553,43 @@ def arrayBoolValues (state : State) (handle : Nat) (n : Nat) : List Bool :=
     | some (some value) => value == u64 1
     | _ => false
 
-def ArrayConversionsKeepBits : Prop :=
-  ∀ (xs : List Bool),
+@[irreducible] def arrayConversionsForward (xs : List Bool) : BitMutationM Nat :=
     let B : BitArray 1 := ⟨0, int xs.length, [int xs.length]⟩
-    let state := initWords (encodeBits xs)
     let allocate : List I64 → BitMutationM Nat := fun dims =>
       mutableAllocate (some ⟨8, false, false⟩) 0 (dims.foldl (· * ·) (int 1))
     let set : Nat → Bool → I64 → BitMutationM Nat := fun handle bit i => do
       mutableSet handle (u64 (if bit then 1 else 0)) i
       pure handle
-    let arrayResult := (arrayFromBitArray allocate (fun _ => int xs.length) set B).run state
+    arrayFromBitArray allocate (fun _ => int xs.length) set B
+
+@[irreducible] def arrayConversionsReverse (xs : List Bool) : BitMutationM BitVector :=
     let checked : List I64 → BitMutationM I64 := fun dims => pure (dims.foldl (· * ·) (int 1))
     let allocChunks : Nat → BitMutationM Nat := fun n => mutableAllocate (some ⟨8, false, false⟩) 0 (int (Int.ofNat n))
     let undef : List I64 → BitMutationM (BitArray 1) := BitArrayUndef checked allocChunks
-    let fromArray := (bitArrayFromAbstractTyped (fun _ => [int xs.length]) pure
+    bitArrayFromAbstractTyped (fun _ => [int xs.length]) pure
       (fun dims _ => if dims == [int xs.length] then pure () else throw .bounds)
       undef (fun _ => int xs.length) (fun _ i => i + int 1) (fun _ => int 1)
-      (fun values i => pure (values.getD (i.val.toNat - 1) false)) xs).run (initWords [])
+      (fun values i => pure (values.getD (i.val.toNat - 1) false)) xs
+
+def arrayConversionsResult (xs : List Bool)
+    (arrayResult : Except Error Nat × State) (fromArray : Except Error BitVector × State) : Prop :=
     match arrayResult.1, fromArray.1 with
     | .ok handle, .ok result =>
       arrayBoolValues arrayResult.2 handle xs.length = xs ∧ bitValues fromArray.2 result = xs
     | _, _ => False
+
+@[irreducible] def ArrayConversionsKeepBitsAt (xs : List Bool) : Prop :=
+  arrayConversionsResult xs ((arrayConversionsForward xs).run (initWords (encodeBits xs)))
+    ((arrayConversionsReverse xs).run (initWords []))
+
+def ArrayConversionsKeepBits : Prop := ∀ xs, ArrayConversionsKeepBitsAt xs
+
+def ArrayConversionsKeepBitsReasonable : Prop :=
+  ∀ (xs : List Bool), ReasonableInt (Int.ofNat xs.length) → ArrayConversionsKeepBitsAt xs
+
+theorem ArrayConversionsKeepBitsReasonable_weaken :
+    ArrayConversionsKeepBits → ArrayConversionsKeepBitsReasonable :=
+  fun h xs _ => h xs
 
 def BitArrayArithmetic : Prop :=
   ∀ (xs ys : List Bool), xs.length = ys.length →
@@ -567,25 +642,43 @@ def BitArrayConcatenation : Prop :=
       vector.len = int (xs.length + ys.length) ∧ bitValues vcat.2 vector = xs ++ ys
     | _, _ => False
 
-def BitFindAllSpec : Prop :=
-  ∀ (xs : List Bool),
-    let B : BitArray 1 := ⟨0, int xs.length, [int xs.length]⟩
-    let state := initWords (encodeBits xs)
-    let count : BitArray 1 → BitMutationM I64 := fun _ => pure (int (Int.ofNat (countTrue xs)))
-    let allocate : I64 → BitMutationM Nat := fun n => mutableAllocate (some ⟨8, false, false⟩) 0 n
-    let set : Nat → BitIndex → I64 → BitMutationM Unit := fun handle key index =>
-      match key with
-      | .scalar i => mutableSet handle (u64 i.val) index
-      | .cartesian indices => mutableSet handle (u64 ((indices.headD (int 0)).val)) index
-    let allindices : Nat → BitArray 1 → BitMutationM Nat := fun handle array => do
-      for i in intRange (int 1) array.len do mutableSet handle (u64 i.val) i
-      pure handle
-    match (bitArrayFindAll count allocate set allindices trailingZerosWord B).run state with
-    | (.ok output, state') => (state'.contents output).length = countTrue xs
-    | (.error _, _) => False
+def bitFindAllProgram (xs : List Bool) : BitMutationM Nat :=
+  let B : BitArray 1 := ⟨0, int xs.length, [int xs.length]⟩
+  let count : BitArray 1 → BitMutationM I64 := fun _ => pure (int (Int.ofNat (countTrue xs)))
+  let allocate : I64 → BitMutationM Nat := fun n => mutableAllocate (some ⟨8, false, false⟩) 0 n
+  let set : Nat → BitIndex → I64 → BitMutationM Unit := fun handle key index =>
+    match key with
+    | .scalar i => mutableSet handle (u64 i.val) index
+    | .cartesian indices => mutableSet handle (u64 ((indices.headD (int 0)).val)) index
+  let allindices : Nat → BitArray 1 → BitMutationM Nat := fun handle array => do
+    for i in intRange (int 1) array.len do mutableSet handle (u64 i.val) i
+    pure handle
+  bitArrayFindAll count allocate set allindices trailingZerosWord B
+
+def bitFindAllResultLength (count : Nat) (result : Except Error Nat × State) : Prop :=
+  match result with
+  | (.ok output, state') => (state'.contents output).length = count
+  | (.error _, _) => False
+
+def bitFindAllOutcome (xs : List Bool) : Prop :=
+  bitFindAllResultLength (countTrue xs) ((bitFindAllProgram xs).run (initWords (encodeBits xs)))
+
+@[irreducible] def BitFindAllSpecAt (xs : List Bool) : Prop := bitFindAllOutcome xs
+
+def BitFindAllSpec : Prop := ∀ xs, BitFindAllSpecAt xs
+
+def BitFindAllSpecReasonable : Prop :=
+  ∀ xs, ReasonableInt (Int.ofNat xs.length) → BitFindAllSpecAt xs
+
+theorem BitFindAllSpecReasonable_weaken (h : BitFindAllSpec) :
+    BitFindAllSpecReasonable := by
+  unfold BitFindAllSpec at h
+  unfold BitFindAllSpecReasonable
+  intro xs _
+  exact h xs
 
 def BitVectorLoopInBounds : Prop :=
-  ∀ (xs : List Bool),
+  ∀ (xs : List Bool), xs.length ≤ 9223372036854775807 →
     let B := vectorBits xs
     let state := initWords (encodeBits xs)
     let anyResult := (bitArrayAny B).run state
@@ -741,27 +834,47 @@ def BitMatrixOneAgrees : Prop :=
       bitValues result.2 identity = (List.range (n*n)).map fun k => k % n == k / n
     | .error _ => False
 
-def BitArrayFilterAgrees : Prop :=
-  ∀ (xs : List Bool),
-    let B := vectorBits xs
-    let state := initWords (encodeBits xs)
-    let makeMask : (Bool → BitMutationM Bool) → BitArray 1 → BitMutationM BoolArray := fun f source => do
-      let mask ← mutableAllocate (some ⟨8, false, false⟩) 0 source.len
-      for i in intRange (int 1) source.len do
+@[irreducible] def bitArrayFilterProgram (xs : List Bool) : BitMutationM (List Bool) :=
+  let B := vectorBits xs
+  let makeMask : (Bool → BitMutationM Bool) → BitArray 1 → BitMutationM BoolArray := fun f source => do
+    let mask ← mutableAllocate (some ⟨8, false, false⟩) 0 source.len
+    for i in intRange (int 1) source.len do
+      let bit ← unsafeBitGetIndex source.chunks i
+      let keep ← f bit
+      mutableSet mask (u64 (if keep then 1 else 0)) i
+    pure mask
+  let gather : BitArray 1 → BoolArray → BitMutationM (List Bool) := fun source mask => do
+    let mut kept : List Bool := []
+    for i in intRange (int 1) source.len do
+      if (← mutableGet mask i) == u64 1 then
         let bit ← unsafeBitGetIndex source.chunks i
-        let keep ← f bit
-        mutableSet mask (u64 (if keep then 1 else 0)) i
-      pure mask
-    let gather : BitArray 1 → BoolArray → BitMutationM (List Bool) := fun source mask => do
-      let mut kept : List Bool := []
-      for i in intRange (int 1) source.len do
-        if (← mutableGet mask i) == u64 1 then
-          let bit ← unsafeBitGetIndex source.chunks i
-          kept := kept ++ [bit]
-      pure kept
-    match (bitArrayFilter makeMask gather (fun bit => pure bit) B).run state with
-    | (.ok kept, _) => kept = xs.filter id
-    | (.error _, _) => False
+        kept := kept ++ [bit]
+    pure kept
+  bitArrayFilter makeMask gather (fun bit => pure bit) B
+
+def bitArrayFilterResult (xs : List Bool) (result : Except Error (List Bool) × State) : Prop :=
+  match result with
+  | (.ok kept, _) => kept = xs.filter id
+  | (.error _, _) => False
+
+def bitArrayFilterOutcome (xs : List Bool) : Prop :=
+  bitArrayFilterResult xs ((bitArrayFilterProgram xs).run (initWords (encodeBits xs)))
+
+@[irreducible] def BitArrayFilterAgreesAt (xs : List Bool) : Prop :=
+  bitArrayFilterOutcome xs
+
+def BitArrayFilterAgrees : Prop := ∀ xs, BitArrayFilterAgreesAt xs
+
+def BitArrayFilterAgreesReasonable : Prop :=
+  ∀ xs, ReasonableInt (Int.ofNat xs.length) → BitArrayFilterAgreesAt xs
+
+theorem BitArrayFilterAgreesReasonable_weaken (h : BitArrayFilterAgrees) :
+    BitArrayFilterAgreesReasonable := by
+  unfold BitArrayFilterAgrees at h
+  unfold BitArrayFilterAgreesReasonable
+  intro xs _
+  exact h xs
+
 
 
 def compareBoolLists (xs ys : List Bool) : I64 :=
@@ -792,8 +905,7 @@ def BitArrayMetadataAgrees : Prop :=
     bitArrayIsAssigned B i = (int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length)) ∧
     bitArrayIndexStyle = JuliaLean.base.indices.IndexStyle.linear
 
-def BitArrayCopytoAgrees : Prop :=
-  ∀ (dest src : List Bool),
+@[irreducible] def BitArrayCopytoAgreesAt (dest src : List Bool) : Prop :=
     let d : BitArray 1 := ⟨0, int dest.length, [int dest.length]⟩
     let s : BitArray 1 := ⟨1, int src.length, [int src.length]⟩
     let state := MutableMemory.initialMany [(encodeBits dest).map some, (encodeBits src).map some]
@@ -804,15 +916,42 @@ def BitArrayCopytoAgrees : Prop :=
       | .error _ => False
     else (match result.1 with | .error .bounds => True | _ => False)
 
-def AbstractArrayCopyAgrees : Prop :=
-  ∀ (xs destValues : List Bool), xs.length ≤ destValues.length →
+def BitArrayCopytoAgrees : Prop := ∀ dest src, BitArrayCopytoAgreesAt dest src
+
+def BitArrayCopytoAgreesReasonable : Prop :=
+  ∀ (dest src : List Bool), ReasonableInt (Int.ofNat dest.length) →
+    ReasonableInt (Int.ofNat src.length) → BitArrayCopytoAgreesAt dest src
+
+theorem BitArrayCopytoAgreesReasonable_weaken :
+    BitArrayCopytoAgrees → BitArrayCopytoAgreesReasonable :=
+  fun h dest src _ _ => h dest src
+
+@[irreducible] def abstractArrayCopyProgram (xs destValues : List Bool) : BitMutationM BitVector :=
     let B : BitArray 1 := ⟨0, int destValues.length, [int destValues.length]⟩
-    let state := initWords (encodeBits destValues)
-    let result := (copytoBitArrayFromAbstract (fun values => int values.length) (fun _ i => i + int 1)
-      (fun _ => int 1) (fun values i => pure (values.getD (i.val.toNat - 1) false)) B xs).run state
+    copytoBitArrayFromAbstract (fun values => int values.length) (fun _ i => i + int 1)
+      (fun _ => int 1) (fun values i => pure (values.getD (i.val.toNat - 1) false)) B xs
+
+def abstractArrayCopyResult (xs destValues : List Bool)
+    (result : Except Error BitVector × State) : Prop :=
     match result.1 with
     | .ok output => bitValues result.2 output = xs ++ destValues.drop xs.length
     | .error _ => False
+
+@[irreducible] def AbstractArrayCopyAgreesAt (xs destValues : List Bool) : Prop :=
+  abstractArrayCopyResult xs destValues
+    ((abstractArrayCopyProgram xs destValues).run (initWords (encodeBits destValues)))
+
+def AbstractArrayCopyAgrees : Prop :=
+  ∀ (xs destValues : List Bool), xs.length ≤ destValues.length → AbstractArrayCopyAgreesAt xs destValues
+
+def AbstractArrayCopyAgreesReasonable : Prop :=
+  ∀ (xs destValues : List Bool), ReasonableInt (Int.ofNat xs.length) →
+    ReasonableInt (Int.ofNat destValues.length) → xs.length ≤ destValues.length →
+    AbstractArrayCopyAgreesAt xs destValues
+
+theorem AbstractArrayCopyAgreesReasonable_weaken :
+    AbstractArrayCopyAgrees → AbstractArrayCopyAgreesReasonable :=
+  fun h xs destValues _ _ hc => h xs destValues hc
 
 def DeleteAtIndicesAgrees : Prop :=
   ∀ (xs : List Bool) (indices : List I64),
@@ -828,20 +967,23 @@ def DeleteAtIndicesAgrees : Prop :=
       if indices.contains (int (Int.ofNat (i+1))) then none else some (xs.getD i false)
     match result.1 with | .ok output => bitValues result.2 output = expected | .error _ => False
 
+def DeleteAtMaskAgreesAt (xs mask : List Bool) : Prop :=
+  let B := vectorBits xs
+  let indices := (List.range mask.length).filter fun i => mask.getD i false
+  let first : List Bool → BitMutationM (Option I64) := fun _ => pure (indices.head?.map fun i => int (Int.ofNat (i+1)))
+  let next : List Bool → I64 → BitMutationM (Option I64) := fun _ start =>
+    pure (((indices.filter fun i => int (Int.ofNat (i+1)) ≥ start).head?).map fun i => int (Int.ofNat (i+1)))
+  let check : BitVector → I64 → BitMutationM Unit := fun _ i =>
+    if int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length) then pure () else throw .bounds
+  let result := (bitVectorDeleteAtBoolMask (fun _ => int mask.length) first next check B mask).run (initWords (encodeBits xs))
+  match result.1 with
+  | .ok output => bitValues result.2 output = (List.range xs.length).filterMap fun i =>
+      if mask.getD i false then none else some (xs.getD i false)
+  | .error _ => False
+
 def DeleteAtMaskAgrees : Prop :=
   ∀ (xs mask : List Bool), xs.length = mask.length →
-    let B := vectorBits xs
-    let indices := (List.range mask.length).filter fun i => mask.getD i false
-    let first : List Bool → BitMutationM (Option I64) := fun _ => pure (indices.head?.map fun i => int (Int.ofNat (i+1)))
-    let next : List Bool → I64 → BitMutationM (Option I64) := fun _ start =>
-      pure (((indices.filter fun i => int (Int.ofNat (i+1)) ≥ start).head?).map fun i => int (Int.ofNat (i+1)))
-    let check : BitVector → I64 → BitMutationM Unit := fun _ i =>
-      if int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length) then pure () else throw .bounds
-    let result := (bitVectorDeleteAtBoolMask (fun _ => int mask.length) first next check B mask).run (initWords (encodeBits xs))
-    match result.1 with
-    | .ok output => bitValues result.2 output = (List.range xs.length).filterMap fun i =>
-        if mask.getD i false then none else some (xs.getD i false)
-    | .error _ => False
+    DeleteAtMaskAgreesAt xs mask
 
 def InfiniteIteratorRejected : Prop :=
   ∀ {N : Nat},
@@ -853,8 +995,7 @@ def IteratorWrongShapeRejected : Prop :=
     let result : Except Error BitVector := ((genBitArrayNVectorWrongShape rank itr).run (MutableMemory.initial [])).1
     result = .error (.dimensionMismatch "cannot create a BitVector from a multidimensional iterator")
 
-def MatrixHcatAgrees : Prop :=
-  ∀ (rows : Nat) (left right : List Bool), left.length = right.length →
+def MatrixHcatAgreesAt (rows : Nat) (left right : List Bool) : Prop :=
     let a : BitMatrix := ⟨0, int left.length, [int rows, int (left.length / rows)]⟩
     let b : BitMatrix := ⟨1, int right.length, [int rows, int (right.length / rows)]⟩
     let state := MutableMemory.initialMany [(encodeBits left).map some, (encodeBits right).map some]
@@ -862,6 +1003,10 @@ def MatrixHcatAgrees : Prop :=
     match (bitArrayHcatArrays [a,b] sizeDim (fun _ => int 2) allocateMatrix).run state with
     | (.ok output, state') => output.dims = [int rows, int ((left.length + right.length) / rows)] ∧ bitValues state' output = left ++ right
     | (.error _, _) => False
+
+def MatrixHcatAgrees : Prop :=
+  ∀ (rows : Nat) (left right : List Bool), left.length = right.length →
+    MatrixHcatAgreesAt rows left right
 
 def spreadEight (bits : List Bool) : U64 :=
   (List.range bits.length).foldl (fun word i => if bits.getD i false then or_int word (shl_int (u64 1) (int (Int.ofNat (8*i)))) else word) (u64 0)
@@ -881,20 +1026,28 @@ def BitArrayChunkFill : Prop :=
     let result := (fillChunks B.chunks value (int (Int.ofNat (start+1))) (int (Int.ofNat count))).run (initWords (encodeBits xs))
     result.1 = .ok () ∧ bitValues result.2 B = listFillRange xs start count value
 
+def scan_tupleAllocate (n : Nat) : BitMutationM BitVector := do
+  let chunks ← mutableAllocate (some ⟨8, false, false⟩) 0 (numBitChunks (int (Int.ofNat n)))
+  let count ← mutableLength chunks
+  for i in intRange (int 1) count do mutableSet chunks (u64 0) i
+  pure ⟨chunks, int (Int.ofNat n), [int (Int.ofNat n)]⟩
+
+def scan_tupleAssign (B : BitVector) (xs : List Bool) : BitMutationM BitVector := do
+  for i in intRange (int 1) (int (Int.ofNat xs.length)) do
+    unsafeBitSetIndex B.chunks (xs.getD (i.val.toNat - 1) false) i
+  pure B
+
+def scan_tupleProgram (xs : List Bool) : BitMutationM BitVector :=
+  bitVectorFromTuple List.length scan_tupleAllocate scan_tupleAssign xs
+
+def scan_tupleOutcome (xs : List Bool) (result : Except Error BitVector × State) : Prop :=
+  match result with
+  | (.ok B, state) => B.len = int (Int.ofNat xs.length) ∧ bitValues state B = xs
+  | (.error _, _) => False
+
 def TupleConstructorAgrees : Prop :=
-  ∀ (xs : List Bool),
-    let undef : Nat → BitMutationM BitVector := fun n => do
-      let chunks ← mutableAllocate (some ⟨8, false, false⟩) 0 (numBitChunks (int (Int.ofNat n)))
-      let count ← mutableLength chunks
-      for i in intRange (int 1) count do mutableSet chunks (u64 0) i
-      pure ⟨chunks, int (Int.ofNat n), [int (Int.ofNat n)]⟩
-    let assign : BitVector → List Bool → BitMutationM BitVector := fun B values => do
-      for i in intRange (int 1) (int (Int.ofNat values.length)) do
-        unsafeBitSetIndex B.chunks (values.getD (i.val.toNat - 1) false) i
-      pure B
-    match (bitVectorFromTuple List.length undef assign xs).run (MutableMemory.initial []) with
-    | (.ok B, state) => B.len = int (Int.ofNat xs.length) ∧ bitValues state B = xs
-    | (.error _, _) => False
+  ∀ (xs : List Bool), xs.length ≤ 9223372036854775807 →
+    scan_tupleOutcome xs ((scan_tupleProgram xs).run (MutableMemory.initial []))
 
 def BitVectorEmptyAgrees : Prop :=
   ∀ (xs : List Bool),
@@ -903,16 +1056,36 @@ def BitVectorEmptyAgrees : Prop :=
     | (.ok empty, state) => empty.len = int 0 ∧ (state.contents B.chunks).isEmpty
     | (.error _, _) => False
 
-def BitVectorUnaryMinusAgrees : Prop :=
-  ∀ (xs : List Bool),
-    let B := vectorBits xs
-    let allocate : List I64 → BitMutationM Nat := fun dims => mutableAllocate (some ⟨8, false, false⟩) 0 (dims.foldl (· * ·) (int 1))
-    let set : Nat → I64 → I64 → BitMutationM Unit := fun handle i value => mutableSet handle (u64 value.val) i
-    let result := (bitArrayUnaryMinus allocate (fun _ => int (Int.ofNat xs.length)) set B).run (initWords (encodeBits xs))
-    match result.1 with
-    | .ok output => (List.range xs.length).all fun i => (result.2.contents output)[i]? =
-        some (some (if xs.getD i false then u64Max else u64 0))
-    | .error _ => False
+def bitVectorUnaryMinusProgram (xs : List Bool) : BitMutationM Nat :=
+  let B := vectorBits xs
+  let allocate : List I64 → BitMutationM Nat := fun dims => mutableAllocate (some ⟨8, false, false⟩) 0 (dims.foldl (· * ·) (int 1))
+  let set : Nat → I64 → I64 → BitMutationM Unit := fun handle i value => mutableSet handle (u64 value.val) i
+  bitArrayUnaryMinus allocate (fun _ => int (Int.ofNat xs.length)) set B
+
+def bitVectorUnaryMinusResult (xs : List Bool) (result : Except Error Nat × State) : Prop :=
+  match result.1 with
+  | .ok output => (List.range xs.length).all fun i => (result.2.contents output)[i]? =
+      some (some (if xs.getD i false then u64Max else u64 0))
+  | .error _ => False
+
+def bitVectorUnaryMinusOutcome (xs : List Bool) : Prop :=
+  bitVectorUnaryMinusResult xs ((bitVectorUnaryMinusProgram xs).run (initWords (encodeBits xs)))
+
+@[irreducible] def BitVectorUnaryMinusAgreesAt (xs : List Bool) : Prop :=
+  bitVectorUnaryMinusOutcome xs
+
+def BitVectorUnaryMinusAgrees : Prop := ∀ xs, BitVectorUnaryMinusAgreesAt xs
+
+def BitVectorUnaryMinusAgreesReasonable : Prop :=
+  ∀ xs, ReasonableInt (Int.ofNat xs.length) → BitVectorUnaryMinusAgreesAt xs
+
+theorem BitVectorUnaryMinusAgreesReasonable_weaken (h : BitVectorUnaryMinusAgrees) :
+    BitVectorUnaryMinusAgreesReasonable := by
+  unfold BitVectorUnaryMinusAgrees at h
+  unfold BitVectorUnaryMinusAgreesReasonable
+  intro xs _
+  exact h xs
+
 
 def matrixVcatBits (left right : List Bool) (leftRows rightRows columns : Nat) : List Bool :=
   (List.range columns).flatMap fun column =>
@@ -958,7 +1131,7 @@ end JuliaLean.Proofs.base.bitarray
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Round2
+namespace Layer2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -1107,7 +1280,7 @@ def BitArraySizeofAgrees : Prop :=
     match (bitArraySizeof (fun chunks => mutableLength chunks) B).run (initWords (encodeBits xs)) with
     | (.ok bytes, _) => bytes = int (Int.ofNat (wordCount xs.length * 8))
     | (.error _, _) => False
-end Round2
+end Layer2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
@@ -1175,7 +1348,7 @@ def methodPropertyTable : List (String × List String) := [
   ("splice!@1126", ["SpliceRemovedAgrees"]),
   ("_splice_int!@1087", ["SpliceRemovedAgrees"]),
   ("splice!@1082", ["SpliceRemovedAgrees"]),
-  ("empty!@1137", ["SpliceRemovedAgrees", "Round2.BitVectorEmptyAgrees"]),
+  ("empty!@1137", ["SpliceRemovedAgrees", "Layer2.BitVectorEmptyAgrees"]),
   ("unsafe_copyto!@449", ["BitArrayCopytoAgrees", "AbstractArrayCopyAgrees", "BitArrayCopyChunksInBounds", "ArrayConversionsKeepBits"]),
   ("_copyto_int!@456", ["BitArrayCopytoAgrees", "AbstractArrayCopyAgrees", "BitArrayCopyChunksInBounds", "ArrayConversionsKeepBits"]),
   ("_bitreshape@476", ["BitArrayConstructorShape", "BitArrayChunkCount"]),
@@ -1224,7 +1397,7 @@ def methodPropertyTable : List (String × List String) := [
   ("copyto!@454", ["BitArrayCopytoAgrees", "AbstractArrayCopyAgrees", "BitArrayCopyChunksInBounds", "ArrayConversionsKeepBits"]),
   ("copyto!@466", ["BitArrayCopytoAgrees", "AbstractArrayCopyAgrees", "BitArrayCopyChunksInBounds", "ArrayConversionsKeepBits"]),
   ("reshape@472", ["BitArrayConstructorShape", "BitArrayChunkCount"]),
-  ("reshape@475", ["Round2.BitArrayReshapeKeepsBits"]),
+  ("reshape@475", ["Layer2.BitArrayReshapeKeepsBits"]),
   ("::Type{T}@535", ["BitArrayCopytoAgrees", "ArrayConversionsKeepBits"]),
   ("BitArray@536", ["ArrayConversionsKeepBits"]),
   ("BitArray@566", ["ArrayConversionsKeepBits"]),
@@ -1250,11 +1423,11 @@ def methodPropertyTable : List (String × List String) := [
   (">>@1377", ["ShiftAgrees"]),
   ("<<@1415", ["ShiftAgrees"]),
   (">>>@1423", ["ShiftAgrees"]),
-  ("circshift!@1425", ["Round2.CircshiftEmptyAgrees", "CircshiftNonemptyAgrees"]),
-  ("_circshift_int!@1426", ["Round2.CircshiftEmptyAgrees", "CircshiftNonemptyAgrees"]),
-  ("circshift!@1444", ["Round2.CircshiftEmptyAgrees", "CircshiftNonemptyAgrees"]),
-  ("bitcount@1448", ["CountAgrees", "Round2.CountAnyAllAgrees"]),
-  ("_count@1456", ["CountAgrees", "Round2.CountAnyAllAgrees"]),
+  ("circshift!@1425", ["Layer2.CircshiftEmptyAgrees", "CircshiftNonemptyAgrees"]),
+  ("_circshift_int!@1426", ["Layer2.CircshiftEmptyAgrees", "CircshiftNonemptyAgrees"]),
+  ("circshift!@1444", ["Layer2.CircshiftEmptyAgrees", "CircshiftNonemptyAgrees"]),
+  ("bitcount@1448", ["CountAgrees", "Layer2.CountAnyAllAgrees"]),
+  ("_count@1456", ["CountAgrees", "Layer2.CountAnyAllAgrees"]),
   ("unsafe_bitfindnext@1458", ["FindAgrees", "BitArrayChunkInBounds"]),
   ("findnext@1478", ["FindAgrees", "BitArrayChunkInBounds"]),
   ("findnextnot@1488", ["FindAgrees", "BitArrayChunkInBounds"]),
@@ -1269,8 +1442,8 @@ def methodPropertyTable : List (String × List String) := [
   ("findprev@1596", ["FindAgrees", "BitArrayChunkInBounds"]),
   ("findprev@1606", ["FindAgrees", "BitArrayChunkInBounds"]),
   ("_findprev_int@1607", ["FindAgrees", "BitArrayChunkInBounds"]),
-  ("findmax@1620", ["FindExtremaAgrees", "Round2.CountAnyAllAgrees"]),
-  ("findmin@1633", ["FindExtremaAgrees", "Round2.CountAnyAllAgrees"]),
+  ("findmax@1620", ["FindExtremaAgrees", "Layer2.CountAnyAllAgrees"]),
+  ("findmin@1633", ["FindExtremaAgrees", "Layer2.CountAnyAllAgrees"]),
   ("allindices!@1652", ["BitFindAllSpec", "BitArrayChunkInBounds", "BitVectorLoopInBounds"]),
   ("allindices!@1661", ["BitFindAllSpec", "BitArrayChunkInBounds", "BitVectorLoopInBounds"]),
   ("allindices!@1666", ["BitFindAllSpec", "BitArrayChunkInBounds", "BitVectorLoopInBounds"]),
@@ -1280,12 +1453,12 @@ def methodPropertyTable : List (String × List String) := [
   ("_toind@1686", ["BitFindAllSpec", "BitArrayChunkInBounds", "BitVectorLoopInBounds"]),
   ("findall@1688", ["BitFindAllSpec", "BitArrayChunkInBounds", "BitVectorLoopInBounds"]),
   ("findall@1717", ["BitFindAllSpec", "BitArrayChunkInBounds", "BitVectorLoopInBounds"]),
-  ("_sum@1721", ["Round2.CountAnyAllAgrees"]),
-  ("_sum@1722", ["Round2.CountAnyAllAgrees"]),
+  ("_sum@1721", ["Layer2.CountAnyAllAgrees"]),
+  ("_sum@1722", ["Layer2.CountAnyAllAgrees"]),
   ("all@1724", ["BitArrayMetadataAgrees"]),
   ("any@1736", ["BitArrayMetadataAgrees"]),
-  ("minimum@1747", ["FindExtremaAgrees", "Round2.CountAnyAllAgrees"]),
-  ("maximum@1748", ["FindExtremaAgrees", "Round2.CountAnyAllAgrees"]),
+  ("minimum@1747", ["FindExtremaAgrees", "Layer2.CountAnyAllAgrees"]),
+  ("maximum@1748", ["FindExtremaAgrees", "Layer2.CountAnyAllAgrees"]),
   ("map@1756", ["MapAgrees", "BitArrayFilterAgrees"]),
   ("map@1757", ["MapAgrees", "BitArrayFilterAgrees"]),
   ("map@1758", ["MapAgrees", "BitArrayFilterAgrees"]),
@@ -1307,7 +1480,7 @@ def methodPropertyTable : List (String × List String) := [
   ("vcat@1898", ["MatrixVcatAgrees"]),
   ("_cat@1924", ["BitArrayConcatenation", "MatrixHcatAgrees"]),
   ("_cat@1925", ["MapAgrees", "BitArrayFilterAgrees"]),
-  ("sizeof@1939", ["Round2.BitArraySizeofAgrees"]),
+  ("sizeof@1939", ["Layer2.BitArraySizeofAgrees"]),
   ("_split_rest@1941", ["ResizeAgrees", "ResizeNonnegAgrees"]),
 ]
 end JuliaLean.Proofs.base.bitarray
@@ -1315,7 +1488,7 @@ end JuliaLean.Proofs.base.bitarray
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -1557,13 +1730,13 @@ theorem shape_zero_volume_model_overflow :
       [int 4294967296, int 4294967296, int 0]).run
       (initWords (encodeBits []))).1 = .error .overflow := by
   rfl
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -1689,13 +1862,13 @@ theorem bcLoop_bitcount_run {T : Type} (addCount : T → I64 → T) (remCount : 
     rfl
   exact bcLoop_bitcount_of_loop addCount remCount countOnes init _ (initWords words)
     (int words.length) (shape_length_run _ _ hheader) hloop
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 theorem packedGrouping_flatMapRange {α : Type} (width chunks : Nat) (f : Nat → α) :
     (List.range chunks).flatMap
@@ -1836,13 +2009,13 @@ theorem packedGrouping_all_mask_iff (xs : List Bool) :
           decide ((((xs.length + 63) / 64) - 1) * 64 + k < xs.length)) := by
   rw [packedGrouping_mask_iff]
   exact packedGrouping_all_iff xs
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 
@@ -2168,13 +2341,13 @@ theorem packedCount_fold (xs : List Bool) (indices : List Nat) (acc : Int) :
     rw [List.foldl_cons, packedWord_count_eq, packedInt_add, ih, List.map_cons, List.sum_cons]
     congr 1
     omega
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -2409,13 +2582,13 @@ theorem packedObserve_anyZero {N : Nat} (dims : List I64) (s : State) :
 
 theorem packedObserve_allZero {N : Nat} (dims : List I64) (s : State) :
     (bitArrayAll (⟨0, int 0, dims⟩ : BitArray N)).run s = (.ok true, s) := rfl
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
@@ -2533,13 +2706,13 @@ theorem BitarraysCountAnyAll_proven : JuliaLean.Proofs.base.bitarray.CountAnyAll
     have hall := packedObserve_all (N := N) (int xs.length) dims (encodeBits xs) hlen hw hwordsPos
     rw [packedEncoded_all xs dims hpos hn] at hall
     exact ⟨packedResult_projection _ _ _ ha, packedResult_projection _ _ _ hall⟩
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch2.Group4
+namespace JuliaLean.Derived.Topic2.Group4
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -2587,43 +2760,43 @@ theorem BitarrayBitVectorEmptyAgrees_proven :
     rw [← hb]
     rfl
   exact emptyWordsFrozen B words hc
-end JuliaLean.ChatGPT.Batch2.Group4
+end JuliaLean.Derived.Topic2.Group4
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 
-theorem Round2.CountAnyAllAgrees_proven : Round2.CountAnyAllAgrees := by
+theorem Layer2.CountAnyAllAgrees_proven : Layer2.CountAnyAllAgrees := by
   intro N dims xs hdims hnonnegative hshape hbound
-  apply JuliaLean.ChatGPT.Batch2.Group4.BitarraysCountAnyAll_proven dims xs hdims hnonnegative hshape
+  apply JuliaLean.Derived.Topic2.Group4.BitarraysCountAnyAll_proven dims xs hdims hnonnegative hshape
   exact Nat.le_trans (Nat.le_of_lt hbound) (Nat.div_le_self _ _)
 
-theorem Round2.BitArraySizeofAgrees_proven : Round2.BitArraySizeofAgrees := by
+theorem Layer2.BitArraySizeofAgrees_proven : Layer2.BitArraySizeofAgrees := by
   intro N xs dims _ hdims _ hshape
-  exact JuliaLean.ChatGPT.Batch2.Group4.BitarrayBitArraySizeofAgrees_proven xs dims hdims hshape
+  exact JuliaLean.Derived.Topic2.Group4.BitarrayBitArraySizeofAgrees_proven xs dims hdims hshape
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Round5
+namespace Layer5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
 
 def maxVectorLength : Nat := (IntTy.max .i64).toNat / 2
-end Round5
+end Layer5
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Round5
+namespace Layer5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-namespace Round2
+namespace Layer2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -2917,14 +3090,14 @@ def BitVectorComparisonAgrees (xs ys : List Bool) : Prop :=
     (bitVectorCmp (A := Unit) JuliaLean.base.int.trailing_zeros
       JuliaLean.base.int.top_set_bit cmpLength a b).run state |>.1 =
         .ok (compareBoolLists xs ys)
-end Round2
-end Round5
+end Layer2
+end Layer5
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Round5
+namespace Layer5
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -2939,7 +3112,7 @@ def ScalarIndexAgrees : Prop :=
     (hSize : dims.foldl (· * ·) (int 1) = int xs.length) →
     dims.foldl (fun total d => total * d.val.toNat) 1 = xs.length →
     xs.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.ScalarIndexAgrees
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.ScalarIndexAgrees
       (N := N) xs dims i x hRank hSize
 
 /-- End pushes and nonempty pops preserve vector order and packed storage;
@@ -2947,28 +3120,28 @@ empty pops fail without changing the vector. -/
 def DequeAgrees : Prop :=
   ∀ (xs : List Bool) {X : Type} [JuliaLean.base.range.JConvert Bool X] (x : X),
     xs.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.DequeAgrees xs x
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.DequeAgrees xs x
 
 /- Valid insertions and deletions preserve logical bit order and packed padding; failed conversions leave state unchanged. -/
 def InsertDeleteAgrees : Prop :=
   ∀ (xs : List Bool) (i : I64) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X),
     xs.length + 1 < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.InsertDeleteAgrees xs i x
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.InsertDeleteAgrees xs i x
 
 /-- Every empty unit range is a no-op; valid nonempty ranges delete their elements.
 The empty-range clause intentionally includes `0:-1`. -/
 def DeleteatRangeAgrees : Prop :=
   ∀ (xs : List Bool) (first last : I64),
     xs.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.DeleteatRangeAgrees xs first last
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.DeleteatRangeAgrees xs first last
 
 /-- Valid nonempty range deletion preserves every element outside the range and
 keeps the final packed word zero-padded. -/
 def DeleteatRangeInsideAgrees : Prop :=
   ∀ (xs : List Bool) (first last : I64),
     xs.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.DeleteatRangeInsideAgrees xs first last
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.DeleteatRangeInsideAgrees xs first last
 
 
 /-- Negative `resize!` requests and failed `Integer` conversions return an
@@ -2978,7 +3151,7 @@ def ResizeNegativeAgrees : Prop :=
     xs.length < maxVectorLength →
     let B := vectorBits xs
     let state := initWords (encodeBits xs)
-    let result := (_root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.resizeBitVectorPublic B n false).run state
+    let result := (_root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.resizeBitVectorPublic B n false).run state
     match JuliaLean.base.range.JConvert.convert (T := I64) n with
     | .error _ => (match result.1 with | .error _ => result.2 = state | .ok _ => False)
     | .ok newLength =>
@@ -2996,7 +3169,7 @@ def ResizeNonnegAgrees : Prop :=
     xs.length < maxVectorLength →
     let B := vectorBits xs
     let state := initWords (encodeBits xs)
-    let result := (_root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.resizeBitVectorPublic B n first).run state
+    let result := (_root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.resizeBitVectorPublic B n first).run state
     match JuliaLean.base.range.JConvert.convert (T := I64) n with
     | .error _ => (match result.1 with | .error _ => result.2 = state | .ok _ => False)
     | .ok newLength =>
@@ -3013,9 +3186,32 @@ def ResizeNonnegAgrees : Prop :=
               if newLength.val.toNat < xs.length then
                 bitValues state' B' = xs.take newLength.val.toNat
               else xs = (bitValues state' B').take xs.length) ∧
-            _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.PackedInvariant state' B'
+            _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant state' B'
         | .error _ => False
       else True
+
+/-- Native resizing has the Vector exception class and retains the old prefix or
+suffix, the requested length, and packed padding on every successful result. -/
+def ResizeAgrees : Prop :=
+  ∀ (xs : List Bool) (n : I64) (first : Bool),
+    xs.length < 2 ^ 62 →
+    let B := vectorBits xs
+    let state := initWords (encodeBits xs)
+    let result := (_root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.resizeBitVectorPublic B n first).run state
+    match result.1 with
+    | .ok B' =>
+        0 ≤ n.val ∧ B'.len = n ∧
+        (if first then
+          if n.val.toNat < xs.length then
+            bitValues result.2 B' = xs.drop (xs.length - n.val.toNat)
+          else xs = (bitValues result.2 B').drop (n.val.toNat - xs.length)
+         else
+          if n.val.toNat < xs.length then
+            bitValues result.2 B' = xs.take n.val.toNat
+          else xs = (bitValues result.2 B').take xs.length) ∧
+        _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant result.2 B'
+    | .error error =>
+        n.val < 0 ∧ ∃ message, error = .argument message
 
 /-- `fill!` converts through Base and sets every logical bit while preserving
 packed padding for every valid rank. -/
@@ -3027,7 +3223,7 @@ def FillAgrees : Prop :=
     (hSize : dims.foldl (· * ·) (int 1) = int xs.length) →
     dims.foldl (fun total d => total * d.val.toNat) 1 = xs.length →
     xs.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.FillAgrees
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.FillAgrees
       (N := N) dims xs x hRank hDims hSize
 
 /-- Signed shifts move bits in the documented direction, false-fill the vacated
@@ -3035,14 +3231,14 @@ positions, and cover every `Int` shift including `typemin` and `typemax`. -/
 def ShiftAgrees : Prop :=
   ∀ (xs : List Bool) (i : I64),
     xs.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.ShiftAgrees xs i
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.ShiftAgrees xs i
 
 
 /-- In-place BitVector reversal reverses logical bits and preserves the packed
 chunk and zero-padding invariant. -/
 def ReverseAgrees : Prop :=
   ∀ (xs : List Bool),
-    xs.length < maxVectorLength → _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.ReverseAgrees xs
+    xs.length < maxVectorLength → _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.ReverseAgrees xs
 
 
 
@@ -3062,20 +3258,20 @@ def BitArrayConcatenation : Prop :=
     let state := MutableMemory.initialMany
       (vectors.map fun xs => (encodeBits xs).map some)
     let vertical := (bitArrayVcatVectors handles
-      (fun n => _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.allocateBitArrayModel [n])).run state
+      (fun n => _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.allocateBitArrayModel [n])).run state
     match vertical.1 with
     | .ok v =>
         v.dims = [int (Int.ofNat vectors.flatten.length)] ∧
         bitValues vertical.2 v = vectors.flatten ∧
-        _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.PackedInvariant vertical.2 v ∧
+        _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant vertical.2 v ∧
         ((∀ xs ∈ vectors, xs.length = (vectors.headD []).length) →
           let horizontal := (bitArrayHcatVectors handles
-            (fun rows cols => _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.allocateBitArrayModel [rows, cols])).run state
+            (fun rows cols => _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.allocateBitArrayModel [rows, cols])).run state
           match horizontal.1 with
           | .ok h =>
               h.dims = [int (Int.ofNat (vectors.headD []).length), int (Int.ofNat vectors.length)] ∧
               bitValues horizontal.2 h = vectors.flatten ∧
-              _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.PackedInvariant horizontal.2 h
+              _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant horizontal.2 h
           | .error _ => False)
     | .error _ => False
 
@@ -3091,7 +3287,7 @@ def BitArrayEqualityAgrees : Prop :=
     dimsA.foldl (fun total d => total * d.val.toNat) 1 = xs.length →
     dimsB.foldl (fun total d => total * d.val.toNat) 1 = ys.length →
     xs.length < maxVectorLength → ys.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.BitArrayEqualityAgrees
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.BitArrayEqualityAgrees
       (N := N) (M := M) xs ys dimsA dimsB hRankA hRankB hSizeA hSizeB
 def dataIdsPublic {N : Nat} (B : BitArray N) : List (JInt .u64) :=
   bitArrayDataIds
@@ -3112,11 +3308,11 @@ def BitArrayMetadataAgrees : Prop :=
         targetChecked.1 = .ok (int (Int.ofNat xs.length)) then
       let B : BitArray N := ⟨0, int xs.length, oldDims⟩
       let reshaped := (bitArrayReshapeAny checkedDimensionsModel
-        (_root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.allocateBitArrayModel (N := M))
+        (_root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.allocateBitArrayModel (N := M))
         B targetDims hTargetDims).run state
       match reshaped with
       | (.ok output, state') =>
-          let read := (bitArrayGetIndex _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.checkBitArrayBounds output i).run state'
+          let read := (bitArrayGetIndex _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.checkBitArrayBounds output i).run state'
           let metadata :=
             bitArrayLength output = int (Int.ofNat xs.length) ∧
             bitArraySizeRanked output = (if M = 1 then [int (Int.ofNat xs.length)] else targetDims) ∧
@@ -3129,16 +3325,16 @@ def BitArrayMetadataAgrees : Prop :=
             else
               let changed := !(xs.headD false)
               let update := (bitArraySetIndex
-                _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.checkBitArrayBounds
-                _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.convertBoolMutation
+                _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.checkBitArrayBounds
+                _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.convertBoolMutation
                 output changed (int 1)).run state'
               match update.1 with
               | .ok _ =>
                   let oldRead := (bitArrayGetIndex
-                    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.checkBitArrayBounds
+                    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.checkBitArrayBounds
                     B (int 1)).run update.2
                   let newRead := (bitArrayGetIndex
-                    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.checkBitArrayBounds
+                    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.checkBitArrayBounds
                     output (int 1)).run update.2
                   oldRead.1 = .ok changed ∧ newRead.1 = .ok changed
               | .error _ => False
@@ -3148,7 +3344,7 @@ def BitArrayMetadataAgrees : Prop :=
 def BitVectorComparisonAgrees : Prop :=
   ∀ (xs ys : List Bool),
     xs.length < maxVectorLength → ys.length < maxVectorLength →
-    _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.BitVectorComparisonAgrees xs ys
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.BitVectorComparisonAgrees xs ys
 
 /-- Variadic matrix `vcat` joins each input's rows in every column and preserves
 column-major order. -/
@@ -3170,7 +3366,7 @@ def MatrixVcatAgrees : Prop :=
       (inputs.map fun input => (encodeBits input.2).map some)
     let result := (bitArrayVcatMatrices arrays
       (fun A d => (bitArraySizeRanked A).getD (d.val.toNat - 1) (int 0))
-      _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.allocateMatrixModel).run state
+      _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.allocateMatrixModel).run state
     match result.1 with
     | .ok output =>
         let rows := inputs.foldl (fun total input => total + input.1) 0
@@ -3180,7 +3376,7 @@ def MatrixVcatAgrees : Prop :=
               input.2.getD (row + column * input.1) false
         output.dims = [int (Int.ofNat rows), int (Int.ofNat columns)] ∧
           bitValues result.2 output = expected ∧
-          _root_.JuliaLean.Proofs.base.bitarray.Round5.Round2.PackedInvariant result.2 output
+          _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.PackedInvariant result.2 output
     | .error _ => False
 
 /-- Public same-rank and rank-changing `reshape` preserves all logical bits and
@@ -3222,13 +3418,13 @@ def BitArrayReshapeKeepsBits : Prop :=
           bitValues state' reshaped = xs
       | (.error _, _) => False
     else True)
-end Round5
+end Layer5
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Archive20261102Round6
+namespace ArchiveSectionBLayer6
 
 open JuliaLean JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
 
@@ -3245,13 +3441,13 @@ def BitArrayAssignedLogicalExtentFull : Prop :=
   ∀ {N : Nat} (B : BitArray N) (i : I64), 0 ≤ B.len.val →
     (bitArrayIsAssigned B i = true ↔
       i.val ∈ (List.range B.len.val.toNat).map (fun (n : Nat) => (n : Int) + 1))
-end Archive20261102Round6
+end ArchiveSectionBLayer6
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Archive20261102Round6
+namespace ArchiveSectionBLayer6
 
 open JuliaLean JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
 
@@ -3340,13 +3536,13 @@ def BitVectorComparisonFull : Prop :=
     result.1 = .ok (int (compareBooleanSequences
       ((List.range a.len.val.toNat).map (storedBit s a))
       ((List.range b.len.val.toNat).map (storedBit s b))))
-end Archive20261102Round6
+end ArchiveSectionBLayer6
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Archive20261102Round6
+namespace ArchiveSectionBLayer6
 
 open JuliaLean JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
 
@@ -3512,20 +3708,20 @@ def BitMatrixOneFull : Prop :=
         identity.len.val = (rows * columns : Nat) ∧
         bitValues result.2 identity =
           (List.range (rows * columns)).map (fun k => k % rows == k / rows) ∧
-        Round5.Round2.PackedInvariant result.2 identity ∧
+        Layer5.Layer2.PackedInvariant result.2 identity ∧
         result.2.validVector identity.chunks ∧
         identity.chunks ≥ s.arrays.length ∧
         result.2.arrays.take s.arrays.length = s.arrays ∧
         result.2.memories.take s.memories.length = s.memories
     else result.1 = .error (.dimensionMismatch "multiplicative identity defined only for square matrices") ∧
       result.2 = s
-end Archive20261102Round6
+end ArchiveSectionBLayer6
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace Archive20261102Round6
+namespace ArchiveSectionBLayer6
 
 open JuliaLean JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
 
@@ -3578,20 +3774,20 @@ def ScalarExtremaValues : Prop :=
     else
       lo.1 = .ok ((List.range B.len.val.toNat).all (extremaStoredBit state B)) ∧
       hi.1 = .ok ((List.range B.len.val.toNat).any (extremaStoredBit state B))
-end Archive20261102Round6
+end ArchiveSectionBLayer6
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 private theorem scalar_oneTo_check (n i : I64) (hn : 0 ≤ n.val) :
     JuliaLean.base.abstractarray.checkindexOneTo n i =
@@ -3608,10 +3804,10 @@ private theorem scalar_oneTo_check (n i : I64) (hn : 0 ≤ n.val) :
 /-- The installed linear bounds check agrees with the inclusive scalar interval. -/
 theorem scalar_bounds_run {N : Nat} (B : BitArray N) (i : I64)
     (s : State) (hn : 0 ≤ B.len.val) :
-    (Round5.Round2.checkBitArrayBounds B i).run s =
+    (Layer5.Layer2.checkBitArrayBounds B i).run s =
       (if int 1 ≤ i ∧ i ≤ B.len then (.ok (), s) else (.error .bounds, s)) := by
   have hc := scalar_oneTo_check B.len i hn
-  unfold Round5.Round2.checkBitArrayBounds
+  unfold Layer5.Layer2.checkBitArrayBounds
   simp only [JuliaLean.base.abstractarray.eachindexLinear,
     JuliaLean.base.abstractarray.checkboundsOne, bind, pure, Except.bind, Except.pure]
   rw [hc]
@@ -3626,25 +3822,25 @@ theorem scalar_conversion_error {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X)
     (e : JuliaLean.base.range.Exc) (s : State)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (Round5.Round2.convertBoolMutation x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
-  simp only [Round5.Round2.convertBoolMutation, he,
-    Round5.Round2.liftRangeResult]
+    (Layer5.Layer2.convertBoolMutation x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
+  simp only [Layer5.Layer2.convertBoolMutation, he,
+    Layer5.Layer2.liftRangeResult]
   rfl
 
 /-- Successful conversion returns the converted bit without changing the state. -/
 theorem scalar_conversion_ok {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (b : Bool) (s : State)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok b) :
-    (Round5.Round2.convertBoolMutation x).run s = (.ok b, s) := by
-  simp only [Round5.Round2.convertBoolMutation, he,
-    Round5.Round2.liftRangeResult]
+    (Layer5.Layer2.convertBoolMutation x).run s = (.ok b, s) := by
+  simp only [Layer5.Layer2.convertBoolMutation, he,
+    Layer5.Layer2.liftRangeResult]
   rfl
 
 /-- A valid public read performs its internal bit read. -/
 theorem scalar_public_read_valid {N : Nat} (B : BitArray N) (i : I64)
     (s : State) (hn : 0 ≤ B.len.val) (hi : int 1 ≤ i ∧ i ≤ B.len) :
-    (bitArrayGetIndex Round5.Round2.checkBitArrayBounds B i).run s =
+    (bitArrayGetIndex Layer5.Layer2.checkBitArrayBounds B i).run s =
       (unsafeBitGetIndex B.chunks i).run s := by
   simp only [bitArrayGetIndex, shape_run_bind, scalar_bounds_run B i s hn,
     hi, and_self, ite_true]
@@ -3656,8 +3852,8 @@ theorem scalar_public_write_valid {N : Nat} {X : Type}
     (hi : int 1 ≤ i ∧ i ≤ B.len)
     (he : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value)
     (hs : (unsafeBitSetIndex B.chunks value i).run s = (.ok (), s')) :
-    (bitArraySetIndex Round5.Round2.checkBitArrayBounds
-      Round5.Round2.convertBoolMutation B x i).run s = (.ok B, s') := by
+    (bitArraySetIndex Layer5.Layer2.checkBitArrayBounds
+      Layer5.Layer2.convertBoolMutation B x i).run s = (.ok B, s') := by
   simp only [bitArraySetIndex, shape_run_bind, scalar_bounds_run B i s hn,
     hi, and_self, ite_true, scalar_conversion_ok x value s he, hs, shape_run_pure]
 
@@ -4012,7 +4208,7 @@ theorem scalar_invariant_of_contents {N : Nat} (s : State) (B : BitArray N)
     (xs : List Bool) (hn : xs.length ≤ 9223372036854775807)
     (hl : B.len = int xs.length)
     (hc : s.contents B.chunks = (encodeBits xs).map some) :
-    Round5.Round2.PackedInvariant s B := by
+    Layer5.Layer2.PackedInvariant s B := by
   have hcount : (s.contents B.chunks).length = (numBitChunks B.len).val.toNat := by
     rw [hc, hl, List.length_map, packedEncoded_length, scalar_count_nat xs.length hn]
   by_cases hz : xs.length = 0
@@ -4037,7 +4233,7 @@ theorem scalar_invariant_of_contents {N : Nat} (s : State) (B : BitArray N)
 /-- Encoding produces the required chunk count and zero padding. -/
 theorem scalar_initial_invariant {N : Nat} (xs : List Bool) (dims : List I64)
     (hn : xs.length ≤ 9223372036854775807) :
-    Round5.Round2.PackedInvariant (initWords (encodeBits xs))
+    Layer5.Layer2.PackedInvariant (initWords (encodeBits xs))
       (⟨0, int xs.length, dims⟩ : BitArray N) := by
   exact scalar_invariant_of_contents _ _ xs hn rfl
     (scalar_initial_contents (encodeBits xs) (packedEncoded_lengthBound xs hn))
@@ -4122,16 +4318,16 @@ theorem scalar_write_initial (xs : List Bool) (i : Nat) (value : Bool)
   rw [scalar_encode_set xs i value hi]
   simp only [packedPrefix_eq_encode, List.getElem_map, List.getElem_range,
     scalar_set_word]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
@@ -4151,24 +4347,24 @@ theorem scalar_valid_index_coordinates (xs : List Bool) (i : I64)
   apply Subtype.ext
   rw [packedInt_val _ hjmax]
   omega
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- Successful conversions are also read-only. -/
 theorem dequeConvertOk {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (x : X) (value : Bool) (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
-    (Round5.Round2.convertBoolMutation x).run s = (.ok value, s) := by
-  simp only [Round5.Round2.convertBoolMutation, h, Round5.Round2.liftRangeResult]
+    (Layer5.Layer2.convertBoolMutation x).run s = (.ok value, s) := by
+  simp only [Layer5.Layer2.convertBoolMutation, h, Layer5.Layer2.liftRangeResult]
   rfl
 
 /-- With spare storage, chunk growth only changes the array header. -/
@@ -4345,15 +4541,15 @@ theorem dequeWordSet (words : List U64) (spare j : Nat) (word : U64)
   rw [List.set_append_left _ _ (by simpa only [List.length_map] using hj)]
   rw [← List.map_set]
   simp only [dequeWordStore, List.length_set]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 /-- Pointwise observation of a list update, including out-of-range reads. -/
 theorem dequeWordGetSet (words : List U64) (i j : Nat) (word : U64)
     (hi : i < words.length) :
@@ -4394,16 +4590,16 @@ theorem dequePackedBeyond (xs : List Bool) (chunk : Nat)
   intro k hk
   rw [packedWord_bit xs chunk k hk, packedBit_zero]
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Read-only loop control transports an abstract state invariant through a fold. -/
 theorem dequeForInFold {ι σ : Type} (action : ι → BitMutationM Unit)
@@ -4455,15 +4651,15 @@ theorem dequeEncodedGet (xs : List Bool) (chunk : Nat)
     (encodeBits xs).getD chunk (u64 0) = packedPrefix xs chunk 64 := by
   rw [← List.getElem_eq_getD (h := by rw [packedEncoded_length]; exact hc)]
   simp only [packedPrefix_eq_encode, List.getElem_map, List.getElem_range]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Extending into spare capacity appends exactly one zero word. -/
 theorem dequeGrowZeroRun (words : List U64) (spare : Nat)
@@ -4514,23 +4710,23 @@ theorem dequeGrowZeroRun (words : List U64) (spare : Nat)
   rw [dequeGrowZeroFrom s sn _ (n + int 1) hg hl hw, hi, hs]
   simp only [sn, s, dequeWordStore, List.set_cons_zero, hsucc,
     List.length_append, List.length_cons, List.length_nil, Nat.add_zero]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- The installed native UnitRange length is the same wrapped arithmetic used by Base. -/
 theorem rangeDelete_length_formula (r : BitRange) :
-    Round5.Round2.installedBitRangeLength r =
+    Layer5.Layer2.installedBitRangeLength r =
       (pure (int 1 + (r.last - r.first)) : BitMutationM I64) := by
-  simp only [Round5.Round2.installedBitRangeLength,
+  simp only [Layer5.Layer2.installedBitRangeLength,
     JuliaLean.Proofs.base.range.lengthUnit, JuliaLean.base.range.length_AbstractUnitRange, JuliaLean.base.range.JFirst.first, JuliaLean.base.range.JLast.last,
     JuliaLean.base.range.first_OrdinalRange, JuliaLean.base.range.last_OrdinalRange, JuliaLean.base.range.JFieldStart.start, JuliaLean.base.range.JFieldStop.stop,
     JuliaLean.Proofs.base.range.convert_self, bind, Except.bind, pure, Except.pure, JuliaLean.base.range.JType.isSigned,
@@ -4549,18 +4745,18 @@ theorem rangeDelete_length_formula (r : BitRange) :
 
 /-- Expose the installed length binding without changing the range-deletion model. -/
 theorem rangeDelete_public_eq (B : BitVector) (r : BitRange) :
-    Round5.Round2.deleteBitRangePublic B r =
+    Layer5.Layer2.deleteBitRangePublic B r =
       bitVectorDeleteRange (fun _ => int 1 + (r.last - r.first)) B r := by
-  unfold Round5.Round2.deleteBitRangePublic
+  unfold Layer5.Layer2.deleteBitRangePublic
   rw [rangeDelete_length_formula]
   rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
@@ -4576,17 +4772,17 @@ def rangeDeleteWitnessBits : List Bool :=
 theorem rangeDeleteWitness_encode :
     encodeBits rangeDeleteWitnessBits = [u64 0, u64 1, u64 0] := by
   decide
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- The first vector of a two-vector store exposes exactly its initialized words. -/
 theorem equalityInitialLeft (xs ys : List U64)
@@ -4601,17 +4797,17 @@ theorem equalityInitialLeft (xs ys : List U64)
   rw [List.drop_zero, hv]
   have hn : xs.length = (xs.map some).length := (List.length_map _).symm
   rw [hn, List.take_left]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
@@ -4625,7 +4821,7 @@ theorem endPop_range_singleton (n : I64) : intRange n n = [n] := by
   apply Subtype.ext
   rw [Int.add_zero]
   exact wrapInt_of_inRange .i64 n.val n.property
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 

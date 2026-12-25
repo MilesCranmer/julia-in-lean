@@ -62,4 +62,4 @@ duplicates:
     Merged PR 52193 deliberately changes PersistentDict to identity key semantics but does not report this comparison asymmetry. No exact duplicate is known.
 lean:
   property: JuliaLean.Proofs.base.abstractdict.DictEqualitySymmetricSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group15.DictsPersistentdictEqAsymmetric_refuted
+  theorem: JuliaLean.Derived.Topic4.Group15.DictsPersistentdictEqAsymmetric_refuted

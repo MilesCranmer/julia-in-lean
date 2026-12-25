@@ -1,0 +1,85 @@
+id: iterators-drop-drop-negative-undrops
+title: "Iterators.drop(Iterators.drop(xs, m), n) with negative n silently un-drops previously dropped elements instead of throwing ArgumentError"
+priority: P1
+kind: wrong-result
+area: Iterators
+files: [base/iterators.jl]
+functions:
+  - "Iterators.drop(xs::Iterators.Drop, n::Integer)"
+  - "Iterators.drop(xs::Iterators.Take, n::Integer)"
+summary: |
+  Calling `Iterators.drop([4], -1)` throws `ArgumentError("Drop length must be non-negative")`
+  from the `Drop` constructor (`base/iterators.jl:841`). However, the fusing specialization
+  `drop(xs::Drop, n::Integer) = Drop(xs.xs, Int(n) + xs.n)` (`base/iterators.jl:873`) adds
+  `Int(n)` to `xs.n` without first checking `n >= 0`. Whenever `-xs.n <= n < 0`, the combined
+  count `Int(n) + xs.n` is non-negative and passes the constructor, silently succeeding and
+  resurrecting elements that were already dropped from the underlying iterator:
+  `collect(Iterators.drop(Iterators.drop([1, 2, 3, 4], 3), -1))` returns `[3, 4]` from an
+  iterator whose only element was `[4]`. Composing with `Iterators.take` (`base/iterators.jl:872`)
+  amplifies the corruption: `collect(Iterators.drop(Iterators.take(Iterators.drop([1, 2, 3, 4], 3), 1), -2))`
+  expands the `Take` bound from `1` to `3` and returns `[2, 3, 4]`.
+likelihood: |
+  Any code that computes a relative drop count (e.g. `offset - header_len`) and passes it to
+  `Iterators.drop` on an already-dropped view expects negative counts to fail loudly with
+  `ArgumentError`, just as `Iterators.drop` does on a vector or `Iterators.take` does on a
+  nested `Take`. Instead, negative counts silently rewind the iterator and expose discarded data.
+maybe_intended: ""
+reproducer: |
+  Iterators.drop([4], -1)                                               # ArgumentError: Drop length must be non-negative
+  d = Iterators.drop([1, 2, 3, 4], 3)                                   # collect(d) == [4]
+  collect(Iterators.drop(d, -1))                                        # [3, 4] (un-drops 3)
+  collect(Iterators.drop(Iterators.take(d, 1), -2))                     # [2, 3, 4] (un-drops 2, 3 and expands take)
+output:
+  release: |
+    Iterators.drop([4], -1) => ArgumentError: ArgumentError("Drop length must be non-negative")
+    collect(Iterators.drop([1, 2, 3, 4], 3)) => [4]
+    collect(Iterators.drop(Iterators.drop([1, 2, 3, 4], 3), -1)) => [3, 4]
+    collect(Iterators.drop(Iterators.take(Iterators.drop([1, 2, 3, 4], 3), 1), -2)) => [2, 3, 4]
+    REPRODUCED iterators-drop-drop-negative-undrops
+  nightly: |
+    Iterators.drop([4], -1) => ArgumentError: ArgumentError("Drop length must be non-negative")
+    collect(Iterators.drop([1, 2, 3, 4], 3)) => [4]
+    collect(Iterators.drop(Iterators.drop([1, 2, 3, 4], 3), -1)) => [3, 4]
+    collect(Iterators.drop(Iterators.take(Iterators.drop([1, 2, 3, 4], 3), 1), -2)) => [2, 3, 4]
+    REPRODUCED iterators-drop-drop-negative-undrops
+reproduced: {release: true, nightly: true}
+expected: |
+  `Iterators.drop(xs, n)` must throw `ArgumentError("Drop length must be non-negative")`
+  whenever `n < 0`, regardless of whether `xs` is a `Vector`, `Drop`, or `Take{<:Drop}`
+  (matching `Iterators.take(Iterators.take(xs, m), -1)`, which throws `ArgumentError`).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/iterators.jl:841` enforces `n < 0 && throw(ArgumentError("Drop length must be non-negative"))`,
+  and `base/iterators.jl:847-850` documents `drop(iter, n)` as an iterator generating all but
+  the first `n` elements of `iter`. The fusing methods for `Drop` and `Take` are optimizations
+  that must preserve the semantics and argument validation of `Drop`.
+cause: |
+  `base/iterators.jl:871-873`:
+      drop(xs, n::Integer) = Drop(xs, Int(n))
+      drop(xs::Take, n::Integer) = Take(drop(xs.xs, Int(n)), max(0, xs.n - Int(n)))
+      drop(xs::Drop, n::Integer) = Drop(xs.xs, Int(n) + xs.n)
+  `drop(xs::Drop, n)` does not check `n < 0` before computing `Int(n) + xs.n`. When
+  `-xs.n <= n < 0`, `Int(n) + xs.n >= 0`, bypassing the inner constructor check on line 841
+  and reducing the drop offset. Similarly, `drop(xs::Take, n)` passes negative `n` to
+  `drop(xs.xs, Int(n))` and computes `xs.n - Int(n) > xs.n` when `xs.xs isa Drop`.
+possible_fix: |
+  Validate `n < 0 && throw(ArgumentError("Drop length must be non-negative"))` in
+  `drop(xs::Drop, n::Integer)` (and `drop(xs::Take, n::Integer)`) before combining counts.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "Iterators.drop negative OR drop Drop negative"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "Iterators.drop negative OR drop Drop"'
+  notes: |
+    No matching upstream issue or PR found. The report `iterators-drop-drop-overflow` concerns
+    signed `Int` wraparound when adding two positive counts near `typemax(Int)`, not negative
+    drop counts un-dropping elements on small ordinary inputs.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.IteratorsDropDropNegativeUndrops.DropDropMatchesCompositionalSpec
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.IteratorsDropDropNegativeUndrops.dropDropMatchesCompositionalSpec_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.IteratorsDropDropNegativeUndrops.dropDropMatchesCompositionalSpec_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.IteratorsDropDropNegativeUndrops.dropDropMatchesCompositionalSpec_reasonable_refuted
+    Witness theorem: drop_drop_negative_undrops in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

@@ -175,7 +175,7 @@ def IsapproxNonfiniteBound : Prop :=
     (JuliaLean.base.float.isfinite_IEEEFloat x && JuliaLean.base.float.isfinite_IEEEFloat y) = false →
     isapproxIEEE m T x y kw = .ok false
 
-/-- The round2 forwarder row, restated over the public method: `isapprox(y; kw...)` compares its
+/-- The layer2 forwarder row, restated over the public method: `isapprox(y; kw...)` compares its
 argument to `y`, and `≉` negates `isapprox`. -/
 def IsapproxForwardersBound : Prop :=
   ∀ (m : JuliaLean.Bindings.base.math.Machine) (T : FTy) (x y : FV T) (kw : IsapproxKw T),

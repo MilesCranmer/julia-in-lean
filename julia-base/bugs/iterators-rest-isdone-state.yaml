@@ -64,6 +64,13 @@ duplicates:
     - isdone Rest
     - peel isempty
     - Iterators.rest state
+    - 'repo:JuliaLang/julia is:issue "isempty" "Rest"'
 lean:
   property: JuliaLean.Proofs.base.iterators.PeelRestIsempty
-  theorem: JuliaLean.ChatGPT.Batch4.Group5.IteratorsRestIsdoneState_refuted
+  theorem: JuliaLean.Derived.Topic4.Group5.IteratorsRestIsdoneState_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.iterators.StatefulEmptiness.RestSoundReasonable_refuted (`JuliaLean/Proofs/base/iterators/emptiness_stateful.lean`)
+    - JuliaLean.Proofs.base.iterators.PeelRestIsemptyReasonable_refuted (`JuliaLean/Proofs/base/iterators.lean`)
+covers:
+  - iterators-peel-stateful-emptiness

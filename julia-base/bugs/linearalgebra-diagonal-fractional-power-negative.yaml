@@ -1,0 +1,71 @@
+id: linearalgebra-diagonal-fractional-power-negative
+title: "a negative real Diagonal to a fractional power throws instead of returning a complex matrix"
+priority: P2
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/diagonal.jl, stdlib/LinearAlgebra/src/dense.jl]
+functions: ["^(::Diagonal, ::Real)", "^(::AbstractMatrix, ::Real)"]
+summary: |
+  Diagonal([-1.0, 2.0])^0.5 throws DomainError from scalar real exponentiation.
+  The equal dense and Symmetric matrices return a complex square root with im
+  in the first diagonal entry.
+likelihood: |
+  Fractional matrix powers are routine, and Diagonal is the natural storage for
+  spectral values. Negative diagonal entries are ordinary in indefinite problems.
+maybe_intended: |
+  No. The generic matrix-power path promotes negative real diagonal entries for
+  noninteger powers, and merged PR 1930 explicitly preserves that complex result.
+reproducer: |
+  Stored at repro/linearalgebra-diagonal-fractional-power-negative.jl. Run with
+  `julia repro/linearalgebra-diagonal-fractional-power-negative.jl`.
+output:
+  release: |
+    VERSION 1.13.2
+    D^0.5 = throws DomainError: DomainError with -1.0:
+    Exponentiation yielding a complex result requires a complex argument.
+    Replace x^y with (x+0im)^y, Complex(x)^y, or similar.
+    Matrix(D)^0.5[1,1] = 0.0 + 1.0im
+    Symmetric(Matrix(D))^0.5[1,1] = 0.0 + 1.0im
+    REPRODUCED linearalgebra-diagonal-fractional-power-negative
+  nightly: |
+    VERSION 1.15.0-DEV.unknown
+    D^0.5 = throws DomainError: DomainError with -1.0:
+    Exponentiation yielding a complex result requires a complex argument.
+    Replace x^y with (x+0im)^y, Complex(x)^y, or similar.
+    Matrix(D)^0.5[1,1] = 0.0 + 1.0im
+    Symmetric(Matrix(D))^0.5[1,1] = 0.0 + 1.0im
+    REPRODUCED linearalgebra-diagonal-fractional-power-negative
+reproduced: {release: true, nightly: true}
+expected: |
+  Diagonal([-1.0, 2.0])^0.5 returns the complex diagonal matrix [im, sqrt(2)],
+  agreeing with the dense and Symmetric representations.
+promised_by: |
+  LinearAlgebra master 66e8f07c734b4bc892cd725a1d34d427e288c5f5.
+  diagonal.jl:328-330 specializes powers elementwise. The generic dense power
+  path promotes negative real diagonal entries for noninteger powers.
+cause: |
+  ^(::Diagonal, ::Real) broadcasts scalar real exponentiation over D.diag.
+  Scalar (-1.0)^0.5 throws before the matrix-power implementation can promote
+  the diagonal to complex.
+possible_fix: |
+  For noninteger real powers of a real Diagonal with negative entries, promote
+  the diagonal to complex before broadcasting, matching the dense fast path.
+duplicates:
+  issues:
+    - {number: 1193, state: closed, relation: related}
+    - {number: 1926, state: closed, relation: related}
+  prs:
+    - {number: 1930, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/LinearAlgebra.jl Diagonal fractional power negative DomainError'
+    - 'repo:JuliaLang/LinearAlgebra.jl Diagonal ^ 0.5 negative'
+    - 'repo:JuliaLang/LinearAlgebra.jl Diagonal noninteger power negative'
+    - 'repo:JuliaLang/julia Diagonal half power DomainError'
+  notes: |
+    No exact duplicate was identified. Issue 1193 covers sqrt, issue 1926 covers
+    inverse trigonometric functions, and PR 1930 fixes integer-valued real powers
+    of dense diagonal matrices. None covers fractional powers of Diagonal itself.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

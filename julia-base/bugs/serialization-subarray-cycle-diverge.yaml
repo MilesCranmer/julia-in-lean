@@ -1,0 +1,97 @@
+id: serialization-subarray-cycle-diverge
+title: "Serialization.serialize diverges infinitely (stack overflow / OOM) on cyclic object graphs containing a SubArray"
+priority: P1
+kind: hang
+area: Serialization
+files:
+  - stdlib/Serialization/src/Serialization.jl
+  - base/subarray.jl
+functions:
+  - "Serialization.serialize(::AbstractSerializer, ::SubArray)"
+  - "Base.unaliascopy(::SubArray)"
+summary: |
+  Serializing a plain cyclic `Vector{Any}` (`a = Vector{Any}(undef, 1); a[1] = a`) terminates
+  immediately in 14 bytes because `serialize(s, a::Array)` records `a` in `s.cycle_table` via
+  `serialize_cycle`. However, if a cyclic object graph passes through a `SubArray` (`view`)
+  over an `Array` (for example `a = Vector{Any}(undef, 2); v = view(a, 1:1); a[1] = v; a[2] = 42`),
+  `serialize(io, a)` and `serialize(io, v)` both diverge infinitely, allocating unbounded
+  memory and writing an infinite byte stream until hitting OOM or `StackOverflowError`.
+  This happens because `serialize(s::AbstractSerializer, a::SubArray{T,N,A}) where {T,N,A<:Array}`
+  (`stdlib/Serialization/src/Serialization.jl:385-390`) calls `b = unaliascopy(a)` and
+  `serialize_any(s, b)` without checking or recording cycles. `unaliascopy` allocates a brand-new
+  parent `Array` containing the sliced element references (including `v` itself), and `serialize_any`
+  skips `serialize_cycle` for the immutable `SubArray` `b` and serializes the freshly allocated
+  parent `Array` (whose object identity is never in `s.cycle_table`), triggering another
+  `serialize(s, v)` -> `unaliascopy(v)` cycle indefinitely.
+likelihood: |
+  Any self-referential or mutually referential mutable container (`Vector{Any}`, `Dict`,
+  mutable struct) storing a `view` of itself or of an ancestor `Array` will hang and exhaust
+  memory when passed to `Serialization.serialize` (or distributed/worker IPC using
+  `Serialization`), even though Julia's serializer explicitly supports cyclic object graphs.
+maybe_intended: ""
+reproducer: |
+  using Serialization
+
+  a = Vector{Any}(undef, 2)
+  v = view(a, 1:1)
+  a[1] = v
+  a[2] = 42
+
+  # Diverges infinitely (unbounded writes / OOM):
+  serialize(IOBuffer(), a)
+  serialize(IOBuffer(), v)
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Plain cyclic Vector{Any} serialized bytes = 14
+    Cyclic SubArray via serialize(io, a) => ErrorException: ErrorException("serialization diverged past 10000 bytes")
+    Cyclic SubArray via serialize(io, v) => ErrorException: ErrorException("serialization diverged past 10000 bytes")
+    REPRODUCED serialization-subarray-cycle-diverge
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Plain cyclic Vector{Any} serialized bytes = 14
+    Cyclic SubArray via serialize(io, a) => ErrorException: ErrorException("serialization diverged past 10000 bytes")
+    Cyclic SubArray via serialize(io, v) => ErrorException: ErrorException("serialization diverged past 10000 bytes")
+    REPRODUCED serialization-subarray-cycle-diverge
+reproduced: {release: true, nightly: true}
+expected: |
+  `serialize(io, a)` and `serialize(io, v)` should terminate in finite time and memory on any
+  finite cyclic object graph involving `SubArray`, just as `serialize` terminates on cyclic
+  `Array`, `Dict`, `IdDict`, and mutable structs.
+promised_by: |
+  `Serialization.serialize` docstring (`stdlib/Serialization/src/Serialization.jl:957-961`) and
+  its cycle-tracking infrastructure (`serialize_cycle`, `Serialization.jl:253-268`), which
+  promises to serialize arbitrary Julia values including cyclic references.
+cause: |
+  `serialize(s::AbstractSerializer, a::SubArray{T,N,A}) where {T,N,A<:Array}`
+  (`stdlib/Serialization/src/Serialization.jl:385-390`) calls `b = unaliascopy(a); serialize_any(s, b)`.
+  `unaliascopy` (`base/subarray.jl:119-131`) allocates a fresh `Array` holding the sliced elements
+  (which still contain `a`), and `serialize_any` does not record the immutable `SubArray` in
+  `s.cycle_table`. Each recursive step therefore visits a new `Array` identity that misses
+  `s.cycle_table` and re-enters `serialize(s, a)` without bound.
+possible_fix: |
+  Before trimming with `unaliascopy(a)`, check whether `a.parent` is already in `s.cycle_table`
+  (or serialize `a` via `serialize_any(s, a)` when `a.parent` is already tracked / non-isbits
+  elements can form cycles), so cyclic references through `a.parent` resolve via backreferences
+  instead of allocating unbounded `unaliascopy` clones.
+duplicates:
+  issues:
+    - {number: 14708, state: open, relation: related}
+  queries:
+    - 'JuliaLang/julia serialize SubArray OR unaliascopy serialize'
+    - 'JuliaLang/julia serialize "SubArray" cycle OR serialize "SubArray" StackOverflow OR "unaliascopy" StackOverflow'
+  notes: |
+    Issue #14708 discusses trimming vs preserving parent/view aliasing for SubArrays, not the
+    infinite recursion / OOM divergence on cyclic SubArray graphs. No duplicate found.
+lean:
+  property: JuliaLean.Proofs.Bugs.DatesTestShow.SerializationSubArrayCycleDiverge.SerializeTerminatesOnFiniteGraphs
+  theorem: JuliaLean.Proofs.Bugs.DatesTestShow.SerializationSubArrayCycleDiverge.SerializeTerminatesOnFiniteGraphs_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.DatesTestShow.SerializationSubArrayCycleDiverge.SerializeTerminatesOnFiniteGraphs_refuted
+    - JuliaLean.Proofs.Bugs.DatesTestShow.SerializationSubArrayCycleDiverge.SerializeTerminatesOnFiniteGraphsReasonable_refuted
+    Also proved divergence for every finite step budget `fuel : Nat`
+    (`cyclicSubArray_diverges_all_fuel`, `witness_serialize_subarray_diverges`,
+    `witness_serialize_parent_with_subarray_diverges`) alongside the control theorem
+    `control_plain_cyclic_vector_terminates` in
+    JuliaLean/Proofs/Bugs/DatesTestShow.lean.

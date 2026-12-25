@@ -1,4 +1,6 @@
 id: arrayops-deleteat-range-overflow
+covers:
+  - multidimcov-array-v2-deleteat-index-range
 title: "deleteat!(a, -1:typemax(Int)) throws an internal ArgumentError instead of BoundsError: length(r) overflows"
 priority: P2
 kind: wrong-exception
@@ -85,5 +87,5 @@ duplicates:
     - {number: 22055, state: closed, relation: related}
   queries: ["deleteat overflow", "deleteat typemax", "deleteat! BoundsError", "deleteat", "deleteat! range overflow", "_deleteat! requires delta", "deleteat! ArgumentError BoundsError range", "deleteat! negative length range"]
 lean:
-  property: JuliaLean.Proofs.base.array.round4.DeleteatRangeSpec
-  theorem: JuliaLean.Proofs.base.array.round4.deleteatRangeSpec_refuted
+  property: JuliaLean.Proofs.base.array.layer4.DeleteatRangeSpec
+  theorem: JuliaLean.Proofs.base.array.layer4.deleteatRangeSpec_refuted

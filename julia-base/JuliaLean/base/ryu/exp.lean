@@ -50,8 +50,9 @@ def writeexp64 (x : JuliaLean.Float.F64) (precision : Int)
   else if JuliaLean.Float.F64.isnan x then .ok (sign ++ [78, 97, 78])
   else if !JuliaLean.Float.F64.isfinite x then .ok (sign ++ [73, 110, 102])
   else
-    (JuliaLean.Printf.writeexp x precision plus space hash expchar trimtrailingzeros).map
-      (fun bytes => bytes.map (fun byte => if byte == 46 then decchar else byte))
+    (JuliaLean.Printf.writeexp x precision plus space hash 101 trimtrailingzeros).map
+      (fun bytes => bytes.map (fun byte =>
+        if byte == 101 then expchar else if byte == 46 then decchar else byte))
 
 def writeexp16 (x : Fl half) (precision : Int)
     (plus space hash : Bool) (expchar decchar : Nat) (trimtrailingzeros : Bool) :

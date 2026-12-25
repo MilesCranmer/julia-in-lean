@@ -1,0 +1,95 @@
+id: pkg-semver-spec-nothrow-throws
+title: "Pkg.Types.semver_spec(s; throw=false) still throws ErrorException/InexactError on invalid specs like \"0.0.0\", \"< 0\", \"< 0.0\", and \"9999999999\""
+priority: P1
+kind: wrong-exception
+area: Pkg
+files: [stdlib/Pkg/src/Versions.jl]
+functions:
+  - "Pkg.Versions.semver_spec"
+  - "Pkg.Versions.inequality_interval"
+  - "Pkg.Versions.semver_interval"
+summary: |
+  In `stdlib/Pkg/src/Versions.jl:335-357`, `Pkg.Types.semver_spec(s::String; throw = true)`
+  only checks the `throw` keyword when no regex in `ver_regs` matches `ver`; it does not catch
+  or handle validation failures inside the matched interval builders (`semver_interval`,
+  `inequality_interval`, `hyphen_interval`). Moreover, `inequality_interval` (lines 403-418)
+  only guards `0.0.0` when `n_significant == 3`, so `"< 0"` and `"< 0.0"` evaluate
+  `VersionBound(v[1] - 1) = VersionBound(-1)` and crash with `InexactError(:trunc, (UInt32, -1))`.
+  Consequently, calling `semver_spec(s; throw=false)` throws uncaught exceptions instead of
+  returning `nothing` on ordinary invalid inputs:
+  - `semver_spec("< 0"; throw=false)` => `InexactError(:trunc, (UInt32, -1))`
+  - `semver_spec("< 0.0"; throw=false)` => `InexactError(:trunc, (UInt32, -1))`
+  - `semver_spec("< 0.0.0"; throw=false)` => `ErrorException("invalid version: 0.0.0")`
+  - `semver_spec("0.0.0"; throw=false)` => `ErrorException("invalid version: \"0.0.0\"")`
+  - `semver_spec("9999999999"; throw=false)` => `InexactError(:trunc, (UInt32, 9999999999))`
+likelihood: |
+  `semver_spec(str; throw=false)` is specifically called by Pkg and ecosystem tools (e.g.
+  `Project.toml` compat validators and `RegistryCI`) to test user-provided compatibility
+  strings without crashing; any matched-but-invalid spec crashes the caller with an uncaught
+  `ErrorException` or internal `InexactError`.
+maybe_intended: ""
+reproducer: |
+  using Pkg
+  Pkg.Types.semver_spec("not-a-version"; throw=false) # => nothing
+  Pkg.Types.semver_spec("< 0"; throw=false)           # => InexactError(:trunc, (UInt32, -1))
+  Pkg.Types.semver_spec("0.0.0"; throw=false)         # => ErrorException("invalid version: \"0.0.0\"")
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    semver_spec("not-a-version"; throw=false) => nothing
+    semver_spec("< 0"; throw=false) THREW InexactError: InexactError(:trunc, (UInt32, -1))
+    semver_spec("< 0.0"; throw=false) THREW InexactError: InexactError(:trunc, (UInt32, -1))
+    semver_spec("< 0.0.0"; throw=false) THREW ErrorException: ErrorException("invalid version: 0.0.0")
+    semver_spec("0.0.0"; throw=false) THREW ErrorException: ErrorException("invalid version: \"0.0.0\"")
+    semver_spec("9999999999"; throw=false) THREW InexactError: InexactError(:trunc, (UInt32, 9999999999))
+    REPRODUCED pkg-semver-spec-nothrow-throws
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    semver_spec("not-a-version"; throw=false) => nothing
+    semver_spec("< 0"; throw=false) THREW InexactError: InexactError(:trunc, (UInt32, -1))
+    semver_spec("< 0.0"; throw=false) THREW InexactError: InexactError(:trunc, (UInt32, -1))
+    semver_spec("< 0.0.0"; throw=false) THREW ErrorException: ErrorException("invalid version: 0.0.0")
+    semver_spec("0.0.0"; throw=false) THREW ErrorException: ErrorException("invalid version: \"0.0.0\"")
+    semver_spec("9999999999"; throw=false) THREW InexactError: InexactError(:trunc, (UInt32, 9999999999))
+    REPRODUCED pkg-semver-spec-nothrow-throws
+reproduced: {release: true, nightly: true}
+expected: |
+  `Pkg.Types.semver_spec(s; throw=false)` should return `nothing` for every invalid version
+  specifier string without throwing, and `semver_spec("< 0")` / `semver_spec("< 0.0")` (with
+  `throw=true`) should reject invalid upper bound `0` cleanly rather than crashing with an
+  internal `InexactError(:trunc, (UInt32, -1))`.
+promised_by: |
+  `Pkg.Versions.semver_spec(s::String; throw = true)` (`stdlib/Pkg/src/Versions.jl:335-357`),
+  whose `throw=false` mode exists to return `nothing` on invalid specifiers rather than
+  throwing an exception.
+cause: |
+  1. In `stdlib/Pkg/src/Versions.jl:340-353`, `range = f(match(ver_reg, ver))` runs outside any
+     `throw`-aware validation or `nothing` return path, so `error(...)` and `InexactError`
+     from `semver_interval`, `inequality_interval`, `hyphen_interval`, and `VersionBound`
+     bypass `if !throw; return nothing; end`.
+  2. In `inequality_interval` (`stdlib/Pkg/src/Versions.jl:403-411`), `if n_significant == 3 && major == 0 && minor == 0 && patch == 0`
+     fails to reject `major == 0 && minor == 0 && patch == 0` for `< 0` (`n_significant == 1`)
+     and `< 0.0` (`n_significant == 2`), causing `v[1] - 1` (`-1`) to be passed to `VersionBound`.
+possible_fix: |
+  Reject `major == 0 && minor == 0 && patch == 0` in the `<` branch of `inequality_interval`
+  regardless of `n_significant`, check component bounds against `typemax(UInt32)` (and `tryparse`),
+  and have interval builders return `nothing` (or propagate cleanly) so `semver_spec(s; throw=false)`
+  always returns `nothing` on any invalid specifier.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia semver_spec "throw=false" OR semver_spec "< 0"'
+    - 'JuliaLang/Pkg.jl semver_spec "throw" OR "InexactError"'
+  notes: |
+    No duplicate issue found in JuliaLang/julia or JuliaLang/Pkg.jl. Issue Pkg.jl#2028 asks
+    whether `semver_spec("0")` (without `<`) should be allowed or disallowed; it does not cover
+    `semver_spec(bad; throw=false)` throwing or `< 0` crashing with `InexactError`.
+lean:
+  property: JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgSemverSpecNoThrowThrows.SemverSpecNoThrowNeverThrows
+  theorem: JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgSemverSpecNoThrowThrows.SemverSpecNoThrowNeverThrows_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgSemverSpecNoThrowThrows.SemverSpecNoThrowNeverThrows_refuted
+    - JuliaLean.Proofs.Bugs.ProfileMmapPkg.PkgSemverSpecNoThrowThrows.SemverSpecNoThrowNeverThrowsReasonable_refuted
+    Also proved `witness_lt_zero_throws_inexact_even_nothrow`, `witness_0_0_0_throws_error_even_nothrow`,
+    and `control_unmatched_and_valid_lt` in JuliaLean/Proofs/Bugs/ProfileMmapPkg.lean.

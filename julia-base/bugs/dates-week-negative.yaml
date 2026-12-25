@@ -50,3 +50,6 @@ duplicates:
 lean:
   property: JuliaLean.Dates.WeekISO
   theorem: JuliaLean.Dates.weekISO_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Dates.WeekISOReasonable_refuted (`JuliaLean/Proofs/stdlib/Dates/src/Dates.lean`)

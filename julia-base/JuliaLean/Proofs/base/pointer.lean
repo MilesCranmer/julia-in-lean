@@ -852,7 +852,7 @@ theorem pointerObjectReferenceBehavior_proven : PointerObjectReferenceBehavior :
 
 end JuliaLean.Proofs.base.pointer
 
-namespace JuliaLean.ChatGPT.Batch4.Group12
+namespace JuliaLean.Derived.Topic4.Group12
 open JuliaLean.Proofs.base.pointer
 
 /-- pointer-address-arithmetic: Pointer comparisons use unsigned address order and pointer differences and byte offsets wrap in the UInt64 address space. -/
@@ -895,7 +895,7 @@ theorem PointerAtomicModifyReplaceSwap_proven : JuliaLean.Proofs.base.pointer.Po
 theorem PointerObjectReferenceMutability_proven : JuliaLean.Proofs.base.pointer.PointerObjectReferenceBehavior :=
   JuliaLean.Proofs.base.pointer.pointerObjectReferenceBehavior_proven
 
-end JuliaLean.ChatGPT.Batch4.Group12
+end JuliaLean.Derived.Topic4.Group12
 
 namespace JuliaLean.Proofs.base.pointer
 

@@ -2091,7 +2091,7 @@ def ioBufferString (str : JuliaLean.base.strings.io.JuliaString) :
   let (_, state) ← (JuliaLean.base.strings.io.ioBufferOfString
     (JuliaLean.base.iobuffer.ctorStateAccess false)
     (fun s => pure s.bytes) (fun v : List UInt8 => pure v) (fun r => pure r)
-    (fun _ => pure (JuliaLean.base.iobuffer.i 0))
+    (fun _ => pure (JuliaLean.base.iobuffer.i 1))
     (fun v => pure (JuliaLean.base.iobuffer.i v.length))
     (fun mem => pure (JuliaLean.base.iobuffer.i mem.length)) str : ViewM Unit).run initialBufferState
   pure state

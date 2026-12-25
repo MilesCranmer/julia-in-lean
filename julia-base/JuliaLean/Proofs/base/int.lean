@@ -3,6 +3,7 @@ import JuliaLean.base.int
 import JuliaLean.base.number
 import JuliaLean.base.complex
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Properties of `base/int.jl`
@@ -1926,6 +1927,24 @@ theorem copysignMagnitudeSign_refuted : ¬ CopysignMagnitudeSign := by
   have h1 := (h .i64 .i64 rfl rfl (lit .i64 (-9223372036854775808)) (lit .i64 1) (by decide)
     (by decide)).2
   rw [copysignExact_proven.1 .i64 .i64 rfl] at h1
+  revert h1
+  decide
+
+def CopysignMagnitudeSignReasonable : Prop :=
+  ∀ (s t : IntTy), s.signed = true → t.signed = true →
+  ∀ (x : JInt s) (y : JInt t), JuliaLean.Reasonable.ReasonableJInt x →
+    JuliaLean.Reasonable.ReasonableJInt y → x.val ≠ 0 → y.val ≠ 0 →
+    (copysign x y).val.natAbs = x.val.natAbs ∧ ((copysign x y).val < 0 ↔ y.val < 0)
+
+theorem CopysignMagnitudeSignReasonable_weaken :
+    CopysignMagnitudeSign → CopysignMagnitudeSignReasonable :=
+  fun h s t hs ht x y _ _ => h s t hs ht x y
+
+theorem CopysignMagnitudeSignReasonable_refuted : ¬ CopysignMagnitudeSignReasonable := by
+  intro h
+  have h1 := (h .i8 .i8 rfl rfl (lit .i8 (-128)) (lit .i8 1) (by decide) (by decide)
+    (by decide) (by decide)).2
+  rw [copysignExact_proven.1 .i8 .i8 rfl] at h1
   revert h1
   decide
 
@@ -4799,7 +4818,7 @@ def widenRangeContract (t w : IntTy) : Prop :=
 
 end JuliaLean.Proofs.base.int
 
-namespace JuliaLean.Proofs.base.int.Archive20261101
+namespace JuliaLean.Proofs.base.int.ArchiveSectionA
 
 open JuliaLean JuliaLean.base.int JuliaLean.Proofs.base.int
 
@@ -4839,7 +4858,7 @@ def WidenTypeRanges : Prop :=
   widenRangeContract .u8 widen_UInt8 ∧ widenRangeContract .u16 widen_UInt16 ∧
   widenRangeContract .u32 widen_UInt32 ∧ widenRangeContract .u64 widen_UInt64
 
-end JuliaLean.Proofs.base.int.Archive20261101
+end JuliaLean.Proofs.base.int.ArchiveSectionA
 
 namespace JuliaLean.Proofs.base.int
 
@@ -4847,17 +4866,17 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.int
 
-namespace JuliaLean.ChatGPT.Batch6.Group2
+namespace JuliaLean.Derived.Topic6.Group2
 
 /-- int-signed-bool-size-v2: signed(T) is the signed type of the same size for Bool and every BitInteger type. -/
 theorem IntSignedBoolSizeV2_refuted :
-    ¬ JuliaLean.Proofs.base.int.Archive20261101.SignedTypeSameSize := by
+    ¬ JuliaLean.Proofs.base.int.ArchiveSectionA.SignedTypeSameSize := by
   intro h
   exact absurd h.2.1 (by decide)
 
 /-- floatintcov-int-widen-v2: Each of the eight widen(T) methods doubles width with unchanged signedness, represents products by its range invariant, and retains the documented promise to represent every sum and difference, including unsigned differences. -/
 theorem FloatintcovIntWidenV2_refuted :
-    ¬ JuliaLean.Proofs.base.int.Archive20261101.WidenTypeRanges := by
+    ¬ JuliaLean.Proofs.base.int.ArchiveSectionA.WidenTypeRanges := by
   intro h
   rcases h with ⟨_, _, _, _, hu8, _⟩
   rcases hu8 with ⟨_, _, hfits⟩
@@ -4869,15 +4888,15 @@ theorem FloatintcovIntWidenV2_refuted :
     decide
   exact hbad (by simpa [x, y] using h)
 
-end JuliaLean.ChatGPT.Batch6.Group2
+end JuliaLean.Derived.Topic6.Group2
 
 /-! Primitive ring laws for the installed BitInteger operations. -/
 
-namespace JuliaLean.ChatGPT.Batch9.Group15
+namespace JuliaLean.Derived.Topic9.Group15
 open JuliaLean JuliaLean.base.int JuliaLean.Proofs.base.int
 
 /-- floatintcov-int-primitives-v2: Every arithmetic law holds after reduction modulo the type width. -/
-theorem FloatintcovIntPrimitivesV2_proven : JuliaLean.Proofs.base.int.Archive20261101.PrimitiveRingLaws := by
+theorem FloatintcovIntPrimitivesV2_proven : JuliaLean.Proofs.base.int.ArchiveSectionA.PrimitiveRingLaws := by
   intro t x y z
   refine ⟨jint_eq ?_, jint_eq ?_, jint_eq ?_, jint_eq ?_, jint_eq ?_,
     jint_eq ?_, jint_eq ?_, jint_eq ?_, jint_eq ?_, jint_eq ?_, jint_eq ?_,
@@ -4903,7 +4922,150 @@ theorem FloatintcovIntPrimitivesV2_proven : JuliaLean.Proofs.base.int.Archive202
       wrapInt_add_right, Int.add_mul]
   · exact (primitiveRingLaws_proven t x y z).2.2.2.2
 
-end JuliaLean.ChatGPT.Batch9.Group15
+end JuliaLean.Derived.Topic9.Group15
+
+namespace JuliaLean.Proofs.base.int
+
+open JuliaLean JuliaLean.base.int JuliaLean.Reasonable
+
+private def boundedWidenRangeContract (t w : IntTy) : Prop :=
+  w.signed = t.signed ∧ w.bits = 2 * t.bits ∧
+  ∀ x y : JInt t, ReasonableJInt x → ReasonableJInt y →
+    fits w (x.val + y.val) ∧ fits w (x.val - y.val) ∧
+      fits w (x.val * y.val)
+
+private theorem boundedWidenRangeContract_weaken (t w : IntTy) :
+    widenRangeContract t w → boundedWidenRangeContract t w := by
+  intro h
+  apply And.intro h.1
+  apply And.intro h.2.1
+  intro x y _ _
+  apply h.2.2 x y
+
+/-- This type-level statement has no integer or floating value inputs. -/
+def SignedTypeSameSizeReasonable : Prop :=
+  sizeofT signed_Type_Bool = 1 ∧
+    ∀ t : IntTy, sizeofT (signedType t) = sizeofT t
+
+theorem SignedTypeSameSizeReasonable_weaken :
+    SignedTypeSameSize → SignedTypeSameSizeReasonable := by
+  intro h
+  apply h
+
+theorem SignedTypeSameSizeReasonable_refuted :
+    ¬ SignedTypeSameSizeReasonable := by
+  intro h
+  exact absurd h.1 (by decide)
+
+/-- Only the dividend and divisor are numeric inputs; quotient and remainder
+are returned values and remain unrestricted. -/
+def UnsignedSignedExactQuotientReasonable : Prop :=
+  ∀ (div : BinOpJl) (divrem : DivremJl), UnsignedDivSpec div →
+    UnsignedDivremSpec divrem →
+    ∀ (u s : IntTy), u.signed = false → s.signed = true →
+    ∀ (x : JInt u) (y : JInt s), ReasonableJInt x → ReasonableJInt y →
+      (∀ q, div_Unsigned_BitSigned div x y = .ok q →
+        q.val = x.val.tdiv y.val) ∧
+      (∀ q r, divrem_Unsigned_BitSigned divrem x y = .ok (q, r) →
+        q.val = x.val.tdiv y.val)
+
+theorem UnsignedSignedExactQuotientReasonable_weaken :
+    UnsignedSignedExactQuotient → UnsignedSignedExactQuotientReasonable := by
+  intro h div divrem hd hdr u s hu hs x y _ _
+  apply h div divrem hd hdr u s hu hs x y
+
+theorem UnsignedSignedExactQuotientReasonable_refuted :
+    ¬ UnsignedSignedExactQuotientReasonable := by
+  intro h
+  have hq := (h unsignedDivWitness unsignedDivremWitness
+    (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl)
+    .u8 .i16 rfl rfl (lit .u8 10) (lit .i16 (-3))
+    (by decide) (by decide)).1 (lit .u16 65533) (by rfl)
+  revert hq
+  decide
+
+/-- The input's byte length and character length are bounded. Parser results,
+including the abstract value `one`, retain the original unrestricted type. -/
+def BigStrSourceUnderscoreDotReasonable : Prop :=
+  ∀ (α : Type) (integer floating : String → Option α) (one : α),
+    BigParserLaws integer floating one → ∀ (s : String),
+      ReasonableInt (s.utf8ByteSize : Int) →
+      ReasonableInt (s.toList.length : Int) →
+      adjUnderscoreDot s.toList = true →
+        ∃ msg, Generic.big_str bigStringInterface integer floating s =
+          .error (.argumentError msg)
+
+theorem BigStrSourceUnderscoreDotReasonable_weaken :
+    BigStrSourceUnderscoreDot → BigStrSourceUnderscoreDotReasonable := by
+  intro h α integer floating one hlaws s _ _ hadj
+  apply h α integer floating one hlaws s hadj
+
+theorem BigStrSourceUnderscoreDotReasonable_refuted :
+    ¬ BigStrSourceUnderscoreDotReasonable := by
+  intro h
+  obtain ⟨msg, hm⟩ := h Int lawfulIntegerParserWitness lawfulFloatParserWitness 1
+    lawfulParserWitness_laws "1_." (by decide) (by decide) (by decide)
+  have hv : Generic.big_str bigStringInterface lawfulIntegerParserWitness
+      lawfulFloatParserWitness "1_." = .ok 1 := by
+    simp [Generic.big_str, bigStringInterface, Generic.big_str_print_loop,
+      lawfulIntegerParserWitness, lawfulFloatParserWitness]
+  rw [hv] at hm
+  cases hm
+
+namespace ArchiveSectionA
+
+/-- The input is an integer type, with no numeric value input to restrict. -/
+def SignedTypeSameSizeReasonable : Prop :=
+  signed_Type_Bool.signed = true ∧ sizeofT signed_Type_Bool = 1 ∧
+    ∀ t : IntTy,
+      (signedType t).signed = true ∧ sizeofT (signedType t) = sizeofT t
+
+theorem SignedTypeSameSizeReasonable_weaken :
+    SignedTypeSameSize → SignedTypeSameSizeReasonable := by
+  intro h
+  apply h
+
+theorem SignedTypeSameSizeReasonable_refuted :
+    ¬ SignedTypeSameSizeReasonable := by
+  intro h
+  exact absurd h.2.1 (by decide)
+
+/-- Each original range contract has the same conclusions, with reasonable
+hypotheses inserted on its two arithmetic inputs. -/
+def WidenTypeRangesReasonable : Prop :=
+  boundedWidenRangeContract .i8 widen_Int8 ∧
+  boundedWidenRangeContract .i16 widen_Int16 ∧
+  boundedWidenRangeContract .i32 widen_Int32 ∧
+  boundedWidenRangeContract .i64 widen_Int64 ∧
+  boundedWidenRangeContract .u8 widen_UInt8 ∧
+  boundedWidenRangeContract .u16 widen_UInt16 ∧
+  boundedWidenRangeContract .u32 widen_UInt32 ∧
+  boundedWidenRangeContract .u64 widen_UInt64
+
+theorem WidenTypeRangesReasonable_weaken :
+    WidenTypeRanges → WidenTypeRangesReasonable := by
+  intro h
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.1)
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.2.1)
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.2.2.1)
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.2.2.2.1)
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.2.2.2.2.1)
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.2.2.2.2.2.1)
+  apply And.intro (boundedWidenRangeContract_weaken _ _ h.2.2.2.2.2.2.1)
+  apply boundedWidenRangeContract_weaken _ _ h.2.2.2.2.2.2.2
+
+theorem WidenTypeRangesReasonable_refuted :
+    ¬ WidenTypeRangesReasonable := by
+  intro h
+  have hfit :=
+    (h.2.2.2.2.1.2.2 (lit .u8 0) (lit .u8 1) (by decide) (by decide)).2.1
+  have hbad : ¬ fits widen_UInt8 ((lit .u8 0).val - (lit .u8 1).val) := by
+    decide
+  exact hbad hfit
+
+end ArchiveSectionA
+
+end JuliaLean.Proofs.base.int
 
 namespace JuliaLean.Proofs.base.int
 
@@ -5080,6 +5242,8 @@ def entries : List JuliaLean.Registry.Entry := [
     statement := "signed(T) is the signed type of the same size for Bool and every BitInteger type.",
     source := "docstring of signed(T::Integer), base/int.jl:61-71; base/int.jl:73-79", status := .refuted,
     prop := ``SignedTypeSameSize, thm := some ``signedTypeSameSize_refuted,
+    rprop := some ``SignedTypeSameSizeReasonable, rweaken := some ``SignedTypeSameSizeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``SignedTypeSameSizeReasonable_refuted,
     issue := "none found (queries: signed Bool, signed Bool Int sizeof, unsigned Bool)",
     notes := "signed(Bool) is Int (8 bytes) while sizeof(Bool) == 1." },
   { id := "intarith-division-promotion-shape", juliaFile := "base/int.jl", juliaFns := ["promote_rule"],
@@ -5184,6 +5348,9 @@ def entries : List JuliaLean.Registry.Entry := [
     statement := "copysign(x, y) has the magnitude of x and the sign of y for all nonzero signed BitInteger x and y.",
     source := "docstring of copysign, base/number.jl:260; base/int.jl:196", status := .refuted,
     prop := ``CopysignMagnitudeSign, thm := some ``copysignMagnitudeSign_refuted,
+    rprop := some ``CopysignMagnitudeSignReasonable,
+    rweaken := some ``CopysignMagnitudeSignReasonable_weaken,
+    rstatus := .refuted, rthm := some ``CopysignMagnitudeSignReasonable_refuted,
     issue := "none found (queries: copysign typemin, flipsign typemin, copysign overflow, flipsign overflow, copysign, flipsign)",
     notes := "copysign(typemin(Int), 1) == typemin(Int): negation wraps, as for abs." },
   { id := "intarith-division-abs-typemin", juliaFile := "base/int.jl", juliaFns := ["abs(::Unsigned)", "abs(::Signed)"],
@@ -5214,6 +5381,8 @@ def entries : List JuliaLean.Registry.Entry := [
     statement := "div(x, y) and the quotient of divrem(x, y) for unsigned x and signed y equal the mathematical quotient rounded toward zero.",
     source := "docstrings of div and divrem; base/int.jl:276,286-289", status := .refuted,
     prop := ``UnsignedSignedExactQuotient, thm := some ``unsignedSignedExactQuotient_refuted,
+    rprop := some ``UnsignedSignedExactQuotientReasonable, rweaken := some ``UnsignedSignedExactQuotientReasonable_weaken,
+    rstatus := .refuted, rthm := some ``UnsignedSignedExactQuotientReasonable_refuted,
     issue := "related: #57851 (closed); none found as duplicate (queries: div unsigned signed, div UInt negative divisor, mixed signed unsigned division, div promote_type)",
     notes := "div(0x0a, Int16(-3)) returns 0xfffd::UInt16 instead of Int16(-3)." },
   { id := "int-mod-mixed", juliaFile := "base/int.jl",
@@ -5257,6 +5426,8 @@ def entries : List JuliaLean.Registry.Entry := [
     statement := "big\"s\" throws ArgumentError whenever _ is right before or right after a dot.",
     source := "source comment \"Do not allow '_' right before or after dot\", base/int.jl:780-781; docstring of @big_str",
     status := .refuted, prop := ``BigStrSourceUnderscoreDot, thm := some ``bigStrSourceUnderscoreDot_refuted,
+    rprop := some ``BigStrSourceUnderscoreDotReasonable, rweaken := some ``BigStrSourceUnderscoreDotReasonable_weaken,
+    rstatus := .refuted, rthm := some ``BigStrSourceUnderscoreDotReasonable_refuted,
     issue := "none found (queries: big_str underscore, big string macro underscore dot, BigFloat literal underscore, big\"1_.\")",
     notes := "big\"1_.\" returns 1.0 while big\"1_.0\" and big\"1._5\" throw: the loop never checks the last character." },
   { id := "int-generic-sign-predicates", juliaFile := "base/int.jl",
@@ -5398,20 +5569,24 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["+", "-", "*", "typemin", "typemax"],
     statement := "The BitInteger arithmetic operators form the ring of integers modulo 2^n, and typemax(T) + 1 == typemin(T).",
     source := "base/int.jl:86-94", status := .proven,
-    prop := ``JuliaLean.Proofs.base.int.Archive20261101.PrimitiveRingLaws, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.FloatintcovIntPrimitivesV2_proven },
+    prop := ``JuliaLean.Proofs.base.int.ArchiveSectionA.PrimitiveRingLaws, thm := some ``JuliaLean.Derived.Topic9.Group15.FloatintcovIntPrimitivesV2_proven },
   { id := "int-signed-bool-size-v2", juliaFile := "base/int.jl",
     juliaFns := ["signed(::Type)"],
     statement := "signed(T) is the signed type of the same size for Bool and every BitInteger type.",
     source := "base/int.jl:73-79", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.int.Archive20261101.SignedTypeSameSize,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.IntSignedBoolSizeV2_refuted,
+    prop := ``JuliaLean.Proofs.base.int.ArchiveSectionA.SignedTypeSameSize,
+    thm := some ``JuliaLean.Derived.Topic6.Group2.IntSignedBoolSizeV2_refuted,
+    rprop := some ``ArchiveSectionA.SignedTypeSameSizeReasonable, rweaken := some ``ArchiveSectionA.SignedTypeSameSizeReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ArchiveSectionA.SignedTypeSameSizeReasonable_refuted,
     issue := "PR #35854 deliberately established signed(Bool) = Int; no exact issue duplicate found. Queries and evidence: bugs/int-signed-bool-size-v2.yaml" },
   { id := "floatintcov-int-widen-v2", juliaFile := "base/int.jl",
     juliaFns := ["widen(::Type{<:BitInteger})"],
     statement := "Each of the eight widen(T) methods doubles width with unchanged signedness, represents products by its range invariant, and retains the documented promise to represent every sum and difference, including unsigned differences.",
     source := "base/int.jl:911-918", status := .refuted,
-    prop := ``JuliaLean.Proofs.base.int.Archive20261101.WidenTypeRanges,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.FloatintcovIntWidenV2_refuted,
+    prop := ``JuliaLean.Proofs.base.int.ArchiveSectionA.WidenTypeRanges,
+    thm := some ``JuliaLean.Derived.Topic6.Group2.FloatintcovIntWidenV2_refuted,
+    rprop := some ``ArchiveSectionA.WidenTypeRangesReasonable, rweaken := some ``ArchiveSectionA.WidenTypeRangesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``ArchiveSectionA.WidenTypeRangesReasonable_refuted,
     issue := "No exact issue duplicate found; duplicate repository finding hashops-widen-unsigned-sub has the same unsigned subtraction counterexample. Queries and evidence: bugs/floatintcov-int-widen-v2.yaml" }
 ]
 

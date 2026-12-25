@@ -2,7 +2,7 @@
 
 Julia source code modelled in Lean 4. Each modelled function has a Lean definition following the Julia source. Properties taken from a docstring, the manual, or an invariant are recorded as proven, refuted, or open. A refutation proves the negation of a property in the model; runtime evidence in the associated report establishes whether it is also a Julia bug.
 
-The repository holds two Lean packages. `julia-base/` models parts of Julia Base and several standard libraries: 9,233 registered properties, 7,405 proven, 777 refuted and 1,051 open (`todo`), with 741 bug write-ups and 107 issues filed on JuliaLang/julia. `dynamicexpressions/` models DynamicExpressions.jl, the expression-tree package behind SymbolicRegression.jl and PySR: 385 properties in the first pass (332 proven, 53 refuted), 38 fix pull requests merged upstream, and a current registry of 400 entries with 394 proven and 6 refuted.
+The repository holds two Lean packages. `julia-base/` models parts of Julia Base and several standard libraries: 9,794 registered properties, 8,781 proven, 919 refuted and 94 open (`todo`), with 983 bug write-ups and 107 issues filed on JuliaLang/julia. `dynamicexpressions/` models DynamicExpressions.jl, the expression-tree package behind SymbolicRegression.jl and PySR: 385 properties in the first pass (332 proven, 53 refuted), 38 fix pull requests merged upstream, and a current registry of 400 entries with 394 proven and 6 refuted.
 
 The method is described in enough detail to repeat it for another package.
 
@@ -119,6 +119,8 @@ Every entry ends in one of two states.
 | PROVEN | a theorem whose type is exactly the property | none |
 | REFUTED | a theorem whose type is exactly the negation, built from a concrete counterexample and checked with `decide` | `repro/<id>.jl` prints `REPRODUCED <id>` as its last line |
 
+In `julia-base/`, an entry can also carry a reasonable-input tier: the same statement restricted to ordinary inputs (integers up to 2^31 in absolute value, floats far from overflow and underflow, 1-based arrays), with its own status. A property refuted in full but proven for this tier fails only on extreme inputs.
+
 A refutation counts only when the reproducer shows the behaviour on real Julia: the 1.13.2 release, Julia master (1.15.0-DEV, pinned to commit `f755f49a9e4`, or `fde6b21ac58` for the compiler, package loading and the C type system; earlier findings were first confirmed on `bbfa0ce4150`), or both. A bug seen only on master is a regression candidate. DynamicExpressions.jl reproducers run against the package. A Lean counterexample without a reproducer is a model bug, not a Julia bug.
 
 ### Differential testing
@@ -180,7 +182,7 @@ A refuted property has a pure-Julia script in `repro/` and a YAML write-up in `b
 
 ### Local checks
 
-From `julia-base/`, run `lake build` and `bash scripts/audit.sh`; export the registry with `lake env lean Report.lean > registry.tsv`. Run `JULIA=... bash scripts/run-repros.sh` with each pinned Julia executable, then `bash scripts/check-bugs.sh`, `python3 scripts/check_memsafety.py` and `python3 scripts/check_coverage.py`. `scripts/kernel_check.py` checks settled theorems again with [Lean.jl](https://github.com/tani/Lean.jl), an independent Lean kernel written in Julia; it accepts all 712 settled compiler, C and loading theorems.
+From `julia-base/`, run `lake build` and `bash scripts/audit.sh`; export the registry with `lake env lean Report.lean > registry.tsv`. Run `JULIA=... bash scripts/run-repros.sh` with each pinned Julia executable, then `bash scripts/check-bugs.sh`, `python3 scripts/check_memsafety.py` and `python3 scripts/check_coverage.py`. `scripts/kernel_check.py` checks settled theorems again with [Lean.jl](https://github.com/tani/Lean.jl), an independent Lean kernel written in Julia; it accepted the 712 settled compiler, C and loading theorems.
 
 ## What went wrong, and the lessons
 
@@ -198,22 +200,22 @@ Lean 4.34.1 (`lean-toolchain`: `leanprover/lean4:v4.34.1`), no Mathlib.
 
 | Count | |
 | --- | --- |
-| Registry entries | 9,233 |
-| Proven | 7,405 |
-| Refuted | 777 |
-| Open (`todo`) | 1,051 |
-| Bug write-ups | 741 |
+| Registry entries | 9,794 |
+| Proven | 8,781 |
+| Refuted | 919 |
+| Open (`todo`) | 94 |
+| Bug write-ups | 983 |
 
-The source-layout migration is complete: 197 Base model files follow `JuliaLean/base/<path>.lean`, with properties and proofs in `JuliaLean/Proofs/base/<path>.lean` and source-linked subfolders. The old area-level directories have been removed. Open properties retain status `todo`; moving and compiling them does not establish their truth or the model's faithfulness. Earlier commits recorded independent reviews of 19 Base files: `arraymath`, `bool`, `checked`, `cmem`, `complex`, `float`, `hamt`, `int`, `linked_list`, `multidimensional`, `multinverses`, `number`, `pair`, `rational`, `slicearray`, `strings/cstring`, `strings/search`, `strings/substring` and `strings/unicode`. Those reviews predate this migration and do not certify the current source.
+The source-layout migration is complete: 197 Base model files follow `JuliaLean/base/<path>.lean`, with properties and proofs in `JuliaLean/Proofs/base/<path>.lean` and source-linked subfolders. The old area-level directories have been removed. Proofs that a bug report cites but the registry does not list are collected in `JuliaLean/Evidence.lean`; the audit script builds them too. Open properties retain status `todo`; moving and compiling them does not establish their truth or the model's faithfulness. Earlier commits recorded independent reviews of 19 Base files: `arraymath`, `bool`, `checked`, `cmem`, `complex`, `float`, `hamt`, `int`, `linked_list`, `multidimensional`, `multinverses`, `number`, `pair`, `rational`, `slicearray`, `strings/cstring`, `strings/search`, `strings/substring` and `strings/unicode`. Those reviews predate this migration and do not certify the current source.
 
-Of the 777 refuted registry entries, 640 have a write-up with the same id, 125 share a report through its `covers` field, and 12 have no corresponding public write-up. The other write-ups cover 41 open (`todo`) entries, 27 proven entries, 8 C runtime model counterexamples that real Julia has not reproduced, and 25 issues without a registry entry. Bug write-ups by priority:
+Of the 919 refuted registry entries, 685 have a write-up with the same id, 201 share a report through its `covers` field, and 33 have no corresponding public write-up. The other write-ups cover 9 open (`todo`) entries, 28 proven entries, 8 C runtime model counterexamples that real Julia has not reproduced, and 253 reports whose IDs have no Base registry entry. Bug write-ups by priority:
 
 | Priority | Count |
 | --- | --- |
-| P0 | 16 |
-| P1 | 72 |
-| P2 | 411 |
-| P3 | 242 |
+| P0 | 24 |
+| P1 | 161 |
+| P2 | 534 |
+| P3 | 264 |
 
 Coverage is partial across 197 Base model files and selected standard libraries, including Printf, Dates, Base64, UUIDs, CRC32c, TOML, Markdown, Sockets, Serialization, Artifacts, Random and Unicode.
 
@@ -317,8 +319,11 @@ julia-base/
   JuliaLean/stdlib/           standard-library source models
   JuliaLean/Proofs/stdlib/    standard-library properties and proofs
   JuliaLean/Runtime/          shared representations and primitives
+  JuliaLean/Reasonable.lean   input restrictions of the reasonable-input tier
   JuliaLean/CRuntime/         C runtime and GC protocol models, audited by CRuntimeAudit.lean
   JuliaLean/Registry.lean     collects the source-organized entry lists
+  JuliaLean/Evidence.lean     proofs cited by bugs/*.yaml outside the registry
+  JuliaLean/Proofs/Bugs/      small models of single bugs, grouped by topic
   Audit.lean, Report.lean     registry checks; export to registry.tsv
   registry.tsv                every entry with its status
   repro/<id>.jl               one pure-Julia reproducer per refuted entry
@@ -328,7 +333,7 @@ julia-base/
   coverage/methods/*.tsv      whole-Base method inventory
   coverage/review/*.tsv       fixed-prompt method review results
   coverage/REVIEW_PROMPT.md   method review criteria
-  scripts/audit.sh            lake build, forbidden-token scan, audit
+  scripts/audit.sh            builds the library and cited proofs, forbidden-token scan, audit
   scripts/run-repros.sh       runs every reproducer on a given Julia
   scripts/repro-target.sh     names the reproducer that confirms a refuted entry
   scripts/check-bugs.sh       validates bugs/*.yaml
@@ -372,7 +377,7 @@ Julia bug reports record results for the release and nightly versions named in e
 
 **Coverage is partial.** The Julia Base package contains 197 source-matching Base model files and selected standard-library models. A file's presence does not establish that every method is modelled or every property settled. The registry and method inventory record those gaps separately.
 
-The whole-Base method inventory at the pinned master contains 12,774 methods: 11,686 modelled, 312 excluded and 776 todo. These are inventory classifications, not proof counts or new independent reviews. The historical per-file reviews above cover 19 Base files; the coverage checker counts a review only when its evidence files match the current source. The current checker validates no methods as independently reviewed and still reports unresolved registry references and review gaps.
+The whole-Base method inventory at the pinned master contains 12,774 methods: 12,455 modelled, 312 excluded and 7 todo. These are inventory classifications, not proof counts or new independent reviews. The historical per-file reviews above cover 19 Base files; the coverage checker counts a review only when its evidence files match the current source. The current checker validates no methods as independently reviewed and still reports unresolved registry references and review gaps.
 
 **The memory-safety phase is unfinished.** Of the 1,194 listed sites, 291 are not unchecked accesses, 3 are proven but have not passed review, 1 is the caller's responsibility by contract, and 899 remain unsettled after the move to the target master. The first-pass proofs were withdrawn after review (see the lessons above), and any new proof must pass the same review rubric before it counts.
 

@@ -1,0 +1,74 @@
+id: reshapedarray-reshape-vector-ignores-length
+title: "Reshaping a matrix-shaped ReshapedArray to an incompatible vector length succeeds"
+priority: P2
+kind: wrong-result
+area: ReshapedArray
+files: [base/reshapedarray.jl]
+functions: ["reshape(::ReshapedArray, ::Tuple{Int})", "reshape(::ReshapedArray, ::Int)"]
+summary: |
+  Reshaping a well-formed matrix-shaped wrapper around a two-element vector to
+  length three returns the original two-element vector instead of throwing
+  DimensionMismatch.
+likelihood: |
+  Public reshape calls on nested ReshapedArray values can silently return an
+  array whose length disagrees with the requested shape. Both tuple and integer
+  dimension forms reproduce on Julia 1.13.2 and the pinned nightly.
+maybe_intended: |
+  The mismatch is likely unintended because reshape normally rejects dimensions
+  whose product differs from the array length. The same input reshaped directly
+  from a regular matrix throws DimensionMismatch.
+reproducer: |
+  a = Base.ReshapedArray([1, 2], (1, 2), ())
+
+  for (name, f) in [
+      ("tuple dimensions", () -> reshape(a, (3,))),
+      ("integer dimension", () -> reshape(a, 3)),
+  ]
+      result = f()
+      reproduced = result == [1, 2] && size(result) == (2,)
+      println(name, " => ", repr(result), "; size = ", size(result))
+      if !reproduced
+          error("reshape accepted an incompatible length without reporting the bug")
+      end
+  end
+
+  println("REPRODUCED reshapedarray-reshape-vector-ignores-length")
+output:
+  release: |
+    tuple dimensions => [1, 2]; size = (2,)
+    integer dimension => [1, 2]; size = (2,)
+    REPRODUCED reshapedarray-reshape-vector-ignores-length
+  nightly: |
+    tuple dimensions => [1, 2]; size = (2,)
+    integer dimension => [1, 2]; size = (2,)
+    REPRODUCED reshapedarray-reshape-vector-ignores-length
+reproduced: {release: true, nightly: true}
+expected: |
+  Both calls should throw DimensionMismatch because the requested length three
+  does not match the input's two elements.
+promised_by: |
+  Julia's reshape contract requires the requested shape to preserve the number
+  of elements. The same mismatch on a regular matrix-shaped input throws
+  DimensionMismatch on both tested versions.
+cause: |
+  The ReshapedArray-to-vector overload delegates to the vector reshape route,
+  which returns its vector parent unchanged without checking that the requested
+  length matches the parent's length.
+possible_fix: |
+  Check the requested vector length against the parent length before returning
+  the parent from the ReshapedArray-to-vector overload.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - '"Base.ReshapedArray" "DimensionMismatch" reshape'
+    - '"reshape" "new dimensions" "ReshapedArray"'
+  notes: "Focused JuliaLang/julia issue searches found no exact duplicate."
+lean:
+  property: JuliaLean.base.reshapedarray.ExtendedContracts.nestedShapeProp
+  theorem: JuliaLean.base.reshapedarray.ExtendedContracts.nestedShapeRefuted
+  notes: |
+    The compiled reasonable-tier refutation is
+    `JuliaLean.base.reshapedarray.ExtendedContracts.nestedShapeRrefuted`.
+    Both theorems use the well-formed witness
+    `Base.ReshapedArray([1, 2], (1, 2), ())` reshaped to `(3,)`.

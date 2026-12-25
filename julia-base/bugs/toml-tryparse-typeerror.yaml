@@ -55,3 +55,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.TryparseNoTypeError
   theorem: JuliaLean.Toml.tryparseNoTypeError_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.TryparseNoTypeErrorReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

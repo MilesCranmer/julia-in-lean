@@ -60,3 +60,6 @@ duplicates:
 lean:
   property: JuliaLean.Base64Uuid.Crc32cStreamAll
   theorem: JuliaLean.Base64Uuid.crc32cStreamAll_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Base64Uuid.Crc32cStreamAllReasonable_refuted (`JuliaLean/Proofs/stdlib/Base64/src/Base64.lean`)

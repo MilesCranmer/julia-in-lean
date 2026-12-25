@@ -65,3 +65,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.DateTimeUnsigned
   theorem: JuliaLean.Toml.dateTimeUnsigned_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.DateTimeUnsignedReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

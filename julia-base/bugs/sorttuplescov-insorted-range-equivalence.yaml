@@ -61,3 +61,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.sort.InsortedRangeAgrees
   theorem: JuliaLean.Proofs.base.sort.insortedRangeAgrees_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.InsortedRangeAgreesReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

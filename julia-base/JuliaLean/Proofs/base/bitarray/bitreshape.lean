@@ -29,7 +29,7 @@ def entriesBitreshape1 : List JuliaLean.Registry.Entry := [
     juliaFns := ["_bitreshape(B::BitArray, dims::NTuple{N,Int}) where N"],
     statement := "The internal reshape helper applies native dimension validation before checking the mathematical element count; failures preserve the complete state. Compatible dimensions always create a fresh header sharing the source chunks, including equal-shape direct calls, and retain the temporary zero-shaped chunk allocation while preserving all old object headers and data.",
     source := "base/bitarray.jl:476-485; base/boot.jl:782-818; base/reshapedarray.jl:67-79", status := .proven,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.BitreshapeFreshAllocationAndErrors, thm := some ``JuliaLean.ChatGPT.Batch9.Group5.Models1G15BitreshapeFreshAllocation_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group15.BitreshapeFreshAllocationAndErrors, thm := some ``JuliaLean.Derived.Topic9.Group5.Models1G15BitreshapeFreshAllocation_proven,
     notes := "Independent internal identity/allocation invariant. No correctness callback, callee law, successful-result premise or physical source-chunk restriction appears in the property." }
 ]
 end JuliaLean.Proofs.base.bitarray

@@ -69,3 +69,6 @@ duplicates:
 lean:
   property: JuliaLean.ArrayOps.SpliceErrorAssigned
   theorem: JuliaLean.ArrayOps.spliceErrorAssigned_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.SpliceErrorAssignedReasonable_refuted (`JuliaLean/Proofs/base/array/deleteat.lean`)

@@ -7,11 +7,13 @@ expected = [source[1], source[3]]
 viewed = view(source, selector)
 selected = source[region_selector]
 region_view = view(source, region_selector)
+ordinal_selected = source[selector]
 @assert isempty(viewed) && length(viewed) == 0
 @assert isempty(selected) && length(selected) == 0
 @assert isempty(region_view) && length(region_view) == 0
+@assert isempty(ordinal_selected) && length(ordinal_selected) == 0
 println("source length = ", length(source), "; selector = ", selector, "; expected = ", expected)
 println("view length = ", length(viewed), "; region indexing length = ", length(selected), "; region view length = ", length(region_view))
-for id in ("multidim-cartesianindices-view-step-overflow", "multidimensional-region-view", "multidimensional-region-selector-slicing")
+for id in ("multidim-cartesianindices-view-step-overflow", "multidimensional-region-view", "multidimensional-region-selector-slicing", "multidimensional-region-slicing")
     println("REPRODUCED ", id)
 end

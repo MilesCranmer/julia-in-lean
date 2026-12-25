@@ -1,14 +1,14 @@
 file	line	endline	name	signature	status	entry	note
-base/arraymath.jl	5	7	_broadcast_preserving_zero_d	_broadcast_preserving_zero_d(f, A, B)	todo		trivial: the generic overload only forwards to Base broadcast and has no independent promise
+base/arraymath.jl	5	7	_broadcast_preserving_zero_d	_broadcast_preserving_zero_d(f, A, B)	modelled	arraymath-elementwise-vector-length-and-order	Zero-dimensional broadcast returns a container holding the scalar result.
 base/arraymath.jl	12	14	_broadcast_preserving_zero_d	_broadcast_preserving_zero_d(f, A::Array{<:Any,N}, B::Array{<:Any,N}, Cs::Array{<:Any,N}...) where {N}	modelled	arraymath-broadcast-same-rank	source-order model and quantified behavior
 base/arraymath.jl	16	25	_broadcast_preserving_zero_d	_broadcast_preserving_zero_d(f, A::Array, B::Array, Cs::Array...)	modelled	arraymath-broadcast-rank	row-specific faithful source-order replacement
 base/arraymath.jl	27	29	_broadcast_preserving_zero_d	_broadcast_preserving_zero_d(f, A::Array, B::Number)	modelled	arraymath-arithmetic-pointwise	source-order model and quantified behavior
 base/arraymath.jl	31	33	_broadcast_preserving_zero_d	_broadcast_preserving_zero_d(f, A::Number, B::Array)	modelled	arraymath-arithmetic-pointwise	source-order model and quantified behavior
-base/arraymath.jl	36	39	$f	($f)(A::AbstractArray, B::AbstractArray)	todo		generated-loop: f in (:+, :-)
+base/arraymath.jl	36	39	$f	($f)(A::AbstractArray, B::AbstractArray)	modelled	arraymath-elementwise-vector-length-and-order	For vectors, shape checking rejects unequal lengths and successful elementwise arithmetic keeps the common length.
 base/arraymath.jl	42	42	+	+(A::Array)	modelled	arraymath-arithmetic-pointwise	source-order model and quantified behavior
 base/arraymath.jl	44	50	+	+(A::Array, B::Array, Cs::Array...)	modelled	arraymath-variadic-pointwise	source-order model and quantified behavior
-base/arraymath.jl	54	54	$f	($f)(A::Number, B::AbstractArray)	todo		generated-loop: f in (:/, :\, :*)
-base/arraymath.jl	57	57	$f	($f)(A::AbstractArray, B::Number)	todo		generated-loop: f in (:/, :\, :*)
+base/arraymath.jl	54	54	$f	($f)(A::Number, B::AbstractArray)	modelled	arraymath-elementwise-vector-length-and-order	Scalar-on-left vector arithmetic preserves length, element order, and operand side.
+base/arraymath.jl	57	57	$f	($f)(A::AbstractArray, B::Number)	modelled	arraymath-elementwise-vector-length-and-order	Scalar-on-right vector arithmetic preserves length, element order, and operand side.
 base/arraymath.jl	92	92	reverse	reverse(A::AbstractArray; dims::D=:) where {D}	modelled	arraymath-reverse-input-preserved	source-order model and quantified behavior
 base/arraymath.jl	93	93	_reverse	_reverse(A, dims::D) where {D}	modelled	arraymath-reverse-input-preserved	source-order model and quantified behavior
 base/arraymath.jl	103	103	reverse!	reverse!(A::AbstractArray; dims::D=:) where {D}	modelled	arraymath-reverse-coordinate	source-order model and quantified behavior
@@ -16,7 +16,7 @@ base/arraymath.jl	104	104	_reverse!	_reverse!(A::AbstractArray{<:Any,N}, ::Colon
 base/arraymath.jl	105	105	_reverse!	_reverse!(A, dim::Integer)	modelled	arraymath-reverse-dimension-conversion	source-order model and quantified behavior
 base/arraymath.jl	106	106	_reverse!	_reverse!(A, dims::NTuple{M,Integer}) where {M}	modelled	arraymath-reverse-dimension-conversion	source-order model and quantified behavior
 base/arraymath.jl	107	131	_reverse!	_reverse!(A::AbstractArray{<:Any,N}, dims::NTuple{M,Int}) where {N,M}	modelled	arraymath-reverse-coordinate	row-specific faithful source-order replacement
-base/arraymath.jl	133	133	_reverse!	_reverse!(A::AbstractVector, dim::Tuple{Int})	todo		trivial: ambiguity resolution only forwards to the integer-dimension method
+base/arraymath.jl	133	133	_reverse!	_reverse!(A::AbstractVector, dim::Tuple{Int})	modelled	arraymath-vector-singleton-reverse-permutation	Dimension one reverses the vector; other dimensions raise ArgumentError.
 base/arraymath.jl	154	162	rotl90	rotl90(A::AbstractMatrix)	modelled	arraymath-rotation-coordinates	row-specific faithful source-order replacement
 base/arraymath.jl	182	190	rotr90	rotr90(A::AbstractMatrix)	modelled	arraymath-rotation-coordinates	row-specific faithful source-order replacement
 base/arraymath.jl	209	217	rot180	rot180(A::AbstractMatrix)	modelled	arraymath-rotation-coordinates	row-specific faithful source-order replacement

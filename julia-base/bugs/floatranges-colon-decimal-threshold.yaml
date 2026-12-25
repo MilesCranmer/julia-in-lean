@@ -69,3 +69,6 @@ duplicates:
 lean:
   property: JuliaLean.FloatRanges.ColonDecimal
   theorem: JuliaLean.FloatRanges.colonDecimal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.ColonDecimalReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

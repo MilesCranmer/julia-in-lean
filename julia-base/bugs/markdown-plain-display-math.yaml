@@ -54,3 +54,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.PlainDisplayMath
   theorem: JuliaLean.Markdown.plainDisplayMath_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.PlainDisplayMathReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

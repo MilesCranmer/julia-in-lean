@@ -52,3 +52,6 @@ duplicates:
 lean:
   property: JuliaLean.Toml.NoTableOverwrite
   theorem: JuliaLean.Toml.noTableOverwrite_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Toml.NoTableOverwriteReasonable_refuted (`JuliaLean/Proofs/base/toml/parser/Registry.lean`)

@@ -49,5 +49,5 @@ duplicates:
     - "issues: Iterators.drop nested overflow typemax"
     - "PRs: Iterators.drop nested overflow typemax"
 lean:
-  property: JuliaLean.Proofs.base.iterators.Round4.DropDropCorrect
+  property: JuliaLean.Proofs.base.iterators.Layer4.DropDropCorrect
   theorem: JuliaLean.Proofs.base.iterators.dropDropCorrect_refuted

@@ -6,6 +6,10 @@ import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.array
 import JuliaLean.Proofs.base.abstractarray.cartesian_shapes
 import JuliaLean.Proofs.base.abstractarray.cartesian_refutations
+import JuliaLean.Proofs.base.abstractarray.concatenation_ordinary
+import JuliaLean.Reasonable.Array
+import JuliaLean.Proofs.base.abstractarray.VcatHvcatHelpers
+import JuliaLean.Proofs.base.abstractarray.VcatHvcatHelpersVcat
 
 /-!
 # Properties of `base/abstractarray.jl`
@@ -1240,13 +1244,15 @@ def RangeDefaultValues : Prop :=
       if 1 ≤ i.val then a[(i.val - 1).toNat]?.getD d else d)
 
 set_option maxRecDepth 4096 in
+private theorem rangeDefaultValues_witness :
+    defaultVectorRange [int 10, int 20] (int 0, int 3) (int 99) =
+      .error (.julia (.argumentError
+        "indexed assignment with a single value to possibly many locations is not supported; perhaps use broadcasting `.=` instead?")) := by decide
+
 theorem rangeDefaultValues_refuted : ¬ RangeDefaultValues := by
   intro h
   have bad := h [int 10, int 20] (int 0, int 3) (int 99)
-  have error : defaultVectorRange [int 10, int 20] (int 0, int 3) (int 99) =
-      .error (.julia (.argumentError
-        "indexed assignment with a single value to possibly many locations is not supported; perhaps use broadcasting `.=` instead?")) := by decide
-  rw [error] at bad
+  rw [rangeDefaultValues_witness] at bad
   cases bad
 
 /-- The failure also affects a wholly in-bounds range on an ordinary vector. -/
@@ -1255,14 +1261,16 @@ def RangeDefaultOrdinaryValues : Prop :=
     defaultVectorRange a (int 1, int a.length) d = .ok a
 
 set_option maxRecDepth 4096 in
+private theorem rangeDefaultOrdinaryValues_witness :
+    defaultVectorRange [int 10, int 20] (int 1, int 2) (int 99) =
+      .error (.julia (.argumentError
+        "indexed assignment with a single value to possibly many locations is not supported; perhaps use broadcasting `.=` instead?")) := by decide
+
 theorem rangeDefaultOrdinaryValues_refuted : ¬ RangeDefaultOrdinaryValues := by
   intro h
   have bad := h [int 10, int 20] (int 99)
   change defaultVectorRange [int 10, int 20] (int 1, int 2) (int 99) = .ok [int 10, int 20] at bad
-  have error : defaultVectorRange [int 10, int 20] (int 1, int 2) (int 99) =
-      .error (.julia (.argumentError
-        "indexed assignment with a single value to possibly many locations is not supported; perhaps use broadcasting `.=` instead?")) := by decide
-  rw [error] at bad
+  rw [rangeDefaultOrdinaryValues_witness] at bad
   cases bad
 
 def EmptyPromotionRejected : Prop :=
@@ -5945,7 +5953,7 @@ theorem iterableCopyFromBoundsAndContents_proven : IterableCopyFromBoundsAndCont
 contents specification; the source model retains the complete typed payload. -/
 private def copytoObservedError
     {D Start Offset Count PrefixOffset ShortCount Other : Type} :
-    JuliaLean.base.abstractarray.Completion20261105.CopytoIterableError
+    JuliaLean.base.abstractarray.CompletionSectionC.CopytoIterableError
       D Start Offset Count PrefixOffset ShortCount Other → ArrayError
   | .argument message =>
       match message.parts with
@@ -5971,7 +5979,7 @@ def sourceIterableCopyN {D E Offset PrefixOffset Lin : Type}
     (write : D → I64 → E → StateT (Heap I64 E) Result Unit)
     (dest : D) (dstart : I64) (values : List E) (sstart : Offset) (n : I64) :
     StateT (Heap I64 E) Result D :=
-  JuliaLean.base.abstractarray.Completion20261105.copytoIterableN
+  JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN
     (Other := Empty) (ShortCount := Unit) copytoObservedError
     (fun n _ => pure (.accepted (JuliaLean.base.int.ltSame n (int 0))))
     (fun n _ => pure (.accepted (JuliaLean.base.int.eqSame n (int 0))))
@@ -6018,14 +6026,14 @@ theorem countedIterableCopyEarlyExits_proven : CountedIterableCopyEarlyExits := 
   constructor
   · intro negative
     simp [sourceIterableCopyN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
       copytoObservedError, JuliaLean.Proofs.base.int.ltSame_eq,
       zero, negative, StateT.run] <;> rfl
   · intro empty
     simp [sourceIterableCopyN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
       copytoObservedError, JuliaLean.Proofs.base.int.ltSame_eq,
       JuliaLean.Proofs.base.int.eqSame_eq, zero, empty, StateT.run] <;> rfl
 
@@ -6098,8 +6106,8 @@ theorem sourceIterableCopyN_normalized {D E Offset PrefixOffset Lin : Type}
   have nonzero : ¬ n.val = 0 := by omega
   rw [rangeEq, startEq, nextEq, restEq]
   simp only [sourceIterableCopyN,
-    JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-    JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+    JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+    JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
     copytoObservedError, JuliaLean.Proofs.base.int.ltSame_eq,
     JuliaLean.Proofs.base.int.eqSame_eq, JuliaLean.Proofs.base.int.leSame_eq,
     zero, nonnegative, nonzero, validOffset, decide_false, decide_true, fits,
@@ -6334,8 +6342,8 @@ theorem sourceIterableCopyN_destinationErrors {D E Offset PrefixOffset Lin : Typ
   constructor
   · intro invalid
     simp [sourceIterableCopyN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
       copytoObservedError, JuliaLean.Proofs.base.int.ltSame_eq,
       JuliaLean.Proofs.base.int.eqSame_eq, zero, nonnegative, nonzero, indicesLaw,
       invalid, StateT.run, StateT.bind, StateT.lift] <;> rfl
@@ -6346,15 +6354,15 @@ theorem sourceIterableCopyN_destinationErrors {D E Offset PrefixOffset Lin : Typ
       have tooMany : ¬ n.val ≤ (JuliaLean.base.int.add
           (JuliaLean.base.int.sub hi start) (int 1)).val := by rw [span]; omega
       simp [sourceIterableCopyN,
-        JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-        JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+        JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+        JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
         copytoObservedError, JuliaLean.Proofs.base.int.ltSame_eq,
         JuliaLean.Proofs.base.int.eqSame_eq, JuliaLean.Proofs.base.int.leSame_eq,
         zero, nonnegative, nonzero, valid, indicesLaw, containsLaw, lastLaw, inside,
         tooMany, StateT.run, StateT.bind, StateT.pure, StateT.lift] <;> rfl
     · simp [sourceIterableCopyN,
-        JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-        JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+        JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+        JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
         copytoObservedError, JuliaLean.Proofs.base.int.ltSame_eq,
         JuliaLean.Proofs.base.int.eqSame_eq, zero, nonnegative, nonzero, valid,
         indicesLaw, containsLaw, inside, StateT.run, StateT.bind, StateT.pure,
@@ -6506,10 +6514,10 @@ def CountedIterableCopyGenericEarlyExits : Prop :=
     (D Src E Start Offset PrefixOffset Count Lin End Difference Span ShortCount
       Prefix J St Rest Taken Other StoreResult Caller : Type)
     [MonadExceptOf
-      (JuliaLean.base.abstractarray.Completion20261105.CopytoIterableError
+      (JuliaLean.base.abstractarray.CompletionSectionC.CopytoIterableError
         D Start Offset Count PrefixOffset ShortCount Other) m]
     (_throwBind : ∀ (α β : Type)
-      (error : JuliaLean.base.abstractarray.Completion20261105.CopytoIterableError
+      (error : JuliaLean.base.abstractarray.CompletionSectionC.CopytoIterableError
         D Start Offset Count PrefixOffset ShortCount Other) (next : α → m β),
       ((throw error : m α) >>= next) = (throw error : m β))
     [ForIn m Prefix J] [ForIn m Taken E]
@@ -6529,7 +6537,7 @@ def CountedIterableCopyGenericEarlyExits : Prop :=
     (ambient : JuliaLean.base.abstractarray.Models2Group6.UnsafeAmbientContext Caller)
     (dest : D) (dstart : Start) (src : Src) (sstart : Offset) (n : Count),
     negative n = decide (value n < 0) → isZero n = decide (value n = 0) →
-    let operation := JuliaLean.base.abstractarray.Completion20261105.copytoIterableN id
+    let operation := JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN id
       (fun count _ => pure (.accepted (negative count)))
       (fun count _ => pure (.accepted (isZero count)))
       linearIndices lessOne contains last sub addOne le toIntStart toIntCount
@@ -6546,13 +6554,13 @@ theorem countedIterableCopyGenericEarlyExits_proven : CountedIterableCopyGeneric
     subOne subLoop oneTo rest take write ambient dest dstart src sstart n negativeLaw zeroLaw
   constructor
   · intro negativeCount
-    simp only [JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool, id_eq, pure_bind,
+    simp only [JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool, id_eq, pure_bind,
       negativeLaw, negativeCount, decide_true, ite_true]
     exact throwBind _ _ _ _
   · intro zeroCount
-    simp [JuliaLean.base.abstractarray.Completion20261105.copytoIterableN,
-      JuliaLean.base.abstractarray.Completion20261105.copytoAssertBool,
+    simp [JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN,
+      JuliaLean.base.abstractarray.CompletionSectionC.copytoAssertBool,
       negativeLaw, zeroLaw, zeroCount]
 
 /-- The canonical scalar reader belongs to the concrete array type; the generic
@@ -12079,6 +12087,22 @@ theorem innerMapslicesFresh_proven : InnerMapslicesFresh := by
       coordLaw i hi, selectLaw, getLaw, applyLaw, modify, modifyGet, StateT.modifyGet,
       MonadStateOf.modifyGet]
 
+/-- `_inner_mapslices!` sets `must_extend` whenever a sliced dimension (`dim_mask`
+entry `true`) of the output `R` has more than one element, so in the slice-reuse
+path a scalar result of `f` is assigned to its whole output slice, as the
+non-reuse path does through `concatenate_setindex!`. -/
+def MapslicesMustExtendWideSlice : Prop :=
+  ∀ (mask : List Bool) (sz : List I64),
+    (mask.zip sz).any (fun p => p.1 && decide (1 < p.2.val)) = true →
+    (mapslicesExtendMask mask sz).any id = true
+
+/-- `dim_mask = (true,)`, `size(R) = (2,)`: `true & 2 == 0`, so `must_extend` is false. -/
+theorem mapslicesMustExtendWideSlice_refuted : ¬ MapslicesMustExtendWideSlice := by
+  intro h
+  have := h [true] [JInt.lit .i64 2] (by decide)
+  revert this
+  decide
+
 theorem ind2subInnerLoop {Out I Coordinate : Type} (outs : List Out) (s : List Coordinate)
     (i : I) (fits : (outs.length : Int) < 9223372036854775807)
     (body : I64 → Unit → StateT (List (Out × I × Coordinate)) Result (ForInStep Unit))
@@ -12171,7 +12195,7 @@ theorem ind2subVectorsWrites_proven : Ind2subVectorsWrites := by
 end JuliaLean.Proofs.base.abstractarray
 
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion)
@@ -12227,13 +12251,13 @@ def ReturnsOriginal {Error World A : Type} (original : A) (action : WorldM Error
 
 /-- A rank-zero array's first axis contains exactly the native index one. -/
 def Axes1ZeroSingleton : Prop := ∀ (A : Type) (a : A),
-  ∃ axis, JuliaLean.base.abstractarray.Completion20261105.axes1Zero a = .ok axis ∧
+  ∃ axis, JuliaLean.base.abstractarray.CompletionSectionC.axes1Zero a = .ok axis ∧
     axis.stop.val = 1
 
 /-- keytype selects the array's actual runtime type, including arbitrary errors and effects. -/
 def KeytypeValueSelected : Prop := ∀ (A Ty R : Type) (typeof : A → Ty) (a : A),
   OneCall (R := R) (typeof a)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.keytypeValue typeof selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.keytypeValue typeof selected a)
 
 /-- Vector keys have Julia's native integer type. -/
 def KeytypeVectorNative : Prop := keytypeVector = I64
@@ -12241,12 +12265,12 @@ def KeytypeVectorNative : Prop := keytypeVector = I64
 /-- valtype retains the value's selected type metadata call. -/
 def ValtypeValueSelected : Prop := ∀ (A Ty R : Type) (typeof : A → Ty) (a : A),
   OneCall (R := R) (typeof a)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.valtypeValue typeof selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.valtypeValue typeof selected a)
 
 /-- Element-size dispatch preserves the runtime array type, result, exception and state. -/
 def ElsizeSelected : Prop := ∀ (A Ty R : Type) (typeof : A → Ty) (a : A),
   OneCall (R := R) (typeof a)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.elsizeValue typeof selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.elsizeValue typeof selected a)
 
 /-- Failure while selecting a common index style occurs before index construction. -/
 def EachindexStyleFailure : Prop := ∀ (A B S R World : Type)
@@ -12254,13 +12278,13 @@ def EachindexStyleFailure : Prop := ∀ (A B S R World : Type)
     (each : S → A → Tuple B → ExceptT ArrayError (StateM World) R)
     (a : A) (bs : Tuple B) (before after : World) (error : ArrayError),
   (style a bs).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.eachindexMany style each a bs).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.eachindexMany style each a bs).run before =
     (.error error, after)
 
 /-- Style-directed keys pass every array and the original style to the selected iterator. -/
 def KeysStyleSelected : Prop := ∀ (S A B R : Type) (s : S) (a : A) (bs : Tuple B),
   OneCall (R := R) (s, a, bs)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.keysStyle
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.keysStyle
       (fun s a bs => selected (s, a, bs)) s a bs)
 
 /-- A failing axis lookup is preserved by lastindex, with prior effects. -/
@@ -12269,7 +12293,7 @@ def LastindexAxisFailure : Prop := ∀ (A D Axis R World : Type)
     (last : Axis → ExceptT ArrayError (StateM World) R)
     (a : A) (d : D) (before after : World) (error : ArrayError),
   (axes a d).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.lastindexDim axes last a d).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.lastindexDim axes last a d).run before =
     (.error error, after)
 
 /-- A failing axis lookup is preserved by firstindex, with prior effects. -/
@@ -12278,7 +12302,7 @@ def FirstindexAxisFailure : Prop := ∀ (A D Axis R World : Type)
     (first : Axis → ExceptT ArrayError (StateM World) R)
     (a : A) (d : D) (before after : World) (error : ArrayError),
   (axes a d).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.firstindexDim axes first a d).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.firstindexDim axes first a d).run before =
     (.error error, after)
 
 /-- The terminal stride tuple contains the incoming stride exactly once. -/
@@ -12292,7 +12316,7 @@ def EmptyStrides : Prop := ∀ (S : Type) (s : S), (sizeToStridesEmpty s).length
 def IdentityBoundsSelected : Prop := ∀ (Axis I R : Type)
     (axis : JuliaLean.base.indices.IdentityUnitRange Axis) (i : I),
   OneCall (R := R) (axis.indices, i)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.checkindexIdentity
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.checkindexIdentity
       (fun r i => selected (r, i)) axis i)
 
 /-- Slice indices introduce no additional bounds restrictions. -/
@@ -12317,17 +12341,17 @@ def NativeShapeComponents : Prop := ∀ (dims : Tuple I64),
 /-- Integer shape conversion passes the original integer and propagates arbitrary selected outcomes. -/
 def IntegerShapeSelected : Prop := ∀ (I R : Type) (i : I),
   OneCall (R := R) i
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.toShapeInteger selected i)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.toShapeInteger selected i)
 
 /-- The integer helper preserves selected to_shape effects and result types. -/
 def IntegerShapeHelperSelected : Prop := ∀ (I R : Type) (i : I),
   OneCall (R := R) i
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.toShapeIntegerHelper selected i)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.toShapeIntegerHelper selected i)
 
 /-- The fallback helper propagates Int construction, including nonnative returned values. -/
 def OtherShapeHelperSelected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) a
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.toShapeOtherHelper selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.toShapeOtherHelper selected a)
 
 /-- Range-valued dimensions preserve the exact original range. -/
 def RangeShapeIdentity : Prop := ∀ (R : Type) (r : R), toShapeUnitRange r = r
@@ -12342,16 +12366,16 @@ def SimilarStorageVarargsSelected : Prop := ∀ (D R World : Type) (t : Type) (d
 /-- The requested storage type receives undef and the exact native dimensions. -/
 def SimilarStorageDimsSelected : Prop := ∀ (Ty R : Type) (t : Ty) (dims : Tuple I64),
   OneCall (R := R) (t, dims)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.similarStorageDims
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.similarStorageDims
       (fun t d => selected (t, d)) t dims)
 
 /-- The destination's first-index failure prevents all reads from the source and writes. -/
 def CopyVectorFirstFailure : Prop := ∀ (D S DI SI DL SL Other R ResizeResult World : Type)
-    (ops : JuliaLean.base.abstractarray.Completion20261105.CopyVectorOps
+    (ops : JuliaLean.base.abstractarray.CompletionSectionC.CopyVectorOps
       (ExceptT ArrayError (StateM World)) D S DI SI DL SL Other R ResizeResult)
     (dest : D) (src : S) (before after : World) (error : ArrayError),
   (ops.firstDest dest).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.copyBangVector ops dest src).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.copyBangVector ops dest src).run before =
     (.error error, after)
 
 private theorem oneCallRecorded {Arg R : Type} (expected : Arg) :
@@ -12467,9 +12491,9 @@ theorem CopyVectorFirstFailure_proven : CopyVectorFirstFailure := by
   intro D S DI SI DL SL Other R ResizeResult World ops dest src before after error failed
   exact firstFailure (ops.firstDest dest) _ before after error failed
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
@@ -12478,12 +12502,12 @@ def entries : List Entry := [
     statement := "A rank-zero array's first axis contains exactly the native index one.",
     source := "base/abstractarray.jl:140-140 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``Axes1ZeroSingleton, thm := some ``Axes1ZeroSingleton_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.axes1Zero. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.axes1Zero. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-192", juliaFile := "base/abstractarray.jl", juliaFns := ["keytype@192"],
     statement := "keytype selects the array's actual runtime type, including arbitrary errors and effects.",
     source := "base/abstractarray.jl:192-192 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``KeytypeValueSelected, thm := some ``KeytypeValueSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.keytypeValue. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.keytypeValue. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-196", juliaFile := "base/abstractarray.jl", juliaFns := ["keytype@196"],
     statement := "Vector keys have Julia's native integer type.",
     source := "base/abstractarray.jl:196-196 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -12493,32 +12517,32 @@ def entries : List Entry := [
     statement := "valtype retains the value's selected type metadata call.",
     source := "base/abstractarray.jl:198-198 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``ValtypeValueSelected, thm := some ``ValtypeValueSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.valtypeValue. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.valtypeValue. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-261", juliaFile := "base/abstractarray.jl", juliaFns := ["elsize@261"],
     statement := "Element-size dispatch preserves the runtime array type, result, exception and state.",
     source := "base/abstractarray.jl:261-261 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``ElsizeSelected, thm := some ``ElsizeSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.elsizeValue. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.elsizeValue. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-390", juliaFile := "base/abstractarray.jl", juliaFns := ["eachindex@390"],
     statement := "Failure while selecting a common index style occurs before index construction.",
     source := "base/abstractarray.jl:390-393 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``EachindexStyleFailure, thm := some ``EachindexStyleFailure_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.eachindexMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.eachindexMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-407", juliaFile := "base/abstractarray.jl", juliaFns := ["keys@407"],
     statement := "Style-directed keys pass every array and the original style to the selected iterator.",
     source := "base/abstractarray.jl:407-407 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``KeysStyleSelected, thm := some ``KeysStyleSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.keysStyle. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.keysStyle. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-430", juliaFile := "base/abstractarray.jl", juliaFns := ["lastindex@430"],
     statement := "A failing axis lookup is preserved by lastindex, with prior effects.",
     source := "base/abstractarray.jl:430-430 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``LastindexAxisFailure, thm := some ``LastindexAxisFailure_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.lastindexDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.lastindexDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-453", juliaFile := "base/abstractarray.jl", juliaFns := ["firstindex@453"],
     statement := "A failing axis lookup is preserved by firstindex, with prior effects.",
     source := "base/abstractarray.jl:453-453 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``FirstindexAxisFailure, thm := some ``FirstindexAxisFailure_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.firstindexDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.firstindexDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-610", juliaFile := "base/abstractarray.jl", juliaFns := ["size_to_strides@610"],
     statement := "The terminal stride tuple contains the incoming stride exactly once.",
     source := "base/abstractarray.jl:610-610 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -12533,7 +12557,7 @@ def entries : List Entry := [
     statement := "IdentityUnitRange checks the wrapped range and original real index.",
     source := "base/abstractarray.jl:752-752 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``IdentityBoundsSelected, thm := some ``IdentityBoundsSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.checkindexIdentity. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.checkindexIdentity. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-755", juliaFile := "base/abstractarray.jl", juliaFns := ["checkindex@755"],
     statement := "Slice indices introduce no additional bounds restrictions.",
     source := "base/abstractarray.jl:755-755 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -12558,17 +12582,17 @@ def entries : List Entry := [
     statement := "Integer shape conversion passes the original integer and propagates arbitrary selected outcomes.",
     source := "base/abstractarray.jl:841-841 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``IntegerShapeSelected, thm := some ``IntegerShapeSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.toShapeInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.toShapeInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-843", juliaFile := "base/abstractarray.jl", juliaFns := ["_to_shape@843"],
     statement := "The integer helper preserves selected to_shape effects and result types.",
     source := "base/abstractarray.jl:843-843 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``IntegerShapeHelperSelected, thm := some ``IntegerShapeHelperSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.toShapeIntegerHelper. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.toShapeIntegerHelper. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-844", juliaFile := "base/abstractarray.jl", juliaFns := ["_to_shape@844"],
     statement := "The fallback helper propagates Int construction, including nonnative returned values.",
     source := "base/abstractarray.jl:844-844 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``OtherShapeHelperSelected, thm := some ``OtherShapeHelperSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.toShapeOtherHelper. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.toShapeOtherHelper. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-845", juliaFile := "base/abstractarray.jl", juliaFns := ["to_shape@845"],
     statement := "Range-valued dimensions preserve the exact original range.",
     source := "base/abstractarray.jl:845-845 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -12583,26 +12607,26 @@ def entries : List Entry := [
     statement := "The requested storage type receives undef and the exact native dimensions.",
     source := "base/abstractarray.jl:873-873 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``SimilarStorageDimsSelected, thm := some ``SimilarStorageDimsSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.similarStorageDims. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.similarStorageDims. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-920", juliaFile := "base/abstractarray.jl", juliaFns := ["copy!@920"],
     statement := "The destination's first-index failure prevents all reads from the source and writes.",
     source := "base/abstractarray.jl:920-927 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CopyVectorFirstFailure, thm := some ``CopyVectorFirstFailure_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copyBangVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copyBangVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 
 section
 
-namespace JuliaLean.ChatGPT.Batch4.Group11
+namespace JuliaLean.Derived.Topic4.Group11
 
 /-- The supplied source already proves the complete Boolean-mask contract. -/
 theorem AbstractarraysSourceKeepatMask_proven : JuliaLean.Proofs.base.abstractarray.KeepAtMaskSelects :=
   JuliaLean.Proofs.base.abstractarray.keepAtMaskSelects_proven
 
-/-- The existing four component proofs establish the exact frozen contract. -/
+/-- The existing four component proofs establish the exact contract. -/
 theorem AbstractarrayspecsLinearIndexing_proven : JuliaLean.Proofs.base.abstractarray.LinearIndexingContract :=
   JuliaLean.Proofs.base.abstractarray.linearIndexingContract_proven
 
@@ -12610,9 +12634,1815 @@ theorem AbstractarrayspecsLinearIndexing_proven : JuliaLean.Proofs.base.abstract
 theorem AbstractarraysSourceMapslicesDimsChecks_proven : JuliaLean.Proofs.base.abstractarray.MapslicesDimsChecks :=
   JuliaLean.Proofs.base.abstractarray.mapslicesDimsChecks_proven
 
-end JuliaLean.ChatGPT.Batch4.Group11
+end JuliaLean.Derived.Topic4.Group11
 end
 
+namespace JuliaLean.Proofs.base.abstractarray
+
+open JuliaLean JuliaLean.base.abstractarray JuliaLean.Reasonable
+
+attribute [local simp] pure Except.pure bind Except.bind throw throwThe
+attribute [local instance] resultDecidableEq concatExceptDecidableEq concatArrayValidDecidable
+
+/-! Numerical restrictions cover input metadata recursively. Generic element
+payloads are transported, with no numerical arithmetic on those payloads.
+Output arrays and values have no added restriction. -/
+
+private def aaLen {E : Type} (xs : List E) : Prop :=
+  ReasonableInt (xs.length : Int)
+
+private def aaInts (xs : List I64) : Prop :=
+  aaLen xs ∧ ∀ x ∈ xs, ReasonableJInt x
+
+private def aaNats (xs : List Nat) : Prop :=
+  aaLen xs ∧ ∀ x ∈ xs, ReasonableInt (x : Int)
+
+private def aaShapes (xs : List (List I64)) : Prop :=
+  aaLen xs ∧ ∀ x ∈ xs, aaInts x
+
+private def aaArray {E : Type} (a : ConcatArray E) : Prop :=
+  aaLen a.axes ∧ aaLen a.values ∧
+    ∀ axis ∈ a.axes, ReasonableJInt axis.1 ∧ ReasonableJInt axis.2
+
+private def aaArg {E : Type} : ConcatArg E → Prop
+  | .scalar _ => True
+  | .array a => aaArray a
+
+private def aaArgs {E : Type} (xs : List (ConcatArg E)) : Prop :=
+  aaLen xs ∧ ∀ x ∈ xs, aaArg x
+
+private instance {E : Type} (xs : List E) : Decidable (aaLen xs) :=
+  inferInstanceAs (Decidable (ReasonableInt (xs.length : Int)))
+
+private instance (xs : List I64) : Decidable (aaInts xs) := by
+  unfold aaInts
+  infer_instance
+
+private instance (xs : List (List I64)) : Decidable (aaShapes xs) := by
+  unfold aaShapes
+  infer_instance
+
+private instance {E : Type} (a : ConcatArray E) : Decidable (aaArray a) := by
+  unfold aaArray
+  infer_instance
+
+private instance {E : Type} (x : ConcatArg E) : Decidable (aaArg x) := by
+  cases x <;> unfold aaArg <;> infer_instance
+
+private instance {E : Type} (xs : List (ConcatArg E)) : Decidable (aaArgs xs) := by
+  unfold aaArgs
+  infer_instance
+
+private def aaBuffer {E : Type} (b : ConcatBuffer E) : Prop :=
+  aaInts b.shape ∧ aaLen b.cells
+
+private def aaTrace {E : Type} (log : WriteTrace E) : Prop :=
+  aaLen log ∧ ∀ entry ∈ log, ReasonableJInt entry.1
+
+private def aaScalar : ScalarIndex → Prop
+  | .integer i => ReasonableJInt i
+  | .boolean _ => True
+  | .rational n d _ => ReasonableInt n ∧ ReasonableInt (d : Int)
+
+private def aaConcatFrontendTier (front : ConcatFront) (ordinary : Bool := false) : Prop :=
+  ∀ (E F : Type) (convert : E → Result F) (g : E → F) (zero : F)
+    (dims : List I64) (xs : List (ConcatArg E)),
+    aaInts dims → aaArgs xs →
+    front.accepts xs →
+    ConcatInputValid (front.dimensions dims) xs →
+    (ordinary = true → ∀ a, ConcatArg.array a ∈ xs → ∀ axis ∈ a.axes, axis.1 = int 1) →
+    (∀ x ∈ xs, ∀ e ∈ x.values, convert e = .ok (g e)) →
+    concatObserved (concatFrontSource front convert zero dims xs) =
+      concatReference g zero (concatFlags (front.dimensions dims)) xs ∨
+      ConcatArgumentRejected xs (concatFrontSource front convert zero dims xs)
+
+private def aaOneBasedConcatInput {E : Type} (xs : List (ConcatArg E)) : Prop :=
+  aaLen xs ∧ ∀ x ∈ xs, match x with
+    | .scalar _ => True
+    | .array a => ReasonableArray (a.axes.map fun (first, len) => (first.val, len.val))
+        a.values.length
+
+private def aaOneBasedConcatTier (front : ConcatFront) : Prop :=
+  ∀ (E F : Type) (convert : E → Result F) (g : E → F) (zero : F)
+    (dims : List I64) (xs : List (ConcatArg E)),
+    aaInts dims → aaOneBasedConcatInput xs →
+    front.accepts xs →
+    ConcatInputValid (front.dimensions dims) xs →
+    (∀ x ∈ xs, ∀ e ∈ x.values, convert e = .ok (g e)) →
+    concatObserved (concatFrontSource front convert zero dims xs) =
+      concatReference g zero (concatFlags (front.dimensions dims)) xs ∨
+      ConcatArgumentRejected xs (concatFrontSource front convert zero dims xs)
+
+private theorem aaOneBasedConcatTier_weaken (front : ConcatFront) :
+    ConcatFrontendComplete front → aaOneBasedConcatTier front := by
+  intro h E F convert g zero dims xs _ _ arity valid conv
+  exact h E F convert g zero dims xs arity valid (fun h => nomatch h) conv
+
+private def concatRankMismatchWitness (_horizontal : Bool) : List (ConcatArg Nat) :=
+  [.array ⟨[(int 1, int 0)], []⟩,
+    .array ⟨[(int 1, int 0), (int 1, int 1), (int 1, int 2)], []⟩]
+
+private def concatRankMismatchResult (horizontal : Bool) : ConcatBuffer Nat :=
+  if horizontal then ⟨[int 0, int 2, int 2], []⟩
+  else ⟨[int 0, int 1, int 2], []⟩
+
+set_option maxRecDepth 32768 in
+private theorem concatRankMismatch_typed (horizontal : Bool) :
+    concatObserved (concatTypedSource (fun n : Nat => pure n) 0
+      [int (if horizontal then 2 else 1)] () (concatRankMismatchWitness horizontal)) =
+        .ok (concatRankMismatchResult horizontal) := by
+  have hd : concatDims [int (if horizontal then 2 else 1)] =
+      .ok (if horizontal then [false, true] else [true]) := by cases horizontal <;> decide
+  have hs : concatShapeAll (if horizontal then [false, true] else [true])
+      (concatRankMismatchWitness horizontal) =
+        .ok (concatRankMismatchResult horizontal).shape := by
+    cases horizontal <;>
+      simp [concatRankMismatchWitness, concatRankMismatchResult, concatShapeAll,
+        catSizeShape, concatShapeRest, catSizeShapeDone, catSizeShapeMore, concatArgSize,
+        catSizeArray, cshpCalls, cshpLeading, cshpInitial, cshpMerge, cshpEqual,
+        cshpEmpty, cshpPad, catCheckDim] <;> rfl
+  have raw (horizontal : Bool) :
+      (concatOffset (fun n : Nat => pure n) (concatRankMismatchResult horizontal).shape
+        (concatRankMismatchResult horizontal).shape (if horizontal then [false, true] else [true])
+        [int 0, int 0, int 0] (concatRankMismatchWitness horizontal)).run
+        (concatRankMismatchResult horizontal) =
+          .ok ((concatRankMismatchResult horizontal).shape, concatRankMismatchResult horizontal) := by
+    cases horizontal <;>
+      simp only [concatRankMismatchWitness, concatRankMismatchResult, Bool.false_eq_true,
+        ↓reduceIte, concatOffset, catOffsetMore, catOffsetDone] <;> rfl
+  have first : tupleGet (concatRankMismatchWitness horizontal) (int 1) =
+      .ok (.array ⟨[(int 1, int 0)], []⟩) := rfl
+  cases horizontal <;>
+    simp only [Bool.false_eq_true, ↓reduceIte] at hd hs first ⊢ <;>
+    simp only [concatObserved, concatTypedSource, catTyped, hd, hs, first, concatInnerSource,
+      catInner, bind, pure, Except.bind, Except.pure, StateT.run, StateT.bind, StateT.pure,
+      StateT.lift] <;>
+    first
+    | exact congrArg (fun r => (r.map Prod.snd).mapError dimensionErrorClass) (raw false)
+    | exact congrArg (fun r => (r.map Prod.snd).mapError dimensionErrorClass) (raw true)
+
+private theorem aaOneBasedConcatTier_refuted (front : ConcatFront)
+    (arity : front.accepts (concatRankMismatchWitness front.horizontal)) :
+    ¬ aaOneBasedConcatTier front := by
+  intro h
+  have dimEq : front.dimensions [int 1] =
+      [int (if front.horizontal then 2 else 1)] := by cases front <;> rfl
+  have pre (horizontal : Bool) :
+      ConcatInputValid [int (if horizontal then 2 else 1)]
+        (concatRankMismatchWitness horizontal) := by
+    refine ⟨by simp, ?_, by simp [concatRankMismatchWitness], ?_, ?_, ?_⟩
+    · intro d hd
+      rw [List.mem_singleton.mp hd]
+      cases horizontal <;> decide
+    · intro x hx n hn
+      have hn' : n = int 0 ∨ n = int 1 ∨ n = int 2 := by
+        cases horizontal <;>
+          simp only [concatRankMismatchWitness, Bool.false_eq_true, ↓reduceIte,
+            List.mem_cons, List.not_mem_nil, or_false] at hx <;>
+          rcases hx with rfl | rfl <;> simp [ConcatArg.shape] at hn <;> grind
+      rcases hn' with (rfl | rfl | rfl) <;> decide
+    · intro a ha
+      cases horizontal <;>
+        simp only [concatRankMismatchWitness, Bool.false_eq_true, ↓reduceIte,
+          List.mem_cons, List.not_mem_nil, or_false, ConcatArg.array.injEq] at ha <;>
+        rcases ha with rfl | rfl <;> decide
+    · intro shape hshape
+      cases horizontal <;>
+        change (Except.error true : Except Bool (List Int)) = .ok shape at hshape <;>
+        cases hshape
+  have witnessBounds (horizontal : Bool) : aaOneBasedConcatInput (concatRankMismatchWitness horizontal) := by
+    refine ⟨by change ReasonableInt 2; decide, ?_⟩
+    intro x hx
+    cases horizontal <;>
+      simp only [concatRankMismatchWitness, Bool.false_eq_true, ↓reduceIte,
+        List.mem_cons, List.not_mem_nil, or_false] at hx <;>
+      rcases hx with rfl | rfl <;> decide
+  have bounds := witnessBounds front.horizontal
+  have hd : aaInts [int 1] := by decide
+  have bad := h Nat Nat (fun n => pure n) id 0 [int 1] _ hd bounds arity
+    (by rw [dimEq]; exact pre front.horizontal) (by intros; rfl)
+  have actual : concatObserved (concatFrontSource front (fun n : Nat => pure n) 0
+      [int 1] (concatRankMismatchWitness front.horizontal)) =
+        .ok (concatRankMismatchResult front.horizontal) := by
+    have ht := concatRankMismatch_typed front.horizontal
+    have dispatch :
+        (concatFrontSource front (fun n : Nat => pure n) 0 [int 1]
+          (concatRankMismatchWitness front.horizontal)).run ⟨[], []⟩ =
+        (concatTypedSource (fun n : Nat => pure n) 0 [int (if front.horizontal then 2 else 1)]
+          () (concatRankMismatchWitness front.horizontal)).run ⟨[], []⟩ := by
+      cases front <;> first | rfl | (have : 2 = 1 := arity; contradiction)
+    exact (congrArg (fun r => (r.map Prod.snd).mapError dimensionErrorClass) dispatch).trans ht
+  have expected : concatReference id 0 (concatFlags (front.dimensions [int 1]))
+      (concatRankMismatchWitness front.horizontal) = .error true := by
+    rw [dimEq]
+    cases front.horizontal <;> rfl
+  rcases bad with bad | ⟨_, message, rejected⟩
+  · rw [actual, expected] at bad
+    cases bad
+  · unfold concatObserved at actual
+    rw [rejected] at actual
+    cases actual
+
+private theorem concatCoordinates_colTuples (shape : List Nat) :
+    concatCoordinates shape = JuliaLean.AbstractArraySpecs.colTuples shape := by
+  induction shape with
+  | nil => rfl
+  | cons n ns ih => simp [concatCoordinates, JuliaLean.AbstractArraySpecs.colTuples, ih]
+
+private theorem concatPosition_colIndex (p shape : List Nat) :
+    concatPosition p shape = JuliaLean.AbstractArraySpecs.colIndex p shape := by
+  induction p generalizing shape with
+  | nil => rfl
+  | cons i is ih => cases shape <;>
+    simp [concatPosition, JuliaLean.AbstractArraySpecs.colIndex, ih]
+
+private theorem concatProd_eq (shape : List Nat) :
+    shape.prod = JuliaLean.AbstractArraySpecs.pr shape := by
+  induction shape with
+  | nil => rfl
+  | cons n ns ih => simp [JuliaLean.AbstractArraySpecs.pr, ih]
+
+private theorem concatCoordinates_length (shape : List Nat) :
+    (concatCoordinates shape).length = shape.prod := by
+  rw [concatCoordinates_colTuples, JuliaLean.AbstractArraySpecs.colTuples_length, concatProd_eq]
+
+private theorem concatPositions (shape : List Nat) :
+    (concatCoordinates shape).map (fun p => concatPosition p shape) = List.range shape.prod := by
+  rw [concatCoordinates_colTuples, concatProd_eq]
+  apply List.ext_getElem
+  · simp [JuliaLean.AbstractArraySpecs.colTuples_length]
+  · intro k h₁ h₂
+    simpa [concatPosition_colIndex] using
+      (JuliaLean.AbstractArraySpecs.colTuples_get_bnd
+        (sh := shape) (k := k) (by simpa using h₁)).2
+
+private theorem concatWriteSequential {F : Type} (before target : List (Option F))
+    (values : List F) (len : target.length = values.length) :
+    ((List.range' before.length values.length).zip values).foldl
+      (fun cells entry => cells.set entry.1 (some entry.2)) (before ++ target) =
+        before ++ values.map some := by
+  induction values generalizing before target with
+  | nil =>
+    cases target with
+    | nil => simp
+    | cons _ _ => simp at len
+  | cons x xs ih =>
+    cases target with
+    | nil => simp at len
+    | cons y ys =>
+      have lengths : ys.length = xs.length := by simpa using len
+      have store : (before ++ y :: ys).set before.length (some x) =
+          (before ++ [some x]) ++ ys := by
+        rw [List.set_append_right _ _ (Nat.le_refl _), Nat.sub_self]
+        simp [List.append_assoc]
+      simp only [List.length_cons, List.range'_succ, List.zip_cons_cons, List.foldl_cons,
+        store, List.map_cons]
+      simpa [List.append_assoc] using ih (before ++ [some x]) ys lengths
+
+private def concatPadded (dims : List Bool) (shape : List I64) : List I64 :=
+  shape ++ List.replicate (dims.length - shape.length) (int 1)
+
+private theorem concatPadded_length (dims : List Bool) (shape : List I64) :
+    (concatPadded dims shape).length = max dims.length shape.length := by
+  simp [concatPadded]
+  omega
+
+private theorem concatPadded_getD (dims : List Bool) (shape : List I64) (k : Nat) :
+    (concatPadded dims shape)[k]?.getD (int 1) = shape[k]?.getD (int 1) := by
+  by_cases hk : k < shape.length
+  · simp [concatPadded, List.getElem?_append_left hk]
+  · simp [concatPadded, List.getElem?_append_right (by omega : shape.length ≤ k),
+      List.getElem?_eq_none (by omega : shape.length ≤ k), List.getElem?_replicate]
+    split <;> rfl
+
+private theorem cshpCalls_single (d : I64) (dims : List Bool) (shape : List I64) :
+    cshpCalls d dims [] shape = .ok (concatPadded dims shape) := by
+  induction dims generalizing d shape with
+  | nil => cases shape <;> simp [cshpCalls, cshpEmpty, cshpInitial, concatPadded]
+  | cons b bs ih =>
+    cases shape with
+    | nil => simp [cshpCalls, cshpPad, concatPadded]
+    | cons n ns =>
+      simp [cshpCalls, cshpLeading, ih, concatPadded, Nat.succ_sub_succ_eq_sub]
+
+private theorem referenceCatShape_single (dims : List Bool) (shape : List I64) :
+    referenceCatShape dims [shape] = .ok (concatPadded dims shape) := by
+  have norm (x : I64) : int x.val = x :=
+    Subtype.ext (wrapInt_of_inRange .i64 x.val x.property)
+  simp only [referenceCatShape, List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil,
+    Nat.zero_max, List.headD_cons, List.all_cons, List.all_nil, decide_true,
+    Bool.and_true, Bool.or_true, List.all_eq_true, implies_true, ↓reduceIte, List.sum_cons,
+    List.sum_nil, Int.add_zero, norm, ite_self]
+  apply congrArg Except.ok
+  apply List.ext_getElem
+  · simp [concatPadded_length]
+  · intro k h₁ h₂
+    rw [List.getElem_map, List.getElem_range]
+    simpa only [List.getElem?_eq_getElem h₂, Option.getD_some] using
+      (concatPadded_getD dims shape k).symm
+
+private def concatNativeIndex (k : Nat) : I64 := int ((k : Int) + 1)
+
+private theorem concatNativeIndex_val (k : Nat) (hk : k < 9223372036854775807) :
+    (concatNativeIndex k).val = (k : Int) + 1 :=
+  native_val_int _ (by omega) (by omega)
+
+private theorem concatRange_oneBased (n : I64) :
+    concatRange (int 1) n = (List.range n.val.toNat).map concatNativeIndex := by
+  change (List.range (n.val - 1 + 1).toNat).map (fun k : Nat => int (1 + (k : Int))) = _
+  rw [Int.sub_add_cancel]
+  simp [concatNativeIndex, Int.add_comm]
+
+private theorem concatCoordinate_bound {p shape : List Nat}
+    (hp : p ∈ concatCoordinates shape) : JuliaLean.AbstractArraySpecs.Bnd p shape := by
+  rw [concatCoordinates_colTuples] at hp
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hp
+  exact (JuliaLean.AbstractArraySpecs.colTuples_get_bnd hk).1
+
+private theorem concatDest_eq {p : List Nat} {shape : List I64}
+    (hp : JuliaLean.AbstractArraySpecs.Bnd p (shape.map (fun n => n.val.toNat))) :
+    p.zipWith (fun k axis => axis[k]?.getD (int 1)) (shape.map (concatRange (int 1))) =
+      p.map concatNativeIndex := by
+  induction shape generalizing p with
+  | nil =>
+    cases p with
+    | nil => rfl
+    | cons _ _ => exact hp.elim
+  | cons n ns ih =>
+    cases p with
+    | nil => exact hp.elim
+    | cons k ks =>
+      obtain ⟨hk, hks⟩ := hp
+      simp only [List.map_cons, List.zipWith_cons_cons, concatRange_oneBased n,
+        List.getElem?_map, List.getElem?_range hk, Option.map_some, Option.getD_some, ih hks]
+
+private theorem concatDest_inBounds {p : List Nat} {shape : List I64}
+    (hp : JuliaLean.AbstractArraySpecs.Bnd p (shape.map (fun n => n.val.toNat))) :
+    ((p.map concatNativeIndex).zip shape).all
+      (fun q => decide (1 ≤ q.1.val ∧ q.1.val ≤ q.2.val)) = true := by
+  induction shape generalizing p with
+  | nil => cases p with
+    | nil => rfl
+    | cons _ _ => exact hp.elim
+  | cons n ns ih =>
+    cases p with
+    | nil => exact hp.elim
+    | cons k ks =>
+      obtain ⟨hk, hks⟩ := hp
+      change k < n.val.toNat at hk
+      have hn := n.property.2
+      change n.val ≤ 9223372036854775807 at hn
+      have hi := concatNativeIndex_val k (by omega)
+      have h : 1 ≤ (concatNativeIndex k).val ∧ (concatNativeIndex k).val ≤ n.val := by omega
+      have head := decide_eq_true h
+      simp only [List.map_cons, List.zip_cons_cons, List.all_cons, Prod.fst, Prod.snd,
+        head, Bool.true_and, ih hks]
+
+private theorem concatDest_toCoordinates {p : List Nat} {shape : List I64}
+    (hp : JuliaLean.AbstractArraySpecs.Bnd p (shape.map (fun n => n.val.toNat))) :
+    (p.map concatNativeIndex).map (fun i => (i.val - 1).toNat) = p := by
+  induction shape generalizing p with
+  | nil => cases p with
+    | nil => rfl
+    | cons _ _ => exact hp.elim
+  | cons n ns ih =>
+    cases p with
+    | nil => exact hp.elim
+    | cons k ks =>
+      obtain ⟨hk, hks⟩ := hp
+      change k < n.val.toNat at hk
+      have hn := n.property.2
+      change n.val ≤ 9223372036854775807 at hn
+      have hi := concatNativeIndex_val k (by omega)
+      simp only [List.map_cons, hi, Int.add_sub_cancel, Int.toNat_natCast, ih hks]
+
+private theorem concatFold_zip_map {A B F : Type} (pos : A → B)
+    (write : List (Option F) → B × F → List (Option F))
+    (indices : List A) (values : List F) (initial : List (Option F)) :
+    (indices.zip values).foldl (fun cells entry => write cells (pos entry.1, entry.2)) initial =
+      ((indices.map pos).zip values).foldl write initial := by
+  rw [List.zip_map_left, List.foldl_map]
+  rfl
+
+private theorem concatAssign_whole {E F : Type} (convert : E → Result F) (g : E → F)
+    (shape : List I64) (buffer : ConcatBuffer F) (x : ConcatArg E)
+    (hshape : buffer.shape = shape)
+    (hlen : buffer.cells.length = (shape.map (fun n => n.val.toNat)).prod)
+    (hxlen : x.values.length = (shape.map (fun n => n.val.toNat)).prod)
+    (conv : ∀ e ∈ x.values, convert e = .ok (g e)) :
+    (concatAssign convert shape (shape.map (concatRange (int 1))) x).run buffer =
+      .ok ((), { buffer with cells := x.values.map (some ∘ g) }) := by
+  let sizes := shape.map (fun n => n.val.toNat)
+  let coords := concatCoordinates sizes
+  let dest := coords.map (List.map concatNativeIndex)
+  have ncoords : coords.length = sizes.prod := concatCoordinates_length sizes
+  have ndest : dest.length = sizes.prod := by simpa [dest] using ncoords
+  have sizesEq : (shape.map (concatRange (int 1))).map List.length = sizes := by
+    simp only [List.map_map, Function.comp_def, concatRange_oneBased, List.length_map,
+      List.length_range, sizes]
+  have destEq : coords.map (fun p => p.zipWith (fun k axis => axis[k]?.getD (int 1))
+      (shape.map (concatRange (int 1)))) = dest := by
+    apply List.map_congr_left
+    exact fun p hp => concatDest_eq (concatCoordinate_bound hp)
+  have within : dest.all (fun p => (p.zip buffer.shape).all (fun q =>
+      decide (1 ≤ q.1.val ∧ q.1.val ≤ q.2.val))) = true := by
+    rw [hshape]
+    apply List.all_eq_true.mpr
+    intro p hp
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+    exact concatDest_inBounds (concatCoordinate_bound hq)
+  have positions : dest.map (fun p => concatPosition (p.map fun i => (i.val - 1).toNat)
+      (buffer.shape.map fun n => n.val.toNat)) = List.range sizes.prod := by
+    rw [hshape, ← concatPositions sizes, List.map_map]
+    apply List.map_congr_left
+    intro p hp
+    simp only [Function.comp_apply, concatDest_toCoordinates (concatCoordinate_bound hp)]
+    rfl
+  have destLength : dest.length = x.values.length := ndest.trans hxlen.symm
+  have converted := mapM_ok_of_forall convert g x.values conv
+  have writing := concatWriteSequential [] buffer.cells (x.values.map g)
+    (by simpa [hlen, hxlen])
+  unfold concatAssign StateT.run
+  rw [sizesEq]
+  dsimp only
+  rw [destEq, within]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have store :
+      (dest.zip (x.values.map g)).foldl (fun cells entry =>
+        cells.set (concatPosition (entry.1.map fun i => (i.val - 1).toNat)
+          (buffer.shape.map fun n => n.val.toNat)) (some entry.2)) buffer.cells =
+        x.values.map (some ∘ g) := by
+    let pos (p : List I64) :=
+      concatPosition (p.map fun i => (i.val - 1).toNat)
+        (buffer.shape.map fun n => n.val.toNat)
+    let values := x.values.map g
+    have fold :
+        (dest.zip values).foldl (fun cells entry => cells.set (pos entry.1) (some entry.2)) buffer.cells =
+        ((dest.map pos).zip values).foldl (fun cells entry => cells.set entry.1 (some entry.2)) buffer.cells := by
+      exact concatFold_zip_map pos (fun cells entry => cells.set entry.1 (some entry.2))
+        dest values buffer.cells
+    rw [fold]
+    change ((dest.map pos).zip values).foldl
+      (fun cells entry => cells.set entry.1 (some entry.2)) buffer.cells = _
+    rw [show dest.map pos = List.range sizes.prod from positions]
+    simpa only [List.nil_append, List.length_nil, List.length_map, List.map_map,
+      List.range_eq_range', hxlen] using writing
+  cases x with
+  | scalar e =>
+    change dest.length = 1 at destLength
+    simp only [ConcatArg.values] at converted store
+    simp only [destLength, ConcatArg.values, List.replicate_succ, List.replicate_zero,
+      bind, Except.bind, pure, Except.pure, converted, store]
+  | array a =>
+    change dest.length = a.values.length at destLength
+    simp only [ConcatArg.values] at converted store
+    simp only [destLength, ConcatArg.values, ↓reduceIte, bind, Except.bind,
+      pure, Except.pure, converted, store]
+
+private theorem concatCoordinate_at {p sizes : List Nat}
+    (h : JuliaLean.AbstractArraySpecs.Bnd p sizes) (k : Nat) (hk : k < p.length) :
+    p[k]?.getD 0 < sizes[k]?.getD 0 := by
+  induction p generalizing sizes k with
+  | nil => simp at hk
+  | cons i is ih =>
+    cases sizes with
+    | nil => exact h.elim
+    | cons n ns =>
+      cases k with
+      | zero => exact h.1
+      | succ k => exact ih h.2 k (by simpa using hk)
+
+private theorem concatReference_single {E F : Type} (g : E → F) (zero : F)
+    (dims : List Bool) (x : ConcatArg E)
+    (hlen : x.values.length = ((concatPadded dims x.shape).map (fun n => n.val.toNat)).prod) :
+    concatReference g zero dims [x] =
+      .ok ⟨concatPadded dims x.shape, x.values.map (some ∘ g)⟩ := by
+  let shape := concatPadded dims x.shape
+  let sizes := shape.map (fun n => n.val.toNat)
+  let coords := concatCoordinates sizes
+  have ncoords : coords.length = x.values.length := (concatCoordinates_length sizes).trans hlen.symm
+  have coordlen (p : List Nat) (hp : p ∈ coords) : p.length = shape.length := by
+    simpa [sizes] using (concatCoordinate_bound hp).length
+  have cell (p : List Nat) (hp : p ∈ coords) :
+      concatReferenceCell dims p [x] (List.replicate shape.length 0) =
+        x.values[concatPosition p sizes]? := by
+    have dimSize : (p.zipIdx.map fun (_, d) => (x.shape[d]?.getD (int 1)).val.toNat) = sizes := by
+      apply List.ext_getElem
+      · simp [sizes, coordlen p hp]
+      · intro k h₁ h₂
+        have hk : k < shape.length := by simpa only [sizes, List.length_map] using h₂
+        simp only [List.getElem_map, List.getElem_zipIdx, Nat.zero_add,
+          ← concatPadded_getD dims x.shape k, sizes]
+        change (shape[k]?.getD (int 1)).val.toNat = _
+        rw [List.getElem?_eq_getElem hk, Option.getD_some]
+    have inside : (List.range p.length).all (fun d =>
+        let start := if dims[d]?.getD false then (List.replicate shape.length 0)[d]?.getD 0 else 0
+        decide (start ≤ p[d]?.getD 0 ∧ p[d]?.getD 0 < start + sizes[d]?.getD 0)) = true := by
+      apply List.all_eq_true.mpr
+      intro k hk
+      have hk' := List.mem_range.mp hk
+      have hb := concatCoordinate_at (concatCoordinate_bound hp) k hk'
+      have small : k < shape.length := by rwa [← coordlen p hp]
+      simp [List.getElem?_replicate, small, hb]
+    have indices : (List.range p.length).map (fun d =>
+        p[d]?.getD 0 - (if dims[d]?.getD false then (List.replicate shape.length 0)[d]?.getD 0 else 0)) = p := by
+      calc
+        _ = (List.range p.length).map (fun d => p.getD d 0) := ?_
+        _ = p := JuliaLean.Multidim.SmallAux.range_map_getD p
+      apply List.map_congr_left
+      intro k hk
+      have small : k < shape.length := by
+        rw [← coordlen p hp]
+        exact List.mem_range.mp hk
+      simp [List.getElem?_replicate, small, List.getD_eq_getElem?_getD]
+    simp only [concatReferenceCell, dimSize, inside, ↓reduceIte, indices]
+  unfold concatReference
+  rw [show referenceCatShape dims ([x].map ConcatArg.shape) = .ok shape from
+    referenceCatShape_single dims x.shape]
+  simp only [bind, Except.bind, pure, Except.pure]
+  congr 2
+  apply List.ext_getElem
+  · simpa only [List.length_map, coords, sizes] using ncoords
+  · intro k hk hvals
+    have hcoord : k < coords.length := by simpa only [List.length_map, coords, sizes] using hk
+    have hvalue : k < x.values.length := by simpa only [List.length_map] using hvals
+    have hidx : concatPosition coords[k] sizes = k := by
+      have equal := congrArg (fun l : List Nat => l[k]?) (concatPositions sizes)
+      have small : k < sizes.prod := by
+        simpa only [coords, concatCoordinates_length] using hcoord
+      change ((coords.map (fun p => concatPosition p sizes))[k]?) = _ at equal
+      simpa only [List.getElem?_map, List.getElem?_eq_getElem hcoord,
+        List.getElem?_range small, Option.map_some, Option.some.injEq] using equal
+    simp only [List.getElem_map]
+    change some ((Option.map g (concatReferenceCell dims coords[k] [x]
+      (List.replicate shape.length 0))).getD zero) = some (g x.values[k])
+    rw [cell _ (List.getElem_mem _), hidx, List.getElem?_eq_getElem hvalue]
+    rfl
+
+private def concatAxesOneBased {E : Type} : ConcatArg E → Prop
+  | .scalar _ => True
+  | .array a => a.axes.length ≤ 32 ∧
+      ∀ axis ∈ a.axes, ReasonableAxis axis.1.val axis.2.val
+
+private theorem concatAxisEnd (n : I64) (h : ReasonableAxis 1 n.val) :
+    int 1 + n - int 1 = n := by
+  apply Subtype.ext
+  have sum : (int 1 + n).val = 1 + n.val := by
+    change wrapInt .i64 (1 + n.val) = _
+    apply wrapInt_of_inRange
+    have := h.2
+    change -9223372036854775808 ≤ 1 + n.val ∧ 1 + n.val ≤ 9223372036854775807
+    omega
+  change wrapInt .i64 ((int 1 + n).val - 1) = _
+  rw [sum, show 1 + n.val - 1 = n.val by omega]
+  exact wrapInt_of_inRange .i64 _ n.property
+
+private theorem sourceAxesTrue {A Ax R : Type} (flag : I64 → I64 → Bool)
+    (axes : A → Result Ax) (get : Ax → I64 → Result R) (one : I64 → R)
+    (n i : I64) (a : A) (ax : Ax) (p : R)
+    (hflag : flag i n = true) (ha : axes a = .ok ax) (hp : get ax i = .ok p) :
+    axesDim flag axes get one n a i = .ok p := by
+  simp only [axesDim, if_pos hflag, ha, bind, Except.bind, hp]
+
+private theorem sourceAxesFalse {A Ax R : Type} (flag : I64 → I64 → Bool)
+    (axes : A → Result Ax) (get : Ax → I64 → Result R) (one : I64 → R)
+    (n i : I64) (a : A) (hflag : flag i n = false) :
+    axesDim flag axes get one n a i = .ok (one (int 1)) := by
+  simp only [axesDim, hflag, Bool.false_eq_true, if_false]
+  rfl
+
+private theorem arrayIndicesEquation {E : Type} (a : ConcatArray E) (i : I64) :
+    concatArgIndices (.array a) i =
+      (catIndicesArray (fun b d =>
+        axesDim (fun d n : I64 => decide (d.val ≤ n.val))
+          (fun a : ConcatArray E => pure a.axes) tupleGet (fun n => (int 1, n))
+          (ndimsValue (int a.axes.length) a) b d) a i).map
+        (fun p => concatRange p.1 (p.1 + p.2 - int 1)) := by
+  simp only [concatArgIndices]
+
+private theorem rangeFromAxis {E : Type} (a : ConcatArray E) (i : I64) (p : I64 × I64)
+    (h : axesDim (fun d n : I64 => decide (d.val ≤ n.val))
+      (fun a : ConcatArray E => pure a.axes) tupleGet (fun n => (int 1, n))
+      (ndimsValue (int a.axes.length) a) a i = .ok p) :
+    concatArgIndices (.array a) i = .ok (concatRange p.1 (p.1 + p.2 - int 1)) := by
+  rw [arrayIndicesEquation, catIndicesArray, h]
+  rfl
+
+private theorem arrayIndexFromStoredAxis {E : Type} (a : ConcatArray E)
+    (k : Nat) (hk : k < a.axes.length) (hr : a.axes.length ≤ 32)
+    (haxis : ReasonableAxis a.axes[k].1.val a.axes[k].2.val) :
+    concatArgIndices (.array a) (int ((k : Int) + 1)) =
+      .ok (concatRange (int 1) a.axes[k].2) := by
+  have fit : (a.axes.length : Int) ≤ 9223372036854775807 := by omega
+  have hi : (int ((k : Int) + 1)).val = (k : Int) + 1 :=
+    concatNativeIndex_val k (by omega)
+  have rank : (ndimsValue (int a.axes.length) a).val = a.axes.length :=
+    native_val_int _ (by omega) fit
+  have bound : (int ((k : Int) + 1)).val ≤ (ndimsValue (int a.axes.length) a).val := by
+    rw [hi, rank]
+    omega
+  have step := sourceAxesTrue (fun d n : I64 => decide (d.val ≤ n.val))
+    (fun b : ConcatArray E => pure b.axes) tupleGet (fun n => (int 1, n))
+    (ndimsValue (int a.axes.length) a) (int ((k : Int) + 1)) a a.axes a.axes[k]
+    (decide_eq_true bound) rfl (tupleGet_succ a.axes k hk fit)
+  have hp : a.axes[k].1 = int 1 := Subtype.ext haxis.1
+  have hz := concatAxisEnd a.axes[k].2 ⟨rfl, haxis.2⟩
+  calc
+    _ = .ok (concatRange a.axes[k].1 (a.axes[k].1 + a.axes[k].2 - int 1)) :=
+      rangeFromAxis a _ _ step
+    _ = _ := by rw [hp, hz]
+
+private theorem arrayIndexPastStoredAxes {E : Type} (a : ConcatArray E)
+    (k : Nat) (hk : a.axes.length ≤ k) (hr : a.axes.length ≤ 32)
+    (hi : k < 9223372036854775807) :
+    concatArgIndices (.array a) (int ((k : Int) + 1)) = .ok (concatRange (int 1) (int 1)) := by
+  have rank : (ndimsValue (int a.axes.length) a).val = a.axes.length :=
+    native_val_int _ (by omega) (by omega)
+  have bound : ¬ (int ((k : Int) + 1)).val ≤ (ndimsValue (int a.axes.length) a).val := by
+    rw [show (int ((k : Int) + 1)).val = (k : Int) + 1 from concatNativeIndex_val k hi, rank]
+    omega
+  have step := sourceAxesFalse (fun d n : I64 => decide (d.val ≤ n.val))
+    (fun b : ConcatArray E => pure b.axes) tupleGet (fun n => (int 1, n))
+    (ndimsValue (int a.axes.length) a) (int ((k : Int) + 1)) a (decide_eq_false bound)
+  exact (rangeFromAxis a _ _ step).trans (by rfl)
+
+private theorem concatArraySizeEquation {E : Type} (a : ConcatArray E) (i : I64) :
+    concatArgSizeDim (.array a) i =
+      (if i.val ≤ (a.axes.length : Int) then tupleGet (a.axes.map Prod.snd) i
+        else .ok (int 1)) := by
+  simp only [concatArgSizeDim, catSizeDimArray, sizeDim, pure, Except.pure, bind,
+    Except.bind, List.length_map]
+
+private theorem concatAxisMetadata {E : Type} (x : ConcatArg E) (hx : concatAxesOneBased x)
+    (k : Nat) (hk : k < 9223372036854775807) :
+    concatArgSizeDim x (concatNativeIndex k) = .ok (x.shape[k]?.getD (int 1)) ∧
+    concatArgIndices x (concatNativeIndex k) =
+      .ok (concatRange (int 1) (x.shape[k]?.getD (int 1))) := by
+  cases x with
+  | scalar e =>
+    change (Except.ok (int 1) : Result I64) = .ok (Option.none.getD (int 1)) ∧
+      (Except.ok (concatRange (int 1) (int 1)) : Result _) =
+        .ok (concatRange (int 1) (Option.none.getD (int 1)))
+    exact ⟨rfl, rfl⟩
+  | array a =>
+    have hr := hx.1
+    have hi := concatNativeIndex_val k hk
+    have fit : (a.axes.length : Int) ≤ 9223372036854775807 := by omega
+    by_cases present : k < a.axes.length
+    · have hs : k < (a.axes.map Prod.snd).length := by simpa using present
+      have lookup := tupleGet_succ (a.axes.map Prod.snd) k hs
+        (by simpa only [List.length_map] using fit)
+      have bound : (concatNativeIndex k).val ≤ a.axes.length := by rw [hi]; omega
+      have axis := arrayIndexFromStoredAxis a k present hr (hx.2 _ (List.getElem_mem present))
+      refine ⟨?_, ?_⟩
+      · rw [concatArraySizeEquation, if_pos bound]
+        have lookup' : tupleGet (a.axes.map Prod.snd) (concatNativeIndex k) =
+            .ok (a.axes.map Prod.snd)[k] := lookup
+        simpa only [ConcatArg.shape, List.getElem?_eq_getElem hs, Option.getD_some] using lookup'
+      · simpa only [ConcatArg.shape, List.getElem?_eq_getElem hs, Option.getD_some,
+          List.getElem_map, concatNativeIndex] using axis
+    · have past := Nat.le_of_not_gt present
+      have hs : (a.axes.map Prod.snd).length ≤ k := by simpa using past
+      have bound : ¬ (concatNativeIndex k).val ≤ a.axes.length := by rw [hi]; omega
+      refine ⟨?_, ?_⟩
+      · rw [concatArraySizeEquation, if_neg bound]
+        simp only [ConcatArg.shape, List.getElem?_eq_none hs, Option.getD_none]
+      · simpa only [ConcatArg.shape, List.getElem?_eq_none hs, Option.getD_none,
+          concatNativeIndex] using arrayIndexPastStoredAxes a k past hr hk
+
+private theorem concatState_map {A B S : Type} (f : A → StateT S Result B) (g : A → B)
+    (xs : List A) (h : ∀ x ∈ xs, f x = pure (g x)) : xs.mapM f = pure (xs.map g) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.mapM_cons, h x (by simp), ih (fun a ha => h a (by simp [ha]))]
+    rfl
+
+private theorem concatWrite_eqAssign {E F : Type} (convert : E → Result F)
+    (shape : List I64) (inds : List (List I64)) (x : ConcatArg E) :
+    concatWrite convert shape inds x = concatAssign convert shape inds x := by
+  cases x <;> rfl
+
+private theorem concatInnerSource_single_eq {E F : Type} (convert : E → Result F)
+    (shape : List I64) (dims : List Bool) (x : ConcatArg E) :
+    concatInnerSource convert shape shape dims [x] =
+      (catOffsetOne (fun ds i => StateT.lift (tupleGet ds i))
+        (fun ns i => StateT.lift (tupleGet ns i)) concatNtuple concatNtuple
+        (fun x i => StateT.lift (concatArgIndices x i))
+        (fun offset axis => pure (axis.map (offset + ·)))
+        (fun lo hi => pure (concatRange lo hi))
+        (fun x i => StateT.lift (concatArgSizeDim x i)) (concatWrite convert)
+        shape shape dims (List.replicate shape.length (int 0)) x >>= fun _ => pure shape) := by
+  simp only [concatInnerSource, catInner, concatOffset, catOffsetMore, catOffsetDone]
+
+private theorem concatState_run_copy {S A B C : Type} (first : StateT S Result A)
+    (write : A → StateT S Result Unit) (next : StateT S Result B)
+    (a : A) (b : B) (c : C) (start finish : S)
+    (hf : first = pure a) (hn : next = pure b) (hw : write a start = .ok ((), finish)) :
+    ((first >>= fun i => write i >>= fun _ => next) >>= fun _ => pure c) start =
+      .ok (c, finish) := by
+  simp only [hf, hn, bind, StateT.bind, pure, StateT.pure, Except.bind, Except.pure, hw]
+
+private def concatSingleIndices {E F : Type} (dims : List Bool) (shape offsets : List I64)
+    (x : ConcatArg E) (i : I64) : StateT (ConcatBuffer F) Result (List I64) := do
+  let flag ← if i.val ≤ (dims.length : Int) then StateT.lift (tupleGet dims i) else pure false
+  if flag then
+    let off ← StateT.lift (tupleGet offsets i)
+    let axis ← StateT.lift (concatArgIndices x i)
+    pure (axis.map (off + ·))
+  else pure (concatRange (int 1) (← StateT.lift (tupleGet shape i)))
+
+private def concatSingleOffsets {E F : Type} (dims : List Bool) (offsets : List I64)
+    (x : ConcatArg E) (i : I64) : StateT (ConcatBuffer F) Result I64 := do
+  let flag ← if i.val ≤ (dims.length : Int) then StateT.lift (tupleGet dims i) else pure false
+  if flag then return (← StateT.lift (tupleGet offsets i)) +
+    (← StateT.lift (concatArgSizeDim x i))
+  else StateT.lift (tupleGet offsets i)
+
+private theorem concatSingleFlag {F : Type} (dims : List Bool) (k : Nat)
+    (hd : dims.length ≤ 32) (hk : k < 9223372036854775807) :
+    (if (concatNativeIndex k).val ≤ (dims.length : Int) then
+      StateT.lift (tupleGet dims (concatNativeIndex k)) else pure false :
+        StateT (ConcatBuffer F) Result Bool) = pure (dims[k]?.getD false) := by
+  have hi := concatNativeIndex_val k hk
+  by_cases inRange : k < dims.length
+  · have h : (concatNativeIndex k).val ≤ (dims.length : Int) := by rw [hi]; omega
+    have lookup : tupleGet dims (concatNativeIndex k) = .ok dims[k] :=
+      tupleGet_succ dims k inRange (by omega)
+    rw [if_pos h, lookup, List.getElem?_eq_getElem inRange] <;> rfl
+  · have h : ¬ (concatNativeIndex k).val ≤ (dims.length : Int) := by rw [hi]; omega
+    rw [if_neg h, List.getElem?_eq_none (Nat.le_of_not_gt inRange)] <;> rfl
+
+private theorem concatChoose_bind {S A B : Type} (p : Prop) [Decidable p]
+    (x y : StateT S Result A) (f : A → StateT S Result B) :
+    ((if p then x else y) >>= f) = (if p then x >>= f else y >>= f) := by
+  by_cases h : p
+  · rw [if_pos h, if_pos h]
+  · rw [if_neg h, if_neg h]
+
+private theorem concatSingleIndices_at {E F : Type} (dims : List Bool) (shape offsets : List I64)
+    (x : ConcatArg E) (i n : I64) (flag : Bool)
+    (hf : (if i.val ≤ (dims.length : Int) then StateT.lift (tupleGet dims i) else pure false :
+      StateT (ConcatBuffer F) Result Bool) = pure flag)
+    (hs : tupleGet shape i = .ok n) (ho : tupleGet offsets i = .ok (int 0))
+    (ha : concatArgIndices x i = .ok (concatRange (int 1) n)) :
+    concatSingleIndices dims shape offsets x i = (pure (concatRange (int 1) n) :
+      StateT (ConcatBuffer F) Result (List I64)) := by
+  have hz (j : I64) : int 0 + j = j := by
+    apply Subtype.ext
+    change wrapInt .i64 (0 + j.val) = _
+    simpa only [Int.zero_add] using wrapInt_of_inRange .i64 j.val j.property
+  unfold concatSingleIndices
+  dsimp only
+  rw [← concatChoose_bind, hf]
+  funext state
+  cases flag <;>
+    simp only [hs, ho, ha, StateT.lift, StateT.bind, StateT.pure, bind, pure,
+      Except.bind, Except.pure, Bool.false_eq_true, ↓reduceIte, hz, List.map_id_fun,
+      show (fun x : I64 => x) = id from rfl, List.map_id]
+
+private theorem concatSingleOffsets_at {E F : Type} (dims : List Bool) (offsets : List I64)
+    (x : ConcatArg E) (i n : I64) (flag : Bool)
+    (hf : (if i.val ≤ (dims.length : Int) then StateT.lift (tupleGet dims i) else pure false :
+      StateT (ConcatBuffer F) Result Bool) = pure flag)
+    (ho : tupleGet offsets i = .ok (int 0)) (ha : concatArgSizeDim x i = .ok n) :
+    concatSingleOffsets dims offsets x i = (pure (if flag then int 0 + n else int 0) :
+      StateT (ConcatBuffer F) Result I64) := by
+  unfold concatSingleOffsets
+  dsimp only
+  rw [← concatChoose_bind, hf]
+  funext state
+  cases flag <;>
+    simp only [ho, ha, StateT.lift, StateT.bind, StateT.pure, bind, pure,
+      Except.bind, Except.pure, Bool.false_eq_true, ↓reduceIte]
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
+private theorem concatInner_single {E F : Type} (convert : E → Result F) (g : E → F)
+    (dims : List Bool) (x : ConcatArg E) (buffer : ConcatBuffer F)
+    (hd : dims.length ≤ 32) (haxes : concatAxesOneBased x)
+    (hshape : buffer.shape = concatPadded dims x.shape)
+    (hrank : buffer.shape.length ≤ 32)
+    (hlen : buffer.cells.length = (buffer.shape.map (fun n => n.val.toNat)).prod)
+    (hxlen : x.values.length = (buffer.shape.map (fun n => n.val.toNat)).prod)
+    (conv : ∀ e ∈ x.values, convert e = .ok (g e)) :
+    (concatInnerSource convert buffer.shape buffer.shape dims [x]).run buffer =
+      .ok (buffer.shape, { buffer with cells := x.values.map (some ∘ g) }) := by
+  let shape := buffer.shape
+  let offsets := List.replicate shape.length (int 0)
+  have rank : shape.length ≤ 32 := hrank
+  have shapeFit : (shape.length : Int) ≤ 9223372036854775807 := by omega
+  let ind := concatSingleIndices (F := F) dims shape offsets x
+  let next := concatSingleOffsets (F := F) dims offsets x
+  have get (k : Nat) (hk : k < shape.length) :
+      x.shape[k]?.getD (int 1) = shape[k] := by
+    have eq : shape = concatPadded dims x.shape := hshape
+    rw [← concatPadded_getD dims x.shape k, ← eq, List.getElem?_eq_getElem hk]
+    rfl
+  have encoded (k : Nat) (hk : k < shape.length) :
+      tupleGet offsets (concatNativeIndex k) = .ok (int 0) := by
+    have hk' : k < offsets.length := by simpa only [offsets, List.length_replicate] using hk
+    have h := tupleGet_succ offsets k hk'
+      (by simpa only [offsets, List.length_replicate] using shapeFit)
+    simpa only [offsets, concatNativeIndex, List.getElem_replicate] using h
+  have indPure : (List.range shape.length).mapM (fun k => ind (concatNativeIndex k)) =
+      pure (shape.map (concatRange (int 1))) := by
+    have mapShape : (List.range shape.length).map
+        (fun k => concatRange (int 1) (shape[k]?.getD (int 1))) =
+          shape.map (concatRange (int 1)) := by
+      apply List.ext_getElem
+      · simp
+      · intro k h₁ h₂
+        have hk : k < shape.length := by simpa using h₂
+        simp only [List.getElem_map, List.getElem_range, List.getElem?_eq_getElem hk,
+          Option.getD_some]
+    rw [← mapShape]
+    apply concatState_map
+    intro k hk
+    have inRange := List.mem_range.mp hk
+    have small : k < 9223372036854775807 := by omega
+    have hs := tupleGet_succ shape k inRange shapeFit
+    have ha := (concatAxisMetadata x haxes k small).2
+    rw [get k inRange] at ha
+    rw [List.getElem?_eq_getElem inRange]
+    exact concatSingleIndices_at dims shape offsets x _ _ _
+      (concatSingleFlag dims k hd small) hs (encoded k inRange) ha
+  have nextPure : (List.range shape.length).mapM (fun k => next (concatNativeIndex k)) =
+      pure ((List.range shape.length).map fun k =>
+        if dims[k]?.getD false then int 0 + x.shape[k]?.getD (int 1) else int 0) := by
+    apply concatState_map
+    intro k hk
+    have inRange := List.mem_range.mp hk
+    have small : k < 9223372036854775807 := by omega
+    exact concatSingleOffsets_at dims offsets x _ _ _
+      (concatSingleFlag dims k hd small) (encoded k inRange)
+      (concatAxisMetadata x haxes k small).1
+  have write : concatWrite convert shape (shape.map (concatRange (int 1))) x buffer =
+      .ok ((), { buffer with cells := x.values.map (some ∘ g) }) :=
+    congrFun (concatWrite_eqAssign convert shape _ x) buffer |>.trans
+      (concatAssign_whole convert g shape buffer x rfl hlen hxlen conv)
+  rw [concatInnerSource_single_eq]
+  simp only [catOffsetOne, concatNtuple, List.length_replicate, StateT.run]
+  exact concatState_run_copy ((List.range shape.length).mapM fun k => ind (concatNativeIndex k))
+    (fun inds => concatWrite convert shape inds x)
+    ((List.range shape.length).mapM fun k => next (concatNativeIndex k))
+    _ _ shape buffer _ indPure nextPure write
+
+private theorem concatPadded_prod (dims : List Bool) (shape : List I64) :
+    ((concatPadded dims shape).map (fun n => n.val.toNat)).prod =
+      (shape.map (fun n => n.val.toNat)).prod := by
+  have ones (k : Nat) : (List.replicate k (1 : Nat)).prod = 1 := by
+    induction k with
+    | zero => rfl
+    | succ k ih => simp [List.replicate_succ, ih]
+  simp [concatPadded, List.prod_append, ones, show (int 1).val.toNat = 1 by rfl]
+
+private theorem concatSingleAxes {E : Type} (x : ConcatArg E)
+    (bound : aaOneBasedConcatInput [x]) :
+    concatAxesOneBased x ∧ x.shape.length ≤ 32 := by
+  cases x with
+  | scalar e => exact ⟨trivial, by change 0 ≤ 32; decide⟩
+  | array a =>
+    have ha : ReasonableArray (a.axes.map (fun (first, len) => (first.val, len.val)))
+        a.values.length := bound.2 (.array a) (by simp)
+    have rank : a.axes.length ≤ 32 := by simpa using ha.1.1
+    refine ⟨⟨rank, ?_⟩, by simpa [ConcatArg.shape] using rank⟩
+    intro axis haxis
+    exact ha.1.2.1 _ (List.mem_map.mpr ⟨axis, haxis, rfl⟩)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+private theorem concatTyped_allocated {E F : Type} (convert : E → Result F)
+    (zero : F) (dims : List I64) (flags : List Bool) (x : ConcatArg E) (shape : List I64)
+    (buffer result : ConcatBuffer F)
+    (hf : concatDims dims = .ok flags)
+    (hs : concatShapeAll flags [x] = .ok shape)
+    (allocate : concatAllocate (F := F) () shape = .ok buffer)
+    (count : ¬ 1 < (int (flags.filter (fun b => b)).length).val)
+    (write : concatInnerSource convert shape shape flags [x] buffer = .ok (shape, result)) :
+    concatObserved (concatTypedSource convert zero dims () [x]) = .ok result := by
+  let sim (x : ConcatArg E) (_ : Unit) (shape : List I64) :
+      StateT (ConcatBuffer F) Result (List I64) := fun _ => do
+    let output ← match x with
+      | .scalar e => catSimilarTuple concatAllocate e () shape
+      | .array a => catSimilarAbstractTuple (similarFallback concatAllocate) a () shape
+    pure (shape, output)
+  have similarity : sim x () shape ⟨[], []⟩ = .ok (shape, buffer) := by
+    cases x <;> simp only [sim, catSimilarTuple, catSimilarAbstractTuple, similarFallback,
+      allocate, bind, Except.bind, pure, Except.pure]
+  have run : concatTypedSource convert zero dims () [x] ⟨[], []⟩ = .ok (shape, result) := by
+    change catTyped (fun ds => StateT.lift (concatDims ds))
+      (fun ds xs => StateT.lift (concatShapeAll ds xs))
+      (fun xs => StateT.lift (tupleGet xs (int 1))) sim
+      (fun p ds => pure (int (ds.filter p).length)) (fun _ => pure zero)
+      (fun _ z => fun b => .ok ((), { b with cells := b.cells.map fun _ => some z }))
+      (concatInnerSource convert) dims () [x] ⟨[], []⟩ = _
+    have first : tupleGet [x] (int 1) = .ok x := rfl
+    unfold catTyped
+    rw [vrun_bind (vrun_lift _ hf), vrun_bind (vrun_lift _ hs), vrun_bind (vrun_lift _ first)]
+    rw [vrun_bind similarity, vrun_pure_bind, if_neg count]
+    exact write
+  exact congrArg (fun r => (r.map Prod.snd).mapError dimensionErrorClass) run
+
+set_option maxRecDepth 65536 in
+private theorem concatTyped_single {E F : Type} (convert : E → Result F) (g : E → F)
+    (zero : F) (horizontal : Bool) (x : ConcatArg E)
+    (bound : aaOneBasedConcatInput [x])
+    (hvalid : ConcatInputValid [int (if horizontal then 2 else 1)] [x])
+    (conv : ∀ e ∈ x.values, convert e = .ok (g e)) :
+    concatObserved (concatTypedSource convert zero [int (if horizontal then 2 else 1)] () [x]) =
+      concatReference g zero (if horizontal then [false, true] else [true]) [x] := by
+  let flags := if horizontal then [false, true] else [true]
+  let shape := concatPadded flags x.shape
+  let buffer : ConcatBuffer F :=
+    ⟨shape, List.replicate (shape.map (fun n => n.val.toNat)).prod none⟩
+  have hxlen : x.values.length = (shape.map (fun n => n.val.toNat)).prod := by
+    rw [concatPadded_prod]
+    cases x with
+    | scalar e => rfl
+    | array a => simpa [ConcatArg.values, ConcatArg.shape, List.map_map, Function.comp_def]
+        using (hvalid.2.2.2.2.1 a (by simp)).1
+  have hd : flags.length ≤ 32 := by cases horizontal <;> decide
+  have axes := concatSingleAxes x bound
+  have rank : shape.length ≤ 32 := by
+    unfold shape
+    rw [concatPadded_length]
+    have := axes.2
+    omega
+  have paddedNonneg (n : I64) (hn : n ∈ shape) : 0 ≤ n.val := by
+    simp only [shape, concatPadded, List.mem_append] at hn
+    rcases hn with ha | ha
+    · exact hvalid.2.2.2.1 x (by simp) n ha
+    · have eq := List.eq_of_mem_replicate ha
+      rw [eq]
+      decide
+  have lenFit : (shape.map (fun n => n.val.toNat)).prod ≤ 9223372036854775807 := by
+    rw [← hxlen]
+    cases x with
+    | scalar e => change 1 ≤ 9223372036854775807; decide
+    | array a => exact (hvalid.2.2.2.2.1 a (by simp)).2.1
+  have allocation : concatAllocate (F := F) () shape = .ok buffer := by
+    have nonneg : shape.all (fun n => decide (0 ≤ n.val)) = true :=
+      List.all_eq_true.mpr fun n hn => decide_eq_true (paddedNonneg n hn)
+    simp only [concatAllocate, nonneg, true_and, lenFit, ↓reduceIte, buffer]
+  have assign := concatInner_single convert g flags x buffer hd axes.1 rfl rank
+    (by simp [buffer]) hxlen conv
+  have hs : concatShapeAll flags [x] = .ok shape := by
+    have size : concatArgSize x = .ok (if x.isArray then x.shape else [int 1]) := by
+      cases x <;> rfl
+    cases x with
+    | array a =>
+      simp [concatShapeAll, catSizeShape, size, ConcatArg.isArray, concatShapeRest,
+        catSizeShapeDone, cshpCalls_single, shape]
+    | scalar e =>
+      have hpad : concatPadded flags [int 1] = shape := by
+        cases horizontal <;> rfl
+      simp [concatShapeAll, catSizeShape, size, ConcatArg.isArray, concatShapeRest,
+        catSizeShapeDone, cshpCalls_single, hpad]
+  have hf : concatDims [int (if horizontal then 2 else 1)] = .ok flags := by
+    cases horizontal <;> decide
+  have count : ¬ 1 < (int (flags.filter (fun b => b)).length).val := by
+    cases horizontal <;> decide
+  rw [concatReference_single g zero flags x hxlen]
+  exact concatTyped_allocated convert zero _ flags x shape buffer
+    ⟨shape, x.values.map (some ∘ g)⟩ hf hs allocation count assign
+
+private def concatSingleFront (typed horizontal : Bool) : ConcatFront :=
+  match typed, horizontal with
+  | false, false => .vcatOne
+  | false, true => .hcatOne
+  | true, false => .typedVcatOne
+  | true, true => .typedHcatOne
+
+private theorem aaOneBasedConcatTier_single (typed horizontal : Bool) :
+    aaOneBasedConcatTier (concatSingleFront typed horizontal) := by
+  intro E F convert g zero dims xs _ bounds arity valid conv
+  have size : xs.length = 1 := by cases typed <;> cases horizontal <;> exact arity
+  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp size
+  have dimsEq : (concatSingleFront typed horizontal).dimensions dims =
+      [int (if horizontal then 2 else 1)] := by cases typed <;> cases horizontal <;> rfl
+  rw [dimsEq] at valid
+  have ht := concatTyped_single convert g zero horizontal x bounds valid
+    (conv x (by simp))
+  left
+  rw [dimsEq]
+  have flags : concatFlags [int (if horizontal then 2 else 1)] =
+      (if horizontal then [false, true] else [true]) := by cases horizontal <;> rfl
+  rw [flags]
+  have first : tupleGet [x] (int 1) = .ok x := rfl
+  cases x <;> cases typed <;> cases horizontal <;>
+    simpa [concatSingleFront, concatFrontSource, vcatOneArray, hcatOneArray,
+      typedVcatOneArray, typedHcatOneArray, concatKeywordSource, catKeyword, catSameArrays,
+      concatPromoteSource, catPromote, concatPromotionSource, ConcatArg.isArray,
+      promoteEltypeofArrays, promoteEltypeofSame, first, concatObserved,
+      bind, pure, Except.bind, Except.pure, StateT.run, StateT.bind, StateT.pure, StateT.lift]
+      using ht
+
+private theorem aaOrdinaryBounds : aaArgs concatOrdinaryWitness := by
+  decide
+
+private theorem aaOrdinaryTier_refuted (front : OrdinaryConcatFront) :
+    ¬ aaConcatFrontendTier front.front true := by
+  intro h
+  have pre : ConcatInputValid [int 1] concatOrdinaryWitness := by
+    refine ⟨by simp, ?_, by simp [concatOrdinaryWitness], ?_, ?_, ?_⟩
+    · intro d hd
+      have : d = int 1 := List.mem_singleton.mp hd
+      subst d
+      decide
+    · intro x hx n hn
+      simp only [concatOrdinaryWitness, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · have hn : n = int 0 := by simpa [ConcatArg.shape] using hn
+        subst n
+        decide
+      · have hn : n = int 2 := by simpa [ConcatArg.shape] using hn
+        subst n
+        decide
+    · intro a ha
+      simp only [concatOrdinaryWitness, List.mem_cons, List.not_mem_nil, or_false,
+        ConcatArg.array.injEq] at ha
+      rcases ha with rfl | rfl <;> decide
+    · intro shape hshape
+      change (Except.error true : Except Bool (List Int)) = .ok shape at hshape
+      cases hshape
+  have pre' : ConcatInputValid (front.front.dimensions [int 1]) concatOrdinaryWitness := by
+    cases front <;> exact pre
+  have arity : front.front.accepts concatOrdinaryWitness := by
+    cases front <;> simp [OrdinaryConcatFront.front, ConcatFront.accepts, concatOrdinaryWitness]
+  have axes : ∀ a, ConcatArg.array a ∈ concatOrdinaryWitness →
+      ∀ axis ∈ a.axes, axis.1 = int 1 := by
+    intro a ha
+    simp only [concatOrdinaryWitness, List.mem_cons, List.not_mem_nil, or_false,
+      ConcatArg.array.injEq] at ha
+    rcases ha with rfl | rfl <;> simp
+  have bad := h Nat Nat (fun n => pure n) id 0 [int 1] concatOrdinaryWitness
+    (by change ReasonableInt 1 ∧ ∀ x ∈ [int 1], ReasonableJInt x; decide)
+    aaOrdinaryBounds arity pre'
+    (fun _ => axes) (by intros; rfl)
+  rw [concatOrdinary_front] at bad
+  have reference : concatReference id 0 (concatFlags (front.front.dimensions [int 1]))
+      concatOrdinaryWitness = .error true := by cases front <;> rfl
+  rw [reference] at bad
+  rcases bad with impossible | ⟨_, message, rejected⟩
+  · cases impossible
+  · have actual := concatOrdinary_front front
+    unfold concatObserved at actual
+    rw [rejected] at actual
+    cases actual
+
+private theorem aaReasonableIntFits (d : Int) (hd : ReasonableInt d) :
+    IntTy.i64.min ≤ d ∧ d ≤ IntTy.i64.max := by
+  have h : d.natAbs ≤ 2147483648 := hd
+  change -9223372036854775808 ≤ d ∧ d ≤ 9223372036854775807
+  omega
+
+def MapslicesMustExtendWideSliceReasonable : Prop :=
+  ∀ (mask : List Bool) (sz : List I64),
+    aaLen mask → aaInts sz →
+    (mask.zip sz).any (fun p => p.1 && decide (1 < p.2.val)) = true →
+    (mapslicesExtendMask mask sz).any id = true
+
+theorem MapslicesMustExtendWideSliceReasonable_weaken : MapslicesMustExtendWideSlice → MapslicesMustExtendWideSliceReasonable := by
+  intro h mask sz _ _ wide
+  apply h mask sz wide
+
+theorem MapslicesMustExtendWideSliceReasonable_refuted : ¬ MapslicesMustExtendWideSliceReasonable := by
+  intro h
+  have := h [true] [JInt.lit .i64 2]
+    (by change ReasonableInt 1; decide)
+    (by change ReasonableInt 1 ∧ ∀ x ∈ [JInt.lit .i64 2], ReasonableJInt x; decide)
+    (by decide)
+  revert this
+  decide
+
+def SizeAllIntegerDimsReasonable : Prop :=
+  ∀ (sizes : List I64) (t : IntTy) (d : JInt t),
+    ReasonableShape (sizes.map Subtype.val) → ReasonableJInt d →
+    (sizes.length : Int) < d.val →
+      sizeDim (fun x : JInt t => liftJulia (JInt.convert (IntTy.i64.name) .i64 x.val))
+        (fun xs : List I64 => pure xs) sizes d = .ok (int 1)
+
+theorem SizeAllIntegerDimsReasonable_weaken :
+    SizeAllIntegerDims → SizeAllIntegerDimsReasonable := by
+  intro h sizes t d _ _ hgt
+  exact h sizes t d hgt
+
+theorem SizeAllIntegerDimsReasonable_proven :
+    SizeAllIntegerDimsReasonable := by
+  intro sizes t d _ hd hgt
+  have hfits := aaReasonableIntFits d.val hd
+  have hle : ¬ d.val ≤ (sizes.length : Int) := by omega
+  simp [sizeDim, liftJulia, JInt.convert, Except.mapError, hfits, hle]
+
+def RequireOneBasedAllIntegerAxesReasonable : Prop :=
+  ∀ (t : IntTy) (first : JInt t) (last : Int),
+    ReasonableAxis first.val last → first.val ≠ 1 → ∃ m,
+      requireIntegerStart first = .error (.julia (.argumentError m))
+
+theorem RequireOneBasedAllIntegerAxesReasonable_weaken :
+    RequireOneBasedAllIntegerAxes → RequireOneBasedAllIntegerAxesReasonable := by
+  intro h t first _ _ hoffset
+  exact h t first hoffset
+
+theorem RequireOneBasedAllIntegerAxesReasonable_proven :
+    RequireOneBasedAllIntegerAxesReasonable := by
+  intro _ _ _ h hoffset
+  exact (hoffset h.1).elim
+
+def NativeUnitRangeLinearZeroPromiseReasonable : Prop :=
+  ∀ (E R : Type) (first : I64) (element : E) (updated : E → R)
+    (get : I64 → Result E) (set : E → I64 → Result R),
+    ReasonableAxis first.val first.val →
+    get first = .ok element → (∀ value, set value first = .ok (updated value)) →
+    let axes := fun _ : Unit => [readyUnitRange (first, first)]
+    sourceZeroLinearRead (fun _ _ => pure ())
+      (nativeLinearIndices axes) nativeLinearFirst (fun _ => get) () = .ok element ∧
+    (∀ default, getDefaultEmpty
+      (fun a => checkboundsMany (fun a => pure (axes a))
+        (fun ranges (_ : List I64) =>
+          checkboundsIndicesNil (fun range =>
+            pure (int (range.val.2.val - range.val.1.val + 1))) ranges) a [])
+      (sourceZeroLinearRead (fun _ _ => pure ())
+        (nativeLinearIndices axes) nativeLinearFirst (fun _ => get)) () default =
+        .ok element) ∧
+    (∀ value, sourceZeroLinearWrite (fun _ _ => pure ())
+      (nativeLinearIndices axes) nativeLinearFirst (fun _ => set) () value =
+      .ok (updated value))
+
+theorem NativeUnitRangeLinearZeroPromiseReasonable_weaken : NativeUnitRangeLinearZeroPromise → NativeUnitRangeLinearZeroPromiseReasonable := by
+  intro h E R first element updated get set _ hg hs
+  apply h E R first element updated get set hg hs
+
+theorem NativeUnitRangeLinearZeroPromiseReasonable_proven :
+    NativeUnitRangeLinearZeroPromiseReasonable := by
+  intro E R first element updated get set axis hg hs
+  have hone : first = int 1 := Subtype.ext axis.1
+  subst first
+  let axes := fun _ : Unit => [readyUnitRange (int 1, int 1)]
+  have hb : checkboundsIndicesNil (fun range : ReadyUnitRange =>
+      pure (int (range.val.2.val - range.val.1.val + 1))) (axes ()) = .ok true := by
+    decide
+  have hr : sourceZeroLinearRead (fun _ _ => pure ())
+      (nativeLinearIndices axes) nativeLinearFirst (fun _ => get) () = .ok element := by
+    simpa [axes, sourceZeroLinearRead, getindexArray, errorCanonicalGetindexOther,
+      getindexLinear, toLinearEmpty, nativeLinearIndices_singleton,
+      nativeLinearFirst_singleton] using hg
+  refine ⟨hr, ?_, ?_⟩
+  · intro default
+    change getDefaultEmpty
+      (fun a => checkboundsMany (fun a => pure (axes a))
+        (fun ranges (_ : List I64) => checkboundsIndicesNil (fun range =>
+          pure (int (range.val.2.val - range.val.1.val + 1))) ranges) a [])
+      (sourceZeroLinearRead (fun _ _ => pure ())
+        (nativeLinearIndices axes) nativeLinearFirst (fun _ => get)) () default = .ok element
+    simp only [getDefaultEmpty, checkboundsMany, pure, Except.pure, bind, Except.bind]
+    rw [show checkboundsIndicesNil (fun range : ReadyUnitRange =>
+      Except.ok (int (range.val.2.val - range.val.1.val + 1))) (axes ()) = .ok true from hb]
+    exact hr
+  · intro value
+    simpa [sourceZeroLinearWrite, setindexArray, errorCanonicalSetindexOther,
+      setindexLinear, toLinearEmpty, nativeLinearIndices_singleton,
+      nativeLinearFirst_singleton] using hs value
+
+def TrailingStrideContiguousReasonable : Prop :=
+  ∀ m n k : I64, ReasonableJInt m → ReasonableJInt n → ReasonableJInt k → 0 < m.val → 0 < n.val → 2 < k.val →
+    stride (fun _ : Unit => pure [int 1, m])
+      (fun a => pure (ndimsValue (int 2) a))
+      (fun d rank : I64 => decide (d.val ≤ rank.val))
+      tupleGet (fun _ : Unit => pure [m, n]) () k = .ok (m * n)
+
+theorem TrailingStrideContiguousReasonable_weaken : TrailingStrideContiguous → TrailingStrideContiguousReasonable := by
+  intro h m n k _ _ _ hm hn hk
+  apply h m n k hm hn hk
+
+theorem TrailingStrideContiguousReasonable_refuted : ¬ TrailingStrideContiguousReasonable := by
+  intro h
+  have bad := h (int 2) (int 3) (int 3) (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide)
+  revert bad
+  decide
+
+def EachindexSizeMismatchReasonable : Prop :=
+  ∀ a b : List Nat, aaNats a → aaNats b → a.prod ≤ 9223372036854775807 → b.prod ≤ 9223372036854775807 →
+    a ≠ b → ∃ message, sourceEachindexTwo a b = .error (.dimensionMismatch message)
+
+theorem EachindexSizeMismatchReasonable_weaken : EachindexSizeMismatch → EachindexSizeMismatchReasonable := by
+  intro h a b _ _ ha hb hne
+  apply h a b ha hb hne
+
+theorem EachindexSizeMismatchReasonable_refuted : ¬ EachindexSizeMismatchReasonable := by
+  intro promise
+  obtain ⟨message, rejected⟩ := promise [2, 3] [3, 2]
+    (by change ReasonableInt 2 ∧ ∀ x ∈ ([2, 3] : List Nat), ReasonableInt (x : Int); decide)
+    (by change ReasonableInt 2 ∧ ∀ x ∈ ([3, 2] : List Nat), ReasonableInt (x : Int); decide) (by decide) (by decide) (by decide)
+  have actual : sourceEachindexTwo [2, 3] [3, 2] = .ok (int 6) := by rfl
+  rw [actual] at rejected
+  cases rejected
+
+def ZeroDimScalarFullReasonable : Prop := ZeroDimScalarFull
+
+theorem ZeroDimScalarFullReasonable_weaken : ZeroDimScalarFull → ZeroDimScalarFullReasonable := by
+  intro h
+  apply h
+
+theorem ZeroDimScalarFullReasonable_refuted : ¬ ZeroDimScalarFullReasonable := by
+  intro h
+  apply zeroDimScalarFull_refuted
+  apply h
+
+def ZeroDimNumberFullReasonable : Prop := ZeroDimNumberFull
+
+theorem ZeroDimNumberFullReasonable_weaken : ZeroDimNumberFull → ZeroDimNumberFullReasonable := by
+  intro h
+  apply h
+
+theorem ZeroDimNumberFullReasonable_refuted : ¬ ZeroDimNumberFullReasonable := by
+  intro h
+  apply zeroDimNumberFull_refuted
+  apply h
+
+def HvcatNumbersErrorAgreementReasonable : Prop :=
+  ∀ (E : Type) (rows : List I64) (xs : List E) (log : WriteTrace E),
+    aaInts rows → aaLen xs → aaTrace log →
+    numericError ((numericHvcatSame rows xs).run log) =
+      numericError ((numericHvcatTyped rows xs).run log)
+
+theorem HvcatNumbersErrorAgreementReasonable_weaken : HvcatNumbersErrorAgreement → HvcatNumbersErrorAgreementReasonable := by
+  intro h E rows xs log _ _ _
+  apply h E rows xs log
+
+theorem HvcatNumbersErrorAgreementReasonable_refuted : ¬ HvcatNumbersErrorAgreementReasonable := by
+  intro h
+  have bad := h Nat [int 2, int 1] [1, 2, 3] []
+    (by change ReasonableInt 2 ∧ ∀ x ∈ [int 2, int 1], ReasonableJInt x; decide)
+    (by change ReasonableInt 3; decide)
+    (by change ReasonableInt 0 ∧ ∀ x ∈ ([] : WriteTrace Nat), ReasonableJInt x.1; decide)
+  have ha : numericError ((numericHvcatSame [int 2, int 1] [1, 2, 3]).run []) = some 1 := by decide
+  have hb : numericError ((numericHvcatTyped [int 2, int 1] [1, 2, 3]).run []) = some 2 := by decide
+  rw [ha, hb] at bad
+  cases bad
+
+def HvcatNonpositiveColumnsReasonable : Prop :=
+  ∀ (E : Type) (columns : I64) (xs : List E) (log : WriteTrace E),
+    ReasonableJInt columns → aaLen xs → aaTrace log →
+    columns.val ≤ 0 → xs ≠ [] → ∃ message,
+      (numericHvcatColumns columns xs).run log = .error (.julia (.argumentError message))
+
+theorem HvcatNonpositiveColumnsReasonable_weaken : HvcatNonpositiveColumns → HvcatNonpositiveColumnsReasonable := by
+  intro h E columns xs log _ _ _ hc hxs
+  apply h E columns xs log hc hxs
+
+theorem HvcatNonpositiveColumnsReasonable_refuted : ¬ HvcatNonpositiveColumnsReasonable := by
+  intro h
+  obtain ⟨message, bad⟩ := h Nat (int 0) [1] [] (by decide)
+    (by change ReasonableInt 1; decide)
+    (by change ReasonableInt 0 ∧ ∀ x ∈ ([] : WriteTrace Nat), ReasonableJInt x.1; decide) (by decide) (by simp)
+  have actual : (numericHvcatColumns (int 0) ([1] : List Nat)).run [] =
+      .error (.julia .divideError) := by decide
+  rw [actual] at bad
+  cases bad
+
+def CatRow1905OrdinaryReasonable : Prop := aaConcatFrontendTier .promote true
+
+theorem CatRow1905OrdinaryReasonable_weaken : CatRow1905Ordinary → CatRow1905OrdinaryReasonable := by
+  intro h E F convert g zero dims xs _ _ arity valid axes conv
+  apply h E F convert g zero dims xs arity valid axes conv
+
+theorem CatRow1905OrdinaryReasonable_refuted : ¬ CatRow1905OrdinaryReasonable :=
+  aaOrdinaryTier_refuted .promote
+
+def CatRow1918OrdinaryReasonable : Prop := aaConcatFrontendTier .typedKeyword true
+
+theorem CatRow1918OrdinaryReasonable_weaken : CatRow1918Ordinary → CatRow1918OrdinaryReasonable := by
+  intro h E F convert g zero dims xs _ _ arity valid axes conv
+  apply h E F convert g zero dims xs arity valid axes conv
+
+theorem CatRow1918OrdinaryReasonable_refuted : ¬ CatRow1918OrdinaryReasonable :=
+  aaOrdinaryTier_refuted .typedKeyword
+
+def CatRow2003OrdinaryReasonable : Prop := aaConcatFrontendTier .vcat true
+
+theorem CatRow2003OrdinaryReasonable_weaken : CatRow2003Ordinary → CatRow2003OrdinaryReasonable := by
+  intro h E F convert g zero dims xs _ _ arity valid axes conv
+  apply h E F convert g zero dims xs arity valid axes conv
+
+theorem CatRow2003OrdinaryReasonable_refuted : ¬ CatRow2003OrdinaryReasonable :=
+  aaOrdinaryTier_refuted .vcat
+
+def CatRow2055OrdinaryReasonable : Prop := aaConcatFrontendTier .typedVcat true
+
+theorem CatRow2055OrdinaryReasonable_weaken : CatRow2055Ordinary → CatRow2055OrdinaryReasonable := by
+  intro h E F convert g zero dims xs _ _ arity valid axes conv
+  apply h E F convert g zero dims xs arity valid axes conv
+
+theorem CatRow2055OrdinaryReasonable_refuted : ¬ CatRow2055OrdinaryReasonable :=
+  aaOrdinaryTier_refuted .typedVcat
+
+def CatRow2176OrdinaryReasonable : Prop := aaConcatFrontendTier .vcatTwo true
+
+theorem CatRow2176OrdinaryReasonable_weaken : CatRow2176Ordinary → CatRow2176OrdinaryReasonable := by
+  intro h E F convert g zero dims xs _ _ arity valid axes conv
+  apply h E F convert g zero dims xs arity valid axes conv
+
+theorem CatRow2176OrdinaryReasonable_refuted : ¬ CatRow2176OrdinaryReasonable :=
+  aaOrdinaryTier_refuted .vcatTwo
+
+def CatRow2185OrdinaryReasonable : Prop := aaConcatFrontendTier .typedVcatTwo true
+
+theorem CatRow2185OrdinaryReasonable_weaken : CatRow2185Ordinary → CatRow2185OrdinaryReasonable := by
+  intro h E F convert g zero dims xs _ _ arity valid axes conv
+  apply h E F convert g zero dims xs arity valid axes conv
+
+theorem CatRow2185OrdinaryReasonable_refuted : ¬ CatRow2185OrdinaryReasonable :=
+  aaOrdinaryTier_refuted .typedVcatTwo
+
+def CatPublicCompleteReasonable : Prop := aaOneBasedConcatTier .keyword
+
+theorem CatPublicCompleteReasonable_weaken : CatPublicComplete → CatPublicCompleteReasonable :=
+  aaOneBasedConcatTier_weaken .keyword
+
+theorem CatPublicCompleteReasonable_refuted : ¬ CatPublicCompleteReasonable :=
+  aaOneBasedConcatTier_refuted .keyword trivial
+
+def CatRow1918Reasonable : Prop := aaOneBasedConcatTier .typedKeyword
+
+theorem CatRow1918Reasonable_weaken : CatRow1918 → CatRow1918Reasonable :=
+  aaOneBasedConcatTier_weaken .typedKeyword
+
+theorem CatRow1918Reasonable_refuted : ¬ CatRow1918Reasonable :=
+  aaOneBasedConcatTier_refuted .typedKeyword trivial
+
+def CatRow2003Reasonable : Prop := aaOneBasedConcatTier .vcat
+
+theorem CatRow2003Reasonable_weaken : CatRow2003 → CatRow2003Reasonable :=
+  aaOneBasedConcatTier_weaken .vcat
+
+theorem CatRow2003Reasonable_refuted : ¬ CatRow2003Reasonable :=
+  aaOneBasedConcatTier_refuted .vcat trivial
+
+def CatRow2053Reasonable : Prop := aaOneBasedConcatTier .hcat
+
+theorem CatRow2053Reasonable_weaken : CatRow2053 → CatRow2053Reasonable :=
+  aaOneBasedConcatTier_weaken .hcat
+
+theorem CatRow2053Reasonable_refuted : ¬ CatRow2053Reasonable :=
+  aaOneBasedConcatTier_refuted .hcat trivial
+
+def CatRow2055Reasonable : Prop := aaOneBasedConcatTier .typedVcat
+
+theorem CatRow2055Reasonable_weaken : CatRow2055 → CatRow2055Reasonable :=
+  aaOneBasedConcatTier_weaken .typedVcat
+
+theorem CatRow2055Reasonable_refuted : ¬ CatRow2055Reasonable :=
+  aaOneBasedConcatTier_refuted .typedVcat trivial
+
+def CatRow2056Reasonable : Prop := aaOneBasedConcatTier .typedHcat
+
+theorem CatRow2056Reasonable_weaken : CatRow2056 → CatRow2056Reasonable :=
+  aaOneBasedConcatTier_weaken .typedHcat
+
+theorem CatRow2056Reasonable_refuted : ¬ CatRow2056Reasonable :=
+  aaOneBasedConcatTier_refuted .typedHcat trivial
+
+def CatRow2175Reasonable : Prop := aaOneBasedConcatTier .vcatOne
+
+theorem CatRow2175Reasonable_weaken : CatRow2175 → CatRow2175Reasonable :=
+  aaOneBasedConcatTier_weaken .vcatOne
+
+theorem CatRow2175Reasonable_proven : CatRow2175Reasonable :=
+  aaOneBasedConcatTier_single false false
+
+def CatRow2176Reasonable : Prop := aaOneBasedConcatTier .vcatTwo
+
+theorem CatRow2176Reasonable_weaken : CatRow2176 → CatRow2176Reasonable :=
+  aaOneBasedConcatTier_weaken .vcatTwo
+
+theorem CatRow2176Reasonable_refuted : ¬ CatRow2176Reasonable :=
+  aaOneBasedConcatTier_refuted .vcatTwo rfl
+
+def CatRow2177Reasonable : Prop := aaOneBasedConcatTier .vcatArrays
+
+theorem CatRow2177Reasonable_weaken : CatRow2177 → CatRow2177Reasonable :=
+  aaOneBasedConcatTier_weaken .vcatArrays
+
+theorem CatRow2177Reasonable_refuted : ¬ CatRow2177Reasonable :=
+  aaOneBasedConcatTier_refuted .vcatArrays trivial
+
+def CatRow2178Reasonable : Prop := aaOneBasedConcatTier .vcatMixed
+
+theorem CatRow2178Reasonable_weaken : CatRow2178 → CatRow2178Reasonable :=
+  aaOneBasedConcatTier_weaken .vcatMixed
+
+theorem CatRow2178Reasonable_refuted : ¬ CatRow2178Reasonable :=
+  aaOneBasedConcatTier_refuted .vcatMixed trivial
+
+def CatRow2179Reasonable : Prop := aaOneBasedConcatTier .hcatOne
+
+theorem CatRow2179Reasonable_weaken : CatRow2179 → CatRow2179Reasonable :=
+  aaOneBasedConcatTier_weaken .hcatOne
+
+theorem CatRow2179Reasonable_proven : CatRow2179Reasonable :=
+  aaOneBasedConcatTier_single false true
+
+def CatRow2180Reasonable : Prop := aaOneBasedConcatTier .hcatTwo
+
+theorem CatRow2180Reasonable_weaken : CatRow2180 → CatRow2180Reasonable :=
+  aaOneBasedConcatTier_weaken .hcatTwo
+
+theorem CatRow2180Reasonable_refuted : ¬ CatRow2180Reasonable :=
+  aaOneBasedConcatTier_refuted .hcatTwo rfl
+
+def CatRow2181Reasonable : Prop := aaOneBasedConcatTier .hcatArrays
+
+theorem CatRow2181Reasonable_weaken : CatRow2181 → CatRow2181Reasonable :=
+  aaOneBasedConcatTier_weaken .hcatArrays
+
+theorem CatRow2181Reasonable_refuted : ¬ CatRow2181Reasonable :=
+  aaOneBasedConcatTier_refuted .hcatArrays trivial
+
+def CatRow2182Reasonable : Prop := aaOneBasedConcatTier .hcatMixed
+
+theorem CatRow2182Reasonable_weaken : CatRow2182 → CatRow2182Reasonable :=
+  aaOneBasedConcatTier_weaken .hcatMixed
+
+theorem CatRow2182Reasonable_refuted : ¬ CatRow2182Reasonable :=
+  aaOneBasedConcatTier_refuted .hcatMixed trivial
+
+def CatRow2184Reasonable : Prop := aaOneBasedConcatTier .typedVcatOne
+
+theorem CatRow2184Reasonable_weaken : CatRow2184 → CatRow2184Reasonable :=
+  aaOneBasedConcatTier_weaken .typedVcatOne
+
+theorem CatRow2184Reasonable_proven : CatRow2184Reasonable :=
+  aaOneBasedConcatTier_single true false
+
+def CatRow2185Reasonable : Prop := aaOneBasedConcatTier .typedVcatTwo
+
+theorem CatRow2185Reasonable_weaken : CatRow2185 → CatRow2185Reasonable :=
+  aaOneBasedConcatTier_weaken .typedVcatTwo
+
+theorem CatRow2185Reasonable_refuted : ¬ CatRow2185Reasonable :=
+  aaOneBasedConcatTier_refuted .typedVcatTwo rfl
+
+def CatRow2186Reasonable : Prop := aaOneBasedConcatTier .typedVcatArrays
+
+theorem CatRow2186Reasonable_weaken : CatRow2186 → CatRow2186Reasonable :=
+  aaOneBasedConcatTier_weaken .typedVcatArrays
+
+theorem CatRow2186Reasonable_refuted : ¬ CatRow2186Reasonable :=
+  aaOneBasedConcatTier_refuted .typedVcatArrays trivial
+
+def CatRow2187Reasonable : Prop := aaOneBasedConcatTier .typedHcatOne
+
+theorem CatRow2187Reasonable_weaken : CatRow2187 → CatRow2187Reasonable :=
+  aaOneBasedConcatTier_weaken .typedHcatOne
+
+theorem CatRow2187Reasonable_proven : CatRow2187Reasonable :=
+  aaOneBasedConcatTier_single true true
+
+def CatRow2188Reasonable : Prop := aaOneBasedConcatTier .typedHcatTwo
+
+theorem CatRow2188Reasonable_weaken : CatRow2188 → CatRow2188Reasonable :=
+  aaOneBasedConcatTier_weaken .typedHcatTwo
+
+theorem CatRow2188Reasonable_refuted : ¬ CatRow2188Reasonable :=
+  aaOneBasedConcatTier_refuted .typedHcatTwo rfl
+
+def CatRow2189Reasonable : Prop := aaOneBasedConcatTier .typedHcatArrays
+
+theorem CatRow2189Reasonable_weaken : CatRow2189 → CatRow2189Reasonable :=
+  aaOneBasedConcatTier_weaken .typedHcatArrays
+
+theorem CatRow2189Reasonable_refuted : ¬ CatRow2189Reasonable :=
+  aaOneBasedConcatTier_refuted .typedHcatArrays trivial
+
+def CatSameArraysCompleteReasonable : Prop := aaOneBasedConcatTier .sameArrays
+
+theorem CatSameArraysCompleteReasonable_weaken : CatSameArraysComplete → CatSameArraysCompleteReasonable :=
+  aaOneBasedConcatTier_weaken .sameArrays
+
+theorem CatSameArraysCompleteReasonable_refuted : ¬ CatSameArraysCompleteReasonable :=
+  aaOneBasedConcatTier_refuted .sameArrays trivial
+
+def CatInnerCompleteReasonable : Prop :=
+  ∀ (E F : Type) (convert : E → Result F) (g : E → F)
+    (buffer : ConcatBuffer F) (dims : List Bool) (xs : List (ConcatArg E)),
+    ReasonableShape (buffer.shape.map Subtype.val) → aaLen buffer.cells →
+    aaLen dims → aaOneBasedConcatInput xs →
+    xs ≠ [] →
+    referenceCatShape dims (xs.map ConcatArg.shape) = .ok buffer.shape →
+    buffer.cells.length = ((buffer.shape.map fun n => n.val.toNat).prod) →
+    buffer.cells.length ≤ 9223372036854775807 →
+    (∀ a, ConcatArg.array a ∈ xs → ConcatArrayValid a) →
+    (∀ x ∈ xs, ∀ e ∈ x.values, convert e = .ok (g e)) →
+    (((concatInnerSource convert buffer.shape buffer.shape dims xs).run buffer).map Prod.snd).mapError
+      dimensionErrorClass = concatReferenceInto g buffer dims xs ∨
+      ConcatArgumentRejected xs (concatInnerSource convert buffer.shape buffer.shape dims xs) buffer
+
+theorem CatInnerCompleteReasonable_weaken : CatInnerComplete → CatInnerCompleteReasonable := by
+  intro h E F convert g buffer dims xs _ _ _ _ hxs hshape hlen hfit hvalid hconv
+  apply h E F convert g buffer dims xs hxs hshape hlen hfit hvalid hconv
+
+theorem CatInnerCompleteReasonable_refuted : ¬ CatInnerCompleteReasonable := by
+  intro h
+  let xs : List (ConcatArg Nat) :=
+    [.array ⟨[(int 1, int 1)], [1]⟩, .array ⟨[(int 1, int 1)], [2]⟩]
+  let buffer : ConcatBuffer Nat := ⟨[int 1], [some 0]⟩
+  have bounds : aaOneBasedConcatInput xs := by
+    refine ⟨by change ReasonableInt 2; decide, ?_⟩
+    intro x hx
+    simp only [xs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> decide
+  have bad := h Nat Nat (fun n => pure n) id buffer [false] xs
+    (by decide) (by change ReasonableInt 1; decide) (by change ReasonableInt 1; decide)
+    bounds (by simp [xs]) rfl rfl (by decide)
+    (by
+      intro a ha
+      simp only [xs, List.mem_cons, List.not_mem_nil, or_false, ConcatArg.array.injEq] at ha
+      rcases ha with rfl | rfl <;> decide) (by intros; rfl)
+  have actual : (concatInnerSource (fun n : Nat => pure n) buffer.shape buffer.shape
+      [false] xs).run buffer = .ok ([int 1], ⟨[int 1], [some 2]⟩) := by
+    simp only [concatInnerSource, catInner, xs, buffer, concatOffset, catOffsetMore]
+    rfl
+  rcases bad with bad | ⟨_, message, rejected⟩
+  · rw [actual] at bad
+    change (Except.ok (⟨[int 1], [some 2]⟩ : ConcatBuffer Nat) : Except Bool _) =
+      .ok ⟨[int 1], [some 1]⟩ at bad
+    nomatch bad
+  · rw [actual] at rejected
+    cases rejected
+
+def CatPromoteCompleteReasonable : Prop :=
+  ∀ (E F : Type) (convert : E → Result F) (g : E → F) (zero : F)
+    (dims : List I64) (xs : List (ConcatArg E)),
+    aaInts dims → aaOneBasedConcatInput xs →
+    ConcatInputValid dims xs → (∀ x ∈ xs, ∀ e ∈ x.values, convert e = .ok (g e)) →
+    concatObserved (concatPromoteSource convert zero dims xs) =
+      concatReference g zero ((List.range ((dims.map Subtype.val).foldl max 0).toNat).map
+        fun (k : Nat) => decide (int ((k : Int) + 1) ∈ dims)) xs ∨
+      ConcatArgumentRejected xs (concatPromoteSource convert zero dims xs)
+
+theorem CatPromoteCompleteReasonable_weaken : CatPromoteComplete → CatPromoteCompleteReasonable := by
+  intro h E F convert g zero dims xs _ _ valid conv
+  apply h E F convert g zero dims xs valid conv
+
+theorem CatPromoteCompleteReasonable_refuted : ¬ CatPromoteCompleteReasonable := by
+  intro h
+  apply aaOneBasedConcatTier_refuted .promote trivial
+  intro E F convert g zero dims xs hd hx _ valid conv
+  apply h E F convert g zero dims xs hd hx valid conv
+
+def CatSizeShapeEntrySpecReasonable : Prop :=
+  ∀ (E : Type) (dims : List Bool) (x : ConcatArg E) (xs : List (ConcatArg E)),
+    aaLen dims → aaArg x → aaArgs xs →
+    (∀ y ∈ x :: xs, ∀ n ∈ y.shape, 0 ≤ n.val) →
+    (catSizeShape concatArgSize cshpCalls concatShapeRest dims x xs).mapError
+      dimensionErrorClass = referenceCatShape dims ((x :: xs).map ConcatArg.shape)
+
+theorem CatSizeShapeEntrySpecReasonable_weaken : CatSizeShapeEntrySpec → CatSizeShapeEntrySpecReasonable := by
+  intro h E dims x xs _ _ _ hnonneg
+  apply h E dims x xs hnonneg
+
+theorem CatSizeShapeEntrySpecReasonable_refuted : ¬ CatSizeShapeEntrySpecReasonable := by
+  intro h
+  have bad := h Nat [true] (.array ⟨[(int 1, int 1)], [1]⟩)
+    [.array ⟨[(int 1, int 1), (int 1, int 2)], [2, 3]⟩]
+    (by change ReasonableInt 1; decide)
+    (by decide) (by decide)
+    (by decide)
+  have actual : (catSizeShape concatArgSize cshpCalls concatShapeRest [true]
+      (ConcatArg.array (E := Nat) ⟨[(int 1, int 1)], [1]⟩)
+      [.array ⟨[(int 1, int 1), (int 1, int 2)], [2, 3]⟩]).mapError dimensionErrorClass =
+      .ok [int 2, int 2] := by
+    simp [catSizeShape, concatShapeRest, catSizeShapeMore, catSizeShapeDone,
+      concatArgSize, catSizeArray, cshpCalls, cshpLeading, cshpMerge, cshpInitial,
+      cshpEmpty, Except.mapError]
+    rfl
+  rw [actual] at bad
+  cases bad
+
+def CatShapeSpecReasonable : Prop :=
+  ∀ (dims : List Bool) (shapes : List (List I64)), aaLen dims → aaShapes shapes → shapes ≠ [] →
+    (∀ shape ∈ shapes, ∀ n ∈ shape, 0 ≤ n.val) →
+    (catShape cshpCalls dims shapes).mapError dimensionErrorClass =
+      referenceCatShape dims shapes
+
+theorem CatShapeSpecReasonable_weaken : CatShapeSpec → CatShapeSpecReasonable := by
+  intro h dims shapes _ _ hne hnonneg
+  apply h dims shapes hne hnonneg
+
+theorem CatShapeSpecReasonable_refuted : ¬ CatShapeSpecReasonable := by
+  intro h
+  have bad := h [true] [[int 1], [int 1, int 2]]
+    (by change ReasonableInt 1; decide)
+    (by decide)
+    (by simp) (by decide)
+  have actual : catShape cshpCalls [true] [[int 1], [int 1, int 2]] =
+      .ok [int 2, int 2] := by
+    simp [catShape, cshpCalls, cshpLeading, cshpMerge, cshpInitial, cshpEmpty,
+      List.forIn_cons, List.forIn_nil]
+    rfl
+  have expected : referenceCatShape [true] [[int 1], [int 1, int 2]] =
+      .error true := by rfl
+  rw [actual, expected] at bad
+  cases bad
+
+def CatSizeShapeFromSpecReasonable : Prop :=
+  ∀ (dims : List Bool) (shape : List I64) (shapes : List (List I64)),
+    aaLen dims → aaInts shape → aaShapes shapes →
+    shapes ≠ [] → (∀ s ∈ shape :: shapes, ∀ n ∈ s, 0 ≤ n.val) →
+    (sourceShapeFrom dims shape shapes).mapError dimensionErrorClass =
+      referenceCatShape dims (shape :: shapes)
+
+theorem CatSizeShapeFromSpecReasonable_weaken : CatSizeShapeFromSpec → CatSizeShapeFromSpecReasonable := by
+  intro h dims shape shapes _ _ _ hne hnonneg
+  apply h dims shape shapes hne hnonneg
+
+theorem CatSizeShapeFromSpecReasonable_refuted : ¬ CatSizeShapeFromSpecReasonable := by
+  intro h
+  have bad := h [true] [int 1] [[int 1, int 2]]
+    (by change ReasonableInt 1; decide)
+    (by change ReasonableInt 1 ∧ ∀ x ∈ [int 1], ReasonableJInt x; decide)
+    (by decide)
+    (by simp) (by decide)
+  have actual : sourceShapeFrom [true] [int 1] [[int 1, int 2]] =
+      .ok [int 2, int 2] := by
+    simp [sourceShapeFrom, catSizeShapeMore, catSizeShapeDone, catSizeArray,
+      cshpCalls, cshpMerge, cshpInitial]
+    rfl
+  have expected : referenceCatShape [true] [[int 1], [int 1, int 2]] =
+      .error true := by rfl
+  rw [actual, expected] at bad
+  cases bad
+
+def CatSizeAllIntegerSpecReasonable : Prop :=
+  ∀ (shape : List I64) (d : Int), aaInts shape → ReasonableInt d → 1 ≤ d →
+    catSizeDimArray
+      (sizeDim (fun z : Int => liftJulia (JInt.convert (IntTy.i64.name) .i64 z))
+        (fun shape : List I64 => pure shape)) shape d =
+      .ok (shape[(d - 1).toNat]?.getD (int 1))
+
+theorem CatSizeAllIntegerSpecReasonable_weaken : CatSizeAllIntegerSpec → CatSizeAllIntegerSpecReasonable := by
+  intro h shape d _ _ hd
+  apply h shape d hd
+
+theorem CatSizeAllIntegerSpecReasonable_proven : CatSizeAllIntegerSpecReasonable := by
+  intro shape d _ hd hpos
+  have hf := aaReasonableIntFits d hd
+  have hv : (int d).val = d := wrapInt_of_inRange .i64 d hf
+  have hc : liftJulia (JInt.convert (IntTy.i64.name) .i64 d) = .ok (int d) := by
+    have hcore : JInt.convert (IntTy.i64.name) .i64 d = .ok ⟨d, hf⟩ := by
+      simp [JInt.convert, hf]
+    unfold liftJulia
+    rw [hcore]
+    change (Except.ok (⟨d, hf⟩ : I64) : Result I64) = .ok (int d)
+    congr 1
+    apply Subtype.ext
+    exact hv.symm
+  have hn : ¬ d < 1 := by omega
+  by_cases hle : d ≤ (shape.length : Int)
+  · have hk : d.toNat - 1 < shape.length := by omega
+    simp [catSizeDimArray, sizeDim, hc, tupleGet, hv, hle, hn, List.getElem?_eq_getElem hk]
+  · have hk : shape.length ≤ d.toNat - 1 := by omega
+    simp [catSizeDimArray, sizeDim, hc, hv, hle, List.getElem?_eq_none hk]
+
+def CatSimilarAbsVectorSpecReasonable : Prop :=
+  ∀ (shape requested : List I64),
+    aaInts shape → aaInts requested →
+    (∀ n ∈ shape, 0 ≤ n.val) → (∀ n ∈ requested, 0 ≤ n.val) →
+    catSimilarAbstractVector
+      (sourceSimilarVarargs (fun shape : List I64 => pure shape)
+        (fun _ dims => pure dims)) shape Unit requested = .ok requested
+
+theorem CatSimilarAbsVectorSpecReasonable_weaken : CatSimilarAbsVectorSpec → CatSimilarAbsVectorSpecReasonable := by
+  intro h shape requested _ _ hs hr
+  apply h shape requested hs hr
+
+theorem CatSimilarAbsVectorSpecReasonable_refuted : ¬ CatSimilarAbsVectorSpecReasonable := by
+  intro h
+  have bad := h [int 3] []
+    (by change ReasonableInt 1 ∧ ∀ x ∈ [int 3], ReasonableJInt x; decide)
+    (by change ReasonableInt 0 ∧ ∀ x ∈ ([] : List I64), ReasonableJInt x; decide) (by decide) (by simp)
+  have actual : catSimilarAbstractVector
+      (sourceSimilarVarargs (fun shape : List I64 => pure shape)
+        (fun _ dims => pure dims)) [int 3] Unit [] = .ok [int 3] := by decide
+  rw [actual] at bad
+  cases bad
+
+def CatShapeCheckedReasonable : Prop :=
+  ∀ (dims : List Bool) (shapes : List (List I64)) (out : List I64),
+    aaLen dims → aaShapes shapes →
+    catShape cshpCalls dims shapes = .ok out →
+    ∀ shape ∈ shapes, ∀ (i : Nat), ReasonableInt (i : Int) → i < out.length →
+      dims[i]?.getD false = false →
+      shape[i]?.getD (int 1) = out[i]?.getD (int 1)
+
+theorem CatShapeCheckedReasonable_weaken : CatShapeChecked → CatShapeCheckedReasonable := by
+  intro h dims shapes out _ _ hout shape hshape i _ hi hd
+  apply h dims shapes out hout shape hshape i hi hd
+
+theorem CatShapeCheckedReasonable_refuted : ¬ CatShapeCheckedReasonable := by
+  intro h
+  have actual : catShape cshpCalls [true] [[int 1], [int 1, int 2]] =
+      .ok [int 2, int 2] := by
+    simp [catShape, cshpCalls, cshpLeading, cshpMerge, cshpInitial, cshpEmpty,
+      List.forIn_cons, List.forIn_nil]
+    rfl
+  have bad := h [true] [[int 1], [int 1, int 2]] [int 2, int 2]
+    (by change ReasonableInt 1; decide)
+    (by decide) actual
+    [int 1] (by simp) 1 (by decide) (by decide) (by decide)
+  exact (by decide : int 1 ≠ int 2) bad
+
+def ScatteredDefaultValuesReasonable : Prop :=
+  ∀ (a is : List I64) (d : I64) (initial : List I64),
+    aaInts a → aaInts is → ReasonableJInt d → aaInts initial →
+    initial.length = is.length →
+    scatteredDefaultResult a is d initial = .ok (is.map fun i =>
+      if 1 ≤ i.val then a[(i.val - 1).toNat]?.getD d else d)
+
+theorem ScatteredDefaultValuesReasonable_weaken : ScatteredDefaultValues → ScatteredDefaultValuesReasonable := by
+  intro h a is d initial _ _ _ _ hlen
+  apply h a is d initial hlen
+
+theorem ScatteredDefaultValuesReasonable_refuted : ¬ ScatteredDefaultValuesReasonable := by
+  intro h
+  have bad := h [int 10, int 20] [int 1, int 5, int 2] (int 99)
+    [int (-1), int (-1), int (-1)]
+    (by change ReasonableInt 2 ∧ ∀ x ∈ [int 10, int 20], ReasonableJInt x; decide)
+    (by change ReasonableInt 3 ∧ ∀ x ∈ [int 1, int 5, int 2], ReasonableJInt x; decide)
+    (by decide)
+    (by change ReasonableInt 3 ∧ ∀ x ∈ [int (-1), int (-1), int (-1)], ReasonableJInt x; decide) rfl
+  have actual : scatteredDefaultResult [int 10, int 20] [int 1, int 5, int 2] (int 99)
+      [int (-1), int (-1), int (-1)] = .ok [int 10, int (-1), int 20] := by
+    simp only [scatteredDefaultResult, arrayScatteredGet, getArrayRange,
+      StateT.run, StateT.bind, StateT.pure, StateT.lift,
+      bind, pure, Except.bind, Except.pure] <;> decide
+  rw [actual] at bad
+  have expected : ([int 1, int 5, int 2].map fun i =>
+      if 1 ≤ i.val then [int 10, int 20][(i.val - 1).toNat]?.getD (int 99) else int 99) =
+      [int 10, int 99, int 20] := by decide
+  rw [expected] at bad
+  have different : (Except.ok [int 10, int (-1), int 20] : Result (List I64)) ≠
+      .ok [int 10, int 99, int 20] := by decide
+  exact different bad
+
+def RangeDefaultValuesReasonable : Prop :=
+  ∀ (a : List I64) (r : DefaultRange) (d : I64),
+    aaInts a → ReasonableJInt r.1 → ReasonableJInt r.2 →
+    ReasonableInt ((rangeElements r).length : Int) → ReasonableJInt d →
+    defaultVectorRange a r d = .ok ((rangeElements r).map fun i =>
+      if 1 ≤ i.val then a[(i.val - 1).toNat]?.getD d else d)
+
+theorem RangeDefaultValuesReasonable_weaken : RangeDefaultValues → RangeDefaultValuesReasonable := by
+  intro h a r d _ _ _ _ _
+  apply h a r d
+
+theorem RangeDefaultValuesReasonable_refuted : ¬ RangeDefaultValuesReasonable := by
+  intro h
+  have bad := h [int 10, int 20] (int 0, int 3) (int 99)
+    (by change ReasonableInt 2 ∧ ∀ x ∈ [int 10, int 20], ReasonableJInt x; decide)
+    (by decide) (by decide) (by decide) (by decide)
+  rw [rangeDefaultValues_witness] at bad
+  cases bad
+
+def RangeDefaultOrdinaryValuesReasonable : Prop :=
+  ∀ (a : List I64) (d : I64),
+    aaInts a → ReasonableJInt d →
+    defaultVectorRange a (int 1, int a.length) d = .ok a
+
+theorem RangeDefaultOrdinaryValuesReasonable_weaken : RangeDefaultOrdinaryValues → RangeDefaultOrdinaryValuesReasonable := by
+  intro h a d _ _
+  apply h a d
+
+theorem RangeDefaultOrdinaryValuesReasonable_refuted : ¬ RangeDefaultOrdinaryValuesReasonable := by
+  intro h
+  have bad := h [int 10, int 20] (int 99)
+    (by change ReasonableInt 2 ∧ ∀ x ∈ [int 10, int 20], ReasonableJInt x; decide) (by decide)
+  change defaultVectorRange [int 10, int 20] (int 1, int 2) (int 99) = .ok [int 10, int 20] at bad
+  rw [rangeDefaultOrdinaryValues_witness] at bad
+  cases bad
+
+def CheckboundsAgreesGetindexReasonable : Prop := ∀ (lo hi : I64) (i : ScalarIndex),
+  ReasonableJInt lo → ReasonableJInt hi → aaScalar i →
+  (checkindexReal (fun p : I64 × I64 => pure p.1) (fun p => pure p.2)
+    (fun a i => pure (decide (a.val * i.scaledValue.2 ≤ i.scaledValue.1)))
+    (fun i a => pure (decide (i.scaledValue.1 ≤ a.val * i.scaledValue.2))) (lo, hi) i =
+      .ok true ↔ ∃ j,
+    i.toIndex = .ok j ∧ lo.val ≤ j.val ∧ j.val ≤ hi.val)
+
+theorem CheckboundsAgreesGetindexReasonable_weaken : CheckboundsAgreesGetindex → CheckboundsAgreesGetindexReasonable := by
+  intro h lo hi i _ _ _
+  apply h lo hi i
+
+theorem CheckboundsAgreesGetindexReasonable_refuted : ¬ CheckboundsAgreesGetindexReasonable := by
+  intro h
+  have bad := (h (int 1) (int 3) (.boolean true) (by decide) (by decide) (by trivial)).mp (by decide)
+  obtain ⟨j, hj, _⟩ := bad
+  cases hj
+
+end JuliaLean.Proofs.base.abstractarray
 namespace JuliaLean.Proofs.base.abstractarray
 open JuliaLean JuliaLean.base.abstractarray
 
@@ -12621,7 +14451,19 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["mapslices@3385"]
     statement := "mapslices with empty dims is map(f, A); otherwise the dimensions are validated in order before any slice is taken, and the first one that is not an integer, is below one, or exceeds ndims(A) raises ArgumentError."
     source := "base/abstractarray.jl:3385-3448 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .proven, prop := ``MapslicesDimsChecks, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.AbstractarraysSourceMapslicesDimsChecks_proven },
+    status := .proven, prop := ``MapslicesDimsChecks, thm := some ``JuliaLean.Derived.Topic4.Group11.AbstractarraysSourceMapslicesDimsChecks_proven },
+  { id := "abstractarray-mapslices-scalar-after-array", juliaFile := "base/abstractarray.jl"
+    juliaFns := ["_inner_mapslices!@3450", "mapslices@3385"]
+    statement := "_inner_mapslices! sets must_extend whenever a sliced dimension of the output has more than one element, so in the slice-reuse path a scalar result of f is assigned to its whole output slice, as the non-reuse path does."
+    source := "base/abstractarray.jl:3450-3475 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.MapslicesMustExtendWideSliceReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.MapslicesMustExtendWideSliceReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.MapslicesMustExtendWideSliceReasonable_refuted,
+    status := .refuted, prop := ``MapslicesMustExtendWideSlice,
+    thm := some ``mapslicesMustExtendWideSlice_refuted
+    notes := "`dim_mask .& size(R) .> 1` parses as `(dim_mask .& size(R)) .> 1`, which is never true, so a scalar after an array result is written only to the first element of its slice."
+    issue := "bugs/abstractarray-mapslices-scalar-after-array.yaml" },
   { id := "memsafety-abstractarray-iteration", juliaFile := "base/abstractarray.jl"
     juliaFns := ["_dim_stack!@3075", "map!@3482", "map!@3527", "map_n!@3544", "_keepat!@3699",
       "_keepat!@3717"]
@@ -12639,6 +14481,10 @@ def entries : List JuliaLean.Registry.Entry := [
       "setindex!@1464", "_setindex!@1487"]
     statement := "A zero-index read, defaulted read, and supported write select the sole element of a lawful IndexLinear vector, including one whose axis is a UnitRange such as 3:3."
     source := "base/abstractarray.jl:1363-1367,1392-1400,1464-1468,1487-1492,1638; base/indices.jl:483-486,506,527 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.NativeUnitRangeLinearZeroPromiseReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.NativeUnitRangeLinearZeroPromiseReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.NativeUnitRangeLinearZeroPromiseReasonable_proven,
     status := .refuted, prop := ``NativeUnitRangeLinearZeroPromise, thm := some ``nativeUnitRangeLinearZeroPromise_refuted
     issue := "none found (queries: LinearIndices UnitRange offset; LinearIndices axes offset)" },
   { id := "abstractarrayspecs-cartesian-zero-generic", juliaFile := "base/abstractarray.jl"
@@ -12652,7 +14498,7 @@ def entries : List JuliaLean.Registry.Entry := [
       "_getindex@1392", "_getindex@1404", "_ind2sub@3211", "_ind2sub@3212", "_sub2ind@3184", "_sub2ind@3185"]
     statement := "A single Int index is valid exactly within a vector's axis and within 1:length(A) for other linear-indexed arrays, a failed check stops indexing before conversion or element access, and an IndexCartesian array converts a valid linear index to the column-major subscripts that convert back to it."
     source := "base/abstractarray.jl:395-396,690-693,1363-1409,3184-3232 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .proven, prop := ``LinearIndexingContract, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.AbstractarrayspecsLinearIndexing_proven },
+    status := .proven, prop := ``LinearIndexingContract, thm := some ``JuliaLean.Derived.Topic4.Group11.AbstractarrayspecsLinearIndexing_proven },
   { id := "abstractarrayspecs-cartesian-indexing", juliaFile := "base/abstractarray.jl"
     juliaFns := ["checkbounds@682", "checkbounds_indices@722", "checkbounds_indices@728",
       "getindex@1363", "_getindex@1392", "_getindex@1391", "_to_linear_index@1401",
@@ -12713,7 +14559,7 @@ def entries : List JuliaLean.Registry.Entry := [
       "axes1@141", "firstindex@452", "lastindex@429", "nextind@220"]
     statement := "keepat!(a, m) with a Boolean mask is in-place logical indexing a = a[m]: for a mask of equal length on the same axis it keeps exactly the elements where the mask is true, in order, and keeps the first index; a mask of different length throws BoundsError and a mask of equal length on a different axis throws the eachindex DimensionMismatch, at any first index."
     source := "base/abstractarray.jl:3717-3729 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
-    status := .proven, prop := ``KeepAtMaskSelects, thm := some ``JuliaLean.ChatGPT.Batch4.Group11.AbstractarraysSourceKeepatMask_proven },
+    status := .proven, prop := ``KeepAtMaskSelects, thm := some ``JuliaLean.Derived.Topic4.Group11.AbstractarraysSourceKeepatMask_proven },
   { id := "abstractarrayspecs-push-one", juliaFile := "base/abstractarray.jl"
     juliaFns := ["push!@3649"]
     statement := "push!(a::AbstractVector{T}, item) for a vector whose resize! keeps its first elements appends convert(T, item) after the existing elements and keeps the first index; a failed conversion or type assertion is thrown and the vector is untouched."
@@ -12927,6 +14773,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["stride@597", "ndims@278"]
     statement := "For a contiguous column-major two-dimensional AbstractArray, the stride of a trailing singleton dimension equals its element count."
     source := "base/abstractarray.jl:278,597-607 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.TrailingStrideContiguousReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.TrailingStrideContiguousReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.TrailingStrideContiguousReasonable_refuted,
     status := .refuted, prop := ``TrailingStrideContiguous, thm := some ``trailingStrideContiguous_refuted
     issue := "#58403" },
   { id := "abstractarrays-source-typed-vcat-vector-allocation", juliaFile := "base/abstractarray.jl"
@@ -12951,6 +14801,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["getindex@1363", "_getindex@1392", "_to_linear_index@1400", "get@1638", "setindex!@1464", "_setindex!@1487"]
     statement := "A singleton IndexLinear vector with native UnitRange axes selects its sole element for zero-index reads, defaulted reads, and supported writes."
     source := "base/abstractarray.jl:1363-1367,1392-1400,1464-1468,1487-1492,1638; base/indices.jl:483-486,506,527 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.NativeUnitRangeLinearZeroPromiseReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.NativeUnitRangeLinearZeroPromiseReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.NativeUnitRangeLinearZeroPromiseReasonable_proven,
     status := .refuted, prop := ``NativeUnitRangeLinearZeroPromise,
     thm := some ``nativeUnitRangeLinearZeroPromise_refuted,
     issue := "none found (same root as abstractarrayspecs-linear-zero-unitrange)" },
@@ -12968,6 +14822,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["eachindex@386", "eachindex@394", "eachindex@397"]
     statement := "Joint eachindex rejects two arrays with different shapes, even when their total lengths agree."
     source := "base/abstractarray.jl:356-360,386-404 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.EachindexSizeMismatchReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.EachindexSizeMismatchReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.EachindexSizeMismatchReasonable_refuted,
     status := .refuted, prop := ``EachindexSizeMismatch, thm := some ``eachindexSizeMismatch_refuted
     issue := "none found (retained reproducer)" },
   { id := "abstractarrayspecs-map2", juliaFile := "base/abstractarray.jl"
@@ -13029,24 +14887,40 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["_typed_hvncat@2398"]
     statement := "Zero-dimensional typed scalar concatenation stores its converted value in one cell with the requested storage element type and propagates conversion errors."
     source := "base/abstractarray.jl:2398 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.ZeroDimScalarFullReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.ZeroDimScalarFullReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.ZeroDimScalarFullReasonable_refuted,
     status := .refuted, prop := ``ZeroDimScalarFull, thm := some ``zeroDimScalarFull_refuted
     issue := "none found (retained searches in existing bug report)" },
   { id := "abstractarrayspecs-hvncat-row2399", juliaFile := "base/abstractarray.jl"
     juliaFns := ["_typed_hvncat@2399"]
     statement := "Zero-dimensional typed numeric concatenation stores its converted value with the requested element type, including abstract target types, and propagates conversion errors."
     source := "base/abstractarray.jl:2399 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.ZeroDimNumberFullReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.ZeroDimNumberFullReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.ZeroDimNumberFullReasonable_refuted,
     status := .refuted, prop := ``ZeroDimNumberFull, thm := some ``zeroDimNumberFull_refuted
     issue := "none found (retained searches in existing bug report)" },
   { id := "multidim-hvcat-row-mismatch", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hvcat@2253", "typed_hvcat@2279"]
     statement := "Homogeneous numeric hvcat and explicitly typed numeric hvcat agree on whether an error occurs and on its exception class."
     source := "base/abstractarray.jl:2253-2290 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.HvcatNumbersErrorAgreementReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.HvcatNumbersErrorAgreementReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.HvcatNumbersErrorAgreementReasonable_refuted,
     status := .refuted, prop := ``HvcatNumbersErrorAgreement, thm := some ``hvcatNumbersErrorAgreement_refuted
     issue := "none found (retained searches in existing bug report)" },
   { id := "multidim-hvcat-zero-columns", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hvcat@2197"]
     statement := "For a nonempty value tuple, a nonpositive requested column count raises ArgumentError."
     source := "base/abstractarray.jl:2197-2204 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.HvcatNonpositiveColumnsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.HvcatNonpositiveColumnsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.HvcatNonpositiveColumnsReasonable_refuted,
     status := .refuted, prop := ``HvcatNonpositiveColumns, thm := some ``hvcatNonpositiveColumns_refuted
     issue := "none found (retained searches in existing bug report)" },
   { id := "abstractarrays-source-hvcat-empty-contents", juliaFile := "base/abstractarray.jl"
@@ -13058,174 +14932,290 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["_cat@1905"]
     statement := "On ordinary one-based inputs, _cat checks non-cat dimensions and preserves the requested concatenation contents."
     source := "base/abstractarray.jl:1905 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow1905OrdinaryReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow1905OrdinaryReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow1905OrdinaryReasonable_refuted,
     status := .refuted, prop := ``CatRow1905Ordinary, thm := some ``catRow1905Ordinary_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row1918-ordinary", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat_t@1918"]
     statement := "On ordinary one-based inputs, cat_t checks non-cat dimensions and preserves converted concatenation contents."
     source := "base/abstractarray.jl:1918 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow1918OrdinaryReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow1918OrdinaryReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow1918OrdinaryReasonable_refuted,
     status := .refuted, prop := ``CatRow1918Ordinary, thm := some ``catRow1918Ordinary_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row2003-ordinary", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2003"]
     statement := "On ordinary one-based inputs, generic vcat rejects unequal non-cat dimensions and preserves vertical element order."
     source := "base/abstractarray.jl:2003 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2003OrdinaryReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2003OrdinaryReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2003OrdinaryReasonable_refuted,
     status := .refuted, prop := ``CatRow2003Ordinary, thm := some ``catRow2003Ordinary_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row2055-ordinary", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_vcat@2055"]
     statement := "On ordinary one-based inputs, generic typed_vcat rejects unequal non-cat dimensions and preserves converted elements."
     source := "base/abstractarray.jl:2055 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2055OrdinaryReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2055OrdinaryReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2055OrdinaryReasonable_refuted,
     status := .refuted, prop := ``CatRow2055Ordinary, thm := some ``catRow2055Ordinary_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row2176-ordinary", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2176"]
     statement := "On ordinary one-based inputs, two-array vcat rejects unequal non-cat dimensions and preserves vertical contents."
     source := "base/abstractarray.jl:2176 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2176OrdinaryReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2176OrdinaryReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2176OrdinaryReasonable_refuted,
     status := .refuted, prop := ``CatRow2176Ordinary, thm := some ``catRow2176Ordinary_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row2185-ordinary", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_vcat@2185"]
     statement := "On ordinary one-based inputs, two-array typed_vcat rejects unequal non-cat dimensions and preserves converted contents."
     source := "base/abstractarray.jl:2185 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2185OrdinaryReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2185OrdinaryReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2185OrdinaryReasonable_refuted,
     status := .refuted, prop := ``CatRow2185Ordinary, thm := some ``catRow2185Ordinary_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row1921", juliaFile := "base/abstractarray.jl"
     juliaFns := ["__cat@1921", "__cat_offset!@1923", "__cat_offset1!@1930"]
     statement := "Preallocated concatenation writes each converted argument into its next positional block and preserves every cell outside those blocks."
     source := "base/abstractarray.jl:1921-1939 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatInnerCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatInnerCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatInnerCompleteReasonable_refuted,
     status := .refuted, prop := ``CatInnerComplete, thm := some ``catInnerComplete_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-offset-axes", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat@2169", "_cat@1905", "_cat_t@1907", "__cat_offset1!@1930"]
     statement := "Concatenation preserves positional shape and contents independently of input axis origins."
     source := "base/abstractarray.jl:1905-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable_refuted,
     status := .refuted, prop := ``CatPublicComplete, thm := some ``catPublicComplete_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row1918", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat_t@1918"]
     statement := "cat_t checks all non-cat dimensions and concatenates converted elements positionally for arbitrary dimension lists, with zero outside diagonal blocks."
     source := "base/abstractarray.jl:1918 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow1918Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow1918Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow1918Reasonable_refuted,
     status := .refuted, prop := ``CatRow1918, thm := some ``catRow1918_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2003", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2003"]
     statement := "Generic vcat preserves argument elements in vertical order and checks all other dimension sizes."
     source := "base/abstractarray.jl:2003 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2003Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2003Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2003Reasonable_refuted,
     status := .refuted, prop := ``CatRow2003, thm := some ``catRow2003_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2053", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hcat@2053"]
     statement := "Generic hcat preserves argument elements in horizontal order and checks all other dimension sizes."
     source := "base/abstractarray.jl:2053 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2053Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2053Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2053Reasonable_refuted,
     status := .refuted, prop := ``CatRow2053, thm := some ``catRow2053_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2055", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_vcat@2055"]
     statement := "Generic typed_vcat converts and places elements vertically, checking non-cat dimensions."
     source := "base/abstractarray.jl:2055 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2055Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2055Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2055Reasonable_refuted,
     status := .refuted, prop := ``CatRow2055, thm := some ``catRow2055_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2056", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_hcat@2056"]
     statement := "Generic typed_hcat converts and places elements horizontally, checking non-cat dimensions."
     source := "base/abstractarray.jl:2056 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2056Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2056Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2056Reasonable_refuted,
     status := .refuted, prop := ``CatRow2056, thm := some ``catRow2056_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2175", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2175"]
     statement := "One-array vcat preserves every input element in a fresh one-based array of the same shape."
     source := "base/abstractarray.jl:2175 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2175Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2175Reasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2175Reasonable_proven,
     status := .refuted, prop := ``CatRow2175, thm := some ``catRow2175_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2176", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2176"]
     statement := "Two-array vcat stacks elements vertically, independently of axis origins, and checks other sizes."
     source := "base/abstractarray.jl:2176 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2176Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2176Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2176Reasonable_refuted,
     status := .refuted, prop := ``CatRow2176, thm := some ``catRow2176_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2177", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2177"]
     statement := "Array-varargs vcat stacks input elements vertically and checks non-cat dimensions."
     source := "base/abstractarray.jl:2177 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2177Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2177Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2177Reasonable_refuted,
     status := .refuted, prop := ``CatRow2177, thm := some ``catRow2177_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2178", juliaFile := "base/abstractarray.jl"
     juliaFns := ["vcat@2178"]
     statement := "Mixed array-and-number vcat stacks elements vertically and checks non-cat dimensions."
     source := "base/abstractarray.jl:2178 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2178Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2178Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2178Reasonable_refuted,
     status := .refuted, prop := ``CatRow2178, thm := some ``catRow2178_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2179", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hcat@2179"]
     statement := "One-array hcat preserves every element and pads a missing second dimension with a singleton."
     source := "base/abstractarray.jl:2179 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2179Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2179Reasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2179Reasonable_proven,
     status := .refuted, prop := ``CatRow2179, thm := some ``catRow2179_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2180", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hcat@2180"]
     statement := "Two-array hcat places the second input after the first along dimension two and checks other sizes."
     source := "base/abstractarray.jl:2180 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2180Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2180Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2180Reasonable_refuted,
     status := .refuted, prop := ``CatRow2180, thm := some ``catRow2180_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2181", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hcat@2181"]
     statement := "Array-varargs hcat places elements horizontally and checks non-cat dimensions."
     source := "base/abstractarray.jl:2181 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2181Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2181Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2181Reasonable_refuted,
     status := .refuted, prop := ``CatRow2181, thm := some ``catRow2181_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2182", juliaFile := "base/abstractarray.jl"
     juliaFns := ["hcat@2182"]
     statement := "Mixed array-and-number hcat places elements horizontally and checks non-cat dimensions."
     source := "base/abstractarray.jl:2182 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2182Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2182Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2182Reasonable_refuted,
     status := .refuted, prop := ``CatRow2182, thm := some ``catRow2182_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2184", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_vcat@2184"]
     statement := "One-array typed_vcat preserves shape and writes every converted element positionally."
     source := "base/abstractarray.jl:2184 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2184Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2184Reasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2184Reasonable_proven,
     status := .refuted, prop := ``CatRow2184, thm := some ``catRow2184_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2185", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_vcat@2185"]
     statement := "Two-array typed_vcat converts and stacks elements vertically, checking all other sizes."
     source := "base/abstractarray.jl:2185 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2185Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2185Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2185Reasonable_refuted,
     status := .refuted, prop := ``CatRow2185, thm := some ``catRow2185_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2186", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_vcat@2186"]
     statement := "Array-varargs typed_vcat converts and stacks elements vertically, checking non-cat dimensions."
     source := "base/abstractarray.jl:2186 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2186Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2186Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2186Reasonable_refuted,
     status := .refuted, prop := ``CatRow2186, thm := some ``catRow2186_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2187", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_hcat@2187"]
     statement := "One-array typed_hcat writes every converted element and pads a missing second dimension."
     source := "base/abstractarray.jl:2187 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2187Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2187Reasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2187Reasonable_proven,
     status := .refuted, prop := ``CatRow2187, thm := some ``catRow2187_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2188", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_hcat@2188"]
     statement := "Two-array typed_hcat converts and places elements horizontally, checking all other sizes."
     source := "base/abstractarray.jl:2188 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2188Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2188Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2188Reasonable_refuted,
     status := .refuted, prop := ``CatRow2188, thm := some ``catRow2188_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrayspecs-cat-row2189", juliaFile := "base/abstractarray.jl"
     juliaFns := ["typed_hcat@2189"]
     statement := "Array-varargs typed_hcat converts and places elements horizontally, checking non-cat dimensions."
     source := "base/abstractarray.jl:2189 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatRow2189Reasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatRow2189Reasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatRow2189Reasonable_refuted,
     status := .refuted, prop := ``CatRow2189, thm := some ``catRow2189_refuted
     issue := "none found (retained offset-axis bug searches)" },
   { id := "abstractarrays-source-cat-public-contents", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat@2169"]
     statement := "Public cat checks non-cat dimensions, writes argument blocks consecutively along every requested dimension, and zeroes off-block cells."
     source := "base/abstractarray.jl:2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatPublicCompleteReasonable_refuted,
     status := .refuted, prop := ``CatPublicComplete, thm := some ``catPublicComplete_refuted
     issue := "none found (same retained offset-axis defect)" },
   { id := "abstractarrays-source-cat-same-array-contents", juliaFile := "base/abstractarray.jl"
     juliaFns := ["_cat@2171"]
     statement := "Same-element-type array concatenation preserves every element and dimension invariant independently of axis origins."
     source := "base/abstractarray.jl:2171 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatSameArraysCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatSameArraysCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatSameArraysCompleteReasonable_refuted,
     status := .refuted, prop := ``CatSameArraysComplete, thm := some ``catSameArraysComplete_refuted
     issue := "none found (same retained offset-axis defect)" },
   { id := "abstractarrayspecs-cat-row1905", juliaFile := "base/abstractarray.jl"
@@ -13233,24 +15223,40 @@ def entries : List JuliaLean.Registry.Entry := [
       "__cat_offset!@1928", "__cat_offset1!@1930", "_copy_or_fill!@1941", "_copy_or_fill!@1942"]
     statement := "Concatenation checks non-cat dimensions, places converted elements consecutively by position regardless of input axis origins, and fills off-block cells with zero."
     source := "base/abstractarray.jl:1905-1942 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatPromoteCompleteReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatPromoteCompleteReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatPromoteCompleteReasonable_refuted,
     status := .refuted, prop := ``CatPromoteComplete, thm := some ``catPromoteComplete_refuted
     issue := "none found (retained searches in abstractarrayspecs-cat-offset-axes)" },
   { id := "abstractarrays-source-cat-size-shape-entry", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat_size_shape@1868"]
     statement := "The entry shape calculation sums cat dimensions and checks all others with omitted dimensions treated as singleton."
     source := "base/abstractarray.jl:1868 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatSizeShapeEntrySpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatSizeShapeEntrySpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatSizeShapeEntrySpecReasonable_refuted,
     status := .refuted, prop := ``CatSizeShapeEntrySpec, thm := some ``catSizeShapeEntrySpec_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row1859", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat_shape@1859"]
     statement := "cat_shape adds concatenated coordinates and checks other coordinates, with singleton padding for omitted dimensions."
     source := "base/abstractarray.jl:1859-1865 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatShapeSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatShapeSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatShapeSpecReasonable_refuted,
     status := .refuted, prop := ``CatShapeSpec, thm := some ``catShapeSpec_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row1870", juliaFile := "base/abstractarray.jl"
     juliaFns := ["_cat_size_shape@1870", "_cat_size_shape@1869"]
     statement := "The running shape and remaining arrays obey coordinatewise concatenation with singleton padding and non-concatenated dimension checks."
     source := "base/abstractarray.jl:1869-1870 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatSizeShapeFromSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatSizeShapeFromSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatSizeShapeFromSpecReasonable_refuted,
     status := .refuted, prop := ``CatSizeShapeFromSpec, thm := some ``catSizeShapeFromSpec_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrayspecs-cat-row1845", juliaFile := "base/abstractarray.jl"
@@ -13262,6 +15268,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["cat_size@1839", "size@42"]
     statement := "For every positive integer dimension, cat_size returns the explicit dimension or a trailing singleton."
     source := "base/abstractarray.jl:1839 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatSizeAllIntegerSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatSizeAllIntegerSpecReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatSizeAllIntegerSpecReasonable_proven,
     status := .refuted, prop := ``CatSizeAllIntegerSpec, thm := some ``catSizeAllIntegerSpec_refuted
     issue := "none found (inherited size-conversion bug)" },
   { id := "abstractarrayspecs-cat-similar-empty-vector", juliaFile := "base/abstractarray.jl"
@@ -13269,12 +15279,20 @@ def entries : List JuliaLean.Registry.Entry := [
       "similar@834", "axes@100", "to_shape@838", "to_shape@842", "to_shape@840"]
     statement := "An AbstractArray exemplar and vector shape allocate exactly that shape, including rank zero for an empty vector."
     source := "base/abstractarray.jl:1855 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatSimilarAbsVectorSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatSimilarAbsVectorSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatSimilarAbsVectorSpecReasonable_refuted,
     status := .refuted, prop := ``CatSimilarAbsVectorSpec, thm := some ``catSimilarAbsVectorSpec_refuted
     issue := "none found (inherited empty-shape bug)" },
   { id := "multidim-cat-scalar-shape", juliaFile := "base/abstractarray.jl"
     juliaFns := ["cat_shape@1859", "_cshp@1877"]
     statement := "Along dimensions excluded from concatenation, every input shape, including scalar singleton dimensions, agrees with the result."
     source := "base/abstractarray.jl:1836-1892 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CatShapeCheckedReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CatShapeCheckedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CatShapeCheckedReasonable_refuted,
     status := .refuted, prop := ``CatShapeChecked, thm := some ``catShapeChecked_refuted
     issue := "#38019 (open duplicate), #48468 (closed duplicate)" },
   { id := "abstractarrays-source-scalar-comprehension-contents", juliaFile := "base/abstractarray.jl"
@@ -13297,6 +15315,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["get!@1653"]
     statement := "For arbitrary requested index vectors, get! fills every out-of-bounds requested position with the default, including positions between two valid requested indices."
     source := "base/abstractarray.jl:1653-1660 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.ScatteredDefaultValuesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.ScatteredDefaultValuesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.ScatteredDefaultValuesReasonable_refuted,
     status := .refuted, prop := ``ScatteredDefaultValues, thm := some ``scatteredDefaultValues_refuted
     issue := "none found (BugWriter searched JuliaLang/julia issues and pull requests)" },
   { id := "abstractarrays-source-index-list-default", juliaFile := "base/abstractarray.jl"
@@ -13308,12 +15330,20 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["get!@1644", "get@1662"]
     statement := "Range reads on dense vectors return one element per requested index, using the default for every out-of-bounds position."
     source := "base/abstractarray.jl:1644-1662 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.RangeDefaultValuesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.RangeDefaultValuesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.RangeDefaultValuesReasonable_refuted,
     status := .refuted, prop := ``RangeDefaultValues, thm := some ``rangeDefaultValues_refuted
     issue := "none found (BugWriter searched JuliaLang/julia issues and pull requests)" },
   { id := "abstractarrays-get-range-default-ordinary", juliaFile := "base/abstractarray.jl"
     juliaFns := ["get!@1644", "get@1662"]
     statement := "Reading the entire ordinary dense vector through a range and a default returns the vector's values."
     source := "base/abstractarray.jl:1644-1662 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.RangeDefaultOrdinaryValuesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.RangeDefaultOrdinaryValuesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.RangeDefaultOrdinaryValuesReasonable_refuted,
     status := .refuted, prop := ``RangeDefaultOrdinaryValues, thm := some ``rangeDefaultOrdinaryValues_refuted
     issue := "none found (same scalar-to-range assignment defect as abstractarrays-get-range-default)" },
   { id := "abstractarrays-source-mightalias-segments", juliaFile := "base/abstractarray.jl"
@@ -13415,6 +15445,10 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["size(::AbstractArray, dim)"]
     statement := "Every positive Integer dimension beyond the rank has size one."
     source := "base/abstractarray.jl:42-46 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``SizeAllIntegerDimsReasonable,
+    rweaken := some ``SizeAllIntegerDimsReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``SizeAllIntegerDimsReasonable_proven,
     status := .refuted, prop := ``SizeAllIntegerDims, thm := some ``sizeAllIntegerDims_refuted
     issue := "none found (retained issue searches in the existing bug report)" },
   { id := "abstractarrays-require-one-based", juliaFile := "base/abstractarray.jl"
@@ -13426,12 +15460,20 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["has_offset_axes(::AbstractVector), require_one_based_indexing"]
     statement := "For every integer-valued axis not starting at one, requiring one-based indexing raises ArgumentError."
     source := "base/abstractarray.jl:116-135 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``RequireOneBasedAllIntegerAxesReasonable,
+    rweaken := some ``RequireOneBasedAllIntegerAxesReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``RequireOneBasedAllIntegerAxesReasonable_proven,
     status := .refuted, prop := ``RequireOneBasedAllIntegerAxes, thm := some ``requireOneBasedAllIntegerAxes_refuted
     issue := "none found (retained issue searches in the existing bug report)" },
   { id := "abstractarrays-checkbounds-real-index", juliaFile := "base/abstractarray.jl"
     juliaFns := ["checkindex(::Type{Bool}, ::AbstractUnitRange, ::Real)"]
     statement := "A scalar passing bounds checking is a supported in-bounds index, including integer, Bool and rational scalar types."
     source := "base/abstractarray.jl:751-751 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027"
+    rprop := some ``JuliaLean.Proofs.base.abstractarray.CheckboundsAgreesGetindexReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.abstractarray.CheckboundsAgreesGetindexReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.abstractarray.CheckboundsAgreesGetindexReasonable_refuted,
     status := .refuted, prop := ``CheckboundsAgreesGetindex, thm := some ``checkboundsAgreesGetindex_refuted
     issue := "none found (retained issue searches in the existing bug report)" },
   { id := "abstractarrays-checkindex-numeric-endpoints", juliaFile := "base/abstractarray.jl"
@@ -13443,7 +15485,7 @@ def entries : List JuliaLean.Registry.Entry := [
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
@@ -13470,7 +15512,7 @@ def IsEmptyLengthFailure : Prop := ∀ (A Length R World : Type)
     (equal : Length → I64 → ExceptT ArrayError (StateM World) R)
     (a : A) (before after : World) (error : ArrayError),
   (length a).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.isemptyArray length equal a).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.isemptyArray length equal a).run before =
     (.error error, after)
 
 /-- A missing full-dimensional canonical getter raises CanonicalIndexError. -/
@@ -13481,13 +15523,13 @@ def CanonicalGetindexErrorClass : Prop := ∀ (A : Type) (n : Nat) (typeof : A �
 /-- Linear vector indexing forwards the exact native index and array. -/
 def LinearVectorGetindexSelected : Prop := ∀ (A R : Type) (a : A) (i : I64),
   OneCall (R := R) (a, i)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.getindexLinearVector
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.getindexLinearVector
       (fun a i => selected (a, i)) a i)
 
 /-- Scalar coordinate conversion forwards the array and original integer without coercion. -/
 def ScalarSubscriptsSelected : Prop := ∀ (A I R : Type) (a : A) (i : I),
   OneCall (R := R) (a, i)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.toSubscriptsScalar
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.toSubscriptsScalar
       (fun a i => selected (a, i)) a i)
 
 /-- A zero-dimensional array has no subscript coordinates. -/
@@ -13513,7 +15555,7 @@ def UnsafeEmptySubscriptsArity : Prop := ∀ (I : Type) (i : I), unsafeInd2subEm
 /-- Unsafe conversion's generic fallback preserves selected ind2sub arguments and failures. -/
 def UnsafeInd2subSelected : Prop := ∀ (Shape I R : Type) (shape : Shape) (i : I),
   OneCall (R := R) (shape, i)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.unsafeInd2sub
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.unsafeInd2sub
       (fun shape i => selected (shape, i)) shape i)
 
 /-- A missing full-dimensional canonical setter raises CanonicalIndexError. -/
@@ -13557,7 +15599,7 @@ def PromoteEltypeEmptyError : Prop := ∀ (R : Type),
 /-- Unary element-type promotion preserves selected dispatch on the original value. -/
 def PromoteEltypeOneSelected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) a
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.promoteEltypeOne selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.promoteEltypeOne selected a)
 
 theorem CopyArraySelected_proven : CopyArraySelected := by
   unfold CopyArraySelected
@@ -13672,13 +15714,13 @@ theorem PromoteEltypeOneSelected_proven : PromoteEltypeOneSelected := by
   unfold PromoteEltypeOneSelected
   repeat first | exact oneCallRecorded _ | intro
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch2 : List Entry := [
+def entriesTopic2 : List Entry := [
   { id := "abstractarray-completion-1154", juliaFile := "base/abstractarray.jl", juliaFns := ["copy@1154"],
     statement := "Copy preserves the original array argument and all selected mutable-copy effects.",
     source := "base/abstractarray.jl:1154-1157 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -13698,7 +15740,7 @@ def entriesBatch2 : List Entry := [
     statement := "Empty-array testing preserves a failing length query and its post-state.",
     source := "base/abstractarray.jl:1262-1262 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``IsEmptyLengthFailure, thm := some ``IsEmptyLengthFailure_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.isemptyArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.isemptyArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1381", juliaFile := "base/abstractarray.jl", juliaFns := ["error_if_canonical_getindex@1381"],
     statement := "A missing full-dimensional canonical getter raises CanonicalIndexError.",
     source := "base/abstractarray.jl:1381-1382 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -13708,12 +15750,12 @@ def entriesBatch2 : List Entry := [
     statement := "Linear vector indexing forwards the exact native index and array.",
     source := "base/abstractarray.jl:1390-1390 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``LinearVectorGetindexSelected, thm := some ``LinearVectorGetindexSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.getindexLinearVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.getindexLinearVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1414", juliaFile := "base/abstractarray.jl", juliaFns := ["_to_subscript_indices@1414"],
     statement := "Scalar coordinate conversion forwards the array and original integer without coercion.",
     source := "base/abstractarray.jl:1414-1414 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``ScalarSubscriptsSelected, thm := some ``ScalarSubscriptsSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.toSubscriptsScalar. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.toSubscriptsScalar. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1416", juliaFile := "base/abstractarray.jl", juliaFns := ["_to_subscript_indices@1416"],
     statement := "A zero-dimensional array has no subscript coordinates.",
     source := "base/abstractarray.jl:1416-1416 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -13743,7 +15785,7 @@ def entriesBatch2 : List Entry := [
     statement := "Unsafe conversion's generic fallback preserves selected ind2sub arguments and failures.",
     source := "base/abstractarray.jl:1436-1436 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``UnsafeInd2subSelected, thm := some ``UnsafeInd2subSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.unsafeInd2sub. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.unsafeInd2sub. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1477", juliaFile := "base/abstractarray.jl", juliaFns := ["error_if_canonical_setindex@1477"],
     statement := "A missing full-dimensional canonical setter raises CanonicalIndexError.",
     source := "base/abstractarray.jl:1477-1478 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -13803,10 +15845,10 @@ def entriesBatch2 : List Entry := [
     statement := "Unary element-type promotion preserves selected dispatch on the original value.",
     source := "base/abstractarray.jl:1690-1690 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``PromoteEltypeOneSelected, thm := some ``PromoteEltypeOneSelected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.promoteEltypeOne. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.promoteEltypeOne. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group4
@@ -13896,11 +15938,11 @@ or reshaping would fail. Native tuple length is a representation invariant.
 Source: base/abstractarray.jl:2499-2512. -/
 def NumericSingleShapeRejectsNonpositive : Prop :=
   ∀ (Error World Ty X V A : Type)
-    (vector : Ty → List X → Completion20261105.JuliaWorldM Error World V)
-    (reshape : V → List I64 → Completion20261105.JuliaWorldM Error World A)
+    (vector : Ty → List X → CompletionSectionC.JuliaWorldM Error World V)
+    (reshape : V → List I64 → CompletionSectionC.JuliaWorldM Error World A)
     (generated : Bool)
     (t : Ty) (dimension : I64) (rowFirst : Bool) (xs : List X),
-    letI := Completion20261105.juliaWorldExceptions (Error := Error) (World := World)
+    letI := CompletionSectionC.juliaWorldExceptions (Error := Error) (World := World)
     (xs.length : Int) ≤ IntTy.i64.max → dimension.val ≤ 0 →
     typedHvncatOneShapeNumbersLinked generated
       (fun values => pure (int values.length)) vector reshape
@@ -13912,18 +15954,18 @@ def NumericSingleShapeRejectsNonpositive : Prop :=
 Source: base/abstractarray.jl:2514-2525. -/
 def NumericShapeRejectsNonpositive : Prop :=
   ∀ (Error World Ty X A E : Type) (generated : Bool) (fieldcount : Nat)
-    (array : Ty → Nat → List I64 → Completion20261105.JuliaWorldM Error World A)
-    (lengthArray : A → Completion20261105.JuliaWorldM Error World I64)
-    (lengthArgs : X → Completion20261105.JuliaWorldM Error World I64)
-    (size : A → I64 → Completion20261105.JuliaWorldM Error World I64)
-    (sizeAll : A → Completion20261105.JuliaWorldM Error World (List I64))
-    (showShape : A → Completion20261105.JuliaWorldM Error World String)
-    (eachindex : X → Completion20261105.JuliaWorldM Error World (List I64))
-    (get : X → I64 → Completion20261105.JuliaWorldM Error World E)
-    (set : A → I64 → E → Completion20261105.JuliaWorldM Error World Unit)
-    (set2 : A → I64 → I64 → E → Completion20261105.JuliaWorldM Error World Unit)
+    (array : Ty → Nat → List I64 → CompletionSectionC.JuliaWorldM Error World A)
+    (lengthArray : A → CompletionSectionC.JuliaWorldM Error World I64)
+    (lengthArgs : X → CompletionSectionC.JuliaWorldM Error World I64)
+    (size : A → I64 → CompletionSectionC.JuliaWorldM Error World I64)
+    (sizeAll : A → CompletionSectionC.JuliaWorldM Error World (List I64))
+    (showShape : A → CompletionSectionC.JuliaWorldM Error World String)
+    (eachindex : X → CompletionSectionC.JuliaWorldM Error World (List I64))
+    (get : X → I64 → CompletionSectionC.JuliaWorldM Error World E)
+    (set : A → I64 → E → CompletionSectionC.JuliaWorldM Error World Unit)
+    (set2 : A → I64 → I64 → E → CompletionSectionC.JuliaWorldM Error World Unit)
     (t : Ty) (dims : List I64) (rowFirst : Bool) (xs : X),
-    letI := Completion20261105.juliaWorldExceptions (Error := Error) (World := World)
+    letI := CompletionSectionC.juliaWorldExceptions (Error := Error) (World := World)
     (dims.length : Int) ≤ IntTy.i64.max →
     (∃ dimension ∈ dims, dimension.val ≤ 0) →
     typedHvncatNumbersDimsUsingFill generated fieldcount array lengthArray lengthArgs
@@ -13937,8 +15979,8 @@ theorem numericSingleShapeRejectsNonpositive_proven : NumericSingleShapeRejectsN
   simp +zetaDelta [typedHvncatOneShapeNumbersLinked, typedHvncatOneShapeNumbers,
     typedHvncatOneDimNumbersLinked, typedHvncatOneDim, tupleGet,
     show (int 1).val = 1 from by decide, nonpositive,
-    Completion20261105.juliaWorldExceptions, Completion20261105.JuliaWorldM,
-    Completion20261105.juliaWorldThrow, Completion20261105.WorldM, throw, throwThe, bind, pure,
+    CompletionSectionC.juliaWorldExceptions, CompletionSectionC.JuliaWorldM,
+    CompletionSectionC.juliaWorldThrow, CompletionSectionC.WorldM, throw, throwThe, bind, pure,
     ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure,
     ExceptT.pure, MonadExceptOf.throw, ExceptT.run, ExceptT.mk, StateT.run, StateT.mk]
 
@@ -13954,8 +15996,8 @@ theorem numericShapeRejectsNonpositive_proven : NumericShapeRejectsNonpositive :
     omega
   funext world
   simp +zetaDelta [typedHvncatNumbersDimsUsingFill, typedHvncatNumbersDims, rejected,
-    Completion20261105.juliaWorldExceptions, Completion20261105.JuliaWorldM,
-    Completion20261105.juliaWorldThrow, Completion20261105.WorldM, throw, throwThe, bind, pure,
+    CompletionSectionC.juliaWorldExceptions, CompletionSectionC.JuliaWorldM,
+    CompletionSectionC.juliaWorldThrow, CompletionSectionC.WorldM, throw, throwThe, bind, pure,
     ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure,
     ExceptT.pure, MonadExceptOf.throw, ExceptT.run, ExceptT.mk, StateT.run, StateT.mk]
 
@@ -14056,11 +16098,11 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
-open JuliaLean.base.abstractarray.Completion20261105 (ValValue valValue)
+open JuliaLean.base.abstractarray.CompletionSectionC (ValValue valValue)
 
 /-- Typed concatenation preserves the requested element type, ordered argument tuple, selected result, errors and state. -/
 def Concat1733Selected : Prop := ∀ (Ty A R : Type) (t : Ty) (arrays : Tuple A),
@@ -14094,17 +16136,17 @@ def TypedHcatTypeError : Prop := ∀ (A Other R : Type) (a : A) (other : Other),
 /-- Concatenation metadata preserves original arguments and arbitrary selected runtime results, exceptions and state. -/
 def CatMetadata1839Selected : Prop := ∀ (A D R : Type) (a : A) (d : D),
   OneCall (R := R) (a, d)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.catSizeDimArray (fun a d => selected (a, d)) a d)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.catSizeDimArray (fun a d => selected (a, d)) a d)
 
 /-- Concatenation metadata preserves original arguments and arbitrary selected runtime results, exceptions and state. -/
 def CatMetadata1842Selected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) a
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.catLengthArray selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.catLengthArray selected a)
 
 /-- Concatenation metadata preserves original arguments and arbitrary selected runtime results, exceptions and state. -/
 def CatMetadata1845Selected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) a
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.catNdimsArray selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.catNdimsArray selected a)
 
 /-- A scalar contributes exactly one element to concatenation. -/
 def CatScalarLengthOne : Prop := ∀ (A : Type) (a : A), (catLengthScalar a).val = 1
@@ -14119,11 +16161,11 @@ def CatNativeShapeComponents : Prop := ∀ (D : Type) (dims : D) (shape : Tuple 
 
 /-- Completed shape combination retains the exact accumulated value and type. -/
 def CatShapeDoneIdentity : Prop := ∀ (D Shape : Type) (dims : D) (shape : Shape),
-  JuliaLean.base.abstractarray.Completion20261105.catSizeShapeDone dims shape = shape
+  JuliaLean.base.abstractarray.CompletionSectionC.catSizeShapeDone dims shape = shape
 
 /-- An empty accumulated shape preserves the first contributing shape without conversion. -/
 def CatInitialShapeIdentity : Prop := ∀ (Shape : Type) (dimension : I64) (shape : Shape),
-  JuliaLean.base.abstractarray.Completion20261105.cshpInitial dimension shape = shape
+  JuliaLean.base.abstractarray.CompletionSectionC.cshpInitial dimension shape = shape
 
 /-- Typed keyword concatenation retains the dimensions value, requested element type and ordered input tuple. -/
 def CatTypedKeywordSelected : Prop := ∀ (D Ty A R : Type) (dims : D) (t : Ty) (arrays : Tuple A),
@@ -14138,52 +16180,52 @@ def CatSameArraysSelected : Prop := ∀ (D Ty A R : Type) (dims : D) (t : Ty) (a
 /-- Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2175Selected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) (a, valValue (int 1))
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.vcatOneArray (fun a d => selected (a, d)) a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.vcatOneArray (fun a d => selected (a, d)) a)
 
 /-- Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2176Selected : Prop := ∀ (A B R : Type) (a : A) (b : B),
   OneCall (R := R) (a, b, valValue (int 1))
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.vcatTwoArrays (fun a b d => selected (a, b, d)) a b)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.vcatTwoArrays (fun a b d => selected (a, b, d)) a b)
 
 /-- Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2179Selected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) (a, valValue (int 2))
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.hcatOneArray (fun a d => selected (a, d)) a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.hcatOneArray (fun a d => selected (a, d)) a)
 
 /-- Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2180Selected : Prop := ∀ (A B R : Type) (a : A) (b : B),
   OneCall (R := R) (a, b, valValue (int 2))
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.hcatTwoArrays (fun a b d => selected (a, b, d)) a b)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.hcatTwoArrays (fun a b d => selected (a, b, d)) a b)
 
 /-- Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2184Selected : Prop := ∀ (Ty A R : Type) (t : Ty) (a : A),
   OneCall (R := R) (valValue (int 1), t, a)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedVcatOneArray (fun d t a => selected (d, t, a)) t a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedVcatOneArray (fun d t a => selected (d, t, a)) t a)
 
 /-- Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2185Selected : Prop := ∀ (Ty A B R : Type) (t : Ty) (a : A) (b : B),
   OneCall (R := R) (valValue (int 1), t, a, b)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedVcatTwoArrays (fun d t a b => selected (d, t, a, b)) t a b)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedVcatTwoArrays (fun d t a b => selected (d, t, a, b)) t a b)
 
 /-- Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2186Selected : Prop := ∀ (Ty A R : Type) (t : Ty) (arrays : Tuple A),
   OneCall (R := R) (valValue (int 1), t, arrays)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedVcatArrayVarargs (fun d t a => selected (d, t, a)) t arrays)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedVcatArrayVarargs (fun d t a => selected (d, t, a)) t arrays)
 
 /-- Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2187Selected : Prop := ∀ (Ty A R : Type) (t : Ty) (a : A),
   OneCall (R := R) (valValue (int 2), t, a)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedHcatOneArray (fun d t a => selected (d, t, a)) t a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedHcatOneArray (fun d t a => selected (d, t, a)) t a)
 
 /-- Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2188Selected : Prop := ∀ (Ty A B R : Type) (t : Ty) (a : A) (b : B),
   OneCall (R := R) (valValue (int 2), t, a, b)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedHcatTwoArrays (fun d t a b => selected (d, t, a, b)) t a b)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedHcatTwoArrays (fun d t a b => selected (d, t, a, b)) t a b)
 
 /-- Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
 def CatFrontend2189Selected : Prop := ∀ (Ty A R : Type) (t : Ty) (arrays : Tuple A),
   OneCall (R := R) (valValue (int 2), t, arrays)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedHcatArrayVarargs (fun d t a => selected (d, t, a)) t arrays)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedHcatArrayVarargs (fun d t a => selected (d, t, a)) t arrays)
 
 theorem Concat1733Selected_proven : Concat1733Selected := by
   unfold Concat1733Selected
@@ -14269,13 +16311,13 @@ theorem CatFrontend2180Selected_proven : CatFrontend2180Selected := by
   unfold CatFrontend2180Selected
   repeat first | exact oneCallRecorded _ | intro
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch3 : List Entry := [
+def entriesTopic3 : List Entry := [
   { id := "abstractarray-completion-1733", juliaFile := "base/abstractarray.jl", juliaFns := ["vcat@1733"],
     statement := "Typed concatenation preserves the requested element type, ordered argument tuple, selected result, errors and state.",
     source := "base/abstractarray.jl:1733-1733 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -14310,7 +16352,7 @@ def entriesBatch3 : List Entry := [
     statement := "Concatenation metadata preserves original arguments and arbitrary selected runtime results, exceptions and state.",
     source := "base/abstractarray.jl:1839-1839 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatMetadata1839Selected, thm := some ``CatMetadata1839Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.catSizeDimArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.catSizeDimArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1841", juliaFile := "base/abstractarray.jl", juliaFns := ["cat_length@1841"],
     statement := "A scalar contributes exactly one element to concatenation.",
     source := "base/abstractarray.jl:1841-1841 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -14320,7 +16362,7 @@ def entriesBatch3 : List Entry := [
     statement := "Concatenation metadata preserves original arguments and arbitrary selected runtime results, exceptions and state.",
     source := "base/abstractarray.jl:1842-1842 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatMetadata1842Selected, thm := some ``CatMetadata1842Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.catLengthArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.catLengthArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1844", juliaFile := "base/abstractarray.jl", juliaFns := ["cat_ndims@1844"],
     statement := "A scalar has rank zero for concatenation.",
     source := "base/abstractarray.jl:1844-1844 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -14330,7 +16372,7 @@ def entriesBatch3 : List Entry := [
     statement := "Concatenation metadata preserves original arguments and arbitrary selected runtime results, exceptions and state.",
     source := "base/abstractarray.jl:1845-1845 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatMetadata1845Selected, thm := some ``CatMetadata1845Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.catNdimsArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.catNdimsArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1858", juliaFile := "base/abstractarray.jl", juliaFns := ["cat_shape@1858"],
     statement := "An already native shape retains every dimension in order.",
     source := "base/abstractarray.jl:1858-1858 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -14340,12 +16382,12 @@ def entriesBatch3 : List Entry := [
     statement := "Completed shape combination retains the exact accumulated value and type.",
     source := "base/abstractarray.jl:1869-1869 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatShapeDoneIdentity, thm := some ``CatShapeDoneIdentity_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.catSizeShapeDone. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.catSizeShapeDone. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1873", juliaFile := "base/abstractarray.jl", juliaFns := ["_cshp@1873"],
     statement := "An empty accumulated shape preserves the first contributing shape without conversion.",
     source := "base/abstractarray.jl:1873-1873 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatInitialShapeIdentity, thm := some ``CatInitialShapeIdentity_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.cshpInitial. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.cshpInitial. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1918", juliaFile := "base/abstractarray.jl", juliaFns := ["cat_t@1918"],
     statement := "Typed keyword concatenation retains the dimensions value, requested element type and ordered input tuple.",
     source := "base/abstractarray.jl:1918-1918 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
@@ -14360,58 +16402,58 @@ def entriesBatch3 : List Entry := [
     statement := "Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2175-2175 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatFrontend2175Selected, thm := some ``CatFrontend2175Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.vcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.vcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2176", juliaFile := "base/abstractarray.jl", juliaFns := ["vcat@2176"],
     statement := "Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2176-2176 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatFrontend2176Selected, thm := some ``CatFrontend2176Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.vcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.vcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2179", juliaFile := "base/abstractarray.jl", juliaFns := ["hcat@2179"],
     statement := "Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2179-2179 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatFrontend2179Selected, thm := some ``CatFrontend2179Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2180", juliaFile := "base/abstractarray.jl", juliaFns := ["hcat@2180"],
     statement := "Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2180-2180 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``CatFrontend2180Selected, thm := some ``CatFrontend2180Selected_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2184", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_vcat@2184"],
     statement := "Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2184-2184 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatFrontend2184Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2184_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedVcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatFrontend2184Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2184_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedVcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2185", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_vcat@2185"],
     statement := "Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2185-2185 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatFrontend2185Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2185_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedVcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatFrontend2185Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2185_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedVcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2186", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_vcat@2186"],
     statement := "Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2186-2186 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatFrontend2186Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2186_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedVcatArrayVarargs. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatFrontend2186Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2186_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedVcatArrayVarargs. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2187", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hcat@2187"],
     statement := "Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2187-2187 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatFrontend2187Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2187_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatFrontend2187Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2187_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHcatOneArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2188", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hcat@2188"],
     statement := "Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2188-2188 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatFrontend2188Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2188_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatFrontend2188Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2188_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHcatTwoArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2189", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hcat@2189"],
     statement := "Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state.",
     source := "base/abstractarray.jl:2189-2189 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatFrontend2189Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2189_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHcatArrayVarargs. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
+    status := .proven, prop := ``CatFrontend2189Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2189_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHcatArrayVarargs. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 
-namespace JuliaLean.ChatGPT.Batch9.Group3
+namespace JuliaLean.Derived.Topic9.Group3
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group4
 open JuliaLean.Proofs.base.abstractarray.Models1Group4
@@ -14825,7 +16867,7 @@ theorem Models1G4FillWrongCount_proven : JuliaLean.Proofs.base.abstractarray.Mod
             fullMismatch, g4_bind_run, g4_throw_run]
 
 
-end JuliaLean.ChatGPT.Batch9.Group3
+end JuliaLean.Derived.Topic9.Group3
 
 namespace JuliaLean.Proofs.base.abstractarray
 
@@ -14838,7 +16880,7 @@ def entriesModels1Group4 : List Entry := [
     source := "base/abstractarray.jl:2493-2493 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.NumericZeroRankWrongCount,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4ZeroRankWrongCount_proven },
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4ZeroRankWrongCount_proven },
   { id := "abstractarray-single-shape-nonpositive", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_typed_hvncat(T::Type, dims::Tuple{Int}, ::Bool, as::Number...)"],
     statement := "Numeric singleton-shape concatenation rejects every nonpositive dimension before vector construction or reshape.",
@@ -14861,35 +16903,35 @@ def entriesModels1Group4 : List Entry := [
     source := "base/abstractarray.jl:2527-2554,2556-2627 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.FillRejectsWrongCount,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4FillWrongCount_proven },
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4FillWrongCount_proven },
   { id := "abstractarray-length-iterator-one-axis", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_iterator_axes(x)"],
     statement := "A successful HasLength iterator-axes call returns exactly one axis, including arbitrary shared effects and errors in length and OneTo construction.",
     source := "base/abstractarray.jl:3034-3034 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.LengthIteratorHasOneAxis,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4LengthIteratorOneAxis_proven },
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4LengthIteratorOneAxis_proven },
   { id := "abstractarray-oneto-scalar-identity", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_sub2ind(inds::Tuple{OneTo}, i::Integer)"],
     statement := "The OneTo scalar subscript conversion preserves the original Integer object without conversion.",
     source := "base/abstractarray.jl:3191-3191 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.OneToScalarPreservesInput,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4OnetoScalarIdentity_proven },
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4OnetoScalarIdentity_proven },
   { id := "abstractarray-coordinate-tuple-arity", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_sub2ind_vec(i, I1, I...)"],
     statement := "Successful coordinate extraction returns one coordinate per input vector, for arbitrary index types and shared-state reads that may fail.",
     source := "base/abstractarray.jl:3263-3263 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.CoordinateTuplePreservesArity,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4CoordinateTupleArity_proven },
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4CoordinateTupleArity_proven },
   { id := "abstractarray-mapany-allocated-identity", juliaFile := "base/abstractarray.jl",
     juliaFns := ["mapany(f, A::AbstractArray)"],
     statement := "Successful array mapany returns the object produced by its actual allocation, for arbitrary aliases, shared-state actions, errors and index types.",
     source := "base/abstractarray.jl:3493-3493 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.MapAnyReturnsAllocated,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4MapanyAllocatedIdentity_proven },
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4MapanyAllocatedIdentity_proven },
   { id := "abstractarray-isless-zero-comparison-trace",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["isless(A::AbstractArray{<:Any,0}, B::AbstractArray{<:Any,0})"],
@@ -14897,17 +16939,17 @@ def entriesModels1Group4 : List Entry := [
     source := "base/abstractarray.jl:3129-3137 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027 (zero-dimensional isless documentation and comparison invariant); base/iterators.jl:1659-1671 (only)",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group4.IslessZeroDimComparisonTrace,
-    thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G4IslessZeroComparisonTrace_proven,
-    notes := "Unproved independent instrumentation invariant over all typed iterator states, effects, errors and aliases. Generic only dependencies are closed; iteration and element ordering retain the established runtime boundary. No correctness hypotheses or successful-iteration preconditions." }
+    thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G4IslessZeroComparisonTrace_proven,
+    notes := "Independent instrumentation invariant over all typed iterator states, effects, errors and aliases. Generic only dependencies are closed; iteration and element ordering retain the established runtime boundary. No correctness hypotheses or successful-iteration preconditions." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
-open JuliaLean.base.abstractarray.Completion20261105 (ValValue valValue)
+open JuliaLean.base.abstractarray.CompletionSectionC (ValValue valValue)
 
 /-- Homogeneous horizontal/vertical concatenation retains the element type, block-row counts and ordered arrays. -/
 def HvcatSameSelected : Prop := ∀ (Ty A R : Type) (t : Ty) (rows : Tuple I64) (arrays : Tuple A),
@@ -14918,14 +16960,14 @@ def HvcatSameSelected : Prop := ∀ (Ty A R : Type) (t : Ty) (rows : Tuple I64) 
 def Hvcat2248EmptyRowsError : Prop := ∀ (Ty X R : Type)
     (typed : Ty → Sum (I64 × I64) (List I64 × List I64) → Bool → Tuple X → Result R)
     (t : Ty) (rows : Models1Group3.MachineTuple I64) (xs : Tuple X),
-  rows.values = [] → JuliaLean.base.abstractarray.Completion20261105.typedHvcatArrays typed t rows xs =
+  rows.values = [] → JuliaLean.base.abstractarray.CompletionSectionC.typedHvcatArrays typed t rows xs =
     .error (.julia .boundsError)
 
 /-- An empty row tuple is rejected before typed concatenation can run. -/
 def Hvcat2292EmptyRowsError : Prop := ∀ (Ty X R : Type)
     (typed : Ty → Sum (I64 × I64) (List I64 × List I64) → Bool → Tuple X → Result R)
     (t : Ty) (rows : Models1Group3.MachineTuple I64) (xs : Tuple X),
-  rows.values = [] → JuliaLean.base.abstractarray.Completion20261105.typedHvcatAny typed t rows xs =
+  rows.values = [] → JuliaLean.base.abstractarray.CompletionSectionC.typedHvcatAny typed t rows xs =
     .error (.julia .boundsError)
 
 /-- N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state. -/
@@ -14956,31 +16998,31 @@ def Hvncat2392Selected : Prop := ∀ (Ty Shape X R : Type) (t : Ty) (shape : Sha
 /-- Native dimensions become Val type tokens, without converting dimensions to untagged integers or adding a row-order argument to the selected call. -/
 def Hvncat2393ValSelected : Prop := ∀ (Ty X R : Type) (t : Ty) (dimension : I64) (xs : Tuple X),
   OneCall (R := R) (t, valValue dimension, xs)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedHvncatDim (fun t d x => selected (t, d, x)) t dimension xs)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatDim (fun t d x => selected (t, d, x)) t dimension xs)
 
 /-- Native dimensions become Val type tokens, without converting dimensions to untagged integers or adding a row-order argument to the selected call. -/
 def Hvncat2409ValSelected : Prop := ∀ (Ty X R : Type) (t : Ty) (dimension : I64) (xs : Tuple X) (rowFirst : Bool),
   OneCall (R := R) (t, valValue dimension, xs)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedHvncatDimFlag (fun t d x => selected (t, d, x)) t dimension rowFirst xs)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatDimFlag (fun t d x => selected (t, d, x)) t dimension rowFirst xs)
 
 /-- A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
 def Hvncat2397ArgumentError : Prop := ∀ (Ty R : Type) (t : Ty),
-  ∃ message, (JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroEmpty t : Result R) =
+  ∃ message, (JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroEmpty t : Result R) =
     .error (.julia (.argumentError message))
 
 /-- A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
 def Hvncat2401ArgumentError : Prop := ∀ (Ty X R : Type) (t : Ty) (xs : Tuple X),
-  ∃ message, (JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroAnyMany t xs : Result R) =
+  ∃ message, (JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroAnyMany t xs : Result R) =
     .error (.julia (.argumentError message))
 
 /-- A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
 def Hvncat2402ArgumentError : Prop := ∀ (Ty X R : Type) (t : Ty) (xs : Tuple X),
-  ∃ message, (JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroNumbersMany t xs : Result R) =
+  ∃ message, (JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroNumbersMany t xs : Result R) =
     .error (.julia (.argumentError message))
 
 /-- A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
 def Hvncat2403ArgumentError : Prop := ∀ (Ty X R : Type) (t : Ty) (xs : Tuple X),
-  ∃ message, (JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroArraysMany t xs : Result R) =
+  ∃ message, (JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroArraysMany t xs : Result R) =
     .error (.julia (.argumentError message))
 
 /-- Stack preserves its dimension keyword and original iterator, including selected errors and effects. -/
@@ -15022,7 +17064,7 @@ def EnsureArrayIdentity : Prop := ∀ (A : Type) (a : A), ensureArray a = a
 
 /-- Non-array stack storage uses the empty native 1:0 range. -/
 def EnsureArrayOtherEmpty : Prop := ∀ (A : Type) (a : A),
-  let range := JuliaLean.base.abstractarray.Completion20261105.ensureArrayOther a
+  let range := JuliaLean.base.abstractarray.CompletionSectionC.ensureArrayOther a
   range.start.val = 1 ∧ range.stop.val = 0
 
 /-- Stacking an empty collection raises ArgumentError for all supplied argument values. -/
@@ -15032,133 +17074,133 @@ def EmptyStackArgumentError : Prop := ∀ (Args R : Type) (args : Args),
 /-- Vector order style preserves dispatch on the statically bound element type. -/
 def VectorOrderStyleSelected : Prop := ∀ (Ty R : Type) (element : Ty),
   OneCall (R := R) element
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.orderStyleVector selected element)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.orderStyleVector selected element)
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch4 : List Entry := [
+def entriesTopic4 : List Entry := [
   { id := "abstractarray-completion-2245", juliaFile := "base/abstractarray.jl", juliaFns := ["hvcat@2245"],
     statement := "Homogeneous horizontal/vertical concatenation retains the element type, block-row counts and ordered arrays.",
     source := "base/abstractarray.jl:2245-2245 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``HvcatSameSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2245_proven,
+    status := .proven, prop := ``HvcatSameSelected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2245_proven,
     notes := "Model: JuliaLean.base.abstractarray.hvcatSameArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2248", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hvcat@2248"],
     statement := "An empty row tuple is rejected before typed concatenation can run.",
     source := "base/abstractarray.jl:2248-2248 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvcat2248EmptyRowsError, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2248_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvcatArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvcat2248EmptyRowsError, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2248_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvcatArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2292", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hvcat@2292"],
     statement := "An empty row tuple is rejected before typed concatenation can run.",
     source := "base/abstractarray.jl:2292-2292 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvcat2292EmptyRowsError, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2292_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvcatAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvcat2292EmptyRowsError, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2292_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvcatAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2381", juliaFile := "base/abstractarray.jl", juliaFns := ["hvncat@2381"],
     statement := "N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state.",
     source := "base/abstractarray.jl:2381-2381 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2381Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group5.AbstractarrayCompletion2381_proven,
+    status := .proven, prop := ``Hvncat2381Selected, thm := some `JuliaLean.Derived.Topic11.Group5.AbstractarrayCompletion2381_proven,
     notes := "Model: JuliaLean.base.abstractarray.hvncatTuple. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2382", juliaFile := "base/abstractarray.jl", juliaFns := ["hvncat@2382"],
     statement := "N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state.",
     source := "base/abstractarray.jl:2382-2382 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2382Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2382_proven,
+    status := .proven, prop := ``Hvncat2382Selected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2382_proven,
     notes := "Model: JuliaLean.base.abstractarray.hvncatDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2386", juliaFile := "base/abstractarray.jl", juliaFns := ["_hvncat@2386"],
     statement := "N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state.",
     source := "base/abstractarray.jl:2386-2386 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2386Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2386_proven,
+    status := .proven, prop := ``Hvncat2386Selected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2386_proven,
     notes := "Model: JuliaLean.base.abstractarray.hvncatSameNumbers. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2389", juliaFile := "base/abstractarray.jl", juliaFns := ["_hvncat@2389"],
     statement := "N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state.",
     source := "base/abstractarray.jl:2389-2389 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2389Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2389_proven,
+    status := .proven, prop := ``Hvncat2389Selected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2389_proven,
     notes := "Model: JuliaLean.base.abstractarray.hvncatSameArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2392", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hvncat@2392"],
     statement := "N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state.",
     source := "base/abstractarray.jl:2392-2392 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2392Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2392_proven,
+    status := .proven, prop := ``Hvncat2392Selected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2392_proven,
     notes := "Model: JuliaLean.base.abstractarray.typedHvncatTuple. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2393", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hvncat@2393"],
     statement := "Native dimensions become Val type tokens, without converting dimensions to untagged integers or adding a row-order argument to the selected call.",
     source := "base/abstractarray.jl:2393-2393 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2393ValSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2393_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat2393ValSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2393_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2397", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2397"],
     statement := "A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError.",
     source := "base/abstractarray.jl:2397-2397 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2397ArgumentError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2397_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroEmpty. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat2397ArgumentError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2397_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroEmpty. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2401", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2401"],
     statement := "A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError.",
     source := "base/abstractarray.jl:2401-2401 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2401ArgumentError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2401_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroAnyMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat2401ArgumentError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2401_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroAnyMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2402", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2402"],
     statement := "A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError.",
     source := "base/abstractarray.jl:2402-2402 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2402ArgumentError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2402_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroNumbersMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat2402ArgumentError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2402_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroNumbersMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2403", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2403"],
     statement := "A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError.",
     source := "base/abstractarray.jl:2403-2403 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2403ArgumentError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2403_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatZeroArraysMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat2403ArgumentError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2403_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatZeroArraysMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2409", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2409"],
     statement := "Native dimensions become Val type tokens, without converting dimensions to untagged integers or adding a row-order argument to the selected call.",
     source := "base/abstractarray.jl:2409-2409 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat2409ValSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2409_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatDimFlag. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat2409ValSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2409_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatDimFlag. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2967", juliaFile := "base/abstractarray.jl", juliaFns := ["stack@2967"],
     statement := "Stack preserves its dimension keyword and original iterator, including selected errors and effects.",
     source := "base/abstractarray.jl:2967-2967 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``StackKeywordSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2967_proven,
+    status := .proven, prop := ``StackKeywordSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2967_proven,
     notes := "Model: JuliaLean.base.abstractarray.stack. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2999", juliaFile := "base/abstractarray.jl", juliaFns := ["_stack@2999"],
     statement := "Iterator-size failure stops stacking before allocation or element iteration.",
     source := "base/abstractarray.jl:2999-2999 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``StackIteratorSizeFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion2999_proven,
+    status := .proven, prop := ``StackIteratorSizeFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion2999_proven,
     notes := "Model: JuliaLean.base.abstractarray.stackIterator. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3001", juliaFile := "base/abstractarray.jl", juliaFns := ["_stack@3001"],
     statement := "Collection failure stops fallback stacking and retains the failed collector's state.",
     source := "base/abstractarray.jl:3001-3001 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``StackCollectFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3001_proven,
+    status := .proven, prop := ``StackCollectFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3001_proven,
     notes := "Model: JuliaLean.base.abstractarray.stackCollect. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3039", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_stack@3039"],
     statement := "Type-based iterator-size failure is preserved before typed stack dispatch.",
     source := "base/abstractarray.jl:3039-3040 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``TypedStackIntegerSizeFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3039_proven,
+    status := .proven, prop := ``TypedStackIntegerSizeFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3039_proven,
     notes := "Model: JuliaLean.base.abstractarray.typedStackInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3048", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_stack@3048"],
     statement := "The general iterator-size fallback preserves dimensions, both type arguments and the original iterator.",
     source := "base/abstractarray.jl:3048-3049 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``TypedStackOtherSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3048_proven,
+    status := .proven, prop := ``TypedStackOtherSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3048_proven,
     notes := "Model: JuliaLean.base.abstractarray.typedStackOther. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3098", juliaFile := "base/abstractarray.jl", juliaFns := ["_ensure_array@3098"],
     statement := "An existing array remains the original object when choosing stack storage.",
     source := "base/abstractarray.jl:3098-3098 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``EnsureArrayIdentity, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3098_proven,
+    status := .proven, prop := ``EnsureArrayIdentity, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3098_proven,
     notes := "Model: JuliaLean.base.abstractarray.ensureArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3099", juliaFile := "base/abstractarray.jl", juliaFns := ["_ensure_array@3099"],
     statement := "Non-array stack storage uses the empty native 1:0 range.",
     source := "base/abstractarray.jl:3099-3099 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``EnsureArrayOtherEmpty, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3099_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.ensureArrayOther. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``EnsureArrayOtherEmpty, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3099_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.ensureArrayOther. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3101", juliaFile := "base/abstractarray.jl", juliaFns := ["_empty_stack@3101"],
     statement := "Stacking an empty collection raises ArgumentError for all supplied argument values.",
     source := "base/abstractarray.jl:3101-3101 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``EmptyStackArgumentError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3101_proven,
+    status := .proven, prop := ``EmptyStackArgumentError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3101_proven,
     notes := "Model: JuliaLean.base.abstractarray.emptyStack. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3147", juliaFile := "base/abstractarray.jl", juliaFns := ["OrderStyle@3147"],
     statement := "Vector order style preserves dispatch on the statically bound element type.",
     source := "base/abstractarray.jl:3147-3147 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``VectorOrderStyleSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3147_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.orderStyleVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
+    status := .proven, prop := ``VectorOrderStyleSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3147_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.orderStyleVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 
 
@@ -15389,7 +17431,7 @@ def NdimsValueNativeTypeSafety : Prop :=
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group3
+namespace JuliaLean.Derived.Topic9.Group3
 
 open JuliaLean
 open JuliaLean.base.abstractarray (ArrayError I64 int Result)
@@ -15602,7 +17644,7 @@ theorem Models1G1NdimsValueNativeType_proven :
       · intro outside' h
         rfl
 
-end JuliaLean.ChatGPT.Batch9.Group3
+end JuliaLean.Derived.Topic9.Group3
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -15613,49 +17655,49 @@ def entriesCore : List Entry := [
     juliaFns := ["convert(::Type{AbstractArray{T}}, a::AbstractArray)@17"],
     statement := "Array conversion returns the constructor's same object exactly when it belongs to the requested AbstractArray{T}; other results raise TypeError, constructor exceptions propagate, and constructor effects survive every outcome.",
     source := "base/abstractarray.jl:17; doc/src/manual/types.md:60-79; type-assertion value/state conservation invariant",
-    status := .proven, prop := ``ConvertAbstractTypeSafety, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1ConvertAbstractTypeSafety_proven,
+    status := .proven, prop := ``ConvertAbstractTypeSafety, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1ConvertAbstractTypeSafety_proven,
     notes := "Full outcome and state domain at the existing constructor-dispatch boundary. No constructor correctness law is assumed; this does not implement arbitrary constructors." },
   { id := "abstractarray-convert-abstract-n-type-safety", juliaFile := "base/abstractarray.jl",
     juliaFns := ["convert(::Type{AbstractArray{T,N}}, a::AbstractArray{<:Any,N})@18"],
     statement := "Rank-preserving array conversion conserves the exact constructor result and effects, accepts only members of the complete requested AbstractArray{T,N}, rejects other results with TypeError, and preserves constructor exceptions.",
     source := "base/abstractarray.jl:18; doc/src/manual/types.md:60-79; type-assertion value/state conservation invariant",
-    status := .proven, prop := ``ConvertAbstractNTypeSafety, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1ConvertAbstractNTypeSafety_proven,
+    status := .proven, prop := ``ConvertAbstractNTypeSafety, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1ConvertAbstractNTypeSafety_proven,
     notes := "Target membership includes the selected rank N. Runtime membership tags are representation data, not correctness hypotheses." },
   { id := "abstractarray-axes-noninteger-first", juliaFile := "base/abstractarray.jl",
     juliaFns := ["axes(A::AbstractArray{T,N}, d)@79"],
     statement := "A non-Integer axes dimension raises TypeError before any comparison, axes read, or indexing effect and leaves the runtime world unchanged.",
     source := "base/abstractarray.jl:79-82; doc/src/manual/types.md:60-79",
-    status := .proven, prop := ``AxesRejectsNonIntegerBeforeEffects, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1AxesNonintegerFirst_proven,
+    status := .proven, prop := ``AxesRejectsNonIntegerBeforeEffects, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1AxesNonintegerFirst_proven,
     notes := "Quantifies all external callback outcomes and effects, without supplying a comparison or array correctness law." },
   { id := "abstractarray-axes-condition-type-safety", juliaFile := "base/abstractarray.jl",
     juliaFns := ["axes(A::AbstractArray{T,N}, d)@79"],
     statement := "The axes comparison must return Bool; a non-Bool raises TypeError after comparison effects and before array access, while a comparison exception and its effects propagate unchanged.",
     source := "base/abstractarray.jl:79-82; doc/src/manual/control-flow.md:180-191 (Bool conditions)",
-    status := .proven, prop := ``AxesConditionTypeSafety, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1AxesConditionTypeSafety_proven,
+    status := .proven, prop := ``AxesConditionTypeSafety, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1AxesConditionTypeSafety_proven,
     notes := "Comparison is the existing dispatch boundary. The original Integer carrier and rank carrier are unrestricted." },
   { id := "abstractarray-axes-original-index-effects", juliaFile := "base/abstractarray.jl",
     juliaFns := ["axes(A::AbstractArray{T,N}, d)@79"],
     statement := "Axes indexing retains the original Integer dimension without narrowing, executes comparison then axes then getter at most once each, preserves selected accessor results/exceptions/effects, and obtains the trailing singleton without reading array metadata.",
     source := "base/abstractarray.jl:49-82; doc/src/manual/interfaces.md:230-233; index and effect provenance invariant",
-    status := .proven, prop := ``AxesOriginalIndexAndEffects, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1AxesOriginalIndexEffects_proven,
+    status := .proven, prop := ``AxesOriginalIndexAndEffects, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1AxesOriginalIndexEffects_proven,
     notes := "The separate event log observes arbitrary effectful interfaces. It supplies no callee correctness laws and covers wider/custom integer carriers and accessor exceptions." },
   { id := "abstractarray-keytype-bottom-rejected", juliaFile := "base/abstractarray.jl",
     juliaFns := ["keytype(::Type{Union{}}, slurp...)@193"],
     statement := "keytype(Union{}, ...) always raises ArgumentError and never returns a type token, independently of optional argument payloads.",
     source := "base/abstractarray.jl:173-193,244; Union{} has no elements invariant",
-    status := .proven, prop := ``BottomKeytypeRejected, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1KeytypeBottomRejected_proven,
+    status := .proven, prop := ``BottomKeytypeRejected, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1KeytypeBottomRejected_proven,
     notes := "The model executes the existing eltypeBottom callee. The property concerns the exception class, not its exact message." },
   { id := "abstractarray-valtype-bottom-rejected", juliaFile := "base/abstractarray.jl",
     juliaFns := ["valtype(::Type{Union{}}, slurp...)@199"],
     statement := "valtype(Union{}, ...) always raises ArgumentError and never returns a type token, independently of optional argument payloads.",
     source := "base/abstractarray.jl:199-217,244; Union{} has no elements invariant",
-    status := .proven, prop := ``BottomValtypeRejected, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1ValtypeBottomRejected_proven,
+    status := .proven, prop := ``BottomValtypeRejected, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1ValtypeBottomRejected_proven,
     notes := "The model executes the existing eltypeBottom callee. No assumed callee law or exact message restatement is used." },
   { id := "abstractarray-ndims-value-native-type", juliaFile := "base/abstractarray.jl",
     juliaFns := ["ndims(::AbstractArray{T,N})@278"],
     statement := "ndims returns exactly the selected native Int rank, including negative values and extrema, and rejects every non-Int static rank parameter with TypeError.",
     source := "base/abstractarray.jl:264-278; base/boot.jl:62; doc/src/manual/types.md:60-79,1666-1670",
-    status := .proven, prop := ``NdimsValueNativeTypeSafety, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1NdimsValueNativeType_proven,
+    status := .proven, prop := ``NdimsValueNativeTypeSafety, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1NdimsValueNativeType_proven,
     notes := "No nonnegative-rank premise. This entry covers the value method only; the type overload's potentially unbound N remains separate." }
 ]
 
@@ -15806,7 +17848,7 @@ def DefaultAxesTypedComponentsAccounting : Prop :=
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group3
+namespace JuliaLean.Derived.Topic9.Group3
 
 open JuliaLean
 open JuliaLean.base.abstractarray (ArrayError I64 int tupleGet)
@@ -15922,9 +17964,9 @@ theorem Models1G1SizeDimTypedMetadata_proven :
               · rfl
               · exact sizeDimPureResult_meaning sizes native
 
-end JuliaLean.ChatGPT.Batch9.Group3
+end JuliaLean.Derived.Topic9.Group3
 
-namespace JuliaLean.ChatGPT.Batch9.Group3
+namespace JuliaLean.Derived.Topic9.Group3
 
 open JuliaLean
 open JuliaLean.base.abstractarray (ArrayError)
@@ -16099,7 +18141,7 @@ theorem Models1G1DefaultAxesTypedComponents_proven :
               simp only [List.map_append, List.map_cons, List.map_nil, events]
               rfl
 
-end JuliaLean.ChatGPT.Batch9.Group3
+end JuliaLean.Derived.Topic9.Group3
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -16110,13 +18152,13 @@ def entriesSizeAxes : List Entry := [
     juliaFns := ["size(t::AbstractArray, dim)@42"],
     statement := "Dimension size returns the original in-rank size component without changing its Julia type, returns native Int one for trailing dimensions, and performs conversion/assertion then size before a nonpositive-index BoundsError, preserving every selected error and state effect.",
     source := "base/abstractarray.jl:20-46; base/range.jl:706; dimension-position/type/effect invariant",
-    status := .proven, prop := ``SizeDimTypedMetadataAccounting, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1SizeDimTypedMetadata_proven,
+    status := .proven, prop := ``SizeDimTypedMetadataAccounting, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1SizeDimTypedMetadata_proven,
     notes := "Size components retain their Julia types and dimension conversion enforces the explicit Int assertion. Conversion and size remain runtime boundaries; no callee correctness is assumed. Tuple arity is native-representable, and literal one has its native Int tag." },
   { id := "abstractarray-default-axes-typed-components", juliaFile := "base/abstractarray.jl",
     juliaFns := ["axes(A)@100"],
     statement := "Default axes passes original size components unchanged to unchecked_oneto in order, preserves output positions and length on a complete map, stops at the first selected error, and retains all preceding state effects, including the empty tuple case.",
     source := "base/abstractarray.jl:85-103; base/range.jl:706; original-component/map-position invariant",
-    status := .proven, prop := ``DefaultAxesTypedComponentsAccounting, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1DefaultAxesTypedComponents_proven,
+    status := .proven, prop := ``DefaultAxesTypedComponentsAccounting, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1DefaultAxesTypedComponents_proven,
     notes := "Generic carriers retain wider or heterogeneous size and axis types. Selected size/unchecked_oneto remain the existing interfaces, with the inherited tuple-map allocation abstraction; arbitrary callees are not implemented or assumed correct." }
 ]
 
@@ -16306,7 +18348,7 @@ def EltypeStaticBindingProvenance : Prop :=
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group3
+namespace JuliaLean.Derived.Topic9.Group3
 
 open JuliaLean
 open JuliaLean.base.abstractarray (ArrayError I64 int tupleGet)
@@ -16401,7 +18443,7 @@ theorem Models1G1KeytypeArrayRankProvenance_proven :
       [KeytypeCall.ndims arrayType, KeytypeCall.applyCartesianIndex rank]
       ((applyCartesian rank).run afterRank)
 
-end JuliaLean.ChatGPT.Batch9.Group3
+end JuliaLean.Derived.Topic9.Group3
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -16412,7 +18454,7 @@ def entriesKeytype : List Entry := [
     juliaFns := ["keytype(A::Type{<:AbstractArray})@195"],
     statement := "Completed array-type keytype observations record one ndims call with the original runtime type and, on rank success, one CartesianIndex application to the actual typed rank; the first failure stops later calls, completed results/errors/effects are preserved, and selected divergence yields no final observation.",
     source := "base/abstractarray.jl:173-195; base/multidimensional.jl:75-78; selected-call provenance invariant",
-    status := .proven, prop := ``KeytypeArrayRankProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1KeytypeArrayRankProvenance_proven,
+    status := .proven, prop := ``KeytypeArrayRankProvenance, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1KeytypeArrayRankProvenance_proven,
     notes := "Both selected-call boundaries pre-existed. Generic runtime/error carriers retain non-native rank results and UndefVarError without a new shared error kind. This does not implement ndims@279 or Core.apply_type, and assumes no callee correctness law." }
 ]
 
@@ -16421,19 +18463,19 @@ def entriesTypes : List Entry := [
     juliaFns := ["valtype(A::Type{<:AbstractArray})@217"],
     statement := "Array-type valtype calls the selected eltype method exactly once with the original runtime type and preserves every result, exception and state effect, including effects before an exception; a divergent selected call remains divergent.",
     source := "base/abstractarray.jl:201-205,217; selected-call provenance invariant",
-    status := .proven, prop := ``ValtypeSelectedEltypeProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1ValtypeSelectedEltypeProvenance_proven,
+    status := .proven, prop := ``ValtypeSelectedEltypeProvenance, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1ValtypeSelectedEltypeProvenance_proven,
     notes := "The selected eltype method remains external; its correctness, type-valued result and termination are not assumed." },
   { id := "abstractarray-eltype-value-selected-type-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["eltype(x)@245"],
     statement := "The value convenience eltype method requests the selected type method exactly once at typeof(x) and preserves its complete successful or exceptional result and state effects, as well as divergence.",
     source := "base/abstractarray.jl:224-230,245; selected-call provenance invariant",
-    status := .proven, prop := ``EltypeValueSelectedTypeProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1EltypeValueSelectedTypeProvenance_proven,
+    status := .proven, prop := ``EltypeValueSelectedTypeProvenance, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1EltypeValueSelectedTypeProvenance_proven,
     notes := "typeof remains the existing pure runtime observation. Arbitrary selected-eltype outcomes are included without a correctness-law callback." },
   { id := "abstractarray-eltype-static-binding-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["eltype(::Type{<:AbstractArray{E}})@246"],
     statement := "Array-type eltype conserves every bound static E parameter exactly, including admissible non-type values, and returns Any when E is unbound; it adds no type assertion or conversion.",
     source := "base/abstractarray.jl:224-230,246; base/boot.jl:62; doc/src/manual/types.md:1666-1670",
-    status := .proven, prop := ``EltypeStaticBindingProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1EltypeStaticBindingProvenance_proven,
+    status := .proven, prop := ``EltypeStaticBindingProvenance, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1EltypeStaticBindingProvenance_proven,
     notes := "The input is already-validated static binding metadata, not an arbitrary object proposed as a legal type parameter. No external callee or correctness assumption is involved." }
 ]
 
@@ -16953,7 +18995,7 @@ def TrailingSizeHeterogeneousMapAccounting : Prop :=
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group3
+namespace JuliaLean.Derived.Topic9.Group3
 
 open JuliaLean
 open JuliaLean.base.abstractarray (ArrayError I64)
@@ -17404,7 +19446,7 @@ theorem Models1G1RequireOneBasedObservation_proven :
         exact Or.inr ⟨observed,
           "offset arrays are not supported but got an array with index other than 1", rfl⟩
 
-end JuliaLean.ChatGPT.Batch9.Group3
+end JuliaLean.Derived.Topic9.Group3
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -17415,25 +19457,25 @@ def entriesOffset : List Entry := [
     juliaFns := ["has_offset_axes(A)"],
     statement := "Generic has_offset_axes returns false exactly after observing all axes start at one, or stops at the first non-one start or earlier failure, retaining the reached state and exception class.",
     source := "base/abstractarray.jl:106-115; base/anyall.jl:159-168 (documented offset predicate and evaluation-order invariant)",
-    status := .proven, prop := ``OffsetGenericEarliestObservation, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1OffsetGenericObservation_proven,
+    status := .proven, prop := ``OffsetGenericEarliestObservation, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1OffsetGenericObservation_proven,
     notes := "Full outcomes at the existing axes/first/Int runtime boundary; native-Int assertion failures and nonstandard starts are included. Stateful interface computations need no assumed correctness law. No assertion that the boundary implements arbitrary Julia methods." },
   { id := "abstractarray-offset-many-observation", juliaFile := "base/abstractarray.jl",
     juliaFns := ["has_offset_axes(A, As...)"],
     statement := "A nonempty argument tuple is evaluated in order through the earliest true or failing unary offset observation; later arguments are untouched, false requires all arguments, and the reached state is preserved.",
     source := "base/abstractarray.jl:106-122 (short-circuit equivalence and source evaluation-order invariant)",
-    status := .proven, prop := ``OffsetManyEarliestObservation, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1OffsetManyObservation_proven,
+    status := .proven, prop := ``OffsetManyEarliestObservation, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1OffsetManyObservation_proven,
     notes := "Known Base unary dispatch plus the explicit Bool-valued custom unary boundary; native-sized heterogeneous tuples, conversion errors, assertion errors and persistent state are quantified. No arbitrary multiargument method redefinitions are claimed." },
   { id := "abstractarray-require-one-based-observation", juliaFile := "base/abstractarray.jl",
     juliaFns := ["require_one_based_indexing(A...)"],
     statement := "require_one_based_indexing returns true after every argument is observed one-based, raises ArgumentError at the first offset observation, and propagates earlier failures with their state; this includes the empty argument tuple.",
     source := "base/abstractarray.jl:125-135 (documented ArgumentError and first-failure invariant)",
-    status := .proven, prop := ``RequireOneBasedEarliestObservation, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1RequireOneBasedObservation_proven,
+    status := .proven, prop := ``RequireOneBasedEarliestObservation, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1RequireOneBasedObservation_proven,
     notes := "Unconditional specification of all success/error outcomes at the explicit runtime boundary, with state retained across exceptions; it does not assume the documented error promise overrides an earlier conversion failure." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean.base.abstractarray (ArrayError)
 open JuliaLean.Proofs.base.abstractarray.Models1Group1
@@ -17673,7 +19715,7 @@ theorem Models1G1TrailingsizeHeterogeneousMap_proven :
           congrArg (fun calls => calls ++ [TrailingCall.product lengths result]) outcomeLaw.2
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -17684,37 +19726,37 @@ def entriesInterfaces : List Entry := [
     juliaFns := ["axes1(iter)@142"],
     statement := "The iterator axes fallback preserves the original length payload, calls checked oneto exactly once after length succeeds, and preserves every selected result, exception and state effect.",
     source := "base/abstractarray.jl:142; selected-call dataflow/state conservation invariant",
-    status := .proven, prop := ``Axes1IteratorLengthProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1Axes1IteratorTypedLength_proven,
+    status := .proven, prop := ``Axes1IteratorLengthProvenance, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1Axes1IteratorTypedLength_proven,
     notes := "Length and axis carriers are unrestricted existing runtime-interface payloads; no numeric callee law or native-Int conversion is assumed." },
   { id := "abstractarray-eachindex-linear-typed-length", juliaFile := "base/abstractarray.jl",
     juliaFns := ["eachindex(::IndexLinear, A::AbstractArray)@395"],
     statement := "Linear eachindex passes the actual length to checked oneto without narrowing, stops on the first exception, and preserves the selected axis result and all earlier state effects.",
     source := "base/abstractarray.jl:338-395; doc/src/manual/interfaces.md:214-233; dataflow/state conservation invariant",
-    status := .proven, prop := ``EachindexLinearLengthProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1EachindexLinearTypedLength_proven,
+    status := .proven, prop := ``EachindexLinearLengthProvenance, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1EachindexLinearTypedLength_proven,
     notes := "A boundary-model invariant; no correctness of custom length or oneto methods is assumed." },
   { id := "abstractarray-first-vector-typed-slice", juliaFile := "base/abstractarray.jl",
     juliaFns := ["first(v::AbstractVector, n::Integer)@507"],
     statement := "Vector prefix selection validates the effectful negative comparison first, then reads firstindex and checked length before minimum/range/indexing, conserving original typed arguments, all intermediate payloads, the first exception class and state effects.",
     source := "base/abstractarray.jl:480-510; doc/src/manual/control-flow.md:378-386; selected-call provenance invariant",
-    status := .proven, prop := ``FirstVectorTypedSliceAccounting, thm := some ``JuliaLean.ChatGPT.Batch9.Group3.Models1G1FirstVectorTypedSlice_proven,
+    status := .proven, prop := ``FirstVectorTypedSliceAccounting, thm := some ``JuliaLean.Derived.Topic9.Group3.Models1G1FirstVectorTypedSlice_proven,
     notes := "Negative true gives ArgumentError; non-Bool gives TypeError. No positivity/success premise or correctness law narrows the interface outcome domain." },
   { id := "abstractarray-last-iterable-distinct-result", juliaFile := "base/abstractarray.jl",
     juliaFns := ["last(itr, n::Integer)@555"],
     statement := "Iterable suffix selection conserves each result through reverse iterator, take, collect and reverse!, preserving the original requested integer, reverse!'s potentially distinct result type, and all exceptions and state effects.",
     source := "base/abstractarray.jl:533-555; selected-call provenance invariant",
-    status := .proven, prop := ``LastIterableDistinctResultAccounting, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G1LastIterableDistinctResult_proven,
+    status := .proven, prop := ``LastIterableDistinctResultAccounting, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G1LastIterableDistinctResult_proven,
     notes := "The selected iterator/collection/reversal callees remain the existing explicit boundary. Mutation before an exception is retained." },
   { id := "abstractarray-last-vector-typed-slice", juliaFile := "base/abstractarray.jl",
     juliaFns := ["last(v::AbstractVector, n::Integer)@557"],
     statement := "Vector suffix selection validates the effectful negative comparison first, then reads lastindex and checked length before minimum/stop-range/indexing, conserving original typed arguments, all selected results, the first exception and state effects.",
     source := "base/abstractarray.jl:533-560; doc/src/manual/control-flow.md:378-386; selected-call provenance invariant",
-    status := .proven, prop := ``LastVectorTypedSliceAccounting, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G1LastVectorTypedSlice_proven,
+    status := .proven, prop := ``LastVectorTypedSliceAccounting, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G1LastVectorTypedSlice_proven,
     notes := "Requested count, checked length and min result have distinct carriers; the property includes all comparison and accessor failures." },
   { id := "abstractarray-trailingsize-heterogeneous-map", juliaFile := "base/abstractarray.jl",
     juliaFns := ["trailingsize(inds::Indices)@634"],
     statement := "Whole-tuple trailing size maps original axes left to right before one product call, conserves heterogeneous length payloads and the independently typed product result, preserves errors/effects, and passes an empty tuple to prod for empty input.",
     source := "base/abstractarray.jl:634-637; tuple-map/product dataflow invariant",
-    status := .proven, prop := ``TrailingSizeHeterogeneousMapAccounting, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G1TrailingsizeHeterogeneousMap_proven,
+    status := .proven, prop := ``TrailingSizeHeterogeneousMapAccounting, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G1TrailingsizeHeterogeneousMap_proven,
     notes := "Native tuple arity is required by representation. Retains the existing mapM boundary; tuple.jl:394-401 intermediate allocation and selected prod arithmetic are not implemented here." }
 ]
 
@@ -17796,7 +19838,7 @@ def ShapeMapBeforeAssertion : Prop :=
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean.base.abstractarray (ArrayError)
 open JuliaLean.Proofs.base.abstractarray.Models1Group1
@@ -17952,7 +19994,7 @@ theorem Models1G1ShapeMapBeforeAssertion_proven :
           exact mapLaw
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -17963,7 +20005,7 @@ def entriesShape : List Entry := [
     juliaFns := ["to_shape(dims::DimsOrInds)"],
     statement := "Mixed shape tuple conversion retains converted element positions, propagates the first leaf exception with its state, and checks the complete mapped tuple's DimsOrInds membership only after every conversion succeeds; an earlier out-of-union result cannot hide a later leaf error.",
     source := "base/abstractarray.jl:838; base/array.jl:40-42 (internal type-assertion and evaluation-order invariant)",
-    status := .proven, prop := ``ShapeMapBeforeAssertion, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G1ShapeMapBeforeAssertion_proven,
+    status := .proven, prop := ``ShapeMapBeforeAssertion, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G1ShapeMapBeforeAssertion_proven,
     notes := "All outcomes over native-arity tuples at the existing selected-leaf-dispatch boundary. Flat indexed traces are independent of the model's mapM/assertion recursion. No conversion correctness law is assumed; no public to_shape API promise is invented." }
 ]
 
@@ -17995,7 +20037,7 @@ def SizeToStridesTupleStructure : Prop :=
 
 end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean.base.abstractarray (ArrayError)
 open JuliaLean.Proofs.base.abstractarray.Models1Group1
@@ -18070,7 +20112,7 @@ theorem Models1G1SizeToStridesTupleStructure_proven :
         exact resultStructure.2 nonemptyDimensions
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
 namespace JuliaLean.Proofs.base.abstractarray.Models1Group1
 
@@ -18081,7 +20123,7 @@ def entriesStrideHelper : List Entry := [
     juliaFns := ["size_to_strides(s, d, sz...)@609"],
     statement := "Every successful size_to_strides call returns one stride per supplied dimension and preserves the original starting stride as its first component when at least one dimension is supplied.",
     source := "base/abstractarray.jl:609-611; tuple cardinality and initial-component invariant",
-    status := .proven, prop := ``SizeToStridesTupleStructure, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G1SizeToStridesTupleStructure_proven,
+    status := .proven, prop := ``SizeToStridesTupleStructure, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G1SizeToStridesTupleStructure_proven,
     notes := "Internal source invariant over all native-arity argument tuples and arbitrary selected multiplication outcomes. No arithmetic correctness or successful-execution premise restricts the input domain." }
 ]
 
@@ -18089,7 +20131,6 @@ end JuliaLean.Proofs.base.abstractarray.Models1Group1
 
 namespace JuliaLean.Proofs.base.abstractarray
 
-/-- New unproved model-batch entries only; the existing entries list is unchanged. -/
 def entriesModels1Group1 : List JuliaLean.Registry.Entry :=
   Models1Group1.entriesCore ++ Models1Group1.entriesSizeAxes ++
     Models1Group1.entriesKeytype ++ Models1Group1.entriesTypes ++
@@ -18098,7 +20139,7 @@ def entriesModels1Group1 : List JuliaLean.Registry.Entry :=
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
@@ -18109,7 +20150,7 @@ def IndexAxes3167Failure : Prop := ∀ (A Axis I R World : Type)
     (convert : Axis → Tuple I → ExceptT ArrayError (StateM World) R)
     (a : A) (indices : Tuple I) (before after : World) (error : ArrayError),
   (axes a).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.sub2indArray axes convert a indices).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.sub2indArray axes convert a indices).run before =
     (.error error, after)
 
 /-- Axis-query failure stops coordinate conversion and preserves its post-state. -/
@@ -18118,7 +20159,7 @@ def IndexAxes3172Failure : Prop := ∀ (A Axis I R World : Type)
     (convert : Axis → I → ExceptT ArrayError (StateM World) R)
     (a : A) (index : I) (before after : World) (error : ArrayError),
   (axes a).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.ind2subArray axes convert a index).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.ind2subArray axes convert a index).run before =
     (.error error, after)
 
 /-- The origin of a zero-dimensional index space has native linear index one. -/
@@ -18149,7 +20190,7 @@ def Sub2indVectorsAmbiguousError : Prop := ∀ (Axis V R : Type) (axis : Axis) (
 /-- Integer dimensions multiply the original stride and dimension in that order. -/
 def NextLIntegerSelected : Prop := ∀ (L I R : Type) (stride : L) (length : I),
   OneCall (R := R) (stride, length)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.nextLInteger (fun l n => selected (l, n)) stride length)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.nextLInteger (fun l n => selected (l, n)) stride length)
 
 /-- A failing selected axis length stops stride multiplication and preserves state. -/
 def NextL3205LengthFailure : Prop := ∀ (L Axis Length R World : Type)
@@ -18157,7 +20198,7 @@ def NextL3205LengthFailure : Prop := ∀ (L Axis Length R World : Type)
     (multiply : L → Length → ExceptT ArrayError (StateM World) R)
     (stride : L) (axis : Axis) (before after : World) (error : ArrayError),
   (length axis).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.nextLRange length multiply stride axis).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.nextLRange length multiply stride axis).run before =
     (.error error, after)
 
 /-- A failing selected axis length stops stride multiplication and preserves state. -/
@@ -18166,13 +20207,13 @@ def NextL3206LengthFailure : Prop := ∀ (L Axis Length R World : Type)
     (multiply : L → Length → ExceptT ArrayError (StateM World) R)
     (stride : L) (axis : JuliaLean.base.indices.Slice Axis) (before after : World) (error : ArrayError),
   (length axis.indices).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.nextLSlice length multiply stride axis).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.nextLSlice length multiply stride axis).run before =
     (.error error, after)
 
 /-- Integer-sized dimensions subtract native one from the original index, without converting that index. -/
 def OffsetinIntegerSelected : Prop := ∀ (I L R : Type) (index : I) (length : L),
   OneCall (R := R) (index, int 1)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.offsetinInteger (fun i one => selected (i, one)) index length)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.offsetinInteger (fun i one => selected (i, one)) index length)
 
 /-- First-axis lookup errors stop index arithmetic and preserve all prior effects. -/
 def RangeIndex3208FirstFailure : Prop := ∀ (I Axis First R World : Type)
@@ -18180,7 +20221,7 @@ def RangeIndex3208FirstFailure : Prop := ∀ (I Axis First R World : Type)
     (subtract : I → First → ExceptT ArrayError (StateM World) R)
     (index : I) (axis : Axis) (before after : World) (error : ArrayError),
   (first axis).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.offsetinRange first subtract index axis).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.offsetinRange first subtract index axis).run before =
     (.error error, after)
 
 /-- First-axis lookup errors stop index arithmetic and preserve all prior effects. -/
@@ -18189,35 +20230,35 @@ def RangeIndex3232FirstFailure : Prop := ∀ (I Axis First R World : Type)
     (add : I → First → ExceptT ArrayError (StateM World) R)
     (index : I) (axis : Axis) (before after : World) (error : ArrayError),
   (first axis).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.lookupRange first add index axis).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.lookupRange first add index axis).run before =
     (.error error, after)
 
 /-- Integer-sized dimensions add native one to the original index without narrowing its runtime type. -/
 def LookupIntegerSelected : Prop := ∀ (I D R : Type) (index : I) (dim : D),
   OneCall (R := R) (index, int 1)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.lookupInteger (fun i one => selected (i, one)) index dim)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.lookupInteger (fun i one => selected (i, one)) index dim)
 
 /-- The empty recursive axis tail returns exactly one coordinate on success. -/
 def Ind2subRecurseEmptyArity : Prop := ∀ (I R : Type) (add : I → I64 → Result R)
     (index : I) (coordinates : List R),
-  JuliaLean.base.abstractarray.Completion20261105.ind2subRecurseEmpty add index = .ok coordinates →
+  JuliaLean.base.abstractarray.CompletionSectionC.ind2subRecurseEmpty add index = .ok coordinates →
     coordinates.length = 1
 
 /-- The final axis returns exactly one coordinate on success. -/
 def Ind2subRecurseLastArity : Prop := ∀ (Axis I R : Type) (lookup : I → Axis → Result R)
     (axes : {tuple : Tuple Axis // tuple.values.length = 1}) (index : I) (coordinates : List R),
-  JuliaLean.base.abstractarray.Completion20261105.ind2subRecurseLast lookup axes index = .ok coordinates →
+  JuliaLean.base.abstractarray.CompletionSectionC.ind2subRecurseLast lookup axes index = .ok coordinates →
     coordinates.length = 1
 
 /-- Vectorized conversion preserves the axes and every vector argument in order, including arbitrary selected errors and state. -/
 def Sub2indVectors3238Selected : Prop := ∀ (Axis V R : Type) (axis : Axis) (first : V) (rest : Tuple V),
   OneCall (R := R) (axis, first, rest)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.sub2indVectorsOneTo (fun ax v rest => selected (ax, v, rest)) axis first rest)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.sub2indVectorsOneTo (fun ax v rest => selected (ax, v, rest)) axis first rest)
 
 /-- Vectorized conversion preserves the axes and every vector argument in order, including arbitrary selected errors and state. -/
 def Sub2indVectors3240Selected : Prop := ∀ (Axis V R : Type) (axis : Axis) (first : V) (rest : Tuple V),
   OneCall (R := R) (axis, first, rest)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.sub2indVectors (fun ax v rest => selected (ax, v, rest)) axis first rest)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.sub2indVectors (fun ax v rest => selected (ax, v, rest)) axis first rest)
 
 /-- Successful vector-coordinate filling returns the original output object. -/
 def Sub2indFillReturnsOutput : Prop := ∀ (Out Axes Indices I V E StoreResult : Type)
@@ -18225,7 +20266,7 @@ def Sub2indFillReturnsOutput : Prop := ∀ (Out Axes Indices I V E StoreResult :
     (convert : Axes → I → V → Result E) (setindex : Out → I → E → Result StoreResult)
     (out : Out) (axes : Axes) (indices : Indices) (vectors : V) (returned : Out),
   letI := iteration
-  JuliaLean.base.abstractarray.Completion20261105.sub2indFill convert setindex out axes indices vectors =
+  JuliaLean.base.abstractarray.CompletionSectionC.sub2indFill convert setindex out axes indices vectors =
     .ok returned → returned = out
 
 /-- Array slice assignment returns the assigned array, regardless of setter return values. -/
@@ -18237,13 +20278,13 @@ def ConcatenateArrayAssignmentValue : Prop := ∀ (Dest A I Ret : Type)
 def MapInplaceManyEmptyAssertion : Prop := ∀ (Fn A Source R : Type)
     (mapN : Fn → A → Tuple Source → Result R) (f : Fn) (dest : A) (arrays : Tuple Source),
   arrays.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.mapInplaceMany mapN f dest arrays =
+    JuliaLean.base.abstractarray.CompletionSectionC.mapInplaceMany mapN f dest arrays =
       .error (.assertionError message)
 
 /-- Self-mapping passes the same array as both destination and source and retains the original function object. -/
 def MapInplaceSelfSelected : Prop := ∀ (Fn A R : Type) (f : Fn) (array : A),
   OneCall (R := R) (f, array, array)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.mapInplaceSelf (fun f d s => selected (f, d, s)) f array)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.mapInplaceSelf (fun f d s => selected (f, d, s)) f array)
 
 /-- The first selected push runs before the remaining pushes and preserves its first failure and world. -/
 def Push3679FirstFailure : Prop := ∀ (A B R X Y Rest World : Type)
@@ -18276,161 +20317,161 @@ def Push3682FirstFailure : Prop := ∀ (A B R X Y Rest World : Type)
 /-- The default size hint preserves the exact original array object. -/
 def SizeHintIdentity : Prop := ∀ (A Hint : Type) (a : A) (hint : Hint), sizeHint a hint = a
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch5 : List Entry := [
+def entriesTopic5 : List Entry := [
   { id := "abstractarray-completion-3167", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3167"],
     statement := "Axis-query failure stops coordinate conversion and preserves its post-state.",
     source := "base/abstractarray.jl:3167-3170 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``IndexAxes3167Failure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3167_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.sub2indArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``IndexAxes3167Failure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3167_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.sub2indArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3172", juliaFile := "base/abstractarray.jl", juliaFns := ["_ind2sub@3172"],
     statement := "Axis-query failure stops coordinate conversion and preserves its post-state.",
     source := "base/abstractarray.jl:3172-3175 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``IndexAxes3172Failure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3172_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.ind2subArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``IndexAxes3172Failure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3172_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.ind2subArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3178", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3178"],
     statement := "The origin of a zero-dimensional index space has native linear index one.",
     source := "base/abstractarray.jl:3178-3178 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indEmptyOrigin, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3178_proven,
+    status := .proven, prop := ``Sub2indEmptyOrigin, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3178_proven,
     notes := "Model: JuliaLean.base.abstractarray.sub2indEmpty. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3179", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3179"],
     statement := "Omitting coordinates selects the first native linear index for every dimensions tuple.",
     source := "base/abstractarray.jl:3179-3179 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indDimsOrigin, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3179_proven,
+    status := .proven, prop := ``Sub2indDimsOrigin, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3179_proven,
     notes := "Model: JuliaLean.base.abstractarray.sub2indDimsNoIndices. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3180", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3180"],
     statement := "Omitting coordinates selects the first native linear index for every axes tuple.",
     source := "base/abstractarray.jl:3180-3180 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indAxesOrigin, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3180_proven,
+    status := .proven, prop := ``Sub2indAxesOrigin, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3180_proven,
     notes := "Model: JuliaLean.base.abstractarray.sub2indAxesNoIndices. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3188", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3188"],
     statement := "Ambiguous one-dimensional axes reject integer coordinate tuples.",
     source := "base/abstractarray.jl:3188-3189 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indAmbiguousError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3188_proven,
+    status := .proven, prop := ``Sub2indAmbiguousError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3188_proven,
     notes := "Model: JuliaLean.base.abstractarray.sub2indAmbiguousOneDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3204", juliaFile := "base/abstractarray.jl", juliaFns := ["nextL@3204"],
     statement := "Integer dimensions multiply the original stride and dimension in that order.",
     source := "base/abstractarray.jl:3204-3204 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``NextLIntegerSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3204_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.nextLInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``NextLIntegerSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3204_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.nextLInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3205", juliaFile := "base/abstractarray.jl", juliaFns := ["nextL@3205"],
     statement := "A failing selected axis length stops stride multiplication and preserves state.",
     source := "base/abstractarray.jl:3205-3205 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``NextL3205LengthFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3205_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.nextLRange. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``NextL3205LengthFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3205_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.nextLRange. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3206", juliaFile := "base/abstractarray.jl", juliaFns := ["nextL@3206"],
     statement := "A failing selected axis length stops stride multiplication and preserves state.",
     source := "base/abstractarray.jl:3206-3206 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``NextL3206LengthFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3206_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.nextLSlice. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``NextL3206LengthFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3206_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.nextLSlice. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3207", juliaFile := "base/abstractarray.jl", juliaFns := ["offsetin@3207"],
     statement := "Integer-sized dimensions subtract native one from the original index, without converting that index.",
     source := "base/abstractarray.jl:3207-3207 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``OffsetinIntegerSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3207_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.offsetinInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``OffsetinIntegerSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3207_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.offsetinInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3208", juliaFile := "base/abstractarray.jl", juliaFns := ["offsetin@3208"],
     statement := "First-axis lookup errors stop index arithmetic and preserve all prior effects.",
     source := "base/abstractarray.jl:3208-3208 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``RangeIndex3208FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3208_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.offsetinRange. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``RangeIndex3208FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3208_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.offsetinRange. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3213", juliaFile := "base/abstractarray.jl", juliaFns := ["_ind2sub@3213"],
     statement := "Ambiguous one-dimensional axes reject integer linear indices.",
     source := "base/abstractarray.jl:3213-3214 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Ind2subAmbiguousError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3213_proven,
+    status := .proven, prop := ``Ind2subAmbiguousError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3213_proven,
     notes := "Model: JuliaLean.base.abstractarray.ind2subAmbiguousOneDim. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3215", juliaFile := "base/abstractarray.jl", juliaFns := ["_ind2sub@3215"],
     statement := "A OneTo axis returns one unchanged coordinate, including nonnative integer values.",
     source := "base/abstractarray.jl:3215-3215 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Ind2subOneToSingleton, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3215_proven,
+    status := .proven, prop := ``Ind2subOneToSingleton, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3215_proven,
     notes := "Model: JuliaLean.base.abstractarray.ind2subOneTo. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3217", juliaFile := "base/abstractarray.jl", juliaFns := ["_ind2sub_recurse@3217"],
     statement := "The empty recursive axis tail returns exactly one coordinate on success.",
     source := "base/abstractarray.jl:3217-3217 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Ind2subRecurseEmptyArity, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3217_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.ind2subRecurseEmpty. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Ind2subRecurseEmptyArity, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3217_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.ind2subRecurseEmpty. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3218", juliaFile := "base/abstractarray.jl", juliaFns := ["_ind2sub_recurse@3218"],
     statement := "The final axis returns exactly one coordinate on success.",
     source := "base/abstractarray.jl:3218-3221 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Ind2subRecurseLastArity, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3218_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.ind2subRecurseLast. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Ind2subRecurseLastArity, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3218_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.ind2subRecurseLast. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3231", juliaFile := "base/abstractarray.jl", juliaFns := ["_lookup@3231"],
     statement := "Integer-sized dimensions add native one to the original index without narrowing its runtime type.",
     source := "base/abstractarray.jl:3231-3231 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``LookupIntegerSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3231_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.lookupInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``LookupIntegerSelected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3231_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.lookupInteger. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3232", juliaFile := "base/abstractarray.jl", juliaFns := ["_lookup@3232"],
     statement := "First-axis lookup errors stop index arithmetic and preserve all prior effects.",
     source := "base/abstractarray.jl:3232-3232 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``RangeIndex3232FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3232_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.lookupRange. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``RangeIndex3232FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3232_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.lookupRange. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3235", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3235"],
     statement := "Ambiguous one-dimensional vector conversion raises ArgumentError.",
     source := "base/abstractarray.jl:3235-3237 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indVectorsAmbiguousError, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3235_proven,
+    status := .proven, prop := ``Sub2indVectorsAmbiguousError, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3235_proven,
     notes := "Model: JuliaLean.base.abstractarray.sub2indVectorsAmbiguous. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3238", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3238"],
     statement := "Vectorized conversion preserves the axes and every vector argument in order, including arbitrary selected errors and state.",
     source := "base/abstractarray.jl:3238-3239 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indVectors3238Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3238_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.sub2indVectorsOneTo. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Sub2indVectors3238Selected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3238_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.sub2indVectorsOneTo. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3240", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3240"],
     statement := "Vectorized conversion preserves the axes and every vector argument in order, including arbitrary selected errors and state.",
     source := "base/abstractarray.jl:3240-3241 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indVectors3240Selected, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3240_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.sub2indVectors. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Sub2indVectors3240Selected, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3240_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.sub2indVectors. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3253", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind!@3253"],
     statement := "Successful vector-coordinate filling returns the original output object.",
     source := "base/abstractarray.jl:3253-3260 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Sub2indFillReturnsOutput, thm := some `JuliaLean.ChatGPT.Batch11.Group6.AbstractarrayCompletion3253_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.sub2indFill. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Sub2indFillReturnsOutput, thm := some `JuliaLean.Derived.Topic11.Group6.AbstractarrayCompletion3253_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.sub2indFill. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3478", juliaFile := "base/abstractarray.jl", juliaFns := ["concatenate_setindex!@3478"],
     statement := "Array slice assignment returns the assigned array, regardless of setter return values.",
     source := "base/abstractarray.jl:3478-3478 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``ConcatenateArrayAssignmentValue, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3478_proven,
+    status := .proven, prop := ``ConcatenateArrayAssignmentValue, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3478_proven,
     notes := "Model: JuliaLean.base.abstractarray.concatenateSetArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3593", juliaFile := "base/abstractarray.jl", juliaFns := ["map!@3593"],
     statement := "The variadic map! dispatcher rejects the empty source tuple.",
     source := "base/abstractarray.jl:3593-3596 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``MapInplaceManyEmptyAssertion, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3593_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.mapInplaceMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``MapInplaceManyEmptyAssertion, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3593_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.mapInplaceMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3618", juliaFile := "base/abstractarray.jl", juliaFns := ["map!@3618"],
     statement := "Self-mapping passes the same array as both destination and source and retains the original function object.",
     source := "base/abstractarray.jl:3618-3618 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``MapInplaceSelfSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3618_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.mapInplaceSelf. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``MapInplaceSelfSelected, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3618_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.mapInplaceSelf. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3679", juliaFile := "base/abstractarray.jl", juliaFns := ["push!@3679"],
     statement := "The first selected push runs before the remaining pushes and preserves its first failure and world.",
     source := "base/abstractarray.jl:3679-3679 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Push3679FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3679_proven,
+    status := .proven, prop := ``Push3679FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3679_proven,
     notes := "Model: JuliaLean.base.abstractarray.pushTwo. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3680", juliaFile := "base/abstractarray.jl", juliaFns := ["push!@3680"],
     statement := "The first selected push runs before the remaining pushes and preserves its first failure and world.",
     source := "base/abstractarray.jl:3680-3680 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Push3680FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3680_proven,
+    status := .proven, prop := ``Push3680FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3680_proven,
     notes := "Model: JuliaLean.base.abstractarray.pushMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3681", juliaFile := "base/abstractarray.jl", juliaFns := ["pushfirst!@3681"],
     statement := "The first selected push runs before the remaining pushes and preserves its first failure and world.",
     source := "base/abstractarray.jl:3681-3681 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Push3681FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3681_proven,
+    status := .proven, prop := ``Push3681FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3681_proven,
     notes := "Model: JuliaLean.base.abstractarray.pushfirstTwo. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3682", juliaFile := "base/abstractarray.jl", juliaFns := ["pushfirst!@3682"],
     statement := "The first selected push runs before the remaining pushes and preserves its first failure and world.",
     source := "base/abstractarray.jl:3682-3682 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Push3682FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3682_proven,
+    status := .proven, prop := ``Push3682FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3682_proven,
     notes := "Model: JuliaLean.base.abstractarray.pushfirstMany. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3685", juliaFile := "base/abstractarray.jl", juliaFns := ["sizehint!@3685"],
     statement := "The default size hint preserves the exact original array object.",
     source := "base/abstractarray.jl:3685-3685 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``SizeHintIdentity, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3685_proven,
+    status := .proven, prop := ``SizeHintIdentity, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3685_proven,
     notes := "Model: JuliaLean.base.abstractarray.sizeHint. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 
 namespace JuliaLean.Proofs.base.abstractarray
@@ -19107,7 +21148,7 @@ open JuliaLean.Registry
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group2
@@ -19934,9 +21975,9 @@ theorem Models1G2MightaliasDataids_proven : JuliaLean.Proofs.base.abstractarray.
                                         simp [aliasTrace, StateT.run, ExceptT.run, mightaliasDataIds, mightaliasArray, g2AliasObserve_run, g2Boundary_bind, g2Boundary_pure, g2Boundary_map, Except.map, AliasStopsAfter, AliasEligible, AliasExcluded, AliasFirstError, List.append_assoc, g2Disjoint_true, g2Disjoint_false]
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group2
@@ -20585,7 +22626,7 @@ theorem Models1G2OneConstruction_proven : JuliaLean.Proofs.base.abstractarray.Mo
     exact g2OneMatrix_complete offset axes length first toInt zero similar fill write unit mat afterIdentity
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
 namespace JuliaLean.Proofs.base.abstractarray
 
@@ -20596,25 +22637,25 @@ def entriesModels1Group2 : List Entry := [
     juliaFns := ["one(::AbstractMatrix)", "oneunit(::AbstractMatrix)", "_one"],
     statement := "For both public identity constructors, allocation follows a checked zero; wrong-typed zero raises TypeError before allocation; all attempted scalar writes are diagonal identity writes to the allocated handle after fill; success returns that handle and primitive errors stop further source operations.",
     source := "base/abstractarray.jl:1222-1237; doc/src/manual/interfaces.md:211-255 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.OnePublicConstructionInvariant, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2OneConstruction_proven,
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.OnePublicConstructionInvariant, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2OneConstruction_proven,
     notes := "Protected observer over arbitrary array/index/value types and shared-world boundary actions. No callee correctness assumption; no claim that arbitrary similar/fill methods satisfy their contracts." },
   { id := "abstractarray-iterate-default-read-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["iterate(A::AbstractArray)", "iterate_starting_state", "_iterate_abstractarray"],
     statement := "The optional-argument first iteration never resumes an index iterator; a successful step returns exactly the single read at the selected index, a terminal step performs no element read, and a reader exception is retained.",
     source := "base/abstractarray.jl:1245-1259; doc/src/manual/interfaces.md:8-34,211-225 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.DefaultIterationReadProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2IterateDefaultReadProvenance_proven,
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.DefaultIterationReadProvenance, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2IterateDefaultReadProvenance_proven,
     notes := "Independent read-provenance invariant over arbitrary stateful primitive actions, including nonstandard index representations. Does not claim complete continuation-state or final-world correctness." },
   { id := "abstractarray-unaliascopy-typed-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["unaliascopy(::AbstractArray)", "_unaliascopy"],
     statement := "The public unaliascopy fallback attempts copy exactly once and preserves its world changes, returns the actual same-typed copied value, rejects a differently typed copy with ArgumentError, and propagates an original copy exception.",
     source := "base/abstractarray.jl:1570-1592; base/strings/lazy.jl:36-43; base/boot.jl:549-552 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.UnaliascopyTypedCopyProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2UnaliascopyTypedProvenance_proven,
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.UnaliascopyTypedCopyProvenance, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2UnaliascopyTypedProvenance_proven,
     notes := "Only diagnostic text is erased at the existing String-valued error channel. Type tokens are captured without rendering. No promise of correctness or independence of an arbitrary supplied copy." },
   { id := "abstractarray-mightalias-dataids", juliaFile := "base/abstractarray.jl",
     juliaFns := ["mightalias(::AbstractArray, ::AbstractArray)", "_isdisjoint"],
     statement := "For every machine-sized UInt data-id tuple and every primitive response, mightalias agrees with common-identity intersection after empty/immutable exclusions, preserves the first reachable error, and performs exactly the required ordered prefix of boundary calls.",
     source := "base/abstractarray.jl:1596-1624; doc/src/manual/interfaces.md:210-255 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.MightaliasDataIdsCorrect, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2MightaliasDataids_proven,
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group2.MightaliasDataIdsCorrect, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2MightaliasDataids_proven,
     notes := "Retains custom isempty dispatch; closes actual UInt membership and disjoint recursion. General heterogeneous Tuple membership is not claimed." },
   { id := "abstractarray-dataids-backing-segment", juliaFile := "base/abstractarray.jl",
     juliaFns := ["dataids(::Array)", "dataids(::Memory)"],
@@ -20626,32 +22667,32 @@ def entriesModels1Group2 : List Entry := [
     juliaFns := ["_checkaxs@1184", "copyto_axcheck!@1186"],
     statement := "An axes guard can succeed only with true. A successful guarded copy returns the actual single copy result after a successful comparison; a false or failing comparison prevents copying.",
     source := "base/abstractarray.jl:1184-1189 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Models1Group2.AxesGuardCopyProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2AxesGuardCopyProvenance_proven },
+    status := .proven, prop := ``Models1Group2.AxesGuardCopyProvenance, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2AxesGuardCopyProvenance_proven },
   { id := "abstractarray-unsupported-index-failure", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_getindex@1386", "_setindex!@1482"],
     statement := "Unsupported indexing dispatch never returns successfully, including arbitrary type-rendering failures and shared-state changes.",
     source := "base/abstractarray.jl:1386-1387,1482-1483 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Models1Group2.UnsupportedIndexNeverSucceeds, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2UnsupportedIndexFailure_proven },
+    status := .proven, prop := ``Models1Group2.UnsupportedIndexNeverSucceeds, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2UnsupportedIndexFailure_proven },
   { id := "abstractarray-integer-index-projection", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_to_linear_index@1398", "_to_linear_index@1399"],
     statement := "Scalar and vector linear-index projections return exactly the supplied first Integer value for every represented Integer type and every trailing tuple.",
     source := "base/abstractarray.jl:1398-1399 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Models1Group2.IntegerProjectionPreservesInput, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2IntegerIndexProjection_proven },
+    status := .proven, prop := ``Models1Group2.IntegerProjectionPreservesInput, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2IntegerIndexProjection_proven },
   { id := "abstractarray-subscript-prefix", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_to_subscript_indices@1419", "_to_subscript_indices@1424", "__to_subscript_indices@1426", "_remaining_size@1434"],
     statement := "Successful subscript padding preserves the supplied coordinate prefix, split conversion preserves its rank-length prefix, and successful remaining-size selection returns a suffix of the original axes.",
     source := "base/abstractarray.jl:1419-1434 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Models1Group2.SubscriptPrefixPreservation, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2SubscriptPrefix_proven },
+    status := .proven, prop := ``Models1Group2.SubscriptPrefixPreservation, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2SubscriptPrefix_proven },
   { id := "abstractarray-eltypeof-promotion-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["promote_eltypeof@1683", "promote_eltypeof@1684", "promote_eltypeof@1685", "promote_eltypeof@1686"],
     statement := "Successful element-type promotion returns a reflected or queried input type, an actual numeric promotion result, or the selected shared-array-element parameter; it cannot manufacture an unrelated type.",
     source := "base/abstractarray.jl:1683-1686 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Models1Group2.EltypeofPromotionProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2EltypeofPromotionProvenance_proven },
+    status := .proven, prop := ``Models1Group2.EltypeofPromotionProvenance, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2EltypeofPromotionProvenance_proven },
   { id := "abstractarray-eltype-promotion-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["promote_eltype@1692", "promote_eltype@1693"],
     statement := "Successful type promotion returns an actual value-level or type-level eltype query result, a numeric promotion result, or a selected shared element-type parameter; same-concrete-type promotion returns the actual type-level query result.",
     source := "base/abstractarray.jl:1692-1693 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Models1Group2.EltypePromotionProvenance, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G2EltypePromotionProvenance_proven }
+    status := .proven, prop := ``Models1Group2.EltypePromotionProvenance, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G2EltypePromotionProvenance_proven }
 ]
 
 end JuliaLean.Proofs.base.abstractarray
@@ -21565,7 +23606,7 @@ open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -21720,9 +23761,9 @@ theorem Models1G3ArrayAssignmentRhsEffects_proven :
       pure, EStateM.pure, h]
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -22341,9 +24382,9 @@ theorem Models1G3TypedNumericHcatOrder_proven :
           exact ⟨rfl, rfl, xs.count_eq, houtcome⟩
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 open JuliaLean JuliaLean.base.abstractarray JuliaLean.Proofs.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
 open JuliaLean.Proofs.base.abstractarray.Models1Group3
@@ -23237,9 +25278,9 @@ theorem Models1G3EmptyHvncatAllocationErrors_proven :
                   exact Or.inr (Or.inr ⟨absent, notTuples, by constructor⟩)
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 set_option maxRecDepth 2000
 set_option maxHeartbeats 400000
@@ -23338,9 +25379,9 @@ theorem g1hv_gridIntInc (n : Nat) (bound : (n : Int) + 1 ≤ (2 : Int)^63 - 1) :
   constructor <;> omega
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
 open JuliaLean.Proofs.base.abstractarray.Models1Group3
@@ -23468,9 +25509,9 @@ theorem g1hv_native_successor (position : Nat) :
   exact congrArg (fun value : I64 => value + int 1) (g1hv_native_add position 1)
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -23672,9 +25713,9 @@ theorem g11th_invalid_run {World Ty Ref E : Type}
   rfl
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -23884,9 +25925,9 @@ theorem g11th_stores_run {World Ty Ref E : Type}
               · exact G11THRun.step request rest _ events hrun
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
 open JuliaLean.Proofs.base.abstractarray.Models1Group3
@@ -24010,9 +26051,9 @@ theorem g11thCartesianExpectedPlacements {Ty Ref E : Type} (a : NativeMatrix Ty 
   simp only [Int.add_sub_cancel]
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -24383,9 +26424,9 @@ theorem g11th_loop_fill {m : Type → Type} [Monad m] [LawfulMonad m]
     g11th_source_loop runtime a xs countNative, g11th_loop_expected runtime a xs valid count]
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -24617,9 +26658,9 @@ theorem g3tg_generated_eq {m : Type → Type} [Monad m] [LawfulMonad m]
       exact walk
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
-namespace JuliaLean.ChatGPT.Batch9.Group11
+namespace JuliaLean.Derived.Topic9.Group11
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
@@ -24877,7 +26918,7 @@ theorem Models1G3TypedNumericHvcatOrder_proven :
           exact ⟨⟨"invalid Array dimensions", rfl⟩, rfl, rfl, rfl⟩
 
 
-end JuliaLean.ChatGPT.Batch9.Group11
+end JuliaLean.Derived.Topic9.Group11
 
 namespace JuliaLean.Proofs.base.abstractarray
 
@@ -24889,78 +26930,79 @@ def entriesModels1Group3 : List Entry := [
     juliaFns := ["vcat(X::T...) where {T}"],
     statement := "Preserves constructor errors; on success, homogeneous vertical concatenation produces a vector with exactly one element per argument, retaining every argument in order over the entire machine-sized tuple domain.",
     source := "base/abstractarray.jl:1703-1703; doc/src/manual/arrays.md:135-186,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousVcatContents, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3HomogeneousVcat_proven,
-    notes := "New unproved statement. Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousVcatContents, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3HomogeneousVcat_proven,
+    notes := "Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
   { id := "abstractarray-homogeneous-number-vcat",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["vcat(X::T...) where {T<:Number}"],
     statement := "Preserves constructor errors; on success, homogeneous numeric vertical concatenation produces a vector with exactly one element per argument, retaining every argument in order over the entire machine-sized tuple domain.",
     source := "base/abstractarray.jl:1704-1704; doc/src/manual/arrays.md:135-186,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousNumberVcatContents, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3HomogeneousNumberVcat_proven,
-    notes := "New unproved statement. Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousNumberVcatContents, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3HomogeneousNumberVcat_proven,
+    notes := "Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
   { id := "abstractarray-homogeneous-hcat",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["hcat(X::T...) where {T}"],
     statement := "Preserves constructor errors; on success, homogeneous horizontal concatenation produces a one-row matrix with exactly one element per argument, retaining every argument in order over the entire machine-sized tuple domain.",
     source := "base/abstractarray.jl:1705-1705; doc/src/manual/arrays.md:135-186,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousHcatContents, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3HomogeneousHcat_proven,
-    notes := "New unproved statement. Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousHcatContents, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3HomogeneousHcat_proven,
+    notes := "Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
   { id := "abstractarray-homogeneous-number-hcat",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["hcat(X::T...) where {T<:Number}"],
     statement := "Preserves constructor errors; on success, homogeneous numeric horizontal concatenation produces a one-row matrix with exactly one element per argument, retaining every argument in order over the entire machine-sized tuple domain.",
     source := "base/abstractarray.jl:1706-1706; doc/src/manual/arrays.md:135-186,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousNumberHcatContents, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3HomogeneousNumberHcat_proven,
-    notes := "New unproved statement. Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousNumberHcatContents, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3HomogeneousNumberHcat_proven,
+    notes := "Constructor errors and returned handle are retained at the explicitly documented allocation boundary; no allocator correctness premise." },
   { id := "abstractarray-typed-numeric-vcat-order",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["typed_vcat(::Type{T}, X::Number...) where {T}"],
     statement := "Typed numeric vertical concatenation requests a vector of the requested type and argument count, attempts primitive stores at one-based linear indices in argument order, propagates terminal primitive errors unchanged, retains the last primitive's resulting state even on error, and on success attempts every value and returns the allocated handle. This is a control-flow invariant at the explicit Array runtime boundary.",
     source := "base/abstractarray.jl:1720-1724,2527-2627; doc/src/manual/arrays.md:135-186,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.TypedNumericVcatOrder, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3TypedNumericVcatOrder_proven,
-    notes := "Unproved control-flow invariant over arbitrary primitive errors and state changes at the existing Array allocation/size/store boundary. No primitive correctness assumption. Successful attempts are not asserted to establish opaque memory contents; pre-store ArgumentError justification is not part of this statement." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.TypedNumericVcatOrder, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3TypedNumericVcatOrder_proven,
+    notes := "Control-flow invariant over arbitrary primitive errors and state changes at the existing Array allocation/size/store boundary. No primitive correctness assumption. Successful attempts are not asserted to establish opaque memory contents; pre-store ArgumentError justification is not part of this statement." },
   { id := "abstractarray-typed-numeric-hcat-order",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["typed_hcat(::Type{T}, X::Number...) where {T}"],
     statement := "Typed numeric horizontal concatenation requests a matrix of the requested type with one row and one column per argument, attempts primitive stores at one-based linear indices in argument order, propagates terminal primitive errors unchanged, retains the last primitive's resulting state even on error, and on success attempts every value and returns the allocated handle. This is a control-flow invariant at the explicit Array runtime boundary.",
     source := "base/abstractarray.jl:1726-1730,2527-2627; doc/src/manual/arrays.md:135-186,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.TypedNumericHcatOrder, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3TypedNumericHcatOrder_proven,
-    notes := "Unproved control-flow invariant over arbitrary primitive errors and state changes at the existing Array allocation/size/store boundary. No primitive correctness assumption. Successful attempts are not asserted to establish opaque memory contents; pre-store ArgumentError justification is not part of this statement." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.TypedNumericHcatOrder, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3TypedNumericHcatOrder_proven,
+    notes := "Control-flow invariant over arbitrary primitive errors and state changes at the existing Array allocation/size/store boundary. No primitive correctness assumption. Successful attempts are not asserted to establish opaque memory contents; pre-store ArgumentError justification is not part of this statement." },
   { id := "abstractarray-array-assignment-rhs-effects",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["_copy_or_fill!(A, inds, x::AbstractArray)"],
     statement := "The array RHS copy-or-fill helper returns the original RHS after a successful indexed store, independently of the setter return value, and preserves the exact setter post-state on success or error, including mutations before failure.",
     source := "base/abstractarray.jl:1942; base/array.jl:1012-1016 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.ArrayAssignmentRhsAndEffects, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3ArrayAssignmentRhsEffects_proven,
-    notes := "Unproved assignment-value and effect invariant. Existing indexing runtime boundary only; no assumed setter law. The original Unit-returning model is preserved unchanged." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.ArrayAssignmentRhsAndEffects, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3ArrayAssignmentRhsEffects_proven,
+    notes := "Assignment-value and effect invariant. Existing indexing runtime boundary only; no assumed setter law. The original Unit-returning model is preserved unchanged." },
   { id := "abstractarray-row-dimensions-representation",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["rows_to_dimshape(rows::Tuple{Vararg{Int}})"],
     statement := "The internal row-shape helper raises BoundsError for empty rows; otherwise its rectangular form preserves the native row count and common width, while its ragged form preserves every row width and their total modulo 2^64, including negative values and overflow.",
     source := "base/abstractarray.jl:2247; base/reduce.jl:548-557; doc/src/manual/integers-and-floating-point-numbers.md:231-249 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.RowDimensionsRepresentation, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayRowDimensionsRepresentation_proven,
-    notes := "Unproved internal representation invariant over the entire machine-sized Int64 tuple domain; no positivity/no-overflow/success assumption. Uses existing rowsToDimshape and tupleGet, with a closed native sum dependency." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.RowDimensionsRepresentation, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayRowDimensionsRepresentation_proven,
+    notes := "Internal representation invariant over the entire machine-sized Int64 tuple domain; no positivity/no-overflow/success assumption. Uses existing rowsToDimshape and tupleGet, with a closed native sum dependency." },
   { id := "abstractarray-homogeneous-numeric-hvcat-order",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["hvcat(rows::Tuple{Vararg{Int}}, xs::T...) where T<:Number"],
     statement := "The selected homogeneous numeric hvcat body validates native Matrix dimensions before raw allocation, uses the exact requested type and shape with closed array length, rejects argument-count mismatch before stores, and attempts every argument at its mathematical row-major cell on success. A later unequal row retains earlier completed rows; primitive errors are terminal and retain their post-state. Empty rows fail before allocation. The public no-argument overload is separate.",
     source := "base/abstractarray.jl:2253-2272,2207-2243; base/boot.jl:779,784-791,814-818,825-827; base/essentials.jl:12-13; doc/src/manual/arrays.md:187-206,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousNumericHvcatOrder, thm := none,
-    notes := "No complete exact proof returned. reached g1hv_fill_correct and the conditional g1hvt_contract_of_fill; remaining goal is the indexed-to-value row-loop normalization supplied as g1hvRowsNormalization; target theorem omitted." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.HomogeneousNumericHvcatOrder,
+    thm := some `JuliaLean.Derived.Topic11.Group7.homogeneousNumericHvcatOrder_proven,
+    notes := "The store trace follows the initial rows of the common width, and native dimension validation precedes allocation." },
   { id := "abstractarray-typed-numeric-hvcat-order",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["typed_hvcat(::Type{T}, rows::Tuple{Vararg{Int}}, xs::Number...) where T"],
     statement := "The selected typed numeric hvcat body validates all row widths before native constructor checks and allocation, preserves exact requested Matrix metadata, and attempts every argument at its mathematical row-major cell on success in both generated and loop execution paths. Count mismatch precedes stores; conversion/store errors are terminal and retain their post-state. No equivalence or correctness law for the opaque linear and Cartesian store primitives is assumed. Public no-value dispatch is separate.",
     source := "base/abstractarray.jl:2279-2290,2207-2243,2527-2627; base/boot.jl:784-827; base/essentials.jl:12-13; doc/src/manual/arrays.md:187-206,334-341 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.TypedNumericHvcatOrder, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3TypedNumericHvcatOrder_proven,
-    notes := "New independent unproved source-body statement. All row checks precede constructor validation and raw allocation; both generated/interpreter fill paths use closed native metadata. Actual typed linear/Cartesian stores retain conversion and failure effects at the explicit runtime boundary, without a correctness premise." },
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.TypedNumericHvcatOrder, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3TypedNumericHvcatOrder_proven,
+    notes := "Independent source-body statement. All row checks precede constructor validation and raw allocation; both generated/interpreter fill paths use closed native metadata. Actual typed linear/Cartesian stores retain conversion and failure effects at the explicit runtime boundary, without a correctness premise." },
   { id := "abstractarray-empty-hvncat-allocation-errors",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["_hvncat(dimsshape::Union{Tuple, Int}, row_first::Bool)"],
     statement := "The empty _hvncat method covers every native Int or arbitrary machine-sized Tuple dimension input. Exact type/shape errors precede allocation; valid balanced positive shapes allocate before their argument-count error; only positive scalar ranks can return arrays with exactly that many zero dimensions. At most one allocation occurs, always for Any with the exact dimension context; its exact error and post-state are retained, and row_first does not affect the result or effects.",
     source := "base/abstractarray.jl:2384,2397,2405-2415,2492-2525,2732-2742; base/boot.jl:779,782-838; base/essentials.jl:12-13; base/tuple.jl:688-693; base/ntuple.jl:65-72; base/reduce.jl:318-322,382-392,718 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.EmptyHvncatAllocationAndErrors, thm := some ``JuliaLean.ChatGPT.Batch9.Group11.Models1G3EmptyHvncatAllocationErrors_proven,
-    notes := "Independent unproved full-domain input/error and allocation-trace invariant. Native dimensions, overflow checks, length, tuple type dispatch and empty reduction are closed. The only remaining interface is raw allocation/reference; no allocator law, conversion/promotion callback, metadata callback or fill stub is supplied. Arbitrary inner tuple values are represented by their complete observable type partition. Does not claim the nonempty public hvncat overloads are complete. Allocation receives exact native dimensions as context, so rank/shape-sensitive allocation failures are representable without letting the primitive fabricate metadata. Separate VM/resource failures of prevalidation type formation and physical dimension-tuple creation remain outside the available primitives; no runtime rank limit is asserted." }
+    status := .proven, prop := ``JuliaLean.Proofs.base.abstractarray.Models1Group3.EmptyHvncatAllocationAndErrors, thm := some ``JuliaLean.Derived.Topic9.Group11.Models1G3EmptyHvncatAllocationErrors_proven,
+    notes := "Independent full-domain input/error and allocation-trace invariant. Native dimensions, overflow checks, length, tuple type dispatch and empty reduction are closed. The only remaining interface is raw allocation/reference; no allocator law, conversion/promotion callback, metadata callback or fill stub is supplied. Arbitrary inner tuple values are represented by their complete observable type partition. Does not claim the nonempty public hvncat overloads are complete. Allocation receives exact native dimensions as context, so rank/shape-sensitive allocation failures are representable without letting the primitive fabricate metadata. Separate VM/resource failures of prevalidation type formation and physical dimension-tuple creation remain outside the available primitives; no runtime rank limit is asserted." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray
@@ -25022,13 +27064,13 @@ def entriesNdimsType : List JuliaLean.Registry.Entry := [
     juliaFns := ["ndims(::Type{<:AbstractArray{<:Any,N}}) where {N}@279"],
     statement := "Array-type ndims returns precisely a bound native Int rank, including negative values and extrema, rejects every other bound rank with TypeError, and rejects an unbound rank with UndefVarError identifying N, the current UInt world age, and static-parameter scope.",
     source := "base/abstractarray.jl:264-279; base/boot.jl:500-506; base/errorshow.jl:177-190,1627-1628; doc/src/manual/types.md:60-79,1666-1670; doc/src/devdocs/ast.md:343-345",
-    status := .proven, prop := ``NdimsTypeBindingAndExceptionProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayNdimsTypeBindingExceptions_proven,
+    status := .proven, prop := ``NdimsTypeBindingAndExceptionProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayNdimsTypeBindingExceptions_proven,
     notes := "Static bindings and actual type-membership tags are runtime representation metadata, using the installed eltypeArray/TypeAssertion conventions. The source body does not implement Julia method matching. No bound-rank, Int-rank, or nonnegative-rank assumption is imposed." },
   { id := "abstractarray-ndims-type-state-isolation", juliaFile := "base/abstractarray.jl",
     juliaFns := ["ndims(::Type{<:AbstractArray{<:Any,N}}) where {N}@279"],
     statement := "Reading array-type dimension metadata leaves every ambient state unchanged, including when unbound rank metadata or a non-Int rank raises its corresponding exception.",
     source := "base/abstractarray.jl:279; independent metadata-query effect-isolation invariant",
-    status := .proven, prop := ``NdimsTypeStateIsolation, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayNdimsTypeStateIsolation_proven,
+    status := .proven, prop := ``NdimsTypeStateIsolation, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayNdimsTypeStateIsolation_proven,
     notes := "Arbitrary World and all static binding cases are quantified. Error effects remain observable through ExceptT over StateM." }
 ]
 
@@ -25383,8 +27425,8 @@ def entriesStride : List JuliaLean.Registry.Entry := [
     juliaFns := ["stride(A::AbstractArray, k::Integer)@597"],
     statement := "Across every selected array/rank/index/arithmetic/iterator implementation, stride preserves original arguments and native literals, all observed state effects, the first selected exception or non-Bool TypeError, and the actual direct-index or accumulator result; the zero-rank branch alone returns the literal Int64 one, and the trailing branch performs the source sum of products in iterator order.",
     source := "base/abstractarray.jl:597-607; doc/src/manual/interfaces.md:398-414; doc/src/manual/arrays.md:1240-1247; independent argument/state/error/accumulator provenance invariant",
-    status := .todo, prop := ``StrideDispatchAndAccumulatorProvenance, thm := none,
-    notes := "Open proof obligation: generalize observeStrideFor to an arbitrary existing event prefix, iterator state and accumulator, preserving StrideWorldContinuity, StrideArgumentConservation and StrideExceptionProvenance and constructing StrideLoopSuccess on success. The initial prefix needs separate direct-index, zero-rank, three distinct ndims observations and non-Bool assertion cases. Observation cutoff must remain distinct from runtime errors; selected callees have no correctness or termination laws." }
+    status := .proven, prop := ``StrideDispatchAndAccumulatorProvenance, thm := some `JuliaLean.Proofs.base.abstractarray.Models2Group6.strideDispatchAndAccumulatorProvenance,
+    notes := "Induction on the observation budget retains the recorded prefix, iterator state and accumulator. The proof separates cutoff, selected exceptions and rejected Bool assertions, and accounts for all three rank observations on the trailing branch." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray.Models2Group6
@@ -25717,14 +27759,14 @@ def entriesTrailing : List JuliaLean.Registry.Entry := [
     juliaFns := ["trailingsize(A, n)@619"],
     statement := "For every array/start and selected rank/range/index/size/product implementation, the generic trailingsize helper preserves original arguments, every observed state effect, the first arbitrary selected exception, and the ordered product chain beginning with native Int64 one; empty iteration returns that one and successful nonempty iteration returns its last selected product.",
     source := "base/abstractarray.jl:619-625; independent internal argument/state/exception/product provenance invariant",
-    status := .todo, prop := ``TrailingSizeDispatchProductProvenance, thm := none,
+    status := .proven, prop := ``TrailingSizeDispatchProductProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.TrailingSizeProof.trailingSizeDispatchProductProvenance_proven,
     notes := "Open proof obligation: generalize observeTrailingFor to an arbitrary incoming event prefix and accumulator, maintaining trailingRecordedProduct and trailingRecordedIteratorState across iterate, size and multiply observations. Prove world continuity, ordered argument conservation and first-error termination for every finite budget; only a successful terminal iterate constructs TrailingSizeLoopSuccess. Selected values and errors remain unrestricted, and cutoff is not a Julia exception." },
   { id := "abstractarray-trailingsize-indices-dispatch-product-provenance",
     juliaFile := "base/abstractarray.jl",
     juliaFns := ["trailingsize(inds::Indices, n)@626"],
     statement := "For every constructible Indices tuple and original start, the helper passes the tuple's exact native field count to colon, preserves actual yielded indices and getindex-result types through length, retains all observed state effects and the first arbitrary exception, and returns the ordered product chain beginning with native Int64 one.",
     source := "base/abstractarray.jl:626-632; base/tuple.jl:28; independent native-count/index/length/product/state/exception provenance invariant",
-    status := .todo, prop := ``TrailingIndicesDispatchProductProvenance, thm := none,
+    status := .proven, prop := ``TrailingIndicesDispatchProductProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.TrailingIndicesProof.trailingIndicesDispatchProductProvenance_proven,
     notes := "Open proof obligation: prefix-generalized observeTrailingFor induction for selected getindex, length and multiply, preserving the unrestricted Got carrier and actual iterator state/product. Establish tupleFieldCount.val = indices.values.length from nativeArity before recording colonIndices; then prove continuity, argument/error conservation and TrailingIndicesLoopSuccess on success. All finite budgets and arbitrary selected errors remain in scope; cutoff is separate from runtime errors." }
 ]
 
@@ -25927,7 +27969,7 @@ def entriesBoundsNil : List Entry := [
     juliaFns := ["checkbounds_indices(::Type{Bool}, inds::Tuple, ::Tuple{})@728"],
     statement := "Omitted-index checking visits a prefix of the entire permitted tuple in order, passing each observed length unchanged to equality with native one and each comparison unchanged to ismissing; the first failure or false stops all later calls, Missing accumulates without stopping, completed exceptions and state are preserved, and an empty tuple returns true without dispatch effects.",
     source := "base/abstractarray.jl:703-728; base/anyall.jl:204-220,238-257; base/tuple.jl:28,69-73; base/essentials.jl:1535-1542; independent ordered observation/dataflow invariant",
-    status := .todo, prop := ``CheckboundsNilTraceInvariant, thm := none,
+    status := .proven, prop := ``CheckboundsNilTraceInvariant, thm := some `JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil.checkboundsNilTraceInvariant_proof,
     notes := "Open proof obligation: prefix-generalized induction for both allTupleLoop and allTupleRecursive through observeOps and the nested ExceptT/Option observation. Each length/equal/ismissing triple must extend TraceContract and StateChain; false, external errors, ArrayError, both non-Bool TypeErrors and accumulated Missing require separate terminal cases. Empty-tuple reduction alone establishes only the first conjunct; nonempty divergent runs have no completed transcript." }
 ]
 
@@ -26087,7 +28129,7 @@ def entriesUnsafe : List JuliaLean.Registry.Entry := [
     source := "base/abstractarray.jl:1371; doc/src/devdocs/boundscheck.md:13-37,72-79,123-126; doc/src/manual/interfaces.md:210-255 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models2Group6.UnsafeGetindexCallProvenance,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayUnsafeGetindexCallProvenance_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayUnsafeGetindexCallProvenance_proven,
     notes := "Selected getindex dispatch is effect-polymorphic and receives the lexical context request; no assumption that all checks are removed, no callee correctness law and no unchecked memory-safety claim. Nonreturning observations have no claimed final state or trace." },
   { id := "abstractarray-unsafe-setindex-call-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["unsafe_setindex!(A::AbstractArray, v, I...)"],
@@ -26095,7 +28137,7 @@ def entriesUnsafe : List JuliaLean.Registry.Entry := [
     source := "base/abstractarray.jl:1469-1473; doc/src/devdocs/boundscheck.md:13-37,72-79,123-126; doc/src/manual/interfaces.md:210-255 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven,
     prop := ``JuliaLean.Proofs.base.abstractarray.Models2Group6.UnsafeSetindexCallProvenance,
-    thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayUnsafeSetindexCallProvenance_proven,
+    thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayUnsafeSetindexCallProvenance_proven,
     notes := "The selected return type is independent of the array and assigned-value types. Context-aware selected dispatch preserves effects and arbitrary exceptions without assuming successful indexing or universal check removal. No final state or trace is asserted for nonreturning observations." }
 
 ]
@@ -26263,281 +28305,28 @@ def entriesConcatDispatch : List JuliaLean.Registry.Entry := [
     juliaFns := ["vcat(V::AbstractVector...)"],
     statement := "The vertical vector frontend rejects its empty argument tuple with the concrete promotion ErrorException and no selected effects; otherwise its only calls conserve the original ordered tuple and actual promoted value, stop on the first exception, return the selected concatenation outcome, and preserve all state and return/nonreturn behavior.",
     source := "base/abstractarray.jl:1689,1732; doc/src/manual/arrays.md:329-331 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``VcatVectorsDispatchProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayVcatVectorsDispatchProvenance_proven,
+    status := .proven, prop := ``VcatVectorsDispatchProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayVcatVectorsDispatchProvenance_proven,
     notes := "Reuses vcatVectors and promoteEltypeEmpty through Models2Group6.vcatVectorsSelected. The helper concatPromoteEltype is exercised directly by the registered empty-argument invariant. Nonempty dispatch is selected on unfixed array types; no callee correctness laws or valid-Type-only restriction." },
   { id := "abstractarray-hcat-arrays-dispatch-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["hcat(A::AbstractVecOrMat...)"],
     statement := "The horizontal array frontend preserves complete selected-call argument, result, error, state and return provenance, and its known empty promotion error occurs before any selected concatenation call.",
     source := "base/abstractarray.jl:1689,1765; doc/src/manual/arrays.md:329-331 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``HcatArraysDispatchProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayHcatArraysDispatchProvenance_proven,
+    status := .proven, prop := ``HcatArraysDispatchProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayHcatArraysDispatchProvenance_proven,
     notes := "Actual hcatArraysSelected composition is observed over every native-arity tuple and arbitrary partial selected actions. Existing hcatArrays/promoteEltypeEmpty are reused; no allocated-shape or element-content correctness claim is made about open typed_hcat dispatch." },
   { id := "abstractarray-vcat-arrays-dispatch-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["vcat(A::AbstractVecOrMat...)"],
     statement := "The vertical array frontend preserves complete selected-call argument, result, error, state and return provenance, including failure before typed concatenation when its concrete empty promotion is reached.",
     source := "base/abstractarray.jl:1689,1802; doc/src/manual/arrays.md:329-331 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``VcatArraysDispatchProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayVcatArraysDispatchProvenance_proven,
+    status := .proven, prop := ``VcatArraysDispatchProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayVcatArraysDispatchProvenance_proven,
     notes := "Actual vcatArraysSelected composition reuses vcatArrays and the closed installed empty promotion. Every promotion-result value and arbitrary selected exception/effect is admitted. Source-method entry is distinguished from separate public zero-argument dispatch." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray.Models2Group6
 
+
 namespace JuliaLean.Proofs.base.abstractarray.Models2Group6
 
-open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
-open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion)
-open JuliaLean.base.abstractarray.Models2Group6
-  (RuntimeValue NativeIntUnitRange VcatFillInput VcatFillItem VcatFillOps)
-
-/-- Known intrinsic errors and arbitrary selected user exception payloads. -/
-abbrev VcatFillError (OtherError : Type) := Sum ArrayError OtherError
-
-/-- Selected calls can mutate World before either returning or raising an
-exception. The observation property imposes no correctness law on them. -/
-abbrev VcatFillEffect (World OtherError : Type) :=
-  ExceptT (VcatFillError OtherError) (StateM World)
-
-structure VcatFillObservationStep (World Event : Type) where
-  before : World
-  after : World
-  event : Event
-
-abbrev VcatFillObserve (World OtherError Event : Type) :=
-  ExceptT (VcatFillError OtherError)
-    (StateM (World × List (VcatFillObservationStep World Event)))
-
-instance {World OtherError Event : Type} :
-    MonadExceptOf ArrayError (VcatFillObserve World OtherError Event) where
-  throw error := fun state => (.error (.inl error), state)
-  tryCatch action handler := fun state =>
-    let (result, next) := action.run state
-    match result with
-    | .ok value => (.ok value, next)
-    | .error (.inl error) => (handler error).run next
-    | .error (.inr error) => (.error (.inr error), next)
-
-/-- The selected action has access only to World. The wrapper separately
-records its actual arguments/result and before/after states. -/
-def recordVcatFillCall {World OtherError Event Value : Type}
-    (event : Except (VcatFillError OtherError) Value → Event)
-    (action : VcatFillEffect World OtherError Value) :
-    VcatFillObserve World OtherError Event Value :=
-  fun state =>
-    let actual := action.run state.1
-    (actual.1, (actual.2, state.2 ++ [⟨state.1, actual.2, event actual.1⟩]))
-
-inductive VcatFillEvent
-    (OtherError Container Element OtherItem OtherLength NotInt Target SetResult : Type) where
-  | lengthVector (container : Container)
-      (outcome : Except (VcatFillError OtherError) (RuntimeValue OtherLength))
-  | getVector (container : Container) (index : I64)
-      (outcome : Except (VcatFillError OtherError) (VcatFillItem Element OtherItem))
-  | lengthItem (item : VcatFillItem Element OtherItem)
-      (outcome : Except (VcatFillError OtherError) (RuntimeValue OtherLength))
-  | toInt (value : OtherLength)
-      (outcome : Except (VcatFillError OtherError) (TypeAssertion I64 NotInt))
-  | setindex (array : Target) (item : VcatFillItem Element OtherItem)
-      (range : NativeIntUnitRange) (outcome : Except (VcatFillError OtherError) SetResult)
-
-section VcatFillObservation
-
-variable {World OtherError Container Element OtherItem OtherLength NotInt Target SetResult : Type}
-
-local notation "Event" =>
-  VcatFillEvent OtherError Container Element OtherItem OtherLength NotInt Target SetResult
-local notation "Observed" => VcatFillObserve World OtherError Event
-local notation "Input" => VcatFillInput Container Element
-local notation "Item" => VcatFillItem Element OtherItem
-
-/-- Uniform instrumentation retains each selected leaf and does not supply
-the loop, tuple operations, native identity conversion, or range construction. -/
-def observedVcatFillOps
-    (ops : VcatFillOps (VcatFillEffect World OtherError)
-      Container Element OtherItem OtherLength NotInt Target SetResult) :
-    VcatFillOps Observed Container Element OtherItem OtherLength NotInt Target SetResult where
-  lengthVector value := recordVcatFillCall (.lengthVector value) (ops.lengthVector value)
-  getVector value index := recordVcatFillCall (.getVector value index) (ops.getVector value index)
-  lengthItem item := recordVcatFillCall (.lengthItem item) (ops.lengthItem item)
-  toInt value := recordVcatFillCall (.toInt value) (ops.toInt value)
-  setindex array item range :=
-    recordVcatFillCall (.setindex array item range) (ops.setindex array item range)
-
-/-- Independent state-chain invariant, including terminal exceptional calls. -/
-def VcatFillWorldContinuity (initial final : World) :
-    List (VcatFillObservationStep World Event) → Prop
-  | [] => final = initial
-  | event :: rest => event.before = initial ∧
-      VcatFillWorldContinuity event.after final rest
-
-/-- A fully successful leaf also passes its following native assertion. -/
-def VcatFillEventSuccess : Event → Prop
-  | .lengthVector _ (.ok _) => True
-  | .getVector _ _ (.ok _) => True
-  | .lengthItem _ (.ok _) => True
-  | .toInt _ (.ok (.accepted _)) => True
-  | .setindex _ _ _ (.ok _) => True
-  | _ => False
-
-/-- An exception can be the actual last selected exception, or the source
-TypeError after an actual conversion result rejected by the Int assertion. -/
-def VcatFillEventFailure (error : VcatFillError OtherError) : Event → Prop
-  | .lengthVector _ (.error actual) => error = actual
-  | .getVector _ _ (.error actual) => error = actual
-  | .lengthItem _ (.error actual) => error = actual
-  | .toInt _ (.error actual) => error = actual
-  | .setindex _ _ _ (.error actual) => error = actual
-  | .toInt _ (.ok (.rejected _)) => error = .inl (.showError .typeError)
-  | _ => False
-
-def VcatFillErrorTrace (error : VcatFillError OtherError) (events : List Event) : Prop :=
-  ∃ prior last, events = prior ++ [last] ∧
-    (∀ event ∈ prior, VcatFillEventSuccess event) ∧ VcatFillEventFailure error last
-
-/-- Counts concern the observation log, never Julia arithmetic or loop fuel. -/
-def VcatFillStoreCount : List Event → Nat
-  | [] => 0
-  | .setindex _ _ _ _ :: rest => VcatFillStoreCount rest + 1
-  | _ :: rest => VcatFillStoreCount rest
-
-def VcatFillGetCount : List Event → Nat
-  | [] => 0
-  | .getVector _ _ _ :: rest => VcatFillGetCount rest + 1
-  | _ :: rest => VcatFillGetCount rest
-
-def VcatFillLengthCount : List Event → Nat
-  | [] => 0
-  | .lengthItem _ _ :: rest => VcatFillLengthCount rest + 1
-  | _ :: rest => VcatFillLengthCount rest
-
-/-- A count is justified by the actual native tuple arity or by the initial
-selected length/conversion observations. The tuple case specifies the
-mathematical field count independently of tupleFieldCount. -/
-def VcatFillCountRecorded (input : Input) (events : List Event) (count : I64) : Prop :=
-  match input with
-  | .tuple values => count.val = (values.values.length : Int)
-  | .vector value =>
-      (∃ rest, events = .lengthVector value (.ok (.inl count)) :: rest) ∨
-      (∃ other rest, events = .lengthVector value (.ok (.inr other)) ::
-        .toInt other (.ok (.accepted count)) :: rest)
-
-/-- A tuple read observes the actual indexed field, whereas a vector read
-uses the immediately preceding selected getindex result. -/
-def VcatFillItemRecorded (input : Input) (index : I64) (item : Item)
-    (prior : List Event) : Prop :=
-  match input with
-  | .tuple values => ∃ element, item = .inl element ∧ 1 ≤ index.val ∧
-      values.values[(index.val - 1).toNat]? = some element
-  | .vector value => ∃ earlier,
-      prior = earlier ++ [.getVector value index (.ok item)]
-
-/-- Selected arguments and call counts are tied to previously observed
-values. Native Int length results never invoke the nonnative constructor.
-This predicate examines data provenance; it does not evaluate a callee or
-run a second concatenation algorithm. -/
-def VcatFillArgumentProvenance (input : Input) (target : Target)
-    (events : List Event) : Prop :=
-  ∀ prior event suffix, events = prior ++ event :: suffix →
-    match event with
-    | .lengthVector value _ => input = .vector value ∧ prior = []
-    | .getVector value index _ =>
-        input = .vector value ∧
-        VcatFillGetCount prior = VcatFillStoreCount prior ∧
-        ∃ count, VcatFillCountRecorded input prior count ∧
-          index.val = (VcatFillStoreCount prior : Int) + 1 ∧
-          1 ≤ index.val ∧ index.val ≤ count.val
-    | .lengthItem item _ =>
-        VcatFillLengthCount prior = VcatFillStoreCount prior ∧
-        ∃ count index, VcatFillCountRecorded input prior count ∧
-          index.val = (VcatFillStoreCount prior : Int) + 1 ∧
-          1 ≤ index.val ∧ index.val ≤ count.val ∧
-          VcatFillItemRecorded input index item prior
-    | .toInt value _ =>
-        (∃ earlier container,
-          prior = earlier ++ [.lengthVector container (.ok (.inr value))]) ∨
-        (∃ earlier item,
-          prior = earlier ++ [.lengthItem item (.ok (.inr value))])
-    | .setindex array _ _ _ => array = target
-
-/-- The last source block records a successful length query and, exactly
-when nonnative, its successful asserted conversion. Tuple item provenance is
-checked against the original fields; vector item provenance is an actual read. -/
-def VcatFillBlockLength (input : Input) (index : I64) (item : Item) (length : I64)
-    (prior : List Event) : Prop :=
-  ∃ earlier,
-    VcatFillItemRecorded input index item earlier ∧
-    ((prior = earlier ++ [.lengthItem item (.ok (.inl length))]) ∨
-      (∃ other, prior = earlier ++ [.lengthItem item (.ok (.inr other)),
-        .toInt other (.ok (.accepted length))]))
-
-/-- Independent endpoint arithmetic: one mathematical sum followed by the
-Julia Int wrap specifies the requested end; normalization is expressed on
-the observed range fields without calling nativeIntUnitRange. -/
-def VcatFillRangeAgreement (position length : I64) (range : NativeIntUnitRange) : Prop :=
-  let rawEnd := int (position.val + length.val - 1)
-  range.start = position ∧
-    range.stop = (if position.val ≤ rawEnd.val then rawEnd else int (position.val - 1))
-
-/-- Writes form consecutive source blocks. The next position is the wrapped
-sum of the preceding position and the actual converted length, including
-negative lengths and overflow. A failed write is the final event. All other
-events are merely scanned; this is not an executable model of the source. -/
-def VcatFillWrittenPrefix (input : Input) (target : Target) (count : I64)
-    (completed : Nat) (position : I64) (seen : List Event) : List Event → Prop
-  | [] => True
-  | event :: rest =>
-      match event with
-      | .setindex array item range outcome =>
-          ∃ length, array = target ∧
-            (completed : Int) + 1 ≤ count.val ∧
-            VcatFillBlockLength input (int ((completed : Int) + 1)) item length seen ∧
-            VcatFillRangeAgreement position length range ∧
-            match outcome with
-            | .ok _ => VcatFillWrittenPrefix input target count (completed + 1)
-                (int (position.val + length.val)) (seen ++ [event]) rest
-            | .error _ => rest = []
-      | _ => VcatFillWrittenPrefix input target count completed position (seen ++ [event]) rest
-
-/-- Full-domain independent source-block invariant for `_typed_vcat!`.
-Every represented native tuple and every selected vector container is
-included; native/custom lengths, negative and overflowing lengths, wrong
-conversion return types, arbitrary getindex/setindex results, arbitrary
-selected exception payloads, and state changes before failure remain free.
-
-The property observes terminating selected-call outcomes. The source model
-is effect-polymorphic and imposes no termination law on its callees. Its own
-native range traversal is finite and has no observational cutoff.
-
-The invariant requires original-target return, exactly the native count of
-successful source blocks on success, correct ordered input provenance and
-normalized slice fields, the first actual error/assertion failure, and the
-last actual world. It assumes no contents or correctness law for a selected
-setter, constructor, metadata query, or getindex implementation. The range,
-native identity, tagged container, and conversion helpers are dependencies
-of this registered property, not separately asserted public contracts.
-Source: base/abstractarray.jl:1744-1753; tuple.jl:28,33; range.jl:5,425-441;
-boot.jl:1195; doc/src/manual/interfaces.md:210-255. -/
-def TypedVcatFillConvertedBlockPrefix : Prop :=
-  ∀ (World OtherError Container Element OtherItem OtherLength NotInt Target SetResult : Type)
-    (ops : VcatFillOps (VcatFillEffect World OtherError)
-      Container Element OtherItem OtherLength NotInt Target SetResult)
-    (target : Target) (input : VcatFillInput Container Element) (initial : World),
-    let actual := (JuliaLean.base.abstractarray.Models2Group6.typedVcatFillConverted
-      (observedVcatFillOps ops) target input).run (initial, [])
-    let events := actual.2.2.map VcatFillObservationStep.event
-    VcatFillWorldContinuity initial actual.2.1 actual.2.2 ∧
-    VcatFillArgumentProvenance input target events ∧
-    (∀ count, VcatFillCountRecorded input events count →
-      VcatFillWrittenPrefix input target count 0 (int 1) [] events) ∧
-    ((¬ ∃ count, VcatFillCountRecorded input events count) → VcatFillStoreCount events = 0) ∧
-    match actual.1 with
-    | .ok returned => returned = target ∧
-        (∀ event ∈ events, VcatFillEventSuccess event) ∧
-        ∃ count, VcatFillCountRecorded input events count ∧
-          VcatFillStoreCount events = count.val.toNat ∧
-          VcatFillLengthCount events = count.val.toNat ∧
-          VcatFillGetCount events = (match input with | .tuple _ => 0 | .vector _ => count.val.toNat)
-    | .error error => VcatFillErrorTrace error events
-
-end VcatFillObservation
+open JuliaLean.Registry
 
 def entriesVcatFill : List Entry := [
   { id := "abstractarray-typed-vcat-fill-converted-block-prefix",
@@ -26545,10 +28334,14 @@ def entriesVcatFill : List Entry := [
     juliaFns := ["_typed_vcat!@1744"],
     statement := "For every machine-sized tuple or selected vector container and arbitrary effectful callees, typed vector filling preserves both Int conversion/assertion points, writes an ordered prefix of actual input blocks to the original target with normalized native ranges and wrapping positions, propagates the first selected exception or conversion TypeError with its actual post-state, and on success completes the actual native count of blocks and returns the original target.",
     source := "base/abstractarray.jl:1738,1744-1753; base/tuple.jl:28,33; base/range.jl:5,425-441; base/boot.jl:1195; doc/src/manual/interfaces.md:210-255 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo,
+    status := .proven,
     prop := ``TypedVcatFillConvertedBlockPrefix,
-    thm := none,
-    notes := "Open proof obligation: generalize typedVcatFill native traversal over an existing event prefix, completed-block count and wrapped position. Establish tuple-read or selected-vector-read provenance before each length, both vcatFillInt conversion/assertion paths, normalized NativeIntUnitRange endpoints, world continuity and first-error termination. Success requires exact store/length/get counts, including nonpositive selected vector counts; no correctness or contents law for the opaque setter is assumed." }
+    thm := some ``typedVcatFillConvertedBlockPrefix_proven,
+    rprop := some ``TypedVcatFillConvertedBlockPrefixReasonable,
+    rweaken := some ``TypedVcatFillConvertedBlockPrefixReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``typedVcatFillConvertedBlockPrefixReasonable_proven,
+    notes := "The trace induction records each selected call and groups stores by the actual converted block lengths." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray.Models2Group6
@@ -26799,13 +28592,13 @@ def entriesReduceCat : List Entry := [
     juliaFns := ["reduce(::typeof(vcat), A::AbstractVector{<:AbstractVecOrMat})@1827"],
     statement := "Reduce(vcat) passes the original eltype and promote_type callbacks extensionally and the exact container to one selected mapreduce call; its first failure stops concatenation, otherwise exactly one selected typed_vcat receives the observed promoted value and original container, and the selected result/error and all world effects are conserved. A reached call without a returned observation remains without one.",
     source := "base/abstractarray.jl:1827-1828 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; independent higher-order call-provenance, first-failure and state-continuity invariant",
-    status := .proven, prop := ``ReduceVcatCallProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayReduceVcatCallProvenance_proven,
-    notes := "Reuses unchanged JuliaLean.base.abstractarray.reduceVcat. Selected dispatch on the source AbstractVector and its element/type carriers remains open under PROMPT.md; every supplied callee is arbitrary and has no correctness law. Instrumentation records and executes the actual lowered callbacks received by mapreduce. No final state or transcript is claimed for a nonreturning observation." },
+    status := .proven, prop := ``ReduceVcatCallProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayReduceVcatCallProvenance_proven,
+    notes := "Reuses unchanged JuliaLean.base.abstractarray.reduceVcat. Selected dispatch on the source AbstractVector and its element/type carriers remains open; every supplied callee is arbitrary and has no correctness law. Instrumentation records and executes the actual lowered callbacks received by mapreduce. No final state or transcript is claimed for a nonreturning observation." },
   { id := "abstractarray-reduce-hcat-call-provenance", juliaFile := "base/abstractarray.jl",
     juliaFns := ["reduce(::typeof(hcat), A::AbstractVector{<:AbstractVecOrMat})@1830"],
     statement := "Reduce(hcat) passes the original eltype and promote_type callbacks extensionally and the exact container to one selected mapreduce call; its first failure stops concatenation, otherwise exactly one selected typed_hcat receives the observed promoted value and original container, and the selected result/error and all world effects are conserved. A reached call without a returned observation remains without one.",
     source := "base/abstractarray.jl:1830-1831 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027; independent higher-order call-provenance, first-failure and state-continuity invariant",
-    status := .proven, prop := ``ReduceHcatCallProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayReduceHcatCallProvenance_proven,
+    status := .proven, prop := ``ReduceHcatCallProvenance, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayReduceHcatCallProvenance_proven,
     notes := "Reuses unchanged JuliaLean.base.abstractarray.reduceHcat. Higher-order callbacks are lowered from the actual observed arguments and checked extensionally on every input/world. The complete abstract-container carrier and arbitrary stateful, failing or nonreturning selected calls are quantified without concatenation, allocation or promotion assumptions." }
 ]
 
@@ -26825,22 +28618,22 @@ def entriesModels2Group6 : List JuliaLean.Registry.Entry :=
 
 end JuliaLean.Proofs.base.abstractarray
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion)
 open JuliaLean.base.abstractarray.Models2Group6 (UnsafeAmbientContext UnsafeIndexRequest)
-open JuliaLean.base.abstractarray.Completion20261105 (ValValue)
+open JuliaLean.base.abstractarray.CompletionSectionC (ValValue)
 
 /-- Vector keys preserve selected LinearIndices dispatch on the original array, including its results, errors and effects. -/
 def VectorKeysSelected : Prop := ∀ (A R : Type) (a : A),
   OneCall (R := R) a
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.keysVector selected a)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.keysVector selected a)
 
 /-- Val dimensions retain their original parameter value and runtime type when passed to dimensions conversion. -/
 def Dims2catValSelected : Prop := ∀ (D R : Type) (dims : ValValue D),
   OneCall (R := R) dims.parameter
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.dims2catVal selected dims)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.dims2catVal selected dims)
 
 /-- A failing axes method prevents Cartesian key construction and preserves its post-state. -/
 def ArrayKeysAxesFailure : Prop := ∀ (A Axes R World : Type)
@@ -26848,19 +28641,19 @@ def ArrayKeysAxesFailure : Prop := ∀ (A Axes R World : Type)
     (construct : Axes → ExceptT ArrayError (StateM World) R)
     (a : A) (before after : World) (error : ArrayError),
   (axes a).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.keysArray axes construct a).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.keysArray axes construct a).run before =
     (.error error, after)
 
 /-- The fallback element type is Julia's actual Any type object for every input type. -/
 def DefaultEltypeAny : Prop := ∀ (Ty : Type) (type : Ty),
-  JuliaLean.base.abstractarray.Completion20261105.eltypeDefault type = JuliaLean.base.promotion.PType.any
+  JuliaLean.base.abstractarray.CompletionSectionC.eltypeDefault type = JuliaLean.base.promotion.PType.any
 
 /-- An empty generic concatenation reaches the fixed empty-promotion error before typed allocation. -/
 def CatEmptyPromotionError : Prop := ∀ (D X Ty R : Type)
     (promote : Tuple X → Result Ty) (typed : D → Ty → Tuple X → Result R)
     (dims : D) (xs : Tuple X),
   xs.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.catAny promote typed dims xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.catAny promote typed dims xs =
       .error (.errorException message)
 
 /-- Successful mutation returns the exact original array for every selected operation and result type. -/
@@ -26872,14 +28665,14 @@ def PushOneReturnsArray : Prop := ∀ (Error World : Type) (exception : MonadExc
     (setindex : A → Index → Element → (WorldM Error World) StoreResult)
     (array : A) (item : TypeAssertion Element Other),
   letI := exception
-  ReturnsOriginal array (JuliaLean.base.abstractarray.Completion20261105.pushOne convert length add resize lastindex setindex array item)
+  ReturnsOriginal array (JuliaLean.base.abstractarray.CompletionSectionC.pushOne convert length add resize lastindex setindex array item)
 
 /-- Successful mutation returns the exact original array for every selected operation and result type. -/
 def PushAnyReturnsArray : Prop := ∀ (Error World : Type) (A Element Length NewLength Index ResizeResult StoreResult : Type)
     (length : A → (WorldM Error World) Length) (add : Length → I64 → (WorldM Error World) NewLength)
     (resize : A → NewLength → (WorldM Error World) ResizeResult) (lastindex : A → (WorldM Error World) Index)
     (setindex : A → Index → Element → (WorldM Error World) StoreResult) (array : A) (item : Element),
-  ReturnsOriginal array (JuliaLean.base.abstractarray.Completion20261105.pushAny length add resize lastindex setindex array item)
+  ReturnsOriginal array (JuliaLean.base.abstractarray.CompletionSectionC.pushAny length add resize lastindex setindex array item)
 
 /-- Successful mutation returns the exact original array for every selected operation and result type. -/
 def PushManyReturnsArray : Prop := ∀ (Error World : Type) (exception : MonadExceptOf ArrayError (WorldM Error World))
@@ -26889,7 +28682,7 @@ def PushManyReturnsArray : Prop := ∀ (Error World : Type) (exception : MonadEx
     (subtract : Last → I64 → (WorldM Error World) End) (addIndex : End → I64 → (WorldM Error World) Index)
     (setindex : A → Index → Element → (WorldM Error World) StoreResult) (array : A) (items : Tuple Element),
   letI := exception
-  ReturnsOriginal array (JuliaLean.base.abstractarray.Completion20261105.pushManyAny length addLength resize lastindex subtract addIndex setindex array items)
+  ReturnsOriginal array (JuliaLean.base.abstractarray.CompletionSectionC.pushManyAny length addLength resize lastindex subtract addIndex setindex array items)
 
 /-- Successful mutation returns the exact original array for every selected operation and result type. -/
 def CircshiftReturnsArray : Prop := ∀ (Error World : Type) (exception : MonadExceptOf ArrayError (WorldM Error World))
@@ -26902,7 +28695,7 @@ def CircshiftReturnsArray : Prop := ∀ (Error World : Type) (exception : MonadE
     (reverseSecond : A → Start → Last → (WorldM Error World) Reverse2) (reverseAll : A → (WorldM Error World) Reverse3)
     (array : A) (shift : Shift),
   letI := exception
-  ReturnsOriginal array (JuliaLean.base.abstractarray.Completion20261105.circshiftInplace length lengthZero mod shiftZero lastindex firstindex subtract add reverseFirst reverseSecond reverseAll array shift)
+  ReturnsOriginal array (JuliaLean.base.abstractarray.CompletionSectionC.circshiftInplace length lengthZero mod shiftZero lastindex firstindex subtract add reverseFirst reverseSecond reverseAll array shift)
 
 /-- Successful mutation returns the exact original array for every selected operation and result type. -/
 def KeepAtIndicesReturnsArray : Prop := ∀ (Error World : Type) (exception : MonadExceptOf ArrayError (WorldM Error World))
@@ -26917,7 +28710,7 @@ def KeepAtIndicesReturnsArray : Prop := ∀ (Error World : Type) (exception : Mo
     (array : A) (indices : Indices),
   letI := exception
   letI := iteration
-  ReturnsOriginal array (JuliaLean.base.abstractarray.Completion20261105.keepAtIndices firstindex lastindex less notEqual getindex setindex nextind range deleteat ambient array indices)
+  ReturnsOriginal array (JuliaLean.base.abstractarray.CompletionSectionC.keepAtIndices firstindex lastindex less notEqual getindex setindex nextind range deleteat ambient array indices)
 
 /-- A mask-length failure is propagated before any array-length query or deletion. -/
 def KeepAtMaskLengthFailure : Prop := ∀ (Error World : Type)
@@ -26938,7 +28731,7 @@ def KeepAtMaskLengthFailure : Prop := ∀ (Error World : Type)
   letI := exception
   letI := iteration
   (lengthMask mask).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.keepAtMask lengthMask lengthArray equalLength firstindex lastindex eachindex getMask equalIndex getindex setindex nextind range deleteat ambient array mask).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.keepAtMask lengthMask lengthArray equalLength firstindex lastindex eachindex getMask equalIndex getindex setindex nextind range deleteat ambient array mask).run.run before = some (.error error, after)
 
 /-- Generic cat preserves the dimensions keyword and complete ordered argument tuple. -/
 def CatKeywordSelected : Prop := ∀ (D X R : Type) (dims : D) (xs : Tuple X),
@@ -26960,7 +28753,7 @@ def CatTypedDimensionsFailure : Prop := ∀
     (cat : A → Shape → CatDims → Tuple X → ExceptT ArrayError (StateM World) R)
     (dims : D) (t : Ty) (xs : Tuple X) (before after : World) (error : ArrayError),
   (dims2cat dims).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.catTyped dims2cat sizeShape similar
+  (JuliaLean.base.abstractarray.CompletionSectionC.catTyped dims2cat sizeShape similar
     iszero notZero count zero fill cat dims t xs).run before = (.error error, after)
 
 /-- Empty argument tuples raise the fixed promotion error before typed concatenation. -/
@@ -26968,7 +28761,7 @@ def PromotionFrontend2244EmptyError : Prop := ∀ (X Ty R : Type)
     (promote : Tuple X → Result Ty) (typed : Ty → Tuple I64 → Tuple X → Result R)
     (rows : Tuple I64) (xs : Tuple X),
   xs.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.hvcatArrays promote typed rows xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.hvcatArrays promote typed rows xs =
       .error (.errorException message)
 
 /-- Empty argument tuples raise the fixed promotion error before typed concatenation. -/
@@ -26976,7 +28769,7 @@ def PromotionFrontend2275EmptyError : Prop := ∀ (X Ty R : Type)
     (promote : Tuple X → Result Ty) (typed : Ty → Tuple I64 → Tuple X → Result R)
     (rows : Tuple I64) (xs : Tuple X),
   xs.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.hvcatAny promote typed rows xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.hvcatAny promote typed rows xs =
       .error (.errorException message)
 
 /-- Empty argument tuples raise the fixed promotion error before typed concatenation. -/
@@ -26984,7 +28777,7 @@ def PromotionFrontend2277EmptyError : Prop := ∀ (X Ty R : Type)
     (promote : Tuple X → Result Ty) (typed : Ty → Tuple I64 → Tuple X → Result R)
     (rows : Tuple I64) (xs : Tuple X),
   xs.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.hvcatMixed promote typed rows xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.hvcatMixed promote typed rows xs =
       .error (.errorException message)
 
 /-- Empty argument tuples raise the fixed promotion error before typed concatenation. -/
@@ -26992,7 +28785,7 @@ def PromotionFrontend2385EmptyError : Prop := ∀ (D X Ty R : Type)
     (promote : Tuple X → Result Ty) (typed : Ty → D → Bool → Tuple X → Result R)
     (dimensions : D) (rowFirst : Bool) (xs : Tuple X),
   xs.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.hvncatPromote promote typed dimensions rowFirst xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.hvncatPromote promote typed dimensions rowFirst xs =
       .error (.errorException message)
 
 /-- Empty argument tuples raise the fixed promotion error before typed concatenation. -/
@@ -27000,13 +28793,13 @@ def PromotionFrontend2388EmptyError : Prop := ∀ (D X Ty R : Type)
     (promote : Tuple X → Result Ty) (typed : Ty → D → Bool → Tuple X → Result R)
     (dimensions : D) (rowFirst : Bool) (xs : Tuple X),
   xs.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.hvncatArrays promote typed dimensions rowFirst xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.hvncatArrays promote typed dimensions rowFirst xs =
       .error (.errorException message)
 
 /-- An empty dimensions tuple selects Val(0) and preserves all supplied values and selected effects. -/
 def HvncatEmptyShapeSelected : Prop := ∀ (Ty X R : Type) (t : Ty) (rowFirst : Bool) (xs : Tuple X),
-  OneCall (R := R) (t, JuliaLean.base.abstractarray.Completion20261105.valValue (int 0), xs)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.typedHvncatEmptyShape
+  OneCall (R := R) (t, JuliaLean.base.abstractarray.CompletionSectionC.valValue (int 0), xs)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatEmptyShape
       (fun t d xs => selected (t, d, xs)) t rowFirst xs)
 
 /-- Nonpositive native dimensions are rejected before the row-order type assertion or concatenation. -/
@@ -27014,7 +28807,7 @@ def Hvncat1dPositiveDimension : Prop := ∀ (Ty X R Other : Type)
     (typed : Ty → ValValue I64 → Tuple X → Result R)
     (t : Ty) (dimension : I64) (rowFirst : TypeAssertion Bool Other) (xs : Tuple X),
   dimension.val ≤ 0 → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.typedHvncat1d typed t dimension rowFirst xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.typedHvncat1d typed t dimension rowFirst xs =
       .error (.julia (.argumentError message))
 
 /-- A single balanced dimension always uses column-first Val(false), independent of its incoming flag. -/
@@ -27022,8 +28815,8 @@ def HvncatOneDimensionFlag : Prop := ∀ (Ty X R : Type)
     (typed : Ty → I64 → ValValue Bool → Tuple X → Result R)
     (t : Ty) (dims : {tuple : Tuple I64 // tuple.values.length = 1})
     (xs : Tuple X) (first second : Bool),
-  JuliaLean.base.abstractarray.Completion20261105.typedHvncatOneDimension typed t dims first xs =
-    JuliaLean.base.abstractarray.Completion20261105.typedHvncatOneDimension typed t dims second xs
+  JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatOneDimension typed t dims first xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatOneDimension typed t dims second xs
 
 /-- An empty level in the single-level shape overload is rejected before concatenation. -/
 def HvncatOneShapeNonempty : Prop := ∀ (Ty D X R : Type)
@@ -27031,23 +28824,23 @@ def HvncatOneShapeNonempty : Prop := ∀ (Ty D X R : Type)
     (t : Ty) (shape : {tuple : Tuple (Tuple D) // tuple.values.length = 1})
     (rowFirst : Bool) (xs : Tuple X) (inner : Tuple D),
   shape.val.values = [inner] → inner.values = [] → ∃ message,
-    JuliaLean.base.abstractarray.Completion20261105.typedHvncatOneShape typed t shape rowFirst xs =
+    JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatOneShape typed t shape rowFirst xs =
       .error (.julia (.argumentError message))
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
-open JuliaLean.base.abstractarray.Completion20261105
+open JuliaLean.base.abstractarray.CompletionSectionC
   (GeneratorValue GeneratorFunction ApplyClosure SplatClosure)
 
 /-- Stack's generator retains the original function capture and iterator without evaluating either. -/
 def StackMapGeneratorProvenance : Prop := ∀ (D Iterator Fn R : Type)
     (dims : D) (f : Fn) (iterator : Iterator),
   OneCall (R := R) (dims, (⟨⟨f⟩, iterator⟩ : JuliaLean.base.generator.Generator Iterator (ApplyClosure Fn)))
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.stackMap
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.stackMap
       (fun d g => selected (d, g)) dims f iterator)
 
 /-- Failure to construct the selected zip stops multi-iterator stacking and preserves its world. -/
@@ -27058,7 +28851,7 @@ def StackZipFailure : Prop := ∀ (D Iterator Other Zipped Fn R World : Type)
     (dims : D) (f : Fn) (iterator : Iterator) (others : Tuple Other)
     (before after : World) (error : ArrayError),
   (zip iterator others).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.stackZipMap zip stack dims f iterator others).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.stackZipMap zip stack dims f iterator others).run before =
     (.error error, after)
 
 /-- Mapping retains the original iterator and function value, including the TypeEgal distinction of type-valued generators. -/
@@ -27067,7 +28860,7 @@ def MapArrayGeneratorProvenance : Prop := ∀ (Iterator Fn Ty R : Type) (functio
     | .ordinary f => .ordinary ⟨f, array⟩
     | .typeObject t hasFree => .typeObject ⟨if hasFree then .typeValue t else .typeEgal t, array⟩
   OneCall (R := R) (array, generator)
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.mapArray (fun a g => selected (a, g)) function array)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.mapArray (fun a g => selected (a, g)) function array)
 
 /-- Mapping retains the original iterator and function value, including the TypeEgal distinction of type-valued generators. -/
 def MapIteratorGeneratorProvenance : Prop := ∀ (Iterator Fn Ty R : Type) (function : GeneratorFunction Fn Ty) (iterator : Iterator),
@@ -27075,14 +28868,14 @@ def MapIteratorGeneratorProvenance : Prop := ∀ (Iterator Fn Ty R : Type) (func
     | .ordinary f => .ordinary ⟨f, iterator⟩
     | .typeObject t hasFree => .typeObject ⟨if hasFree then .typeValue t else .typeEgal t, iterator⟩
   OneCall (R := R) generator
-    (fun selected => JuliaLean.base.abstractarray.Completion20261105.mapIterator selected function iterator)
+    (fun selected => JuliaLean.base.abstractarray.CompletionSectionC.mapIterator selected function iterator)
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.base.abstractarray
-open JuliaLean.base.abstractarray.Completion20261105 (InPredicate)
+open JuliaLean.base.abstractarray.CompletionSectionC (InPredicate)
 
 /-- Successful defaulted copying returns the exact original destination object. -/
 def Get1644ReturnsDestination : Prop := ∀ (Error World : Type) (X A I Value Predicate E StoreResult : Type)
@@ -27095,7 +28888,7 @@ def Get1644ReturnsDestination : Prop := ∀ (Error World : Type) (X A I Value Pr
     (subtract add : Value → I64 → (WorldM Error World) Value) (range : Value → Value → (WorldM Error World) Value)
     (setDefault : X → Value → E → (WorldM Error World) StoreResult)
     (dest : X) (source : A) (indices : I) (default : E),
-  ReturnsOriginal dest (JuliaLean.base.abstractarray.Completion20261105.getVector axesSrc axesDest contains findall getIndices getSource setData first last subtract add range setDefault dest source indices default)
+  ReturnsOriginal dest (JuliaLean.base.abstractarray.CompletionSectionC.getVector axesSrc axesDest contains findall getIndices getSource setData first last subtract add range setDefault dest source indices default)
 
 /-- Successful defaulted copying returns the exact original destination object. -/
 def Get1653ReturnsDestination : Prop := ∀ (Error World : Type) (X A I Value Predicate E View StoreResult FillResult : Type)
@@ -27108,7 +28901,7 @@ def Get1653ReturnsDestination : Prop := ∀ (Error World : Type) (X A I Value Pr
     (first last : Value → (WorldM Error World) Value) (subtract add : Value → I64 → (WorldM Error World) Value)
     (view : X → Value → (WorldM Error World) View) (fill : View → E → (WorldM Error World) FillResult)
     (dest : X) (source : A) (indices : I) (default : E),
-  ReturnsOriginal dest (JuliaLean.base.abstractarray.Completion20261105.getArray lengthSrc lengthDest rangeFromOne range contains findall getIndices getSource setData first last subtract add view fill dest source indices default)
+  ReturnsOriginal dest (JuliaLean.base.abstractarray.CompletionSectionC.getArray lengthSrc lengthDest rangeFromOne range contains findall getIndices getSource setData first last subtract add view fill dest source indices default)
 
 /-- Index-shape failure stops allocation and copying for scattered defaulted get. -/
 def GetScatteredShapeFailure : Prop := ∀ (A I E Ty Shape B R World : Type)
@@ -27117,12 +28910,12 @@ def GetScatteredShapeFailure : Prop := ∀ (A I E Ty Shape B R World : Type)
     (get : B → A → I → E → ExceptT ArrayError (StateM World) R)
     (source : A) (indices : I) (default : E) (before after : World) (error : ArrayError),
   (shape indices).run before = (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.getScattered typeof shape similar get source indices default).run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.getScattered typeof shape similar get source indices default).run before =
     (.error error, after)
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion)
@@ -27146,7 +28939,7 @@ def Copy953ReturnsDestination : Prop := ∀ (Error World : Type)
     (dest : D) (start : Start) (src : Src),
   letI := exception
   letI := iteration
-  ReturnsOriginal dest (JuliaLean.base.abstractarray.Completion20261105.copytoIterableAt toInt haslength lengthDest positive lengthSrc isZero checkbounds lastindex subtract addSpan lessEqual increment setindex ambient incomingBounds dest start src)
+  ReturnsOriginal dest (JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableAt toInt haslength lengthDest positive lengthSrc isZero checkbounds lastindex subtract addSpan lessEqual increment setindex ambient incomingBounds dest start src)
 
 /-- Successful copying returns the exact original destination for arbitrary stateful, throwing or nonreturning selected operations. -/
 def Copy1135ReturnsDestination : Prop := ∀ (Error World : Type)
@@ -27169,7 +28962,7 @@ def Copy1135ReturnsDestination : Prop := ∀ (Error World : Type)
     (dest : D) (dstart : Value) (src : S) (sstart n : Value),
   letI := exception
   letI := iteration
-  ReturnsOriginal dest (JuliaLean.base.abstractarray.Completion20261105.copytoArrayN isZero negative linearDest linearSrc checkDest checkSrc lastDest lastSrc subtract addOne subtractOne lessEqual toInt unalias range addIndex getindex setindex ambient dest dstart src sstart n)
+  ReturnsOriginal dest (JuliaLean.base.abstractarray.CompletionSectionC.copytoArrayN isZero negative linearDest linearSrc checkDest checkSrc lastDest lastSrc subtract addOne subtractOne lessEqual toInt unalias range addIndex getindex setindex ambient dest dstart src sstart n)
 
 /-- The source's LinearIndices failure stops first-index, length and copy calls while retaining its post-state. -/
 def CopyArrayAtLinearFailure : Prop := ∀ (Error World D S Start Linear Index Count R : Type)
@@ -27178,7 +28971,7 @@ def CopyArrayAtLinearFailure : Prop := ∀ (Error World D S Start Linear Index C
     (copyto : D → Start → S → Index → Count → WorldM Error World R)
     (dest : D) (start : Start) (src : S) (before after : World) (error : Error),
   (linear src).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.copytoArrayAt linear first length copyto dest start src).run.run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.copytoArrayAt linear first length copyto dest start src).run.run before =
     some (.error error, after)
 
 /-- With global bounds checks enabled, a failing bounds check stops index conversion and the indexed operation. -/
@@ -27190,7 +28983,7 @@ def LinearIndex1392CheckedFailure : Prop := ∀ (Error World : Type) (A Index R 
     (array : A) (indices : Tuple I64) (before after : World) (error : Error),
   ambient.checkBounds = .always →
   (checkbounds array indices).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.getindexLinearMany checkbounds toLinear getindex ambient incomingBounds array indices).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.getindexLinearMany checkbounds toLinear getindex ambient incomingBounds array indices).run.run before = some (.error error, after)
 
 /-- With global bounds checks enabled, a failing bounds check stops index conversion and the indexed operation. -/
 def LinearIndex1487CheckedFailure : Prop := ∀ (Error World : Type) (A E Index R CheckResult Caller : Type)
@@ -27201,13 +28994,13 @@ def LinearIndex1487CheckedFailure : Prop := ∀ (Error World : Type) (A E Index 
     (array : A) (value : E) (indices : Tuple I64) (before after : World) (error : Error),
   ambient.checkBounds = .always →
   (checkbounds array indices).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.setindexLinearMany checkbounds toLinear setindex ambient incomingBounds array value indices).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.setindexLinearMany checkbounds toLinear setindex ambient incomingBounds array value indices).run.run before = some (.error error, after)
 
 /-- A linear index rejected by the one-origin test raises BoundsError in the empty index space. -/
 def EmptyInd2subBoundsError : Prop := ∀ (I Other : Type)
     (equal : I → I64 → Result (TypeAssertion Bool Other)) (index : I),
   equal index (int 1) = .ok (.accepted false) →
-  JuliaLean.base.abstractarray.Completion20261105.ind2subEmpty equal index = .error (.julia .boundsError)
+  JuliaLean.base.abstractarray.CompletionSectionC.ind2subEmpty equal index = .error (.julia .boundsError)
 
 /-- Native allocation failure is propagated before later raw memory copying or array-header construction. -/
 def DenseMutableCopyAllocationFailure : Prop := ∀ (Error World A Ref Mem Dimensions : Type)
@@ -27220,7 +29013,7 @@ def DenseMutableCopyAllocationFailure : Prop := ∀ (Error World A Ref Mem Dimen
   (ref array).run.run before = some (.ok reference, afterRef) →
   (length array).run.run afterRef = some (.ok count, afterLength) →
   (allocate reference count).run.run afterLength = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.copyMutableDense ref length allocate memoryref copy size newArray array).run.run before =
+  (JuliaLean.base.abstractarray.CompletionSectionC.copyMutableDense ref length allocate memoryref copy size newArray array).run.run before =
     some (.error error, after)
 
 /-- For nonidentical inputs, a failing first axes query stops array equality before querying the other array. -/
@@ -27235,7 +29028,7 @@ def Compare3106FirstFailure : Prop := ∀ (Error World : Type)
   letI := iteration
   identical a b = false →
   (axesA a).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.arrayIsequal identical axesA axesB notEqualAxes zip isequal notEqual a b).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.arrayIsequal identical axesA axesB notEqualAxes zip isequal notEqual a b).run.run before = some (.error error, after)
 
 /-- A failing first-index query stops lexicographic comparison before querying the other vector. -/
 def Compare3119FirstFailure : Prop := ∀ (Error World : Type)
@@ -27254,7 +29047,7 @@ def Compare3119FirstFailure : Prop := ∀ (Error World : Type)
   letI := exception
   letI := iteration
   (firstA a).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.arrayCmp firstA firstB equalFirst cmpFirst zip isequal notEqual isless lengthA lengthB cmpLength a b).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.arrayCmp firstA firstB equalFirst cmpFirst zip isequal notEqual isless lengthA lengthB cmpLength a b).run.run before = some (.error error, after)
 
 /-- A failing first axes query stops three-valued array equality before querying the other array. -/
 def Compare3149FirstFailure : Prop := ∀ (Error World : Type)
@@ -27268,21 +29061,21 @@ def Compare3149FirstFailure : Prop := ∀ (Error World : Type)
   letI := exception
   letI := iteration
   (axesA a).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.arrayEqual axesA axesB notEqualAxes zip equal isMissing notEqual a b).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.arrayEqual axesA axesB notEqualAxes zip equal isMissing notEqual a b).run.run before = some (.error error, after)
 
 /-- A failing selected comparison is preserved by vector isless before its zero comparison. -/
 def ArrayIslessComparisonFailure : Prop := ∀ (Error World A B Cmp R : Type)
     (cmp : A → B → WorldM Error World Cmp) (less : Cmp → I64 → WorldM Error World R)
     (a : A) (b : B) (before after : World) (error : Error),
   (cmp a b).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.arrayIsless cmp less a b).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.arrayIsless cmp less a b).run.run before = some (.error error, after)
 
 /-- Bounded copying returns the original destination on every normal return, including aliased stateful iterators. -/
 def BoundedIterableCopyReturnsDestination : Prop :=
   ∀ (External World D Src E Start Offset Count Linear Endpoint Difference Span
     PrefixOffset ShortCount Prefix J St Rest Taken Other StoreResult Caller : Type),
   let m := WorldM
-    ((JuliaLean.base.abstractarray.Completion20261105.CopytoIterableError
+    ((JuliaLean.base.abstractarray.CompletionSectionC.CopytoIterableError
       D Start Offset Count PrefixOffset ShortCount Other) ⊕ External) World
   ∀ (iteration1 : ForIn m Prefix J) (iteration2 : ForIn m Taken E)
     (negative isZero : Count → I64 → m (TypeAssertion Bool Other))
@@ -27301,7 +29094,7 @@ def BoundedIterableCopyReturnsDestination : Prop :=
   letI := iteration1
   letI := iteration2
   ReturnsOriginal dest
-    (JuliaLean.base.abstractarray.Completion20261105.copytoIterableN
+    (JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN
       (Sum.inl (β := External)) negative isZero
       linearIndices lessOne contains last subtract addOne lessEqual toIntStart toIntCount
       start next subtractOffset subtractLoop range rest take setindex ambient
@@ -27322,7 +29115,7 @@ def OffsetIterableCopyReturnsDestination : Prop := ∀ (Error World D Src E Star
     (dest : D) (dstart : Start) (src : Src) (sstart : Offset),
   letI := exception
   letI := iteration
-  ReturnsOriginal dest (JuliaLean.base.abstractarray.Completion20261105.copytoIterableFrom lessOne subtractOffset subtractLoop range start next toInt increment setindex ambient dest dstart src sstart)
+  ReturnsOriginal dest (JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableFrom lessOne subtractOffset subtractLoop range start next toInt increment setindex ambient dest dstart src sstart)
 
 /-- Successful block copying returns the original destination for all offset axes, selected range operations and aliases. -/
 def BlockCopyReturnsDestination : Prop := ∀ (Error World : Type)
@@ -27340,7 +29133,7 @@ def BlockCopyReturnsDestination : Prop := ∀ (Error World : Type)
     (dest : D) (irDest jrDest : Range) (src : S) (irSrc jrSrc : Range),
   letI := exception
   letI := iteration
-  ReturnsOriginal dest (JuliaLean.base.abstractarray.Completion20261105.copytoBlock length notEqual checkDest checkSrc unalias first step add getindex setindex ambient incomingBounds dest irDest jrDest src irSrc jrSrc)
+  ReturnsOriginal dest (JuliaLean.base.abstractarray.CompletionSectionC.copytoBlock length notEqual checkDest checkSrc unalias first step add getindex setindex ambient incomingBounds dest irDest jrDest src irSrc jrSrc)
 
 /-- Subscript-conversion failure stops stride, Cartesian-origin and byte-offset calculations and preserves all prior effects. -/
 def MemoryOffsetSubscriptsFailure : Prop := ∀ (Error World : Type) (A Input J Strides Cartesian First Origins Index Stride Origin Difference Product Products Total Size Offset : Type)
@@ -27352,11 +29145,11 @@ def MemoryOffsetSubscriptsFailure : Prop := ∀ (Error World : Type) (A Input J 
     (sum : Products → (WorldM Error World) Total) (elsize : A → (WorldM Error World) Size) (multiplyTotal : Total → Size → (WorldM Error World) Offset)
     (array : A) (indices : Tuple Input) (before after : World) (error : Error),
   (toSubscripts array indices).run.run before = some (.error error, after) →
-  (JuliaLean.base.abstractarray.Completion20261105.memoryOffsetArray toSubscripts strides cartesianIndices first tuple subtract multiply map sum elsize multiplyTotal array indices).run.run before = some (.error error, after)
+  (JuliaLean.base.abstractarray.CompletionSectionC.memoryOffsetArray toSubscripts strides cartesianIndices first tuple subtract multiply map sum elsize multiplyTotal array indices).run.run before = some (.error error, after)
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.base.abstractarray
 
@@ -27385,13 +29178,13 @@ def ZeroArrayCallbackProvenance : Prop := ∀ (Error World A E F R : Type)
   | some (result, (after, events)) =>
       events = [((zero, array), result)] ∧ map zero array before = some (result, after)
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
-open JuliaLean.base.abstractarray.Completion20261105
+open JuliaLean.base.abstractarray.CompletionSectionC
 
 /-- An endpoint conversion failure prevents further conversion and range construction. -/
 def LinRangeMapFirstFailure : Prop := ∀ (Error World Source Converted Length R : Type)
@@ -27446,13 +29239,13 @@ def DisjointGeneralMembership : Prop := ∀ (left right : Tuple (JInt .u64)),
     disjointGeneral nativeAliasOps (aliasWordTuple left) (aliasWordTuple right) =
       .ok (.accepted (left.values.all (fun a => right.values.all (fun b => a != b))))
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
-open JuliaLean.base.abstractarray.Completion20261105
+open JuliaLean.base.abstractarray.CompletionSectionC
 
 def nativeSubscriptOps : SubscriptOps (Except ArrayError) Empty Empty Empty where
   subtract := fun left right => match left, right with
@@ -27509,15 +29302,15 @@ def SubscriptGenericHeadFailure : Prop := ∀ (Other Dimension Container World :
   (subscriptRecurse ops (.tuple ⟨[], by simp⟩) stride index coordinate rest).run.run before =
     some (.error (.julia .boundsError), before)
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion)
 private theorem oneCallExactC {Arg R : Type} (arg : Arg) :
@@ -27571,200 +29364,200 @@ private theorem worldBindFailureC {Error World A B : Type}
 theorem getScatteredShapeFailure_provenC : GetScatteredShapeFailure := by
   unfold GetScatteredShapeFailure
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.getScattered
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.getScattered
   apply stateBindFailureC
   assumption
 theorem stackZipFailure_provenC : StackZipFailure := by
   unfold StackZipFailure
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.stackZipMap
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.stackZipMap
   apply stateBindFailureC
   assumption
 theorem copyArrayAtLinearFailure_provenC : CopyArrayAtLinearFailure := by
   unfold CopyArrayAtLinearFailure
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.copytoArrayAt
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.copytoArrayAt
   apply worldBindFailureC
   assumption
 theorem promotionFrontend2385EmptyError_provenC : PromotionFrontend2385EmptyError := by
   unfold PromotionFrontend2385EmptyError
   intros
   refine ⟨"", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.hvncatPromote
-  simp_all only [JuliaLean.base.abstractarray.hvncatPromote, JuliaLean.base.abstractarray.Completion20261105.concatPromoteEltypeof,
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.hvncatPromote
+  simp_all only [JuliaLean.base.abstractarray.hvncatPromote, JuliaLean.base.abstractarray.CompletionSectionC.concatPromoteEltypeof,
     JuliaLean.base.abstractarray.Models2Group6.concatPromoteEltype]
   rfl
 theorem promotionFrontend2388EmptyError_provenC : PromotionFrontend2388EmptyError := by
   unfold PromotionFrontend2388EmptyError
   intros
   refine ⟨"", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.hvncatArrays
-  simp_all only [JuliaLean.base.abstractarray.hvncatArrays, JuliaLean.base.abstractarray.Completion20261105.concatPromoteEltypeof,
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.hvncatArrays
+  simp_all only [JuliaLean.base.abstractarray.hvncatArrays, JuliaLean.base.abstractarray.CompletionSectionC.concatPromoteEltypeof,
     JuliaLean.base.abstractarray.Models2Group6.concatPromoteEltype]
   rfl
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch6 : List Entry := [
+def entriesTopic6 : List Entry := [
   { id := "abstractarray-completion-169", juliaFile := "base/abstractarray.jl", juliaFns := ["keys@169"],
     statement := "A failing axes method prevents Cartesian key construction and preserves its post-state.",
     source := "base/abstractarray.jl:169-169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``ArrayKeysAxesFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion169_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.keysArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``ArrayKeysAxesFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion169_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.keysArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-170", juliaFile := "base/abstractarray.jl", juliaFns := ["keys@170"],
     statement := "Vector keys preserve selected LinearIndices dispatch on the original array, including its results, errors and effects.",
     source := "base/abstractarray.jl:170-170 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``VectorKeysSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion170_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.keysVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``VectorKeysSelected, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion170_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.keysVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-243", juliaFile := "base/abstractarray.jl", juliaFns := ["eltype@243"],
     statement := "The fallback element type is Julia's actual Any type object for every input type.",
     source := "base/abstractarray.jl:243-243 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``DefaultEltypeAny, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion243_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.eltypeDefault. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``DefaultEltypeAny, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion243_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.eltypeDefault. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1644", juliaFile := "base/abstractarray.jl", juliaFns := ["get!@1644"],
     statement := "Successful defaulted copying returns the exact original destination object.",
     source := "base/abstractarray.jl:1644-1652 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Get1644ReturnsDestination, thm := some `JuliaLean.Proofs.base.abstractarray.Completion20261105.get1644ReturnsDestination_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.getVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Get1644ReturnsDestination, thm := some `JuliaLean.Proofs.base.abstractarray.CompletionSectionC.get1644ReturnsDestination_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.getVector. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1653", juliaFile := "base/abstractarray.jl", juliaFns := ["get!@1653"],
     statement := "Successful defaulted copying returns the exact original destination object.",
     source := "base/abstractarray.jl:1653-1660 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Get1653ReturnsDestination, thm := some `JuliaLean.Proofs.base.abstractarray.Completion20261105.get1653ReturnsDestination_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.getArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Get1653ReturnsDestination, thm := some `JuliaLean.Proofs.base.abstractarray.CompletionSectionC.get1653ReturnsDestination_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.getArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1671", juliaFile := "base/abstractarray.jl", juliaFns := ["get@1671"],
     statement := "Index-shape failure stops allocation and copying for scattered defaulted get.",
     source := "base/abstractarray.jl:1671-1672 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``GetScatteredShapeFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.getScatteredShapeFailure_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.getScattered. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``GetScatteredShapeFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.getScatteredShapeFailure_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.getScattered. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1897", juliaFile := "base/abstractarray.jl", juliaFns := ["dims2cat@1897"],
     statement := "Val dimensions retain their original parameter value and runtime type when passed to dimensions conversion.",
     source := "base/abstractarray.jl:1897-1897 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Dims2catValSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion1897_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.dims2catVal. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Dims2catValSelected, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion1897_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.dims2catVal. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1905", juliaFile := "base/abstractarray.jl", juliaFns := ["_cat@1905"],
     statement := "An empty generic concatenation reaches the fixed empty-promotion error before typed allocation.",
     source := "base/abstractarray.jl:1905-1905 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatEmptyPromotionError, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion1905_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.catAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatEmptyPromotionError, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion1905_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.catAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-1907", juliaFile := "base/abstractarray.jl", juliaFns := ["_cat_t@1907"],
     statement := "Failure to compute concatenation dimensions stops shape selection, allocation and filling.",
     source := "base/abstractarray.jl:1907-1915 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatTypedDimensionsFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion1907_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.catTyped. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``CatTypedDimensionsFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion1907_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.catTyped. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2169", juliaFile := "base/abstractarray.jl", juliaFns := ["cat@2169"],
     statement := "Generic cat preserves the dimensions keyword and complete ordered argument tuple.",
     source := "base/abstractarray.jl:2169-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CatKeywordSelected, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion2169_proven,
+    status := .proven, prop := ``CatKeywordSelected, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion2169_proven,
     notes := "Model: JuliaLean.base.abstractarray.catKeyword. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2244", juliaFile := "base/abstractarray.jl", juliaFns := ["hvcat@2244"],
     statement := "Empty argument tuples raise the fixed promotion error before typed concatenation.",
     source := "base/abstractarray.jl:2244-2244 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PromotionFrontend2244EmptyError, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion2244_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hvcatArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PromotionFrontend2244EmptyError, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion2244_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hvcatArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2275", juliaFile := "base/abstractarray.jl", juliaFns := ["hvcat@2275"],
     statement := "Empty argument tuples raise the fixed promotion error before typed concatenation.",
     source := "base/abstractarray.jl:2275-2275 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PromotionFrontend2275EmptyError, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion2275_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hvcatAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PromotionFrontend2275EmptyError, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion2275_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hvcatAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2277", juliaFile := "base/abstractarray.jl", juliaFns := ["hvcat@2277"],
     statement := "Empty argument tuples raise the fixed promotion error before typed concatenation.",
     source := "base/abstractarray.jl:2277-2277 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PromotionFrontend2277EmptyError, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion2277_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hvcatMixed. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PromotionFrontend2277EmptyError, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion2277_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hvcatMixed. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2385", juliaFile := "base/abstractarray.jl", juliaFns := ["_hvncat@2385"],
     statement := "Empty argument tuples raise the fixed promotion error before typed concatenation.",
     source := "base/abstractarray.jl:2385-2385 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PromotionFrontend2385EmptyError, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.promotionFrontend2385EmptyError_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hvncatPromote. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PromotionFrontend2385EmptyError, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.promotionFrontend2385EmptyError_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hvncatPromote. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2388", juliaFile := "base/abstractarray.jl", juliaFns := ["_hvncat@2388"],
     statement := "Empty argument tuples raise the fixed promotion error before typed concatenation.",
     source := "base/abstractarray.jl:2388-2388 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PromotionFrontend2388EmptyError, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.promotionFrontend2388EmptyError_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.hvncatArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PromotionFrontend2388EmptyError, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.promotionFrontend2388EmptyError_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.hvncatArrays. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2492", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2492"],
     statement := "An empty dimensions tuple selects Val(0) and preserves all supplied values and selected effects.",
     source := "base/abstractarray.jl:2492-2492 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``HvncatEmptyShapeSelected, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.hvncatEmptyShapeSelected_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatEmptyShape. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``HvncatEmptyShapeSelected, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.hvncatEmptyShapeSelected_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatEmptyShape. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2498", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2498"],
     statement := "A single balanced dimension always uses column-first Val(false), independent of its incoming flag.",
     source := "base/abstractarray.jl:2498-2498 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``HvncatOneDimensionFlag, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.hvncatOneDimensionFlag_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatOneDimension. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``HvncatOneDimensionFlag, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.hvncatOneDimensionFlag_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatOneDimension. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2501", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat_1d@2501"],
     statement := "Nonpositive native dimensions are rejected before the row-order type assertion or concatenation.",
     source := "base/abstractarray.jl:2501-2512 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Hvncat1dPositiveDimension, thm := some `JuliaLean.Proofs.base.abstractarray.Completion20261105.hvncat1dPositiveDimension_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncat1d. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``Hvncat1dPositiveDimension, thm := some `JuliaLean.Proofs.base.abstractarray.CompletionSectionC.hvncat1dPositiveDimension_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncat1d. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2732", juliaFile := "base/abstractarray.jl", juliaFns := ["_typed_hvncat@2732"],
     statement := "An empty level in the single-level shape overload is rejected before concatenation.",
     source := "base/abstractarray.jl:2732-2736 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``HvncatOneShapeNonempty, thm := some `JuliaLean.Proofs.base.abstractarray.Completion20261105.hvncatOneShapeNonempty_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHvncatOneShape. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``HvncatOneShapeNonempty, thm := some `JuliaLean.Proofs.base.abstractarray.CompletionSectionC.hvncatOneShapeNonempty_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatOneShape. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2996", juliaFile := "base/abstractarray.jl", juliaFns := ["stack@2996"],
     statement := "Stack's generator retains the original function capture and iterator without evaluating either.",
     source := "base/abstractarray.jl:2996-2996 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``StackMapGeneratorProvenance, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.stackMapGeneratorProvenance_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.stackMap. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``StackMapGeneratorProvenance, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.stackMapGeneratorProvenance_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.stackMap. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-2997", juliaFile := "base/abstractarray.jl", juliaFns := ["stack@2997"],
     statement := "Failure to construct the selected zip stops multi-iterator stacking and preserves its world.",
     source := "base/abstractarray.jl:2997-2997 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``StackZipFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.stackZipFailure_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.stackZipMap. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``StackZipFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.stackZipFailure_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.stackZipMap. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3491", juliaFile := "base/abstractarray.jl", juliaFns := ["map@3491"],
     statement := "Mapping retains the original iterator and function value, including the TypeEgal distinction of type-valued generators.",
     source := "base/abstractarray.jl:3491-3491 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``MapArrayGeneratorProvenance, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.mapArrayGeneratorProvenance_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.mapArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``MapArrayGeneratorProvenance, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.mapArrayGeneratorProvenance_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.mapArray. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3521", juliaFile := "base/abstractarray.jl", juliaFns := ["map@3521"],
     statement := "Mapping retains the original iterator and function value, including the TypeEgal distinction of type-valued generators.",
     source := "base/abstractarray.jl:3521-3521 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``MapIteratorGeneratorProvenance, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.mapIteratorGeneratorProvenance_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.mapIterator. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``MapIteratorGeneratorProvenance, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.mapIteratorGeneratorProvenance_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.mapIterator. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3649", juliaFile := "base/abstractarray.jl", juliaFns := ["push!@3649"],
     statement := "Successful mutation returns the exact original array for every selected operation and result type.",
     source := "base/abstractarray.jl:3649-3656 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PushOneReturnsArray, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3649_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.pushOne. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PushOneReturnsArray, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3649_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.pushOne. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3659", juliaFile := "base/abstractarray.jl", juliaFns := ["push!@3659"],
     statement := "Successful mutation returns the exact original array for every selected operation and result type.",
     source := "base/abstractarray.jl:3659-3664 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PushAnyReturnsArray, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3659_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.pushAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PushAnyReturnsArray, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3659_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.pushAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3665", juliaFile := "base/abstractarray.jl", juliaFns := ["push!@3665"],
     statement := "Successful mutation returns the exact original array for every selected operation and result type.",
     source := "base/abstractarray.jl:3665-3675 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``PushManyReturnsArray, thm := some `JuliaLean.Proofs.base.abstractarray.Completion20261105.pushManyReturnsArray_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.pushManyAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``PushManyReturnsArray, thm := some `JuliaLean.Proofs.base.abstractarray.CompletionSectionC.pushManyReturnsArray_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.pushManyAny. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3699", juliaFile := "base/abstractarray.jl", juliaFns := ["_keepat!@3699"],
     statement := "Successful mutation returns the exact original array for every selected operation and result type.",
     source := "base/abstractarray.jl:3699-3715 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``KeepAtIndicesReturnsArray, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3699_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.keepAtIndices. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``KeepAtIndicesReturnsArray, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3699_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.keepAtIndices. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3717", juliaFile := "base/abstractarray.jl", juliaFns := ["_keepat!@3717"],
     statement := "A mask-length failure is propagated before any array-length query or deletion.",
     source := "base/abstractarray.jl:3717-3729 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``KeepAtMaskLengthFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3717_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.keepAtMask. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
+    status := .proven, prop := ``KeepAtMaskLengthFailure, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3717_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.keepAtMask. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." },
   { id := "abstractarray-completion-3756", juliaFile := "base/abstractarray.jl", juliaFns := ["circshift!@3756"],
     statement := "Successful mutation returns the exact original array for every selected operation and result type.",
     source := "base/abstractarray.jl:3756-3766 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CircshiftReturnsArray, thm := some `JuliaLean.ChatGPT.Batch11.Group7.AbstractarrayCompletion3756_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.circshiftInplace. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
+    status := .proven, prop := ``CircshiftReturnsArray, thm := some `JuliaLean.Derived.Topic11.Group7.AbstractarrayCompletion3756_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.circshiftInplace. Selected user methods have no correctness laws. Properties retain runtime input types; no contents or allocation-freshness law is assumed. Fixed tuple/Val/Generator/range/promotion and membership-closure helpers used by the model are registered dependencies of this entry." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 open JuliaLean JuliaLean.base.abstractarray
 set_option maxRecDepth 4096
 private theorem returnsPureC {Error World A : Type} (original : A) :
@@ -27811,24 +29604,24 @@ private theorem returnsIteC {Error World A : Type} (original : A)
 theorem linearIndex1392CheckedFailure_provenC : LinearIndex1392CheckedFailure := by
   unfold LinearIndex1392CheckedFailure
   intros
-  simp_all [JuliaLean.base.abstractarray.Completion20261105.getindexLinearMany, JuliaLean.base.abstractarray.Completion20261105.boundsActive, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
+  simp_all [JuliaLean.base.abstractarray.CompletionSectionC.getindexLinearMany, JuliaLean.base.abstractarray.CompletionSectionC.boundsActive, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
 theorem linearIndex1487CheckedFailure_provenC : LinearIndex1487CheckedFailure := by
   unfold LinearIndex1487CheckedFailure
   intros
-  simp_all [JuliaLean.base.abstractarray.Completion20261105.setindexLinearMany, JuliaLean.base.abstractarray.Completion20261105.boundsActive, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
+  simp_all [JuliaLean.base.abstractarray.CompletionSectionC.setindexLinearMany, JuliaLean.base.abstractarray.CompletionSectionC.boundsActive, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
 theorem emptyInd2subBoundsError_provenC : EmptyInd2subBoundsError := by
   unfold EmptyInd2subBoundsError
   intros
-  simp_all [JuliaLean.base.abstractarray.Completion20261105.ind2subEmpty, JuliaLean.base.abstractarray.Models1Group1.assertType, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
+  simp_all [JuliaLean.base.abstractarray.CompletionSectionC.ind2subEmpty, JuliaLean.base.abstractarray.Models1Group1.assertType, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
 theorem denseMutableCopyAllocationFailure_provenC : DenseMutableCopyAllocationFailure := by
   unfold DenseMutableCopyAllocationFailure
   intros
-  simp_all [JuliaLean.base.abstractarray.Completion20261105.copyMutableDense, JuliaLean.base.abstractarray.ArrayCallees.copyArray, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
+  simp_all [JuliaLean.base.abstractarray.CompletionSectionC.copyMutableDense, JuliaLean.base.abstractarray.ArrayCallees.copyArray, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
 theorem hvncat1dPositiveDimension_provenC : Hvncat1dPositiveDimension := by
   unfold Hvncat1dPositiveDimension
   intros
   refine ⟨"`dimsshape` argument must consist of positive integers", ?_⟩
-  simp_all [JuliaLean.base.abstractarray.Completion20261105.typedHvncat1d, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
+  simp_all [JuliaLean.base.abstractarray.CompletionSectionC.typedHvncat1d, show (int 0).val = 0 from by decide, show (int 1).val = 1 from by decide, WorldM, bind, pure, throw, throwThe, ExceptT.bind, ExceptT.bindCont, StateT.bind, StateT.pure, StateT.run, ExceptT.run, ExceptT.mk, StateT.mk] <;> rfl
 theorem hvncatOneShapeNonempty_provenC : HvncatOneShapeNonempty := by
   intro Ty D X R typed t shape rowFirst xs inner hshape hempty
   refine ⟨"each level of `shape` argument must have at least one value", ?_⟩
@@ -27837,27 +29630,27 @@ theorem hvncatOneShapeNonempty_provenC : HvncatOneShapeNonempty := by
     unfold JuliaLean.base.abstractarray.Models2Group6.tupleFieldCount
     rw [hempty]
     simpa only [List.length_nil, Int.natCast_zero] using (show (int 0).val = 0 from by decide)
-  unfold JuliaLean.base.abstractarray.Completion20261105.typedHvncatOneShape
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.typedHvncatOneShape
   simp only [firstShape, pure_bind]
   rw [countZero]
   rfl
 theorem get1644ReturnsDestination_provenC : Get1644ReturnsDestination := by
   unfold Get1644ReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.getVector
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.getVector
   repeat' apply returnsBindC; intro
   exact returnsPureC _
 theorem get1653ReturnsDestination_provenC : Get1653ReturnsDestination := by
   unfold Get1653ReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.getArray
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.getArray
   repeat' apply returnsBindC; intro
   exact returnsPureC _
 theorem pushManyReturnsArray_provenC : PushManyReturnsArray := by
   intro Error World exception A Element Length NewLength Last End Index ResizeResult StoreResult
     length addLength resize lastindex subtract addIndex setindex array items
   letI := exception
-  unfold JuliaLean.base.abstractarray.Completion20261105.pushManyAny
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.pushManyAny
   apply returnsBindC
   intro na
   apply returnsBindC
@@ -27872,96 +29665,96 @@ theorem pushManyReturnsArray_provenC : PushManyReturnsArray := by
 theorem copy953ReturnsDestination_provenC : Copy953ReturnsDestination := by
   unfold Copy953ReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.copytoIterableAt
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableAt
   repeat first | exact returnsPureC _ | (apply returnsBindC; intro) | apply returnsIteC | dsimp only | split
 theorem offsetIterableCopyReturnsDestination_provenC : OffsetIterableCopyReturnsDestination := by
   unfold OffsetIterableCopyReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.copytoIterableFrom
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableFrom
   repeat first | exact returnsPureC _ | (apply returnsBindC; intro) | apply returnsIteC | dsimp only | split
 theorem copy1135ReturnsDestination_provenC : Copy1135ReturnsDestination := by
   unfold Copy1135ReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.copytoArrayN
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.copytoArrayN
   repeat first | exact returnsPureC _ | (apply returnsBindC; intro) | apply returnsIteC | dsimp only | split
 theorem blockCopyReturnsDestination_provenC : BlockCopyReturnsDestination := by
   unfold BlockCopyReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.copytoBlock
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.copytoBlock
   repeat first | exact returnsPureC _ | (apply returnsBindC; intro) | apply returnsIteC | dsimp only | split
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch7 : List Entry := [
+def entriesTopic7 : List Entry := [
   { id := "abstractarray-completion-953", juliaFile := "base/abstractarray.jl", juliaFns := ["copyto!@953"],
     statement := "Successful copying returns the exact original destination for arbitrary stateful, throwing or nonreturning selected operations.", source := "base/abstractarray.jl:953-971 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Copy953ReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.copy953ReturnsDestination_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copytoIterableAt. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``Copy953ReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.copy953ReturnsDestination_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableAt. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-974", juliaFile := "base/abstractarray.jl", juliaFns := ["copyto!@974"],
     statement := "Offset copying returns the original destination after its fuel-free loop; a nonreturning source never becomes a successful finite result.", source := "base/abstractarray.jl:974-1000 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``OffsetIterableCopyReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.offsetIterableCopyReturnsDestination_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copytoIterableFrom. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``OffsetIterableCopyReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.offsetIterableCopyReturnsDestination_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableFrom. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1003", juliaFile := "base/abstractarray.jl", juliaFns := ["copyto!@1003"],
     statement := "Bounded copying returns the original destination on every normal return, including aliased stateful iterators.", source := "base/abstractarray.jl:1003-1037 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
     status := .proven, prop := ``BoundedIterableCopyReturnsDestination,
-    thm := some `JuliaLean.Proofs.base.abstractarray.Completion20261105.boundedIterableCopyReturnsDestination_proven,
+    thm := some `JuliaLean.Proofs.base.abstractarray.CompletionSectionC.boundedIterableCopyReturnsDestination_proven,
     notes := "One source body retains lazy ArgumentError parts and BoundsError object/index fields without rendering. Int conversion returns native Int and all subsequent arithmetic uses the fixed Base operations. The concrete aborting exception transformer preserves arbitrary selected-call errors, shared state and divergence; no selected callback correctness is assumed." },
   { id := "abstractarray-completion-1125", juliaFile := "base/abstractarray.jl", juliaFns := ["copyto!@1125"],
     statement := "The source's LinearIndices failure stops first-index, length and copy calls while retaining its post-state.", source := "base/abstractarray.jl:1125-1127 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``CopyArrayAtLinearFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.copyArrayAtLinearFailure_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copytoArrayAt. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``CopyArrayAtLinearFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.copyArrayAtLinearFailure_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copytoArrayAt. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1135", juliaFile := "base/abstractarray.jl", juliaFns := ["copyto!@1135"],
     statement := "Successful copying returns the exact original destination for arbitrary stateful, throwing or nonreturning selected operations.", source := "base/abstractarray.jl:1135-1152 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Copy1135ReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.copy1135ReturnsDestination_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copytoArrayN. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``Copy1135ReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.copy1135ReturnsDestination_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copytoArrayN. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1159", juliaFile := "base/abstractarray.jl", juliaFns := ["copyto!@1159"],
     statement := "Successful block copying returns the original destination for all offset axes, selected range operations and aliases.", source := "base/abstractarray.jl:1159-1182 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``BlockCopyReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.blockCopyReturnsDestination_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copytoBlock. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``BlockCopyReturnsDestination, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.blockCopyReturnsDestination_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copytoBlock. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1216", juliaFile := "base/abstractarray.jl", juliaFns := ["copymutable@1216"],
     statement := "Native allocation failure is propagated before later raw memory copying or array-header construction.", source := "base/abstractarray.jl:1216-1216 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``DenseMutableCopyAllocationFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.denseMutableCopyAllocationFailure_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.copyMutableDense. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``DenseMutableCopyAllocationFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.denseMutableCopyAllocationFailure_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.copyMutableDense. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1287", juliaFile := "base/abstractarray.jl", juliaFns := ["_memory_offset@1287"],
     statement := "Subscript-conversion failure stops stride, Cartesian-origin and byte-offset calculations and preserves all prior effects.", source := "base/abstractarray.jl:1287-1290 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``MemoryOffsetSubscriptsFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion1287_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.memoryOffsetArray. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``MemoryOffsetSubscriptsFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion1287_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.memoryOffsetArray. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1392", juliaFile := "base/abstractarray.jl", juliaFns := ["_getindex@1392"],
     statement := "With global bounds checks enabled, a failing bounds check stops index conversion and the indexed operation.", source := "base/abstractarray.jl:1392-1397 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``LinearIndex1392CheckedFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.linearIndex1392CheckedFailure_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.getindexLinearMany. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``LinearIndex1392CheckedFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.linearIndex1392CheckedFailure_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.getindexLinearMany. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-1487", juliaFile := "base/abstractarray.jl", juliaFns := ["_setindex!@1487"],
     statement := "With global bounds checks enabled, a failing bounds check stops index conversion and the indexed operation.", source := "base/abstractarray.jl:1487-1492 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``LinearIndex1487CheckedFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.linearIndex1487CheckedFailure_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.setindexLinearMany. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``LinearIndex1487CheckedFailure, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.linearIndex1487CheckedFailure_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.setindexLinearMany. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-3106", juliaFile := "base/abstractarray.jl", juliaFns := ["isequal@3106"],
     statement := "For nonidentical inputs, a failing first axes query stops array equality before querying the other array.", source := "base/abstractarray.jl:3106-3117 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Compare3106FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3106_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.arrayIsequal. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``Compare3106FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3106_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.arrayIsequal. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-3119", juliaFile := "base/abstractarray.jl", juliaFns := ["cmp@3119"],
     statement := "A failing first-index query stops lexicographic comparison before querying the other vector.", source := "base/abstractarray.jl:3119-3128 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Compare3119FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3119_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.arrayCmp. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``Compare3119FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3119_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.arrayCmp. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-3145", juliaFile := "base/abstractarray.jl", juliaFns := ["isless@3145"],
     statement := "A failing selected comparison is preserved by vector isless before its zero comparison.", source := "base/abstractarray.jl:3145-3145 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``ArrayIslessComparisonFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3145_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.arrayIsless. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``ArrayIslessComparisonFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3145_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.arrayIsless. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-3149", juliaFile := "base/abstractarray.jl", juliaFns := ["==@3149"],
     statement := "A failing first axes query stops three-valued array equality before querying the other array.", source := "base/abstractarray.jl:3149-3163 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``Compare3149FirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3149_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.arrayEqual. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
+    status := .proven, prop := ``Compare3149FirstFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3149_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.arrayEqual. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." },
   { id := "abstractarray-completion-3210", juliaFile := "base/abstractarray.jl", juliaFns := ["_ind2sub@3210"],
     statement := "A linear index rejected by the one-origin test raises BoundsError in the empty index space.", source := "base/abstractarray.jl:3210-3210 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``EmptyInd2subBoundsError, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.emptyInd2subBoundsError_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.ind2subEmpty. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." }
+    status := .proven, prop := ``EmptyInd2subBoundsError, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.emptyInd2subBoundsError_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.ind2subEmpty. Selected callees retain their errors, effects and complete runtime value domains without correctness laws. Bounds requests preserve the caller context and global policy. The source-language arrayLoopRaw/arrayLoop control and moved ArrayCallees.copyArray body are actual implementations, with no fuel or source-body callback." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
@@ -27969,75 +29762,75 @@ def entriesZero : List Entry := [
   { id := "abstractarray-completion-1220", juliaFile := "base/abstractarray.jl", juliaFns := ["zero@1220"],
     statement := "Array zero passes the original zero callback and array to exactly one selected map call, conserving its callback extensionally, result/error, world and nonreturning behavior.",
     source := "base/abstractarray.jl:1220 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``ZeroArrayCallbackProvenance, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion1220_proven,
+    status := .proven, prop := ``ZeroArrayCallbackProvenance, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion1220_proven,
     notes := "Reuses the installed zeroArray body and the unchanged Models2Group6.ReduceCat liftAction/lowerAction observation adapters. No selected-map or zero correctness law. Observes actual lowered callback arguments, not substituted originals." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean.Registry
 
-def entriesBatch8 : List Entry := [
+def entriesTopic8 : List Entry := [
   { id := "abstractarray-completion-1270", juliaFile := "base/abstractarray.jl", juliaFns := ["map@1270"],
     statement := "The first endpoint conversion failure prevents further conversion and range construction.",
     source := "base/abstractarray.jl:1270-1272 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``LinRangeMapFirstFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion1270_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.mapLinRange. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``LinRangeMapFirstFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion1270_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.mapLinRange. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-1611", juliaFile := "base/abstractarray.jl", juliaFns := ["_isdisjoint@1611"],
     statement := "A native UInt is disjoint from a tuple exactly when it differs from every field.",
     source := "base/abstractarray.jl:1611-1611 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``DisjointWordLeftMembership, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion1611_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.disjointWordLeft. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``DisjointWordLeftMembership, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion1611_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.disjointWordLeft. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-1613", juliaFile := "base/abstractarray.jl", juliaFns := ["_isdisjoint@1613"],
     statement := "A tuple is disjoint from a native UInt exactly when every field differs from it.",
     source := "base/abstractarray.jl:1613-1613 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``DisjointWordRightMembership, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion1613_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.disjointWordRight. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``DisjointWordRightMembership, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion1613_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.disjointWordRight. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-1614", juliaFile := "base/abstractarray.jl", juliaFns := ["_isdisjoint@1614"],
     statement := "Nonempty native UInt tuples are disjoint exactly when no pair of fields is equal.",
     source := "base/abstractarray.jl:1614-1614 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``DisjointGeneralMembership, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion1614_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.disjointGeneral. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``DisjointGeneralMembership, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion1614_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.disjointGeneral. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-2055", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_vcat@2055"],
     statement := "Vertical typed concatenation retains dimension one, the type and all ordered arguments.",
     source := "base/abstractarray.jl:2055-2055 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``TypedVcatAnySelected, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.typedVcatAnySelected_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedVcatAny. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``TypedVcatAnySelected, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.typedVcatAnySelected_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedVcatAny. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-2056", juliaFile := "base/abstractarray.jl", juliaFns := ["typed_hcat@2056"],
     statement := "Horizontal typed concatenation retains dimension two, the type and all ordered arguments.",
     source := "base/abstractarray.jl:2056-2056 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``TypedHcatAnySelected, thm := some ``JuliaLean.Proofs.base.abstractarray.Completion20261105.typedHcatAnySelected_provenC,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.typedHcatAny. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``TypedHcatAnySelected, thm := some ``JuliaLean.Proofs.base.abstractarray.CompletionSectionC.typedHcatAnySelected_provenC,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.typedHcatAny. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-3181", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3181"],
     statement := "Missing dimensions have unit stride, including native Int wrapping.",
     source := "base/abstractarray.jl:3181-3181 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``SubscriptEmptyUnitStride, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3181_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.subscriptEmpty. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``SubscriptEmptyUnitStride, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3181_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.subscriptEmpty. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-3184", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3184"],
     statement := "No coordinates produce native linear index one without selected calls.",
     source := "base/abstractarray.jl:3184-3184 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``SubscriptDimensionsNoCoordinates, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3184_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.subscriptDimensions. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``SubscriptDimensionsNoCoordinates, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3184_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.subscriptDimensions. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-3185", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind@3185"],
     statement := "No coordinates produce native linear index one without selected calls.",
     source := "base/abstractarray.jl:3185-3185 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``SubscriptAxesNoCoordinates, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3185_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.subscriptAxes. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``SubscriptAxesNoCoordinates, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3185_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.subscriptAxes. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-3194", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind_recurse@3194"],
     statement := "Empty-dimension recursion adds every zero-based coordinate offset with the incoming stride.",
     source := "base/abstractarray.jl:3194-3197 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``SubscriptEmptyRecurseStride, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3194_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.subscriptRecurseEmpty. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
+    status := .proven, prop := ``SubscriptEmptyRecurseStride, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3194_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.subscriptRecurseEmpty. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." },
   { id := "abstractarray-completion-3198", juliaFile := "base/abstractarray.jl", juliaFns := ["_sub2ind_recurse@3198"],
     statement := "An empty tuple fails at the generic body head access before later selected calls.",
     source := "base/abstractarray.jl:3198-3202 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .proven, prop := ``SubscriptGenericHeadFailure, thm := some `JuliaLean.ChatGPT.Batch11.Group8.AbstractarrayCompletion3198_proven,
-    notes := "Model: JuliaLean.base.abstractarray.Completion20261105.subscriptRecurse. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." }
+    status := .proven, prop := ``SubscriptGenericHeadFailure, thm := some `JuliaLean.Derived.Topic11.Group8.AbstractarrayCompletion3198_proven,
+    notes := "Model: JuliaLean.base.abstractarray.CompletionSectionC.subscriptRecurse. The source method retains its full domain and selected effects. Native tuple membership and recursion are closed. Native instantiations use concrete UInt/Int operations; their machine-sized tuples retain all fields." }
 ]
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 namespace JuliaLean.Proofs.base.abstractarray.LegacyRetired
 
@@ -28107,13 +29900,531 @@ def GeneratedFillContents : Prop :=
     (sourceTraceFill true values.length shape.length size (fun _ => int (shape.drop 2).prod)
       count (concatRange (int 1) count) valueAt () rowFirst ()).run [] = .ok ((), writes)
 
+def GeneratedFillContentsReasonable : Prop :=
+  ∀ (shape values : List Nat) (rowFirst : Bool),
+    (∀ n ∈ shape, n ≤ 2 ^ 31) → (∀ n ∈ values, n ≤ 2 ^ 31) →
+    shape.length ≤ 2 ^ 31 → values.length ≤ 2 ^ 31 →
+    shape.prod = values.length →
+    (∀ n ∈ shape, n ≤ 9223372036854775807) →
+    values.length ≤ 9223372036854775807 →
+    let rows := shape.getD 0 1
+    let columns := shape.getD 1 1
+    let block := rows * columns
+    let size := fun (_ : Unit) (d : I64) => int (shape.getD (d.val.toNat - 1) 1)
+    let count := int values.length
+    let valueAt := fun i : I64 => values.getD (i.val.toNat - 1) 0
+    let writes := (List.range values.length).map fun k =>
+      let address := if rowFirst then
+        k / block * block + k % block / columns + k % columns * rows + 1
+        else k + 1
+      (int address, values.getD k 0)
+    (sourceTraceFill true values.length shape.length size (fun _ => int (shape.drop 2).prod)
+      count (concatRange (int 1) count) valueAt () rowFirst ()).run [] = .ok ((), writes)
+
+theorem GeneratedFillContentsReasonable_weaken :
+    GeneratedFillContents → GeneratedFillContentsReasonable :=
+  fun h shape values rowFirst _ _ _ _ => h shape values rowFirst
+
+theorem generatedFillNativeShapeProduct (shape : List Nat) :
+    (int (shape.getD 0 1) * int (shape.getD 1 1) * int (shape.drop 2).prod).val =
+      (int shape.prod).val := by
+  have product : shape.getD 0 1 * shape.getD 1 1 * (shape.drop 2).prod = shape.prod := by
+    cases shape with
+    | nil => rfl
+    | cons rows tail =>
+      cases tail with
+      | nil => simp [List.getD, List.prod_cons]
+      | cons columns rest => simp [List.getD, List.prod_cons, Nat.mul_assoc]
+  change wrapInt .i64
+      (wrapInt .i64 (wrapInt .i64 (shape.getD 0 1 : Nat) *
+        wrapInt .i64 (shape.getD 1 1 : Nat)) *
+        wrapInt .i64 ((shape.drop 2).prod : Nat)) =
+    wrapInt .i64 (shape.prod : Nat)
+  simp only [JuliaLean.Proofs.base.int.wrapInt_mul_left,
+    JuliaLean.Proofs.base.int.wrapInt_mul_right, ← Int.natCast_mul, product]
+
+theorem generatedFillContents_columnFirst (shape values : List Nat)
+    (shapeProduct : shape.prod = values.length)
+    (nativeCount : values.length ≤ 9223372036854775807) :
+    let size := fun (_ : Unit) (d : I64) => int (shape.getD (d.val.toNat - 1) 1)
+    let count := int values.length
+    let valueAt := fun i : I64 => values.getD (i.val.toNat - 1) 0
+    (sourceTraceFill true values.length shape.length size (fun _ => int (shape.drop 2).prod)
+      count (concatRange (int 1) count) valueAt () false ()).run [] =
+      .ok ((), (List.range values.length).map fun k => (int (k + 1 : Nat), values.getD k 0)) := by
+  let size := fun (_ : Unit) (d : I64) => int (shape.getD (d.val.toNat - 1) 1)
+  let tail := fun (_ : Unit) => int (shape.drop 2).prod
+  let n := values.length
+  let count := int n
+  let valueAt := fun i : I64 => values.getD (i.val.toNat - 1) 0
+  let indices := concatRange (int 1) count
+  have valCount : count.val = (n : Int) := native_val_int _ (by omega) (by omega)
+  have shapeExact : ((size () (int 1) * size () (int 2)) * tail ()).val = count.val := by
+    change (int (shape.getD 0 1) * int (shape.getD 1 1) * int (shape.drop 2).prod).val = _
+    rw [generatedFillNativeShapeProduct, shapeProduct]
+  have small : shape.length ≤ 2 → (size () (int 1) * size () (int 2)).val = (n : Int) := by
+    intro rank
+    have drop : shape.drop 2 = [] := List.drop_eq_nil_iff.mpr rank
+    have one : tail () = int 1 := by simp only [tail, drop, List.prod_nil] <;> rfl
+    rw [one, JuliaLean.Derived.Topic9.Group11.g11th_mul_one, valCount] at shapeExact
+    exact shapeExact
+  have atIndex (k : Nat) (member : k ∈ List.range n) :
+      valueAt (int ((k : Int) + 1)) = values.getD k 0 := by
+    have within := List.mem_range.mp member
+    have val : (int ((k : Int) + 1)).val = (k : Int) + 1 :=
+      native_val_int _ (by omega) (by omega)
+    unfold valueAt
+    rw [val, show ((k : Int) + 1).toNat - 1 = k by omega]
+  have pairs : (List.range n).map (fun k : Nat =>
+        (int ((k : Int) + 1), valueAt (int ((k : Int) + 1)))) =
+      (List.range n).map (fun k : Nat => (int (k + 1 : Nat), values.getD k 0)) := by
+    apply List.map_congr_left
+    intro k member
+    rw [atIndex k member, Int.natCast_add, Int.natCast_one]
+  change (sourceTraceFill true n shape.length size tail count indices valueAt () false ()).run [] = _
+  by_cases few : n ≤ 32
+  · simpa only [List.nil_append, pairs] using
+      generatedColumnFillOrder_proven Nat n shape.length size tail count indices valueAt []
+        few small (fun _ => shapeExact.trans valCount)
+  · have many : n > 32 := by omega
+    have mapped : indices.map (fun i => (i, valueAt i)) =
+        (List.range n).map (fun k : Nat => (int (k + 1 : Nat), values.getD k 0)) := by
+      change (concatRange (int 1) (int n)).map _ = _
+      rw [concatRange_one_native n (by omega)]
+      simpa only [nativePositions, List.map_map, Function.comp_def, Int.add_comm 1] using pairs
+    have run := scalarFillOrder_proven Nat size tail count indices valueAt [] n
+      shape.length shapeExact
+    simpa only [sourceTraceFill, hvncatFill, Bool.not_true, Bool.not_false,
+      Bool.false_eq_true, ↓reduceIte, many, List.nil_append, mapped] using run
+
+open JuliaLean.Proofs.base.abstractarray.VcatHvcatHelpers
+open JuliaLean.Derived.Topic9.Group11 (g3tg_coordinates g3tg_next_coordinates g3tg_next)
+
+private def rowFirstAddress (r c k : Nat) : Nat :=
+  k / (r * c) * (r * c) + k % (r * c) / c + k % c * r + 1
+
+private def generatedRowState (r c k : Nat) : I64 × I64 × I64 × I64 × I64 :=
+  let d := k / (r * c)
+  let i := k % (r * c) / c
+  let j := k % c
+  (int (d + 1 : Nat), int (i + 1 : Nat), int (d * (r * c) : Nat),
+    int (rowFirstAddress r c k), int (j + 1 : Nat))
+
+private def generatedRowNext (nr nc : I64) (s : I64 × I64 × I64 × I64 × I64) :
+    I64 × I64 × I64 × I64 × I64 :=
+  let (d, i, dd, ai, j) := s
+  let nextJ := j + int 1
+  if nextJ.val > nc.val then
+    let nextI := i + int 1
+    if nextI.val > nr.val then
+      let nextD := d + int 1
+      let nextDD := (nr * nc) * (nextD - int 1)
+      (nextD, int 1, nextDD, nextDD + int 1, int 1)
+    else (d, nextI, dd, dd + nextI, int 1)
+  else (d, i, dd, ai + nr, nextJ)
+
+set_option maxRecDepth 10000 in
+private theorem generatedRowNext_eq (r c k : Nat)
+    (hr : 0 < r) (hc : 0 < c) (hrBound : r ≤ 9223372036854775807)
+    (hcBound : c ≤ 9223372036854775807) (small : k ≤ 32) :
+    generatedRowNext (int r) (int c) (generatedRowState r c k) =
+      generatedRowState r c (k + 1) := by
+  let d := k / (r * c)
+  let i := k % (r * c) / c
+  let j := k % c
+  have imax := Nat.le_trans (Nat.div_le_self (k % (r * c)) c) (Nat.mod_le k (r * c))
+  have jmax := Nat.mod_le k c
+  have nr : (int (r : Int)).val = (r : Int) := native_val_int _ (by omega) (by omega)
+  have nc : (int (c : Int)).val = (c : Int) := native_val_int _ (by omega) (by omega)
+  have iv : (int (i + 1 : Nat) + int 1).val = (i : Int) + 2 := by
+    have h : i ≤ 32 := Nat.le_trans imax small
+    have lo := Int.natCast_nonneg (i + 1)
+    have hi : ((i + 1 : Nat) : Int) + 1 ≤ 9223372036854775807 :=
+      Int.le_trans (Int.add_le_add_right (Int.ofNat_le.mpr (Nat.succ_le_succ h)) 1) (by decide)
+    have lo' : -9223372036854775808 ≤ ((i + 1 : Nat) : Int) + 1 :=
+      Int.le_trans (by decide : (-9223372036854775808 : Int) ≤ 0)
+        (Int.add_nonneg lo (by decide))
+    rw [vcatNativeAdd, native_val_int _ lo' hi]
+    omega
+  have jv : (int (j + 1 : Nat) + int 1).val = (j : Int) + 2 := by
+    have h : j ≤ 32 := Nat.le_trans jmax small
+    have lo := Int.natCast_nonneg (j + 1)
+    have hi : ((j + 1 : Nat) : Int) + 1 ≤ 9223372036854775807 :=
+      Int.le_trans (Int.add_le_add_right (Int.ofNat_le.mpr (Nat.succ_le_succ h)) 1) (by decide)
+    have lo' : -9223372036854775808 ≤ ((j + 1 : Nat) : Int) + 1 :=
+      Int.le_trans (by decide : (-9223372036854775808 : Int) ≤ 0)
+        (Int.add_nonneg lo (by decide))
+    rw [vcatNativeAdd, native_val_int _ lo' hi]
+    omega
+  have advance := mixed_next (k := k) hr hc
+  change ((k + 1) / (r * c), (k + 1) % (r * c) / c, (k + 1) % c) =
+    (if j + 1 < c then (d, i, j + 1) else
+      if i + 1 < r then (d, i + 1, 0) else (d + 1, 0, 0)) at advance
+  simp only [generatedRowNext, generatedRowState, rowFirstAddress]
+  change (if (int (j + 1 : Nat) + int 1).val > (int (c : Int)).val then
+    if (int (i + 1 : Nat) + int 1).val > (int (r : Int)).val then _ else _ else _) = _
+  rw [jv, iv, nr, nc]
+  by_cases col : j + 1 < c
+  · simp only [col, ite_true] at advance
+    have hd := congrArg Prod.fst advance
+    have hi := congrArg (fun x => x.2.1) advance
+    have hj := congrArg (fun x => x.2.2) advance
+    dsimp only at hd hi hj
+    rw [if_neg (by omega), hd, hi, hj]
+    have addr :
+        ((d * (r * c) + i + j * r + 1 : Nat) : Int) + (r : Int) =
+          ((d * (r * c) + i + (j + 1) * r + 1 : Nat) : Int) := by
+      rw [Nat.succ_mul]
+      simp only [Int.natCast_add]
+      omega
+    have colKey : ((j + 1 : Nat) : Int) + 1 = ((j + 1 + 1 : Nat) : Int) := by omega
+    rw [vcatNativeAdd, vcatNativeAdd, addr, colKey]
+  · rw [if_pos (by omega)]
+    by_cases row : i + 1 < r
+    · simp only [col, row, ite_false, ite_true] at advance
+      have hd := congrArg Prod.fst advance
+      have hi := congrArg (fun x => x.2.1) advance
+      have hj := congrArg (fun x => x.2.2) advance
+      dsimp only at hd hi hj
+      rw [if_neg (by omega), hd, hi, hj]
+      have rowKey : ((i + 1 : Nat) : Int) + 1 = ((i + 1 + 1 : Nat) : Int) := by omega
+      have addr : ((d * (r * c) : Nat) : Int) + ((i + 1 + 1 : Nat) : Int) =
+          ((d * (r * c) + (i + 1) + 0 * r + 1 : Nat) : Int) := by
+        simp only [Nat.zero_mul, Nat.add_zero, Int.natCast_add]
+        omega
+      rw [vcatNativeAdd, rowKey, vcatNativeAdd, addr] <;> rfl
+    · simp only [col, row, ite_false] at advance
+      have hd := congrArg Prod.fst advance
+      have hi := congrArg (fun x => x.2.1) advance
+      have hj := congrArg (fun x => x.2.2) advance
+      dsimp only at hd hi hj
+      rw [if_pos (by omega), hd, hi, hj]
+      have slabKey : ((d + 1 : Nat) : Int) + 1 = ((d + 1 + 1 : Nat) : Int) := by omega
+      simp only [vcatNativeAdd, slabKey, vcatNativeSub, nativeStrideMul, Int.natCast_add,
+        Int.natCast_mul, Int.natCast_one, Int.add_sub_cancel, Nat.zero_mul, Nat.add_zero,
+        Nat.zero_add, Int.mul_comm ((r : Int) * (c : Int))]
+      rfl
+
+private theorem traceIndexedWrite (ks : List Nat) (index : Nat → I64) (read : Nat → Nat)
+    (log : WriteTrace Nat) :
+    (do for k in ks do traceWrite () (index k) (read k) : StateT (WriteTrace Nat) Result Unit).run log =
+      .ok ((), log ++ ks.map (fun k => (index k, read k))) := by
+  induction ks generalizing log with
+  | nil =>
+      simp only [List.forIn_nil, pure_bind, List.map_nil, List.append_nil]
+      rfl
+  | cons k rest ih =>
+      let prior := log ++ [(index k, read k)]
+      have step : traceWrite () (index k) (read k) log = .ok ((), prior) := rfl
+      simp only [List.forIn_cons, bind_assoc, pure_bind]
+      change (_ >>= _ : StateT (WriteTrace Nat) Result Unit) log = _
+      rw [vrun_bind step]
+      simpa only [StateT.run, prior, List.map_cons, List.append_assoc, List.singleton_append] using ih prior
+
+set_option maxRecDepth 10000 in
+private theorem generatedRowSmall (r c n rank : Nat)
+    (size : Unit → I64 → I64) (tail : Unit → I64) (count : I64) (indices : List I64)
+    (valueAt : I64 → Nat) (size1 : size () (int 1) = int r)
+    (size2 : size () (int 2) = int c)
+    (nr : r ≤ 9223372036854775807) (nc : c ≤ 9223372036854775807)
+    (few : n ≤ 32) (product : ((int r * int c) * tail ()).val = (n : Int))
+    (smallShape : rank ≤ 2 → r * c = n) (positive : n ≠ 0 → 0 < r ∧ 0 < c) :
+    (sourceTraceFill true n rank size tail count indices valueAt () true ()).run [] =
+      .ok ((), (List.range n).map (fun k => (int (rowFirstAddress r c k), valueAt (int ((k : Int) + 1))))) := by
+  let M := StateT (WriteTrace Nat) Result
+  let value := fun k : Nat => valueAt (int ((k : Int) + 1))
+  let emit := fun (k : Nat) => traceWrite () (int (rowFirstAddress r c k)) (value k)
+  have many : ¬ n > 32 := by omega
+  have tiny (h : rank ≤ 2) : (int r * int c).val = (n : Int) := by
+    rw [nativeStrideMul, ← Int.natCast_mul, smallShape h]
+    exact native_val_int _ (by omega) (by omega)
+  have trace := traceIndexedWrite (List.range n) (fun k => int (rowFirstAddress r c k)) value []
+  have rangeEq : List.range n = List.range' 0 n := List.range_eq_range'
+  by_cases hz : n = 0
+  · by_cases rank2 : rank ≤ 2
+    · simp only [sourceTraceFill, hvncatFill, many, size1, size2, rank2, tiny rank2,
+        Bool.not_true, Bool.false_eq_true, bne_self_eq_false, ite_false, ite_true, pure_bind,
+        hz, List.range_zero, List.forIn_nil, List.map_nil]
+      rfl
+    · simp only [sourceTraceFill, hvncatFill, many, size1, size2, rank2, product,
+        Bool.not_true, Bool.false_eq_true, bne_self_eq_false, ite_false, ite_true, pure_bind,
+        hz, List.range_zero, List.forIn_nil, List.map_nil]
+      rfl
+  · obtain ⟨hr, hc⟩ := positive hz
+    by_cases rank2 : rank ≤ 2
+    · let state := g3tg_coordinates c
+      let body := fun (k : Nat) (s : I64 × I64) => (do
+        traceWrite () (s.1 + (s.2 - int 1) * int r) (value k)
+        pure (.yield (g3tg_next (int c) s.1 s.2)) : M (ForInStep (I64 × I64)))
+      have hcval : (int (c : Int)).val = (c : Int) := native_val_int _ (by omega) (by omega)
+      have step (k : Nat) (hk : k ∈ List.range' 0 n) :
+          body k (state k) = (do emit k; pure (.yield (state (k + 1))) : M _) := by
+        rw [← rangeEq] at hk
+        have hk' := List.mem_range.mp hk
+        have carry := g3tg_next_coordinates (int c) k (by rw [hcval]; omega) (by omega)
+        rw [hcval, Int.toNat_natCast] at carry
+        have within : k < r * c := by rw [smallShape rank2]; exact hk'
+        have addr : (state k).1 + ((state k).2 - int 1) * int r =
+            int (rowFirstAddress r c k) := by
+          simp only [state, g3tg_coordinates, rowFirstAddress, Nat.div_eq_of_lt within,
+            Nat.mod_eq_of_lt within, Nat.zero_mul, Nat.zero_add,
+            vcatNativeAdd, vcatNativeSub, nativeStrideMul, Int.add_sub_cancel,
+            Int.natCast_mul, Int.natCast_add, Int.natCast_one]
+          apply congrArg int
+          omega
+        simp only [body, addr, emit, state, carry]
+      have run := indexed_writes state body emit 0 n step
+      rw [← rangeEq] at run
+      have start : state 0 = (int 1, int 1) := by simp [state, g3tg_coordinates]
+      rw [start] at run
+      have source : sourceTraceFill true n rank size tail count indices valueAt () true () =
+          (do let _ ← forIn (List.range n) (int 1, int 1) body; pure () : M Unit) := by
+        simp only [sourceTraceFill, hvncatFill, Bool.not_true, Bool.false_eq_true, ite_false,
+          many, size1, size2, rank2, tiny rank2, bne_self_eq_false, ite_true, pure_bind]
+        simp only [body, g3tg_next, apply_ite, value]
+      rw [source, run]
+      simpa only [List.nil_append] using trace
+    · let state := generatedRowState r c
+      let body := fun (k : Nat) (s : I64 × I64 × I64 × I64 × I64) => (do
+        traceWrite () s.2.2.2.1 (value k)
+        pure (.yield (generatedRowNext (int r) (int c) s)) : M (ForInStep _))
+      have step (k : Nat) (hk : k ∈ List.range' 0 n) :
+          body k (state k) = (do emit k; pure (.yield (state (k + 1))) : M _) := by
+        rw [← rangeEq] at hk
+        have hk' := List.mem_range.mp hk
+        have carry := generatedRowNext_eq r c k hr hc nr nc (by omega)
+        simp only [body, state, emit, carry]
+        rfl
+      have run := indexed_writes state body emit 0 n step
+      rw [← rangeEq] at run
+      have start : state 0 = (int 1, int 1, int 0, int 0 + int 1, int 1) := by
+        simp [state, generatedRowState, rowFirstAddress] <;> rfl
+      rw [start] at run
+      have source : sourceTraceFill true n rank size tail count indices valueAt () true () =
+          (do let _ ← forIn (List.range n) (int 1, int 1, int 0, int 0 + int 1, int 1) body
+              pure () : M Unit) := by
+        simp only [sourceTraceFill, hvncatFill, Bool.not_true, Bool.false_eq_true, ite_false,
+          many, size1, size2, rank2, product, bne_self_eq_false, ite_true, pure_bind]
+        simp only [body, generatedRowNext, apply_ite, value]
+      rw [source, run]
+      simpa only [List.nil_append] using trace
+
+private abbrev FillTraceM := StateT (WriteTrace Nat) Result
+
+private def rowLoopColumn (r : Nat) (read : I64 → Nat) (_ : I64) (s : I64 × I64) :
+    FillTraceM (ForInStep (I64 × I64)) := do
+  traceWrite () s.2 (read s.1)
+  pure (.yield (s.1 + int 1, s.2 + int r))
+
+private def rowLoopRow (r c : Nat) (read : I64 → Nat) (d i k : I64) :
+    FillTraceM (ForInStep I64) := do
+  let next ← forIn (nativePositions 1 c) (k, (int r * int c) * (d - int 1) + i)
+    (rowLoopColumn r read)
+  pure (.yield next.1)
+
+private def rowLoopSlab (r c : Nat) (read : I64 → Nat) (d k : I64) :
+    FillTraceM (ForInStep I64) := do
+  let next ← forIn (nativePositions 1 r) k (fun i k => rowLoopRow r c read d i k)
+  pure (.yield next)
+
+private theorem row_loop_slab (r c d : Nat) (read : I64 → Nat) (i : I64)
+    (hr : 0 < r) (hc : 0 < c) (log : WriteTrace Nat)
+    (iEq : i = int ((d * (r * c) : Nat) + 1 : Nat)) :
+    (rowLoopSlab r c read (int (1 + (d : Int))) i).run log =
+      .ok (.yield (int (((d + 1) * (r * c) : Nat) + 1 : Nat)),
+        log ++ (List.range' (d * (r * c)) (r * c)).map
+          (fun k => (int (rowFirstAddress r c k), read (int (k + 1 : Nat))))) := by
+  let key := fun k : Nat => int (1 + (k : Int))
+  let emit := fun k : Nat => (int (rowFirstAddress r c k), read (int (k + 1 : Nat)))
+  let dd := d * (r * c)
+  let row := fun j : Nat => int ((dd + j * c + 1 : Nat))
+  let body := fun i k => rowLoopRow r c read (key d) i k
+  have step (j : Nat) (_ : 0 ≤ j) (hj : j < 0 + r) (prior : WriteTrace Nat) :
+      (body (key j) (row j)).run prior =
+        .ok (.yield (row (j + 1)), prior ++ (List.range' (dd + j * c) c).map emit) := by
+    let col := fun k : Nat => (int (dd + j * c + k + 1 : Nat), int (dd + j + k * r + 1 : Nat))
+    have one (k : Nat) (_ : 0 ≤ k) (hk : k < 0 + c) (before : WriteTrace Nat) :
+        (rowLoopColumn r read (key k) (col k)).run before =
+          .ok (.yield (col (k + 1)), before ++
+            (List.range' (dd + j * c + k * 1) 1).map emit) := by
+      have digits := mixed_index (r := r) (c := c) d j k hc (by omega) (by omega)
+      have address : rowFirstAddress r c (dd + j * c + k) = dd + j + k * r + 1 := by
+        unfold dd rowFirstAddress
+        rw [digits.1, digits.2.1, digits.2.2]
+      have nextKey : ((dd + j * c + k + 1 : Nat) : Int) + 1 =
+          ((dd + j * c + (k + 1) + 1 : Nat) : Int) := by
+        simp only [Int.natCast_add, Int.natCast_one]
+        omega
+      have nextAddress : ((dd + j + k * r + 1 : Nat) : Int) + (r : Int) =
+          ((dd + j + (k + 1) * r + 1 : Nat) : Int) := by
+        simp only [Nat.succ_mul, Int.natCast_add, Int.natCast_one]
+        omega
+      change (Except.ok (ForInStep.yield ((col k).1 + int 1, (col k).2 + int r),
+        before ++ [((col k).2, read (col k).1)]) : Result (ForInStep (I64 × I64) × WriteTrace Nat)) = _
+      simp only [List.range'_succ, List.range'_zero, List.map_cons, List.map_nil, Nat.mul_one,
+        emit, col, address, vcatNativeAdd, nextKey, nextAddress]
+    have columns := trace_chunks key col (rowLoopColumn r read) emit (dd + j * c) 1 0 c prior one
+    have initial : col 0 = (row j, (int r * int c) * (key d - int 1) + key j) := by
+      have dSub : ((d : Int) + 1 - 1) = (d : Int) := Int.add_sub_cancel ..
+      simp only [col, row, key, Nat.zero_mul, Nat.add_zero, vcatNativeAdd, vcatNativeSub,
+        nativeStrideMul, Int.natCast_add, Int.natCast_mul, Int.natCast_one, dd, dSub,
+        Int.mul_comm ((r : Int) * (c : Int)), Int.add_assoc, Int.add_comm 1, Int.natCast_zero,
+        Int.zero_mul, Int.zero_add]
+    rw [initial] at columns
+    simp only [← List.range_eq_range', Nat.zero_mul, Nat.mul_one, Nat.add_zero, Nat.zero_add] at columns
+    change (body (key j) (row j)).run prior = _
+    simp only [body, rowLoopRow, bind, pure, StateT.run, StateT.bind, StateT.pure]
+    change Except.bind
+      ((forIn (nativePositions 1 c)
+        (row j, (int r * int c) * (key d - int 1) + key j)
+        (rowLoopColumn r read) : FillTraceM (I64 × I64)).run prior) _ = _
+    rw [show nativePositions 1 c = (List.range c).map key by rfl, columns]
+    simp only [Except.bind, row, col, Nat.succ_mul]
+    congr 4 <;> omega
+  have rows := trace_chunks key row body emit dd c 0 r log step
+  have initial : row 0 = i := by simp only [row, dd, Nat.zero_mul, Nat.add_zero, iEq]
+  rw [initial] at rows
+  simp only [← List.range_eq_range', Nat.zero_mul, Nat.add_zero, Nat.zero_add] at rows
+  unfold rowLoopSlab
+  change Except.bind
+    ((forIn (nativePositions 1 r) i body : FillTraceM I64).run log) _ = _
+  rw [show nativePositions 1 r = (List.range r).map key by rfl, rows]
+  simp only [Except.bind, row, dd, Nat.succ_mul]
+  congr 4 <;> omega
+
+private theorem rowLoopLarge (r c d n rank : Nat)
+    (size : Unit → I64 → I64) (tail : Unit → I64) (count : I64) (indices : List I64)
+    (read : I64 → Nat) (size1 : size () (int 1) = int r)
+    (size2 : size () (int 2) = int c) (tailValue : tail () = int d)
+    (bounds : r ≤ 9223372036854775807 ∧ c ≤ 9223372036854775807 ∧ d ≤ 9223372036854775807)
+    (hr : 0 < r) (hc : 0 < c) (many : n > 32)
+    (product : ((int r * int c) * tail ()).val = count.val)
+    (len : d * (r * c) = n) :
+    (sourceTraceFill true n rank size tail count indices read () true ()).run [] =
+      .ok ((), (List.range n).map (fun k => (int (rowFirstAddress r c k), read (int (k + 1 : Nat))))) := by
+  let key := fun k : Nat => int (1 + (k : Int))
+  let state := fun k : Nat => int (k * (r * c) + 1 : Nat)
+  let emit := fun k : Nat => (int (rowFirstAddress r c k), read (int (k + 1 : Nat)))
+  have loop := trace_chunks key state (rowLoopSlab r c read) emit 0 (r * c) 0 d []
+    (fun k _ _ prior => by
+      simpa only [Nat.zero_add] using row_loop_slab r c k read (state k) hr hc prior rfl)
+  simp only [state, Nat.zero_mul, Nat.zero_add, ← List.range_eq_range', List.nil_append, len] at loop
+  have productNative := product
+  rw [tailValue] at productNative
+  have src : sourceTraceFill true n rank size tail count indices read () true () =
+      (do let _ ← forIn (nativePositions 1 d) (int 1) (rowLoopSlab r c read)
+          pure () : FillTraceM Unit) := by
+    simp only [sourceTraceFill, hvncatFill, hvncatFillLoop, many, size1, size2, productNative,
+      tailValue, Bool.not_true, Bool.false_eq_true, bne_self_eq_false, ite_false, ite_true,
+      pure_bind, concatRange_one_native d (by omega), concatRange_one_native r (by omega),
+      concatRange_one_native c (by omega), rowLoopSlab, rowLoopRow, rowLoopColumn, bind_assoc]
+    rfl
+  rw [src]
+  change Except.bind
+    ((forIn (nativePositions 1 d) (int 1) (rowLoopSlab r c read) : FillTraceM I64).run []) _ = _
+  rw [show nativePositions 1 d = (List.range d).map key by rfl]
+  have run : (forIn ((List.range d).map key) (int 1) (rowLoopSlab r c read) : FillTraceM I64).run [] =
+      .ok (int (n + 1 : Nat), (List.range n).map emit) := loop
+  rw [run]
+  rfl
+
+set_option maxHeartbeats 1000000 in
+theorem generatedFillContents_proven : GeneratedFillContents := by
+  intro shape values rowFirst shapeProduct extents nativeCount
+  cases rowFirst with
+  | false => exact generatedFillContents_columnFirst shape values shapeProduct nativeCount
+  | true =>
+      dsimp only
+      let r := shape.getD 0 1
+      let c := shape.getD 1 1
+      let d := (shape.drop 2).prod
+      let n := values.length
+      let size := fun (_ : Unit) (i : I64) => int (shape.getD (i.val.toNat - 1) 1)
+      let tail := fun (_ : Unit) => int d
+      let read := fun i : I64 => values.getD (i.val.toNat - 1) 0
+      let count := int n
+      let indices := concatRange (int 1) count
+      have nVal : count.val = (n : Int) := native_val_int _ (by omega) (by omega)
+      have size1 : size () (int 1) = int r := rfl
+      have size2 : size () (int 2) = int c := rfl
+      have dimensions : r * c * d = n := by
+        change shape.getD 0 1 * shape.getD 1 1 * (shape.drop 2).prod = values.length
+        rw [← shapeProduct]
+        cases shape with
+        | nil => rfl
+        | cons first rest =>
+            cases rest with
+            | nil => simp [r, c, d, List.getD, List.prod_cons]
+            | cons second rest => simp [r, c, d, List.getD, List.prod_cons, Nat.mul_assoc]
+      have positive (nonzero : n ≠ 0) : 0 < r ∧ 0 < c := by
+        constructor
+        · by_cases hz : r = 0
+          · rw [hz, Nat.zero_mul, Nat.zero_mul] at dimensions
+            exact (nonzero dimensions.symm).elim
+          · omega
+        · by_cases hz : c = 0
+          · rw [hz, Nat.mul_zero, Nat.zero_mul] at dimensions
+            exact (nonzero dimensions.symm).elim
+          · omega
+      have rcBound : r ≤ 9223372036854775807 ∧ c ≤ 9223372036854775807 := by
+        cases shape with
+        | nil => decide
+        | cons first rest =>
+            cases rest with
+            | nil =>
+                refine ⟨extents first (List.mem_cons_self ..), ?_⟩
+                change 1 ≤ 9223372036854775807
+                decide
+            | cons second rest =>
+                exact ⟨extents first (List.mem_cons_self ..), extents second (by simp)⟩
+      have wrapped : ((int r * int c) * tail ()).val = count.val := by
+        change (int (shape.getD 0 1) * int (shape.getD 1 1) * int (shape.drop 2).prod).val = _
+        rw [generatedFillNativeShapeProduct, shapeProduct]
+      have readKey (k : Nat) (hk : k ∈ List.range n) :
+          read (int (k + 1 : Nat)) = values.getD k 0 := by
+        have h := List.mem_range.mp hk
+        have val : (int (k + 1 : Nat)).val = ((k + 1 : Nat) : Int) :=
+          native_val_int _ (by omega) (by omega)
+        simp only [read, val, Int.toNat_natCast, Nat.add_sub_cancel]
+      change (sourceTraceFill true n shape.length size tail count indices read () true ()).run [] =
+        .ok ((), (List.range n).map (fun k => (int (rowFirstAddress r c k), values.getD k 0)))
+      have writes : (List.range n).map (fun k => (int (rowFirstAddress r c k), read (int (k + 1 : Nat)))) =
+          (List.range n).map (fun k => (int (rowFirstAddress r c k), values.getD k 0)) := by
+        apply List.map_congr_left
+        intro k hk
+        rw [readKey k hk]
+      rw [← writes]
+      by_cases few : n ≤ 32
+      · have shape2 (h : shape.length ≤ 2) : r * c = n := by
+          have empty : shape.drop 2 = [] := List.drop_eq_nil_iff.mpr h
+          simpa only [d, empty, List.prod_nil, Nat.mul_one] using dimensions
+        simpa only [Int.natCast_add, Int.natCast_one] using generatedRowSmall
+          r c n shape.length size tail count indices read size1 size2 rcBound.1 rcBound.2 few
+          (wrapped.trans nVal) shape2 positive
+      · obtain ⟨hr, hc⟩ := positive (by omega)
+        have dBound : d ≤ 9223372036854775807 := by
+          have hd := Nat.mul_le_mul_right d (Nat.succ_le_of_lt (Nat.mul_pos hr hc))
+          rw [Nat.one_mul, dimensions] at hd
+          exact Nat.le_trans hd nativeCount
+        have len : d * (r * c) = n := (Nat.mul_comm _ _).trans dimensions
+        exact rowLoopLarge r c d n shape.length size tail count indices read size1 size2 rfl
+          ⟨rcBound.1, rcBound.2, dBound⟩ hr hc (Nat.lt_of_not_ge few) wrapped len
+
+theorem generatedFillContentsReasonable_proven : GeneratedFillContentsReasonable :=
+  GeneratedFillContentsReasonable_weaken generatedFillContents_proven
+
 def entriesFill : List Entry := [
   { id := "multidimcov-abstract-l2556-hvncat-fill", juliaFile := "base/abstractarray.jl",
     juliaFns := ["hvncat_fill!(::Array,row_first,xs)"],
     statement := "Generated hvncat fill validates the element count and uses row-first or linear fill order.",
     source := "base/abstractarray.jl:2556-2627 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo, prop := ``GeneratedFillContents,
-    notes := "Open proof obligation: relate sourceTraceFill true generated/interpreter loop counters and value indices to k/block*block+k%block/columns+k%columns*rows+1 for arbitrary rank. The count > 32 branch requires hvncatFillLoop nested-loop induction; count <= 32 row-fill lemmas preserve values but do not establish every destination. Empty dimensions and native wrapping bounds must be handled using the existing shape/product hypotheses." }
+    status := .proven, prop := ``GeneratedFillContents,
+    thm := some ``generatedFillContents_proven,
+    rprop := some ``GeneratedFillContentsReasonable,
+    rweaken := some ``GeneratedFillContentsReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``generatedFillContentsReasonable_proven,
+    notes := "The generated counters and interpreter loops both give the same row-first destination order." }
 ]
 
 end JuliaLean.Proofs.base.abstractarray.LegacyRetired
@@ -28164,19 +30475,19 @@ def RepairInterface : Prop :=
     BottomArrayMetadataRejected
 
 theorem repairInterface : RepairInterface :=
-  ⟨JuliaLean.ChatGPT.Batch9.Group3.Models1G1ConvertAbstractTypeSafety_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1ConvertAbstractNTypeSafety_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1SizeDimTypedMetadata_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1DefaultAxesTypedComponents_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1AxesOriginalIndexEffects_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1NdimsValueNativeType_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1KeytypeArrayRankProvenance_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1ValtypeSelectedEltypeProvenance_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1EltypeValueSelectedTypeProvenance_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1EltypeStaticBindingProvenance_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1OffsetGenericObservation_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1OffsetManyObservation_proven,
-    JuliaLean.ChatGPT.Batch9.Group3.Models1G1RequireOneBasedObservation_proven,
+  ⟨JuliaLean.Derived.Topic9.Group3.Models1G1ConvertAbstractTypeSafety_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1ConvertAbstractNTypeSafety_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1SizeDimTypedMetadata_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1DefaultAxesTypedComponents_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1AxesOriginalIndexEffects_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1NdimsValueNativeType_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1KeytypeArrayRankProvenance_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1ValtypeSelectedEltypeProvenance_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1EltypeValueSelectedTypeProvenance_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1EltypeStaticBindingProvenance_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1OffsetGenericObservation_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1OffsetManyObservation_proven,
+    JuliaLean.Derived.Topic9.Group3.Models1G1RequireOneBasedObservation_proven,
     sizeAxesDim_proven,
     requireOneBased_proven,
     tupleOffsetDetection_proven,
@@ -28205,13 +30516,13 @@ def RepairConstructors : Prop :=
     CheckIndexForms
 
 theorem repairConstructors : RepairConstructors :=
-  ⟨JuliaLean.ChatGPT.Batch9.Group3.Models1G1FirstVectorTypedSlice_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G1LastVectorTypedSlice_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G1LastIterableDistinctResult_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G1SizeToStridesTupleStructure_proven,
+  ⟨JuliaLean.Derived.Topic9.Group3.Models1G1FirstVectorTypedSlice_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G1LastVectorTypedSlice_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G1LastIterableDistinctResult_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G1SizeToStridesTupleStructure_proven,
     canonicalStoredCoordinates_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G1TrailingsizeHeterogeneousMap_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G1ShapeMapBeforeAssertion_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G1TrailingsizeHeterogeneousMap_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G1ShapeMapBeforeAssertion_proven,
     similarFallbackAllocation_proven,
     emptyAllocationContents_proven,
     checkIndexForms_proven⟩
@@ -28228,7 +30539,7 @@ def RepairValues : Prop :=
 theorem repairValues : RepairValues :=
   ⟨mutableArrayCopyContents_proven,
     zeroShapeContents_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2OneConstruction_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2OneConstruction_proven,
     oneMatrixRejectsNonsquare_proven,
     rangeMapConstructedContents_proven,
     densePointerBytePositions_proven,
@@ -28246,12 +30557,12 @@ def RepairIndexing : Prop :=
 
 theorem repairIndexing : RepairIndexing :=
   ⟨zeroIndexCartesianContract_proven,
-    JuliaLean.ChatGPT.Batch4.Group11.AbstractarrayspecsLinearIndexing_proven,
+    JuliaLean.Derived.Topic4.Group11.AbstractarrayspecsLinearIndexing_proven,
     cartesianIndexingContract_proven,
     omittedCoordinatePositions_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2SubscriptPrefix_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2UnsupportedIndexFailure_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2IntegerIndexProjection_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2SubscriptPrefix_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2UnsupportedIndexFailure_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2IntegerIndexProjection_proven,
     sourceWriteChecks_proven⟩
 
 def RepairAliasTypes : Prop :=
@@ -28269,14 +30580,14 @@ def RepairAliasTypes : Prop :=
 theorem repairAliasTypes : RepairAliasTypes :=
   ⟨sourceUnaliasSeparation_proven,
     unaliascopyContents_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2UnaliascopyTypedProvenance_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2MightaliasDataids_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2UnaliascopyTypedProvenance_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2MightaliasDataids_proven,
     JuliaLean.Proofs.base.abstractarray.Models1Group2.DataidsDenseBackingSegmentInvariant_proven,
     scalarDefaultGetContents_proven,
     coordinateDefaultGetContents_proven,
     indexListDefaultContents_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2EltypeofPromotionProvenance_proven,
-    JuliaLean.ChatGPT.Batch9.Group11.Models1G2EltypePromotionProvenance_proven⟩
+    JuliaLean.Derived.Topic9.Group11.Models1G2EltypeofPromotionProvenance_proven,
+    JuliaLean.Derived.Topic9.Group11.Models1G2EltypePromotionProvenance_proven⟩
 
 def RepairConcat : Prop :=
   ReduceCatContract ∧
@@ -28300,6 +30611,37 @@ def RepairHvncat : Prop :=
     HvncatFillChecks ∧
     StackUniformSlices ∧
     DimStackAxes
+
+def RepairConcatReasonable : Prop :=
+  ReduceCatContract ∧
+    Models2Group6.TypedVcatFillConvertedBlockPrefixReasonable ∧
+    Models2Group6.ReduceCat.ReduceVcatCallProvenance ∧
+    Models2Group6.ReduceCat.ReduceHcatCallProvenance ∧
+    Models1Group3.TypedNumericVcatOrder ∧
+    Models1Group3.TypedNumericHcatOrder ∧
+    Models1Group3.ArrayAssignmentRhsAndEffects ∧
+    CatShapeContract ∧
+    CatSimilarAllocationShapes
+
+theorem RepairConcatReasonable_weaken : RepairConcat → RepairConcatReasonable := by
+  rintro ⟨reduce, fill, rest⟩
+  exact ⟨reduce, Models2Group6.TypedVcatFillConvertedBlockPrefixReasonable_weaken fill, rest⟩
+
+def RepairHvncatReasonable : Prop :=
+  Models1Group3.RowDimensionsRepresentation ∧
+    Models1Group3.HomogeneousNumericHvcatOrder ∧
+    Models1Group3.TypedNumericHvcatOrder ∧
+    Models1Group3.EmptyHvncatAllocationAndErrors ∧
+    GeneratedFillContentsReasonable ∧
+    HvncatDimsChecks ∧
+    HvncatShapeChecks ∧
+    HvncatFillChecks ∧
+    StackUniformSlices ∧
+    DimStackAxes
+
+theorem RepairHvncatReasonable_weaken : RepairHvncat → RepairHvncatReasonable := by
+  rintro ⟨rows, homogeneous, typed, empty, fill, rest⟩
+  exact ⟨rows, homogeneous, typed, empty, GeneratedFillContentsReasonable_weaken fill, rest⟩
 
 def RepairStackOrder : Prop :=
   StackAxisMetadata ∧
@@ -28384,8 +30726,9 @@ def entriesRepair : List Entry := [
     juliaFns := ["_join_comma_and", "throw_eachindex_mismatch_indices", "eachindex", "stride", "trailingsize", "checkindex", "emptymutable"],
     statement := "Linear eachindex exposes the actual linear axis; bounds checks stop after failure; empty allocation preserves requested metadata; trailing dimensions use native products; stride retains selected arguments, iterator states, accumulator results, exceptions and effects.",
     source := "base/abstractarray.jl:329-896 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo, prop := ``RepairCore,
-    notes := "Open conjunct: Models2Group6.StrideDispatchAndAccumulatorProvenance needs prefix-generalized observeStrideFor induction for selected arguments, accumulator, iterator state, exceptions and world continuity. The remaining five conjuncts have source-model proofs: trailingDimensionProducts_proven, coordinateFailureStops_proven, arrayIndexBoundsAll_proven, eachindexLinearContract_proven and emptyAllocationContents_proven. Those proofs do not establish the missing unrestricted selected-dispatch stride invariant." },
+    status := .proven, prop := ``RepairCore,
+    thm := some `JuliaLean.Proofs.base.abstractarray.LegacyRetired.repairCore,
+    notes := "Combines the selected-dispatch stride proof with the source proofs for trailing products, coordinate short-circuiting, array index bounds, linear eachindex and empty allocation." },
   { id := "multidimcov-abstractarray-repair-constructors", juliaFile := "base/abstractarray.jl",
     juliaFns := ["first", "last", "size_to_strides", "isstored", "trailingsize", "checkindex", "similar", "to_shape", "_to_shape", "empty"],
     statement := "First and last slicing preserve requested counts and selected slice results; strides preserve tuple arity and their initial component; storage checks use valid coordinates; trailing products, shape conversion, similar and empty allocation preserve source metadata and errors.",
@@ -28418,14 +30761,22 @@ def entriesRepair : List Entry := [
     juliaFns := ["vcat", "hcat", "typed_vcat", "typed_hcat", "_typed_vcat_similar", "_typed_vcat", "_typed_vcat!", "_typed_hcat", "reduce", "cat_ndims", "cat_size_shape", "_cshp", "_cs", "_copy_or_fill!"],
     statement := "Typed concatenation allocates requested shapes and traverses operands in order; vector fills preserve converted block prefixes and native offsets; reductions preserve the selected mapreduce callbacks and results; array assignment retains its right-hand side and effects; shape mismatches are rejected.",
     source := "base/abstractarray.jl:1708-1942 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo, prop := ``RepairConcat,
-    notes := "Open dependency: Models2Group6.TypedVcatFillConvertedBlockPrefix requires generalized native-block traversal/count/range/state induction. ReduceVcatCallProvenance and ReduceHcatCallProvenance must also be supplied by their source-native proofs when settled. The other conjuncts have installed source-model proofs; private flattening or assumed setter contents cannot establish the missing block-prefix invariant." },
+    status := .proven, prop := ``RepairConcat,
+    thm := some `JuliaLean.Proofs.base.abstractarray.LegacyRetired.repairConcat_proven,
+    rprop := some ``RepairConcatReasonable,
+    rweaken := some ``RepairConcatReasonable_weaken,
+    rstatus := .proven,
+    rthm := some `JuliaLean.Proofs.base.abstractarray.LegacyRetired.repairConcatReasonable_proven },
   { id := "multidimcov-abstractarray-repair-hvncat", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_cat", "hvcat_rows", "typed_hvcat_rows", "hvcat", "rows_to_dimshape", "typed_hvcat", "hvncat", "_hvncat", "typed_hvncat", "_typed_hvncat", "_typed_hvncat_1d", "_hvncat_fill_loop!", "hvncat_fill!", "_typed_hvncat_dims", "_typed_hvncat_shape", "hvncat_calcindex", "stack", "_stack"],
     statement := "Row shapes preserve native widths and totals; numeric hvcat stores arguments in row-major cells after shape checks; empty hvncat preserves exact allocation and error behavior; generated fills preserve column-major destinations with row-first traversal; stack requires uniform slices and preserves axes.",
     source := "base/abstractarray.jl:2171-2999 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo, prop := ``RepairHvncat,
-    notes := "Open dependencies: HomogeneousNumericHvcatOrder needs indexed-to-value row-loop normalization, and LegacyRetired.GeneratedFillContents needs arbitrary-rank destination/value correspondence in both generated and count > 32 interpreter paths. RowDimensionsRepresentation must use its source-native theorem when settled. The typed numeric, empty-hvncat, shape/fill checks and stack-axis proofs do not establish those remaining conjuncts." },
+    status := .proven, prop := ``RepairHvncat,
+    thm := some `JuliaLean.Proofs.base.abstractarray.LegacyRetired.repairHvncat_proven,
+    rprop := some ``RepairHvncatReasonable,
+    rweaken := some ``RepairHvncatReasonable_weaken,
+    rstatus := .proven,
+    rthm := some `JuliaLean.Proofs.base.abstractarray.LegacyRetired.repairHvncatReasonable_proven },
   { id := "multidimcov-abstractarray-repair-stack-order", juliaFile := "base/abstractarray.jl",
     juliaFns := ["_stack", "_typed_stack", "_iterator_axes", "_vec_axis", "_dim_stack", "_dim_stack!", "_stack_size_check", "isless", "OrderStyle", "_sub2ind", "_sub2ind_recurse", "nextL", "offsetin", "_ind2sub", "_ind2sub_recurse", "_lookup", "_sub2ind_vecs", "_sub2ind!", "sub2ind_vec", "_sub2ind_vec", "foreach"],
     statement := "Stack preserves iterator axes, uniform slices, selected stacking dimensions and slice positions; vector ordering is lexicographic after comparing first indices; scalar and vectorized coordinate conversion preserves positions with native arithmetic; foreach visits elements in iterator or shortest-zip order.",
@@ -28445,11 +30796,9 @@ end JuliaLean.Proofs.base.abstractarray.LegacyRetired
 
 
 
-/-! Completed proofs for batch 11, group 5. -/
-
-namespace JuliaLean.ChatGPT.Batch11.Group5
+namespace JuliaLean.Derived.Topic11.Group5
 open JuliaLean.Proofs.base.abstractarray
-open JuliaLean.Proofs.base.abstractarray.Completion20261105
+open JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group4
 
@@ -28479,69 +30828,67 @@ theorem rowDimensionsEmptyGroup5
   rfl
 
 /-- abstractarray-completion-1593: Fallback preventative copying preserves the original object's identity and type. -/
-theorem AbstractarrayCompletion2184_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatFrontend2184Selected := by
+theorem AbstractarrayCompletion2184_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatFrontend2184Selected := by
   intro Ty A R t a
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2185: Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
-theorem AbstractarrayCompletion2185_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatFrontend2185Selected := by
+theorem AbstractarrayCompletion2185_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatFrontend2185Selected := by
   intro Ty A B R t a b
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2186: Concatenation uses Val(1), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
-theorem AbstractarrayCompletion2186_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatFrontend2186Selected := by
+theorem AbstractarrayCompletion2186_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatFrontend2186Selected := by
   intro Ty A R t arrays
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2187: Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
-theorem AbstractarrayCompletion2187_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatFrontend2187Selected := by
+theorem AbstractarrayCompletion2187_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatFrontend2187Selected := by
   intro Ty A R t a
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2188: Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
-theorem AbstractarrayCompletion2188_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatFrontend2188Selected := by
+theorem AbstractarrayCompletion2188_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatFrontend2188Selected := by
   intro Ty A B R t a b
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2189: Concatenation uses Val(2), preserving its runtime type tag and every original type/array argument, result, exception and state. -/
-theorem AbstractarrayCompletion2189_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatFrontend2189Selected := by
+theorem AbstractarrayCompletion2189_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatFrontend2189Selected := by
   intro Ty A R t arrays
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2245: Homogeneous horizontal/vertical concatenation retains the element type, block-row counts and ordered arrays. -/
-theorem AbstractarrayCompletion2245_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.HvcatSameSelected := by
+theorem AbstractarrayCompletion2245_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.HvcatSameSelected := by
   intro Ty A R t rows arrays
   exact oneCallDirectGroup5 _
 
 /-- abstractarray-completion-2248: An empty row tuple is rejected before typed concatenation can run. -/
-theorem AbstractarrayCompletion2248_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvcat2248EmptyRowsError := by
+theorem AbstractarrayCompletion2248_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvcat2248EmptyRowsError := by
   intro Ty X R typed t rows xs emptyRows
-  unfold JuliaLean.base.abstractarray.Completion20261105.typedHvcatArrays
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.typedHvcatArrays
   rw [rowDimensionsEmptyGroup5 rows emptyRows]
   rfl
 
 /-- abstractarray-completion-2292: An empty row tuple is rejected before typed concatenation can run. -/
-theorem AbstractarrayCompletion2292_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvcat2292EmptyRowsError := by
+theorem AbstractarrayCompletion2292_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvcat2292EmptyRowsError := by
   intro Ty X R typed t rows xs emptyRows
-  unfold JuliaLean.base.abstractarray.Completion20261105.typedHvcatAny
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.typedHvcatAny
   rw [rowDimensionsEmptyGroup5 rows emptyRows]
   rfl
 
 /-- abstractarray-completion-2381: N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state. -/
-theorem AbstractarrayCompletion2381_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2381Selected := by
+theorem AbstractarrayCompletion2381_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2381Selected := by
   intro D X R shape rowFirst xs
   exact oneCallDirectGroup5 _
 
-end JuliaLean.ChatGPT.Batch11.Group5
+end JuliaLean.Derived.Topic11.Group5
 
 
 
-/-! Completed proofs for the ordered batch 11 group 6 queue. -/
-
-namespace JuliaLean.ChatGPT.Batch11.Group6
+namespace JuliaLean.Derived.Topic11.Group6
 
 open JuliaLean JuliaLean.base.abstractarray
-open JuliaLean.Proofs.base.abstractarray.Completion20261105
+open JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 /-- Direct selected dispatch records exactly the supplied argument and outcome. -/
 theorem tailOneCallDirect {Arg R : Type} (expected : Arg) :
@@ -28579,141 +30926,141 @@ theorem tailReturnAfterSuccess {A B : Type} (action : Result A) (out returned : 
       rfl
 
 /-- abstractarray-completion-2382: N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state. -/
-theorem AbstractarrayCompletion2382_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2382Selected := by
+theorem AbstractarrayCompletion2382_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2382Selected := by
   intro X R dimension xs
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2386: N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state. -/
-theorem AbstractarrayCompletion2386_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2386Selected := by
+theorem AbstractarrayCompletion2386_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2386Selected := by
   intro Ty Shape X R t shape rowFirst xs
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2389: N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state. -/
-theorem AbstractarrayCompletion2389_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2389Selected := by
+theorem AbstractarrayCompletion2389_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2389Selected := by
   intro Ty Shape X R t shape rowFirst xs
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2392: N-dimensional concatenation retains the dimension/shape token, row-order flag, original type and arguments, and all selected outcomes and state. -/
-theorem AbstractarrayCompletion2392_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2392Selected := by
+theorem AbstractarrayCompletion2392_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2392Selected := by
   intro Ty Shape X R t shape rowFirst xs
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2393: Native dimensions become Val type tokens, without converting dimensions to untagged integers or adding a row-order argument to the selected call. -/
-theorem AbstractarrayCompletion2393_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2393ValSelected := by
+theorem AbstractarrayCompletion2393_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2393ValSelected := by
   intro Ty X R t dimension xs
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2409: Native dimensions become Val type tokens, without converting dimensions to untagged integers or adding a row-order argument to the selected call. -/
-theorem AbstractarrayCompletion2409_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2409ValSelected := by
+theorem AbstractarrayCompletion2409_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2409ValSelected := by
   intro Ty X R t dimension xs rowFirst
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2397: A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
-theorem AbstractarrayCompletion2397_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2397ArgumentError := by
+theorem AbstractarrayCompletion2397_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2397ArgumentError := by
   intro Ty R t
   exact ⟨"a 0-dimensional array may only contain exactly one element", rfl⟩
 
 /-- abstractarray-completion-2401: A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
-theorem AbstractarrayCompletion2401_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2401ArgumentError := by
+theorem AbstractarrayCompletion2401_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2401ArgumentError := by
   intro Ty X R t xs
   exact ⟨"a 0-dimensional array may only contain exactly one element", rfl⟩
 
 /-- abstractarray-completion-2402: A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
-theorem AbstractarrayCompletion2402_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2402ArgumentError := by
+theorem AbstractarrayCompletion2402_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2402ArgumentError := by
   intro Ty X R t xs
   exact ⟨"a 0-dimensional array may only contain exactly one element", rfl⟩
 
 /-- abstractarray-completion-2403: A 0-dimensional concatenation requires exactly one element and otherwise raises ArgumentError. -/
-theorem AbstractarrayCompletion2403_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Hvncat2403ArgumentError := by
+theorem AbstractarrayCompletion2403_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Hvncat2403ArgumentError := by
   intro Ty X R t xs
   exact ⟨"a 0-dimensional array may only contain exactly one element", rfl⟩
 
 /-- abstractarray-completion-2967: Stack preserves its dimension keyword and original iterator, including selected errors and effects. -/
-theorem AbstractarrayCompletion2967_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.StackKeywordSelected := by
+theorem AbstractarrayCompletion2967_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.StackKeywordSelected := by
   intro D It R dims iter
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-3048: The general iterator-size fallback preserves dimensions, both type arguments and the original iterator. -/
-theorem AbstractarrayCompletion3048_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.TypedStackOtherSelected := by
+theorem AbstractarrayCompletion3048_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.TypedStackOtherSelected := by
   intro D Ty It R dims t s iter
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-2999: Iterator-size failure stops stacking before allocation or element iteration. -/
-theorem AbstractarrayCompletion2999_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.StackIteratorSizeFailure := by
+theorem AbstractarrayCompletion2999_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.StackIteratorSizeFailure := by
   intro D It Size R World size typed dims iter before after error failed
   exact tailBindError (size iter) (fun sizeValue => typed dims sizeValue iter)
     before after error failed
 
 /-- abstractarray-completion-3001: Collection failure stops fallback stacking and retains the failed collector's state. -/
-theorem AbstractarrayCompletion3001_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.StackCollectFailure := by
+theorem AbstractarrayCompletion3001_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.StackCollectFailure := by
   intro D It Col R World collect typed dims iter before after error failed
   exact tailBindError (collect iter) (fun collected => typed dims collected)
     before after error failed
 
 /-- abstractarray-completion-3039: Type-based iterator-size failure is preserved before typed stack dispatch. -/
-theorem AbstractarrayCompletion3039_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.TypedStackIntegerSizeFailure := by
+theorem AbstractarrayCompletion3039_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.TypedStackIntegerSizeFailure := by
   intro D Ty It Size R World size typed dims t s iter before after error failed
   exact tailBindError (size s) (fun sizeValue => typed dims t s sizeValue iter)
     before after error failed
 
 /-- abstractarray-completion-3098: An existing array remains the original object when choosing stack storage. -/
-theorem AbstractarrayCompletion3098_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.EnsureArrayIdentity := by
+theorem AbstractarrayCompletion3098_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.EnsureArrayIdentity := by
   intro A a
   rfl
 
 /-- abstractarray-completion-3099: Non-array stack storage uses the empty native 1:0 range. -/
-theorem AbstractarrayCompletion3099_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.EnsureArrayOtherEmpty := by
+theorem AbstractarrayCompletion3099_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.EnsureArrayOtherEmpty := by
   intro A a
   constructor <;> rfl
 
 /-- abstractarray-completion-3101: Stacking an empty collection raises ArgumentError for all supplied argument values. -/
-theorem AbstractarrayCompletion3101_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.EmptyStackArgumentError := by
+theorem AbstractarrayCompletion3101_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.EmptyStackArgumentError := by
   intro Args R args
   exact ⟨"`stack` on an empty collection is not allowed", rfl⟩
 
 /-- abstractarray-completion-3147: Vector order style preserves dispatch on the statically bound element type. -/
-theorem AbstractarrayCompletion3147_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.VectorOrderStyleSelected := by
+theorem AbstractarrayCompletion3147_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.VectorOrderStyleSelected := by
   intro Ty R element
   exact tailOneCallDirect _
 
 /-- abstractarray-completion-3167: Axis-query failure stops coordinate conversion and preserves its post-state. -/
-theorem AbstractarrayCompletion3167_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.IndexAxes3167Failure := by
+theorem AbstractarrayCompletion3167_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.IndexAxes3167Failure := by
   intro A Axis I R World axes convert a indices before after error failed
   exact tailBindError (axes a) (fun axis => convert axis indices)
     before after error failed
 
 /-- abstractarray-completion-3172: Axis-query failure stops coordinate conversion and preserves its post-state. -/
-theorem AbstractarrayCompletion3172_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.IndexAxes3172Failure := by
+theorem AbstractarrayCompletion3172_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.IndexAxes3172Failure := by
   intro A Axis I R World axes convert a index before after error failed
   exact tailBindError (axes a) (fun axis => convert axis index)
     before after error failed
 
 /-- abstractarray-completion-3178: The origin of a zero-dimensional index space has native linear index one. -/
-theorem AbstractarrayCompletion3178_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indEmptyOrigin := by
+theorem AbstractarrayCompletion3178_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indEmptyOrigin := by
   rfl
 
 /-- abstractarray-completion-3179: Omitting coordinates selects the first native linear index for every dimensions tuple. -/
-theorem AbstractarrayCompletion3179_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indDimsOrigin := by
+theorem AbstractarrayCompletion3179_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indDimsOrigin := by
   intro I dims
   rfl
 
 /-- abstractarray-completion-3180: Omitting coordinates selects the first native linear index for every axes tuple. -/
-theorem AbstractarrayCompletion3180_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indAxesOrigin := by
+theorem AbstractarrayCompletion3180_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indAxesOrigin := by
   intro Axis axes
   rfl
 
 /-- abstractarray-completion-3188: Ambiguous one-dimensional axes reject integer coordinate tuples. -/
-theorem AbstractarrayCompletion3188_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indAmbiguousError := by
+theorem AbstractarrayCompletion3188_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indAmbiguousError := by
   intro Axis I R axis indices
   exact ⟨"Linear indexing is not defined for one-dimensional arrays", rfl⟩
 
 /-- abstractarray-completion-3213: Ambiguous one-dimensional axes reject integer linear indices. -/
-theorem AbstractarrayCompletion3213_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Ind2subAmbiguousError := by
+theorem AbstractarrayCompletion3213_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Ind2subAmbiguousError := by
   intro Axis I R axis index
   exact ⟨"Linear indexing is not defined for one-dimensional arrays", rfl⟩
 
 /-- abstractarray-completion-3215: A OneTo axis returns one unchanged coordinate, including nonnative integer values. -/
-theorem AbstractarrayCompletion3215_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Ind2subOneToSingleton := by
+theorem AbstractarrayCompletion3215_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Ind2subOneToSingleton := by
   intro Axis I axis index
   constructor
   · rfl
@@ -28721,49 +31068,49 @@ theorem AbstractarrayCompletion3215_proven : JuliaLean.Proofs.base.abstractarray
     exact List.mem_singleton.mp member
 
 /-- abstractarray-completion-3235: Ambiguous one-dimensional vector conversion raises ArgumentError. -/
-theorem AbstractarrayCompletion3235_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indVectorsAmbiguousError := by
+theorem AbstractarrayCompletion3235_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indVectorsAmbiguousError := by
   intro Axis V R axis first rest
   exact ⟨"Linear indexing is not defined for one-dimensional arrays", rfl⟩
 
 /-- abstractarray-completion-3204: Integer dimensions multiply the original stride and dimension in that order. -/
-theorem AbstractarrayCompletion3204_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.NextLIntegerSelected := by
+theorem AbstractarrayCompletion3204_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.NextLIntegerSelected := by
   intro L I R stride length
   exact tailOneCallDirect (R := R) (stride, length)
 
 /-- abstractarray-completion-3205: A failing selected axis length stops stride multiplication and preserves state. -/
-theorem AbstractarrayCompletion3205_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.NextL3205LengthFailure := by
+theorem AbstractarrayCompletion3205_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.NextL3205LengthFailure := by
   intro L Axis Length R World length multiply stride axis before after error failed
   exact tailBindError (length axis) (fun value => multiply stride value) before after error failed
 
 /-- abstractarray-completion-3206: A failing selected axis length stops stride multiplication and preserves state. -/
-theorem AbstractarrayCompletion3206_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.NextL3206LengthFailure := by
+theorem AbstractarrayCompletion3206_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.NextL3206LengthFailure := by
   intro L Axis Length R World length multiply stride axis before after error failed
   exact tailBindError (length axis.indices) (fun value => multiply stride value) before after error failed
 
 /-- abstractarray-completion-3207: Integer-sized dimensions subtract native one from the original index, without converting that index. -/
-theorem AbstractarrayCompletion3207_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.OffsetinIntegerSelected := by
+theorem AbstractarrayCompletion3207_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.OffsetinIntegerSelected := by
   intro I L R index length
   exact tailOneCallDirect (R := R) (index, int 1)
 
 /-- abstractarray-completion-3208: First-axis lookup errors stop index arithmetic and preserve all prior effects. -/
-theorem AbstractarrayCompletion3208_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.RangeIndex3208FirstFailure := by
+theorem AbstractarrayCompletion3208_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.RangeIndex3208FirstFailure := by
   intro I Axis First R World first subtract index axis before after error failed
   exact tailBindError (first axis) (fun value => subtract index value) before after error failed
 
 /-- abstractarray-completion-3232: First-axis lookup errors stop index arithmetic and preserve all prior effects. -/
-theorem AbstractarrayCompletion3232_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.RangeIndex3232FirstFailure := by
+theorem AbstractarrayCompletion3232_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.RangeIndex3232FirstFailure := by
   intro I Axis First R World first add index axis before after error failed
   exact tailBindError (first axis) (fun value => add index value) before after error failed
 
 /-- abstractarray-completion-3231: Integer-sized dimensions add native one to the original index without narrowing its runtime type. -/
-theorem AbstractarrayCompletion3231_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.LookupIntegerSelected := by
+theorem AbstractarrayCompletion3231_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.LookupIntegerSelected := by
   intro I D R index dimension
   exact tailOneCallDirect (R := R) (index, int 1)
 
 /-- abstractarray-completion-3217: The empty recursive axis tail returns exactly one coordinate on success. -/
-theorem AbstractarrayCompletion3217_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Ind2subRecurseEmptyArity := by
+theorem AbstractarrayCompletion3217_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Ind2subRecurseEmptyArity := by
   intro I R add index coordinates success
-  unfold JuliaLean.base.abstractarray.Completion20261105.ind2subRecurseEmpty at success
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.ind2subRecurseEmpty at success
   cases outcome : add index (int 1) with
   | error error =>
       simp only [outcome, bind, Except.bind, pure, Except.pure] at success
@@ -28774,9 +31121,9 @@ theorem AbstractarrayCompletion3217_proven : JuliaLean.Proofs.base.abstractarray
       rfl
 
 /-- abstractarray-completion-3218: The final axis returns exactly one coordinate on success. -/
-theorem AbstractarrayCompletion3218_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Ind2subRecurseLastArity := by
+theorem AbstractarrayCompletion3218_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Ind2subRecurseLastArity := by
   intro Axis I R lookup axes index coordinates success
-  unfold JuliaLean.base.abstractarray.Completion20261105.ind2subRecurseLast at success
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.ind2subRecurseLast at success
   cases head : tupleGet axes.val.values (int 1) with
   | error error =>
       rw [head] at success
@@ -28795,32 +31142,32 @@ theorem AbstractarrayCompletion3218_proven : JuliaLean.Proofs.base.abstractarray
           rfl
 
 /-- abstractarray-completion-3238: Vectorized conversion preserves the axes and every vector argument in order, including arbitrary selected errors and state. -/
-theorem AbstractarrayCompletion3238_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indVectors3238Selected := by
+theorem AbstractarrayCompletion3238_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indVectors3238Selected := by
   intro Axis V R axis first rest
   exact tailOneCallDirect (R := R) (axis, first, rest)
 
 /-- abstractarray-completion-3240: Vectorized conversion preserves the axes and every vector argument in order, including arbitrary selected errors and state. -/
-theorem AbstractarrayCompletion3240_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indVectors3240Selected := by
+theorem AbstractarrayCompletion3240_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indVectors3240Selected := by
   intro Axis V R axis first rest
   exact tailOneCallDirect (R := R) (axis, first, rest)
 
 /-- abstractarray-completion-3253: Successful vector-coordinate filling returns the original output object. -/
-theorem AbstractarrayCompletion3253_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Sub2indFillReturnsOutput := by
+theorem AbstractarrayCompletion3253_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Sub2indFillReturnsOutput := by
   intro Out Axes Indices I V E StoreResult iteration convert setindex out axes indices vectors returned
   letI := iteration
   intro success
-  unfold JuliaLean.base.abstractarray.Completion20261105.sub2indFill at success
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.sub2indFill at success
   exact tailReturnAfterSuccess _ out returned success
 
-end JuliaLean.ChatGPT.Batch11.Group6
+end JuliaLean.Derived.Topic11.Group6
 
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7
+namespace JuliaLean.Derived.Topic11.Group7
 
 set_option maxRecDepth 4096
 open JuliaLean JuliaLean.Proofs.base.abstractarray
-open JuliaLean.Proofs.base.abstractarray.Completion20261105
+open JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 open JuliaLean.base.abstractarray
 
 theorem oneCallExact {Arg R : Type} (expected : Arg) :
@@ -28886,7 +31233,7 @@ theorem worldBindFailure {Error World A B : Type}
   rw [worldRunBind, h]
 
 /-- abstractarray-completion-3478 -/
-theorem AbstractarrayCompletion3478_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.ConcatenateArrayAssignmentValue := by
+theorem AbstractarrayCompletion3478_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.ConcatenateArrayAssignmentValue := by
   intro Dest A I Ret set dest array indices returned h
   cases hset : set dest array indices with
   | error error =>
@@ -28897,77 +31244,77 @@ theorem AbstractarrayCompletion3478_proven : JuliaLean.Proofs.base.abstractarray
     exact (Except.ok.inj h).symm
 
 /-- abstractarray-completion-3593 -/
-theorem AbstractarrayCompletion3593_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.MapInplaceManyEmptyAssertion := by
+theorem AbstractarrayCompletion3593_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.MapInplaceManyEmptyAssertion := by
   intro Fn A Source R mapN f dest arrays empty
   refine ⟨"should dispatch to map!(f, A)", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.mapInplaceMany
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.mapInplaceMany
   rw [empty]
   rfl
 
 /-- abstractarray-completion-3618 -/
-theorem AbstractarrayCompletion3618_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.MapInplaceSelfSelected := by
+theorem AbstractarrayCompletion3618_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.MapInplaceSelfSelected := by
   intro Fn A R f array
   exact oneCallExact (f, array, array)
 
 /-- abstractarray-completion-3679 -/
-theorem AbstractarrayCompletion3679_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Push3679FirstFailure := by
+theorem AbstractarrayCompletion3679_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Push3679FirstFailure := by
   intro A B R X Y Rest World first second a x y before after error failed
   exact stateBindFailure (first a x) (fun b => second b y) before after error failed
 
 /-- abstractarray-completion-3680 -/
-theorem AbstractarrayCompletion3680_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Push3680FirstFailure := by
+theorem AbstractarrayCompletion3680_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Push3680FirstFailure := by
   intro A B R X Y Rest World first second a x y rest before after error failed
   exact stateBindFailure (first a x y) (fun b => second b rest) before after error failed
 
 /-- abstractarray-completion-3681 -/
-theorem AbstractarrayCompletion3681_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Push3681FirstFailure := by
+theorem AbstractarrayCompletion3681_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Push3681FirstFailure := by
   intro A B R X Y Rest World first second a x y before after error failed
   exact stateBindFailure (first a y) (fun b => second b x) before after error failed
 
 /-- abstractarray-completion-3682 -/
-theorem AbstractarrayCompletion3682_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Push3682FirstFailure := by
+theorem AbstractarrayCompletion3682_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Push3682FirstFailure := by
   intro A B R X Y Rest World first second a x y rest before after error failed
   exact stateBindFailure (first a rest) (fun b => second b x y) before after error failed
 
 /-- abstractarray-completion-3685 -/
-theorem AbstractarrayCompletion3685_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.SizeHintIdentity := by
+theorem AbstractarrayCompletion3685_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.SizeHintIdentity := by
   intro A Hint a hint
   rfl
 
 /-- abstractarray-completion-170 -/
-theorem AbstractarrayCompletion170_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.VectorKeysSelected := by
+theorem AbstractarrayCompletion170_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.VectorKeysSelected := by
   intro A R a
   exact oneCallExact a
 
 /-- abstractarray-completion-1897 -/
-theorem AbstractarrayCompletion1897_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Dims2catValSelected := by
+theorem AbstractarrayCompletion1897_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Dims2catValSelected := by
   intro D R dims
   exact oneCallExact dims.parameter
 
 /-- abstractarray-completion-169 -/
-theorem AbstractarrayCompletion169_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.ArrayKeysAxesFailure := by
+theorem AbstractarrayCompletion169_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.ArrayKeysAxesFailure := by
   intro A Axes R World axes construct a before after error failed
   exact stateBindFailure (axes a) construct before after error failed
 
 /-- abstractarray-completion-243 -/
-theorem AbstractarrayCompletion243_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.DefaultEltypeAny := by
+theorem AbstractarrayCompletion243_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.DefaultEltypeAny := by
   intro Ty type
   rfl
 
 /-- abstractarray-completion-1905 -/
-theorem AbstractarrayCompletion1905_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatEmptyPromotionError := by
+theorem AbstractarrayCompletion1905_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatEmptyPromotionError := by
   intro D X Ty R promote typed dims xs empty
   refine ⟨"", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.catAny
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.catAny
   rw [empty]
   rfl
 
 /-- abstractarray-completion-3649 -/
-theorem AbstractarrayCompletion3649_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.PushOneReturnsArray := by
+theorem AbstractarrayCompletion3649_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.PushOneReturnsArray := by
   intro Error World exception A Element Other Wrong Length NewLength Index ResizeResult StoreResult
     convert length add resize lastindex setindex array item
   letI := exception
-  unfold JuliaLean.base.abstractarray.Completion20261105.pushOne
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.pushOne
   cases item with
   | accepted value =>
     apply returnsOriginalBind
@@ -29001,10 +31348,10 @@ theorem AbstractarrayCompletion3649_proven : JuliaLean.Proofs.base.abstractarray
     exact returnsOriginalPure array
 
 /-- abstractarray-completion-3659 -/
-theorem AbstractarrayCompletion3659_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.PushAnyReturnsArray := by
+theorem AbstractarrayCompletion3659_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.PushAnyReturnsArray := by
   intro Error World A Element Length NewLength Index ResizeResult StoreResult
     length add resize lastindex setindex array item
-  unfold JuliaLean.base.abstractarray.Completion20261105.pushAny
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.pushAny
   apply returnsOriginalBind
   intro n
   apply returnsOriginalBind
@@ -29018,11 +31365,11 @@ theorem AbstractarrayCompletion3659_proven : JuliaLean.Proofs.base.abstractarray
   exact returnsOriginalPure array
 
 /-- abstractarray-completion-3756 -/
-theorem AbstractarrayCompletion3756_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CircshiftReturnsArray := by
+theorem AbstractarrayCompletion3756_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CircshiftReturnsArray := by
   intro Error World exception A Shift Length ModShift Last First Difference Start Other Reverse1 Reverse2 Reverse3
     length lengthZero mod shiftZero lastindex firstindex subtract add reverseFirst reverseSecond reverseAll array shift
   letI := exception
-  unfold JuliaLean.base.abstractarray.Completion20261105.circshiftInplace
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.circshiftInplace
   apply returnsOriginalBind
   intro n
   apply returnsOriginalBind
@@ -29062,12 +31409,12 @@ theorem AbstractarrayCompletion3756_proven : JuliaLean.Proofs.base.abstractarray
       exact returnsOriginalPure array
 
 /-- abstractarray-completion-3699 -/
-theorem AbstractarrayCompletion3699_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.KeepAtIndicesReturnsArray := by
+theorem AbstractarrayCompletion3699_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.KeepAtIndicesReturnsArray := by
   intro Error World exception A Indices I K E Last Range Other StoreResult DeleteResult Caller
     iteration firstindex lastindex less notEqual getindex setindex nextind range deleteat ambient array indices
   letI := exception
   letI := iteration
-  unfold JuliaLean.base.abstractarray.Completion20261105.keepAtIndices
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.keepAtIndices
   apply returnsOriginalBind
   intro first
   apply returnsOriginalBind
@@ -29081,67 +31428,67 @@ theorem AbstractarrayCompletion3699_proven : JuliaLean.Proofs.base.abstractarray
   exact returnsOriginalPure array
 
 /-- abstractarray-completion-3717 -/
-theorem AbstractarrayCompletion3717_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.KeepAtMaskLengthFailure := by
+theorem AbstractarrayCompletion3717_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.KeepAtMaskLengthFailure := by
   intro Error World exception A Mask LengthM LengthA I K E Last Indices Range Other StoreResult DeleteResult Caller
     iteration lengthMask lengthArray equalLength firstindex lastindex eachindex getMask equalIndex getindex
     setindex nextind range deleteat ambient array mask before after error
   letI := exception
   letI := iteration
   intro failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.keepAtMask
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.keepAtMask
   exact worldBindFailure (lengthMask mask) _ before after error failed
 
 /-- abstractarray-completion-2169 -/
-theorem AbstractarrayCompletion2169_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatKeywordSelected := by
+theorem AbstractarrayCompletion2169_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatKeywordSelected := by
   intro D X R dims xs
   exact oneCallExact (dims, xs)
 
 /-- abstractarray-completion-1907 -/
-theorem AbstractarrayCompletion1907_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.CatTypedDimensionsFailure := by
+theorem AbstractarrayCompletion1907_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.CatTypedDimensionsFailure := by
   intro D Ty X CatDims Shape A Element ZeroResult Predicate Other E FillResult R World
     dims2cat sizeShape similar iszero notZero count zero fill cat dims t xs before after error failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.catTyped
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.catTyped
   exact stateBindFailure (dims2cat dims) _ before after error failed
 
 /-- abstractarray-completion-2244 -/
-theorem AbstractarrayCompletion2244_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.PromotionFrontend2244EmptyError := by
+theorem AbstractarrayCompletion2244_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.PromotionFrontend2244EmptyError := by
   intro X Ty R promote typed rows xs empty
   refine ⟨"", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.hvcatArrays
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.hvcatArrays
     JuliaLean.base.abstractarray.hvcatArrays
     JuliaLean.base.abstractarray.Models2Group6.concatPromoteEltype
   rw [empty]
   rfl
 
 /-- abstractarray-completion-2275 -/
-theorem AbstractarrayCompletion2275_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.PromotionFrontend2275EmptyError := by
+theorem AbstractarrayCompletion2275_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.PromotionFrontend2275EmptyError := by
   intro X Ty R promote typed rows xs empty
   refine ⟨"", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.hvcatAny
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.hvcatAny
     JuliaLean.base.abstractarray.hvcatAny
-    JuliaLean.base.abstractarray.Completion20261105.concatPromoteEltypeof
+    JuliaLean.base.abstractarray.CompletionSectionC.concatPromoteEltypeof
   rw [empty]
   rfl
 
 /-- abstractarray-completion-2277 -/
-theorem AbstractarrayCompletion2277_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.PromotionFrontend2277EmptyError := by
+theorem AbstractarrayCompletion2277_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.PromotionFrontend2277EmptyError := by
   intro X Ty R promote typed rows xs empty
   refine ⟨"", ?_⟩
-  unfold JuliaLean.base.abstractarray.Completion20261105.hvcatMixed
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.hvcatMixed
     JuliaLean.base.abstractarray.hvcatMixed
-    JuliaLean.base.abstractarray.Completion20261105.concatPromoteEltypeof
+    JuliaLean.base.abstractarray.CompletionSectionC.concatPromoteEltypeof
   rw [empty]
   rfl
 
-end JuliaLean.ChatGPT.Batch11.Group7
+end JuliaLean.Derived.Topic11.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7
+namespace JuliaLean.Derived.Topic11.Group7
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
 open JuliaLean.Proofs.base.abstractarray
 open JuliaLean.Proofs.base.abstractarray.Models1Group3
-open JuliaLean.ChatGPT.Batch9.Group11
+open JuliaLean.Derived.Topic9.Group11
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 10000
 
@@ -29217,10 +31564,10 @@ theorem AbstractarrayRowDimensionsRepresentation_proven : JuliaLean.Proofs.base.
         rw [hrows] at hrow
         exact ⟨row, hrow, first, List.mem_cons_self .., hne⟩
 
-end JuliaLean.ChatGPT.Batch11.Group7
+end JuliaLean.Derived.Topic11.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7
+namespace JuliaLean.Derived.Topic11.Group7
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (TypeAssertion)
 open JuliaLean.base.abstractarray.Models2Group6
@@ -29322,10 +31669,10 @@ theorem AbstractarrayUnsafeSetindexCallProvenance_proven : JuliaLean.Proofs.base
           array := a, value := value, indices := indices },
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch11.Group7
+end JuliaLean.Derived.Topic11.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7
+namespace JuliaLean.Derived.Topic11.Group7
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
 open JuliaLean.Proofs.base.abstractarray.Models2Group6
@@ -29591,14 +31938,14 @@ theorem AbstractarrayReduceHcatCallProvenance_proven :
     JuliaLean.Proofs.base.abstractarray.Models2Group6.ReduceCat.ReduceHcatCallProvenance :=
   Cat7Reduce.provenance
 
-end JuliaLean.ChatGPT.Batch11.Group7
+end JuliaLean.Derived.Topic11.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7
+namespace JuliaLean.Derived.Topic11.Group7
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group3
 open JuliaLean.Proofs.base.abstractarray.Models1Group3
-open JuliaLean.ChatGPT.Batch9.Group11
+open JuliaLean.Derived.Topic9.Group11
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 10000
 
@@ -29806,10 +32153,414 @@ theorem g7h_stores_run {World Ty Ref E : Type}
               · simpa only [List.append_assoc, List.singleton_append] using hevents
               · exact G7HRun.step request rest _ events hrun
 
-end JuliaLean.ChatGPT.Batch11.Group7
+private def numericColumns {S Ty Ref E : Type}
+    (runtime : HvcatArrayRuntime (ExceptT ArrayError (StateM S)) Ty Ref E)
+    (a : NativeMatrix Ty Ref) (xs : MachineTuple E) (row : I64)
+    (columns : List I64) (index : I64) : ExceptT ArrayError (StateM S) I64 :=
+  forIn columns index fun column k => do
+    runtime.set2 a row column (← numericFromResult (tupleGet xs.values k))
+    pure (.yield (k + int 1))
+
+private def numericRowRequests {E : Type} (row : I64) (column count : Nat) (values : List E) :
+    List (G7HStore E) :=
+  ((List.range' column count).zip values).map fun (c, value) => (row, int (c : Nat) + int 1, value)
+
+private theorem numericColumns_normalized {S Ty Ref E : Type}
+    (runtime : HvcatArrayRuntime (ExceptT ArrayError (StateM S)) Ty Ref E)
+    (a : NativeMatrix Ty Ref) (xs : MachineTuple E) (row : I64)
+    (column count position : Nat) (enough : position + count ≤ xs.values.length) :
+    numericColumns runtime a xs row ((List.range' column count).map fun c : Nat => int c + int 1)
+        (int position + int 1) =
+      (do
+        let _ ← g7hStores runtime a (numericRowRequests row column count (xs.values.drop position))
+        pure (int (position + count : Nat) + int 1)) := by
+  induction count generalizing column position with
+  | zero =>
+      simp [List.range'_zero, numericColumns, numericRowRequests, g7hStores]
+  | succ count ih =>
+      have within : position < xs.values.length := by omega
+      have hread := g1hv_tuple_get_key xs position within
+      have tail := ih (column + 1) (position + 1) (by omega)
+      have requests : numericRowRequests row column (count + 1) (xs.values.drop position) =
+          (row, int column + int 1, xs.values[position]) ::
+            numericRowRequests row (column + 1) count (xs.values.drop (position + 1)) := by
+        unfold numericRowRequests
+        rw [List.range'_succ, List.drop_eq_getElem_cons within]
+        rfl
+      have next : position + 1 + count = position + (count + 1) := by omega
+      unfold numericColumns at tail ⊢
+      simp only [numericFromResult] at tail
+      simp only [List.range'_succ, List.map_cons, List.forIn_cons,
+        hread, numericFromResult, pure_bind, bind_assoc, g1hv_native_successor]
+      rw [tail, requests]
+      simp only [g7hStores, bind_assoc, next]
+
+private def numericGridRequests {E : Type} (columns row count : Nat) (values : List E) :
+    List (G7HStore E) :=
+  (g1hv_gridNat columns row count values).map fun (r, c, value) =>
+    (int r + int 1, int c + int 1, value)
+
+private theorem numericGrid_cons {E : Type} (columns row count : Nat) (values : List E) :
+    numericGridRequests columns row (count + 1) values =
+      numericRowRequests (int row + int 1) 0 columns values ++
+        numericGridRequests columns (row + 1) count (values.drop columns) := by
+  simp only [numericGridRequests, g1hv_gridNat, List.map_append, List.map_map,
+    numericRowRequests, List.range_eq_range', Function.comp_def]
+
+private def numericRowMessage (columns key actual : I64) : String :=
+  "row " ++ toString key.val ++ " has mismatched number of columns (expected " ++
+    toString columns.val ++ ", got " ++ toString actual.val ++ ")"
+
+private def numericRows {S Ty Ref E : Type}
+    (runtime : HvcatArrayRuntime (ExceptT ArrayError (StateM S)) Ty Ref E)
+    (a : NativeMatrix Ty Ref) (width : I64) (rows : MachineTuple I64) (xs : MachineTuple E)
+    (keys : List I64) (index : I64) : ExceptT ArrayError (StateM S) (NativeMatrix Ty Ref) := do
+  let _ ← forIn keys index fun key k => do
+    if width.val != (← numericFromResult (tupleGet rows.values key)).val then
+      throw (.dimensionMismatch (numericRowMessage width key
+        (← numericFromResult (tupleGet rows.values key))))
+    let next ← numericColumns runtime a xs key (numericOneTo width) k
+    pure (.yield next)
+  pure a
+
+private def numericRowFinish {S Ty Ref : Type} (a : NativeMatrix Ty Ref)
+    (width : I64) (row : Nat) (remaining : List I64) :
+    ExceptT ArrayError (StateM S) (NativeMatrix Ty Ref) :=
+  match remaining with
+  | [] => pure a
+  | bad :: _ => throw (.dimensionMismatch (numericRowMessage width (int row + int 1) bad))
+
+private theorem numericThrow_bind {S A B : Type} (error : ArrayError)
+    (next : A → ExceptT ArrayError (StateM S) B) :
+    (throw error >>= next : ExceptT ArrayError (StateM S) B) = throw error := rfl
+
+private theorem numericRows_normalized {S Ty Ref E : Type}
+    (runtime : HvcatArrayRuntime (ExceptT ArrayError (StateM S)) Ty Ref E)
+    (a : NativeMatrix Ty Ref) (width : I64) (rows : MachineTuple I64) (xs : MachineTuple E)
+    (remaining : List I64) (row position : Nat)
+    (rowCount : row + remaining.length = rows.values.length)
+    (rowSuffix : rows.values.drop row = remaining)
+    (enough : position + remaining.length * width.val.toNat ≤ xs.values.length) :
+    let same := fun actual : I64 => actual.val == width.val
+    let seen := (remaining.takeWhile same).length
+    numericRows runtime a width rows xs
+        ((List.range' row remaining.length).map fun r : Nat => int r + int 1) (int position + int 1) =
+      (do
+        let _ ← g7hStores runtime a
+          (numericGridRequests width.val.toNat row seen (xs.values.drop position))
+        numericRowFinish a width (row + seen) (remaining.dropWhile same)) := by
+  induction remaining generalizing row position with
+  | nil =>
+      simp [numericRows, numericGridRequests, g1hv_gridNat, g7hStores, numericRowFinish]
+  | cons actual rest ih =>
+      have hrow : row < rows.values.length := by simp only [List.length_cons] at rowCount; omega
+      have dropCons := List.drop_eq_getElem_cons hrow
+      rw [rowSuffix] at dropCons
+      obtain ⟨headEq, tailEq⟩ := List.cons.inj dropCons
+      have read := g1hv_tuple_get_key rows row hrow
+      rw [← headEq] at read
+      dsimp only
+      by_cases matchWidth : actual.val = width.val
+      · have enoughColumns : position + width.val.toNat ≤ xs.values.length := by
+          simp only [List.length_cons, Nat.succ_mul] at enough
+          omega
+        have enoughRest : position + width.val.toNat + rest.length * width.val.toNat ≤ xs.values.length := by
+          simp only [List.length_cons, Nat.succ_mul] at enough
+          omega
+        have tail := ih (row + 1) (position + width.val.toNat)
+          (by simp only [List.length_cons] at rowCount; omega) tailEq.symm enoughRest
+        have columns := numericColumns_normalized runtime a xs (int row + int 1)
+          0 width.val.toNat position enoughColumns
+        rw [← List.range_eq_range'] at columns
+        change numericColumns runtime a xs (int row + int 1) (numericOneTo width)
+          (int position + int 1) = _ at columns
+        have same : (actual.val == width.val) = true := by simp only [matchWidth, beq_self_eq_true]
+        have nextRow : row + ((rest.takeWhile (fun x : I64 => x.val == width.val)).length + 1) =
+            row + 1 + (rest.takeWhile (fun x : I64 => x.val == width.val)).length := by omega
+        unfold numericRows at tail ⊢
+        simp only [List.length_cons, List.range'_succ, List.map_cons, List.forIn_cons,
+          read, numericFromResult, pure_bind, matchWidth, bne_self_eq_false, Bool.false_eq_true,
+          ite_false, same, List.takeWhile_cons, List.dropWhile_cons, Bool.true_eq, ite_true,
+          columns, bind_assoc, numericGrid_cons, g7h_stores_append, List.drop_drop, nextRow]
+        simp only [beq_self_eq_true, Bool.true_eq, ite_true, List.length_cons,
+          numericGrid_cons, g7h_stores_append, List.drop_drop, bind_assoc, nextRow]
+        simp only [numericFromResult, Nat.add_comm width.val.toNat position] at tail ⊢
+        exact congrArg (fun action => g7hStores runtime a
+          (numericRowRequests (int row + int 1) 0 width.val.toNat (xs.values.drop position)) >>= fun _ =>
+            action) tail
+      · have same : (actual.val == width.val) = false := by
+          simpa only [beq_eq_false_iff_ne] using matchWidth
+        have different : (width.val != actual.val) = true := by
+          simpa only [bne_iff_ne] using Ne.symm matchWidth
+        simp only [List.takeWhile_cons, List.dropWhile_cons, same, Bool.false_eq_true, ite_false,
+          List.length_nil, Nat.add_zero, numericRows, List.length_cons, List.range'_succ,
+          List.map_cons, List.forIn_cons, read, numericFromResult, pure_bind, numericGridRequests,
+          g1hv_gridNat, List.map_nil, g7hStores, different, ite_true, bind_assoc,
+          numericThrow_bind, numericRowFinish]
+
+private theorem numericHvcat_source {S Ty Ref E : Type}
+    (runtime : HvcatArrayRuntime (ExceptT ArrayError (StateM S)) Ty Ref E)
+    (t : Ty) (rows : MachineTuple I64) (xs : MachineTuple E) :
+    homogeneousNumericHvcat runtime t rows xs = (do
+      let width ← numericFromResult (tupleGet rows.values (int 1))
+      let a ← nativeMatrix runtime t rows.count width
+      if (nativeMatrixLength a).val != xs.count.val then
+        throw (.julia (.argumentError ("argument count does not match specified shape (expected " ++
+          toString (nativeMatrixLength a).val ++ ", got " ++ toString xs.count.val ++ ")")))
+      numericRows runtime a width rows xs (numericOneTo rows.count) (int 1)) := by
+  simp only [homogeneousNumericHvcat, hvcatSameNumbers, numericRows, numericColumns,
+    numericRowMessage, bind_assoc, pure_bind]
+
+private theorem grid_split {E : Type} (columns row first rest : Nat) (values : List E) :
+    g1hv_gridNat columns row (first + rest) values =
+      g1hv_gridNat columns row first values ++
+        g1hv_gridNat columns (row + first) rest (values.drop (first * columns)) := by
+  induction first generalizing row values with
+  | zero => simp [g1hv_gridNat]
+  | succ first ih =>
+      rw [show first + 1 + rest = first + rest + 1 by omega, g1hv_gridNat, ih, g1hv_gridNat]
+      rw [List.append_assoc, List.drop_drop, Nat.succ_mul]
+      rw [show row + 1 + first = row + (first + 1) by omega,
+        Nat.add_comm columns (first * columns)]
+
+private theorem grid_length {E : Type} (columns row n : Nat) (values : List E)
+    (enough : n * columns ≤ values.length) :
+    (g1hv_gridNat columns row n values).length = n * columns := by
+  induction n generalizing row values with
+  | zero => simp [g1hv_gridNat]
+  | succ n ih =>
+      rw [Nat.succ_mul] at enough ⊢
+      have suffix : n * columns ≤ (values.drop columns).length := by
+        rw [List.length_drop]
+        omega
+      simp only [g1hv_gridNat, List.length_append, List.length_map, List.length_zip,
+        List.length_range, Nat.min_eq_left (show columns ≤ values.length by omega), ih _ _ suffix]
+      omega
+
+private theorem grid_placements {Ty Ref E : Type} (a : NativeMatrix Ty Ref)
+    (xs : MachineTuple E) (valid : HvcatDimensionsValid a.rows.val a.columns.val)
+    (lengthEq : xs.values.length = a.rows.val.toNat * a.columns.val.toNat) :
+    (numericGridRequests a.columns.val.toNat 0 a.rows.val.toNat xs.values).map
+      (g7hPlacement a) = hvcatExpectedStores a xs := by
+  let grid := g1hv_gridNat a.columns.val.toNat 0 a.rows.val.toNat xs.values
+  have coordinates : grid.map (fun (r, c, v) =>
+        (a, (int r + int 1).val, (int c + int 1).val, v)) =
+      grid.map (fun (r, c, v) => (a, (r : Int) + 1, (c : Int) + 1, v)) := by
+    apply List.map_congr_left
+    intro item member
+    rcases item with ⟨r, c, v⟩
+    have ⟨_, hrow, hcol⟩ := g1hv_gridNat_bounds _ _ _ _ r c v member
+    have rMax := a.rows.property.2
+    have cMax := a.columns.property.2
+    change a.rows.val ≤ 9223372036854775807 at rMax
+    change a.columns.val ≤ 9223372036854775807 at cMax
+    dsimp only
+    rw [g1hv_gridIntInc r (by change (r : Int) + 1 ≤ 9223372036854775807; omega),
+      g1hv_gridIntInc c (by change (c : Int) + 1 ≤ 9223372036854775807; omega)]
+  unfold numericGridRequests
+  rw [List.map_map]
+  change grid.map (fun (r, c, v) =>
+    (a, (int r + int 1).val, (int c + int 1).val, v)) = _
+  rw [coordinates]
+  unfold grid
+  rw [g1hv_gridNat_layout _ _ _ _ lengthEq, List.map_map]
+  unfold hvcatExpectedStores
+  apply List.map_congr_left
+  rintro ⟨v, p⟩ _
+  simp only [Function.comp_def, Nat.zero_add]
+
+private theorem grid_request_prefix {E : Type} (columns n first : Nat) (values : List E)
+    (h : first ≤ n) :
+    (numericGridRequests columns 0 first values).IsPrefix
+      (numericGridRequests columns 0 n values) := by
+  have split := grid_split columns 0 first (n - first) values
+  rw [show first + (n - first) = n by omega] at split
+  unfold numericGridRequests
+  rw [split, List.map_append]
+  exact ⟨_, rfl⟩
+
+private theorem equal_rows_prefix (rows : List I64) (width : I64) :
+    let same := fun row : I64 => row.val == width.val
+    rows = rows.takeWhile same ++ rows.dropWhile same ∧
+    (∀ row ∈ rows.takeWhile same, row.val = width.val) ∧
+    (∀ bad rest, rows.dropWhile same = bad :: rest → bad.val ≠ width.val) := by
+  induction rows with
+  | nil => simp [List.takeWhile, List.dropWhile]
+  | cons row rest ih =>
+      by_cases h : row.val = width.val
+      · have yes : (row.val == width.val) = true := beq_iff_eq.mpr h
+        simp only [List.takeWhile_cons, List.dropWhile_cons, yes, Bool.true_eq, ite_true]
+        refine ⟨congrArg (row :: ·) ih.1, ?_, ih.2.2⟩
+        intro r member
+        rcases List.mem_cons.mp member with rfl | mem
+        · exact h
+        · exact ih.2.1 r mem
+      · have no : (row.val == width.val) = false := beq_eq_false_iff_ne.mpr h
+        simp only [List.takeWhile_cons, List.dropWhile_cons, no, Bool.false_eq_true, ite_false,
+          List.nil_append, List.not_mem_nil, false_implies, implies_true]
+        refine ⟨True.intro, True.intro, ?_⟩
+        intro bad after he
+        have e := (List.cons.inj he).1
+        subst bad
+        exact h
+
+private theorem numericRows_trace {World Ty Ref E : Type}
+    (runtime : HvcatArrayRuntime (HvcatPrimitive World) Ty Ref E)
+    (a : NativeMatrix Ty Ref) (rows : MachineTuple I64) (xs : MachineTuple E)
+    (valid : HvcatDimensionsValid a.rows.val a.columns.val)
+    (nrows : a.rows = rows.count)
+    (lengthEq : xs.values.length = rows.values.length * a.columns.val.toNat)
+    (world : World) (initialEvents : List (HvcatEvent Ty Ref E)) :
+    let observed := (numericRows (hvcatObserveRuntime runtime) a a.columns rows xs
+      (numericOneTo rows.count) (int 1)).run (world, initialEvents, some world)
+    ∃ events, observed.2.2.1 = initialEvents ++ events ∧ observed.2.2.2 = some observed.2.1 ∧
+      HvcatFailuresStop observed.1 events ∧ HvcatStorePhase a rows xs observed.1 events := by
+  have rowsNat : a.rows.val.toNat = rows.values.length := by rw [nrows, rows.count_eq]; omega
+  have norm := numericRows_normalized (hvcatObserveRuntime runtime) a a.columns rows xs
+    rows.values 0 0 (Nat.zero_add _) rfl (by omega)
+  change numericRows (hvcatObserveRuntime runtime) a a.columns rows xs
+    ((List.range' 0 rows.values.length).map fun r : Nat => int r + int 1) (int 0 + int 1) = _ at norm
+  rw [← List.range_eq_range'] at norm
+  simp only [List.drop_zero, Nat.zero_add] at norm
+  rw [show int 0 + int 1 = int 1 by decide] at norm
+  dsimp only
+  unfold numericOneTo
+  rw [rows.count_eq, Int.toNat_natCast, norm]
+  let same := fun row : I64 => row.val == a.columns.val
+  let before := rows.values.takeWhile same
+  let after := rows.values.dropWhile same
+  let requests := numericGridRequests a.columns.val.toNat 0 before.length xs.values
+  change let observed := ((g7hStores (hvcatObserveRuntime runtime) a requests) >>= fun _ =>
+      numericRowFinish a a.columns before.length after).run (world, initialEvents, some world)
+    ∃ events, observed.2.2.1 = initialEvents ++ events ∧ observed.2.2.2 = some observed.2.1 ∧
+      HvcatFailuresStop observed.1 events ∧ HvcatStorePhase a rows xs observed.1 events
+  have shape := equal_rows_prefix rows.values a.columns
+  have shapeEq : rows.values = before ++ after := shape.1
+  have hseen : before.length ≤ rows.values.length := by
+    have h := congrArg List.length shapeEq
+    simp only [List.length_append] at h
+    omega
+  have requestPrefix : (requests.map (g7hPlacement a)).IsPrefix (hvcatExpectedStores a xs) := by
+    rw [← grid_placements a xs valid (by rwa [rowsNat]), rowsNat]
+    obtain ⟨rest, hr⟩ := grid_request_prefix a.columns.val.toNat rows.values.length
+      before.length xs.values hseen
+    exact ⟨rest.map (g7hPlacement a), by rw [← List.map_append, hr]⟩
+  obtain ⟨events, hevents, haudit, hrun⟩ :=
+    g7h_stores_run runtime a requests world initialEvents
+  have ⟨stop, only, attempts, status⟩ := g7h_run_outcome a requests _ events hrun
+  rw [g1hv_state_run_bind]
+  generalize hfirst : (g7hStores (hvcatObserveRuntime runtime) a requests).run
+    (world, initialEvents, some world) = first at hevents haudit stop status ⊢
+  rcases first with ⟨result, state⟩
+  cases result with
+  | error error =>
+      exact ⟨events, hevents, haudit, stop, only, attempts.trans requestPrefix, .inl status⟩
+  | ok returned =>
+      obtain ⟨_, completed, success⟩ := status
+      cases hafter : after with
+      | nil =>
+          have allRows : rows.values = before := by simpa only [hafter, List.append_nil] using shapeEq
+          have all : ∀ row ∈ rows.values, row.val = a.columns.val := by
+            rw [allRows]
+            exact shape.2.1
+          have allAttempts : hvcatStoreAttempts events = hvcatExpectedStores a xs := by
+            rw [completed]
+            have hlength : before.length = a.rows.val.toNat := by rw [rowsNat, ← allRows]
+            unfold requests
+            rw [hlength]
+            exact grid_placements a xs valid (by rwa [rowsNat])
+          exact ⟨events, hevents, haudit, g7h_failures_succeeded _ _ success, only,
+            attempts.trans requestPrefix, rfl, all, allAttempts, success⟩
+      | cons bad rest =>
+          have badWidth : bad.val ≠ a.columns.val := shape.2.2 bad rest hafter
+          have count : (hvcatStoreAttempts events).length = before.length * a.columns.val.toNat := by
+            rw [completed, List.length_map]
+            unfold requests numericGridRequests
+            rw [List.length_map]
+            apply grid_length
+            rw [lengthEq]
+            exact Nat.mul_le_mul_right _ hseen
+          exact ⟨events, hevents, haudit, g7h_failures_succeeded _ _ success, only, attempts.trans requestPrefix,
+            .inr ⟨_, before, bad, rest, rfl, shapeEq.trans (by rw [hafter]), shape.2.1,
+              badWidth, count, success⟩⟩
+
+theorem homogeneousNumericHvcatOrder_proven : HomogeneousNumericHvcatOrder := by
+  intro World Ty Ref E runtime t rows xs world
+  dsimp only
+  cases hr : rows.values with
+  | nil =>
+      have read : tupleGet rows.values (int 1) = .error (.julia .boundsError) := by rw [hr]; rfl
+      rw [numericHvcat_source]
+      simp only [read, numericFromResult, numericThrow_bind]
+      exact ⟨rfl, rfl, rfl, rfl⟩
+  | cons width rest =>
+      have read : tupleGet rows.values (int 1) = .ok width := by rw [hr]; rfl
+      rw [numericHvcat_source]
+      simp only [read, numericFromResult, pure_bind, nativeMatrix, g1hv_matrix_dimensions,
+        bind_assoc]
+      constructor
+      · intro h
+        have valid : HvcatDimensionsValid rows.count.val width.val := by
+          rwa [rows.count_eq, hr]
+        have product := g1hv_matrix_product_value rows.count width valid
+        have countValue : (rows.count * width).val = (rows.values.length : Int) * width.val := by
+          rwa [rows.count_eq] at product
+        simp only [valid, ite_true, numericFromResult, pure_bind]
+        rw [g1hv_state_run_bind]
+        have alloc :
+            ((hvcatObserveRuntime runtime).allocateRef t (rows.count * width)).run
+              (world, [], none) =
+            let result := runtime.allocateRef t (rows.count * width) world
+            (result.1, (result.2, [.allocateRef t (rows.count * width) result.1], some result.2)) := rfl
+        rw [alloc]
+        cases halloc : runtime.allocateRef t (rows.count * width) world with
+        | mk result after =>
+            cases result with
+            | error error =>
+                refine ⟨?_, rfl⟩
+                exact ⟨g7h_failures_singleton (.allocateRef t (rows.count * width) (.error error))
+                  error rfl, rfl, countValue, rfl, rfl⟩
+            | ok ref =>
+                let a : NativeMatrix Ty Ref := ⟨t, ref, rows.count, width⟩
+                have nativeCount : (nativeMatrixLength a).val =
+                    (rows.values.length : Int) * width.val := countValue
+                have argCount := xs.count_eq
+                by_cases eq : (rows.values.length : Int) * width.val = (xs.values.length : Int)
+                · have enough : xs.values.length = rows.values.length * width.val.toNat := by
+                    apply Int.ofNat_inj.mp
+                    rw [Int.natCast_mul, Int.toNat_of_nonneg valid.2.2.1]
+                    exact eq.symm
+                  have checked := numericRows_trace runtime a rows xs valid rfl enough after
+                    [.allocateRef t (rows.count * width) (.ok ref)]
+                  simp only [show (nativeMatrixLength (⟨t, ref, rows.count, width⟩ : NativeMatrix Ty Ref)).val =
+                    (rows.values.length : Int) * width.val from nativeCount,
+                    argCount, eq, bne_self_eq_false, Bool.false_eq_true, ite_false]
+                  obtain ⟨events, hevents, haudit, hstop, hphase⟩ := checked
+                  rw [hevents]
+                  refine ⟨⟨g7h_failures_cons _ _ _ rfl hstop, rfl, countValue, ?_⟩, haudit⟩
+                  simp only [eq, ne_self_iff_false, ite_false]
+                  change HvcatStorePhase a rows xs _ events
+                  exact hphase
+                · have mismatch : ((rows.values.length : Int) * width.val != (xs.values.length : Int)) = true :=
+                    bne_iff_ne.mpr eq
+                  simp only [show (nativeMatrixLength (⟨t, ref, rows.count, width⟩ : NativeMatrix Ty Ref)).val =
+                    (rows.values.length : Int) * width.val from nativeCount,
+                    argCount, mismatch, Bool.true_eq, ite_true,
+                    numericThrow_bind]
+                  refine ⟨⟨g7h_failures_cons _ _ _ rfl (g7h_failures_nil _), rfl, countValue, ?_⟩, rfl⟩
+                  dsimp only
+                  rw [if_pos eq]
+                  exact ⟨⟨_, rfl⟩, rfl⟩
+      · intro h
+        have invalid : ¬ HvcatDimensionsValid rows.count.val width.val := by
+          rwa [rows.count_eq, hr]
+        simp only [invalid, ite_false, numericFromResult, numericThrow_bind]
+        exact ⟨⟨"invalid Array dimensions", rfl⟩, rfl, rfl, rfl⟩
+
+end JuliaLean.Derived.Topic11.Group7
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7
+namespace JuliaLean.Derived.Topic11.Group7
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (TypeAssertion)
 open JuliaLean.base.abstractarray.Models2Group6
@@ -30188,10 +32939,324 @@ theorem g7Stride_record {Value : Type}
   | mk result after => cases result <;> rfl
 
 end StrideProof
-end JuliaLean.ChatGPT.Batch11.Group7
+end JuliaLean.Derived.Topic11.Group7
+
+namespace JuliaLean.Derived.Topic11.Group7.TrailingSizeProof
+
+open JuliaLean JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models2Group6
+open JuliaLean.Proofs.base.abstractarray.Models2Group6
+
+variable {World Error A Start Rank Range Index Other IteratorState : Type}
+
+local notation "TE" =>
+  TrailingEvent Error A Start Rank Empty Range Index Empty Other IteratorState
+local notation "TO" => TrailingObserve World Error TE
+local notation "Log" => List (StrideObservationStep World TE)
+
+def atCall (array : A) (start : Start) (before : List TE) (event : TE) : Prop :=
+  match event with
+  | .ndims argument _ => before = [] ∧ argument = array
+  | .colonArray requested rank _ => requested = start ∧
+      before = [.ndims array (.ok rank)]
+  | .colonIndices _ _ _ => False
+  | .size argument index _ => argument = array ∧
+      ∃ preceding range state nextState,
+        before = preceding ++ [.iterate range state (.ok (some (index, nextState)))]
+  | .getindex _ _ _ => False
+  | .length _ _ => False
+  | .multiply left right _ => left = trailingRecordedProduct before ∧
+      ∃ preceding index, before = preceding ++ [.size array index (.ok right)]
+  | .iterate range state _ => state = trailingRecordedIteratorState before ∧
+      ∃ rank, .colonArray start rank (.ok range) ∈ before
+
+structure Ready (initial current : World) (array : A) (start : Start) (log : Log) : Prop where
+  continuity : StrideWorldContinuity initial current log
+  arguments : TrailingSizeArgumentConservation array start (log.map (·.event))
+  clean : g7PrefixAll (fun _ event => trailingEventFailure event = none) (log.map (·.event))
+
+def Checked (initial : World) (array : A) (start : Start)
+    (observed : Except (TrailingObservationError Error) (RuntimeValue Other) × (World × Log)) : Prop :=
+  StrideWorldContinuity initial observed.2.1 observed.2.2 ∧
+    TrailingSizeArgumentConservation array start (observed.2.2.map (·.event)) ∧
+    TrailingExceptionProvenance observed.1 (observed.2.2.map (·.event))
+
+def Result (initial : World) (array : A) (start : Start) (priorCalls : List TE)
+    (success : RuntimeValue Other → List TE → Prop)
+    (observed : Except (TrailingObservationError Error) (RuntimeValue Other) × (World × Log)) : Prop :=
+  Checked initial array start observed ∧
+    ∃ suffix, observed.2.2.map (·.event) = priorCalls ++ suffix ∧
+      ∀ value, observed.1 = .ok value → success value suffix
+
+theorem ready_snoc {initial current after : World} {array : A} {start : Start}
+    {log : Log} {event : TE} (ready : Ready initial current array start log)
+    (arguments : atCall array start (log.map (·.event)) event)
+    (clean : trailingEventFailure event = none) :
+    Ready initial after array start (log ++ [⟨current, after, event⟩]) := by
+  refine ⟨g7Continuity_snoc event ready.continuity, ?_, ?_⟩
+  · intro before event after eq
+    have hn : g7PrefixAll (atCall array start) (log.map (·.event)) := by
+      intro b e f h
+      cases e <;> exact ready.arguments b _ f h
+    have ok := g7PrefixAll_snoc (condition := atCall array start) hn arguments
+    have h := ok before event after (by simpa only [List.map_append, List.map_cons, List.map_nil] using eq)
+    cases event <;> exact h
+  · simpa only [List.map_append, List.map_cons, List.map_nil] using
+      g7PrefixAll_snoc ready.clean clean
+
+theorem result_error {initial current after : World} {array : A} {start : Start}
+    {log : Log} {event : TE} {error : Error}
+    {priorCalls piece : List TE} {success : RuntimeValue Other → List TE → Prop}
+    (ready : Ready initial current array start log)
+    (arguments : atCall array start (log.map (·.event)) event)
+    (failure : trailingEventFailure event = some error)
+    (prefix_eq : log.map (·.event) = priorCalls ++ piece) :
+    Result initial array start priorCalls success
+      (.error (.runtime error), (after, log ++ [⟨current, after, event⟩])) := by
+  refine ⟨⟨g7Continuity_snoc event ready.continuity, ?_, ?_⟩,
+    piece ++ [event], ?_, ?_⟩
+  · intro before event after eq
+    have hn : g7PrefixAll (atCall array start) (log.map (·.event)) := by
+      intro b e f h
+      cases e <;> exact ready.arguments b _ f h
+    have ok := g7PrefixAll_snoc (condition := atCall array start) hn arguments
+    have h := ok before event after (by simpa only [List.map_append, List.map_cons, List.map_nil] using eq)
+    cases event <;> exact h
+  · have injective : Function.Injective
+        (fun error : Error =>
+          (Except.error (TrailingObservationError.runtime error) :
+            Except (TrailingObservationError Error) (RuntimeValue Other))) := by
+      intro left right equal
+      cases equal
+      rfl
+    simpa only [List.map_append, List.map_cons, List.map_nil,
+      TrailingExceptionProvenance, g7ExceptionContract] using
+      g7Exception_last injective ready.clean failure
+  · simp only [List.map_append, List.map_cons, List.map_nil, prefix_eq, List.append_assoc]
+  · intro value impossible
+    cases impossible
+
+theorem result_pure {initial current : World} {array : A} {start : Start}
+    {log : Log} {priorCalls suffix : List TE} {success : RuntimeValue Other → List TE → Prop}
+    (ready : Ready initial current array start log) (value : RuntimeValue Other)
+    (prefix_eq : log.map (·.event) = priorCalls ++ suffix) (value_ok : success value suffix) :
+    Result initial array start priorCalls success ((pure value : TO _).run (current, log)) := by
+  refine ⟨⟨ready.continuity, ready.arguments, ?_⟩, suffix, prefix_eq, ?_⟩
+  · exact g7Exception_clean ready.clean (by intro error impossible; cases impossible)
+  · intro other equal
+    cases equal
+    exact value_ok
+
+theorem result_prepend {initial : World} {array : A} {start : Start}
+    {priorCalls middle piece : List TE} {first next : RuntimeValue Other → List TE → Prop}
+    {observed : Except (TrailingObservationError Error) (RuntimeValue Other) × (World × Log)}
+    (result : Result initial array start middle next observed)
+    (prefix_eq : middle = priorCalls ++ piece)
+    (success : ∀ value suffix, next value suffix → first value (piece ++ suffix)) :
+    Result initial array start priorCalls first observed := by
+  rcases result with ⟨checked, suffix, equal, value_ok⟩
+  refine ⟨checked, piece ++ suffix, ?_, ?_⟩
+  · rw [equal, prefix_eq, List.append_assoc]
+  · intro value returned
+    exact success value suffix (value_ok value returned)
+
+theorem record_bind {Value : Type}
+    (event : Except Error Value → TE) (action : TrailingEffect World Error Value)
+    (next : Value → TO (RuntimeValue Other))
+    {initial current : World} {array : A} {start : Start} {log : Log}
+    {priorCalls piece : List TE} {success : RuntimeValue Other → List TE → Prop}
+    (ready : Ready initial current array start log)
+    (prefix_eq : log.map (·.event) = priorCalls ++ piece)
+    (arguments : ∀ outcome, atCall array start (log.map (·.event)) (event outcome))
+    (failure : ∀ outcome, trailingEventFailure (event outcome) = trailingSelectedFailure outcome)
+    (continued : ∀ value after,
+      Ready initial after array start (log ++ [⟨current, after, event (.ok value)⟩]) →
+      Result initial array start priorCalls success
+        ((next value).run (after, log ++ [⟨current, after, event (.ok value)⟩]))) :
+    Result initial array start priorCalls success
+      ((recordTrailingCall event action >>= next).run (current, log)) := by
+  rw [g7ExceptState_bind]
+  unfold recordTrailingCall
+  dsimp only [ExceptT.run]
+  cases actual : action current with
+  | mk outcome after =>
+      cases outcome with
+      | error error =>
+          exact result_error ready (arguments (.error error)) (failure (.error error)) prefix_eq
+      | ok value =>
+          exact continued value after
+            (ready_snoc ready (arguments (.ok value)) (failure (.ok value)))
+
+theorem product_snoc (calls : List TE) (event : TE) :
+    trailingRecordedProduct (calls ++ [event]) =
+      match event with
+      | .multiply _ _ (.ok product) => product
+      | _ => trailingRecordedProduct calls := by
+  unfold trailingRecordedProduct
+  rw [List.foldl_append]
+  cases event <;> simp only [List.foldl_cons, List.foldl_nil]
+  case multiply left right result => cases result <;> rfl
+
+theorem iterator_snoc (calls : List TE) (event : TE) :
+    trailingRecordedIteratorState (calls ++ [event]) =
+      match event with
+      | .iterate _ _ (.ok (some (_, state))) => some state
+      | _ => trailingRecordedIteratorState calls := by
+  unfold trailingRecordedIteratorState
+  rw [List.foldl_append]
+  cases event <;> simp only [List.foldl_cons, List.foldl_nil]
+  case iterate range state result =>
+    rcases result with _ | (_ | ⟨_, _⟩) <;> rfl
+
+def body (ops : TrailingSizeOps (TrailingEffect World Error) A Start Rank Range Index Other)
+    (array : A) (index : RuntimeValue Index) (current : RuntimeValue Other) :
+    TO (ForInStep (RuntimeValue Other)) := do
+  let size ← recordTrailingCall (.size array index) (ops.size array index)
+  let product ← recordTrailingCall (.multiply current size) (ops.multiply current size)
+  pure (.yield product)
+
+theorem loop
+    (ops : TrailingSizeOps (TrailingEffect World Error) A Start Rank Range Index Other)
+    (range : TrailingObservedRange World Error Range Index IteratorState)
+    (budget : Nat) (array : A) (start : Start)
+    (initial currentWorld : World) (log : Log) (state : Option IteratorState)
+    (current : RuntimeValue Other)
+    (ready : Ready initial currentWorld array start log)
+    (iterator_eq : state = trailingRecordedIteratorState (log.map (·.event)))
+    (product_eq : current = trailingRecordedProduct (log.map (·.event)))
+    (colon_mem : ∃ rank, .colonArray start rank (.ok range.value) ∈ log.map (·.event)) :
+    Result initial array start (log.map (·.event))
+      (fun value suffix => TrailingSizeLoopSuccess array range.value state current value suffix)
+      ((observeTrailingFor range (body ops array) budget state current).run (currentWorld, log)) := by
+  induction budget generalizing currentWorld log state current with
+  | zero =>
+      refine ⟨⟨ready.continuity, ready.arguments, ?_⟩, [], by simp only [observeTrailingFor.eq_def, List.append_nil]; rfl, ?_⟩
+      · exact g7Exception_clean ready.clean (by intro error impossible; cases impossible)
+      · intro value impossible
+        cases impossible
+  | succ budget ih =>
+      rw [observeTrailingFor.eq_def]
+      apply record_bind _ _ _ ready (piece := []) (by simp)
+      · intro outcome
+        exact ⟨iterator_eq, colon_mem⟩
+      · intro outcome
+        cases outcome <;> rfl
+      · intro item afterIter readyIter
+        cases item with
+        | none =>
+            exact result_pure readyIter current
+              (by simp only [List.map_append, List.map_cons, List.map_nil])
+              (TrailingSizeLoopSuccess.stop state current)
+        | some item =>
+            rcases item with ⟨index, nextState⟩
+            let logIter : Log := log ++
+              [⟨currentWorld, afterIter, .iterate range.value state (.ok (some (index, nextState)))⟩]
+            change Ready initial afterIter array start logIter at readyIter
+            simp only [body, bind_assoc, pure_bind]
+            apply record_bind _ _ _ readyIter
+              (piece := [.iterate range.value state (.ok (some (index, nextState)))])
+              (by simp only [logIter, List.map_append, List.map_cons, List.map_nil])
+            · intro outcome
+              refine ⟨rfl, log.map (·.event), range.value, state, nextState, ?_⟩
+              simp only [logIter, List.map_append, List.map_cons, List.map_nil]
+            · intro outcome
+              cases outcome <;> rfl
+            · intro size afterSize readySize
+              let logSize : Log := logIter ++ [⟨afterIter, afterSize, .size array index (.ok size)⟩]
+              change Ready initial afterSize array start logSize at readySize
+              apply record_bind _ _ _ readySize
+                (piece := [.iterate range.value state (.ok (some (index, nextState))),
+                  .size array index (.ok size)])
+                (by simp only [logSize, logIter, List.map_append, List.map_cons, List.map_nil,
+                  List.append_assoc, List.singleton_append])
+              · intro outcome
+                refine ⟨?_, logIter.map (·.event), index, ?_⟩
+                · simpa only [logSize, logIter, List.map_append, List.map_cons, List.map_nil,
+                    product_snoc] using product_eq
+                · simp only [logSize, List.map_append, List.map_cons, List.map_nil]
+              · intro outcome
+                cases outcome <;> rfl
+              · intro product afterProduct readyProduct
+                let logProduct : Log :=
+                  logSize ++ [⟨afterSize, afterProduct, .multiply current size (.ok product)⟩]
+                change Ready initial afterProduct array start logProduct at readyProduct
+                have iterator_next :
+                    some nextState = trailingRecordedIteratorState (logProduct.map (·.event)) := by
+                  simp only [logProduct, logSize, logIter, List.map_append, List.map_cons,
+                    List.map_nil, iterator_snoc]
+                have product_next : product = trailingRecordedProduct (logProduct.map (·.event)) := by
+                  simp only [logProduct, List.map_append, List.map_cons, List.map_nil, product_snoc]
+                have colon_next :
+                    ∃ rank, .colonArray start rank (.ok range.value) ∈ logProduct.map (·.event) := by
+                  rcases colon_mem with ⟨rank, member⟩
+                  refine ⟨rank, ?_⟩
+                  simp only [logProduct, logSize, logIter, List.map_append, List.map_cons,
+                    List.map_nil, List.mem_append]
+                  exact Or.inl (Or.inl (Or.inl member))
+                apply result_prepend
+                  (ih afterProduct logProduct (some nextState) product readyProduct
+                    iterator_next product_next colon_next)
+                  (piece := [.iterate range.value state (.ok (some (index, nextState))),
+                    .size array index (.ok size), .multiply current size (.ok product)])
+                · simp only [logProduct, logSize, logIter, List.map_append, List.map_cons,
+                    List.map_nil, List.append_assoc, List.singleton_append]
+                · intro value suffix following
+                  exact TrailingSizeLoopSuccess.step state current value index nextState
+                    size product suffix following
+
+theorem trailingSizeDispatchProductProvenance_proven : TrailingSizeDispatchProductProvenance := by
+  intro World Error A Start Rank Range Index Other IteratorState ops iteration array start world budget
+  have ready : Ready (Error := Error) (Rank := Rank) (Range := Range) (Index := Index)
+      (Other := Other) (IteratorState := IteratorState) world world array start [] :=
+    by
+      refine ⟨rfl, ?_, g7PrefixAll_nil _⟩
+      intro before event after eq
+      have h := congrArg List.length eq
+      change 0 = (before ++ event :: after).length at h
+      simp only [List.length_append, List.length_cons] at h
+      omega
+  have result : Result world array start [] (TrailingSizeSuccessfulOutcome array start)
+      ((JuliaLean.base.abstractarray.Models2Group6.trailingSize
+        (observedTrailingSizeOps (Axis := Empty) (Got := Empty) ops iteration budget)
+        array start).run (world, [])) := by
+    simp only [JuliaLean.base.abstractarray.Models2Group6.trailingSize,
+      observedTrailingSizeOps, bind_assoc, pure_bind, bind_pure]
+    apply record_bind _ _ _ ready (piece := []) rfl
+    · intro outcome
+      exact ⟨rfl, rfl⟩
+    · intro outcome
+      cases outcome <;> rfl
+    · intro rank afterRank readyRank
+      apply record_bind _ _ _ readyRank
+        (piece := [.ndims array (.ok rank)]) rfl
+      · intro outcome
+        exact ⟨rfl, rfl⟩
+      · intro outcome
+        cases outcome <;> rfl
+      · intro range afterRange readyRange
+        let log : List (StrideObservationStep World
+            (TrailingEvent Error A Start Rank Empty Range Index Empty Other IteratorState)) :=
+          [⟨world, afterRank, .ndims array (.ok rank)⟩,
+            ⟨afterRank, afterRange, .colonArray start rank (.ok range)⟩]
+        change Ready world afterRange array start log at readyRange
+        have loopResult := loop ops ⟨range, budget, iteration⟩ budget array start
+          world afterRange log none (.inl (int 1)) readyRange rfl rfl
+          ⟨rank, by simp [log]⟩
+        apply result_prepend loopResult
+          (piece := [.ndims array (.ok rank), .colonArray start rank (.ok range)]) rfl
+        intro value suffix following
+        exact ⟨rank, range, suffix, rfl, following⟩
+  rcases result with ⟨checked, suffix, calls_eq, success⟩
+  refine ⟨checked.1, checked.2.1, checked.2.2, ?_⟩
+  intro value returned
+  simp only [List.nil_append] at calls_eq
+  rw [calls_eq]
+  exact success value returned
+
+end JuliaLean.Derived.Topic11.Group7.TrailingSizeProof
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group7.Cat7Fill
+namespace JuliaLean.Derived.Topic11.Group7.Cat7Fill
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.Proofs.base.abstractarray
 open JuliaLean.Proofs.base.abstractarray.Models2Group6
@@ -30234,9 +33299,334 @@ theorem next_position (position length : I64) :
   rw [nativeSubAddCancel]
   rfl
 
-end JuliaLean.ChatGPT.Batch11.Group7.Cat7Fill
+end JuliaLean.Derived.Topic11.Group7.Cat7Fill
 
-namespace JuliaLean.ChatGPT.Batch11.Group7.BoundsProof
+namespace JuliaLean.Derived.Topic11.Group7.TrailingIndicesProof
+
+open JuliaLean JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
+open JuliaLean.base.abstractarray.Models2Group6
+open JuliaLean.Proofs.base.abstractarray.Models2Group6
+
+variable {World Error Axis Start Range Index Got Other IteratorState : Type}
+
+local notation "TE" =>
+  TrailingEvent Error Empty Start Empty Axis Range Index Got Other IteratorState
+local notation "TO" => TrailingObserve World Error TE
+local notation "Log" => List (StrideObservationStep World TE)
+
+def atCall (indices : Tuple Axis) (start : Start) (before : List TE) (event : TE) : Prop :=
+  match event with
+  | .ndims _ _ => False
+  | .colonArray _ _ _ => False
+  | .colonIndices requested count _ => before = [] ∧ requested = start ∧
+      count.val = (indices.values.length : Int)
+  | .size _ _ _ => False
+  | .getindex original index _ => original = indices ∧
+      ∃ preceding range state nextState,
+        before = preceding ++ [.iterate range state (.ok (some (index, nextState)))]
+  | .length item _ =>
+      ∃ preceding index, before = preceding ++ [.getindex indices index (.ok item)]
+  | .multiply left right _ => left = trailingRecordedProduct before ∧
+      ∃ preceding item, before = preceding ++ [.length item (.ok right)]
+  | .iterate range state _ => state = trailingRecordedIteratorState before ∧
+      ∃ count, .colonIndices start count (.ok range) ∈ before
+
+structure Ready (initial current : World) (indices : Tuple Axis) (start : Start)
+    (log : Log) : Prop where
+  continuity : StrideWorldContinuity initial current log
+  arguments : TrailingIndicesArgumentConservation indices start (log.map (·.event))
+  clean : g7PrefixAll (fun _ event => trailingEventFailure event = none) (log.map (·.event))
+
+def Checked (initial : World) (indices : Tuple Axis) (start : Start)
+    (observed : Except (TrailingObservationError Error) (RuntimeValue Other) × (World × Log)) : Prop :=
+  StrideWorldContinuity initial observed.2.1 observed.2.2 ∧
+    TrailingIndicesArgumentConservation indices start (observed.2.2.map (·.event)) ∧
+    TrailingExceptionProvenance observed.1 (observed.2.2.map (·.event))
+
+def Result (initial : World) (indices : Tuple Axis) (start : Start) (priorCalls : List TE)
+    (success : RuntimeValue Other → List TE → Prop)
+    (observed : Except (TrailingObservationError Error) (RuntimeValue Other) × (World × Log)) : Prop :=
+  Checked initial indices start observed ∧
+    ∃ suffix, observed.2.2.map (·.event) = priorCalls ++ suffix ∧
+      ∀ value, observed.1 = .ok value → success value suffix
+
+theorem ready_snoc {initial current after : World} {indices : Tuple Axis} {start : Start}
+    {log : Log} {event : TE} (ready : Ready initial current indices start log)
+    (arguments : atCall indices start (log.map (·.event)) event)
+    (clean : trailingEventFailure event = none) :
+    Ready initial after indices start (log ++ [⟨current, after, event⟩]) := by
+  refine ⟨g7Continuity_snoc event ready.continuity, ?_, ?_⟩
+  · intro before event after eq
+    have hn : g7PrefixAll (atCall indices start) (log.map (·.event)) := by
+      intro b e f h
+      cases e <;> exact ready.arguments b _ f h
+    have ok := g7PrefixAll_snoc (condition := atCall indices start) hn arguments
+    have h := ok before event after (by simpa only [List.map_append, List.map_cons, List.map_nil] using eq)
+    cases event <;> exact h
+  · simpa only [List.map_append, List.map_cons, List.map_nil] using
+      g7PrefixAll_snoc ready.clean clean
+
+theorem result_error {initial current after : World} {indices : Tuple Axis} {start : Start}
+    {log : Log} {event : TE} {error : Error}
+    {priorCalls piece : List TE} {success : RuntimeValue Other → List TE → Prop}
+    (ready : Ready initial current indices start log)
+    (arguments : atCall indices start (log.map (·.event)) event)
+    (failure : trailingEventFailure event = some error)
+    (prefix_eq : log.map (·.event) = priorCalls ++ piece) :
+    Result initial indices start priorCalls success
+      (.error (.runtime error), (after, log ++ [⟨current, after, event⟩])) := by
+  refine ⟨⟨g7Continuity_snoc event ready.continuity, ?_, ?_⟩,
+    piece ++ [event], ?_, ?_⟩
+  · intro before event after eq
+    have hn : g7PrefixAll (atCall indices start) (log.map (·.event)) := by
+      intro b e f h
+      cases e <;> exact ready.arguments b _ f h
+    have ok := g7PrefixAll_snoc (condition := atCall indices start) hn arguments
+    have h := ok before event after (by simpa only [List.map_append, List.map_cons, List.map_nil] using eq)
+    cases event <;> exact h
+  · have injective : Function.Injective
+        (fun error : Error =>
+          (Except.error (TrailingObservationError.runtime error) :
+            Except (TrailingObservationError Error) (RuntimeValue Other))) := by
+      intro left right equal
+      cases equal
+      rfl
+    simpa only [List.map_append, List.map_cons, List.map_nil,
+      TrailingExceptionProvenance, g7ExceptionContract] using
+      g7Exception_last injective ready.clean failure
+  · simp only [List.map_append, List.map_cons, List.map_nil, prefix_eq, List.append_assoc]
+  · intro value impossible
+    cases impossible
+
+theorem result_pure {initial current : World} {indices : Tuple Axis} {start : Start}
+    {log : Log} {priorCalls suffix : List TE} {success : RuntimeValue Other → List TE → Prop}
+    (ready : Ready initial current indices start log) (value : RuntimeValue Other)
+    (prefix_eq : log.map (·.event) = priorCalls ++ suffix) (value_ok : success value suffix) :
+    Result initial indices start priorCalls success ((pure value : TO _).run (current, log)) := by
+  refine ⟨⟨ready.continuity, ready.arguments, ?_⟩, suffix, prefix_eq, ?_⟩
+  · exact g7Exception_clean ready.clean (by intro error impossible; cases impossible)
+  · intro other equal
+    cases equal
+    exact value_ok
+
+theorem result_prepend {initial : World} {indices : Tuple Axis} {start : Start}
+    {priorCalls middle piece : List TE} {first next : RuntimeValue Other → List TE → Prop}
+    {observed : Except (TrailingObservationError Error) (RuntimeValue Other) × (World × Log)}
+    (result : Result initial indices start middle next observed)
+    (prefix_eq : middle = priorCalls ++ piece)
+    (success : ∀ value suffix, next value suffix → first value (piece ++ suffix)) :
+    Result initial indices start priorCalls first observed := by
+  rcases result with ⟨checked, suffix, equal, value_ok⟩
+  refine ⟨checked, piece ++ suffix, ?_, ?_⟩
+  · rw [equal, prefix_eq, List.append_assoc]
+  · intro value returned
+    exact success value suffix (value_ok value returned)
+
+theorem record_bind {Value : Type}
+    (event : Except Error Value → TE) (action : TrailingEffect World Error Value)
+    (next : Value → TO (RuntimeValue Other))
+    {initial current : World} {indices : Tuple Axis} {start : Start} {log : Log}
+    {priorCalls piece : List TE} {success : RuntimeValue Other → List TE → Prop}
+    (ready : Ready initial current indices start log)
+    (prefix_eq : log.map (·.event) = priorCalls ++ piece)
+    (arguments : ∀ outcome, atCall indices start (log.map (·.event)) (event outcome))
+    (failure : ∀ outcome, trailingEventFailure (event outcome) = trailingSelectedFailure outcome)
+    (continued : ∀ value after,
+      Ready initial after indices start (log ++ [⟨current, after, event (.ok value)⟩]) →
+      Result initial indices start priorCalls success
+        ((next value).run (after, log ++ [⟨current, after, event (.ok value)⟩]))) :
+    Result initial indices start priorCalls success
+      ((recordTrailingCall event action >>= next).run (current, log)) := by
+  rw [g7ExceptState_bind]
+  unfold recordTrailingCall
+  dsimp only [ExceptT.run]
+  cases actual : action current with
+  | mk outcome after =>
+      cases outcome with
+      | error error =>
+          exact result_error ready (arguments (.error error)) (failure (.error error)) prefix_eq
+      | ok value =>
+          exact continued value after
+            (ready_snoc ready (arguments (.ok value)) (failure (.ok value)))
+
+theorem product_snoc (calls : List TE) (event : TE) :
+    trailingRecordedProduct (calls ++ [event]) =
+      match event with
+      | .multiply _ _ (.ok product) => product
+      | _ => trailingRecordedProduct calls := by
+  unfold trailingRecordedProduct
+  rw [List.foldl_append]
+  cases event <;> simp only [List.foldl_cons, List.foldl_nil]
+  case multiply left right result => cases result <;> rfl
+
+theorem iterator_snoc (calls : List TE) (event : TE) :
+    trailingRecordedIteratorState (calls ++ [event]) =
+      match event with
+      | .iterate _ _ (.ok (some (_, state))) => some state
+      | _ => trailingRecordedIteratorState calls := by
+  unfold trailingRecordedIteratorState
+  rw [List.foldl_append]
+  cases event <;> simp only [List.foldl_cons, List.foldl_nil]
+  case iterate range state result =>
+    rcases result with _ | (_ | ⟨_, _⟩) <;> rfl
+
+def body (ops : TrailingIndicesOps (TrailingEffect World Error) Axis Start Range Index Got Other)
+    (indices : Tuple Axis) (index : RuntimeValue Index) (current : RuntimeValue Other) :
+    TO (ForInStep (RuntimeValue Other)) := do
+  let item ← recordTrailingCall (.getindex indices index) (ops.getindex indices index)
+  let length ← recordTrailingCall (.length item) (ops.length item)
+  let product ← recordTrailingCall (.multiply current length) (ops.multiply current length)
+  pure (.yield product)
+
+theorem loop
+    (ops : TrailingIndicesOps (TrailingEffect World Error) Axis Start Range Index Got Other)
+    (range : TrailingObservedRange World Error Range Index IteratorState)
+    (budget : Nat) (indices : Tuple Axis) (start : Start)
+    (initial currentWorld : World) (log : Log) (state : Option IteratorState)
+    (current : RuntimeValue Other)
+    (ready : Ready initial currentWorld indices start log)
+    (iterator_eq : state = trailingRecordedIteratorState (log.map (·.event)))
+    (product_eq : current = trailingRecordedProduct (log.map (·.event)))
+    (colon_mem : ∃ count, .colonIndices start count (.ok range.value) ∈ log.map (·.event)) :
+    Result initial indices start (log.map (·.event))
+      (fun value suffix => TrailingIndicesLoopSuccess indices range.value state current value suffix)
+      ((observeTrailingFor range (body ops indices) budget state current).run (currentWorld, log)) := by
+  induction budget generalizing currentWorld log state current with
+  | zero =>
+      refine ⟨⟨ready.continuity, ready.arguments, ?_⟩, [], by simp only [observeTrailingFor.eq_def, List.append_nil]; rfl, ?_⟩
+      · exact g7Exception_clean ready.clean (by intro error impossible; cases impossible)
+      · intro value impossible
+        cases impossible
+  | succ budget ih =>
+      rw [observeTrailingFor.eq_def]
+      apply record_bind _ _ _ ready (piece := []) (by simp)
+      · intro outcome
+        exact ⟨iterator_eq, colon_mem⟩
+      · intro outcome
+        cases outcome <;> rfl
+      · intro yielded afterIter readyIter
+        cases yielded with
+        | none =>
+            exact result_pure readyIter current
+              (by simp only [List.map_append, List.map_cons, List.map_nil])
+              (TrailingIndicesLoopSuccess.stop state current)
+        | some yielded =>
+            rcases yielded with ⟨index, nextState⟩
+            let logIter : Log := log ++
+              [⟨currentWorld, afterIter, .iterate range.value state (.ok (some (index, nextState)))⟩]
+            change Ready initial afterIter indices start logIter at readyIter
+            simp only [body, bind_assoc, pure_bind]
+            apply record_bind _ _ _ readyIter
+              (piece := [.iterate range.value state (.ok (some (index, nextState)))])
+              (by simp only [logIter, List.map_append, List.map_cons, List.map_nil])
+            · intro outcome
+              refine ⟨rfl, log.map (·.event), range.value, state, nextState, ?_⟩
+              simp only [logIter, List.map_append, List.map_cons, List.map_nil]
+            · intro outcome
+              cases outcome <;> rfl
+            · intro item afterGet readyGet
+              let logGet : Log := logIter ++ [⟨afterIter, afterGet, .getindex indices index (.ok item)⟩]
+              change Ready initial afterGet indices start logGet at readyGet
+              apply record_bind _ _ _ readyGet
+                (piece := [.iterate range.value state (.ok (some (index, nextState))),
+                  .getindex indices index (.ok item)])
+                (by simp only [logGet, logIter, List.map_append, List.map_cons, List.map_nil,
+                  List.append_assoc, List.singleton_append])
+              · intro outcome
+                refine ⟨logIter.map (·.event), index, ?_⟩
+                simp only [logGet, List.map_append, List.map_cons, List.map_nil]
+              · intro outcome
+                cases outcome <;> rfl
+              · intro length afterLength readyLength
+                let logLength : Log := logGet ++ [⟨afterGet, afterLength, .length item (.ok length)⟩]
+                change Ready initial afterLength indices start logLength at readyLength
+                apply record_bind _ _ _ readyLength
+                  (piece := [.iterate range.value state (.ok (some (index, nextState))),
+                    .getindex indices index (.ok item), .length item (.ok length)])
+                  (by simp only [logLength, logGet, logIter, List.map_append, List.map_cons,
+                    List.map_nil, List.append_assoc, List.singleton_append])
+                · intro outcome
+                  refine ⟨?_, logGet.map (·.event), item, ?_⟩
+                  · simpa only [logLength, logGet, logIter, List.map_append, List.map_cons,
+                      List.map_nil, product_snoc] using product_eq
+                  · simp only [logLength, List.map_append, List.map_cons, List.map_nil]
+                · intro outcome
+                  cases outcome <;> rfl
+                · intro product afterProduct readyProduct
+                  let logProduct : Log :=
+                    logLength ++ [⟨afterLength, afterProduct, .multiply current length (.ok product)⟩]
+                  change Ready initial afterProduct indices start logProduct at readyProduct
+                  have iterator_next :
+                      some nextState = trailingRecordedIteratorState (logProduct.map (·.event)) := by
+                    simp only [logProduct, logLength, logGet, logIter, List.map_append,
+                      List.map_cons, List.map_nil, iterator_snoc]
+                  have product_next : product = trailingRecordedProduct (logProduct.map (·.event)) := by
+                    simp only [logProduct, List.map_append, List.map_cons, List.map_nil, product_snoc]
+                  have colon_next :
+                      ∃ count, .colonIndices start count (.ok range.value) ∈ logProduct.map (·.event) := by
+                    rcases colon_mem with ⟨count, member⟩
+                    refine ⟨count, ?_⟩
+                    simp only [logProduct, logLength, logGet, logIter, List.map_append,
+                      List.map_cons, List.map_nil, List.mem_append]
+                    exact Or.inl (Or.inl (Or.inl (Or.inl member)))
+                  apply result_prepend
+                    (ih afterProduct logProduct (some nextState) product readyProduct
+                      iterator_next product_next colon_next)
+                    (piece := [.iterate range.value state (.ok (some (index, nextState))),
+                      .getindex indices index (.ok item), .length item (.ok length),
+                      .multiply current length (.ok product)])
+                  · simp only [logProduct, logLength, logGet, logIter, List.map_append,
+                      List.map_cons, List.map_nil, List.append_assoc, List.singleton_append, List.cons_append, List.nil_append]
+                  · intro value suffix following
+                    exact TrailingIndicesLoopSuccess.step state current value index nextState
+                      item length product suffix following
+
+theorem trailingIndicesDispatchProductProvenance_proven : TrailingIndicesDispatchProductProvenance := by
+  intro World Error Axis Start Range Index Got Other IteratorState ops iteration indices start world budget
+  have count_eq := Cat7Fill.count_value indices
+  have ready : Ready (Error := Error) (Range := Range) (Index := Index) (Got := Got)
+      (Other := Other) (IteratorState := IteratorState) world world indices start [] :=
+    by
+      refine ⟨rfl, ?_, g7PrefixAll_nil _⟩
+      intro before event after eq
+      have h := congrArg List.length eq
+      change 0 = (before ++ event :: after).length at h
+      simp only [List.length_append, List.length_cons] at h
+      omega
+  have result : Result world indices start [] (TrailingIndicesSuccessfulOutcome indices start)
+      ((JuliaLean.base.abstractarray.Models2Group6.trailingSizeIndices
+        (observedTrailingIndicesOps (A := Empty) (Rank := Empty) ops iteration budget)
+        indices start).run (world, [])) := by
+    simp only [JuliaLean.base.abstractarray.Models2Group6.trailingSizeIndices,
+      observedTrailingIndicesOps, bind_assoc, pure_bind, bind_pure]
+    apply record_bind _ _ _ ready (piece := []) rfl
+    · intro outcome
+      exact ⟨rfl, rfl, count_eq⟩
+    · intro outcome
+      cases outcome <;> rfl
+    · intro range afterRange readyRange
+      let log : List (StrideObservationStep World
+          (TrailingEvent Error Empty Start Empty Axis Range Index Got Other IteratorState)) :=
+        [⟨world, afterRange, .colonIndices start (tupleFieldCount indices) (.ok range)⟩]
+      change Ready world afterRange indices start log at readyRange
+      have loopResult := loop ops ⟨range, budget, iteration⟩ budget indices start
+        world afterRange log none (.inl (int 1)) readyRange rfl rfl
+        ⟨tupleFieldCount indices, by simp [log]⟩
+      apply result_prepend loopResult
+        (piece := [.colonIndices start (tupleFieldCount indices) (.ok range)]) rfl
+      intro value suffix following
+      exact ⟨tupleFieldCount indices, range, suffix, count_eq, rfl, following⟩
+  rcases result with ⟨checked, suffix, calls_eq, success⟩
+  refine ⟨checked.1, checked.2.1, checked.2.2, ?_⟩
+  intro value returned
+  simp only [List.nil_append] at calls_eq
+  rw [calls_eq]
+  exact success value returned
+
+end JuliaLean.Derived.Topic11.Group7.TrailingIndicesProof
+
+namespace JuliaLean.Derived.Topic11.Group7.BoundsProof
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models2Group6.BoundsNil
 open JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
@@ -30257,16 +33647,16 @@ theorem runCall {External World Axis Length Other A : Type}
       (runObserve action before).map fun (result, after) =>
         (result, (after, log ++ [⟨before, after, call result⟩])) := rfl
 
-end JuliaLean.ChatGPT.Batch11.Group7.BoundsProof
+end JuliaLean.Derived.Topic11.Group7.BoundsProof
 
 
 
-namespace JuliaLean.ChatGPT.Batch11.Group8
+namespace JuliaLean.Derived.Topic11.Group8
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1
 open JuliaLean.base.abstractarray.Models2Group6 (UnsafeIndexRequest UnsafeAmbientContext)
-open JuliaLean.Proofs.base.abstractarray.Completion20261105
+open JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
  theorem p21_runBind {Error World A B : Type} (action : WorldM Error World A)
     (next : A → WorldM Error World B) (before : World) :
@@ -30288,34 +33678,34 @@ open JuliaLean.Proofs.base.abstractarray.Completion20261105
     (action >>= next).run.run before = some (.error error, after) := by
   rw [p21_runBind, failed]
 
- theorem AbstractarrayCompletion3106_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Compare3106FirstFailure := by
+ theorem AbstractarrayCompletion3106_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Compare3106FirstFailure := by
   intro Error World exception A B AxA AxB E F Z Equal Other iteration identical axesA axesB notEqualAxes zip isequal notEqual a b before after error
   intro notIdentical failed
-  simp only [JuliaLean.base.abstractarray.Completion20261105.arrayIsequal, notIdentical,
+  simp only [JuliaLean.base.abstractarray.CompletionSectionC.arrayIsequal, notIdentical,
     Bool.false_eq_true, ↓reduceIte]
   exact p21_bindError _ _ _ _ _ failed
 
- theorem AbstractarrayCompletion3119_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Compare3119FirstFailure := by
+ theorem AbstractarrayCompletion3119_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Compare3119FirstFailure := by
   intro Error World exception A B FirstA FirstB E F Z Equal LengthA LengthB Other OtherCmp iteration firstA firstB equalFirst cmpFirst zip isequal notEqual isless lengthA lengthB cmpLength a b before after error
   intro failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.arrayCmp
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.arrayCmp
   exact p21_bindError _ _ _ _ _ failed
 
- theorem AbstractarrayCompletion3149_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.Compare3149FirstFailure := by
+ theorem AbstractarrayCompletion3149_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.Compare3149FirstFailure := by
   intro Error World exception A B AxA AxB E F Z Equal Other iteration axesA axesB notEqualAxes zip equal isMissing notEqual a b before after error
   intro failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.arrayEqual
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.arrayEqual
   exact p21_bindError _ _ _ _ _ failed
 
- theorem AbstractarrayCompletion3145_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.ArrayIslessComparisonFailure := by
+ theorem AbstractarrayCompletion3145_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.ArrayIslessComparisonFailure := by
   intro Error World A B Cmp R cmp less a b before after error failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.arrayIsless
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.arrayIsless
   exact p21_bindError _ _ _ _ _ failed
 
 
- theorem AbstractarrayCompletion1287_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.MemoryOffsetSubscriptsFailure := by
+ theorem AbstractarrayCompletion1287_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.MemoryOffsetSubscriptsFailure := by
   intro Error World A Input J Strides Cartesian First Origins Index Stride Origin Difference Product Products Total Size Offset toSubscripts strides cartesianIndices first tuple subtract multiply map sum elsize multiplyTotal array indices before after error failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.memoryOffsetArray
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.memoryOffsetArray
   exact p21_bindError _ _ _ _ _ failed
 
  theorem p21_lowerLift {Error World Log Value : Type}
@@ -30330,7 +33720,7 @@ open JuliaLean.Proofs.base.abstractarray.Completion20261105
   | none => rfl
   | some result => cases result; rfl
 
- theorem AbstractarrayCompletion1220_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.ZeroArrayCallbackProvenance := by
+ theorem AbstractarrayCompletion1220_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.ZeroArrayCallbackProvenance := by
   intro Error World A E F R zero map array before
   unfold observeZeroArray JuliaLean.base.abstractarray.zeroArray
   simp only [p21_lowerLift]
@@ -30345,19 +33735,19 @@ open JuliaLean.Proofs.base.abstractarray.Completion20261105
     rcases result with ⟨result, after⟩
     simp only [h, Option.map_some, List.nil_append, and_self]
 
- theorem AbstractarrayCompletion1270_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.LinRangeMapFirstFailure := by
+ theorem AbstractarrayCompletion1270_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.LinRangeMapFirstFailure := by
   intro Error World Source Converted Length R convert construct range before after error failed
-  unfold JuliaLean.base.abstractarray.Completion20261105.mapLinRange
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.mapLinRange
   exact p21_bindError _ _ _ _ _ failed
 
-end JuliaLean.ChatGPT.Batch11.Group8
+end JuliaLean.Derived.Topic11.Group8
 
-namespace JuliaLean.ChatGPT.Batch11.Group8
+namespace JuliaLean.Derived.Topic11.Group8
 
 open JuliaLean JuliaLean.base.abstractarray
 open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion assertType)
-open JuliaLean.base.abstractarray.Completion20261105
-open JuliaLean.Proofs.base.abstractarray.Completion20261105
+open JuliaLean.base.abstractarray.CompletionSectionC
+open JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 theorem p31AliasInTuple (needle : JInt .u64) (values : List (JInt .u64)) :
     aliasInTupleLoop nativeAliasOps (.word needle) (.accepted false)
@@ -30391,11 +33781,11 @@ theorem p31AliasNotIn (needle : JInt .u64) (values : List (JInt .u64)) :
   simp only [aliasInTuple, p31AliasInTuple, bind, Except.bind, aliasNot, pure,
     Except.pure, p31NotAny]
 
-theorem AbstractarrayCompletion1611_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.DisjointWordLeftMembership := by
+theorem AbstractarrayCompletion1611_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.DisjointWordLeftMembership := by
   intro left right
   exact p31AliasNotIn left right.values
 
-theorem AbstractarrayCompletion1613_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.DisjointWordRightMembership := by
+theorem AbstractarrayCompletion1613_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.DisjointWordRightMembership := by
   intro left right
   exact p31AliasNotIn right left.values
 
@@ -30462,7 +33852,7 @@ theorem p31AliasDisjointLoop (left right : List (JInt .u64)) :
                   rw [symmetric, ih]
                   exact p31BoolReturnAnd _ _
 
-theorem AbstractarrayCompletion1614_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.DisjointGeneralMembership := by
+theorem AbstractarrayCompletion1614_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.DisjointGeneralMembership := by
   intro left right nonempty
   rcases left with ⟨values, bounded⟩
   cases values with
@@ -30517,21 +33907,21 @@ theorem p31SubscriptLoop (coordinates : List I64) (stride index : I64) :
       simp only [List.sum_cons]
       rw [p31WrapStep]
 
-theorem AbstractarrayCompletion3181_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.SubscriptEmptyUnitStride := by
+theorem AbstractarrayCompletion3181_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.SubscriptEmptyUnitStride := by
   intro coordinates
   unfold subscriptEmpty nativeSubscriptTuple
   rw [p31SubscriptLoop]
   simp only [p31NativeOne, Int.one_mul]
 
-theorem AbstractarrayCompletion3184_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.SubscriptDimensionsNoCoordinates := by
+theorem AbstractarrayCompletion3184_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.SubscriptDimensionsNoCoordinates := by
   intro Other Dimension Container World ops dimensions before
   rfl
 
-theorem AbstractarrayCompletion3185_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.SubscriptAxesNoCoordinates := by
+theorem AbstractarrayCompletion3185_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.SubscriptAxesNoCoordinates := by
   intro Other Dimension Container World ops axes before
   rfl
 
-theorem AbstractarrayCompletion3194_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.SubscriptEmptyRecurseStride := by
+theorem AbstractarrayCompletion3194_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.SubscriptEmptyRecurseStride := by
   intro stride index coordinate rest
   unfold subscriptRecurseEmpty nativeSubscriptTuple
   simp only [subscriptSubtract, subscriptMultiply, subscriptAdd, pure, Except.pure,
@@ -30540,13 +33930,13 @@ theorem AbstractarrayCompletion3194_proven : JuliaLean.Proofs.base.abstractarray
   simp only [List.map_cons, List.sum_cons]
   rw [p31WrapStep]
 
-theorem AbstractarrayCompletion3198_proven : JuliaLean.Proofs.base.abstractarray.Completion20261105.SubscriptGenericHeadFailure := by
+theorem AbstractarrayCompletion3198_proven : JuliaLean.Proofs.base.abstractarray.CompletionSectionC.SubscriptGenericHeadFailure := by
   intro Other Dimension Container World ops stride index coordinate rest before
   rfl
 
-end JuliaLean.ChatGPT.Batch11.Group8
+end JuliaLean.Derived.Topic11.Group8
 
-namespace JuliaLean.Proofs.base.abstractarray.Completion20261105
+namespace JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 open JuliaLean JuliaLean.base.abstractarray
 
@@ -30560,7 +33950,7 @@ theorem boundedIterableCopyReturnsDestination_proven :
     BoundedIterableCopyReturnsDestination := by
   unfold BoundedIterableCopyReturnsDestination
   intros
-  unfold JuliaLean.base.abstractarray.Completion20261105.copytoIterableN
+  unfold JuliaLean.base.abstractarray.CompletionSectionC.copytoIterableN
   repeat first
     | exact returnsPureC _
     | exact returnsExactCopyThrow _ _
@@ -30569,17 +33959,16 @@ theorem boundedIterableCopyReturnsDestination_proven :
     | dsimp only
     | split
 
-end JuliaLean.Proofs.base.abstractarray.Completion20261105
+end JuliaLean.Proofs.base.abstractarray.CompletionSectionC
 
 namespace JuliaLean.Proofs.base.abstractarray.LegacyRetired
 
 open JuliaLean JuliaLean.base.abstractarray JuliaLean.Registry
 
-/-- For arrays of one common rank covering every concatenated dimension, shape
-calculation sums mathematical extents along concatenated dimensions and keeps
-common extents elsewhere; any disagreement elsewhere is DimensionMismatch.
-The source's native additions must agree with the mathematical sums, rather
-than weakening the promise to equality modulo the native integer width.
+/-- For equal-rank operands, the shape helper sums concatenated extents with
+native integer arithmetic, and keeps the common extent elsewhere. Those sums
+equal the mathematical sums when representable; mismatches raise
+DimensionMismatch even if another extent wraps.
 Source: base/abstractarray.jl:1867-1892,2061-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
 def CatSameNdims : Prop :=
   ∀ (catdims : List Bool) (rank : Nat) (first : List I64) (rest : List (List I64)),
@@ -30588,24 +33977,1497 @@ def CatSameNdims : Prop :=
     (∀ shape ∈ first :: rest, ∀ extent ∈ shape, 0 ≤ extent.val) →
     let agrees := ∀ i < rank, catdims.getD i false = false →
       ∀ shape ∈ rest, (shape.getD i (int 0)).val = (first.getD i (int 0)).val
-    let expected := (List.range rank).map fun i =>
+    let expected := fun i =>
       if catdims.getD i false then
         (first.getD i (int 0)).val +
           (rest.map (fun shape => (shape.getD i (int 0)).val)).sum
       else (first.getD i (int 0)).val
     (agrees → ∃ actual, sourceShapeFrom catdims first rest = .ok actual ∧
-      actual.map (fun extent => extent.val) = expected) ∧
+      actual.length = rank ∧ ∀ i < rank,
+        (actual.getD i (int 0)).val = wrapInt .i64 (expected i) ∧
+        ((IntTy.i64.min ≤ expected i ∧ expected i ≤ IntTy.i64.max) →
+          (actual.getD i (int 0)).val = expected i)) ∧
     ((∃ i, i < rank ∧ catdims.getD i false = false ∧
       ∃ shape ∈ rest, (shape.getD i (int 0)).val ≠ (first.getD i (int 0)).val) →
       ∃ message, sourceShapeFrom catdims first rest = .error (.dimensionMismatch message))
 
+private theorem catSameMergeCons (ndim : I64) (dims : List Bool)
+    (a b : I64) (as bs : List I64) :
+    cshpCalls ndim dims (a :: as) (b :: bs) = (do
+      let head ← (if dims.getD 0 false then pure (a + b) else catCheckDim ndim a b)
+      return head :: (← cshpCalls (ndim + int 1) dims.tail as bs)) := by
+  cases dims with
+  | nil => simp [cshpCalls, cshpEqual, List.getD]
+  | cons d ds => cases d <;> simp [cshpCalls, cshpMerge, List.getD]
+
+private theorem catSameGetDHead (a : T) (as : List T) (d : T) :
+    (a :: as).getD 0 d = a := rfl
+
+private theorem catSameGetDTail (as : List T) (i : Nat) (d : T) :
+    as.getD (i + 1) d = as.tail.getD i d := by
+  cases as <;> rfl
+
+private theorem catSameMerge (ndim : I64) (dims : List Bool) (a b : List I64)
+    (hd : dims.length ≤ a.length) (hb : b.length = a.length) :
+    (∃ out, cshpCalls ndim dims a b = .ok out ∧ out.length = a.length ∧
+      ∀ i < a.length,
+        if dims.getD i false then
+          out.getD i (int 0) = a.getD i (int 0) + b.getD i (int 0)
+        else out.getD i (int 0) = a.getD i (int 0) ∧
+          (a.getD i (int 0)).val = (b.getD i (int 0)).val) ∨
+    (∃ msg, cshpCalls ndim dims a b = .error (.dimensionMismatch msg) ∧
+      ∃ i, i < a.length ∧ dims.getD i false = false ∧
+        (a.getD i (int 0)).val ≠ (b.getD i (int 0)).val) := by
+  induction a generalizing ndim dims b with
+  | nil =>
+    have hnil : dims = [] := List.length_eq_zero_iff.mp (by simpa using hd)
+    have hbnil : b = [] := List.length_eq_zero_iff.mp (by simpa using hb)
+    subst dims
+    subst b
+    left
+    refine ⟨[], by simp [cshpCalls, cshpEmpty], rfl, ?_⟩
+    simp
+  | cons a as ih =>
+    cases b with
+    | nil => simp at hb
+    | cons b bs =>
+      have hd' : dims.tail.length ≤ as.length := by cases dims <;> simp_all
+      have hb' : bs.length = as.length := by simpa using hb
+      by_cases bad : dims.getD 0 false = false ∧ a.val ≠ b.val
+      · right
+        refine ⟨"mismatch in dimension " ++ toString ndim.val ++
+          " (expected " ++ toString a.val ++ " got " ++ toString b.val ++ ")",
+          ?_, 0, by simp, bad.1, bad.2⟩
+        rw [catSameMergeCons]
+        simp only [bad.1, Bool.false_eq_true, if_false, catCheckDim, bad.2]
+        rfl
+      · let head := if dims.getD 0 false then a+b else a
+        have valhead : if dims.getD 0 false then head = a+b else head = a ∧ a.val = b.val := by
+          cases hm : dims.getD 0 false with
+          | true => exact if_pos hm
+          | false =>
+            have hn : ¬dims.getD 0 false = true := fun h => Bool.noConfusion (hm.symm.trans h)
+            exact ⟨if_neg hn, Classical.not_not.mp (fun h => bad ⟨hm, h⟩)⟩
+        have runhead : (if dims.getD 0 false then pure (a+b) else catCheckDim ndim a b) =
+            (Except.ok head : Result I64) := by
+          cases hm : dims.getD 0 false with
+          | true =>
+            exact congrArg Except.ok (if_pos hm : head = a + b).symm
+          | false =>
+            have hn : ¬dims.getD 0 false = true := fun h => Bool.noConfusion (hm.symm.trans h)
+            have ha : head = a := if_neg hn
+            have hval : a.val = b.val := Classical.not_not.mp (fun h => bad ⟨hm, h⟩)
+            change catCheckDim ndim a b = .ok head
+            rw [ha]
+            simp only [catCheckDim, if_pos hval]
+            rfl
+        rcases ih (ndim + int 1) dims.tail bs hd' hb' with
+          ⟨out, run, len, vals⟩ | ⟨msg, run, i, hi, hm, hne⟩
+        · left
+          refine ⟨head :: out, ?_, by simp [len], ?_⟩
+          · rw [catSameMergeCons, runhead, run]
+            rfl
+          · intro i hi
+            cases i with
+            | zero => simpa only [catSameGetDHead] using valhead
+            | succ i =>
+              simpa only [catSameGetDTail, List.tail_cons] using vals i (by simp_all)
+        · right
+          refine ⟨msg, ?_, i + 1, by simp_all, ?_, ?_⟩
+          · rw [catSameMergeCons, runhead, run]
+            rfl
+          · simpa only [catSameGetDTail] using hm
+          · simpa only [catSameGetDTail, List.tail_cons] using hne
+
+private theorem catSameFoldCons (dims : List Bool) (first next : List I64)
+    (rest : List (List I64)) :
+    sourceShapeFrom dims first (next :: rest) =
+      cshpCalls (int 1) dims first next >>= fun merged => sourceShapeFrom dims merged rest := by
+  simp only [sourceShapeFrom, catSizeShapeMore, catSizeArray, pure_bind]
+
+private theorem catSameFold (dims : List Bool) (rank : Nat) (first : List I64)
+    (rest : List (List I64)) (hd : dims.length ≤ rank) (hf : first.length = rank)
+    (hr : ∀ shape ∈ rest, shape.length = rank) :
+    (∃ out, sourceShapeFrom dims first rest = .ok out ∧ out.length = rank ∧
+      ∀ i < rank, if dims.getD i false then
+        (out.getD i (int 0)).val = wrapInt .i64 ((first.getD i (int 0)).val +
+          (rest.map fun s => (s.getD i (int 0)).val).sum)
+      else out.getD i (int 0) = first.getD i (int 0) ∧
+        ∀ shape ∈ rest, (shape.getD i (int 0)).val = (first.getD i (int 0)).val) ∨
+    (∃ msg, sourceShapeFrom dims first rest = .error (.dimensionMismatch msg) ∧
+      ∃ i, i < rank ∧ dims.getD i false = false ∧
+        ∃ shape ∈ rest, (shape.getD i (int 0)).val ≠ (first.getD i (int 0)).val) := by
+  induction rest generalizing first with
+  | nil =>
+    left
+    refine ⟨first, by simp [sourceShapeFrom, catSizeShapeDone], hf, ?_⟩
+    intro i _
+    cases hd : dims.getD i false with
+    | false => simp [hd]
+    | true =>
+      simp only [hd, Bool.true_eq, if_true, List.map_nil, List.sum_nil, Int.add_zero]
+      exact (wrapInt_of_inRange .i64 _ (first.getD i (int 0)).property).symm
+  | cons next rest ih =>
+    have hn := hr next (List.mem_cons_self)
+    have hrest : ∀ s ∈ rest, s.length = rank :=
+      fun s hs => hr s (List.mem_cons_of_mem _ hs)
+    rcases catSameMerge (int 1) dims first next (by simpa [hf] using hd) (hn.trans hf.symm) with
+      ⟨merged, run, len, vals⟩ | ⟨msg, run, i, hi, hm, hne⟩
+    · have len' := len.trans hf
+      rcases ih merged len' hrest with
+        ⟨out, run', len'', vals'⟩ | ⟨msg, run', i, hi, hm, s, hs, hne⟩
+      · left
+        refine ⟨out, ?_, len'', ?_⟩
+        · rw [catSameFoldCons, run]
+          exact run'
+        · intro i hi
+          have a := vals i (by simpa [hf] using hi)
+          have b := vals' i hi
+          cases hm : dims.getD i false with
+          | false =>
+            simp only [hm, Bool.false_eq_true, if_false] at a b ⊢
+            refine ⟨b.1.trans a.1, ?_⟩
+            intro s hs
+            rcases List.mem_cons.mp hs with rfl | hs
+            · exact a.2.symm
+            · exact (b.2 s hs).trans (congrArg Subtype.val a.1)
+          | true =>
+            simp only [hm, Bool.true_eq, if_true] at a b ⊢
+            rw [b, a, List.map_cons, List.sum_cons]
+            change wrapInt .i64 (wrapInt .i64 (_ + _) + _) = _
+            rw [JuliaLean.Proofs.base.int.wrapInt_add_left, Int.add_assoc]
+      · right
+        have a := vals i (by simpa [hf] using hi)
+        simp only [hm, Bool.false_eq_true, if_false] at a
+        refine ⟨msg, ?_, i, hi, hm, s, List.mem_cons_of_mem _ hs, ?_⟩
+        · rw [catSameFoldCons, run]
+          exact run'
+        · simpa only [a.1] using hne
+    · right
+      refine ⟨msg, ?_, i, by simpa [hf] using hi, hm, next, List.mem_cons_self, Ne.symm hne⟩
+      rw [catSameFoldCons, run]
+      rfl
+
+theorem catSameNdims_proven : CatSameNdims := by
+  intro dims rank first rest hd hf hr _
+  dsimp only
+  rcases catSameFold dims rank first rest hd hf hr with
+    ⟨out, run, len, vals⟩ | ⟨msg, run, i, hi, hm, s, hs, hne⟩
+  · constructor
+    · intro _
+      refine ⟨out, run, len, ?_⟩
+      intro i hi
+      have hv := vals i hi
+      have actual : (out.getD i (int 0)).val = wrapInt .i64
+          (if dims.getD i false then (first.getD i (int 0)).val +
+            (rest.map fun s => (s.getD i (int 0)).val).sum
+          else (first.getD i (int 0)).val) := by
+        cases eq : dims.getD i false with
+        | true => simpa only [eq, Bool.true_eq, if_true] using hv
+        | false =>
+          simp only [eq, Bool.false_eq_true, if_false] at hv ⊢
+          rw [hv.1, wrapInt_of_inRange .i64 _ (first.getD i (int 0)).property]
+      exact ⟨actual, fun fits => actual.trans (wrapInt_of_inRange .i64 _ fits)⟩
+    · rintro ⟨i, hi, hm, s, hs, hne⟩
+      have hv := vals i hi
+      simp only [hm, Bool.false_eq_true, if_false] at hv
+      exact False.elim (hne (hv.2 s hs))
+  · exact ⟨fun agree => False.elim (hne (agree i hi hm s hs)), fun _ => ⟨msg, run⟩⟩
+
 def entriesSameRank : List Entry := [
   { id := "multidim-cat-same-ndims", juliaFile := "base/abstractarray.jl",
     juliaFns := ["cat_size_shape", "_cat_size_shape", "_cshp", "cat(A...; dims)"],
-    statement := "For arrays with the same number of dimensions M >= max(dims), the cat result shape sums the sizes along the concatenated dimensions and is the common size elsewhere; any disagreement along another dimension is a DimensionMismatch.",
+    statement := "For equal-rank arrays covering every concatenated dimension, the shape helper sums the sizes along concatenated dimensions in native Int arithmetic and retains the common size elsewhere. Representable sums equal the mathematical sums; disagreement along any other dimension raises DimensionMismatch.",
     source := "base/abstractarray.jl:1867-1892,2061-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027",
-    status := .todo, prop := ``CatSameNdims, thm := none,
-    notes := "Historical Multidim.CatSameNdims promised a complete operand traversal with mathematical sums. The closed sourceShapeFrom traversal is authoritative. Pairwise native _cshp lemmas do not establish the full promise; arbitrary operand counts, shorter dimension masks, non-concatenated mismatches and native overflow remain explicit proof obligations. Native nonnegative extents retain every realizable array size; no sum-fit or successful-run premise is assumed." }
+    status := .proven, prop := ``CatSameNdims, thm := some ``catSameNdims_proven }
 ]
+
+end JuliaLean.Proofs.base.abstractarray.LegacyRetired
+
+
+namespace JuliaLean.Derived.Topic11.Group7
+
+open JuliaLean JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (TypeAssertion)
+open JuliaLean.base.abstractarray.Models2Group6
+open JuliaLean.Proofs.base.abstractarray.Models2Group6
+
+section StrideLoopCompletion
+
+variable {World OtherError A K Rank Strides Sizes Range Index Other NotBool IteratorState : Type}
+local notation "SE" =>
+  StrideEvent OtherError A K Rank Strides Sizes Range Index Other NotBool IteratorState
+local notation "SO" => StrideObserve World OtherError SE
+
+private def g7StrideLoopBody
+    (ops : StrideOps (StrideEffect World OtherError)
+      A K Rank Strides Sizes Range Index Other NotBool)
+    (strides : Strides) (sizes : Sizes)
+    (index : RuntimeValue Index) (current : RuntimeValue Other) :
+    SO (ForInStep (RuntimeValue Other)) := do
+  let left ← recordStrideCall (.getStride strides index) (ops.getStride strides index)
+  let right ← recordStrideCall (.getSize sizes index) (ops.getSize sizes index)
+  let product ← recordStrideCall (.multiply left right) (ops.multiply left right)
+  let next ← recordStrideCall (.add current product) (ops.add current product)
+  pure (.yield next)
+
+private theorem g7StrideLoopProof
+    (ops : StrideOps (StrideEffect World OtherError)
+      A K Rank Strides Sizes Range Index Other NotBool)
+    (range : StrideObservedRange World OtherError Range Index IteratorState)
+    (strides : Strides) (sizes : Sizes) (array : A) (requested : K)
+    (initial world : World) (log : List (StrideObservationStep World SE))
+    (budget : Nat) (iteratorState : Option IteratorState) (current : RuntimeValue Other)
+    (ready : g7StrideReady initial world array requested log)
+    (hasStrides : .strides array (.ok strides) ∈ log.map (·.event))
+    (hasSizes : .size array (.ok sizes) ∈ log.map (·.event))
+    (hasRange : ∃ rank, .colon (int 2) rank (.ok range.value) ∈ log.map (·.event))
+    (stateAgreement : iteratorState = strideRecordedIteratorState (log.map (·.event)))
+    (accAgreement : strideRecordedAccumulator (log.map (·.event)) = some current) :
+    g7StrideResult initial array requested (log.map (·.event))
+      (fun final suffix =>
+        StrideLoopSuccess strides sizes range.value iteratorState current final suffix)
+      ((observeStrideFor range (g7StrideLoopBody ops strides sizes)
+        budget iteratorState current).run (world, log)) := by
+  induction budget generalizing world log iteratorState current with
+  | zero =>
+      change g7StrideResult initial array requested (log.map (·.event)) _
+        (.error .cutoff, (world, log))
+      refine ⟨g7StrideChecked_cutoff ready.continuity ready.arguments ready.clean,
+        [], ?_, ?_⟩
+      · simp only [List.append_nil]
+      · intro value h
+        cases h
+  | succ remaining ih =>
+      rw [observeStrideFor.eq_def, g7Stride_record_bind]
+      cases hitem : (match iteratorState with
+        | none => range.iteration.first range.value
+        | some state => range.iteration.next range.value state).run world with
+      | mk itemResult world1 =>
+        cases itemResult with
+        | error error =>
+            exact g7StrideResult_error (piece := []) ready
+              ⟨stateAgreement, hasRange⟩ rfl (by simp only [List.append_nil])
+        | ok item =>
+            cases item with
+            | none =>
+                let log1 : List (StrideObservationStep World SE) :=
+                  log ++ [⟨world, world1, .iterate range.value iteratorState (.ok none)⟩]
+                have ready1 : g7StrideReady initial world1 array requested log1 :=
+                  g7StrideReady_snoc ready ⟨stateAgreement, hasRange⟩ rfl
+                change g7StrideResult initial array requested (log.map (·.event)) _
+                  (.ok current, (world1, log1))
+                refine g7StrideResult_ok ready1 ?_
+                  (StrideLoopSuccess.stop (strides := strides) (sizes := sizes)
+                    (range := range.value) iteratorState current)
+                simp only [log1, List.map_append, List.map_cons, List.map_nil]
+            | some item =>
+                rcases item with ⟨index, nextState⟩
+                let log1 : List (StrideObservationStep World SE) :=
+                  log ++ [⟨world, world1,
+                    .iterate range.value iteratorState (.ok (some (index, nextState)))⟩]
+                have start1 : log1.map (·.event) = log.map (·.event) ++
+                    [.iterate range.value iteratorState (.ok (some (index, nextState)))] := by
+                  simp only [log1, List.map_append, List.map_cons, List.map_nil]
+                have ready1 : g7StrideReady initial world1 array requested log1 :=
+                  g7StrideReady_snoc ready ⟨stateAgreement, hasRange⟩ rfl
+                have atLeft (result : Except (StrideError OtherError) (RuntimeValue Other)) :
+                    g7StrideAt array requested (log1.map (·.event))
+                      (.getStride strides index result) := by
+                  refine ⟨g7Log_mem_snoc _ hasStrides, .inr ?_⟩
+                  exact ⟨log.map (·.event), range.value, iteratorState, nextState, start1⟩
+                dsimp only
+                simp only [g7StrideLoopBody, bind_assoc, pure_bind]
+                rw [g7Stride_record_bind]
+                cases hleft : (ops.getStride strides index).run world1 with
+                | mk leftResult world2 =>
+                  cases leftResult with
+                  | error error =>
+                      exact g7StrideResult_error ready1 (atLeft (.error error)) rfl start1
+                  | ok left =>
+                      let log2 : List (StrideObservationStep World SE) :=
+                        log1 ++ [⟨world1, world2, .getStride strides index (.ok left)⟩]
+                      have ready2 : g7StrideReady initial world2 array requested log2 :=
+                        g7StrideReady_snoc ready1 (atLeft (.ok left)) rfl
+                      have start2 : log2.map (·.event) = log.map (·.event) ++
+                          [.iterate range.value iteratorState (.ok (some (index, nextState))),
+                            .getStride strides index (.ok left)] := by
+                        simp only [log2, List.map_append, List.map_cons, List.map_nil,
+                          start1, List.append_assoc, List.cons_append, List.nil_append]
+                      have atRight (result : Except (StrideError OtherError) (RuntimeValue Other)) :
+                          g7StrideAt array requested (log2.map (·.event))
+                            (.getSize sizes index result) := by
+                        refine ⟨g7Log_mem_snoc _ (g7Log_mem_snoc _ hasSizes),
+                          log1.map (·.event), strides, left, ?_⟩
+                        simp only [log2, List.map_append, List.map_cons, List.map_nil]
+                      dsimp only
+                      rw [g7Stride_record_bind]
+                      cases hright : (ops.getSize sizes index).run world2 with
+                      | mk rightResult world3 =>
+                        cases rightResult with
+                        | error error =>
+                            exact g7StrideResult_error ready2 (atRight (.error error)) rfl start2
+                        | ok right =>
+                            let log3 : List (StrideObservationStep World SE) :=
+                              log2 ++ [⟨world2, world3, .getSize sizes index (.ok right)⟩]
+                            have ready3 : g7StrideReady initial world3 array requested log3 :=
+                              g7StrideReady_snoc ready2 (atRight (.ok right)) rfl
+                            have start3 : log3.map (·.event) = log.map (·.event) ++
+                                [.iterate range.value iteratorState (.ok (some (index, nextState))),
+                                  .getStride strides index (.ok left),
+                                  .getSize sizes index (.ok right)] := by
+                              simp only [log3, List.map_append, List.map_cons, List.map_nil,
+                                start2, List.append_assoc, List.cons_append, List.nil_append]
+                            have atProduct
+                                (result : Except (StrideError OtherError) (RuntimeValue Other)) :
+                                g7StrideAt array requested (log3.map (·.event))
+                                  (.multiply left right result) := by
+                              refine ⟨log1.map (·.event), strides, sizes, index, ?_⟩
+                              simp only [log3, log2, List.map_append, List.map_cons,
+                                List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+                            dsimp only
+                            rw [g7Stride_record_bind]
+                            cases hproduct : (ops.multiply left right).run world3 with
+                            | mk productResult world4 =>
+                              cases productResult with
+                              | error error =>
+                                  exact g7StrideResult_error ready3
+                                    (atProduct (.error error)) rfl start3
+                              | ok product =>
+                                  let log4 : List (StrideObservationStep World SE) :=
+                                    log3 ++ [⟨world3, world4, .multiply left right (.ok product)⟩]
+                                  have ready4 : g7StrideReady initial world4 array requested log4 :=
+                                    g7StrideReady_snoc ready3 (atProduct (.ok product)) rfl
+                                  have start4 : log4.map (·.event) = log.map (·.event) ++
+                                      [.iterate range.value iteratorState (.ok (some (index, nextState))),
+                                        .getStride strides index (.ok left),
+                                        .getSize sizes index (.ok right),
+                                        .multiply left right (.ok product)] := by
+                                    simp only [log4, List.map_append, List.map_cons, List.map_nil,
+                                      start3, List.append_assoc, List.cons_append, List.nil_append]
+                                  have acc4 : strideRecordedAccumulator (log4.map (·.event)) =
+                                      some current := by
+                                    simp only [log4, log3, log2, log1, List.map_append,
+                                      List.map_cons, List.map_nil, g7Stride_acc_snoc, accAgreement]
+                                  have atAdd
+                                      (result : Except (StrideError OtherError) (RuntimeValue Other)) :
+                                      g7StrideAt array requested (log4.map (·.event))
+                                        (.add current product result) := by
+                                    refine ⟨acc4, log3.map (·.event), left, right, ?_⟩
+                                    simp only [log4, List.map_append, List.map_cons, List.map_nil]
+                                  dsimp only
+                                  rw [g7Stride_record_bind]
+                                  cases hadd : (ops.add current product).run world4 with
+                                  | mk addResult world5 =>
+                                    cases addResult with
+                                    | error error =>
+                                        exact g7StrideResult_error ready4
+                                          (atAdd (.error error)) rfl start4
+                                    | ok next =>
+                                        let log5 : List (StrideObservationStep World SE) :=
+                                          log4 ++ [⟨world4, world5, .add current product (.ok next)⟩]
+                                        have ready5 : g7StrideReady initial world5 array requested log5 :=
+                                          g7StrideReady_snoc ready4 (atAdd (.ok next)) rfl
+                                        have start5 : log5.map (·.event) = log.map (·.event) ++
+                                            [.iterate range.value iteratorState (.ok (some (index, nextState))),
+                                              .getStride strides index (.ok left),
+                                              .getSize sizes index (.ok right),
+                                              .multiply left right (.ok product),
+                                              .add current product (.ok next)] := by
+                                          simp only [log5, List.map_append, List.map_cons, List.map_nil,
+                                            start4, List.append_assoc, List.cons_append, List.nil_append]
+                                        have hasStrides5 : .strides array (.ok strides) ∈
+                                            log5.map (·.event) :=
+                                          g7Log_mem_snoc _ (g7Log_mem_snoc _ (g7Log_mem_snoc _
+                                            (g7Log_mem_snoc _ (g7Log_mem_snoc _ hasStrides))))
+                                        have hasSizes5 : .size array (.ok sizes) ∈
+                                            log5.map (·.event) :=
+                                          g7Log_mem_snoc _ (g7Log_mem_snoc _ (g7Log_mem_snoc _
+                                            (g7Log_mem_snoc _ (g7Log_mem_snoc _ hasSizes))))
+                                        have hasRange5 : ∃ rank, .colon (int 2) rank (.ok range.value) ∈
+                                            log5.map (·.event) := by
+                                          rcases hasRange with ⟨rank, h⟩
+                                          exact ⟨rank, g7Log_mem_snoc _ (g7Log_mem_snoc _
+                                            (g7Log_mem_snoc _ (g7Log_mem_snoc _ (g7Log_mem_snoc _ h))))⟩
+                                        have state5 : some nextState =
+                                            strideRecordedIteratorState (log5.map (·.event)) := by
+                                          simp only [log5, log4, log3, log2, log1, List.map_append,
+                                            List.map_cons, List.map_nil, g7Stride_iterator_snoc]
+                                        have acc5 : strideRecordedAccumulator (log5.map (·.event)) =
+                                            some next := by
+                                          simp only [log5, List.map_append, List.map_cons,
+                                            List.map_nil, g7Stride_acc_snoc]
+                                        have recursive := ih (world := world5) (log := log5)
+                                          (iteratorState := some nextState) (current := next)
+                                          ready5 hasStrides5 hasSizes5 hasRange5 state5 acc5
+                                        refine g7StrideResult_prepend recursive start5 ?_
+                                        intro final suffix following
+                                        exact StrideLoopSuccess.step iteratorState current final index
+                                          nextState left right product next suffix following
+
+end StrideLoopCompletion
+
+end JuliaLean.Derived.Topic11.Group7
+
+namespace JuliaLean.Derived.Topic11.Group7
+
+open JuliaLean JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (TypeAssertion assertType)
+open JuliaLean.base.abstractarray.Models2Group6
+open JuliaLean.Proofs.base.abstractarray.Models2Group6
+
+private theorem g7StrideBindPure {Error State Value : Type}
+    (action : ExceptT Error (StateM State) Value) :
+    (action >>= fun value => pure value) = action := by
+  funext state
+  change (action >>= fun value => pure value).run state = action.run state
+  rw [g7ExceptState_bind]
+  cases action.run state with
+  | mk outcome after => cases outcome <;> rfl
+
+private theorem g7StridePureBind {Error State Value Result : Type}
+    (value : Value) (next : Value → ExceptT Error (StateM State) Result) :
+    ((pure value : ExceptT Error (StateM State) Value) >>= next) = next value := rfl
+
+private theorem g7StrideBindAssoc {Error State Value Middle Result : Type}
+    (action : ExceptT Error (StateM State) Value)
+    (next : Value → ExceptT Error (StateM State) Middle)
+    (last : Middle → ExceptT Error (StateM State) Result) :
+    ((action >>= next) >>= last) =
+      (action >>= fun value => next value >>= last) := by
+  funext state
+  change ((action >>= next) >>= last).run state =
+    (action >>= fun value => next value >>= last).run state
+  simp only [g7ExceptState_bind]
+  cases action.run state with
+  | mk outcome after => cases outcome <;> rfl
+
+section StridePrefixProof
+
+variable {World OtherError A K Rank Strides Sizes Range Index Other NotBool IteratorState : Type}
+local notation "SE" =>
+  StrideEvent OtherError A K Rank Strides Sizes Range Index Other NotBool IteratorState
+local notation "SO" => StrideObserve World OtherError SE
+local notation "Log" => List (StrideObservationStep World SE)
+
+/-- Ordinary selected calls extend a clean prefix, or supply its final failure.
+The continuation is required only in the successful branch. -/
+private theorem g7StridePrefixCall {Value : Type}
+    {initial current : World} {array : A} {requested : K} {log : Log}
+    {event : Except (StrideError OtherError) Value → SE}
+    {action : StrideEffect World OtherError Value}
+    {next : Value → SO (RuntimeValue Other)}
+    {success : RuntimeValue Other → List SE → Prop}
+    (ready : g7StrideReady initial current array requested log)
+    (atEvent : ∀ result, g7StrideAt array requested (log.map (·.event)) (event result))
+    (failure : ∀ error, strideEventFailure (event (.error error)) = some error)
+    (clean : ∀ value, strideEventFailure (event (.ok value)) = none)
+    (following : ∀ value after,
+      g7StrideReady initial after array requested
+        (log ++ [⟨current, after, event (.ok value)⟩]) →
+      g7StrideResult initial array requested [] success
+        ((next value).run (after, log ++ [⟨current, after, event (.ok value)⟩]))) :
+    g7StrideResult initial array requested [] success
+      ((recordStrideCall event action >>= next).run (current, log)) := by
+  rw [g7Stride_record_bind]
+  cases h : action.run current with
+  | mk outcome after =>
+      cases outcome with
+      | error error =>
+          exact g7StrideResult_error (calls := []) (piece := log.map (·.event))
+            ready (atEvent (.error error)) (failure error) rfl
+      | ok value =>
+          exact following value after
+            (g7StrideReady_snoc ready (atEvent (.ok value)) (clean value))
+
+/-- A condition's rejected payload is a TypeError at its own recorded event.
+There is no additional call or state transition for the Bool assertion. -/
+private theorem g7StridePrefixCondition
+    {initial current : World} {array : A} {requested : K} {log : Log}
+    {event : Except (StrideError OtherError) (TypeAssertion Bool NotBool) → SE}
+    {action : StrideEffect World OtherError (TypeAssertion Bool NotBool)}
+    {whenTrue whenFalse : SO (RuntimeValue Other)}
+    {success : RuntimeValue Other → List SE → Prop}
+    (ready : g7StrideReady initial current array requested log)
+    (atEvent : ∀ result, g7StrideAt array requested (log.map (·.event)) (event result))
+    (failure : ∀ error, strideEventFailure (event (.error error)) = some error)
+    (rejected : ∀ other, strideEventFailure (event (.ok (.rejected other))) =
+      some (.inl (.showError .typeError)))
+    (clean : ∀ value, strideEventFailure (event (.ok (.accepted value))) = none)
+    (following : ∀ value after,
+      g7StrideReady initial after array requested
+        (log ++ [⟨current, after, event (.ok (.accepted value))⟩]) →
+      g7StrideResult initial array requested [] success
+        ((if value then whenTrue else whenFalse).run
+          (after, log ++ [⟨current, after, event (.ok (.accepted value))⟩]))) :
+    g7StrideResult initial array requested [] success
+      ((recordStrideCall event action >>= fun result =>
+        assertType result >>= fun value => if value then whenTrue else whenFalse).run
+          (current, log)) := by
+  rw [g7Stride_record_bind]
+  cases h : action.run current with
+  | mk outcome after =>
+      cases outcome with
+      | error error =>
+          exact g7StrideResult_error (calls := []) (piece := log.map (·.event))
+            ready (atEvent (.error error)) (failure error) rfl
+      | ok result =>
+          cases result with
+          | rejected other =>
+              change g7StrideResult initial array requested [] success
+                (.error (.runtime (.inl (.showError .typeError))),
+                  (after, log ++ [⟨current, after, event (.ok (.rejected other))⟩]))
+              exact g7StrideResult_error (calls := []) (piece := log.map (·.event))
+                ready (atEvent (.ok (.rejected other))) (rejected other) rfl
+          | accepted value =>
+              change g7StrideResult initial array requested [] success
+                ((if value then whenTrue else whenFalse).run
+                  (after, log ++ [⟨current, after, event (.ok (.accepted value))⟩]))
+              exact following value after
+                (g7StrideReady_snoc ready (atEvent (.ok (.accepted value))) (clean value))
+
+/-- A monadic normal form of the original body, with the installed observation
+adapter written explicitly. The equality below relates it to that body. -/
+private def g7StrideProgram
+    (ops : StrideOps (StrideEffect World OtherError)
+      A K Rank Strides Sizes Range Index Other NotBool)
+    (iteration : StrideIterationOps World OtherError Range Index IteratorState)
+    (budget : Nat) (array : A) (requested : K) : SO (RuntimeValue Other) := do
+  let st ← recordStrideCall (.strides array) (ops.strides array)
+  let firstRank ← recordStrideCall (.ndims array) (ops.ndims array)
+  if ← assertType (← recordStrideCall (.lessEqual requested firstRank)
+      (ops.lessEqual requested firstRank)) then
+    recordStrideCall (.getRequested st requested) (ops.getRequested st requested) >>=
+      fun value => pure value
+  else
+    let secondRank ← recordStrideCall (.ndims array) (ops.ndims array)
+    if ← assertType (← recordStrideCall (.equalZero secondRank (int 0))
+        (ops.equalZero secondRank (int 0))) then
+      return .inl (int 1)
+    else
+      let sz ← recordStrideCall (.size array) (ops.size array)
+      let firstStride ← recordStrideCall (.getStride st (.inl (int 1)))
+        (ops.getStride st (.inl (int 1)))
+      let firstSize ← recordStrideCall (.getSize sz (.inl (int 1)))
+        (ops.getSize sz (.inl (int 1)))
+      let initial ← recordStrideCall (.multiply firstStride firstSize)
+        (ops.multiply firstStride firstSize)
+      let thirdRank ← recordStrideCall (.ndims array) (ops.ndims array)
+      let range ← recordStrideCall (.colon (int 2) thirdRank) (ops.colon (int 2) thirdRank)
+      observeStrideFor ⟨range, budget, iteration⟩ (g7StrideLoopBody ops st sz)
+        budget none initial
+
+private theorem g7StrideProgram_eq
+    (ops : StrideOps (StrideEffect World OtherError)
+      A K Rank Strides Sizes Range Index Other NotBool)
+    (iteration : StrideIterationOps World OtherError Range Index IteratorState)
+    (budget : Nat) (array : A) (requested : K) :
+    JuliaLean.base.abstractarray.Models2Group6.stride
+      (observedStrideOps ops iteration budget) array requested =
+      g7StrideProgram ops iteration budget array requested := by
+  simp only [JuliaLean.base.abstractarray.Models2Group6.stride,
+    observedStrideOps, strideObservedForIn, g7StrideProgram, g7StrideLoopBody,
+    g7StrideBindAssoc, g7StridePureBind, g7StrideBindPure]
+  rfl
+
+private theorem g7StridePrefixProof
+    (ops : StrideOps (StrideEffect World OtherError)
+      A K Rank Strides Sizes Range Index Other NotBool)
+    (iteration : StrideIterationOps World OtherError Range Index IteratorState)
+    (array : A) (requested : K) (world : World) (budget : Nat) :
+    g7StrideResult world array requested [] (StrideSuccessfulOutcome array requested)
+      ((g7StrideProgram ops iteration budget array requested).run (world, [])) := by
+  have ready0 : g7StrideReady world world array requested ([] : Log) :=
+    ⟨rfl, g7StrideArgs_nil array requested, g7PrefixAll_nil _⟩
+  unfold g7StrideProgram
+  refine g7StridePrefixCall ready0 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+  · intro result
+    exact ⟨rfl, rfl⟩
+  · intro st w1 ready1
+    let log1 : Log := [⟨world, w1, .strides array (.ok st)⟩]
+    change g7StrideReady world w1 array requested log1 at ready1
+    refine g7StridePrefixCall ready1 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+    · intro result
+      rfl
+    · intro firstRank w2 ready2
+      let log2 : Log := log1 ++ [⟨w1, w2, .ndims array (.ok firstRank)⟩]
+      change g7StrideReady world w2 array requested log2 at ready2
+      refine g7StridePrefixCondition ready2 ?_ (fun _ => rfl) (fun _ => rfl)
+        (fun _ => rfl) ?_
+      · intro result
+        refine ⟨rfl, log1.map (·.event), ?_⟩
+        simp only [log2, log1, List.map_append, List.map_cons, List.map_nil, List.nil_append]
+      · intro firstDecision w3 ready3
+        cases firstDecision with
+        | true =>
+            let log3 : Log := log2 ++
+              [⟨w2, w3, .lessEqual requested firstRank (.ok (.accepted true))⟩]
+            change g7StrideReady world w3 array requested log3 at ready3
+            refine g7StridePrefixCall ready3 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+            · intro result
+              refine ⟨rfl, ?_, log2.map (·.event), firstRank, ?_⟩
+              · simp [log3, log2, log1]
+              · simp only [log3, log2, log1, List.map_append, List.map_cons, List.map_nil, List.nil_append]
+            · intro value w4 ready4
+              let log4 : Log := log3 ++
+                [⟨w3, w4, .getRequested st requested (.ok value)⟩]
+              change g7StrideReady world w4 array requested log4 at ready4
+              refine g7StrideResult_ok (calls := []) (suffix := log4.map (·.event))
+                ready4 rfl ?_
+              exact .inl ⟨st, firstRank, rfl⟩
+        | false =>
+            let log3 : Log := log2 ++
+              [⟨w2, w3, .lessEqual requested firstRank (.ok (.accepted false))⟩]
+            change g7StrideReady world w3 array requested log3 at ready3
+            refine g7StridePrefixCall ready3 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+            · intro result
+              rfl
+            · intro secondRank w4 ready4
+              let log4 : Log := log3 ++ [⟨w3, w4, .ndims array (.ok secondRank)⟩]
+              change g7StrideReady world w4 array requested log4 at ready4
+              refine g7StridePrefixCondition ready4 ?_ (fun _ => rfl) (fun _ => rfl)
+                (fun _ => rfl) ?_
+              · intro result
+                refine ⟨rfl, log3.map (·.event), ?_⟩
+                simp only [log4, log3, log2, log1, List.map_append, List.map_cons, List.map_nil, List.nil_append]
+              · intro secondDecision w5 ready5
+                cases secondDecision with
+                | true =>
+                    let log5 : Log := log4 ++
+                      [⟨w4, w5, .equalZero secondRank (int 0) (.ok (.accepted true))⟩]
+                    change g7StrideReady world w5 array requested log5 at ready5
+                    refine g7StrideResult_ok (calls := []) (suffix := log5.map (·.event))
+                      ready5 rfl ?_
+                    exact .inr (.inl ⟨st, firstRank, secondRank, rfl, rfl⟩)
+                | false =>
+                    let log5 : Log := log4 ++
+                      [⟨w4, w5, .equalZero secondRank (int 0) (.ok (.accepted false))⟩]
+                    change g7StrideReady world w5 array requested log5 at ready5
+                    refine g7StridePrefixCall ready5 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+                    · intro result
+                      refine ⟨rfl, log4.map (·.event), secondRank, ?_⟩
+                      simp only [log5, log4, log3, log2, log1, List.map_append, List.map_cons, List.map_nil, List.nil_append]
+                    · intro sz w6 ready6
+                      let log6 : Log := log5 ++ [⟨w5, w6, .size array (.ok sz)⟩]
+                      change g7StrideReady world w6 array requested log6 at ready6
+                      refine g7StridePrefixCall ready6 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+                      · intro result
+                        refine ⟨?_, .inl ⟨rfl, log5.map (·.event), sz, ?_⟩⟩
+                        · simp [log6, log5, log4, log3, log2, log1]
+                        · simp [log6, log5, log4, log3, log2, log1]
+                      · intro firstStride w7 ready7
+                        let log7 : Log := log6 ++
+                          [⟨w6, w7, .getStride st (.inl (int 1)) (.ok firstStride)⟩]
+                        change g7StrideReady world w7 array requested log7 at ready7
+                        refine g7StridePrefixCall ready7 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+                        · intro result
+                          refine ⟨?_, log6.map (·.event), st, firstStride, ?_⟩
+                          · simp [log7, log6]
+                          · simp only [log7, log6, log5, log4, log3, log2, log1, List.map_append, List.map_cons,
+                              List.map_nil, List.nil_append, List.append_assoc, List.singleton_append]
+                        · intro firstSize w8 ready8
+                          let log8 : Log := log7 ++
+                            [⟨w7, w8, .getSize sz (.inl (int 1)) (.ok firstSize)⟩]
+                          change g7StrideReady world w8 array requested log8 at ready8
+                          refine g7StridePrefixCall ready8 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+                          · intro result
+                            refine ⟨log6.map (·.event), st, sz, .inl (int 1), ?_⟩
+                            simp only [log8, log7, log6, log5, log4, log3, log2, log1, List.map_append, List.map_cons,
+                              List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+                          · intro initial w9 ready9
+                            let log9 : Log := log8 ++
+                              [⟨w8, w9, .multiply firstStride firstSize (.ok initial)⟩]
+                            change g7StrideReady world w9 array requested log9 at ready9
+                            refine g7StridePrefixCall ready9 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+                            · intro result
+                              rfl
+                            · intro thirdRank w10 ready10
+                              let log10 : Log := log9 ++
+                                [⟨w9, w10, .ndims array (.ok thirdRank)⟩]
+                              change g7StrideReady world w10 array requested log10 at ready10
+                              refine g7StridePrefixCall ready10 ?_ (fun _ => rfl) (fun _ => rfl) ?_
+                              · intro result
+                                refine ⟨rfl, log9.map (·.event), ?_⟩
+                                simp only [log10, log9, log8, log7, log6, log5, log4, log3, log2, log1,
+                                  List.map_append, List.map_cons, List.map_nil, List.nil_append]
+                              · intro range w11 ready11
+                                let log11 : Log := log10 ++
+                                  [⟨w10, w11, .colon (int 2) thirdRank (.ok range)⟩]
+                                change g7StrideReady world w11 array requested log11 at ready11
+                                have hasStrides : .strides array (.ok st) ∈ log11.map (·.event) := by
+                                  simp [log11, log10, log9, log8, log7, log6,
+                                    log5, log4, log3, log2, log1]
+                                have hasSizes : .size array (.ok sz) ∈ log11.map (·.event) := by
+                                  simp [log11, log10, log9, log8, log7, log6]
+                                have hasRange : ∃ rank,
+                                    .colon (int 2) rank (.ok range) ∈ log11.map (·.event) := by
+                                  exact ⟨thirdRank, by simp [log11]⟩
+                                have stateAgreement :
+                                    (none : Option IteratorState) =
+                                      strideRecordedIteratorState (log11.map (·.event)) := rfl
+                                have accAgreement :
+                                    strideRecordedAccumulator (log11.map (·.event)) = some initial := rfl
+                                have loopResult := g7StrideLoopProof ops
+                                  ⟨range, budget, iteration⟩ st sz array requested world w11 log11
+                                  budget none initial ready11 hasStrides hasSizes hasRange
+                                  stateAgreement accAgreement
+                                refine g7StrideResult_prepend (calls := [])
+                                  (piece := log11.map (·.event)) loopResult rfl ?_
+                                intro value suffix success
+                                exact .inr (.inr ⟨st, firstRank, secondRank, sz,
+                                  firstStride, firstSize, initial, thirdRank, range,
+                                  suffix, rfl, success⟩)
+
+end StridePrefixProof
+end JuliaLean.Derived.Topic11.Group7
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6
+
+open JuliaLean.Derived.Topic11.Group7
+
+theorem strideDispatchAndAccumulatorProvenance : StrideDispatchAndAccumulatorProvenance := by
+  intro World OtherError A K Rank Strides Sizes Range Index Other NotBool IteratorState
+    ops iteration array requested world budget
+  have result := g7StridePrefixProof ops iteration array requested world budget
+  rw [← g7StrideProgram_eq ops iteration budget array requested] at result
+  rcases result with ⟨checked, suffix, calls, success⟩
+  refine ⟨checked.continuity, checked.arguments, checked.exceptions, ?_⟩
+  intro value returned
+  have actual := success value returned
+  rw [calls]
+  simpa only [List.nil_append] using actual
+
+end JuliaLean.Proofs.base.abstractarray.Models2Group6
+
+namespace JuliaLean.Proofs.base.abstractarray.LegacyRetired
+
+theorem repairCore : RepairCore :=
+  ⟨Models2Group6.strideDispatchAndAccumulatorProvenance,
+    trailingDimensionProducts_proven,
+    coordinateFailureStops_proven,
+    arrayIndexBoundsAll_proven,
+    eachindexLinearContract_proven,
+    emptyAllocationContents_proven⟩
+
+end JuliaLean.Proofs.base.abstractarray.LegacyRetired
+
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+open JuliaLean JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion assertType)
+open JuliaLean.base.abstractarray.Models2Group6.BoundsNil
+  (AllValue Predicate Ops checkboundsIndicesNil)
+
+private theorem obs_pure {External World A : Type} (value : A) (before : World) :
+    runObserve (pure value : Observe External World A) before =
+      some (.ok (.ok value), before) := rfl
+
+private theorem obs_throw {External World A : Type}
+    (error : ArrayError) (before : World) :
+    runObserve (throw error : Observe External World A) before =
+      some (.ok (.error error), before) := rfl
+
+private theorem obs_bind {External World A B : Type}
+    (action : Observe External World A)
+    (next : A → Observe External World B) (before : World) :
+    runObserve (action >>= next) before =
+      (runObserve action before).bind (fun (outcome, after) =>
+        match outcome with
+        | .error error => some (.error error, after)
+        | .ok (.error error) => some (.ok (.error error), after)
+        | .ok (.ok value) => runObserve (next value) after) := by
+  apply congrArg (fun f => (runObserve action before).bind f)
+  funext pair
+  rcases pair with ⟨outcome, after⟩
+  cases outcome with
+  | error error => rfl
+  | ok outcome => cases outcome <;> rfl
+
+private theorem obs_assert {External World Other : Type}
+    (value : Predicate Other) (before : World) :
+    runObserve (assertType value : Observe External World Bool) before =
+      match value with
+      | .accepted condition => some (.ok (.ok condition), before)
+      | .rejected _ => some (.ok (.error (.showError .typeError)), before) := by
+  cases value <;> rfl
+
+private theorem obs_call {External World Axis Length Other A : Type}
+    (call : Outcome External A → Call External Axis Length Other)
+    (action : Observe External World A)
+    (before : World) (log : List (Event External World Axis Length Other)) :
+    runObserve (observeCall call action) (before, log) =
+      (runObserve action before).map (fun (outcome, after) =>
+        (outcome, (after, log ++
+          [{ before := before, after := after, call := call outcome }]))) := rfl
+
+end JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+namespace TraceInvariantProof
+
+open JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (assertType)
+open JuliaLean.base.abstractarray.Models2Group6.BoundsNil
+  (AllValue Predicate allTupleDone allTupleLoop allTupleRecursive)
+
+/-- The unchanged loop body, with its initial accumulator made explicit. -/
+private def loopFrom
+    {m : Type → Type} [Monad m] [MonadExceptOf ArrayError m]
+    {Axis Other : Type}
+    (isMissing : Predicate Other → m (Predicate Other))
+    (predicate : Axis → m (Predicate Other))
+    (initial : Bool) (fields : List Axis) : m AllValue := do
+  let mut anyMissing := initial
+  for x in fields do
+    let value ← predicate x
+    let missing ← assertType (← isMissing value)
+    if missing then
+      anyMissing := true
+    else
+      let condition ← assertType value
+      if !condition then return .boolean false
+  return if anyMissing then .missing else .boolean true
+
+private theorem loopFrom_eq_recursive
+    {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf ArrayError m]
+    {Axis Other : Type}
+    (isMissing : Predicate Other → m (Predicate Other))
+    (predicate : Axis → m (Predicate Other))
+    (fields : List Axis) (initial : Bool) :
+    loopFrom isMissing predicate initial fields =
+      allTupleRecursive isMissing predicate initial fields := by
+  induction fields generalizing initial with
+  | nil =>
+      simp [loopFrom, allTupleRecursive, allTupleDone]
+  | cons axis rest ih =>
+      unfold loopFrom at ih ⊢
+      simp only [List.forIn_cons]
+      simp only [allTupleRecursive, bind_assoc]
+      apply congrArg (fun (k : Predicate Other → m AllValue) => predicate axis >>= k)
+      funext comparison
+      apply congrArg (fun (k : Predicate Other → m AllValue) => isMissing comparison >>= k)
+      funext missingResult
+      apply congrArg (fun (k : Bool → m AllValue) => assertType missingResult >>= k)
+      funext missing
+      cases missing with
+      | false =>
+          simp only [Bool.false_eq_true, ite_false, bind_assoc]
+          apply congrArg (fun (k : Bool → m AllValue) => assertType comparison >>= k)
+          funext condition
+          cases condition with
+          | false =>
+              simp only [Bool.not_false, Bool.false_eq_true, ite_false, ite_true, pure_bind]
+          | true =>
+              simpa only [Bool.not_true, Bool.false_eq_true, ite_false, ite_true, pure_bind]
+                using ih initial
+      | true =>
+          simpa only [ite_true, pure_bind] using ih true
+
+/-- Both concrete source implementations agree; the effectful leaves remain arbitrary. -/
+theorem loop_eq_recursive
+    {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf ArrayError m]
+    {Axis Other : Type}
+    (isMissing : Predicate Other → m (Predicate Other))
+    (predicate : Axis → m (Predicate Other))
+    (fields : List Axis) :
+    allTupleLoop isMissing predicate fields =
+      allTupleRecursive isMissing predicate false fields := by
+  change loopFrom isMissing predicate false fields = _
+  exact loopFrom_eq_recursive isMissing predicate fields false
+
+end TraceInvariantProof
+end JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+open JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (TypeAssertion)
+open JuliaLean.base.abstractarray.Models2Group6.BoundsNil
+  (AllValue Predicate allTupleDone)
+
+namespace TraceInvariantProof
+
+/-- The original observation contract, with the missing flag at entry retained. -/
+def TraceFrom {External Axis Length Other : Type} (flag : Bool)
+    (axes : List Axis) (result : Outcome External AllValue)
+    (calls : List (Call External Axis Length Other)) : Prop :=
+  ∃ observations : List (AxisObservation Axis Length Other),
+    (∀ observation ∈ observations, Continues observation) ∧
+    ((observations.map AxisObservation.axis = axes ∧
+      calls = observations.flatMap (axisCalls (External := External)) ∧
+      ((result = .ok (.ok (.boolean true)) ∧ flag = false ∧
+        ∀ observation ∈ observations, observation.recognizedMissing = false) ∨
+       (result = .ok (.ok .missing) ∧
+        (flag = true ∨
+          ∃ observation ∈ observations, observation.recognizedMissing = true)))) ∨
+     (∃ axis suffix terminal,
+       axes = observations.map AxisObservation.axis ++ axis :: suffix ∧
+       calls = observations.flatMap (axisCalls (External := External)) ++ terminal ∧
+       TerminalAxis axis result terminal))
+
+private theorem or_false_parts {a b : Bool} (h : (a || b) = false) :
+    a = false ∧ b = false := by
+  cases a <;> cases b <;> simp_all
+
+private theorem or_true_parts {a b : Bool} (h : (a || b) = true) :
+    a = true ∨ b = true := by
+  cases a <;> cases b <;> simp_all
+
+theorem traceFrom_nil {External Axis Length Other : Type} (flag : Bool) :
+    TraceFrom (External := External) (Axis := Axis) (Length := Length)
+      (Other := Other) flag [] (.ok (.ok (allTupleDone flag))) [] := by
+  refine ⟨[], ?_, Or.inl ⟨rfl, rfl, ?_⟩⟩
+  · intro observation h
+    cases h
+  · cases flag with
+    | false =>
+        exact Or.inl ⟨rfl, rfl, by intro observation h; cases h⟩
+    | true =>
+        exact Or.inr ⟨rfl, Or.inl rfl⟩
+
+theorem traceFrom_terminal {External Axis Length Other : Type}
+    (flag : Bool) (axis : Axis) (axes : List Axis)
+    (result : Outcome External AllValue)
+    (calls : List (Call External Axis Length Other))
+    (h : TerminalAxis axis result calls) :
+    TraceFrom flag (axis :: axes) result calls := by
+  exact ⟨[], (by intro observation h; cases h),
+    Or.inr ⟨axis, axes, calls, rfl, rfl, h⟩⟩
+
+theorem traceFrom_cons {External Axis Length Other : Type}
+    (flag : Bool) (observation : AxisObservation Axis Length Other)
+    (axes : List Axis) (result : Outcome External AllValue)
+    (calls : List (Call External Axis Length Other))
+    (hc : Continues observation)
+    (h : TraceFrom (flag || observation.recognizedMissing) axes result calls) :
+    TraceFrom flag (observation.axis :: axes) result
+      (axisCalls observation ++ calls) := by
+  rcases h with ⟨observations, hcontinues, hfull | hterminal⟩
+  · refine ⟨observation :: observations, ?_, Or.inl ?_⟩
+    · intro current hcurrent
+      rcases List.mem_cons.mp hcurrent with rfl | hcurrent
+      · exact hc
+      · exact hcontinues current hcurrent
+    · rcases hfull with ⟨haxes, hcalls, hresult⟩
+      refine ⟨?_, ?_, ?_⟩
+      · simpa only [List.map_cons] using
+          congrArg (List.cons observation.axis) haxes
+      · simpa only [List.flatMap_cons] using
+          congrArg (fun l => axisCalls observation ++ l) hcalls
+      · rcases hresult with ⟨hr, hflag, hmissing⟩ | ⟨hr, hmissing⟩
+        · rcases or_false_parts hflag with ⟨hflag, hcurrent⟩
+          refine Or.inl ⟨hr, hflag, ?_⟩
+          intro current hmem
+          rcases List.mem_cons.mp hmem with rfl | hmem
+          · exact hcurrent
+          · exact hmissing current hmem
+        · refine Or.inr ⟨hr, ?_⟩
+          rcases hmissing with hflag | ⟨current, hmem, hcurrent⟩
+          · rcases or_true_parts hflag with hflag | hcurrent
+            · exact Or.inl hflag
+            · exact Or.inr ⟨observation, List.mem_cons.mpr (Or.inl rfl), hcurrent⟩
+          · exact Or.inr ⟨current, List.mem_cons.mpr (Or.inr hmem), hcurrent⟩
+  · refine ⟨observation :: observations, ?_, Or.inr ?_⟩
+    · intro current hcurrent
+      rcases List.mem_cons.mp hcurrent with rfl | hcurrent
+      · exact hc
+      · exact hcontinues current hcurrent
+    · rcases hterminal with ⟨axis, suffix, terminal, haxes, hcalls, ht⟩
+      refine ⟨axis, suffix, terminal, ?_, ?_, ht⟩
+      · change observation.axis :: axes =
+          observation.axis :: (observations.map AxisObservation.axis ++ axis :: suffix)
+        exact congrArg (List.cons observation.axis) haxes
+      · change axisCalls observation ++ calls =
+          (axisCalls observation ++ observations.flatMap
+            (axisCalls (External := External))) ++ terminal
+        rw [hcalls, List.append_assoc]
+
+theorem traceFrom_false {External Axis Length Other : Type}
+    {axes : List Axis} {result : Outcome External AllValue}
+    {calls : List (Call External Axis Length Other)}
+    (h : TraceFrom false axes result calls) : TraceContract axes result calls := by
+  rcases h with ⟨observations, hcontinues, hfull | hterminal⟩
+  · refine ⟨observations, hcontinues, Or.inl ?_⟩
+    rcases hfull with ⟨haxes, hcalls, hresult⟩
+    refine ⟨haxes, hcalls, ?_⟩
+    rcases hresult with ⟨hr, _, hmissing⟩ | ⟨hr, hmissing⟩
+    · exact Or.inl ⟨hr, hmissing⟩
+    · refine Or.inr ⟨hr, ?_⟩
+      rcases hmissing with hfalse | hmissing
+      · cases hfalse
+      · exact hmissing
+  · exact ⟨observations, hcontinues, Or.inr hterminal⟩
+
+theorem stateChain_nil {External World Axis Length Other : Type} (world : World) :
+    StateChain (External := External) (Axis := Axis) (Length := Length)
+      (Other := Other) world world [] := rfl
+
+theorem stateChain_singleton {External World Axis Length Other : Type}
+    (event : Event External World Axis Length Other) :
+    StateChain event.before event.after [event] := ⟨rfl, rfl⟩
+
+theorem stateChain_append {External World Axis Length Other : Type}
+    {before middle after : World}
+    {first second : List (Event External World Axis Length Other)}
+    (hfirst : StateChain before middle first)
+    (hsecond : StateChain middle after second) :
+    StateChain before after (first ++ second) := by
+  induction first generalizing before with
+  | nil =>
+      change middle = before at hfirst
+      subst before
+      exact hsecond
+  | cons event first ih =>
+      exact ⟨hfirst.1, ih hfirst.2⟩
+
+theorem stateChain_snoc {External World Axis Length Other : Type}
+    {before middle : World}
+    {events : List (Event External World Axis Length Other)}
+    (h : StateChain before middle events)
+    (event : Event External World Axis Length Other)
+    (he : event.before = middle) :
+    StateChain before event.after (events ++ [event]) :=
+  stateChain_append h ⟨he, rfl⟩
+
+end TraceInvariantProof
+end JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+open JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (TypeAssertion)
+open JuliaLean.base.abstractarray.Models2Group6.BoundsNil (AllValue Predicate)
+
+namespace TraceInvariantProof
+
+theorem sameException_external {External A B : Type} (error : External) :
+    SameException (.error error : Outcome External A)
+      (.error error : Outcome External B) :=
+  Or.inl ⟨error, rfl, rfl⟩
+
+theorem sameException_array {External A B : Type} (error : ArrayError) :
+    SameException (.ok (.error error) : Outcome External A)
+      (.ok (.error error) : Outcome External B) :=
+  Or.inr ⟨error, rfl, rfl⟩
+
+theorem terminal_length {External Axis Length Other : Type}
+    (axis : Axis) (outcome : Outcome External Length)
+    {result : Outcome External AllValue} (h : SameException result outcome) :
+    TerminalAxis (Other := Other) axis result [.length axis outcome] :=
+  Or.inl ⟨outcome, h, rfl⟩
+
+theorem terminal_equal {External Axis Length Other : Type}
+    (axis : Axis) (lengthValue : Length)
+    (outcome : Outcome External (Predicate Other))
+    {result : Outcome External AllValue} (h : SameException result outcome) :
+    TerminalAxis axis result
+      [.length axis (.ok (.ok lengthValue)), .equal lengthValue (int 1) outcome] :=
+  Or.inr <| Or.inl ⟨lengthValue, outcome, h, rfl⟩
+
+theorem terminal_isMissing {External Axis Length Other : Type}
+    (axis : Axis) (lengthValue : Length) (comparison : Predicate Other)
+    (outcome : Outcome External (Predicate Other))
+    {result : Outcome External AllValue} (h : SameException result outcome) :
+    TerminalAxis axis result
+      [.length axis (.ok (.ok lengthValue)),
+       .equal lengthValue (int 1) (.ok (.ok comparison)),
+       .isMissing comparison outcome] :=
+  Or.inr <| Or.inr <| Or.inl ⟨lengthValue, comparison, outcome, h, rfl⟩
+
+theorem terminal_missing_typeError {External Axis Length Other : Type}
+    (axis : Axis) (lengthValue : Length) (comparison : Predicate Other)
+    (outside : Other) :
+    TerminalAxis (External := External) axis
+      (.ok (.error (.showError .typeError)))
+      [.length axis (.ok (.ok lengthValue)),
+       .equal lengthValue (int 1) (.ok (.ok comparison)),
+       .isMissing comparison (.ok (.ok (.rejected outside)))] :=
+  Or.inr <| Or.inr <| Or.inr <| Or.inl
+    ⟨lengthValue, comparison, outside, rfl, rfl⟩
+
+theorem terminal_predicate_typeError {External Axis Length Other : Type}
+    (axis : Axis) (lengthValue : Length) (outside : Other) :
+    TerminalAxis (External := External) axis
+      (.ok (.error (.showError .typeError)))
+      [.length axis (.ok (.ok lengthValue)),
+       .equal lengthValue (int 1) (.ok (.ok (.rejected outside))),
+       .isMissing (.rejected outside) (.ok (.ok (.accepted false)))] :=
+  Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inl
+    ⟨lengthValue, outside, rfl, rfl⟩
+
+theorem terminal_false {External Axis Length Other : Type}
+    (axis : Axis) (lengthValue : Length) :
+    TerminalAxis (External := External) (Other := Other) axis
+      (.ok (.ok (.boolean false)))
+      [.length axis (.ok (.ok lengthValue)),
+       .equal lengthValue (int 1) (.ok (.ok (.accepted false))),
+       .isMissing (.accepted false) (.ok (.ok (.accepted false)))] :=
+  Or.inr <| Or.inr <| Or.inr <| Or.inr <| Or.inr
+    ⟨lengthValue, rfl, rfl⟩
+
+end TraceInvariantProof
+end JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+open JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (Tuple TypeAssertion assertType)
+open JuliaLean.base.abstractarray.Models2Group6.BoundsNil
+  (AllValue Predicate Ops allTupleDone allTupleRecursive)
+
+namespace TraceInvariantProof
+
+/- This abbreviation is the unchanged recursive source applied to observeOps. -/
+private abbrev recursiveAction {External World Axis Length Other : Type}
+    (ops : Ops (Observe External World) Axis Length Other)
+    (flag : Bool) (axes : List Axis) :=
+  allTupleRecursive (observeOps ops).isMissing
+    (fun axis => do
+      let count ← (observeOps ops).length axis
+      (observeOps ops).equal count (int 1)) flag axes
+
+private theorem recursive_completed {External World Axis Length Other : Type}
+    (ops : Ops (Observe External World) Axis Length Other)
+    (axes : List Axis) :
+    ∀ (flag : Bool) (before : World)
+      (priorEvents : List (Event External World Axis Length Other))
+      (result : Outcome External AllValue) (after : World)
+      (events : List (Event External World Axis Length Other)),
+      runObserve (recursiveAction ops flag axes) (before, priorEvents) =
+        some (result, (after, events)) →
+      ∃ fresh : List (Event External World Axis Length Other),
+        events = priorEvents ++ fresh ∧ StateChain before after fresh ∧
+          TraceFrom flag axes result (fresh.map Event.call) := by
+  induction axes with
+  | nil =>
+      intro flag before priorEvents result after events h
+      have h' : some (.ok (.ok (allTupleDone flag)), (before, priorEvents)) =
+          some (result, (after, events)) := by
+        simpa only [recursiveAction, allTupleRecursive, obs_pure] using h
+      cases h'
+      exact ⟨[], (List.append_nil priorEvents).symm, rfl, traceFrom_nil flag⟩
+  | cons axis axes ih =>
+      intro flag before priorEvents result after events h
+      simp only [recursiveAction, allTupleRecursive, observeOps,
+        obs_bind, obs_call] at h
+      cases hLength : runObserve (ops.length axis) before with
+      | none =>
+          simp only [obs_bind, obs_call, hLength, Option.map_none, Option.bind_none] at h <;> cases h
+      | some lengthPair =>
+          rcases lengthPair with ⟨lengthOutcome, s₁⟩
+          let el : Event External World Axis Length Other :=
+            ⟨before, s₁, .length axis lengthOutcome⟩
+          cases lengthOutcome with
+          | error error =>
+              have h' : some (.error error, (s₁, priorEvents ++ [el])) =
+                  some (result, (after, events)) := by
+                simpa only [obs_bind, obs_call, hLength, Option.map_some, Option.bind_some] using h
+              cases h'
+              refine ⟨[el], rfl, stateChain_singleton el, ?_⟩
+              exact traceFrom_terminal flag axis axes _ _
+                (terminal_length axis (.error error)
+                  (sameException_external error))
+          | ok lengthOutcome =>
+              cases lengthOutcome with
+              | error error =>
+                  have h' : some (.ok (.error error), (s₁, priorEvents ++ [el])) =
+                      some (result, (after, events)) := by
+                    simpa only [obs_bind, obs_call, hLength, Option.map_some, Option.bind_some] using h
+                  cases h'
+                  refine ⟨[el], rfl, stateChain_singleton el, ?_⟩
+                  exact traceFrom_terminal flag axis axes _ _
+                    (terminal_length axis (.ok (.error error))
+                      (sameException_array error))
+              | ok count =>
+                  simp only [obs_bind, obs_call, hLength, Option.map_some, Option.bind_some] at h
+                  cases hEqual : runObserve (ops.equal count (int 1)) s₁ with
+                  | none =>
+                      simp only [obs_bind, obs_call, hEqual, Option.map_none, Option.bind_none] at h <;> cases h
+                  | some equalPair =>
+                      rcases equalPair with ⟨equalOutcome, s₂⟩
+                      let ee : Event External World Axis Length Other :=
+                        ⟨s₁, s₂, .equal count (int 1) equalOutcome⟩
+                      cases equalOutcome with
+                      | error error =>
+                          have h' : some (.error error,
+                              (s₂, (priorEvents ++ [el]) ++ [ee])) =
+                              some (result, (after, events)) := by
+                            simpa only [obs_bind, obs_call, hEqual, Option.map_some,
+                              Option.bind_some] using h
+                          cases h'
+                          refine ⟨[el, ee], ?_, ⟨rfl, rfl, rfl⟩, ?_⟩
+                          · simp only [List.append_assoc, List.cons_append,
+                              List.nil_append]
+                          · exact traceFrom_terminal flag axis axes _ _
+                              (terminal_equal axis count (.error error)
+                                (sameException_external error))
+                      | ok equalOutcome =>
+                          cases equalOutcome with
+                          | error error =>
+                              have h' : some (.ok (.error error),
+                                  (s₂, (priorEvents ++ [el]) ++ [ee])) =
+                                  some (result, (after, events)) := by
+                                simpa only [obs_bind, obs_call, hEqual, Option.map_some,
+                                  Option.bind_some] using h
+                              cases h'
+                              refine ⟨[el, ee], ?_, ⟨rfl, rfl, rfl⟩, ?_⟩
+                              · simp only [List.append_assoc, List.cons_append,
+                                  List.nil_append]
+                              · exact traceFrom_terminal flag axis axes _ _
+                                  (terminal_equal axis count (.ok (.error error))
+                                    (sameException_array error))
+                          | ok comparison =>
+                              simp only [obs_bind, obs_call, hEqual, Option.map_some,
+                                Option.bind_some] at h
+                              cases hMissing :
+                                  runObserve (ops.isMissing comparison) s₂ with
+                              | none =>
+                                  simp only [obs_bind, obs_call, hMissing, Option.map_none,
+                                    Option.bind_none] at h <;> cases h
+                              | some missingPair =>
+                                  rcases missingPair with ⟨missingOutcome, s₃⟩
+                                  let em : Event External World Axis Length Other :=
+                                    ⟨s₂, s₃, .isMissing comparison missingOutcome⟩
+                                  cases missingOutcome with
+                                  | error error =>
+                                      have h' : some (.error error,
+                                          (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em])) =
+                                          some (result, (after, events)) := by
+                                        simpa only [obs_bind, obs_call, hMissing, Option.map_some,
+                                          Option.bind_some] using h
+                                      cases h'
+                                      refine ⟨[el, ee, em], ?_,
+                                        ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+                                      · simp only [List.append_assoc,
+                                          List.cons_append, List.nil_append]
+                                      · exact traceFrom_terminal flag axis axes _ _
+                                          (terminal_isMissing axis count comparison
+                                            (.error error) (sameException_external error))
+                                  | ok missingOutcome =>
+                                      cases missingOutcome with
+                                      | error error =>
+                                          have h' : some (.ok (.error error),
+                                              (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em])) =
+                                              some (result, (after, events)) := by
+                                            simpa only [obs_bind, obs_call, hMissing, Option.map_some,
+                                              Option.bind_some] using h
+                                          cases h'
+                                          refine ⟨[el, ee, em], ?_,
+                                            ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+                                          · simp only [List.append_assoc,
+                                              List.cons_append, List.nil_append]
+                                          · exact traceFrom_terminal flag axis axes _ _
+                                              (terminal_isMissing axis count comparison
+                                                (.ok (.error error))
+                                                (sameException_array error))
+                                      | ok missingValue =>
+                                          cases missingValue with
+                                          | rejected outside =>
+                                              have h' :
+                                                  some (.ok (.error (.showError .typeError)),
+                                                    (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em])) =
+                                                  some (result, (after, events)) := by
+                                                simpa [hMissing, obs_bind,
+                                                  obs_assert, obs_throw] using h
+                                              cases h'
+                                              refine ⟨[el, ee, em], ?_,
+                                                ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+                                              · simp only [List.append_assoc,
+                                                  List.cons_append, List.nil_append]
+                                              · exact traceFrom_terminal flag axis axes _ _
+                                                  (terminal_missing_typeError axis count
+                                                    comparison outside)
+                                          | accepted recognized =>
+                                              cases recognized with
+                                              | true =>
+                                                  have hr :
+                                                      runObserve (recursiveAction ops true axes)
+                                                        (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em]) =
+                                                      some (result, (after, events)) := by
+                                                    simpa [recursiveAction, observeOps, hMissing,
+                                                      obs_bind, obs_call, obs_assert, obs_pure] using h
+                                                  rcases ih true s₃
+                                                      (((priorEvents ++ [el]) ++ [ee]) ++ [em])
+                                                      result after events hr with
+                                                    ⟨tail, hevents, hchain, htrace⟩
+                                                  refine ⟨[el, ee, em] ++ tail, ?_, ?_, ?_⟩
+                                                  · simpa only [List.append_assoc,
+                                                      List.cons_append, List.nil_append] using hevents
+                                                  · exact stateChain_append
+                                                      (show StateChain before s₃ [el, ee, em] from
+                                                        ⟨rfl, rfl, rfl, rfl⟩) hchain
+                                                  · have hflag :
+                                                        TraceFrom (flag || true) axes result
+                                                          (tail.map Event.call) := by
+                                                        cases flag <;> exact htrace
+                                                    simpa [el, ee, em, axisCalls, List.map_append] using
+                                                      traceFrom_cons flag
+                                                        (⟨axis, count, comparison, true⟩ :
+                                                          AxisObservation Axis Length Other)
+                                                        axes result (tail.map Event.call)
+                                                        (Or.inl rfl) hflag
+                                              | false =>
+                                                  cases comparison with
+                                                  | rejected outside =>
+                                                      have h' :
+                                                          some (.ok (.error (.showError .typeError)),
+                                                            (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em])) =
+                                                          some (result, (after, events)) := by
+                                                        simpa [hMissing, obs_bind, obs_call, obs_assert,
+                                                          obs_throw] using h
+                                                      cases h'
+                                                      refine ⟨[el, ee, em], ?_,
+                                                        ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+                                                      · simp only [List.append_assoc,
+                                                          List.cons_append, List.nil_append]
+                                                      · exact traceFrom_terminal flag axis axes _ _
+                                                          (terminal_predicate_typeError
+                                                            axis count outside)
+                                                  | accepted condition =>
+                                                      cases condition with
+                                                      | false =>
+                                                          have h' :
+                                                              some (.ok (.ok (.boolean false)),
+                                                                (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em])) =
+                                                              some (result, (after, events)) := by
+                                                            simpa [hMissing, obs_bind, obs_call, obs_assert,
+                                                              obs_pure] using h
+                                                          cases h'
+                                                          refine ⟨[el, ee, em], ?_,
+                                                            ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+                                                          · simp only [List.append_assoc,
+                                                              List.cons_append, List.nil_append]
+                                                          · exact traceFrom_terminal flag axis axes _ _
+                                                              (terminal_false axis count)
+                                                      | true =>
+                                                          have hr :
+                                                              runObserve (recursiveAction ops flag axes)
+                                                                (s₃, ((priorEvents ++ [el]) ++ [ee]) ++ [em]) =
+                                                              some (result, (after, events)) := by
+                                                            simpa [recursiveAction, observeOps,
+                                                              hMissing, obs_bind, obs_call, obs_assert,
+                                                              obs_pure] using h
+                                                          rcases ih flag s₃
+                                                              (((priorEvents ++ [el]) ++ [ee]) ++ [em])
+                                                              result after events hr with
+                                                            ⟨tail, hevents, hchain, htrace⟩
+                                                          refine ⟨[el, ee, em] ++ tail, ?_, ?_, ?_⟩
+                                                          · simpa only [List.append_assoc,
+                                                              List.cons_append, List.nil_append] using hevents
+                                                          · exact stateChain_append
+                                                              (show StateChain before s₃ [el, ee, em] from
+                                                                ⟨rfl, rfl, rfl, rfl⟩) hchain
+                                                          · have hflag :
+                                                                TraceFrom (flag || false) axes result
+                                                                  (tail.map Event.call) := by
+                                                                cases flag <;> exact htrace
+                                                            simpa [el, ee, em, axisCalls,
+                                                              List.map_append] using
+                                                              traceFrom_cons flag
+                                                                (⟨axis, count, .accepted true, false⟩ :
+                                                                  AxisObservation Axis Length Other)
+                                                                axes result (tail.map Event.call)
+                                                                (Or.inr rfl) hflag
+
+end TraceInvariantProof
+end JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+namespace JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+open JuliaLean.base.abstractarray
+open JuliaLean.base.abstractarray.Models1Group1 (Tuple)
+open JuliaLean.base.abstractarray.Models2Group6.BoundsNil
+  (AllValue Predicate Ops allTuple allTupleDone allTupleRecursive checkboundsIndicesNil)
+
+namespace TraceInvariantProof
+
+private theorem allTuple_eq_recursive
+    {m : Type → Type} [Monad m] [LawfulMonad m]
+    [MonadExceptOf ArrayError m] {Axis Other : Type}
+    (isMissing : Predicate Other → m (Predicate Other))
+    (predicate : Axis → m (Predicate Other))
+    (isNTuple : Bool) (fields : Tuple Axis) :
+    allTuple isMissing predicate isNTuple fields =
+      allTupleRecursive isMissing predicate false fields.values := by
+  simp only [allTuple, loop_eq_recursive, ite_self]
+
+private theorem checkboundsObserved_eq_recursive
+    {External World Axis Length Other : Type}
+    (ops : Ops (Observe External World) Axis Length Other)
+    (isNTuple : Bool) (inds : Tuple Axis) :
+    checkboundsIndicesNil (observeOps ops) isNTuple inds =
+      recursiveAction ops false inds.values := by
+  exact allTuple_eq_recursive (observeOps ops).isMissing
+    (fun axis => do
+      let count ← (observeOps ops).length axis
+      (observeOps ops).equal count (int 1)) isNTuple inds
+
+end TraceInvariantProof
+
+/-- The entire original proposition, with no additional hypotheses. -/
+theorem checkboundsNilTraceInvariant_proof : CheckboundsNilTraceInvariant := by
+  unfold CheckboundsNilTraceInvariant
+  intro External World Axis Length Other ops isNTuple inds before
+  dsimp only
+  simp only [TraceInvariantProof.checkboundsObserved_eq_recursive]
+  constructor
+  · intro hempty
+    simp [hempty, TraceInvariantProof.recursiveAction,
+      allTupleRecursive, allTupleDone, obs_pure]
+  · cases hobs : runObserve
+        (TraceInvariantProof.recursiveAction ops false inds.values)
+        (before, []) with
+    | none => trivial
+    | some observation =>
+        rcases observation with ⟨result, after, events⟩
+        rcases TraceInvariantProof.recursive_completed ops inds.values
+            false before [] result after events hobs with
+          ⟨fresh, hevents, hchain, htrace⟩
+        simp only [List.nil_append] at hevents
+        subst events
+        exact ⟨TraceInvariantProof.traceFrom_false htrace, hchain⟩
+
+end JuliaLean.Proofs.base.abstractarray.Models2Group6.BoundsNil
+
+namespace JuliaLean.Proofs.base.abstractarray.LegacyRetired
+
+open JuliaLean.Derived.Topic9.Group11
+open JuliaLean.Derived.Topic11.Group7
+
+theorem repairConcat_iff_vcatFill :
+    RepairConcat ↔ Models2Group6.TypedVcatFillConvertedBlockPrefix := by
+  constructor
+  · exact fun h => h.2.1
+  · intro fill
+    exact ⟨reduceCatContract_proven, fill, AbstractarrayReduceVcatCallProvenance_proven,
+      AbstractarrayReduceHcatCallProvenance_proven, Models1G3TypedNumericVcatOrder_proven,
+      Models1G3TypedNumericHcatOrder_proven, Models1G3ArrayAssignmentRhsEffects_proven,
+      catShapeContract_proven, catSimilarAllocationShapes_proven⟩
+
+theorem repairConcat_proven : RepairConcat :=
+  repairConcat_iff_vcatFill.mpr Models2Group6.typedVcatFillConvertedBlockPrefix_proven
+
+theorem repairConcatReasonable_proven : RepairConcatReasonable :=
+  RepairConcatReasonable_weaken repairConcat_proven
+
+theorem repairHvncat_iff_numericAndGeneratedFill :
+    RepairHvncat ↔ Models1Group3.HomogeneousNumericHvcatOrder ∧ GeneratedFillContents := by
+  constructor
+  · exact fun h => ⟨h.2.1, h.2.2.2.2.1⟩
+  · rintro ⟨homogeneous, fill⟩
+    exact ⟨AbstractarrayRowDimensionsRepresentation_proven, homogeneous,
+      Models1G3TypedNumericHvcatOrder_proven, Models1G3EmptyHvncatAllocationErrors_proven,
+      fill, hvncatDimsChecks_proven, hvncatShapeChecks_proven, hvncatFillChecks_proven,
+      stackUniformSlices_proven, dimStackAxes_proven⟩
+
+theorem repairHvncat_proven : RepairHvncat :=
+  repairHvncat_iff_numericAndGeneratedFill.mpr
+    ⟨homogeneousNumericHvcatOrder_proven, generatedFillContents_proven⟩
+
+theorem repairHvncatReasonable_proven : RepairHvncatReasonable :=
+  RepairHvncatReasonable_weaken repairHvncat_proven
 
 end JuliaLean.Proofs.base.abstractarray.LegacyRetired

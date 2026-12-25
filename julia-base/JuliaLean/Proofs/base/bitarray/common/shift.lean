@@ -17,11 +17,11 @@ import JuliaLean.Proofs.base.bitarray.common.count
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
@@ -74,17 +74,17 @@ theorem dequeWordDeleteLast (words : List U64) (last : U64) (spare : Nat)
   refine hraw.trans ?_
   simp only [s, dequeWordStore, dequeTailStore, List.set_cons_zero, List.map_append,
     List.map_cons, List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -94,15 +94,15 @@ theorem frontPopLengthPred (n : Nat) (hp : 0 < n) :
     int (n : Int) - int 1 = int ((n - 1 : Nat) : Int) := by
   rw [dequeIntSub]
   exact congrArg int (by omega)
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Packed disjunction is commutative. -/
 theorem reverseOrComm (a b : U64) : or_int a b = or_int b a := by
@@ -132,17 +132,17 @@ theorem reversePackedLeft (word : U64) (amount bit : Nat)
   · have he : amount = 64 := by omega
     subst amount
     rw [reverseShiftFull, packedBit_zero, if_neg (by omega)]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -177,8 +177,8 @@ theorem fillChunkVectorFrom (chunks : Nat) (word : U64) (nc : I64) (s out : Stat
     (hloop : (forIn (intRange (int 1) nc) PUnit.unit (fun i _ => do
       mutableSet chunks word i
       pure (ForInStep.yield PUnit.unit))).run s = (.ok PUnit.unit, out)) :
-    (Round5.Round2.fillChunkVectorModel chunks word).run s = (.ok (), out) := by
-  simp only [Round5.Round2.fillChunkVectorModel, fillTyped,
+    (Layer5.Layer2.fillChunkVectorModel chunks word).run s = (.ok (), out) := by
+  simp only [Layer5.Layer2.fillChunkVectorModel, fillTyped,
     shape_run_bind, hl, shape_run_pure, hloop]
 
 /-- Successful conversion on an empty array returns before inspecting chunk memory. -/
@@ -206,16 +206,16 @@ theorem fillPositiveLength (n : Nat) (hp : 0 < n) (hn : n ≤ 922337203685477580
   rw [packedInt_val n hn] at h
   change (n : Int) = 0 at h
   omega
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -300,17 +300,17 @@ theorem growthCopyLoop (s : State) (mem : Nat) (slots values : List (Option U64)
     (by intro ws hw pair _; rw [List.length_set]; exact hw) slots rfl
   rw [hstore] at hf
   exact hf
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -334,16 +334,16 @@ theorem reverseLoopYield {β : Type} (f : Unit → β → BitMutationM (ForInSte
   rw [Lean.Loop.forIn_eq_of_monadTail]
   simp only [shape_run_bind, hs]
   exact hr
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -375,17 +375,17 @@ theorem growthAllocate (s : State) (old n : Nat) (hn : n ≤ 576460752303423488)
       Bool.false_or, Bool.false_eq_true, mutableFreshMemory,
       shape_run_bind, shape_run_get, shape_run_pure]
     rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -539,15 +539,15 @@ theorem resizeMaskPrefixRun (xs : List Bool) (n spare : Nat)
     (by change 0 < (int (n : Int)).val; rw [packedInt_val n (by omega)]; omega)
     hl hg hwrt
   exact he.trans (by rw [resizeTakeEncoding xs n hp hle (by omega)])
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -661,7 +661,7 @@ theorem rangeSingleCopyEmptyRun (chunks : Nat) (dest source : I64) (s : State) :
     (copyChunks chunks dest chunks source (int 0)).run s = (.ok (), s) := by
   simp only [copyChunks, beq_self_eq_true, ite_true, shape_run_pure]
 
-/-- The frozen forward copier executes its exact one-word formula for an overlapping leftward copy. -/
+/-- The forward copier executes its exact one-word formula for an overlapping leftward copy. -/
 theorem rangeSingleCopyRun (chunks dest source count : Nat) (s out : State) (word : U64)
     (hf : dest ≤ source) (hp : 0 < count) (hs : source + count ≤ 64)
     (hg : (mutableGet chunks (int 1)).run s = (.ok word, s))
@@ -792,15 +792,15 @@ theorem shiftSingleFalseWord (n : Nat) : packedPrefix (List.replicate n false) 0
   intro bit hb
   rw [packedWord_bit _ _ _ hb, packedBit_zero]
   simp only [Nat.zero_mul, Nat.zero_add, shiftSingleFalseGet]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -1290,15 +1290,15 @@ theorem rangePairChunkCount (n : Nat) (hp : 64 < n) (hn : n ≤ 128) :
   rw [scalar_num_chunks _ (by rw [packedInt_val n (by omega)]; omega), packedInt_val n (by omega)]
   change ((n : Int) + 63) / 64 = 2
   omega
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -1318,15 +1318,15 @@ theorem copyPairCarryZero (first second : U64) : copyPairCarry first second 0 = 
   rw [copyPairCarry, packedBit_or, copyPairRightBit _ 64 bit (by decide) hb,
     reversePackedLeft _ 0 bit (by decide) hb]
   simp only [show ¬ bit + 64 < 64 by omega, ite_false, Nat.zero_le, ite_true, Nat.sub_zero, Bool.false_or]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -1339,32 +1339,32 @@ theorem shiftPairNoShiftMask (word : U64) :
   rw [copyPairRightBit _ 0 bit (by decide) hb, if_pos (by omega), dequePackedAnd,
     rangeSingleHighMaskBit 0 (bit + 0) (by decide) (by omega)]
   simp only [Nat.zero_le, decide_true, Bool.and_true, Nat.add_zero]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
 /-- Low source bits selected for the final block of a rightward copy. -/
 def resizeFrontPairClip (word : U64) (count : Nat) : U64 :=
   and_int word (not_int (shl_int u64Max (int count)))
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -1379,22 +1379,22 @@ theorem resizeFrontPairClipBit (word : U64) (count bit : Nat)
   by_cases hi : bit < count
   · simp only [show ¬ count ≤ bit by omega, decide_false, Bool.not_false, Bool.and_true, hi, ite_true]
   · simp only [show count ≤ bit by omega, decide_true, Bool.not_true, Bool.and_false, hi, ite_false]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
 
 abbrev FrontCopyRegisters := I64 × I64 × I64 × I64 × I64
 
-/-- The single block copied by each iteration of the frozen descending routine. -/
+/-- The single block copied by each iteration of the descending routine. -/
 def frontCopyBlock (chunks : Nat) (pd ps count : I64) : BitMutationM Unit := do
   let (kd0, ld0) := getChunksId pd
   let (kd1, ld1) := getChunksId (pd + count - int 1)
@@ -1916,15 +1916,15 @@ theorem shiftNearTwoRun (dest src : Nat) (posD posS count : I64) (offset lastCou
     all_goals
       simp only [htail, ite_true, ite_false] at hg1 ⊢
       simp only [shape_run_bind, hg0, hr0, hw0, hg1, hr1, copyPairCarry, hw1, shape_run_pure]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -1934,15 +1934,15 @@ def rangeEmptyDiagnosticBits : List Bool := List.replicate 64 false ++ [true] ++
 /-- Only the low bit of the middle chunk is set in the diagnostic input. -/
 theorem rangeEmptyDiagnosticEncoding :
     encodeBits rangeEmptyDiagnosticBits = [u64 0, u64 1, u64 0] := by decide
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -2090,29 +2090,29 @@ def prefixDeleteWords (xs : List Bool) (count : Nat) : List U64 :=
     (encodeBits xs).set 0 (copyPairPaste (packedPrefix xs 0 64) (copyPairSlice xs count) 0 (xs.length - count))
   else ((encodeBits xs).set 0 (copyPairSlice xs count)).set 1
     (copyPairPaste (packedPrefix xs 1 64) (copyPairSlice xs (count + 64)) 0 (xs.length - count - 64))
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Logical storage after an interior suffix copy, before trimming the retained old tail. -/
 def rangeBoundaryBits (xs : List Bool) (first last : Nat) : List Bool :=
   (xs.take first ++ xs.drop last) ++ xs.drop (first + (xs.length - last))
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -2143,16 +2143,16 @@ theorem frontCopyRegistersNative (posD posS : I64) (count : Nat)
     have hm := Nat.min_le_left count 64
     omega
   simp only [frontCopyRegisters, hs, hd]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -2170,17 +2170,17 @@ theorem frontLastPackedClip (xs : List Bool) (hr : xs.length % 64 ≠ 0) :
   · rw [if_neg hi, packedWord_bit xs ((xs.length - 1) / 64) bit hb,
       List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
     rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 
 open JuliaLean.Proofs.base.int
@@ -2211,7 +2211,7 @@ theorem cmp_read_initialized (s : State) (handle memory : Nat) (words : List U64
   simp only [mutableGet, shape_run_bind, hvector, hb.1, hb.2, and_self,
     decide_true, Bool.not_true, Bool.false_eq_true, ite_false, hmemory, hidx, hget, shape_run_pure]
 
-/-- The exact two-vector initial memory used by the frozen public comparison target. -/
+/-- The exact two-vector initial memory used by the public comparison target. -/
 def cmpInitialState (left right : List U64) : State :=
   MutableMemory.initialMany [left.map some, right.map some]
 
@@ -2251,16 +2251,16 @@ theorem cmp_initial_read_right (left right : List U64) (hn : right.length ≤ 92
     (mutableGet 1 (int ((j + 1 : Nat) : Int))).run (cmpInitialState left right) =
       (.ok right[j], cmpInitialState left right) :=
   cmp_read_initialized _ 1 1 right hn (cmp_initial_headers left right).2 rfl j hj
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
@@ -2271,16 +2271,16 @@ theorem metadataAllocateZero (s : State) :
       (.ok s.arrays.length,
         ⟨s.memories ++ [[]], s.arrays ++ [⟨(s.memories.length, one), int 0⟩]⟩) := by
   rfl
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -2306,17 +2306,17 @@ theorem metadataSetRaw (s : State) (slots : List (Option U64)) (n j : I64) (word
     mutableLength, mutableMemoryref, mutableRef, shape_run_bind, shape_vector_run,
     ha, shape_run_pure, hin, and_self, decide_true, Bool.not_true,
     Bool.false_eq_true, ite_false, shape_one_add_sub_one, hw]
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group2
+namespace JuliaLean.Derived.Topic3.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -2679,7 +2679,7 @@ theorem concat_construct_single {N : Nat}
 
 /-- Public BitVector allocation for a positive one-word length initializes its sole destination word to zero. -/
 theorem concat_allocate_single (count : Nat) (hpos : 0 < count) (hcount : count ≤ 64) (s : State) :
-    (Round5.Round2.allocateBitArrayModel (N := 1) [int count]).run s =
+    (Layer5.Layer2.allocateBitArrayModel (N := 1) [int count]).run s =
       (.ok (⟨s.arrays.length, int count, [int count]⟩ : BitVector), concat_extend s (u64 0)) := by
   have hneg : ¬ (int count).val < 0 := by rw [packedInt_val count (by omega)]; omega
   have ha : (s.arrays ++ [⟨(s.memories.length, one), int 1⟩])[s.arrays.length]? =
@@ -2837,9 +2837,9 @@ theorem concat_vcat_from_runs (copy : Nat → I64 → Nat → I64 → I64 → Bi
     (concat_vcat_program copy vectors allocate).run s = (.ok out, finished) := by
   simp only [concat_vcat_program, shape_run_bind, hsum, hallocate, hcopy, shape_run_pure]
 
-/-- The frozen vector allocator with its vector result type kept explicit. -/
+/-- The vector allocator with its vector result type kept explicit. -/
 def concat_allocate_vector (n : I64) : BitMutationM BitVector :=
-  Round5.Round2.allocateBitArrayModel [n]
+  Layer5.Layer2.allocateBitArrayModel [n]
 
 /-- Every nonempty logical concatenation fitting one word executes correctly from readable independent sources. -/
 theorem concat_vcat_single_ready (entries : List (List Bool × Nat)) (s : State)
@@ -2872,11 +2872,11 @@ theorem concat_encode_single (xs : List Bool) (hpos : 0 < xs.length) (hbound : x
   rw [hcount]
   rfl
 
-/-- The initial source heap is exactly the heap fixed by the frozen concatenation statement. -/
+/-- The initial source heap is exactly the heap fixed by the concatenation statement. -/
 def concat_initial (vectors : List (List Bool)) : State :=
   MutableMemory.initialMany (vectors.map fun xs => (encodeBits xs).map some)
 
-/-- The frozen source heap has one vector header and one memory per input. -/
+/-- The source heap has one vector header and one memory per input. -/
 theorem concat_initial_lengths (vectors : List (List Bool)) :
     (concat_initial vectors).arrays.length = vectors.length ∧
       (concat_initial vectors).memories.length = vectors.length := by
@@ -2901,7 +2901,7 @@ theorem concat_initial_memory (vectors : List (List Bool)) (entry : List Bool ×
   have hget := List.mem_zipIdx_iff_getElem?.mp he
   simp only [concat_initial, MutableMemory.initialMany, List.getElem?_map, hget, Option.map_some]
 
-/-- Every source from the frozen heap remains readable after an independent one-word allocation. -/
+/-- Every source from the heap remains readable after an independent one-word allocation. -/
 theorem concat_initial_ready (vectors : List (List Bool)) (entry : List Bool × Nat)
     (he : entry ∈ vectors.zipIdx) (hbound : entry.1.length ≤ 64) :
     concat_ready (concat_initial vectors) entry := by
@@ -2927,7 +2927,7 @@ theorem concat_indexed_bits (vectors : List (List Bool)) :
     (vectors.zipIdx).flatMap Prod.fst = vectors.flatten := by
   rw [List.flatMap_def, List.zipIdx_map_fst]
 
-/-- Indexing by zipIdx agrees with the frozen zip-with-range handle convention. -/
+/-- Indexing by zipIdx agrees with the zip-with-range handle convention. -/
 theorem concat_indexed_handles (vectors : List (List Bool)) :
     vectors.zipIdx.map concat_vector =
       (vectors.zip (List.range vectors.length)).map (fun entry =>
@@ -2948,13 +2948,13 @@ theorem concat_component_length (vectors : List (List Bool)) (xs : List Bool) (h
     · have h := ih ht
       omega
 
-/-- Concrete frozen variadic vector-vcat succeeds and stores the exact flattening whenever the total is 1–64 bits. -/
+/-- Concrete variadic vector-vcat succeeds and stores the exact flattening whenever the total is 1–64 bits. -/
 theorem concat_vcat_single_word (vectors : List (List Bool))
     (hpos : 0 < vectors.flatten.length) (hbound : vectors.flatten.length ≤ 64) :
     (bitArrayVcatVectors
       ((vectors.zip (List.range vectors.length)).map (fun entry =>
         (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-      (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors) =
+      (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors) =
       (.ok (⟨vectors.length, int vectors.flatten.length, [int vectors.flatten.length]⟩ : BitVector),
         concat_extend (concat_initial vectors) (packedPrefix vectors.flatten 0 64)) := by
   have h := concat_vcat_single_ready vectors.zipIdx (concat_initial vectors)
@@ -3033,12 +3033,12 @@ theorem concat_word_padding (xs : List Bool) (hpos : 0 < xs.length) (hbound : xs
   · simp only [List.getD_eq_getElem?_getD,
       List.getElem?_eq_none (by omega : xs.length ≤ bit), Option.getD_none, Bool.false_and]
 
-/-- Initialized one-word contents and a zero-padding equation imply the frozen invariant. -/
+/-- Initialized one-word contents and a zero-padding equation imply the invariant. -/
 theorem concat_invariant_from_contents {N : Nat} (s : State) (B : BitArray N) (word : U64)
     (hcontents : s.contents B.chunks = [some word]) (hcount : numBitChunks B.len = int 1)
     (hpadding : and_int word (not_int (maskEndArray B)) = u64 0) :
-    Round5.Round2.PackedInvariant s B := by
-  unfold Round5.Round2.PackedInvariant
+    Layer5.Layer2.PackedInvariant s B := by
+  unfold Layer5.Layer2.PackedInvariant
   rw [hcontents, hcount]
   constructor
   · rfl
@@ -3047,25 +3047,25 @@ theorem concat_invariant_from_contents {N : Nat} (s : State) (B : BitArray N) (w
     · simp only [hz, ite_false]
       exact hpadding
 
-/-- The appended packed word satisfies the frozen chunk-count and final-padding invariant. -/
+/-- The appended packed word satisfies the chunk-count and final-padding invariant. -/
 theorem concat_word_invariant {N : Nat} (s : State) (xs : List Bool) (dims : List I64)
     (hpos : 0 < xs.length) (hbound : xs.length ≤ 64) :
-    Round5.Round2.PackedInvariant (concat_extend s (packedPrefix xs 0 64))
+    Layer5.Layer2.PackedInvariant (concat_extend s (packedPrefix xs 0 64))
       (⟨s.arrays.length, int xs.length, dims⟩ : BitArray N) :=
   concat_invariant_from_contents _ _ _ (concat_extend_contents s (packedPrefix xs 0 64))
     (concat_num_chunks xs.length hpos hbound) (concat_word_padding xs hpos hbound)
 
-/-- The frozen vector-vcat contract, including logical bits and padding, holds for every total length from 1 through 64. -/
+/-- The vector-vcat contract, including logical bits and padding, holds for every total length from 1 through 64. -/
 theorem concat_vcat_single_correct (vectors : List (List Bool))
     (hpos : 0 < vectors.flatten.length) (hbound : vectors.flatten.length ≤ 64) :
     ∃ (out : BitVector) (finished : State),
       (bitArrayVcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors) =
+        (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors) =
           (.ok out, finished) ∧
       out.dims = [int vectors.flatten.length] ∧
-      bitValues finished out = vectors.flatten ∧ Round5.Round2.PackedInvariant finished out := by
+      bitValues finished out = vectors.flatten ∧ Layer5.Layer2.PackedInvariant finished out := by
   let s := concat_initial vectors
   let out : BitVector := ⟨s.arrays.length, int vectors.flatten.length, [int vectors.flatten.length]⟩
   let finished := concat_extend s (packedPrefix vectors.flatten 0 64)
@@ -3145,7 +3145,7 @@ theorem concat_construct_pair {N : Nat}
 /-- Allocating any positive matrix of at most 64 bits initializes its sole output word. -/
 theorem concat_allocate_matrix (rows cols : Nat) (hr : rows ≤ 64) (hc : cols ≤ 64)
     (hpos : 0 < rows * cols) (hbound : rows * cols ≤ 64) (s : State) :
-    (Round5.Round2.allocateBitArrayModel (N := 2) [int rows, int cols]).run s =
+    (Layer5.Layer2.allocateBitArrayModel (N := 2) [int rows, int cols]).run s =
       (.ok (⟨s.arrays.length, int ((rows * cols : Nat) : Int), [int rows, int cols]⟩ : BitMatrix),
         concat_extend s (u64 0)) := by
   have hrows : ¬ (int rows).val < 0 := by rw [packedInt_val rows (by omega)]; omega
@@ -3349,9 +3349,9 @@ theorem concat_entries_rectangular (entries : List (List Bool × Nat)) (height :
     exact hall entry he)
   simpa only [List.length_map] using h
 
-/-- The frozen matrix allocator with its matrix result type kept explicit. -/
+/-- The matrix allocator with its matrix result type kept explicit. -/
 def concat_allocate_matrix_fn (rows cols : I64) : BitMutationM BitMatrix :=
-  Round5.Round2.allocateBitArrayModel [rows, cols]
+  Layer5.Layer2.allocateBitArrayModel [rows, cols]
 
 /-- Horizontal concatenation of equal-height ready sources stores their logical columns exactly in one word. -/
 theorem concat_hcat_single_ready (first : List Bool × Nat) (rest : List (List Bool × Nat)) (s : State)
@@ -3414,7 +3414,7 @@ theorem concat_hcat_single_ready (first : List Bool × Nat) (rest : List (List B
   exact concat_hcat_from_runs copyChunks vectors (concat_vector first) concat_allocate_matrix_fn
     s _ _ _ _ hvalidation (by rw [hvecLen]; exact halloc) hcopy
 
-/-- The frozen hcat contract, including logical bits and padding, holds for every rectangular output of 1–64 bits. -/
+/-- The hcat contract, including logical bits and padding, holds for every rectangular output of 1–64 bits. -/
 theorem concat_hcat_single_correct (vectors : List (List Bool))
     (hpos : 0 < vectors.flatten.length) (hbound : vectors.flatten.length ≤ 64)
     (hall : ∀ xs ∈ vectors, xs.length = (vectors.headD []).length) :
@@ -3422,10 +3422,10 @@ theorem concat_hcat_single_correct (vectors : List (List Bool))
       (bitArrayHcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
+        (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
           (.ok out, finished) ∧
       out.dims = [int (vectors.headD []).length, int vectors.length] ∧
-      bitValues finished out = vectors.flatten ∧ Round5.Round2.PackedInvariant finished out := by
+      bitValues finished out = vectors.flatten ∧ Layer5.Layer2.PackedInvariant finished out := by
   cases vectors with
   | nil => simp only [List.flatten_nil, List.length_nil] at hpos; omega
   | cons first rest =>
@@ -3631,11 +3631,11 @@ theorem concat_empty_contents (s : State) : (concat_extend_empty s).contents s.a
 theorem concat_empty_bitValues {N : Nat} (s : State) (handle : Nat) (dims : List I64) :
     bitValues s (⟨handle, int 0, dims⟩ : BitArray N) = [] := rfl
 
-/-- The appended empty destination satisfies the full frozen packed invariant. -/
+/-- The appended empty destination satisfies the full packed invariant. -/
 theorem concat_empty_invariant {N : Nat} (s : State) (dims : List I64) :
-    Round5.Round2.PackedInvariant (concat_extend_empty s)
+    Layer5.Layer2.PackedInvariant (concat_extend_empty s)
       (⟨s.arrays.length, int 0, dims⟩ : BitArray N) := by
-  unfold Round5.Round2.PackedInvariant
+  unfold Layer5.Layer2.PackedInvariant
   rw [concat_empty_contents]
   change [].length = (numBitChunks (int 0)).val.toNat ∧ True
   exact ⟨by decide, trivial⟩
@@ -3687,16 +3687,16 @@ theorem concat_flatten_empty_member (vectors : List (List Bool)) (hempty : vecto
   rw [hempty, List.length_nil] at h
   exact List.length_eq_zero_iff.mp (by omega)
 
-/-- The frozen vector-vcat contract holds for zero total bits, including an empty source list. -/
+/-- The vector-vcat contract holds for zero total bits, including an empty source list. -/
 theorem concat_vcat_empty_correct (vectors : List (List Bool)) (hempty : vectors.flatten = []) :
     ∃ (out : BitVector) (finished : State),
       (bitArrayVcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors) =
+        (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors) =
           (.ok out, finished) ∧
       out.dims = [int vectors.flatten.length] ∧
-      bitValues finished out = vectors.flatten ∧ Round5.Round2.PackedInvariant finished out := by
+      bitValues finished out = vectors.flatten ∧ Layer5.Layer2.PackedInvariant finished out := by
   let s := concat_initial vectors
   have hrun := concat_vcat_empty_ready (vectors.zipIdx.map concat_vector) s (by
     intro vector hv
@@ -3709,16 +3709,16 @@ theorem concat_vcat_empty_correct (vectors : List (List Bool)) (hempty : vectors
   · simp only [hempty, List.length_nil, Int.ofNat_zero]
   · rw [concat_empty_bitValues, hempty]
 
-/-- Vcat satisfies all frozen observations for every total output length at most one word. -/
+/-- Vcat satisfies all observations for every total output length at most one word. -/
 theorem concat_vcat_small_correct (vectors : List (List Bool)) (hbound : vectors.flatten.length ≤ 64) :
     ∃ (out : BitVector) (finished : State),
       (bitArrayVcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun n => Round5.Round2.allocateBitArrayModel [n])).run (concat_initial vectors) =
+        (fun n => Layer5.Layer2.allocateBitArrayModel [n])).run (concat_initial vectors) =
           (.ok out, finished) ∧
       out.dims = [int vectors.flatten.length] ∧
-      bitValues finished out = vectors.flatten ∧ Round5.Round2.PackedInvariant finished out := by
+      bitValues finished out = vectors.flatten ∧ Layer5.Layer2.PackedInvariant finished out := by
   by_cases hpos : 0 < vectors.flatten.length
   · exact concat_vcat_single_correct vectors hpos hbound
   · exact concat_vcat_empty_correct vectors (List.length_eq_zero_iff.mp (by omega))
@@ -3752,17 +3752,17 @@ theorem concat_hcat_empty_ready (first : BitVector) (rest : List BitVector) (s :
   exact concat_hcat_from_runs copyChunks vectors first concat_allocate_matrix_fn
     s _ _ out (int 1) hvalidation hallocate hcopy
 
-/-- Empty nonempty hcat inputs satisfy the frozen shape, contents, and packed invariant. -/
+/-- Empty nonempty hcat inputs satisfy the shape, contents, and packed invariant. -/
 theorem concat_hcat_empty_correct (vectors : List (List Bool)) (hne : vectors ≠ [])
     (hcount : vectors.length ≤ 9223372036854775807) (hempty : vectors.flatten = []) :
     ∃ (out : BitMatrix) (finished : State),
       (bitArrayHcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
+        (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
           (.ok out, finished) ∧
       out.dims = [int (vectors.headD []).length, int vectors.length] ∧
-      bitValues finished out = vectors.flatten ∧ Round5.Round2.PackedInvariant finished out := by
+      bitValues finished out = vectors.flatten ∧ Layer5.Layer2.PackedInvariant finished out := by
   cases vectors with
   | nil => exact False.elim (hne rfl)
   | cons first rest =>
@@ -3787,7 +3787,7 @@ theorem concat_hcat_empty_correct (vectors : List (List Bool)) (hne : vectors �
       simp only [vectors, List.headD_cons, hf, List.length_nil, Int.ofNat_zero]
     · rw [concat_empty_bitValues, hempty]
 
-/-- Hcat satisfies all frozen observations for every nonempty rectangular input with at most one word of output. -/
+/-- Hcat satisfies all observations for every nonempty rectangular input with at most one word of output. -/
 theorem concat_hcat_small_correct (vectors : List (List Bool)) (hne : vectors ≠ [])
     (hcount : vectors.length ≤ 9223372036854775807) (hbound : vectors.flatten.length ≤ 64)
     (hall : ∀ xs ∈ vectors, xs.length = (vectors.headD []).length) :
@@ -3795,10 +3795,10 @@ theorem concat_hcat_small_correct (vectors : List (List Bool)) (hne : vectors �
       (bitArrayHcatVectors
         ((vectors.zip (List.range vectors.length)).map (fun entry =>
           (⟨entry.2, int entry.1.length, [int entry.1.length]⟩ : BitVector)))
-        (fun rows cols => Round5.Round2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
+        (fun rows cols => Layer5.Layer2.allocateBitArrayModel [rows, cols])).run (concat_initial vectors) =
           (.ok out, finished) ∧
       out.dims = [int (vectors.headD []).length, int vectors.length] ∧
-      bitValues finished out = vectors.flatten ∧ Round5.Round2.PackedInvariant finished out := by
+      bitValues finished out = vectors.flatten ∧ Layer5.Layer2.PackedInvariant finished out := by
   by_cases hpos : 0 < vectors.flatten.length
   · exact concat_hcat_single_correct vectors hpos hbound hall
   · exact concat_hcat_empty_correct vectors hne hcount (List.length_eq_zero_iff.mp (by omega))
@@ -3882,7 +3882,7 @@ theorem concat_new_chunks_memory (s : State) (count : Nat) (slots : List (Option
     (concat_new_chunks s count slots).memories[s.memories.length]? = some slots := by
   simp only [concat_new_chunks, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
 
-/-- The frozen allocator creates the requested number of unassigned chunk slots. -/
+/-- The allocator creates the requested number of unassigned chunk slots. -/
 theorem concat_allocate_chunks_general (count : Nat) (hc : count ≤ 576460752303423488) (s : State) :
     (allocateChunkVectorModel count).run s =
       (.ok s.arrays.length, concat_new_chunks s count (List.replicate count none)) := by
@@ -3989,17 +3989,17 @@ theorem concat_bind_first_error {α β : Type} (action : BitMutationM α)
     (herror : action.run s = (.error error, finished)) :
     (action >>= continuation).run s = (.error error, finished) := by
   simp only [shape_run_bind, herror]
-end JuliaLean.ChatGPT.Batch3.Group2
+end JuliaLean.Derived.Topic3.Group2
 end JuliaLean.Proofs.base.bitarray
 
 section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch4.Group8
+namespace JuliaLean.Derived.Topic4.Group8
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 set_option maxHeartbeats 1000000
 
@@ -4065,19 +4065,19 @@ theorem group8_mutableGet_of_contents {α : Type} (s : MutableMemory α)
       simp only [mutableGet, shape_run_bind, shape_vector_run, ha, hin,
         and_self, decide_true, Bool.not_true, Bool.false_eq_true, ite_false,
         memoryRead, shape_run_get, hm, shape_run_pure, haddress, hslot]
-end JuliaLean.ChatGPT.Batch4.Group8
+end JuliaLean.Derived.Topic4.Group8
 end
 
 section
 set_option maxRecDepth 10000
 set_option maxHeartbeats 1000000
-namespace JuliaLean.ChatGPT.Batch4.Group8
+namespace JuliaLean.Derived.Topic4.Group8
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.Archive20261102Round6
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.ArchiveSectionBLayer6
 
 /-- A readable visible slot supplies a concrete word. -/
 theorem iteration_assigned_word {α : Type} (cells : List (Option α)) (k : Nat)
@@ -4092,17 +4092,17 @@ theorem iteration_assigned_word {α : Type} (cells : List (Option α)) (k : Nat)
     cases cell with
     | none => cases hv
     | some word => exact ⟨word, rfl⟩
-end JuliaLean.ChatGPT.Batch4.Group8
+end JuliaLean.Derived.Topic4.Group8
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4245,17 +4245,17 @@ theorem ctor_fresh_bits {N : Nat} (s : State) (xs : List Bool) (dims : List I64)
   exact scalar_bitValues_contents _ _ xs hn rfl
     (shiftFreshContents s ((encodeBits xs).map some)
       (by rw [List.length_map]; exact packedEncoded_lengthBound xs hn))
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4366,16 +4366,16 @@ theorem abs_tail_native (n : Nat) (hp : 0 < n) (hn : n ≤ 9223372036854775807) 
   rw [hs, hm, packedInt_add]
   unfold abs_tail_count
   rfl
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4469,20 +4469,20 @@ theorem scan_blsr_population (word : U64) (hw : word ≠ u64 0) :
   change scan_popBits (blsr word).val.toNat 64 + 1 = scan_popBits word.val.toNat 64
   rw [scan_blsr_value word hw]
   exact scan_popBits_clearLow 64 word.val.toNat hp hn
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 open JuliaLean JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
 
-/-- The exact frozen mask action, named so observation transport keeps its body closed. -/
+/-- The exact mask action, named so observation transport keeps its body closed. -/
 @[irreducible] def copy_delete_mask_action (xs mask : List Bool) : BitMutationM BitVector :=
   let B := vectorBits xs
   let indices := (List.range mask.length).filter fun i => mask.getD i false
@@ -4492,17 +4492,17 @@ set_option backward.isDefEq.respectTransparency false
   let check : BitVector → I64 → BitMutationM Unit := fun _ i =>
     if int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length) then pure () else throw .bounds
   bitVectorDeleteAtBoolMask (fun _ => int mask.length) first next check B mask
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4546,7 +4546,7 @@ theorem mhcat_pair_factor (rows columnsLeft columnsRight lengthLeft lengthRight 
     pure_bind, mhcat_size, mhcat_zero_add, beq_self_eq_true, ite_true, bne_self_eq_false,
     Bool.false_eq_true, ite_false, bind_assoc]
 
-/-- The frozen hcat control flow composes allocation and both source copies. -/
+/-- The hcat control flow composes allocation and both source copies. -/
 theorem mhcat_pair_from_runs (rows columnsLeft columnsRight lengthLeft lengthRight : I64)
     (allocate : I64 → I64 → BitMutationM BitMatrix) (out : BitMatrix)
     (s allocated middle finished : State)
@@ -4575,17 +4575,17 @@ theorem mhcat_observe_from (rows : Nat) (left right : List Bool)
     mhcat_observation rows left right (program.run s) := by
   rw [hrun]
   exact ⟨hdims, hbits⟩
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4740,6 +4740,6 @@ theorem scan_maskDelete_cleanup (B : BitVector) (kept : List Bool) (word : U64)
       exact dequeWordContents [packedPrefix kept 0 64] spare (by simp only [List.length_singleton]; decide)
     exact scalar_bitValues_contents (N := 1) out
       ({B with len := int kept.length} : BitVector) kept (by omega) rfl hc
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 

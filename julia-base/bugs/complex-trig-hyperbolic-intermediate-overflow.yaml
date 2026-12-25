@@ -1,0 +1,93 @@
+id: complex-trig-hyperbolic-intermediate-overflow
+title: "Complex sin, cos, sinh, and cosh overflow finite components near the Float64 limit"
+priority: P2
+kind: wrong-result
+area: Complex
+files: [base/complex.jl, base/special/hyperbolic.jl]
+functions: ["sin(::Complex)", "cos(::Complex)", "sinh(::Complex)", "cosh(::Complex)"]
+summary: |
+  sin(0.7853981633974483 + 710.6im) and cos of the same finite input return
+  infinite components, although all exact components round to finite Float64
+  values near 1.4391757976662107e308. The rotated sinh and cosh inputs
+  710.6 + 0.7853981633974483im fail the same way. Julia first computes scalar
+  sinh(710.6) and cosh(710.6), whose exact values exceed floatmax, then loses
+  the finite result of multiplying them by sin(pi/4) or cos(pi/4).
+likelihood: |
+  Inputs only need one component near 710.6 and an ordinary phase near pi/4.
+  This is the natural overflow boundary for Float64 exponential and hyperbolic
+  calculations. The final values are close to floatmax but representable, so
+  complex-valued numerical code near that boundary can encounter the bug.
+maybe_intended: |
+  No. Infinite scalar sinh(710.6) and cosh(710.6) are individually correct, but
+  the complex functions promise their complex mathematical results. Every
+  component of these four results fits Float64 and a 256-bit BigFloat reference
+  converts to finite ComplexF64 values.
+reproducer: |
+  z = complex(0.7853981633974483, 710.6)
+  sin(z)                              # Inf + Inf*im
+  cos(z)                              # Inf - Inf*im
+  ComplexF64(sin(Complex{BigFloat}(z)))
+  w = complex(710.6, 0.7853981633974483)
+  sinh(w)                             # Inf + Inf*im
+  cosh(w)                             # Inf + Inf*im
+output:
+  release: |
+    sin(0.7853981633974483 + 710.6im) = Inf + Inf*im; BigFloat reference = 1.4391757976662107e308 + 1.4391757976662107e308im
+    cos(0.7853981633974483 + 710.6im) = Inf - Inf*im; BigFloat reference = 1.4391757976662107e308 - 1.4391757976662107e308im
+    sinh(710.6 + 0.7853981633974483im) = Inf + Inf*im; BigFloat reference = 1.4391757976662107e308 + 1.4391757976662107e308im
+    cosh(710.6 + 0.7853981633974483im) = Inf + Inf*im; BigFloat reference = 1.4391757976662107e308 + 1.4391757976662107e308im
+    REPRODUCED complex-trig-hyperbolic-intermediate-overflow
+  nightly: |
+    sin(0.7853981633974483 + 710.6im) = Inf + Inf*im; BigFloat reference = 1.4391757976662107e308 + 1.4391757976662107e308im
+    cos(0.7853981633974483 + 710.6im) = Inf - Inf*im; BigFloat reference = 1.4391757976662107e308 - 1.4391757976662107e308im
+    sinh(710.6 + 0.7853981633974483im) = Inf + Inf*im; BigFloat reference = 1.4391757976662107e308 + 1.4391757976662107e308im
+    cosh(710.6 + 0.7853981633974483im) = Inf + Inf*im; BigFloat reference = 1.4391757976662107e308 + 1.4391757976662107e308im
+    REPRODUCED complex-trig-hyperbolic-intermediate-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  The four functions should return finite components matching the ComplexF64
+  conversions of the 256-bit BigFloat references. The real or imaginary sign
+  should follow the usual trigonometric identities.
+promised_by: |
+  base/math.jl:308-324 and 400-444 define sinh, cosh, sin, and cos as their
+  mathematical functions for Number inputs. The inputs are finite, and the
+  represented complex results have no overflowing component.
+cause: |
+  base/complex.jl:905-939 implements complex sin and cos by computing scalar
+  sinh and cosh of the imaginary component, then multiplying by sin or cos of
+  the real component. At 710.6 the scalar hyperbolic results correctly overflow
+  because their magnitudes are about 2.0353e308, but multiplication by the
+  roughly 0.7071 trigonometric factors would bring every final component below
+  floatmax. Lines 991-1000 implement complex sinh and cosh by rotating through
+  those same sin and cos methods, so they inherit the premature overflow.
+  base/special/hyperbolic.jl:58-79 and 103-124 show where the scalar infinities
+  arise; those scalar results themselves are correct.
+possible_fix: |
+  In the large-imaginary branch of complex sin and cos, evaluate the hyperbolic
+  scale as exp(abs(zi) / 2), combine the finite trigonometric factor before the
+  final scaling multiplication, and apply the signs afterward. This parallels
+  the scaled-component fix needed for complex exp, while leaving the correct
+  scalar sinh and cosh overflow behavior unchanged.
+duplicates:
+  issues: []
+  prs: []
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "complex sin overflow finite"'
+    - 'gh search issues --repo JuliaLang/julia "complex cos overflow finite"'
+    - 'gh search issues --repo JuliaLang/julia "complex sinh overflow finite"'
+    - 'gh search issues --repo JuliaLang/julia "complex cosh overflow finite"'
+    - 'gh search issues --repo JuliaLang/julia "complex trig intermediate overflow"'
+    - 'gh search issues --repo JuliaLang/julia "sin complex 710"'
+    - 'gh search prs --repo JuliaLang/julia "complex trig overflow"'
+    - 'gh search prs --repo JuliaLang/julia "sinh intermediate overflow"'
+  notes: |
+    No direct Julia issue or PR was found. The
+    complex-exp-intermediate-overflow report is related because it also loses
+    representable complex components through an oversized exponential
+    intermediate, but it uses separate exp/expm1 code and requires a separate
+    source fix.
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    No Lean theorem covers this result.

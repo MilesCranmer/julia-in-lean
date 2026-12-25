@@ -66,3 +66,6 @@ duplicates:
 lean:
   property: JuliaLean.Markdown.LatexTotal
   theorem: JuliaLean.Markdown.latexTotal_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Markdown.LatexTotalReasonable_refuted (`JuliaLean/Proofs/stdlib/Markdown/src/Registry.lean`)

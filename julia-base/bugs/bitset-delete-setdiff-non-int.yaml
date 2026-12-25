@@ -1,0 +1,113 @@
+id: bitset-delete-setdiff-non-int
+title: "delete!, setdiff, setdiff!, and pop! on BitSet throw MethodError for non-Integer values even though in and intersect! accept them"
+priority: P1
+kind: wrong-exception
+area: BitSets
+files: [base/bitset.jl, base/abstractset.jl]
+functions:
+  - "delete!(s::BitSet, n::Integer)"
+  - "setdiff(s::AbstractSet, itrs...)"
+  - "setdiff!(s::AbstractSet, itr)"
+  - "pop!(s::BitSet, n::Integer)"
+summary: |
+  `BitSet` supports membership queries for arbitrary values (`2.0 in BitSet([1, 2]) === true`,
+  `1.5 in BitSet([1, 2]) === false`, `"a" in BitSet([1, 2]) === false`) and succeeds on
+  `intersect!(BitSet([1, 2]), [1.5, 2.0]) == BitSet([2])` and
+  `intersect!(BitSet([1, 2]), Any[1, "a"]) == BitSet([1])`. However, `delete!(::BitSet, ...)`
+  (`base/bitset.jl:280-281`) and `pop!(::BitSet, ...)` (`base/bitset.jl:261-277`) only accept
+  `n::Integer` with no generic fallback for non-`Integer` values. Because `setdiff!`
+  (`base/abstractset.jl:250-255`) iterates `delete!(s, x)`, calling `delete!(BitSet([1, 2]), 2.0)`,
+  `delete!(BitSet([1, 2]), "a")`, `setdiff(BitSet([1, 2]), [1.5, 2.0])`,
+  `setdiff(BitSet([1, 2]), Any[1, "a"])`, `setdiff!(BitSet([1, 2]), [1.5, 2.0])`, or
+  `pop!(BitSet([1, 2]), 2.0)` all crash with `MethodError`, whereas `Set([1, 2])` handles
+  every one of those calls cleanly.
+likelihood: |
+  Common in generic `AbstractSet` code that subtracts or deletes keys coming from float,
+  rational, or `Any`-typed collections (e.g. JSON/TOML/parsed inputs or `Set{Any}`):
+  `x in s` returns `true` for `2.0` (and `false` for `1.5` or `"a"`), yet `delete!(s, x)`,
+  `pop!(s, x)`, and `setdiff(s, itr)` immediately throw `MethodError` when `s` is a `BitSet`.
+maybe_intended: ""
+reproducer: |
+  bs = BitSet([1, 2])
+  2.0 in bs                         # true
+  intersect!(copy(bs), [1.5, 2.0])  # BitSet([2])
+  delete!(copy(bs), 2.0)            # MethodError: no method matching delete!(::BitSet, ::Float64)
+  delete!(copy(bs), "a")            # MethodError: no method matching delete!(::BitSet, ::String)
+  setdiff(bs, [1.5, 2.0])           # MethodError: no method matching delete!(::BitSet, ::Float64)
+  setdiff(bs, Any[1, "a"])          # MethodError: no method matching delete!(::BitSet, ::String)
+  setdiff!(copy(bs), [1.5, 2.0])    # MethodError: no method matching delete!(::BitSet, ::Float64)
+  pop!(copy(bs), 2.0)               # MethodError: no method matching pop!(::BitSet, ::Float64)
+  setdiff(Set([1, 2]), [1.5, 2.0])  # Set([1])
+output:
+  release: |
+    2.0 in bs = true, 1.5 in bs = false, "a" in bs = false
+    intersect!(copy(bs), [1.5, 2.0])  => BitSet([2])
+    intersect!(copy(bs), Any[1, "a"]) => BitSet([1])
+    delete!(copy(bs), 2.0)            => MethodError: MethodError: no method matching delete!(::BitSet, ::Float64)
+    delete!(copy(bs), "a")            => MethodError: MethodError: no method matching delete!(::BitSet, ::String)
+    setdiff(bs, [1.5, 2.0])           => MethodError: MethodError: no method matching delete!(::BitSet, ::Float64)
+    setdiff(bs, Any[1, "a"])          => MethodError: MethodError: no method matching delete!(::BitSet, ::String)
+    setdiff!(copy(bs), [1.5, 2.0])    => MethodError: MethodError: no method matching delete!(::BitSet, ::Float64)
+    pop!(copy(bs), 2.0)               => MethodError: MethodError: no method matching pop!(::BitSet, ::Float64)
+    setdiff(Set([1, 2]), [1.5, 2.0])  => Set([1])
+    setdiff(Set([1, 2]), Any[1, "a"]) => Set([2])
+    REPRODUCED bitset-delete-setdiff-non-int
+  nightly: |
+    2.0 in bs = true, 1.5 in bs = false, "a" in bs = false
+    intersect!(copy(bs), [1.5, 2.0])  => BitSet([2])
+    intersect!(copy(bs), Any[1, "a"]) => BitSet([1])
+    delete!(copy(bs), 2.0)            => MethodError: MethodError: no method matching delete!(::BitSet, ::Float64)
+    delete!(copy(bs), "a")            => MethodError: MethodError: no method matching delete!(::BitSet, ::String)
+    setdiff(bs, [1.5, 2.0])           => MethodError: MethodError: no method matching delete!(::BitSet, ::Float64)
+    setdiff(bs, Any[1, "a"])          => MethodError: MethodError: no method matching delete!(::BitSet, ::String)
+    setdiff!(copy(bs), [1.5, 2.0])    => MethodError: MethodError: no method matching delete!(::BitSet, ::Float64)
+    pop!(copy(bs), 2.0)               => MethodError: MethodError: no method matching pop!(::BitSet, ::Float64)
+    setdiff(Set([1, 2]), [1.5, 2.0])  => Set([1])
+    setdiff(Set([1, 2]), Any[1, "a"]) => Set([2])
+    REPRODUCED bitset-delete-setdiff-non-int
+reproduced: {release: true, nightly: true}
+expected: |
+  `delete!(BitSet([1, 2]), 2.0)` should remove `2` and return `BitSet([1])`,
+  `delete!(BitSet([1, 2]), "a")` should leave the set unchanged,
+  `setdiff(BitSet([1, 2]), [1.5, 2.0])` should return `BitSet([1])`,
+  `setdiff(BitSet([1, 2]), Any[1, "a"])` should return `BitSet([2])`, and
+  `pop!(BitSet([1, 2]), 2.0)` should remove and return `2`, consistent with `in`,
+  `intersect!`, and `Set`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/abstractset.jl:203-220` documents `setdiff(s, itrs...)` for arbitrary iterables
+  (explicitly illustrating `setdiff([1,2,3], [1.0, 2.0])`). `base/dict.jl:659-662` documents
+  `delete!(collection, key)` as deleting `key` if present and leaving the collection unchanged
+  otherwise. `Set` (`base/set.jl:139-164`) and `intersect!(::BitSet, itr)` satisfy this
+  contract for arbitrary element types.
+cause: |
+  `base/bitset.jl:280-281` defines `delete!` only for `Int` and `Integer`:
+      @inline delete!(s::BitSet, n::Int) = _setint!(s, n, false)
+      @inline delete!(s::BitSet, n::Integer) = _is_convertible_Int(n) ? delete!(s, Int(n)) : s
+  (and similarly `pop!` at `base/bitset.jl:261-277` only accepts `n::Integer`).
+  `setdiff!(s::AbstractSet, itr)` (`base/abstractset.jl:250-255`) calls `delete!(s, x)` for
+  every `x in itr`, throwing `MethodError` whenever `itr` yields a non-`Integer` value.
+possible_fix: |
+  Add generic `delete!(s::BitSet, x)` and `pop!(s::BitSet, x[, default])` fallbacks for
+  non-`Integer` values: if `x isa Real && isinteger(x) && _is_convertible_Int(x)` (or more
+  generally if `x` equals an `Int` `k` via `isequal`), delete `Int(x)`; otherwise leave `s`
+  unchanged (for `delete!`) or throw `KeyError(x)` / return `default` (for `pop!`).
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "BitSet delete! OR BitSet setdiff MethodError"'
+    - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "in:title BitSet"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "in:title BitSet"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "BitSet union OR BitSet delete! OR BitSet setdiff"'
+  notes: |
+    No matching upstream issue or PR found. #49463 added generic `pop!` for `AbstractSet`
+    without changing `BitSet`'s `Integer`-only `delete!`/`pop!` signatures.
+lean:
+  property: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetDeleteSetdiffNonInt.BitSetSetdiffMatchesSpec
+  theorem: JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetDeleteSetdiffNonInt.bitSetSetdiffMatchesSpec_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetDeleteSetdiffNonInt.bitSetSetdiffMatchesSpec_refuted
+    - JuliaLean.Proofs.Bugs.SetsStatisticsLinalg.BitSetDeleteSetdiffNonInt.bitSetSetdiffMatchesSpec_reasonable_refuted
+    Witness theorems: bitset_setdiff_float_methoderror, bitset_setdiff_any_methoderror in
+    JuliaLean/Proofs/Bugs/SetsStatisticsLinalg.lean.

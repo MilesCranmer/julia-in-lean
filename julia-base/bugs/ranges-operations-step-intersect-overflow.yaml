@@ -3,8 +3,8 @@ title: "StepRange intersection silently drops shared Int8 values after overflow"
 priority: P1
 kind: wrong-result
 area: Ranges
-files: [base/range.jl]
-functions: ["intersect(::StepRange, ::StepRange)"]
+files: [base/range.jl, base/multidimensional.jl]
+functions: ["intersect(::StepRange, ::StepRange)", "intersect(::CartesianIndices, ::CartesianIndices)"]
 summary: |
   Intersecting two Int8 step ranges returns an upper endpoint of 110.
   The shared value 116 is omitted even though the common step 6 fits Int8.
@@ -12,6 +12,8 @@ summary: |
   A descending example,
   intersect(Int8(120):Int8(-3):Int8(-128), Int8(-100):Int8(7):Int8(120)), starts
   at 104, which is absent from the first input.
+  On native Int ranges, an empty CartesianIndices input can also produce a
+  nonempty intersection containing a point absent from both inputs.
 likelihood: |
   Plausible for byte-sized coordinates with positive steps spanning negative
   and positive values. Input endpoints and the correct intersection all fit Int8.
@@ -29,7 +31,9 @@ output:
   nightly: |
     REPRODUCED ranges-operations-step-intersect-overflow
 reproduced: {release: true, nightly: true}
-expected: "The common progression is -100:6:116; include 116."
+expected: |
+  The common progression is -100:6:116; include 116.
+  Intersecting any region with an empty region must return an empty region.
 promised_by: |
   Intersection invariant: every element belonging to both input collections
   belongs to their intersection (intersect documentation, base/abstractset.jl).
@@ -37,12 +41,25 @@ cause: |
   base/range.jl:1263 computes stop1 - b and stop2 - b in the endpoint type.
   With b=-100, the differences 220 and 219 overflow Int8 before mod by 6.
   The resulting correction lowers the computed last shared element.
+  In the pinned source, base/range.jl:1248-1249 constructs an empty result
+  using first(r)-step(r). With first(r)=typemin(Int)+1 and step(r)=2,
+  subtraction wraps to typemax(Int), creating a nonempty progression.
+  The componentwise CartesianIndices intersection propagates that result.
 possible_fix: |
   Use widened or unsigned overflow-safe arithmetic for congruence differences;
   convert only final representable endpoints back to the promoted element type.
 duplicates:
-  issues: []
+  issues:
+    - {number: 47577, state: open, relation: duplicate}
   queries: ["issues: intersect range Int8 overflow", "issues: intersect Int8", "PRs: intersect overflow range"]
 lean:
   property: JuliaLean.Ranges.stepIntersectCompleteProp
   theorem: JuliaLean.Ranges.stepIntersectCompleteRefuted
+covers: [multidimensional-region-intersection-geometry]
+current:
+  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
+  reproduced: true
+  output: |
+    REPRODUCED ranges-operations-step-intersect-overflow
+    empty left = true; intersection contains extra point = true
+    REPRODUCED multidimensional-region-intersection-geometry

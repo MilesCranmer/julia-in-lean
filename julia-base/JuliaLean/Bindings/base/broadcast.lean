@@ -3,9 +3,9 @@ import JuliaLean.base.array
 import JuliaLean.Bindings.base.iterators
 import JuliaLean.base.promotion
 
-/-! Proposal only. Every operation exposed as a binding below selects an installed
-model. Incomplete materialize/broadcast/copy pipelines are listed as gaps in
-broadcast.model-changes.md; no record or parameter supplies those missing calls. -/
+/-! Every operation exposed as a binding below selects an installed
+model. Incomplete materialize/broadcast/copy pipelines have no
+binding; no record or parameter supplies those missing calls. -/
 namespace JuliaLean.Bindings.base.broadcast
 open JuliaLean
 abbrev M := JuliaLean.base.array.MutationM

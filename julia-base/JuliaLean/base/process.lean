@@ -2430,5 +2430,30 @@ def m777 : String := "String"
 /-- Generated indexed Cmd methods, `base/process.jl:778-780`. -/
 def m779 (command : CmdM) (index : Nat) : Option JuliaLean.ShellCmd.JS := command.exec[index]?
 
+def cmdFirstIndex (_command : CmdM) : Int := 1
+
+def cmdLastIndex (command : CmdM) : Int := command.exec.length
+
+def cmdKeys (command : CmdM) : List Int :=
+  (List.range command.exec.length).map fun i => Int.ofNat i + 1
+
+def cmdArgument (command : CmdM) (index : Int) : Option JuliaLean.ShellCmd.JS :=
+  if index < 1 then none else m779 command (index - 1).toNat
+
+def cmdGetindex (command : CmdM) (index : Int) : Jl JuliaLean.ShellCmd.JS :=
+  match cmdArgument command index with
+  | some arg => .ok arg
+  | none => .error .boundsError
+
+def cmdFirst (command : CmdM) : Jl JuliaLean.ShellCmd.JS :=
+  cmdGetindex command (cmdFirstIndex command)
+
+def cmdLast (command : CmdM) : Jl JuliaLean.ShellCmd.JS :=
+  cmdGetindex command (cmdLastIndex command)
+
+def cmdIterate (command : CmdM) (state : JInt .i64 := JInt.lit .i64 1) :
+    Option (JuliaLean.ShellCmd.JS × JInt .i64) :=
+  (cmdArgument command state.val).map fun arg => (arg, state + JInt.lit .i64 1)
+
 
 end JuliaLean.Streams.Methods.Process

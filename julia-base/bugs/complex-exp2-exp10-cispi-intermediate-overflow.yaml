@@ -1,0 +1,89 @@
+id: complex-exp2-exp10-cispi-intermediate-overflow
+title: "Complex exp2, exp10, and cispi overflow finite components through an intermediate scalar magnitude"
+priority: P2
+kind: wrong-result
+area: Complex
+files: [base/complex.jl, base/special/exp.jl]
+functions: ["exp2(::ComplexF64)", "exp10(::ComplexF64)", "cispi(::ComplexF64)"]
+summary: |
+  exp2(1024.0 + 1.0im), exp10(308.3 + 1.0im), and
+  cispi(0.25 - 226.0im) return infinite components although all mathematical
+  components fit in Float64. Their 256-bit BigFloat references round to finite
+  values between 1.14e308 and 1.58e308. cispi(0.0 - 227.0im) also returns an
+  unnecessary NaN imaginary component where the exact phase makes it zero.
+likelihood: |
+  The real parts of the exponential inputs and the imaginary part of the cispi
+  input are near their Float64 overflow thresholds, but the demonstrated values
+  are ordinary finite numbers with order-one phases. Scientific code that uses
+  complex exponentials near the dynamic-range limit can reach these cases.
+maybe_intended: |
+  Overflow of the scalar magnitude is expected. Each completed complex
+  component is representable because its sine or cosine factor reduces that
+  magnitude, so overflowing every component is avoidable.
+reproducer: |
+  exp2(complex(1024.0, 1.0))
+  exp10(complex(308.3, 1.0))
+  cispi(complex(0.25, -226.0))
+  Compare each result with the same function evaluated in Complex{BigFloat} at
+  256-bit precision and converted component-wise to ComplexF64.
+output:
+  release: |
+    exp2(1024.0 + 1.0im) = Inf + Inf*im; expected = 1.3828554920510428e308 + 1.1486562998718845e308im
+    exp2(10.0 + 1.0im) = 787.7006349967074 + 654.296346945162im; expected = 787.7006349967074 + 654.296346945162im
+    exp10(308.3 + 1.0im) = -Inf + Inf*im; expected = -1.33323729208806e308 + 1.4844359294091738e308im
+    exp10(10.0 + 1.0im) = -6.6820151019031315e9 + 7.439803369574931e9im; expected = -6.68201510190313e9 + 7.439803369574932e9im
+    cispi(0.25 - 226.0im) = Inf + Inf*im; expected = 1.5795776147259076e308 + 1.5795776147259076e308im
+    cispi(0.25 + 1.0im) = 0.030556854645954562 + 0.03055685464595456im; expected = 0.030556854645954555 + 0.030556854645954555im
+    cispi(0.0 - 227.0im) = Inf + NaN*im; expected = Inf + 0.0im
+    REPRODUCED complex-exp2-exp10-cispi-intermediate-overflow
+  nightly: |
+    exp2(1024.0 + 1.0im) = Inf + Inf*im; expected = 1.3828554920510428e308 + 1.1486562998718845e308im
+    exp2(10.0 + 1.0im) = 787.7006349967074 + 654.296346945162im; expected = 787.7006349967074 + 654.296346945162im
+    exp10(308.3 + 1.0im) = -Inf + Inf*im; expected = -1.33323729208806e308 + 1.4844359294091738e308im
+    exp10(10.0 + 1.0im) = -6.6820151019031315e9 + 7.439803369574931e9im; expected = -6.68201510190313e9 + 7.439803369574932e9im
+    cispi(0.25 - 226.0im) = Inf + Inf*im; expected = 1.5795776147259076e308 + 1.5795776147259076e308im
+    cispi(0.25 + 1.0im) = 0.030556854645954562 + 0.030556854645954562im; expected = 0.030556854645954555 + 0.030556854645954555im
+    cispi(0.0 - 227.0im) = Inf + NaN*im; expected = Inf + 0.0im
+    REPRODUCED complex-exp2-exp10-cispi-intermediate-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  The three primary calls should return the finite ComplexF64 components shown
+  by the BigFloat references. The integer-phase cispi call may overflow its real
+  component, but its exactly zero imaginary component should remain zero.
+promised_by: |
+  base/special/exp.jl:352-388 at f755f49a defines exp2 and exp10 as 2^x and
+  10^x. base/complex.jl:598-623 defines cispi as the more accurate cis(pi*x).
+  These definitions give the finite component-wise BigFloat references above.
+cause: |
+  base/complex.jl:775-788 computes the scalar magnitudes exp2(real(z)) and
+  exp10(real(z)) before multiplying by sine and cosine of the phase. Lines
+  620-623 similarly compute exp(-pi*imag(z)) before multiplying by sincospi.
+  The scalar magnitude overflows first, so finite factors produce infinities
+  and an exact zero phase factor produces Inf*0 = NaN.
+possible_fix: |
+  Keep each exponential as a scaled mantissa and exponent, multiply the
+  trigonometric factors by the mantissa, and restore the exponent separately
+  for each component. Preserve exact zero phase factors before scaling.
+duplicates:
+  issues:
+    - {number: 5521, state: closed, relation: related}
+    - {number: 22095, state: closed, relation: related}
+  prs:
+    - {number: 6539, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "exp2" "Complex" "overflow"'
+    - 'repo:JuliaLang/julia "exp10" "Complex" "overflow"'
+    - 'repo:JuliaLang/julia "cispi" "Complex" "overflow"'
+    - 'repo:JuliaLang/julia "complex" "finite components" "overflow" "exponential"'
+    - 'repo:JuliaLang/julia "complex exp" "overflow"'
+  notes: |
+    No exact duplicate was identified. Issue 5521 and PR 6539 concern complex
+    exp and expm1 special cases. Issue 22095 concerns sincos for nonstandard
+    numeric types. The reports complex-exp-intermediate-overflow and
+    complex-cis-spurious-nan have the same failure class in different public
+    functions; complex-exp10-phase-overflow concerns overflow of the phase
+    rather than the scalar magnitude.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

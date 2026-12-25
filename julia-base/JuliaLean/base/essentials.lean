@@ -3294,7 +3294,7 @@ def resolveInWorld {W G R : Type} (toUInt : W → Except Exc G)
 
 end JuliaLean.base.essentials
 
-namespace JuliaLean.base.essentials.Archive20261101PrimitiveNot
+namespace JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot
 
 /-- Bind the existing runtime intrinsic, using the established one-bit Bool
 representation used by base.bool.boolBits/boolFromBits; this is a representation
@@ -3318,7 +3318,7 @@ Julia source: base/essentials.jl:1294 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -/
 def notBool (x : Bool) : Bool := notIntBool x
 
-end JuliaLean.base.essentials.Archive20261101PrimitiveNot
+end JuliaLean.base.essentials.ArchiveSectionAPrimitiveNot
 
 namespace JuliaLean.base.essentials.Models1Group18
 
@@ -4785,7 +4785,7 @@ structure LengthOps (m : Type → Type) (A D R : Type) where
   prod : D → m R
 
 /-- Obtain the size once, then call the product selected by its returned type.
-This adds effects and the full result domain to the frozen pure abstraction.
+This adds effects and the full result domain to the pure abstraction.
 Julia source: base/essentials.jl:13. -/
 -- Source: base/essentials.jl:13-13 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 -- length(t::AbstractArray) = (@inline; prod(size(t)))

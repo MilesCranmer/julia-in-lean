@@ -1,0 +1,108 @@
+id: arraymath-rot180-structured-matrix
+title: "rot180(A) and rotl90(A, 2) throw ArgumentError on structured matrices because rot180 calls 1-arg similar(A)"
+priority: P2
+kind: wrong-exception
+area: ArrayMath
+files: [base/arraymath.jl]
+functions: ["rot180(A::AbstractMatrix)", "rotl90(A::AbstractMatrix, k::Integer)", "rotr90(A::AbstractMatrix, k::Integer)"]
+summary: |
+  Calling rot180(A), rotl90(A, 2), or rotr90(A, 2) throws ArgumentError on
+  structured matrices including UpperTriangular, LowerTriangular,
+  UnitUpperTriangular, UnitLowerTriangular, Symmetric, Hermitian, Bidiagonal,
+  SymTridiagonal, and UpperHessenberg. For example, with
+  U = UpperTriangular([1 2; 0 3]), rotl90(U), rotr90(U), rotl90(rotl90(U)), and
+  rot180(Matrix(U)) all succeed (giving [3 0; 2 1] for 180 degrees), whereas
+  rot180(U) and rotl90(U, 2) throw ArgumentError. Unlike rotl90(A) and
+  rotr90(A), which allocate B = similar(A, (ind2, ind1)) (yielding a dense
+  Matrix for structured inputs), rot180(A) calls 1-arg B = similar(A), which
+  preserves the structured matrix type and fails when writing rotated entries
+  outside the wrapper's structural pattern or into read-only off-diagonal slots.
+likelihood: |
+  Any code rotating a LinearAlgebra structured matrix by 180 degrees (directly
+  via rot180 or via rotl90(A, k) / rotr90(A, k) with k == 2 mod 4) fails
+  immediately with ArgumentError, even though k == 0, 1, 3 all succeed.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  U = UpperTriangular([1 2; 0 3])
+  rotl90(rotl90(U))   # [3 0; 2 1]
+  rot180(Matrix(U))   # [3 0; 2 1]
+  rot180(U)           # ArgumentError
+  rotl90(U, 2)        # ArgumentError
+  rot180(Symmetric([1 2; 2 3]))           # ArgumentError
+  rot180(Bidiagonal([1, 2], [3], :U))     # ArgumentError
+output:
+  release: |
+    rotl90(U)         = [2 3; 1 0]
+    rotl90(rotl90(U)) = [3 0; 2 1]
+    rot180(Matrix(U)) = [3 0; 2 1]
+    rot180(U)         = ArgumentError: ArgumentError: cannot set index (2, 1) in the lower triangular part of an UpperTriangular matrix to a nonzero value (2)
+    rotl90(U, 2)      = ArgumentError: ArgumentError: cannot set index (2, 1) in the lower triangular part of an UpperTriangular matrix to a nonzero value (2)
+    rot180(S)         = ArgumentError: ArgumentError: Cannot set a non-diagonal index in a symmetric matrix
+    rot180(B)         = ArgumentError: ArgumentError: cannot set entry (2, 1) off the upper bidiagonal band to a nonzero value 3
+    REPRODUCED arraymath-rot180-structured-matrix
+  nightly: |
+    rotl90(U)         = [2 3; 1 0]
+    rotl90(rotl90(U)) = [3 0; 2 1]
+    rot180(Matrix(U)) = [3 0; 2 1]
+    rot180(U)         = ArgumentError: ArgumentError: cannot set index (2, 1) in the lower triangular part of an UpperTriangular matrix to a nonzero value (2)
+    rotl90(U, 2)      = ArgumentError: ArgumentError: cannot set index (2, 1) in the lower triangular part of an UpperTriangular matrix to a nonzero value (2)
+    rot180(S)         = ArgumentError: ArgumentError: Cannot set a non-diagonal index in a symmetric matrix
+    rot180(B)         = ArgumentError: ArgumentError: cannot set entry (2, 1) off the upper bidiagonal band to a nonzero value 3
+    REPRODUCED arraymath-rot180-structured-matrix
+reproduced: {release: true, nightly: true}
+expected: |
+  rot180(A) and rotl90(A, 2) should return the 180-degree rotated matrix
+  matching rotl90(rotl90(A)) and rot180(Matrix(A)), e.g. [3 0; 2 1] for
+  UpperTriangular([1 2; 0 3]).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/arraymath.jl:192-207 documents rot180(A) as rotating any AbstractMatrix
+  by 180 degrees, and base/arraymath.jl:219-257 defines rotl90(A, k) as
+  rotating A counterclockwise 90 degrees k times, dispatching k == 2 to
+  rot180(A). rotl90(A) (line 156) and rotr90(A) (line 184) both use
+  similar(A, (ind2, ind1)) and succeed on all structured matrices.
+cause: |
+  base/arraymath.jl:209-217 defines:
+      function rot180(A::AbstractMatrix)
+          B = similar(A)
+          ind1, ind2 = axes(A,1), axes(A,2)
+          m, n = first(ind1)+last(ind1), first(ind2)+last(ind2)
+          for j=ind2, i=ind1
+              B[m-i,n-j] = A[i,j]
+          end
+          return B
+      end
+  Unlike rotl90 (line 156) and rotr90 (line 184), which pass an axes tuple to
+  similar(A, (ind2, ind1)), rot180 calls 1-arg similar(A). For LinearAlgebra
+  structured matrices, similar(A) returns the same structured wrapper rather
+  than a mutable dense Matrix. Writing B[m-i, n-j] = A[i, j] then violates the
+  wrapper's structural constraints (for example rotating UpperTriangular 180
+  degrees puts nonzero entries in the lower triangle, and Symmetric/Hermitian
+  reject off-diagonal setindex!).
+possible_fix: |
+  Allocate B with axes passed to similar, matching rotl90 and rotr90:
+      ind1, ind2 = axes(A)
+      B = similar(A, (ind1, ind2))
+  (And optionally define specialized structure-preserving rot180 methods in
+  LinearAlgebra, e.g. returning LowerTriangular for UpperTriangular.)
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --search "rot180"'
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "rot180"'
+    - 'gh pr list -R JuliaLang/julia --state all --search "rot180"'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "rot180"'
+  notes: |
+    No matching upstream issue or PR found. Closed LinearAlgebra.jl#167 (2015)
+    was about missing 1-arg rot(::AbstractMatrix) fallbacks, not rot180's
+    1-arg similar(A) allocation bug.
+lean:
+  property: JuliaLean.Proofs.Bugs.ArraysAndCollections.Rot180StructuredMatrix.Rot180UpperTriMatchesRotl90Twice
+  theorem: JuliaLean.Proofs.Bugs.ArraysAndCollections.Rot180StructuredMatrix.rot180UpperTriMatchesRotl90Twice_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.Rot180StructuredMatrix.rot180UpperTriMatchesRotl90Twice_refuted
+    - JuliaLean.Proofs.Bugs.ArraysAndCollections.Rot180StructuredMatrix.rot180UpperTriMatchesRotl90Twice_reasonable_refuted
+    Witness theorem: rot180_upperTri_2x2_fails in
+    JuliaLean/Proofs/Bugs/ArraysAndCollections.lean.

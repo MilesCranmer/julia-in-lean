@@ -5,17 +5,17 @@ base/errorshow.jl	33	33	show_index	show_index(io::IO, x::Slice)	modelled	errorsh
 base/errorshow.jl	34	34	show_index	show_index(io::IO, x::LogicalIndex)	modelled	errorshow-index-forwarding-errors	showIndexLogical selects the original mask payload's summary method without restricting the result.
 base/errorshow.jl	35	35	show_index	show_index(io::IO, x::OneTo)	modelled	errorshow-oneto-rendering-failure	showIndexOneTo retains every Integer stop type and open printing inside the installed variadic print protocol.
 base/errorshow.jl	36	36	show_index	show_index(io::IO, x::Colon)	modelled	errorshow-colon-index-text	showIndexColon uses the installed literal-character byte print path.
-base/errorshow.jl	38	44	showerror	showerror(io::IO, ex::Meta.ParseError)	todo		
+base/errorshow.jl	38	44	showerror	showerror(io::IO, ex::Meta.ParseError)	modelled	errorshow-extended-parse-detail	A present detail bypasses fallback representation and preserves its renderer effects.
 base/errorshow.jl	46	53	showerror	showerror(io::IO, ex::Core.TypeNameError)	modelled	errorshow-typename-error-text	Existing showTypeNameError retains the built-in union classification and exact literal branch order.
-base/errorshow.jl	55	76	showerror	showerror(io::IO, ex::BoundsError)	todo		
-base/errorshow.jl	78	105	showerror	showerror(io::IO, ex::TypeError)	todo		
+base/errorshow.jl	55	76	showerror	showerror(io::IO, ex::BoundsError)	modelled	errorshow-extended-bounds-traversal	Effectful index enumeration preserves already printed bytes when iteration throws.
+base/errorshow.jl	78	105	showerror	showerror(io::IO, ex::TypeError)	modelled	errorshow-extended-bool-typeerror	Boolean expectation displays the actual type before invoking the registered hint.
 base/errorshow.jl	107	113	showerror	showerror(io::IO, ex, bt; backtrace=true)	modelled	errorshow-backtrace-finally-effects	showErrorBacktraceWith implements finally on normal and exceptional paths while preserving the renderer's arbitrary raw return.
-base/errorshow.jl	115	119	showerror	showerror(io::IO, ex::LoadError, bt; backtrace=true)	todo		
-base/errorshow.jl	120	120	showerror	showerror(io::IO, ex::LoadError)	todo		
+base/errorshow.jl	115	119	showerror	showerror(io::IO, ex::LoadError, bt; backtrace=true)	modelled	errorshow-extended-load-failure	Nested renderer failure propagates before location formatting.
+base/errorshow.jl	120	120	showerror	showerror(io::IO, ex::LoadError)	modelled	errorshow-extended-load-failure	The two-argument renderer supplies an empty backtrace with the default keyword.
 base/errorshow.jl	122	126	showerror	showerror(io::IO, ex::InitError, bt; backtrace=true)	modelled	errorshow-initerror-rendering-failure	Existing showInitError preserves prefix, open wrapped-error rendering and module-symbol suffix in source order.
 base/errorshow.jl	127	127	showerror	showerror(io::IO, ex::InitError)	modelled	errorshow-initerror-default-rendering-failure	showInitErrorDefaultNative closes the typed renderer with an actual empty frame vector and default true backtrace keyword.
-base/errorshow.jl	129	143	showerror	showerror(io::IO, ex::DomainError)	todo		
-base/errorshow.jl	145	158	showerror	showerror(io::IO, ex::SystemError)	todo		
+base/errorshow.jl	129	143	showerror	showerror(io::IO, ex::DomainError)	modelled	errorshow-extended-diagnostic-branches	The scalar route writes the value without constructing the array IO context.
+base/errorshow.jl	145	158	showerror	showerror(io::IO, ex::SystemError)	modelled	errorshow-extended-diagnostic-branches	Without extra information the selected strerror bytes follow the fixed prefix.
 base/errorshow.jl	160	160	showerror	showerror(io::IO, ::DivideError)	modelled	errorshow-errorshow-l160-v2	Existing showDivideError matches the pinned literal and installed String print path.
 base/errorshow.jl	161	161	showerror	showerror(io::IO, ::StackOverflowError)	modelled	errorshow-stackoverflow-text	Existing showStackOverflowError matches the pinned diagnostic literal and String print path.
 base/errorshow.jl	162	162	showerror	showerror(io::IO, ::UndefRefError)	modelled	errorshow-errorshow-l162-v2	Existing showUndefRefError matches the pinned literal and installed String print path.
@@ -28,68 +28,68 @@ base/errorshow.jl	170	170	showerror	showerror(io::IO, ex::DimensionMismatch)	mod
 base/errorshow.jl	171	171	showerror	showerror(io::IO, ex::AssertionError)	modelled	errorshow-labelled-message-text	showAssertionErrorWith retains arbitrary AbstractString printing inside the installed lock/finally variadic print protocol.
 base/errorshow.jl	172	172	showerror	showerror(io::IO, ex::OverflowError)	modelled	errorshow-labelled-message-text	showOverflowErrorWith retains arbitrary AbstractString printing inside the installed lock/finally variadic print protocol.
 base/errorshow.jl	174	175	showerror	showerror(io::IO, ex::UndefKeywordError)	modelled	errorshow-errorshow-l174-v2	Existing showUndefKeywordError preserves the Symbol bytes between the source diagnostic literals.
-base/errorshow.jl	177	190	showerror	showerror(io::IO, ex::UndefVarError)	todo		
-base/errorshow.jl	192	205	showerror	showerror(io::IO, ex::InexactError)	todo		
+base/errorshow.jl	177	190	showerror	showerror(io::IO, ex::UndefVarError)	modelled	errorshow-extended-diagnostic-branches	Static-parameter scope selects its own text without displaying a module.
+base/errorshow.jl	192	205	showerror	showerror(io::IO, ex::InexactError)	modelled	errorshow-extended-diagnostic-branches	A target matching the function name avoids duplicate type text.
 base/errorshow.jl	207	209	showerror	showerror(io::IO, ex::CanonicalIndexError)	modelled	errorshow-canonical-index-rendering-failure	Existing showCanonicalIndexError preserves String function bytes, arbitrary payload printing and the installed variadic print protocol.
-base/errorshow.jl	213	213	typesof	typesof(@nospecialize args...)	todo		
-base/errorshow.jl	215	233	print_with_compare	print_with_compare(io::IO, @nospecialize(a::DataType), @nospecialize(b::DataType), color::Symbol)	todo		
+base/errorshow.jl	213	213	typesof	typesof(@nospecialize args...)	modelled	errorshow-extended-typesof-order	Core.Typeof maps over the arguments in order before construction of the tuple type.
+base/errorshow.jl	215	233	print_with_compare	print_with_compare(io::IO, @nospecialize(a::DataType), @nospecialize(b::DataType), color::Symbol)	modelled	errorshow-extended-different-datatype-name	Distinct datatype names style the left type as a whole value.
 base/errorshow.jl	235	241	print_with_compare	print_with_compare(io::IO, @nospecialize(a), @nospecialize(b), color::Symbol)	modelled	errorshow-print-with-compare-selection-effects	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.printWithCompareAny; reviewed against Julia f755f49.
-base/errorshow.jl	243	258	show_convert_error	show_convert_error(io::IO, ex::MethodError, arg_types_param)	todo		
-base/errorshow.jl	260	409	showerror	showerror(io::IO, ex::MethodError)	todo		
-base/errorshow.jl	411	415	showerror	showerror(io::IO, exc::FieldError)	todo		
+base/errorshow.jl	243	258	show_convert_error	show_convert_error(io::IO, ex::MethodError, arg_types_param)	modelled	errorshow-extended-convert-invalid-target	The invalid-target diagnostic does not read a second argument type.
+base/errorshow.jl	260	409	showerror	showerror(io::IO, ex::MethodError)	modelled	errorshow-extended-ambiguity-dispatch	An ambiguous call preserves the original methods and argument types.
+base/errorshow.jl	411	415	showerror	showerror(io::IO, exc::FieldError)	modelled	errorshow-extended-field-hints	Type and field bytes appear before hint text.
 base/errorshow.jl	417	417	striptype	striptype(::Type{T}) where {T}	modelled	errorshow-striptype-classification	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.striptypeType; reviewed against Julia f755f49.
 base/errorshow.jl	418	418	striptype	striptype(::Any)	modelled	errorshow-striptype-classification	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.striptypeAny; reviewed against Julia f755f49.
-base/errorshow.jl	420	446	showerror_ambiguous	showerror_ambiguous(io::IO, meths, f, args::Type)	todo		
+base/errorshow.jl	420	446	showerror_ambiguous	showerror_ambiguous(io::IO, meths, f, args::Type)	modelled	errorshow-extended-ambiguity-header	The header precedes the optional candidate and resolution text.
 base/errorshow.jl	450	456	showerror_nostdio	showerror_nostdio(@nospecialize(err), msg::AbstractString)	modelled	errorshow-no-stdio-call-effects	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.showErrorNoStdio; reviewed against Julia f755f49.
 base/errorshow.jl	458	458	stacktrace_expand_basepaths	stacktrace_expand_basepaths()::Bool	modelled	errorshow-stacktrace-environment-options	stacktraceExpandBasepathsNative binds the installed Base environment parser with default false; prior generic API retained.
 base/errorshow.jl	459	459	stacktrace_contract_userdir	stacktrace_contract_userdir()::Bool	modelled	errorshow-stacktrace-environment-options	stacktraceContractUserdirNative binds the installed Base environment parser with default true; prior generic API retained.
 base/errorshow.jl	460	460	stacktrace_linebreaks	stacktrace_linebreaks()::Bool	modelled	errorshow-stacktrace-environment-options	stacktraceLinebreaksNative binds the installed Base environment parser with default false; prior generic API retained.
 base/errorshow.jl	461	461	stacktrace_full_loading	stacktrace_full_loading()::Bool	modelled	errorshow-stacktrace-environment-options	stacktraceFullLoadingNative binds the installed Base environment parser with default false; prior generic API retained.
-base/errorshow.jl	466	493	show_type_diff	show_type_diff(io::IO, @nospecialize(sig), @nospecialize(called), use_color::Bool, top_level::Bool=true)	todo		
-base/errorshow.jl	495	501	show_separator	show_separator(io::IO, use_color::Bool)	todo		
-base/errorshow.jl	503	511	show_type_match	show_type_match(io::IO, @nospecialize(ty), use_color::Bool)	todo		
-base/errorshow.jl	513	543	show_namedtuple_diff	show_namedtuple_diff(io::IO, @nospecialize(sig), @nospecialize(called), use_color::Bool, top_level::Bool)	todo		
-base/errorshow.jl	550	574	descend_params	descend_params(io::IO, @nospecialize(sig), @nospecialize(called))	todo		
-base/errorshow.jl	576	590	show_type_mismatch	show_type_mismatch(io::IO, @nospecialize(ty), use_color::Bool, top_level::Bool)	todo		
-base/errorshow.jl	592	601	_resolves_to_self	_resolves_to_self(tn::Core.TypeName)	todo		
-base/errorshow.jl	603	654	show_shadowed_type_hint	show_shadowed_type_hint(io::IO, @nospecialize(f), san_arg_types_param::Vector{Any})	todo		
-base/errorshow.jl	656	869	show_method_candidates	show_method_candidates(io::IO, ex::MethodError, kwargs=[])	todo		
-base/errorshow.jl	887	889	get_stacktrace_color	get_stacktrace_color(key, colordict=STACKTRACE_FIXEDCOLORS, colorcycler=STACKTRACE_MODULECOLORS)	todo		
-base/errorshow.jl	893	956	_backtrace_find_and_remove_cycles	_backtrace_find_and_remove_cycles(t)	todo		
-base/errorshow.jl	958	992	_backtrace_print_repetition_closings!	_backtrace_print_repetition_closings!(io::IO, i, current_cycles, frame_counter, max_nested_cycles, nactive_cycles, ndigits_max; prefix = nothing)	todo		
-base/errorshow.jl	994	1031	show_processed_backtrace	show_processed_backtrace(io::IO, trace::Vector, num_frames::Int, repeated_cycles::Vector{NTuple{3, Int}}, max_nested_cycles::Int; print_linebreaks::Bool, prefix = nothing)	todo		
-base/errorshow.jl	1036	1045	print_stackframe	print_stackframe(io, i, frame::StackFrame, ndigits_max::Int, max_nested_cycles::Int, nactive_cycles::Int, ncycle_starts::Int, modulecolordict, modulecolorcycler; prefix = nothing)	todo		
-base/errorshow.jl	1048	1055	parentmodule_before_main	parentmodule_before_main(m::Module)	todo		
-base/errorshow.jl	1056	1056	parentmodule_before_main	parentmodule_before_main(x)	todo		
-base/errorshow.jl	1059	1100	print_stackframe	print_stackframe(io, i, frame::StackFrame, ndigits_max::Int, max_nested_cycles::Int, nactive_cycles::Int, ncycle_starts::Int, modulecolor; prefix = nothing)	todo		
-base/errorshow.jl	1102	1124	print_module_path_file	print_module_path_file(io, modul, file, line, col = 0; modulecolor = :light_black, digit_align_width = 0)	todo		
-base/errorshow.jl	1145	1188	show_backtrace	show_backtrace(io::IO, t::Vector; prefix = nothing)	todo		
-base/errorshow.jl	1190	1210	_backtrace_collapse_and_count_repeated_frames	_backtrace_collapse_and_count_repeated_frames(frames::Vector{StackFrame})	todo		
-base/errorshow.jl	1212	1229	_backtrace_remove_kwcall_frames!	_backtrace_remove_kwcall_frames!(trace)	todo		
-base/errorshow.jl	1233	1267	_backtrace_simplify_include_frames!	_backtrace_simplify_include_frames!(trace)	todo		
-base/errorshow.jl	1283	1301	_is_loading_frame	_is_loading_frame(frame::StackFrame)	todo		
-base/errorshow.jl	1303	1303	_is_loading_anchor	_is_loading_anchor(frame::StackFrame)	todo		
-base/errorshow.jl	1309	1344	_backtrace_simplify_loading_frames!	_backtrace_simplify_loading_frames!(trace)	todo		
-base/errorshow.jl	1347	1408	_backtrace_collapse_repeated_locations!	_backtrace_collapse_repeated_locations!(trace)	todo		
-base/errorshow.jl	1410	1413	process_backtrace	process_backtrace(t::Vector{StackFrame})	todo		
-base/errorshow.jl	1415	1421	process_backtrace	process_backtrace(tracecount::Vector{Any})	todo		
-base/errorshow.jl	1423	1436	show_exception_stack	show_exception_stack(io::IO, stack)	todo		
-base/errorshow.jl	1439	1446	show	show(io::IO, ip::InterpreterIP)	todo		
+base/errorshow.jl	466	493	show_type_diff	show_type_diff(io::IO, @nospecialize(sig), @nospecialize(called), use_color::Bool, top_level::Bool=true)	modelled	errorshow-extended-nondatatype-diff	Ineligible signature types take the whole-type mismatch route.
+base/errorshow.jl	495	501	show_separator	show_separator(io::IO, use_color::Bool)	modelled	errorshow-extended-uncolored-type	Uncolored separator writes exactly comma and space.
+base/errorshow.jl	503	511	show_type_match	show_type_match(io::IO, @nospecialize(ty), use_color::Bool)	modelled	errorshow-extended-uncolored-type	Uncolored type output writes the result of the installed printer without color text.
+base/errorshow.jl	513	543	show_namedtuple_diff	show_namedtuple_diff(io::IO, @nospecialize(sig), @nospecialize(called), use_color::Bool, top_level::Bool)	modelled	errorshow-extended-nondatatype-diff	A signature without a DataType representation is rejected before output.
+base/errorshow.jl	550	574	descend_params	descend_params(io::IO, @nospecialize(sig), @nospecialize(called))	modelled	errorshow-extended-nondatatype-diff	Non-DataType and non-TypeEq signatures cannot descend into parameters.
+base/errorshow.jl	576	590	show_type_mismatch	show_type_mismatch(io::IO, @nospecialize(ty), use_color::Bool, top_level::Bool)	modelled	errorshow-extended-plain-mismatch	The uncolored route preserves outer and nested annotation syntax.
+base/errorshow.jl	592	601	_resolves_to_self	_resolves_to_self(tn::Core.TypeName)	modelled	errorshow-extended-no-module-resolution	An undefined module bypasses binding lookup.
+base/errorshow.jl	603	654	show_shadowed_type_hint	show_shadowed_type_hint(io::IO, @nospecialize(f), san_arg_types_param::Vector{Any})	modelled	errorshow-extended-no-shadowed-methods	A callable with no methods emits no hints.
+base/errorshow.jl	656	869	show_method_candidates	show_method_candidates(io::IO, ex::MethodError, kwargs=[])	modelled	errorshow-extended-builtin-candidates	The built-in route does not attempt to print candidates after successful type inspection.
+base/errorshow.jl	887	889	get_stacktrace_color	get_stacktrace_color(key, colordict=STACKTRACE_FIXEDCOLORS, colorcycler=STACKTRACE_MODULECOLORS)	modelled	errorshow-extended-cached-color	A cache hit returns the stored color without advancing the cycler.
+base/errorshow.jl	893	956	_backtrace_find_and_remove_cycles	_backtrace_find_and_remove_cycles(t)	modelled	errorshow-extended-empty-traces	An empty trace yields no cycles, frames or nesting.
+base/errorshow.jl	958	992	_backtrace_print_repetition_closings!	_backtrace_print_repetition_closings!(io::IO, i, current_cycles, frame_counter, max_nested_cycles, nactive_cycles, ndigits_max; prefix = nothing)	modelled	errorshow-extended-cycle-layout-empty	With no active closings, both counters are preserved.
+base/errorshow.jl	994	1031	show_processed_backtrace	show_processed_backtrace(io::IO, trace::Vector, num_frames::Int, repeated_cycles::Vector{NTuple{3, Int}}, max_nested_cycles::Int; print_linebreaks::Bool, prefix = nothing)	modelled	errorshow-extended-cycle-layout-empty	An empty processed trace prints only the optional prefix and header.
+base/errorshow.jl	1036	1045	print_stackframe	print_stackframe(io, i, frame::StackFrame, ndigits_max::Int, max_nested_cycles::Int, nactive_cycles::Int, ncycle_starts::Int, modulecolordict, modulecolorcycler; prefix = nothing)	modelled	errorshow-extended-unknown-module-color	The unknown-module path bypasses color storage.
+base/errorshow.jl	1048	1055	parentmodule_before_main	parentmodule_before_main(m::Module)	modelled	errorshow-extended-child-of-main	The module walk stops before Main.
+base/errorshow.jl	1056	1056	parentmodule_before_main	parentmodule_before_main(x)	modelled	errorshow-extended-child-of-main	The object overload starts with the object's parent module.
+base/errorshow.jl	1059	1100	print_stackframe	print_stackframe(io, i, frame::StackFrame, ndigits_max::Int, max_nested_cycles::Int, nactive_cycles::Int, ncycle_starts::Int, modulecolor; prefix = nothing)	modelled	errorshow-extended-unknown-module-color	The layout receives the default color for an unknown module.
+base/errorshow.jl	1102	1124	print_module_path_file	print_module_path_file(io, modul, file, line, col = 0; modulecolor = :light_black, digit_align_width = 0)	modelled	errorshow-extended-hidden-path-module	An explicitly disabled module color omits the optional module.
+base/errorshow.jl	1145	1188	show_backtrace	show_backtrace(io::IO, t::Vector; prefix = nothing)	modelled	errorshow-extended-empty-traces	An empty processed trace has no output on a plain stream.
+base/errorshow.jl	1190	1210	_backtrace_collapse_and_count_repeated_frames	_backtrace_collapse_and_count_repeated_frames(frames::Vector{StackFrame})	modelled	errorshow-extended-empty-traces	No repeat counts or frames on empty input.
+base/errorshow.jl	1212	1229	_backtrace_remove_kwcall_frames!	_backtrace_remove_kwcall_frames!(trace)	modelled	errorshow-extended-empty-traces	The empty keyword-frame filter returns empty.
+base/errorshow.jl	1233	1267	_backtrace_simplify_include_frames!	_backtrace_simplify_include_frames!(trace)	modelled	errorshow-extended-empty-traces	The include filter preserves the empty trace.
+base/errorshow.jl	1283	1301	_is_loading_frame	_is_loading_frame(frame::StackFrame)	modelled	errorshow-extended-user-loading-frame	Frames from known non-Base modules are never removed as loading machinery.
+base/errorshow.jl	1303	1303	_is_loading_anchor	_is_loading_anchor(frame::StackFrame)	modelled	errorshow-extended-loading-anchors	Anchor classification uses the three entry-point symbols.
+base/errorshow.jl	1309	1344	_backtrace_simplify_loading_frames!	_backtrace_simplify_loading_frames!(trace)	modelled	errorshow-extended-full-loading	The full loading option preserves every input frame and count.
+base/errorshow.jl	1347	1408	_backtrace_collapse_repeated_locations!	_backtrace_collapse_repeated_locations!(trace)	modelled	errorshow-extended-empty-traces	The empty trace requires no location comparisons.
+base/errorshow.jl	1410	1413	process_backtrace	process_backtrace(t::Vector{StackFrame})	modelled	errorshow-extended-process-empty	Empty input stays empty with full loading frames enabled.
+base/errorshow.jl	1415	1421	process_backtrace	process_backtrace(tracecount::Vector{Any})	modelled	errorshow-extended-process-empty	Empty counted input stays empty with full loading frames enabled.
+base/errorshow.jl	1423	1436	show_exception_stack	show_exception_stack(io::IO, stack)	modelled	errorshow-extended-stack-latest-first	Latest diagnostic appears first, followed by the caused-by separator and the previous diagnostic.
+base/errorshow.jl	1439	1446	show	show(io::IO, ip::InterpreterIP)	modelled	errorshow-extended-top-level-interpreter	The top-level route omits the code renderer and prints the module with the converted statement index.
 base/errorshow.jl	1451	1458	noncallable_number_hint_handler	noncallable_number_hint_handler(io, ex, arg_types, kwargs)	modelled	errorshow-noncallable-number-hint-effects	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.noncallableNumberHint; reviewed against Julia f755f49.
-base/errorshow.jl	1468	1483	nonsetable_type_hint_handler	nonsetable_type_hint_handler(io, ex, arg_types, kwargs)	todo		
-base/errorshow.jl	1489	1495	string_concatenation_hint_handler	string_concatenation_hint_handler(@nospecialize(io::IO), ex::MethodError, arg_types::Vector{Any}, kwargs::Vector{Any})	todo		
-base/errorshow.jl	1501	1507	string_replace_hint_handler	string_replace_hint_handler(@nospecialize(io::IO), ex::MethodError, arg_types::Vector{Any}, kwargs::Vector{Any})	todo		
-base/errorshow.jl	1513	1532	methods_on_iterable	methods_on_iterable(io, ex, arg_types, kwargs)	todo		
+base/errorshow.jl	1468	1483	nonsetable_type_hint_handler	nonsetable_type_hint_handler(io, ex, arg_types, kwargs)	todo	errorshow-extended-empty-setindex-hint	Lean refutes both tiers for setindex!() with an empty argument type vector; runtime confirmation pending.
+base/errorshow.jl	1489	1495	string_concatenation_hint_handler	string_concatenation_hint_handler(@nospecialize(io::IO), ex::MethodError, arg_types::Vector{Any}, kwargs::Vector{Any})	modelled	errorshow-extended-empty-call-hints	No output for zero arguments.
+base/errorshow.jl	1501	1507	string_replace_hint_handler	string_replace_hint_handler(@nospecialize(io::IO), ex::MethodError, arg_types::Vector{Any}, kwargs::Vector{Any})	modelled	errorshow-extended-empty-call-hints	No output for zero arguments.
+base/errorshow.jl	1513	1532	methods_on_iterable	methods_on_iterable(io, ex, arg_types, kwargs)	modelled	errorshow-extended-empty-call-hints	No argument type lookup on a zero-argument call.
 base/errorshow.jl	1537	1546	fielderror_dict_hint_handler	fielderror_dict_hint_handler(io, exc)	modelled	errorshow-fielderror-dict-hint-effects	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.fielderrorDictHint; reviewed against Julia f755f49.
-base/errorshow.jl	1550	1564	fielderror_listfields_hint_handler	fielderror_listfields_hint_handler(io, exc)	todo		
-base/errorshow.jl	1566	1573	_propertynames_bytype	_propertynames_bytype(T::Type)	todo		
+base/errorshow.jl	1550	1564	fielderror_listfields_hint_handler	fielderror_listfields_hint_handler(io, exc)	modelled	errorshow-extended-unknown-fields	A type without a definite field count emits no field list.
+base/errorshow.jl	1566	1573	_propertynames_bytype	_propertynames_bytype(T::Type)	modelled	errorshow-extended-default-propertynames	The default propertynames method suppresses additional inference.
 base/errorshow.jl	1577	1582	apply_type_unionall_hint_handler	apply_type_unionall_hint_handler(io, ex)	modelled	errorshow-apply-type-unionall-hint-effects	Source-mirrored model JuliaLean.base.errorshow.Models2Group17.applyTypeUnionallHint; reviewed against Julia f755f49.
-base/errorshow.jl	1586	1649	UndefVarError_hint	UndefVarError_hint(io::IO, ex::UndefVarError)	todo		
-base/errorshow.jl	1651	1696	_UndefVarError_warnfor	_UndefVarError_warnfor(io::IO, modules, var::Symbol)	todo		
-base/errorshow.jl	1701	1701	size	size(s::ExceptionStack)	todo		
-base/errorshow.jl	1702	1702	getindex	getindex(s::ExceptionStack, i::Int)	todo		
-base/errorshow.jl	1704	1708	show	"show(io::IO, ::MIME""text/plain"", stack::ExceptionStack)"	todo		
-base/errorshow.jl	1709	1709	show	show(io::IO, stack::ExceptionStack)	todo		
+base/errorshow.jl	1586	1649	UndefVarError_hint	UndefVarError_hint(io::IO, ex::UndefVarError)	modelled	errorshow-extended-unknown-scope	An unknown non-module scope behaves like an absent scope.
+base/errorshow.jl	1651	1696	_UndefVarError_warnfor	_UndefVarError_warnfor(io::IO, modules, var::Symbol)	modelled	errorshow-extended-no-module-warnings	An empty module traversal with empty warning groups emits no output.
+base/errorshow.jl	1701	1701	size	size(s::ExceptionStack)	modelled	errorshow-extended-stack-shape-index	The shape is a one-tuple holding the backing vector's length.
+base/errorshow.jl	1702	1702	getindex	getindex(s::ExceptionStack, i::Int)	modelled	errorshow-extended-stack-shape-index	The signed index selects the same one-based backing vector entry.
+base/errorshow.jl	1704	1708	show	"show(io::IO, ::MIME""text/plain"", stack::ExceptionStack)"	modelled	errorshow-extended-stack-display	A nonempty single-entry stack emits its size, header and nested diagnostic in order.
+base/errorshow.jl	1709	1709	show	show(io::IO, stack::ExceptionStack)	modelled	errorshow-extended-stack-display	The default display observes the text/plain layout.
 base/errorshow.jl	1714	1714	incomplete_tag	incomplete_tag(ex)	modelled	errorshow-incomplete-tag-fallback	incompleteTagAny returns the literal Symbol none without inspecting the arbitrary payload.
-base/errorshow.jl	1715	1733	incomplete_tag	incomplete_tag(ex::Expr)	todo		
+base/errorshow.jl	1715	1733	incomplete_tag	incomplete_tag(ex::Expr)	modelled	errorshow-extended-incomplete-head	A non-incomplete head returns none without examining arguments.
 base/errorshow.jl	1734	1734	incomplete_tag	incomplete_tag(exc::Meta.ParseError)	modelled	errorshow-incomplete-tag-parse-failure	incompleteTagParseErrorWith preserves open detail dispatch, arbitrary returns, exceptions and effects.

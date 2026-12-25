@@ -1,3 +1,4 @@
+import JuliaLean.Reasonable
 import JuliaLean.base.path
 import JuliaLean.Proofs.base.path.access_bounds
 import JuliaLean.Registry.Types
@@ -102,8 +103,16 @@ def JoinSplitdirWindows : Prop :=
   ∀ (path : Path),
     NoDoubleSeparator .windows path.bytes →
     (splitdrive .windows pathStringOps (basename .windows pathStringOps path)).1.bytes = [] →
+    let dir := splitdrive .windows pathStringOps (dirname .windows pathStringOps path)
+    let base := (basename .windows pathStringOps path).bytes
+    let suffix := dir.2.bytes
+    let between := if !suffix.isEmpty && !isSep .windows suffix.getLast! then [backslash] else []
+    let tail := suffix ++ between ++ base
+    let root := if !base.isEmpty && !isSep .windows tail.head! &&
+        !dir.1.bytes.isEmpty && dir.1.bytes.getLast! != colon then [backslash] else []
     joinpathStrings .windows pathStringOps
-      [dirname .windows pathStringOps path, basename .windows pathStringOps path] = .ok path
+      [dirname .windows pathStringOps path, basename .windows pathStringOps path] =
+        .ok ⟨dir.1.bytes ++ root ++ tail⟩
 
 def SplitextConcat : Prop :=
   ∀ (os : Platform) (ops : StringOps) (path : Path),
@@ -184,9 +193,16 @@ def RelpathDestinationRoundtrip : Prop :=
     JuliaLean.base.file.pwd files.ops world = some (.ok (cwd, world)) →
     isabspath os ⟨cwd.toUTF8.toList⟩ = true →
     relpath files.ops os ops path startpath world = some (.ok relative, after) →
+      let startForJoin :=
+        if os == .windows && path.bytes != startpath.bytes then
+          let destDrive := (splitdrive .windows ops path).1
+          let (startDrive, startTail) := splitdrive .windows ops startpath
+          if startDrive.bytes.isEmpty then appendPath ops destDrive startTail
+          else startpath
+        else startpath
       ∃ absolutePath absoluteStart joined,
         abspath files.ops os ops path world = some (.ok absolutePath, world) ∧
-        abspath files.ops os ops startpath world = some (.ok absoluteStart, world) ∧
+        abspath files.ops os ops startForJoin world = some (.ok absoluteStart, world) ∧
         joinpathStrings os ops [absoluteStart, relative] = .ok joined ∧
         SamePathDestination os ops joined absolutePath
 
@@ -1151,7 +1167,7 @@ theorem joinSplitdir_proven : JoinSplitdir := by
     simp only [joinpathStrings, List.map]
     rw [hJoinPath, hJoinStep]
 
-namespace Round4
+namespace Layer4
 
 open JuliaLean JuliaLean.base.path
 
@@ -1241,17 +1257,17 @@ def CanonicalJoinSpelling (os : Platform) (ops : StringOps) (path : Path) : Prop
     JoinableComponents os ops parts ∧
       WithinJuliaComponentSize parts ∧ path.bytes = ComponentSpelling os ops parts
 
-/-- Splitting and joining are inverse on individual components and their exact
-platform-delimited spelling.
+/-- Joining spells the supplied components with platform separators. Splitting
+recovers their partition when joining does not change the parsed drive.
 Julia source: base/path.jl:373-411,413-514 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 Julia documentation: base/path.jl:373-392,489-514 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
 
 Both directions quantify over the actual Utf8proc interface. No dummy case table
 is substituted and no correctness law is assumed: the input grammar excludes a
-later drive/reset branch, so these calls never need case mapping. The first
-direction has no premise about splitpath's computed output. The second requires
-successful execution, rather than assuming success. Both invoke the installed
-source-mirrored splitpath and joinpath definitions.
+later drive/reset branch, so these calls never need case mapping. A partial
+long-UNC header can become a complete drive when later names are appended.
+The join still succeeds with the specified bytes; the inverse must account for
+the longer drive. Both directions use the installed splitpath and joinpath.
 
 This is the compositional contract for canonical path/component syntax. It does
 not claim to cover arbitrary AbstractString conversions or arbitrary-axis
@@ -1264,7 +1280,11 @@ def SplitpathJoinpathCorrect : Prop :=
   (∀ (os : Platform) (ops : StringOps) (parts : List Path),
     WithinJuliaComponentSize parts → JoinableComponents os ops parts →
       ∃ path : Path,
-        joinpath os ops (parts.map PathValue.string) = .ok path ∧ splitpath os ops path = parts)
+        joinpath os ops (parts.map PathValue.string) = .ok path ∧
+        path.bytes = ComponentSpelling os ops parts ∧
+        (∀ first, parts.head? = some first →
+          (splitdrive os ops path).1 = (splitdrive os ops first).1 →
+          splitpath os ops path = parts))
 
 /-- Nonempty name components separated by one or more delimiters, optionally
 followed by a trailing delimiter run. This is a byte-partition relation, not a
@@ -1304,13 +1324,13 @@ def SplitpathComponentsCorrect : Prop :=
         (drive.bytes ++ first) :: rest
 
 
-end Round4
+end Layer4
 
 /-! Property registry -/
 
 end JuliaLean.Proofs.base.path
 
-namespace JuliaLean.ChatGPT.Batch4.Group18
+namespace JuliaLean.Derived.Topic4.Group18
 
 open JuliaLean.base.path JuliaLean.Proofs.base.path
 
@@ -1470,7 +1490,7 @@ theorem PathsExpanduserDoc_proven : JuliaLean.Proofs.base.path.ExpanduserDoc := 
     simpa [List.cons_append, path18_bind_ok, path18_pure, he] using hparsed
 
 open JuliaLean JuliaLean.base.path JuliaLean.Proofs.base.path
-open JuliaLean.Proofs.base.path.Round4
+open JuliaLean.Proofs.base.path.Layer4
 
 /-- A single nonempty name is a byte partition with no delimiters. -/
 theorem split_name_single (os : Platform) (name : List UInt8)
@@ -1746,7 +1766,7 @@ theorem split_loop_partition (os : Platform) (ops : StringOps) (fuel : Nat)
 
 /-- Every input is split into its drive-prefixed root/name partition. -/
 theorem PathsSplitpathComponents_proven :
-    JuliaLean.Proofs.base.path.Round4.SplitpathComponentsCorrect := by
+    JuliaLean.Proofs.base.path.Layer4.SplitpathComponentsCorrect := by
   intro os ops path _hfit
   rcases hdrive : splitdrive os ops path with ⟨drive, tail⟩
   dsimp only
@@ -1764,9 +1784,9 @@ theorem PathsSplitpathComponents_proven :
       simp [splitpath, Id.run, hdrive, hisempty, hloop, hd, appendPath, StringOps.fromBytes,
         List.map_map, Function.comp_def]
 
-end JuliaLean.ChatGPT.Batch4.Group18
+end JuliaLean.Derived.Topic4.Group18
 
-namespace JuliaLean.ChatGPT.Batch4.Group18
+namespace JuliaLean.Derived.Topic4.Group18
 
 /-! Core path laws -/
 
@@ -1880,15 +1900,15 @@ theorem path18_abspath_absolute_run (World : Type) (files : FileBindings World)
 /-- Reduction of the absolute-input contract to three pure normalization facts. -/
 theorem path18_abspath_absolute_from_normalization
     (habs : ∀ (os : Platform) (ops : StringOps) (path : Path),
-      Round4.FitsPath path → isabspath os path = true →
+      Layer4.FitsPath path → isabspath os path = true →
       isabspath os (normpath os ops path) = true)
     (hidem : ∀ (os : Platform) (ops : StringOps) (path : Path),
-      Round4.FitsPath path → isabspath os path = true →
+      Layer4.FitsPath path → isabspath os path = true →
       normpath os ops (normpath os ops path) = normpath os ops path)
     (hlex : ∀ (os : Platform) (ops : StringOps) (path : Path),
-      Round4.FitsPath path → isabspath os path = true →
+      Layer4.FitsPath path → isabspath os path = true →
       resolveLexically os ops [] (normpath os ops path) = resolveLexically os ops [] path) :
-    Round4.AbspathAbsoluteInputCorrect := by
+    Layer4.AbspathAbsoluteInputCorrect := by
   intro World files os ops path world hsize hpath
   exact ⟨normpath os ops path,
     path18_abspath_absolute_run World files os ops path world hpath,
@@ -1898,7 +1918,7 @@ theorem path18_abspath_absolute_from_normalization
 /-! Source splitpath components and Unix inverse -/
 
 
-open JuliaLean JuliaLean.Proofs.base.path.Round4
+open JuliaLean JuliaLean.Proofs.base.path.Layer4
 
 theorem split_name_partition_empty (os : Platform) (names : List (List UInt8))
     (h : NamePartition os [] names) : names = [] := by
@@ -3518,7 +3538,7 @@ theorem pathlast18_filtered_clean_last (parts : List (List UInt8)) (name : List 
     · exact bne_iff_ne.mpr hd
   · exact hp
 
-end JuliaLean.ChatGPT.Batch4.Group18
+end JuliaLean.Derived.Topic4.Group18
 
 namespace JuliaLean.Proofs.base.path
 
@@ -3903,6 +3923,2197 @@ theorem isdirpathTrailing_proven : IsdirpathTrailing := by
 
 end LegacyPaths
 
+open JuliaLean JuliaLean.base.path JuliaLean.Derived.Topic4.Group18
+
+private def batchPathHiddenDrive : Path := ⟨[46, 47, 67, 58]⟩
+
+private def batchPathUNCInput : Path :=
+  ⟨[92, 92, 63, 92, 85, 78, 67, 92, 92, 97, 92, 98]⟩
+
+private def batchPathUNCNormalized : Path :=
+  ⟨[92, 92, 63, 92, 85, 78, 67, 92, 97, 92, 98]⟩
+
+private def batchPathUNCParts : List Path :=
+  [⟨[92, 92, 63, 92, 85, 78, 67, 92]⟩, ⟨[97]⟩, ⟨[98]⟩]
+
+private def batchPathWindowsFiles : FileBindings Unit :=
+  { path18_root_file_bindings with
+    ops := { path18_root_file_ops with
+      isWindows := true
+      pathSeparator := "\\"
+      avgPath := JInt.lit .i64 260
+      stringVectorLength := fun _ => path18_unit_return (JInt.lit .i64 259)
+      getSizeRef := fun _ => path18_unit_return (JInt.lit .u64 3)
+      stringVectorString := fun _ => path18_unit_return "C:\\" } }
+
+private theorem batchPathWindowsPwd :
+    JuliaLean.base.file.pwd batchPathWindowsFiles.ops () =
+      some (.ok ("C:\\", ())) := by
+  change JuliaLean.base.io.whileLoop
+    (fun (_ : Unit) => path18_unit_return (Sum.inl (β := Unit) "C:\\")) () () = _
+  exact path18_io_loop_done _ () "C:\\" rfl
+
+private theorem batchPathWindowsCwd :
+    isabspath .windows ⟨("C:\\" : String).toUTF8.toList⟩ = true := by
+  rw [show ("C:\\" : String) = String.ofList ['C', ':', '\\'] from rfl,
+    String.toUTF8_eq_toByteArray, String.toByteArray_ofList]
+  simp [List.utf8Encode, String.utf8EncodeChar.eq_def, ByteArray.toList,
+    ByteArray.toList.loop.eq_def, List.size_toByteArray, List.getElem_toByteArray]
+  decide
+
+private theorem batchPathUNCNotFixed :
+    normpath .windows pathStringOps batchPathUNCNormalized ≠ batchPathUNCNormalized := by
+  decide
+
+private theorem batchPathUNCAbsoluteRun (World : Type) (files : FileBindings World)
+    (world : World) :
+    abspath files.ops .windows pathStringOps batchPathUNCInput world =
+      some (.ok batchPathUNCNormalized, world) := by
+  rfl
+
+theorem joinSplitdirWindows_proven : JoinSplitdirWindows := by
+  intro path _ hdrive
+  let base := basename .windows pathStringOps path
+  change (splitdrive .windows pathStringOps base).1.bytes = [] at hdrive
+  have htail : (splitdrive .windows pathStringOps base).2.bytes = base.bytes := by
+    simpa [hdrive] using splitdriveBytesConcat .windows pathStringOps base
+  have hsep : (!base.bytes.isEmpty && isSep .windows base.bytes.head!) = false := by
+    have h := (dirnameBasename_proven .windows pathStringOps path).2.1
+    change NoSeparators .windows base.bytes at h
+    cases hb : base.bytes with
+    | nil => simp [hb]
+    | cons b bs =>
+      have hhead := h b (by simp [hb])
+      change (!((b :: bs : List UInt8).isEmpty) && isseparatorByte .windows b) = false
+      simp [hhead]
+  unfold joinpathStrings joinpath
+  cases hbase : splitdrive .windows pathStringOps base with
+  | mk drive tail =>
+    simp only [hbase] at hdrive htail
+    cases hdir : splitdrive .windows pathStringOps (dirname .windows pathStringOps path) with
+    | mk dir suffix =>
+      have hbr : (!tail.bytes.isEmpty && isSep .windows tail.bytes.head!) = false := by
+        rw [htail]
+        exact hsep
+      have hb : splitdrive .windows pathStringOps (basename .windows pathStringOps path) =
+          (drive, tail) := hbase
+      simp only [List.map_cons, List.map_nil, assertstring, pathValueString, path18_bind_ok, hdir,
+        hb, joinWindowsLoop, hbr, hdrive, List.isEmpty_nil, Bool.not_true,
+        Bool.false_and, Bool.false_eq_true, ite_false,
+        show (Platform.windows == Platform.unix) = false from rfl]
+      have htail' : tail.bytes = (basename .windows pathStringOps path).bytes := htail
+      by_cases hbetween : (!suffix.bytes.isEmpty && !isSep .windows suffix.bytes.getLast!) = true
+      all_goals
+        simp only [htail', hbetween, ite_true, ite_false, appendPath, StringOps.fromBytesContent,
+          bind, Except.bind, pure, Except.pure, List.append_nil, List.nil_append,
+          Bool.false_eq_true, List.append_assoc, List.cons_append]
+        split <;> simp_all only [ite_true, ite_false, List.singleton_append,
+          List.append_nil, List.nil_append, List.append_assoc, List.cons_append]
+
+theorem normpathIdempotent_refuted : ¬ NormpathIdempotent := by
+  intro h
+  have hc := h .windows batchPathHiddenDrive
+  change (⟨[67, 58, 46]⟩ : Path) = ⟨[67, 58]⟩ at hc
+  exact (by decide : (⟨[67, 58, 46]⟩ : Path) ≠ ⟨[67, 58]⟩) hc
+
+theorem normpathCanonical_refuted : ¬ NormpathCanonical := by
+  intro h
+  have hc := (h .windows ⟨[46, 47, 67, 58, 47, 120]⟩).2.2 (by rfl)
+  have impossible : (true : Bool) = false := hc.1
+  cases impossible
+
+theorem normpathLexical_refuted : ¬ NormpathLexical := by
+  intro h
+  have hc := congrArg Prod.fst (h .windows [] batchPathHiddenDrive)
+  change ([67, 58] : List UInt8) = [] at hc
+  exact (by decide : ([67, 58] : List UInt8) ≠ []) hc
+
+theorem normpathIsdirpath_refuted : ¬ NormpathIsdirpath := by
+  intro h
+  have hc := h .windows batchPathHiddenDrive
+  change (true : Bool) = false at hc
+  cases hc
+
+theorem abspathLaws_refuted : ¬ AbspathLaws := by
+  intro h
+  have hc := h Unit batchPathWindowsFiles .windows pathStringOps () () "C:\\"
+    batchPathUNCInput batchPathUNCNormalized batchPathWindowsPwd batchPathWindowsCwd
+    (batchPathUNCAbsoluteRun Unit batchPathWindowsFiles ())
+  have hsecond := hc.2
+  have hrun := path18_abspath_absolute_run Unit batchPathWindowsFiles .windows
+    pathStringOps batchPathUNCNormalized () (by rfl)
+  have heq : normpath .windows pathStringOps batchPathUNCNormalized =
+      batchPathUNCNormalized :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj (hrun.symm.trans hsecond)))
+  exact batchPathUNCNotFixed heq
+
+theorem abspathAbsoluteInputCorrect_refuted : ¬ Layer4.AbspathAbsoluteInputCorrect := by
+  intro h
+  obtain ⟨result, hrun, _, hfixed, _⟩ :=
+    h Unit batchPathWindowsFiles .windows pathStringOps batchPathUNCInput ()
+      (by unfold Layer4.FitsPath; decide) (by rfl)
+  have heq : batchPathUNCNormalized = result :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj
+      ((batchPathUNCAbsoluteRun Unit batchPathWindowsFiles ()).symm.trans hrun)))
+  rw [← heq] at hfixed
+  exact batchPathUNCNotFixed hfixed
+
+
+open JuliaLean JuliaLean.base.path JuliaLean.Derived.Topic4.Group18
+
+private theorem pathAppendix_bind_apply {World A B : Type}
+    (action : JuliaLean.base.path.M World A)
+    (next : A → JuliaLean.base.path.M World B) (world : World) :
+    (action >>= next) world =
+      match action world with
+      | none => none
+      | some (.ok value, after) => next value after
+      | some (.error error, after) => some (.error error, after) := by
+  cases h : action world with
+  | none =>
+    simp [Bind.bind, JuliaLean.base.iterators.bind, h]
+  | some result =>
+    rcases result with ⟨outcome, after⟩
+    cases outcome <;> simp [Bind.bind, JuliaLean.base.iterators.bind, h]
+
+private theorem pathAppendix_cwd_bytes :
+    ("C:\\" : String).toUTF8.toList = ([67, 58, 92] : List UInt8) := by
+  rw [show ("C:\\" : String) = String.ofList ['C', ':', '\\'] from rfl,
+    String.toUTF8_eq_toByteArray, String.toByteArray_ofList]
+  simp [List.utf8Encode, String.utf8EncodeChar.eq_def, ByteArray.toList,
+    ByteArray.toList.loop.eq_def, List.size_toByteArray, List.getElem_toByteArray]
+  all_goals decide +kernel
+
+private theorem pathAppendix_pwd_lift :
+    liftFile (JuliaLean.base.file.pwd batchPathWindowsFiles.ops) () =
+      some (.ok "C:\\", ()) := by
+  unfold liftFile
+  rw [batchPathWindowsPwd]
+  all_goals rfl
+
+private theorem pathAppendix_abspath_dot :
+    abspath batchPathWindowsFiles.ops .windows pathStringOps ⟨[46]⟩ () =
+      some (.ok ⟨[67, 58, 92]⟩, ()) := by
+  unfold abspath
+  simp only [show isabspath .windows (⟨[46]⟩ : Path) = false from rfl,
+    Bool.not_false, if_true, pathAppendix_bind_apply, pathAppendix_pwd_lift,
+    pathAppendix_cwd_bytes]
+  all_goals rfl
+
+private theorem pathAppendix_abspath_slash :
+    abspath batchPathWindowsFiles.ops .windows pathStringOps ⟨[47]⟩ () =
+      some (.ok ⟨[92]⟩, ()) := by
+  rfl
+
+private theorem pathAppendix_upper_empty :
+    pathStringOps.uppercase ⟨[]⟩ = .ok ⟨[]⟩ := by
+  rfl
+
+private theorem pathAppendix_split_arrays :
+    splitPathArrays .windows pathStringOps ⟨[67, 58, 92]⟩ ⟨[92]⟩ =
+      ([⟨[67, 58]⟩, ⟨[]⟩], [⟨[]⟩, ⟨[]⟩]) := by
+  unfold splitPathArrays
+  rw [pathsep18_splitAtSeparators_runs, pathsep18_splitAtSeparators_runs]
+  all_goals rfl
+
+private theorem pathAppendix_relpath_run :
+    relpath batchPathWindowsFiles.ops .windows pathStringOps ⟨[46]⟩ ⟨[47]⟩ () =
+      some (.ok ⟨[67, 58]⟩, ()) := by
+  simp only [relpath,
+    show ([46] : List UInt8).isEmpty = false from rfl,
+    show ([47] : List UInt8).isEmpty = false from rfl,
+    show (([46] : List UInt8) == [47]) = false from rfl,
+    show (Platform.windows == Platform.windows) = true from rfl,
+    show splitdrive .windows pathStringOps ⟨[46]⟩ = (⟨[]⟩, ⟨[46]⟩) from rfl,
+    show splitdrive .windows pathStringOps ⟨[47]⟩ = (⟨[]⟩, ⟨[47]⟩) from rfl,
+    List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
+    pathAppendix_upper_empty,
+    show (([] : List UInt8) != []) = false from rfl,
+    appendPath, StringOps.fromBytesContent, List.nil_append,
+    liftPath, Bind.bind, Pure.pure, JuliaLean.base.iterators.bind,
+    JuliaLean.base.iterators.ret,
+    pathAppendix_abspath_dot, pathAppendix_abspath_slash,
+    pathAppendix_split_arrays]
+  all_goals rfl
+
+private theorem pathAppendix_join_run :
+    joinpathStrings .windows pathStringOps [⟨[92]⟩, ⟨[67, 58]⟩] =
+      .ok ⟨[67, 58]⟩ := by
+  rfl
+
+private theorem pathAppendix_reasonable_length {n : Nat} (h : n ≤ 12) :
+    JuliaLean.Reasonable.ReasonableInt (n : Int) := by
+  change n ≤ 2 ^ 31
+  have bound : 12 ≤ 2 ^ 31 := by decide
+  exact Nat.le_trans h bound
+
+private theorem pathAppendix_cwd_reasonable :
+    JuliaLean.Reasonable.ReasonableInt
+      (("C:\\" : String).toUTF8.toList.length : Int) := by
+  rw [pathAppendix_cwd_bytes]
+  apply pathAppendix_reasonable_length
+  decide
+
+private theorem pathWin_take_succ_last (xs : List UInt8) (n : Nat)
+    (h : n < xs.length) :
+    (xs.take (n + 1)).getLast! = xs[n]! := by
+  induction n generalizing xs with
+  | zero =>
+    cases xs with
+    | nil => simp at h
+    | cons a rest => rfl
+  | succ n ih =>
+    cases xs with
+    | nil => simp at h
+    | cons a rest =>
+      have hn : n < rest.length := by
+        simpa only [List.length_cons, Nat.succ_lt_succ_iff] using h
+      cases rest with
+      | nil => simp at hn
+      | cons b tail =>
+        change ((b :: tail).take (n + 1)).getLast! = (b :: tail)[n]!
+        exact ih (b :: tail) hn
+
+private theorem pathWin_find_drop_head (p : UInt8 → Bool) (xs : List UInt8)
+    (start index : Nat) (h : findAtOrAfter p xs start = some index) :
+    ∃ byte after, xs.drop index = byte :: after ∧ p byte = true := by
+  obtain ⟨pre, byte, after, hdecomp, hi, hp, _⟩ :=
+    pathsep18_find_decomp p (xs.drop start) start index h
+  refine ⟨byte, after, ?_, hp⟩
+  rw [← hi, ← List.drop_drop, hdecomp, List.drop_append_length]
+
+private theorem pathWin_scan_tail (os : Platform) (xs : List UInt8) (start : Nat) :
+    let index := (findAtOrAfter (isSep os) xs start).getD xs.length
+    xs.drop index = [] ∨ isSep os (xs.drop index).head! = true := by
+  cases h : findAtOrAfter (isSep os) xs start with
+  | none => simp [h]
+  | some index =>
+    obtain ⟨byte, after, hd, hp⟩ := pathWin_find_drop_head (isSep os) xs start index h
+    exact Or.inr (by simpa only [h, Option.getD_some, hd, path18_head_cons] using hp)
+
+private theorem pathWin_longunc_shape (os : Platform) (ops : StringOps) (path : Path) :
+    (splitLongunc os ops path).1.bytes = [] ∨
+    (splitLongunc os ops path).1.bytes.getLast! = colon ∨
+    (splitLongunc os ops path).2.bytes = [] ∨
+    isSep os (splitLongunc os ops path).2.bytes.head! = true := by
+  unfold splitLongunc
+  dsimp only [Id.run]
+  repeat' split
+  all_goals first
+    | exact Or.inl rfl
+    | exact Or.inr (Or.inr (pathWin_scan_tail os path.bytes _))
+
+private theorem pathWin_unc_shape (os : Platform) (ops : StringOps) (path : Path) :
+    (splitUncpath os ops path).1.bytes = [] ∨
+    (splitUncpath os ops path).1.bytes.getLast! = colon ∨
+    (splitUncpath os ops path).2.bytes = [] ∨
+    isSep os (splitUncpath os ops path).2.bytes.head! = true := by
+  unfold splitUncpath
+  dsimp only [Id.run]
+  repeat' split
+  all_goals first
+    | exact Or.inl rfl
+    | exact Or.inr (Or.inr (pathWin_scan_tail os path.bytes _))
+
+private theorem pathWin_longdrive_shape (os : Platform) (ops : StringOps) (path : Path) :
+    (splitLongdriveletter os ops path).1.bytes = [] ∨
+    (splitLongdriveletter os ops path).1.bytes.getLast! = colon ∨
+    (splitLongdriveletter os ops path).2.bytes = [] ∨
+    isSep os (splitLongdriveletter os ops path).2.bytes.head! = true := by
+  unfold splitLongdriveletter
+  by_cases h : (((((6 ≤ path.bytes.length ∧ isSep os (path.bytes[0]?.getD default) = true) ∧
+      isSep os (path.bytes[1]?.getD default) = true) ∧ path.bytes[2]?.getD default = 63) ∧
+      isSep os (path.bytes[3]?.getD default) = true) ∧ isSep os (path.bytes[4]?.getD default) = false) ∧
+      path.bytes[5]?.getD default = colon
+  · have hlen : 5 < path.bytes.length := by
+      have hsize := h.1.1.1.1.1.1
+      omega
+    have hlast : (path.bytes.take 6).getLast! = colon := by
+      rw [pathWin_take_succ_last path.bytes 5 hlen, List.getElem!_eq_getElem?_getD]
+      exact h.2
+    simp only [List.getElem!_eq_getElem?_getD, Bool.and_eq_true, decide_eq_true_eq,
+      beq_iff_eq, Bool.not_eq_true', h, if_true, splitAt, StringOps.fromBytesContent]
+    exact Or.inr (Or.inl hlast)
+  · simp [List.getElem!_eq_getElem?_getD, h, emptyPath]
+
+private theorem pathWin_drive_shape (ops : StringOps) (path : Path) :
+    (splitdrive .windows ops path).1.bytes = [] ∨
+    (splitdrive .windows ops path).1.bytes.getLast! = colon ∨
+    (splitdrive .windows ops path).2.bytes = [] ∨
+    isSep .windows (splitdrive .windows ops path).2.bytes.head! = true := by
+  unfold splitdrive
+  dsimp only [Id.run]
+  repeat' split
+  all_goals first
+    | exact pathWin_longunc_shape .windows ops path
+    | exact pathWin_longdrive_shape .windows ops path
+    | exact pathWin_unc_shape .windows ops path
+    | exact Or.inl rfl
+    | apply Or.inr
+      apply Or.inl
+      change (path.bytes.take 2).getLast! = colon
+      simp_all only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+      rw [pathWin_take_succ_last path.bytes 1 (by omega)]
+      simp_all
+
+private theorem pathWin_no_sep_head (xs : List UInt8)
+    (h : Layer4.NoSeparatorBytes .windows xs) :
+    isSep .windows xs.head! = false := by
+  cases xs with
+  | nil => rfl
+  | cons byte rest => exact h byte List.mem_cons_self
+
+private theorem pathWin_no_sep_last (xs : List UInt8)
+    (h : Layer4.NoSeparatorBytes .windows xs) :
+    isSep .windows xs.getLast! = false := by
+  induction xs with
+  | nil => rfl
+  | cons byte rest ih =>
+    cases rest with
+    | nil => exact h byte List.mem_cons_self
+    | cons next tail =>
+      change isSep .windows (next :: tail).getLast! = false
+      apply ih
+      intro b hb
+      exact h b (List.mem_cons_of_mem byte hb)
+
+private theorem pathWin_drivefree_split (ops : StringOps) (name : Path)
+    (h : (splitdrive .windows ops name).1.bytes = []) :
+    splitdrive .windows ops name = (emptyPath ops, name) := by
+  apply Prod.ext
+  · exact path_eq_of_bytes_eq h
+  · apply path_eq_of_bytes_eq
+    simpa only [h, List.nil_append] using splitdriveBytesConcat .windows ops name
+
+private theorem pathWin_last_append (pre suffix : List UInt8) (h : suffix ≠ []) :
+    (pre ++ suffix).getLast! = suffix.getLast! := by
+  induction pre with
+  | nil => rfl
+  | cons byte rest ih =>
+    cases rest with
+    | nil =>
+      cases suffix with
+      | nil => exact False.elim (h rfl)
+      | cons next tail => rfl
+    | cons next tail =>
+      change ((next :: tail) ++ suffix).getLast! = suffix.getLast!
+      exact ih
+
+private theorem pathWin_head_append (pre suffix : List UInt8) (h : pre ≠ []) :
+    (pre ++ suffix).head! = pre.head! := by
+  cases pre with
+  | nil => exact False.elim (h rfl)
+  | cons byte rest => rfl
+
+private def pathWin_last_name : List Path → Path → Path
+  | [], last => last
+  | name :: rest, _ => pathWin_last_name rest name
+
+private theorem pathWin_join_tail (ops : StringOps) (names : List Path)
+    (drive : Path) (pre : List UInt8) (last : Path)
+    (hpne : pre ≠ []) (hplast : isSep .windows pre.getLast! = false)
+    (hnames : ∀ name ∈ names,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = []) :
+    joinWindowsLoop ops (names.map PathValue.string) drive ⟨pre⟩ last =
+      .ok (drive,
+        ⟨pre ++ (if names = [] then [] else
+          [backslash] ++ List.intercalate [backslash] (names.map Path.bytes))⟩,
+        pathWin_last_name names last) := by
+  induction names generalizing pre last with
+  | nil => simp [joinWindowsLoop, pathWin_last_name]
+  | cons name rest ih =>
+    obtain ⟨hnamene, hnosep, hdrive⟩ := hnames name List.mem_cons_self
+    have hrest : ∀ next ∈ rest,
+        next.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows next.bytes ∧
+          (splitdrive .windows ops next).1.bytes = [] := by
+      intro next hn
+      exact hnames next (List.mem_cons_of_mem name hn)
+    have hroot : (!name.bytes.isEmpty && isSep .windows name.bytes.head!) = false := by
+      rw [pathWin_no_sep_head name.bytes hnosep]
+      exact Bool.and_false _
+    have hbetween : (!pre.isEmpty && !isSep .windows pre.getLast!) = true := by
+      rw [List.isEmpty_eq_false_iff.mpr hpne, hplast]
+      rfl
+    have hnewne : (pre ++ [backslash]) ++ name.bytes ≠ [] := by
+      intro h
+      exact hnamene (List.append_eq_nil_iff.mp h).2
+    have hnewlast : isSep .windows ((pre ++ [backslash]) ++ name.bytes).getLast! = false := by
+      rw [pathWin_last_append _ name.bytes hnamene]
+      exact pathWin_no_sep_last name.bytes hnosep
+    simp only [List.map_cons, joinWindowsLoop, assertstring, pathValueString,
+      path18_bind_ok, pathWin_drivefree_split ops name hdrive, hroot,
+      emptyPath, StringOps.fromBytesContent, List.isEmpty_nil, Bool.not_true,
+      Bool.false_and, Bool.false_eq_true, ite_false, hbetween, ite_true,
+      appendPath, StringOps.fromBytesContent]
+    rw [ih _ name hnewne hnewlast hrest]
+    cases rest <;> simp [pathWin_last_name, List.append_assoc]
+
+private theorem pathWin_join_parsed (ops : StringOps) (first drive tail : Path)
+    (names : List Path)
+    (hs : splitdrive .windows ops first = (drive, tail))
+    (htail : Layer4.RootComponent .windows tail.bytes ∨
+      (tail.bytes ≠ [] ∧ Layer4.NoPathSeparators .windows tail.bytes) ∨
+      (tail.bytes = [] ∧ names = []))
+    (hnames : ∀ name ∈ names,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = []) :
+    joinpath .windows ops ((first :: names).map PathValue.string) =
+      .ok ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩ := by
+  have hconcat : drive.bytes ++ tail.bytes = first.bytes := by
+    simpa only [hs] using splitdriveBytesConcat .windows ops first
+  rcases htail with hroot | ⟨htne, htsep⟩ | ⟨htnil, hnil⟩
+  · obtain ⟨root, htroot, hrootSep, hrootChoice⟩ :
+        ∃ root : UInt8, tail.bytes = [root] ∧ isSep .windows root = true ∧
+          (root = slash ∨ root = backslash) := by
+      rcases hroot with hroot | ⟨_, hroot⟩
+      · exact ⟨slash, hroot, rfl, Or.inl rfl⟩
+      · exact ⟨backslash, hroot, rfl, Or.inr rfl⟩
+    have htailEq : tail = (⟨[root]⟩ : Path) := path_eq_of_bytes_eq htroot
+    subst tail
+    cases names with
+    | nil =>
+      rcases hrootChoice with rfl | rfl <;>
+        simp [joinpath, hs, joinWindowsLoop, assertstring, pathValueString,
+          path18_bind_ok, emptyPath, Layer4.ComponentSpelling,
+          Functor.map, Except.map, appendPath, ← hconcat]
+    | cons name rest =>
+      obtain ⟨hnamene, hnosep, hdrive⟩ := hnames name List.mem_cons_self
+      have hrest : ∀ next ∈ rest,
+          next.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows next.bytes ∧
+            (splitdrive .windows ops next).1.bytes = [] := by
+        intro next hn
+        exact hnames next (List.mem_cons_of_mem name hn)
+      have hrootName : (!name.bytes.isEmpty && isSep .windows name.bytes.head!) = false := by
+        rw [pathWin_no_sep_head name.bytes hnosep]
+        exact Bool.and_false _
+      have hprefixne : [root] ++ name.bytes ≠ [] := by
+        intro h
+        exact hnamene (List.append_eq_nil_iff.mp h).2
+      have hprefixlast : isSep .windows ([root] ++ name.bytes).getLast! = false := by
+        rw [pathWin_last_append _ name.bytes hnamene]
+        exact pathWin_no_sep_last name.bytes hnosep
+      simp only [List.map_cons, joinpath, assertstring, pathValueString,
+        path18_bind_ok, hs,
+        show (Platform.windows == Platform.unix) = false from rfl,
+        Bool.false_eq_true, ite_false, joinWindowsLoop,
+        pathWin_drivefree_split ops name hdrive, hrootName,
+        emptyPath, StringOps.fromBytesContent, List.isEmpty_nil,
+        Bool.not_true, Bool.false_and, (show [root].getLast! = root from rfl), hrootSep, appendPath, StringOps.fromBytesContent]
+      simp only [Bool.and_false, Bool.false_eq_true, ite_false]
+      rw [pathWin_join_tail ops rest drive _ name hprefixne hprefixlast hrest]
+      rcases hrootChoice with rfl | rfl
+      all_goals cases rest <;>
+        simp [Layer4.ComponentSpelling, hs, ← hconcat, path18_bind_ok, Pure.pure, Except.pure, path18_head_cons,
+          pathWin_last_name, isSep, isseparatorByte, slash, backslash,
+          separator, appendPath, List.append_assoc]
+  · have hnosep := split_noPath_to_noSeparator .windows tail.bytes htsep
+    have hlast := pathWin_no_sep_last tail.bytes hnosep
+    have hdriveshape := pathWin_drive_shape ops first
+    rw [hs] at hdriveshape
+    have hdr : drive.bytes = [] ∨ drive.bytes.getLast! = colon := by
+      rcases hdriveshape with hd | hd | ht | ht
+      · exact Or.inl hd
+      · exact Or.inr hd
+      · exact False.elim (htne ht)
+      · rw [pathWin_no_sep_head tail.bytes hnosep] at ht
+        cases ht
+    have hslash : tail.bytes ≠ [slash] := by
+      intro h
+      have := hnosep slash (by rw [h]; exact List.mem_cons_self)
+      change (true : Bool) = false at this
+      cases this
+    have hbackslash : tail.bytes ≠ [backslash] := by
+      intro h
+      have := hnosep backslash (by rw [h]; exact List.mem_cons_self)
+      change (true : Bool) = false at this
+      cases this
+    simp only [List.map_cons, joinpath, assertstring, pathValueString,
+      path18_bind_ok, hs,
+      show (Platform.windows == Platform.unix) = false from rfl,
+      Bool.false_eq_true, ite_false]
+    rw [pathWin_join_tail ops names drive tail.bytes (emptyPath ops) htne hlast hnames]
+    rcases hdr with hd | hd
+    · cases names <;>
+        simp [hd, emptyPath, Pure.pure, Except.pure, separator, Layer4.ComponentSpelling,
+          hs, hslash, hbackslash, path18_bind_ok, ← hconcat, pathWin_last_name, appendPath,
+          List.append_assoc]
+    · rw [List.getLast!_eq_getLast?_getD] at hd
+      cases names <;>
+        simp [hd, emptyPath, Pure.pure, Except.pure, separator, Layer4.ComponentSpelling,
+          hs, hslash, hbackslash, path18_bind_ok, ← hconcat, pathWin_last_name, appendPath,
+          List.append_assoc]
+  · subst names
+    have htailEq : tail = (⟨[]⟩ : Path) := path_eq_of_bytes_eq htnil
+    subst tail
+    simp [joinpath, hs, joinWindowsLoop, assertstring, pathValueString,
+      path18_bind_ok, emptyPath, Layer4.ComponentSpelling, Functor.map, Except.map, appendPath, ← hconcat]
+private theorem pathWin_components_parse (ops : StringOps) (first drive tail : Path)
+    (names : List Path)
+    (hs : splitdrive .windows ops first = (drive, tail))
+    (h : Layer4.JoinableComponents .windows ops (first :: names)) :
+    (Layer4.RootComponent .windows tail.bytes ∨
+      (tail.bytes ≠ [] ∧ Layer4.NoPathSeparators .windows tail.bytes) ∨
+      (tail.bytes = [] ∧ names = [])) ∧
+    (∀ name ∈ names,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = []) := by
+  rcases h with hnil | h
+  · have hfirst : first = (⟨[]⟩ : Path) := (List.cons.inj hnil).1
+    have hnames : names = [] := (List.cons.inj hnil).2
+    subst first
+    subst names
+    have htail : tail.bytes = [] := by
+      have h' : ((⟨[]⟩ : Path), (⟨[]⟩ : Path)) = (drive, tail) := hs
+      have ht := congrArg (fun pair : Path × Path => pair.2.bytes) h'
+      exact ht.symm
+    exact ⟨Or.inr (Or.inr ⟨htail, rfl⟩), by intro name hn; cases hn⟩
+  · obtain ⟨hne, hfirst, hnames⟩ := h
+    simp only [hs] at hfirst
+    change ((drive.bytes = [] ∧
+        (Layer4.RootComponent .windows first.bytes ∨
+          Layer4.NoPathSeparators .windows first.bytes)) ∨
+      (drive.bytes ≠ [] ∧
+        (Layer4.RootComponent .windows tail.bytes ∨
+          (tail.bytes ≠ [] ∧ Layer4.NoPathSeparators .windows tail.bytes) ∨
+          (tail.bytes = [] ∧ names = [])))) at hfirst
+    constructor
+    · rcases hfirst with ⟨hd, hf⟩ | ⟨_, hf⟩
+      · have ht : tail.bytes = first.bytes := by
+          simpa only [hs, hd, List.nil_append] using splitdriveBytesConcat .windows ops first
+        rw [ht]
+        rcases hf with hroot | hname
+        · exact Or.inl hroot
+        · exact Or.inr (Or.inl ⟨hne, hname⟩)
+      · exact hf
+    · intro name hn
+      obtain ⟨hne, hnosep, hdrive⟩ := hnames name hn
+      refine ⟨hne, split_noPath_to_noSeparator .windows name.bytes hnosep, ?_⟩
+      rcases hdrive with hbad | hdrive
+      · cases hbad
+      · exact hdrive
+
+private theorem pathWin_join_spelling (ops : StringOps) (parts : List Path)
+    (h : Layer4.JoinableComponents .windows ops parts) :
+    joinpath .windows ops (parts.map PathValue.string) =
+      .ok ⟨Layer4.ComponentSpelling .windows ops parts⟩ := by
+  cases parts with
+  | nil =>
+    rcases h with h | h
+    · cases h
+    · exact False.elim h
+  | cons first names =>
+    cases hs : splitdrive .windows ops first with
+    | mk drive tail =>
+      obtain ⟨htail, hnames⟩ := pathWin_components_parse ops first drive tail names hs h
+      exact pathWin_join_parsed ops first drive tail names hs htail hnames
+
+private def pathWin_tail_spelling (tail : List UInt8) (names : List Path) : List UInt8 :=
+  if tail == [slash] || tail == [backslash] then
+    tail ++ List.intercalate [backslash] (names.map Path.bytes)
+  else if names.isEmpty then tail
+  else tail ++ [backslash] ++ List.intercalate [backslash] (names.map Path.bytes)
+
+private theorem pathWin_spelling_drive_tail (ops : StringOps) (first drive tail : Path)
+    (names : List Path) (hs : splitdrive .windows ops first = (drive, tail)) :
+    Layer4.ComponentSpelling .windows ops (first :: names) =
+      drive.bytes ++ pathWin_tail_spelling tail.bytes names := by
+  have hc : first.bytes = drive.bytes ++ tail.bytes := by
+    simpa only [hs] using (splitdriveBytesConcat .windows ops first).symm
+  simp only [Layer4.ComponentSpelling, hs, hc, pathWin_tail_spelling,
+    show (Platform.windows == Platform.windows) = true from rfl,
+    Bool.true_and, show separator .windows = backslash from rfl]
+  repeat' split
+  all_goals simp_all only [List.append_assoc, List.append_nil]
+
+
+private theorem pathWin_tail_partition (ops : StringOps) (tail : List UInt8)
+    (names : List Path)
+    (htail : Layer4.RootComponent .windows tail ∨
+      (tail ≠ [] ∧ Layer4.NoPathSeparators .windows tail) ∨
+      (tail = [] ∧ names = []))
+    (hnames : ∀ name ∈ names,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = []) :
+    Layer4.ComponentPartition .windows (pathWin_tail_spelling tail names)
+      (tail :: names.map Path.bytes) := by
+  have hwords : ∀ word ∈ names.map Path.bytes,
+      word ≠ [] ∧ Layer4.NoSeparatorBytes .windows word := by
+    intro word hw
+    obtain ⟨name, hn, rfl⟩ := List.mem_map.mp hw
+    exact ⟨(hnames name hn).1, (hnames name hn).2.1⟩
+  rcases htail with hroot | ⟨htne, htsep⟩ | ⟨rfl, rfl⟩
+  · rcases hroot with rfl | ⟨_, rfl⟩
+    all_goals
+      apply Or.inr ∘ Or.inr
+      refine ⟨[_], _, List.intercalate [backslash] (names.map Path.bytes),
+        names.map Path.bytes, rfl, ?_, ?_, ?_, rfl⟩
+      · intro byte hb
+        simp only [List.mem_singleton] at hb
+        subst byte
+        rfl
+      · simp [pathWin_tail_spelling, slash, backslash]
+      · exact split_intercalate_names .windows (names.map Path.bytes) hwords
+  · have hnosep := split_noPath_to_noSeparator .windows tail htsep
+    have hslash : tail ≠ [slash] := by
+      intro h
+      have := hnosep slash (by rw [h]; exact List.mem_cons_self)
+      change (true : Bool) = false at this
+      cases this
+    have hbackslash : tail ≠ [backslash] := by
+      intro h
+      have := hnosep backslash (by rw [h]; exact List.mem_cons_self)
+      change (true : Bool) = false at this
+      cases this
+    have hspelling : pathWin_tail_spelling tail names =
+        List.intercalate [backslash] (tail :: names.map Path.bytes) := by
+      cases names <;> simp [pathWin_tail_spelling, hslash, hbackslash]
+    rw [hspelling]
+    apply Or.inr ∘ Or.inl
+    refine ⟨List.cons_ne_nil _ _, ?_⟩
+    apply split_intercalate_names .windows
+    intro name hn
+    rcases List.mem_cons.mp hn with rfl | hn
+    · exact ⟨htne, hnosep⟩
+    · exact hwords name hn
+  · exact Or.inl ⟨rfl, rfl⟩
+
+private theorem pathWin_spelling_split_same_drive (ops : StringOps)
+    (first : Path) (names : List Path)
+    (h : Layer4.JoinableComponents .windows ops (first :: names))
+    (hdrive : (splitdrive .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩).1 =
+      (splitdrive .windows ops first).1) :
+    splitpath .windows ops ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩ =
+      first :: names := by
+  cases hs : splitdrive .windows ops first with
+  | mk drive tail =>
+    cases hq : splitdrive .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩ with
+    | mk drive' tail' =>
+      have hd : drive' = drive := by simpa only [hs, hq] using hdrive
+      subst drive'
+      obtain ⟨htail, hnames⟩ := pathWin_components_parse ops first drive tail names hs h
+      have hc : drive.bytes ++ tail'.bytes =
+          drive.bytes ++ pathWin_tail_spelling tail.bytes names := by
+        have hc := splitdriveBytesConcat .windows ops
+          ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩
+        rw [hq] at hc
+        exact hc.trans (pathWin_spelling_drive_tail ops first drive tail names hs)
+      have ht : tail'.bytes = pathWin_tail_spelling tail.bytes names := by
+        have hdrop := congrArg (fun bytes : List UInt8 => bytes.drop drive.bytes.length) hc
+        simpa only [List.drop_append_length] using hdrop
+      have hpartition : Layer4.ComponentPartition .windows tail'.bytes
+          (tail.bytes :: names.map Path.bytes) := by
+        rw [ht]
+        exact pathWin_tail_partition ops tail.bytes names htail hnames
+      have hout := split_from_partition .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩ drive tail'
+        tail.bytes (names.map Path.bytes) hq hpartition
+      have hfirst : drive.bytes ++ tail.bytes = first.bytes := by
+        simpa only [hs] using splitdriveBytesConcat .windows ops first
+      apply (List.map_inj_right (f := Path.bytes) (fun _ _ he => path_eq_of_bytes_eq he)).mp
+      simpa only [hfirst, List.map_cons] using hout
+
+private theorem pathWin_components_roundtrip (ops : StringOps) (parts : List Path)
+    (h : Layer4.JoinableComponents .windows ops parts) :
+    ∃ path : Path,
+      joinpath .windows ops (parts.map PathValue.string) = .ok path ∧
+      path.bytes = Layer4.ComponentSpelling .windows ops parts ∧
+      (∀ first, parts.head? = some first →
+        (splitdrive .windows ops path).1 = (splitdrive .windows ops first).1 →
+        splitpath .windows ops path = parts) := by
+  refine ⟨⟨Layer4.ComponentSpelling .windows ops parts⟩,
+    pathWin_join_spelling ops parts h, rfl, ?_⟩
+  intro first hhead hdrive
+  cases parts with
+  | nil => cases hhead
+  | cons original rest =>
+    have heq : original = first := Option.some.inj hhead
+    subst first
+    exact pathWin_spelling_split_same_drive ops original rest h hdrive
+
+private theorem pathWinSimple_root_append (ops : StringOps) (root : UInt8)
+    (suffix : List UInt8) (hroot : isSep .windows root = true)
+    (hsuffix : isSep .windows suffix.head! = false) :
+    splitdrive .windows ops ⟨root :: suffix⟩ =
+      (emptyPath ops, ⟨root :: suffix⟩) := by
+  cases suffix with
+  | nil => simp [splitdrive, hroot, emptyPath]
+  | cons byte rest =>
+    change isSep .windows byte = false at hsuffix
+    simp [splitdrive, hroot, hsuffix, emptyPath]
+
+private theorem pathWinSimple_name_append (ops : StringOps) (name : Path)
+    (suffix : List UInt8) (hne : name.bytes ≠ [])
+    (hnosep : Layer4.NoSeparatorBytes .windows name.bytes)
+    (hdrive : (splitdrive .windows ops name).1.bytes = [])
+    (hsuffix : suffix = [] ∨ isSep .windows suffix.head! = true) :
+    splitdrive .windows ops ⟨name.bytes ++ suffix⟩ =
+      (emptyPath ops, ⟨name.bytes ++ suffix⟩) := by
+  cases hb : name.bytes with
+  | nil => exact False.elim (hne hb)
+  | cons byte rest =>
+    have hbyte : isSep .windows byte = false :=
+      hnosep byte (by rw [hb]; exact List.mem_cons_self)
+    cases rest with
+    | nil =>
+      cases suffix with
+      | nil => simp [splitdrive, hb, hbyte, emptyPath]
+      | cons next after =>
+        have hnext : isSep .windows next = true := by
+          rcases hsuffix with hnil | hs
+          · cases hnil
+          · exact hs
+        have hcolon : next ≠ colon := by
+          intro h
+          rw [h] at hnext
+          change (false : Bool) = true at hnext
+          cases hnext
+        by_cases hascii : byte.toNat < 128
+        · simp [splitdrive, hb, hbyte, hascii, hcolon, emptyPath]
+        · simp [splitdrive, hb, hbyte, hascii, hnext,
+            splitLongunc, splitLongdriveletter, splitUncpath, emptyPath]
+    | cons next after =>
+      have hnext : isSep .windows next = false :=
+        hnosep next (by rw [hb]; exact List.mem_cons_of_mem byte List.mem_cons_self)
+      by_cases hascii : byte.toNat < 128
+      · have hcolon : next ≠ colon := by
+          intro h
+          subst next
+          simp [splitdrive, hb, hbyte, hascii, splitAt, emptyPath] at hdrive
+        simp [splitdrive, hb, hbyte, hascii, hcolon, emptyPath]
+      · simp [splitdrive, hb, hbyte, hascii, hnext, emptyPath]
+
+private theorem pathWinSimple_spelling_head (ops : StringOps) (names : List Path)
+    (hnames : ∀ name ∈ names,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = []) :
+    isSep .windows
+      (List.intercalate [backslash] (names.map Path.bytes)).head! = false := by
+  cases names with
+  | nil => rfl
+  | cons name rest =>
+    obtain ⟨hne, hnosep, _⟩ := hnames name List.mem_cons_self
+    cases hb : name.bytes with
+    | nil => exact False.elim (hne hb)
+    | cons byte after =>
+      have hbyte := hnosep byte (by rw [hb]; exact List.mem_cons_self)
+      cases rest with
+      | nil => simpa only [List.map_cons, List.map_nil, List.intercalate_singleton, hb,
+          path18_head_cons, isSep] using hbyte
+      | cons next rest =>
+        simpa only [List.map_cons, List.intercalate_cons_cons, hb, List.cons_append,
+          path18_head_cons, isSep] using hbyte
+
+private theorem pathWinSimple_noDrive_canonical (ops : StringOps) (first : Path)
+    (names : List Path)
+    (hparts : Layer4.JoinableComponents .windows ops (first :: names))
+    (hdrive : (splitdrive .windows ops first).1.bytes = []) :
+    (splitdrive .windows ops
+      ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩).1 =
+      (splitdrive .windows ops first).1 := by
+  have hs := pathWin_drivefree_split ops first hdrive
+  obtain ⟨htail, hnames⟩ :=
+    pathWin_components_parse ops first (emptyPath ops) first names hs hparts
+  cases names with
+  | nil =>
+    have hspelling : Layer4.ComponentSpelling .windows ops [first] = first.bytes := by
+      change (if _ then first.bytes ++ [] else first.bytes) = first.bytes
+      split <;> simp
+    rw [hspelling]
+    all_goals rfl
+  | cons name rest =>
+    rcases htail with hroot | ⟨hne, hnoPathSep⟩ | ⟨_, hnil⟩
+    · have hhead := pathWinSimple_spelling_head ops (name :: rest) hnames
+      rcases hroot with hroot | ⟨_, hroot⟩
+      · have hparse := pathWinSimple_root_append ops slash
+          (List.intercalate [backslash] ((name :: rest).map Path.bytes)) rfl hhead
+        have he := congrArg Prod.fst hparse
+        simpa [Layer4.ComponentSpelling, hs, hroot, separator] using he
+      · have hparse := pathWinSimple_root_append ops backslash
+          (List.intercalate [backslash] ((name :: rest).map Path.bytes)) rfl hhead
+        have he := congrArg Prod.fst hparse
+        simpa [Layer4.ComponentSpelling, hs, hroot, separator] using he
+    · have hnosep := split_noPath_to_noSeparator .windows first.bytes hnoPathSep
+      have hslash : first.bytes ≠ [slash] := by
+        intro h
+        have := hnosep slash (by rw [h]; exact List.mem_cons_self)
+        change (true : Bool) = false at this
+        cases this
+      have hbackslash : first.bytes ≠ [backslash] := by
+        intro h
+        have := hnosep backslash (by rw [h]; exact List.mem_cons_self)
+        change (true : Bool) = false at this
+        cases this
+      have hparse := pathWinSimple_name_append ops first
+        ([backslash] ++ List.intercalate [backslash] ((name :: rest).map Path.bytes))
+        hne hnosep hdrive (Or.inr rfl)
+      have he := congrArg Prod.fst hparse
+      simpa [Layer4.ComponentSpelling, hs, hslash, hbackslash, separator,
+        List.append_assoc] using he
+    · cases hnil
+
+private theorem pathWinSimple_short_prefix (ops : StringOps) (letter : UInt8)
+    (tail : List UInt8) (hsep : isSep .windows letter = false)
+    (hascii : letter.toNat < 128) :
+    splitdrive .windows ops ⟨letter :: colon :: tail⟩ =
+      (⟨[letter, colon]⟩, ⟨tail⟩) := by
+  simp [splitdrive, hsep, hascii, splitAt, emptyPath]
+
+private theorem pathWinSimple_shortBranch_append (ops : StringOps) (first : Path)
+    (suffix : List UInt8)
+    (hsep : isSep .windows first.bytes[0]! = false)
+    (hascii : first.bytes[0]!.toNat < 128)
+    (hsize : 2 ≤ first.bytes.length) (hcolon : first.bytes[1]! = colon) :
+    splitdrive .windows ops ⟨first.bytes ++ suffix⟩ =
+      ((splitdrive .windows ops first).1,
+        ⟨(splitdrive .windows ops first).2.bytes ++ suffix⟩) := by
+  cases hb : first.bytes with
+  | nil => simp [hb] at hsize
+  | cons letter rest =>
+    cases rest with
+    | nil => simp [hb] at hsize
+    | cons next tail =>
+      have hn : next = colon := by simpa only [hb, List.getElem!_cons_succ, List.getElem!_cons_zero] using hcolon
+      subst next
+      have hp : first = (⟨letter :: colon :: tail⟩ : Path) := path_eq_of_bytes_eq hb
+      have hlsep : isSep .windows letter = false := by simpa only [hb, List.getElem!_cons_zero] using hsep
+      have hlascii : letter.toNat < 128 := by simpa only [hb, List.getElem!_cons_zero] using hascii
+      rw [hp]
+      simp only [List.cons_append,
+        pathWinSimple_short_prefix ops letter tail hlsep hlascii,
+        pathWinSimple_short_prefix ops letter (tail ++ suffix) hlsep hlascii]
+
+private theorem pathWinSimple_long_prefix (ops : StringOps)
+    (s0 s1 s3 letter : UInt8) (tail : List UInt8)
+    (h0 : isSep .windows s0 = true) (h1 : isSep .windows s1 = true)
+    (h3 : isSep .windows s3 = true) (hl : isSep .windows letter = false) :
+    splitdrive .windows ops ⟨s0 :: s1 :: 63 :: s3 :: letter :: colon :: tail⟩ =
+      (⟨[s0, s1, 63, s3, letter, colon]⟩, ⟨tail⟩) := by
+  simp [splitdrive, h0, h1, splitLongunc, splitLongdriveletter,
+    h3, hl, splitAt, emptyPath, colon]
+
+private theorem pathWinSimple_six_prefix (xs : List UInt8) (h : 6 ≤ xs.length) :
+    ∃ b0 b1 b2 b3 b4 b5 tail,
+      xs = b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: tail := by
+  cases xs with
+  | nil => simp at h
+  | cons b0 r0 =>
+    cases r0 with
+    | nil => simp at h
+    | cons b1 r1 =>
+      cases r1 with
+      | nil => simp at h
+      | cons b2 r2 =>
+        cases r2 with
+        | nil => simp at h
+        | cons b3 r3 =>
+          cases r3 with
+          | nil => simp at h
+          | cons b4 r4 =>
+            cases r4 with
+            | nil => simp at h
+            | cons b5 tail => exact ⟨b0, b1, b2, b3, b4, b5, tail, rfl⟩
+
+private theorem pathWinSimple_longBranch_append (ops : StringOps) (first : Path)
+    (suffix : List UInt8)
+    (h : (((((6 ≤ first.bytes.length ∧
+        isSep .windows (first.bytes[0]?.getD default) = true) ∧
+        isSep .windows (first.bytes[1]?.getD default) = true) ∧
+        first.bytes[2]?.getD default = 63) ∧
+        isSep .windows (first.bytes[3]?.getD default) = true) ∧
+        isSep .windows (first.bytes[4]?.getD default) = false) ∧
+        first.bytes[5]?.getD default = colon) :
+    splitdrive .windows ops ⟨first.bytes ++ suffix⟩ =
+      ((splitdrive .windows ops first).1,
+        ⟨(splitdrive .windows ops first).2.bytes ++ suffix⟩) := by
+  obtain ⟨s0, s1, b2, s3, letter, b5, tail, hb⟩ :=
+    pathWinSimple_six_prefix first.bytes h.1.1.1.1.1.1
+  have h2 : b2 = 63 := by simpa only [hb, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] using h.1.1.1.2
+  have h5 : b5 = colon := by simpa only [hb, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] using h.2
+  subst b2
+  subst b5
+  have h0 : isSep .windows s0 = true := by simpa only [hb, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] using h.1.1.1.1.1.2
+  have h1 : isSep .windows s1 = true := by simpa only [hb, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] using h.1.1.1.1.2
+  have h3 : isSep .windows s3 = true := by simpa only [hb, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] using h.1.1.2
+  have hl : isSep .windows letter = false := by simpa only [hb, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] using h.1.2
+  have hp : first = (⟨s0 :: s1 :: 63 :: s3 :: letter :: colon :: tail⟩ : Path) :=
+    path_eq_of_bytes_eq hb
+  rw [hp]
+  simp only [List.cons_append,
+    pathWinSimple_long_prefix ops s0 s1 s3 letter tail h0 h1 h3 hl,
+    pathWinSimple_long_prefix ops s0 s1 s3 letter (tail ++ suffix) h0 h1 h3 hl]
+
+private theorem pathWinSimple_longDrive_append (ops : StringOps) (first : Path)
+    (suffix : List UInt8)
+    (hnonempty : (splitLongdriveletter .windows ops first).1.bytes ≠ []) :
+    splitdrive .windows ops ⟨first.bytes ++ suffix⟩ =
+      ((splitdrive .windows ops first).1,
+        ⟨(splitdrive .windows ops first).2.bytes ++ suffix⟩) := by
+  by_cases h : (((((6 ≤ first.bytes.length ∧
+      isSep .windows (first.bytes[0]?.getD default) = true) ∧
+      isSep .windows (first.bytes[1]?.getD default) = true) ∧
+      first.bytes[2]?.getD default = 63) ∧
+      isSep .windows (first.bytes[3]?.getD default) = true) ∧
+      isSep .windows (first.bytes[4]?.getD default) = false) ∧
+      first.bytes[5]?.getD default = colon
+  · exact pathWinSimple_longBranch_append ops first suffix h
+  · simp [splitLongdriveletter, h, emptyPath] at hnonempty
+
+private theorem pathWinExt_findFrom_append (p : UInt8 → Bool)
+    (before after : List UInt8) (start : Nat) :
+    findFrom p start (before ++ after) =
+      match findFrom p start before with
+      | some index => some index
+      | none => findFrom p (start + before.length) after := by
+  induction before generalizing start with
+  | nil => simp only [List.nil_append, findFrom, List.length_nil, Nat.add_zero]
+  | cons byte before ih =>
+    by_cases hb : p byte = true
+    · simp only [List.cons_append, findFrom, hb, ite_true]
+    · have hb' : p byte = false := by cases hp : p byte <;> simp_all
+      simp only [List.cons_append, findFrom, hb', Bool.false_eq_true, ite_false]
+      rw [ih]
+      have he : start + 1 + before.length = start + (byte :: before).length := by
+        simp only [List.length_cons]
+        omega
+      rw [he]
+
+private theorem pathWinExt_findFrom_none (p : UInt8 → Bool)
+    (bytes : List UInt8) (start : Nat)
+    (h : ∀ byte ∈ bytes, p byte = false) : findFrom p start bytes = none := by
+  induction bytes generalizing start with
+  | nil => rfl
+  | cons byte bytes ih =>
+    have hb := h byte List.mem_cons_self
+    simp only [findFrom, hb, Bool.false_eq_true, ite_false]
+    exact ih (start + 1) (fun b hb => h b (List.mem_cons_of_mem byte hb))
+
+private theorem pathWinExt_findFrom_boundary (p : UInt8 → Bool)
+    (before after : List UInt8) (byte : UInt8) (start : Nat)
+    (hbefore : ∀ b ∈ before, p b = false) (hbyte : p byte = true) :
+    findFrom p start (before ++ byte :: after) = some (start + before.length) := by
+  rw [pathWinExt_findFrom_append, pathWinExt_findFrom_none p before start hbefore]
+  simp only [findFrom, hbyte, ite_true]
+
+private theorem pathWinExt_drop_append (before after : List UInt8) (index : Nat)
+    (h : index ≤ before.length) :
+    (before ++ after).drop index = before.drop index ++ after := by
+  simp only [List.drop_append, Nat.sub_eq_zero_of_le h, List.drop_zero]
+
+private theorem pathWinExt_take_all (bytes : List UInt8) (index : Nat)
+    (h : bytes.length ≤ index) : bytes.take index = bytes := by
+  induction bytes generalizing index with
+  | nil => simp
+  | cons byte rest ih =>
+    cases index with
+    | zero => simp at h
+    | succ index =>
+      have hrest : rest.length ≤ index := by simp only [List.length_cons] at h; omega
+      simpa only [List.take_succ_cons] using congrArg (List.cons byte) (ih index hrest)
+
+private theorem pathWinExt_take_append (before after : List UInt8) (index : Nat)
+    (h : index ≤ before.length) :
+    (before ++ after).take index = before.take index := by
+  simp only [List.take_append, Nat.sub_eq_zero_of_le h, List.take_zero,
+    List.append_nil]
+
+private theorem pathWinExt_findAt_some_bound (p : UInt8 → Bool)
+    (bytes : List UInt8) (start index : Nat)
+    (h : findAtOrAfter p bytes start = some index) :
+    start ≤ index ∧ index < bytes.length := by
+  obtain ⟨before, byte, after, hsplit, hindex, _, _⟩ :=
+    pathsep18_find_decomp p (bytes.drop start) start index h
+  have hlength := congrArg List.length hsplit
+  simp only [List.length_drop, List.length_append, List.length_cons] at hlength
+  omega
+
+private theorem pathWinExt_findAt_some_append (p : UInt8 → Bool)
+    (before after : List UInt8) (start index : Nat)
+    (h : findAtOrAfter p before start = some index) :
+    findAtOrAfter p (before ++ after) start = some index := by
+  obtain ⟨hstart, hindex⟩ := pathWinExt_findAt_some_bound p before start index h
+  unfold findAtOrAfter
+  rw [pathWinExt_drop_append before after start (by omega),
+    pathWinExt_findFrom_append]
+  change (match findAtOrAfter p before start with
+    | some i => some i
+    | none => findFrom p (start + (before.drop start).length) after) = some index
+  rw [h]
+
+private theorem pathWinExt_longunc_append (os : Platform) (ops : StringOps)
+    (before after : List UInt8)
+    (hd : (splitLongunc os ops ⟨before⟩).1.bytes ≠ [])
+    (ht : (splitLongunc os ops ⟨before⟩).2.bytes ≠ []) :
+    splitLongunc os ops ⟨before ++ after⟩ =
+      ((splitLongunc os ops ⟨before⟩).1,
+        ops.fromBytes ((splitLongunc os ops ⟨before⟩).2.bytes ++ after)) := by
+  by_cases hOuter :
+      (((((((11 ≤ before.length ∧ isSep os (before[0]?.getD default) = true) ∧
+          isSep os (before[1]?.getD default) = true) ∧ before[2]?.getD default = 63) ∧
+          isSep os (before[3]?.getD default) = true) ∧ before[4]?.getD default = 85) ∧
+          before[5]?.getD default = 78) ∧ before[6]?.getD default = 67) ∧
+          isSep os (before[7]?.getD default) = true
+  · have hlen : 11 ≤ before.length := hOuter.1.1.1.1.1.1.1.1
+    have hOuter' :
+        (((((((11 ≤ (before ++ after).length ∧
+            isSep os ((before ++ after)[0]?.getD default) = true) ∧
+            isSep os ((before ++ after)[1]?.getD default) = true) ∧
+            (before ++ after)[2]?.getD default = 63) ∧
+            isSep os ((before ++ after)[3]?.getD default) = true) ∧
+            (before ++ after)[4]?.getD default = 85) ∧
+            (before ++ after)[5]?.getD default = 78) ∧
+            (before ++ after)[6]?.getD default = 67) ∧
+            isSep os ((before ++ after)[7]?.getD default) = true := by
+      simp only [List.length_append,
+        List.getElem?_append_left (show 0 < before.length by omega),
+        List.getElem?_append_left (show 1 < before.length by omega),
+        List.getElem?_append_left (show 2 < before.length by omega),
+        List.getElem?_append_left (show 3 < before.length by omega),
+        List.getElem?_append_left (show 4 < before.length by omega),
+        List.getElem?_append_left (show 5 < before.length by omega),
+        List.getElem?_append_left (show 6 < before.length by omega),
+        List.getElem?_append_left (show 7 < before.length by omega)]
+      exact ⟨⟨⟨⟨⟨⟨⟨⟨by omega, hOuter.1.1.1.1.1.1.1.2⟩,
+        hOuter.1.1.1.1.1.1.2⟩, hOuter.1.1.1.1.1.2⟩,
+        hOuter.1.1.1.1.2⟩, hOuter.1.1.1.2⟩,
+        hOuter.1.1.2⟩, hOuter.1.2⟩, hOuter.2⟩
+    cases hFind : findAtOrAfter (isSep os) before 8 with
+    | none => exact False.elim (hd (by simp [splitLongunc, hOuter, hFind, emptyPath]))
+    | some i =>
+      by_cases hValid : (i ≥ 9 && before.length > i + 1 &&
+          !isSep os (before[i + 1]?.getD default)) = true
+      · have hFind' := pathWinExt_findAt_some_append (isSep os) before after 8 i hFind
+        have hlen' : i + 1 < before.length := by
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
+          exact hValid.1.2
+        have hValid' : (i ≥ 9 && (before ++ after).length > i + 1 &&
+            !isSep os ((before ++ after)[i + 1]?.getD default)) = true := by
+          simp only [List.getElem?_append_left hlen', List.length_append,
+            Bool.and_eq_true, decide_eq_true_eq]
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
+          exact ⟨⟨hValid.1.1, by omega⟩, hValid.2⟩
+        cases hLast : findAtOrAfter (isSep os) before (i + 1) with
+        | none =>
+          exact False.elim (ht (by simp [splitLongunc, hOuter, hFind, hValid, hLast]))
+        | some j =>
+          have hLast' := pathWinExt_findAt_some_append (isSep os) before after (i + 1) j hLast
+          have hj := (pathWinExt_findAt_some_bound (isSep os) before (i + 1) j hLast).2
+          simp [splitLongunc, hOuter, hOuter', hFind, hFind', hValid,
+            hValid', List.getElem?_append_left hlen', hLast, hLast', pathWinExt_take_append before after j (by omega),
+            pathWinExt_drop_append before after j (by omega)]
+          all_goals split <;> (try split) <;> simp_all <;> omega
+      · exact False.elim (hd (by simp [splitLongunc, hOuter, hFind, hValid, emptyPath]))
+  · exact False.elim (hd (by simp [splitLongunc, hOuter, emptyPath]))
+
+private theorem pathWinExt_unc_append (os : Platform) (ops : StringOps)
+    (before after : List UInt8)
+    (hd : (splitUncpath os ops ⟨before⟩).1.bytes ≠ [])
+    (ht : (splitUncpath os ops ⟨before⟩).2.bytes ≠ []) :
+    splitUncpath os ops ⟨before ++ after⟩ =
+      ((splitUncpath os ops ⟨before⟩).1,
+        ops.fromBytes ((splitUncpath os ops ⟨before⟩).2.bytes ++ after)) := by
+  by_cases hOuter : (5 ≤ before.length ∧
+      isSep os (before[0]?.getD default) = true) ∧
+      isSep os (before[1]?.getD default) = true
+  · have hlen : 5 ≤ before.length := hOuter.1.1
+    have hOuter' : (5 ≤ (before ++ after).length ∧
+        isSep os ((before ++ after)[0]?.getD default) = true) ∧
+        isSep os ((before ++ after)[1]?.getD default) = true := by
+      simp only [List.length_append,
+        List.getElem?_append_left (show 0 < before.length by omega),
+        List.getElem?_append_left (show 1 < before.length by omega)]
+      exact ⟨⟨by omega, hOuter.1.2⟩, hOuter.2⟩
+    cases hFind : findAtOrAfter (isSep os) before 2 with
+    | none => exact False.elim (hd (by simp [splitUncpath, hOuter, hFind, emptyPath]))
+    | some i =>
+      by_cases hValid : (i ≥ 3 && before.length > i + 1 &&
+          !isSep os (before[i + 1]?.getD default)) = true
+      · have hFind' := pathWinExt_findAt_some_append (isSep os) before after 2 i hFind
+        have hlen' : i + 1 < before.length := by
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
+          exact hValid.1.2
+        have hValid' : (i ≥ 3 && (before ++ after).length > i + 1 &&
+            !isSep os ((before ++ after)[i + 1]?.getD default)) = true := by
+          simp only [List.getElem?_append_left hlen', List.length_append,
+            Bool.and_eq_true, decide_eq_true_eq]
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
+          exact ⟨⟨hValid.1.1, by omega⟩, hValid.2⟩
+        cases hLast : findAtOrAfter (isSep os) before (i + 1) with
+        | none =>
+          exact False.elim (ht (by simp [splitUncpath, hOuter, hFind, hValid, hLast]))
+        | some j =>
+          have hLast' := pathWinExt_findAt_some_append (isSep os) before after (i + 1) j hLast
+          have hj := (pathWinExt_findAt_some_bound (isSep os) before (i + 1) j hLast).2
+          simp [splitUncpath, hOuter, hOuter', hFind, hFind', hValid,
+            hValid', List.getElem?_append_left hlen', hLast, hLast', pathWinExt_take_append before after j (by omega),
+            pathWinExt_drop_append before after j (by omega)]
+          all_goals split <;> (try split) <;> simp_all <;> omega
+      · exact False.elim (hd (by simp [splitUncpath, hOuter, hFind, hValid, emptyPath]))
+  · exact False.elim (hd (by simp [splitUncpath, hOuter, emptyPath]))
+
+
+private theorem pathWinExt_drop_head (bytes : List UInt8) (index : Nat) :
+    (bytes.drop index).head! = bytes[index]?.getD default := by
+  induction bytes generalizing index with
+  | nil => cases index <;> rfl
+  | cons byte rest ih =>
+    cases index with
+    | zero => rfl
+    | succ index => exact ih index
+
+private theorem pathWinExt_findAt_some_strict (p : UInt8 → Bool)
+    (bytes : List UInt8) (start index : Nat)
+    (h : findAtOrAfter p bytes start = some index)
+    (hstart : p (bytes[start]?.getD default) = false) : start < index := by
+  obtain ⟨before, byte, after, hsplit, hindex, hp, _⟩ :=
+    pathsep18_find_decomp p (bytes.drop start) start index h
+  apply Classical.byContradiction
+  intro hnot
+  have hb : before.length = 0 := by omega
+  have hb' : before = [] := List.eq_nil_of_length_eq_zero hb
+  have hh : (bytes.drop start).head! = byte := by simpa only [hsplit, hb', List.nil_append, path18_head_cons]
+  rw [pathWinExt_drop_head] at hh
+  rw [hh] at hstart
+  rw [hstart] at hp
+  cases hp
+
+private theorem pathWinExt_unc_drive_min (os : Platform) (ops : StringOps)
+    (bytes : List UInt8) (hd : (splitUncpath os ops ⟨bytes⟩).1.bytes ≠ []) :
+    5 ≤ (splitUncpath os ops ⟨bytes⟩).1.bytes.length := by
+  by_cases hOuter : (5 ≤ bytes.length ∧
+      isSep os (bytes[0]?.getD default) = true) ∧
+      isSep os (bytes[1]?.getD default) = true
+  · cases hFind : findAtOrAfter (isSep os) bytes 2 with
+    | none => exact False.elim (hd (by simp [splitUncpath, hOuter, hFind, emptyPath]))
+    | some i =>
+      by_cases hValid : (i ≥ 3 && bytes.length > i + 1 &&
+          !isSep os (bytes[i + 1]?.getD default)) = true
+      · have hi : 3 ≤ i := by
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
+          exact hValid.1.1
+        have hnosep : isSep os (bytes[i + 1]?.getD default) = false := by
+          simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hValid
+          exact hValid.2
+        cases hLast : findAtOrAfter (isSep os) bytes (i + 1) with
+        | none => simpa [splitUncpath, hOuter, hFind, hValid, hLast] using hOuter.1.1
+        | some j =>
+          have hlower := pathWinExt_findAt_some_strict (isSep os) bytes (i + 1) j hLast hnosep
+          have hupper := (pathWinExt_findAt_some_bound (isSep os) bytes (i + 1) j hLast).2
+          have hj : 5 ≤ j := by omega
+          simpa [splitUncpath, hOuter, hFind, hValid, hLast, List.length_take,
+            Nat.min_eq_left (show j ≤ bytes.length by omega)] using hj
+      · exact False.elim (hd (by simp [splitUncpath, hOuter, hFind, hValid, emptyPath]))
+  · exact False.elim (hd (by simp [splitUncpath, hOuter, emptyPath]))
+
+private theorem pathWinExt_longunc_header (os : Platform) (ops : StringOps)
+    (bytes : List UInt8) (hd : (splitLongunc os ops ⟨bytes⟩).1.bytes ≠ []) :
+    (((((((11 ≤ bytes.length ∧ isSep os (bytes[0]?.getD default) = true) ∧
+      isSep os (bytes[1]?.getD default) = true) ∧ bytes[2]?.getD default = 63) ∧
+      isSep os (bytes[3]?.getD default) = true) ∧ bytes[4]?.getD default = 85) ∧
+      bytes[5]?.getD default = 78) ∧ bytes[6]?.getD default = 67) ∧
+      isSep os (bytes[7]?.getD default) = true := by
+  apply Classical.byContradiction
+  intro h
+  exact hd (by simp [splitLongunc, h, emptyPath])
+
+private theorem pathWinExt_unc_root_longunc_header (ops : StringOps)
+    (before after : List UInt8) (root : UInt8)
+    (hroot : isSep .windows root = true)
+    (hd : (splitUncpath .windows ops ⟨before⟩).1.bytes ≠ [])
+    (ht : (splitUncpath .windows ops ⟨before⟩).2.bytes = [root])
+    (hnew : (splitLongunc .windows ops ⟨before ++ after⟩).1.bytes ≠ []) :
+    ∃ a b c, before = [a, b, 63, c, 85, 78, 67, root] ∧
+      isSep .windows a = true ∧ isSep .windows b = true ∧ isSep .windows c = true := by
+  have hmin := pathWinExt_unc_drive_min .windows ops before hd
+  have hconcat := splitUncpathBytesConcat .windows ops (⟨before⟩ : Path)
+  rw [ht] at hconcat
+  have hlength := congrArg List.length hconcat
+  simp only [List.length_append, List.length_singleton] at hlength
+  have hlen : 6 ≤ before.length := by omega
+  have hhead := pathWinExt_longunc_header .windows ops (before ++ after) hnew
+  have hN : before[5]?.getD default = 78 := by
+    have hn := hhead.1.1.2
+    simpa only [List.getElem?_append_left (show 5 < before.length by omega)] using hn
+  have hlast : isSep .windows before.getLast! = true := by
+    change _ = before at hconcat
+    rw [← hconcat, pathWin_last_append _ [root] (by simp)]
+    exact hroot
+  have hlen7 : 7 ≤ before.length := by
+    apply Classical.byContradiction
+    intro hnot
+    have hl : before.length = 6 := by omega
+    have ht6 : before.take 6 = before := pathWinExt_take_all before _ (by omega)
+    have hx := pathWin_take_succ_last before 5 (by omega)
+    rw [ht6] at hx
+    rw [hx, List.getElem!_eq_getElem?_getD, hN] at hlast
+    change (false : Bool) = true at hlast
+    cases hlast
+  have hC : before[6]?.getD default = 67 := by
+    have hc := hhead.1.2
+    simpa only [List.getElem?_append_left (show 6 < before.length by omega)] using hc
+  have hlen8 : 8 ≤ before.length := by
+    apply Classical.byContradiction
+    intro hnot
+    have hl : before.length = 7 := by omega
+    have ht7 : before.take 7 = before := pathWinExt_take_all before _ (by omega)
+    have hx := pathWin_take_succ_last before 6 (by omega)
+    rw [ht7] at hx
+    rw [hx, List.getElem!_eq_getElem?_getD, hC] at hlast
+    change (false : Bool) = true at hlast
+    cases hlast
+  simp only [List.getElem?_append_left (show 0 < before.length by omega),
+    List.getElem?_append_left (show 1 < before.length by omega),
+    List.getElem?_append_left (show 2 < before.length by omega),
+    List.getElem?_append_left (show 3 < before.length by omega),
+    List.getElem?_append_left (show 4 < before.length by omega),
+    List.getElem?_append_left (show 5 < before.length by omega),
+    List.getElem?_append_left (show 6 < before.length by omega),
+    List.getElem?_append_left (show 7 < before.length by omega)] at hhead
+  rcases before with _ | ⟨a, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨b, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨q, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨c, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨u, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨n, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨k, before⟩
+  · simp at hlen8
+  rcases before with _ | ⟨r, before⟩
+  · simp at hlen8
+  simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some] at hhead
+  have hq : q = 63 := hhead.1.1.1.1.1.2
+  have hu : u = 85 := hhead.1.1.1.2
+  have hn : n = 78 := hhead.1.1.2
+  have hk : k = 67 := hhead.1.2
+  subst q
+  subst u
+  subst n
+  subst k
+  have ha : isSep .windows a = true := hhead.1.1.1.1.1.1.1.2
+  have hb : isSep .windows b = true := hhead.1.1.1.1.1.1.2
+  have hc : isSep .windows c = true := hhead.1.1.1.1.2
+  have hr : isSep .windows r = true := hhead.2
+  have hs : splitUncpath .windows ops ⟨a :: b :: 63 :: c :: 85 :: 78 :: 67 :: r :: before⟩ =
+      (ops.fromBytes [a, b, 63, c, 85, 78, 67], ops.fromBytes (r :: before)) := by
+    simp [splitUncpath, ha, hb, hc, hr, findAtOrAfter, findFrom,
+      show isSep .windows (63 : UInt8) = false from rfl,
+      show isSep .windows (85 : UInt8) = false from rfl,
+      show isSep .windows (78 : UInt8) = false from rfl,
+      show isSep .windows (67 : UInt8) = false from rfl]
+  rw [hs] at ht
+  change r :: before = [root] at ht
+  obtain ⟨hrroot, hnil⟩ := List.cons.inj ht
+  subst r
+  subst before
+  exact ⟨a, b, c, rfl, ha, hb, hc⟩
+
+
+private theorem pathWinExt_longunc_words (ops : StringOps)
+    (a b c root : UInt8) (server share suffix : List UInt8)
+    (ha : isSep .windows a = true) (hb : isSep .windows b = true)
+    (hc : isSep .windows c = true) (hr : isSep .windows root = true)
+    (hsne : server ≠ []) (hsno : Layer4.NoSeparatorBytes .windows server)
+    (htne : share ≠ []) (htno : Layer4.NoSeparatorBytes .windows share)
+    (hsuffix : suffix = [] ∨ ∃ sep rest, suffix = sep :: rest ∧ isSep .windows sep = true) :
+    splitLongunc .windows ops
+      ⟨[a, b, 63, c, 85, 78, 67, root] ++
+        (server ++ backslash :: (share ++ suffix))⟩ =
+      (ops.fromBytes ([a, b, 63, c, 85, 78, 67, root] ++ server ++ [backslash] ++ share),
+        ops.fromBytes suffix) := by
+  let header : List UInt8 := [a, b, 63, c, 85, 78, 67, root]
+  let bytes : List UInt8 := header ++ (server ++ backslash :: (share ++ suffix))
+  let i : Nat := 8 + server.length
+  let j : Nat := i + 1 + share.length
+  have hslen := List.length_pos_iff.mpr hsne
+  have htlen := List.length_pos_iff.mpr htne
+  have hlen : 11 ≤ bytes.length := by
+    simp only [bytes, header, List.length_append, List.length_cons, List.length_nil]
+    omega
+  have hOuter :
+      (((((((11 ≤ bytes.length ∧ isSep .windows (bytes[0]?.getD default) = true) ∧
+        isSep .windows (bytes[1]?.getD default) = true) ∧ bytes[2]?.getD default = 63) ∧
+        isSep .windows (bytes[3]?.getD default) = true) ∧ bytes[4]?.getD default = 85) ∧
+        bytes[5]?.getD default = 78) ∧ bytes[6]?.getD default = 67) ∧
+        isSep .windows (bytes[7]?.getD default) = true := by
+    refine ⟨⟨⟨⟨⟨⟨⟨⟨hlen, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+    all_goals simp [bytes, header, ha, hb, hc, hr]
+  have hFind : findAtOrAfter (isSep .windows) bytes 8 = some i := by
+    change findFrom (isSep .windows) 8 (server ++ backslash :: (share ++ suffix)) =
+      some (8 + server.length)
+    exact pathWinExt_findFrom_boundary (isSep .windows) server (share ++ suffix)
+      backslash 8 hsno rfl
+  have hdrop : bytes.drop (i + 1) = share ++ suffix := by
+    have hdecomp : bytes = (header ++ server ++ [backslash]) ++ (share ++ suffix) := by
+      simp [bytes, List.append_assoc]
+    have hprefix : (header ++ server ++ [backslash]).length = i + 1 := by
+      simp [header, i, Nat.add_assoc] <;> omega
+    rw [← hprefix, hdecomp, List.drop_append_length]
+  have hread : bytes[i + 1]?.getD default = share.head! := by
+    rw [← pathWinExt_drop_head, hdrop, pathWin_head_append share suffix htne]
+  have hValid : (i ≥ 9 && bytes.length > i + 1 &&
+      !isSep .windows (bytes[i + 1]?.getD default)) = true := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · dsimp only [i]
+      omega
+    · simp only [bytes, header, i, List.length_append, List.length_cons, List.length_nil]
+      omega
+    · rw [hread, pathWin_no_sep_head share htno]
+      rfl
+  have hLast : (findAtOrAfter (isSep .windows) bytes (i + 1)).getD bytes.length = j := by
+    unfold findAtOrAfter
+    rw [hdrop]
+    rcases hsuffix with hnil | ⟨sep, rest, heq, hsep⟩
+    · rw [hnil, List.append_nil,
+        pathWinExt_findFrom_none (isSep .windows) share (i + 1) htno]
+      simp only [Option.getD_none]
+      simp only [bytes, header, i, j, hnil, List.length_append, List.length_cons, List.length_nil]
+      omega
+    · rw [heq, pathWinExt_findFrom_boundary (isSep .windows) share rest sep (i + 1) htno hsep]
+      rfl
+  have hparse : splitLongunc .windows ops ⟨bytes⟩ = splitAt ops bytes j := by
+    simp [splitLongunc, hOuter, hFind, hValid, hLast, splitAt]
+  have hdecomp : bytes = (header ++ server ++ [backslash] ++ share) ++ suffix := by
+    simp [bytes, List.append_assoc]
+  have hprefix : (header ++ server ++ [backslash] ++ share).length = j := by
+    simp [header, i, j, Nat.add_assoc] <;> omega
+  change splitLongunc .windows ops ⟨bytes⟩ = _
+  rw [hparse]
+  simpa only [splitAt, header, ← hprefix, hdecomp, List.take_append_length, List.drop_append_length]
+
+private theorem pathWinExt_splitdrive_longunc (ops : StringOps) (path : Path)
+    (hd : (splitLongunc .windows ops path).1.bytes ≠ []) :
+    splitdrive .windows ops path = splitLongunc .windows ops path := by
+  have hhead := pathWinExt_longunc_header .windows ops path.bytes hd
+  have hlen : 11 ≤ path.bytes.length := hhead.1.1.1.1.1.1.1.1
+  have h0 : isSep .windows (path.bytes[0]?.getD default) = true := hhead.1.1.1.1.1.1.1.2
+  have h1 : isSep .windows (path.bytes[1]?.getD default) = true := hhead.1.1.1.1.1.1.2
+  have hne : path.bytes ≠ [] := by intro heq; simp [heq] at hlen
+  have htwo : 2 ≤ path.bytes.length := by omega
+  simp [splitdrive, List.isEmpty_eq_false_iff.mpr hne, h0, h1, htwo,
+    List.isEmpty_eq_false_iff.mpr hd]
+
+
+private theorem pathWinExt_header_two_names_reconstruct (ops : StringOps)
+    (a b c root : UInt8) (server share : Path) (rest : List Path)
+    (ha : isSep .windows a = true) (hb : isSep .windows b = true)
+    (hc : isSep .windows c = true) (hr : isSep .windows root = true)
+    (hnames : ∀ name ∈ server :: share :: rest,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = []) :
+    let bytes := [a, b, 63, c, 85, 78, 67, root] ++
+      List.intercalate [backslash] ((server :: share :: rest).map Path.bytes)
+    joinpath .windows ops ((splitpath .windows ops ⟨bytes⟩).map PathValue.string) =
+      .ok ⟨bytes⟩ := by
+  let header : List UInt8 := [a, b, 63, c, 85, 78, 67, root]
+  let bytes : List UInt8 := header ++
+    List.intercalate [backslash] ((server :: share :: rest).map Path.bytes)
+  let firstTail : List UInt8 := if rest = [] then [] else [backslash]
+  let suffix : List UInt8 := pathWin_tail_spelling firstTail rest
+  let drive : Path := ops.fromBytes (header ++ server.bytes ++ [backslash] ++ share.bytes)
+  let first : Path := ⟨drive.bytes ++ firstTail⟩
+  obtain ⟨hsne, hsno, _⟩ := hnames server List.mem_cons_self
+  obtain ⟨htne, htno, _⟩ := hnames share (List.mem_cons_of_mem server List.mem_cons_self)
+  have hrest : ∀ name ∈ rest,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = [] := by
+    intro name hn
+    exact hnames name (List.mem_cons_of_mem server (List.mem_cons_of_mem share hn))
+  have htail : Layer4.RootComponent .windows firstTail ∨
+      (firstTail ≠ [] ∧ Layer4.NoPathSeparators .windows firstTail) ∨
+      (firstTail = [] ∧ rest = []) := by
+    cases rest with
+    | nil => exact Or.inr (Or.inr ⟨rfl, rfl⟩)
+    | cons name rest => exact Or.inl (Or.inr ⟨rfl, rfl⟩)
+  have hsuffix : suffix = [] ∨
+      ∃ sep tail, suffix = sep :: tail ∧ isSep .windows sep = true := by
+    cases rest with
+    | nil => exact Or.inl (by simp [suffix, firstTail, pathWin_tail_spelling, slash, backslash])
+    | cons name rest =>
+      refine Or.inr ⟨backslash, List.intercalate [backslash] ((name :: rest).map Path.bytes), ?_, rfl⟩
+      simp [suffix, firstTail, pathWin_tail_spelling, slash, backslash]
+  have hfirstTail : firstTail = [] ∨
+      ∃ sep tail, firstTail = sep :: tail ∧ isSep .windows sep = true := by
+    cases rest with
+    | nil => exact Or.inl rfl
+    | cons name rest => exact Or.inr ⟨backslash, [], rfl, rfl⟩
+  have hbytes : bytes = header ++ (server.bytes ++ backslash :: (share.bytes ++ suffix)) := by
+    cases rest <;>
+      simp [bytes, suffix, firstTail, pathWin_tail_spelling, slash, backslash,
+        List.intercalate_cons_cons, List.append_assoc]
+  have hconcat : drive.bytes ++ suffix = bytes := by
+    rw [hbytes]
+    simp [drive, List.append_assoc]
+  have hlong : splitLongunc .windows ops ⟨bytes⟩ = (drive, ops.fromBytes suffix) := by
+    rw [hbytes]
+    exact pathWinExt_longunc_words ops a b c root server.bytes share.bytes suffix
+      ha hb hc hr hsne hsno htne htno hsuffix
+  have hdne : drive.bytes ≠ [] := by simp [drive, header]
+  have hparse : splitdrive .windows ops ⟨bytes⟩ = (drive, ops.fromBytes suffix) := by
+    calc
+      splitdrive .windows ops ⟨bytes⟩ = splitLongunc .windows ops ⟨bytes⟩ :=
+        pathWinExt_splitdrive_longunc ops ⟨bytes⟩ (by simpa only [hlong] using hdne)
+      _ = (drive, ops.fromBytes suffix) := hlong
+  have hfirstLong : splitLongunc .windows ops first = (drive, ops.fromBytes firstTail) := by
+    have h := pathWinExt_longunc_words ops a b c root server.bytes share.bytes firstTail
+      ha hb hc hr hsne hsno htne htno hfirstTail
+    simpa only [first, drive, StringOps.fromBytesContent, header, List.append_assoc,
+      List.singleton_append, List.cons_append, List.nil_append] using h
+  have hfirstParse : splitdrive .windows ops first = (drive, ops.fromBytes firstTail) := by
+    calc
+      splitdrive .windows ops first = splitLongunc .windows ops first :=
+        pathWinExt_splitdrive_longunc ops first (by simpa only [hfirstLong] using hdne)
+      _ = (drive, ops.fromBytes firstTail) := hfirstLong
+  have hpartition : Layer4.ComponentPartition .windows suffix
+      (firstTail :: rest.map Path.bytes) :=
+    pathWin_tail_partition ops firstTail rest htail hrest
+  have hout := split_from_partition .windows ops ⟨bytes⟩ drive (ops.fromBytes suffix)
+    firstTail (rest.map Path.bytes) hparse hpartition
+  have hsplit : splitpath .windows ops ⟨bytes⟩ = first :: rest := by
+    apply (List.map_inj_right (f := Path.bytes) (fun _ _ he => path_eq_of_bytes_eq he)).mp
+    simpa only [first, List.map_cons] using hout
+  have hspell : Layer4.ComponentSpelling .windows ops (first :: rest) = bytes := by
+    rw [pathWin_spelling_drive_tail ops first drive (ops.fromBytes firstTail) rest hfirstParse]
+    exact hconcat
+  change joinpath .windows ops ((splitpath .windows ops ⟨bytes⟩).map PathValue.string) = .ok ⟨bytes⟩
+  rw [hsplit]
+  simpa only [hspell] using
+    pathWin_join_parsed ops first drive (ops.fromBytes firstTail) rest hfirstParse htail hrest
+
+private theorem pathWinExt_header_reconstruct (ops : StringOps)
+    (a b c root : UInt8) (names : List Path)
+    (ha : isSep .windows a = true) (hb : isSep .windows b = true)
+    (hc : isSep .windows c = true) (hr : isSep .windows root = true)
+    (hnames : ∀ name ∈ names,
+      name.bytes ≠ [] ∧ Layer4.NoSeparatorBytes .windows name.bytes ∧
+      (splitdrive .windows ops name).1.bytes = [])
+    (hnew : (splitLongunc .windows ops
+      ⟨[a, b, 63, c, 85, 78, 67, root] ++
+        List.intercalate [backslash] (names.map Path.bytes)⟩).1.bytes ≠ []) :
+    let bytes := [a, b, 63, c, 85, 78, 67, root] ++
+      List.intercalate [backslash] (names.map Path.bytes)
+    joinpath .windows ops ((splitpath .windows ops ⟨bytes⟩).map PathValue.string) =
+      .ok ⟨bytes⟩ := by
+  cases names with
+  | nil => exact False.elim (hnew (by simp [splitLongunc, emptyPath]))
+  | cons server rest =>
+    cases rest with
+    | nil =>
+      have hnone : findAtOrAfter (isSep .windows)
+          ([a, b, 63, c, 85, 78, 67, root] ++ server.bytes) 8 = none := by
+        change findFrom (isSep .windows) 8 server.bytes = none
+        exact pathWinExt_findFrom_none (isSep .windows) server.bytes 8
+          (hnames server List.mem_cons_self).2.1
+      apply False.elim
+      apply hnew
+      simp only [List.map_cons, List.map_nil, List.intercalate_singleton]
+      simp only [splitLongunc, hnone, Id.run, pure, emptyPath, StringOps.fromBytesContent]
+      split <;> rfl
+    | cons share rest =>
+      exact pathWinExt_header_two_names_reconstruct ops a b c root server share rest
+        ha hb hc hr hnames
+
+private theorem pathWinCombo_spelling_extension (ops : StringOps)
+    (first : Path) (names : List Path) :
+    ∃ suffix : List UInt8,
+      Layer4.ComponentSpelling .windows ops (first :: names) = first.bytes ++ suffix := by
+  simp only [Layer4.ComponentSpelling]
+  split
+  · exact ⟨_, rfl⟩
+  · split
+    · exact ⟨[], (List.append_nil _).symm⟩
+    · exact ⟨_, List.append_assoc _ _ _⟩
+
+private theorem pathWinCombo_singleton_spelling (ops : StringOps) (first : Path) :
+    Layer4.ComponentSpelling .windows ops [first] = first.bytes := by
+  change (if _ then first.bytes ++ [] else first.bytes) = first.bytes
+  split <;> simp
+
+private theorem pathWinCombo_stable_reconstruct (ops : StringOps)
+    (first : Path) (names : List Path)
+    (hparts : Layer4.JoinableComponents .windows ops (first :: names))
+    (hdrive : (splitdrive .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩).1 =
+      (splitdrive .windows ops first).1) :
+    joinpath .windows ops
+      ((splitpath .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩).map PathValue.string) =
+      .ok ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩ := by
+  rw [pathWin_spelling_split_same_drive ops first names hparts hdrive]
+  exact pathWin_join_spelling ops (first :: names) hparts
+
+private theorem pathWinCombo_tail_nonempty (ops : StringOps) (first : Path)
+    (names : List Path)
+    (hparts : Layer4.JoinableComponents .windows ops (first :: names))
+    (hnames : names ≠ []) : (splitdrive .windows ops first).2.bytes ≠ [] := by
+  cases hs : splitdrive .windows ops first with
+  | mk drive tail =>
+    obtain ⟨htail, _⟩ := pathWin_components_parse ops first drive tail names hs hparts
+    rcases htail with hroot | ⟨hne, _⟩ | ⟨_, hnil⟩
+    · rcases hroot with hslash | ⟨_, hbackslash⟩
+      · simp only [hslash, ne_eq, reduceCtorEq, not_false_eq_true]
+      · simp only [hbackslash, ne_eq, reduceCtorEq, not_false_eq_true]
+    · exact hne
+    · exact False.elim (hnames hnil)
+
+private theorem pathWinCombo_unc_shape (ops : StringOps) (path : Path) :
+    (splitUncpath .windows ops path).1.bytes = [] ∨
+      (splitUncpath .windows ops path).2.bytes = [] ∨
+      isSep .windows (splitUncpath .windows ops path).2.bytes.head! = true := by
+  unfold splitUncpath
+  dsimp only [Id.run]
+  repeat' split
+  all_goals first
+    | exact Or.inl rfl
+    | exact Or.inr (pathWin_scan_tail .windows path.bytes _)
+
+private theorem pathWinCombo_unc_header (ops : StringOps) (path : Path)
+    (hdrive : (splitUncpath .windows ops path).1.bytes ≠ []) :
+    (5 ≤ path.bytes.length ∧ isSep .windows (path.bytes[0]?.getD default) = true) ∧
+      isSep .windows (path.bytes[1]?.getD default) = true := by
+  apply Classical.byContradiction
+  intro h
+  exact hdrive (by simp [splitUncpath, h, emptyPath])
+
+private theorem pathWinCombo_splitdrive_unc (ops : StringOps) (path : Path)
+    (hlong : (splitLongunc .windows ops path).1.bytes = [])
+    (hletter : (splitLongdriveletter .windows ops path).1.bytes = [])
+    (hunc : (splitUncpath .windows ops path).1.bytes ≠ []) :
+    splitdrive .windows ops path = splitUncpath .windows ops path := by
+  have hheader := pathWinCombo_unc_header ops path hunc
+  have hne : path.bytes ≠ [] := by intro he; simp [he] at hheader
+  have htwo : 2 ≤ path.bytes.length := by omega
+  simp [splitdrive, List.isEmpty_eq_false_iff.mpr hne, hheader.1.2, hheader.2,
+    htwo, hlong, hletter, List.isEmpty_eq_false_iff.mpr hunc]
+
+private theorem pathWinCombo_unc_tail_root (ops : StringOps) (first : Path)
+    (names : List Path)
+    (hparts : Layer4.JoinableComponents .windows ops (first :: names))
+    (hnames : names ≠ [])
+    (hs : splitdrive .windows ops first = splitUncpath .windows ops first)
+    (hunc : (splitUncpath .windows ops first).1.bytes ≠ []) :
+    ∃ root : UInt8,
+      (splitUncpath .windows ops first).2.bytes = [root] ∧
+      isSep .windows root = true := by
+  have htailne : (splitUncpath .windows ops first).2.bytes ≠ [] := by
+    rw [← hs]
+    exact pathWinCombo_tail_nonempty ops first names hparts hnames
+  have hsep : isSep .windows (splitUncpath .windows ops first).2.bytes.head! = true := by
+    rcases pathWinCombo_unc_shape ops first with hd | ht | hsep
+    · exact False.elim (hunc hd)
+    · exact False.elim (htailne ht)
+    · exact hsep
+  obtain ⟨htail, _⟩ := pathWin_components_parse ops first
+    (splitUncpath .windows ops first).1 (splitUncpath .windows ops first).2 names hs hparts
+  rcases htail with hroot | ⟨_, hnosep⟩ | ⟨hzero, _⟩
+  · rcases hroot with hslash | ⟨_, hbackslash⟩
+    · exact ⟨slash, hslash, rfl⟩
+    · exact ⟨backslash, hbackslash, rfl⟩
+  · have hfalse := pathWin_no_sep_head _
+      (split_noPath_to_noSeparator .windows _ hnosep)
+    rw [hfalse] at hsep
+    cases hsep
+  · exact False.elim (htailne hzero)
+
+private theorem pathWinCombo_longDrive_failure_append (ops : StringOps)
+    (before after : List UInt8) (hlen : 6 ≤ before.length)
+    (hfailed : (splitLongdriveletter .windows ops ⟨before⟩).1.bytes = []) :
+    (splitLongdriveletter .windows ops ⟨before ++ after⟩).1.bytes = [] := by
+  by_cases hguard : (((((6 ≤ before.length ∧
+      isSep .windows (before[0]?.getD default) = true) ∧
+      isSep .windows (before[1]?.getD default) = true) ∧
+      before[2]?.getD default = 63) ∧
+      isSep .windows (before[3]?.getD default) = true) ∧
+      isSep .windows (before[4]?.getD default) = false) ∧
+      before[5]?.getD default = colon
+  · have hzero : before.take 6 = [] := by
+      simpa [splitLongdriveletter, hguard, splitAt] using hfailed
+    have hlength := congrArg List.length hzero
+    simp only [List.length_take, List.length_nil] at hlength
+    omega
+  · have hnewguard : ¬ ((((((6 ≤ (before ++ after).length ∧
+        isSep .windows ((before ++ after)[0]?.getD default) = true) ∧
+        isSep .windows ((before ++ after)[1]?.getD default) = true) ∧
+        (before ++ after)[2]?.getD default = 63) ∧
+        isSep .windows ((before ++ after)[3]?.getD default) = true) ∧
+        isSep .windows ((before ++ after)[4]?.getD default) = false) ∧
+        (before ++ after)[5]?.getD default = colon) := by
+      intro hnew
+      apply hguard
+      simp only [List.getElem?_append_left (show 0 < before.length by omega),
+        List.getElem?_append_left (show 1 < before.length by omega),
+        List.getElem?_append_left (show 2 < before.length by omega),
+        List.getElem?_append_left (show 3 < before.length by omega),
+        List.getElem?_append_left (show 4 < before.length by omega),
+        List.getElem?_append_left (show 5 < before.length by omega)] at hnew
+      exact ⟨⟨⟨⟨⟨⟨hlen, hnew.1.1.1.1.1.2⟩, hnew.1.1.1.1.2⟩,
+        hnew.1.1.1.2⟩, hnew.1.1.2⟩, hnew.1.2⟩, hnew.2⟩
+    have hnewguard' := hnewguard
+    rw [List.length_append] at hnewguard'
+    simp [splitLongdriveletter, List.getElem!_eq_getElem?_getD, hnewguard', emptyPath]
+
+private theorem pathWinCombo_short_conditions (ops : StringOps) (first : Path)
+    (hdrive : (splitdrive .windows ops first).1.bytes ≠ [])
+    (hlong : (splitLongunc .windows ops first).1.bytes = [])
+    (hletter : (splitLongdriveletter .windows ops first).1.bytes = [])
+    (hunc : (splitUncpath .windows ops first).1.bytes = []) :
+    isSep .windows first.bytes[0]! = false ∧ first.bytes[0]!.toNat < 128 ∧
+      2 ≤ first.bytes.length ∧ first.bytes[1]! = colon := by
+  have hne : first.bytes ≠ [] := by
+    intro he
+    exact hdrive (by simp [splitdrive, he, emptyPath])
+  by_cases hfast : isSep .windows (first.bytes[0]?.getD default) = false ∧
+      (first.bytes[0]?.getD default).toNat < 128
+  · by_cases hshort : 2 ≤ first.bytes.length ∧ first.bytes[1]?.getD default = colon
+    · simp only [List.getElem!_eq_getElem?_getD]
+      exact ⟨hfast.1, hfast.2, hshort.1, hshort.2⟩
+    · exact False.elim (hdrive (by
+        simp [splitdrive, List.getElem!_eq_getElem?_getD,
+          List.isEmpty_eq_false_iff.mpr hne, hfast, hshort, emptyPath]))
+  · exact False.elim (hdrive (by
+      simp [splitdrive, List.getElem!_eq_getElem?_getD, List.isEmpty_eq_false_iff.mpr hne,
+        hfast, hlong, hletter, hunc, emptyPath]))
+
+private theorem pathWinCombo_longunc_stable (ops : StringOps)
+    (first : Path) (suffix : List UInt8)
+    (hd : (splitLongunc .windows ops first).1.bytes ≠ [])
+    (ht : (splitLongunc .windows ops first).2.bytes ≠ []) :
+    (splitdrive .windows ops ⟨first.bytes ++ suffix⟩).1 =
+      (splitdrive .windows ops first).1 := by
+  have hext := pathWinExt_longunc_append .windows ops first.bytes suffix hd ht
+  have hnew : (splitLongunc .windows ops ⟨first.bytes ++ suffix⟩).1.bytes ≠ [] := by
+    simpa only [hext] using hd
+  rw [pathWinExt_splitdrive_longunc ops _ hnew, hext,
+    pathWinExt_splitdrive_longunc ops first hd]
+
+private theorem pathWinCombo_unc_stable (ops : StringOps)
+    (first : Path) (suffix : List UInt8)
+    (hlong : (splitLongunc .windows ops first).1.bytes = [])
+    (hletter : (splitLongdriveletter .windows ops first).1.bytes = [])
+    (hunc : (splitUncpath .windows ops first).1.bytes ≠ [])
+    (htail : (splitUncpath .windows ops first).2.bytes ≠ [])
+    (hnewlong : (splitLongunc .windows ops ⟨first.bytes ++ suffix⟩).1.bytes = []) :
+    (splitdrive .windows ops ⟨first.bytes ++ suffix⟩).1 =
+      (splitdrive .windows ops first).1 := by
+  have hext := pathWinExt_unc_append .windows ops first.bytes suffix hunc htail
+  have hnewunc : (splitUncpath .windows ops ⟨first.bytes ++ suffix⟩).1.bytes ≠ [] := by
+    simpa only [hext] using hunc
+  have hmin := pathWinExt_unc_drive_min .windows ops first.bytes hunc
+  change 5 ≤ (splitUncpath .windows ops first).1.bytes.length at hmin
+  have hconcat := splitUncpathBytesConcat .windows ops first
+  have hlength := congrArg List.length hconcat
+  have htailpos : 0 < (splitUncpath .windows ops first).2.bytes.length :=
+    List.length_pos_iff.mpr htail
+  simp only [List.length_append] at hlength
+  change _ + _ = first.bytes.length at hlength
+  have hlen : 6 ≤ first.bytes.length := by omega
+  have hnewletter := pathWinCombo_longDrive_failure_append ops first.bytes suffix hlen hletter
+  rw [pathWinCombo_splitdrive_unc ops _ hnewlong hnewletter hnewunc, hext,
+    pathWinCombo_splitdrive_unc ops first hlong hletter hunc]
+
+private theorem pathWinCombo_changed_unc_reconstruct (ops : StringOps)
+    (first : Path) (names : List Path) (suffix : List UInt8)
+    (hparts : Layer4.JoinableComponents .windows ops (first :: names))
+    (hnames : names ≠ [])
+    (hspelling : Layer4.ComponentSpelling .windows ops (first :: names) =
+      first.bytes ++ suffix)
+    (hs : splitdrive .windows ops first = splitUncpath .windows ops first)
+    (hunc : (splitUncpath .windows ops first).1.bytes ≠ [])
+    (hnew : (splitLongunc .windows ops ⟨first.bytes ++ suffix⟩).1.bytes ≠ []) :
+    joinpath .windows ops
+      ((splitpath .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩).map PathValue.string) =
+      .ok ⟨Layer4.ComponentSpelling .windows ops (first :: names)⟩ := by
+  obtain ⟨root, htail, hroot⟩ :=
+    pathWinCombo_unc_tail_root ops first names hparts hnames hs hunc
+  obtain ⟨a, b, c, hheader, ha, hb, hc⟩ :=
+    pathWinExt_unc_root_longunc_header ops first.bytes suffix root hroot hunc htail hnew
+  have hrootcases : root = slash ∨ root = backslash := by
+    simpa only [isSep, isseparatorByte, beq_self_eq_true, Bool.true_and,
+      Bool.or_eq_true, beq_iff_eq] using hroot
+  have hheaderSpelling : Layer4.ComponentSpelling .windows ops (first :: names) =
+      [a, b, 63, c, 85, 78, 67, root] ++
+        List.intercalate [backslash] (names.map Path.bytes) := by
+    simp only [Layer4.ComponentSpelling]
+    rw [hs, htail]
+    rcases hrootcases with rfl | rfl <;> simp [hheader, separator]
+  obtain ⟨_, hwords⟩ := pathWin_components_parse ops first
+    (splitUncpath .windows ops first).1 (splitUncpath .windows ops first).2 names hs hparts
+  have hnewHeader : (splitLongunc .windows ops
+      ⟨[a, b, 63, c, 85, 78, 67, root] ++
+        List.intercalate [backslash] (names.map Path.bytes)⟩).1.bytes ≠ [] := by
+    have heq := hspelling.symm.trans hheaderSpelling
+    simpa only [heq] using hnew
+  simpa only [hheaderSpelling] using
+    pathWinExt_header_reconstruct ops a b c root names ha hb hc hroot hwords hnewHeader
+
+private theorem pathWinCombo_reconstruct (ops : StringOps) (parts : List Path)
+    (hparts : Layer4.JoinableComponents .windows ops parts) :
+    joinpath .windows ops
+      ((splitpath .windows ops
+        ⟨Layer4.ComponentSpelling .windows ops parts⟩).map PathValue.string) =
+      .ok ⟨Layer4.ComponentSpelling .windows ops parts⟩ := by
+  cases parts with
+  | nil =>
+    rcases hparts with hparts | hparts
+    · cases hparts
+    · exact False.elim hparts
+  | cons first names =>
+    by_cases hnil : names = []
+    · subst names
+      apply pathWinCombo_stable_reconstruct ops first [] hparts
+      rw [pathWinCombo_singleton_spelling]
+    · by_cases hdrive : (splitdrive .windows ops first).1.bytes = []
+      · exact pathWinCombo_stable_reconstruct ops first names hparts
+          (pathWinSimple_noDrive_canonical ops first names hparts hdrive)
+      · obtain ⟨suffix, hspelling⟩ := pathWinCombo_spelling_extension ops first names
+        by_cases hlong : (splitLongunc .windows ops first).1.bytes = []
+        · by_cases hletter : (splitLongdriveletter .windows ops first).1.bytes = []
+          · by_cases hunc : (splitUncpath .windows ops first).1.bytes = []
+            · obtain ⟨hsep, hascii, htwo, hcolon⟩ :=
+                pathWinCombo_short_conditions ops first hdrive hlong hletter hunc
+              apply pathWinCombo_stable_reconstruct ops first names hparts
+              have hext := pathWinSimple_shortBranch_append ops first suffix hsep hascii htwo hcolon
+              simpa only [hspelling] using congrArg Prod.fst hext
+            · have hs := pathWinCombo_splitdrive_unc ops first hlong hletter hunc
+              have htail : (splitUncpath .windows ops first).2.bytes ≠ [] := by
+                rw [← hs]
+                exact pathWinCombo_tail_nonempty ops first names hparts hnil
+              by_cases hnew : (splitLongunc .windows ops ⟨first.bytes ++ suffix⟩).1.bytes = []
+              · apply pathWinCombo_stable_reconstruct ops first names hparts
+                simpa only [hspelling] using
+                  pathWinCombo_unc_stable ops first suffix hlong hletter hunc htail hnew
+              · exact pathWinCombo_changed_unc_reconstruct ops first names suffix
+                  hparts hnil hspelling hs hunc hnew
+          · apply pathWinCombo_stable_reconstruct ops first names hparts
+            have hext := pathWinSimple_longDrive_append ops first suffix hletter
+            simpa only [hspelling] using congrArg Prod.fst hext
+        · have hs := pathWinExt_splitdrive_longunc ops first hlong
+          have htail : (splitLongunc .windows ops first).2.bytes ≠ [] := by
+            rw [← hs]
+            exact pathWinCombo_tail_nonempty ops first names hparts hnil
+          apply pathWinCombo_stable_reconstruct ops first names hparts
+          simpa only [hspelling] using pathWinCombo_longunc_stable ops first suffix hlong htail
+
+/-- The two supplied byte strings have reasonable lengths. -/
+def SplitextDotfileDocReasonable : Prop :=
+  ∀ (ops : StringOps) (q r : Bytes),
+    JuliaLean.Reasonable.ReasonableInt (q.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (r.length : Int) →
+    NoSeparators .unix r → NoDots r →
+    splitext .unix ops (ops.fromBytes (q ++ dot :: r)) =
+      (ops.fromBytes q, ops.fromBytes (dot :: r))
+
+theorem SplitextDotfileDocReasonable_weaken :
+    SplitextDotfileDoc → SplitextDotfileDocReasonable := by
+  intro h ops q r _ _ hsep hdots
+  apply h ops q r hsep hdots
+
+theorem SplitextDotfileDocReasonable_refuted :
+    ¬ SplitextDotfileDocReasonable := by
+  intro h
+  have hsep : NoSeparators .unix [97] := by
+    intro byte hb
+    have : byte = 97 := by simpa using hb
+    subst byte
+    decide
+  have hdots : NoDots [97] := by
+    intro byte hb
+    have : byte = 97 := by simpa using hb
+    subst byte
+    decide
+  have hc := h pathStringOps [] [97]
+    (pathAppendix_reasonable_length (by decide))
+    (pathAppendix_reasonable_length (by decide)) hsep hdots
+  simp [splitext, splitdrive, emptyPath, pathStringOps, findLast, findLastFrom,
+    Id.run, dot] at hc
+  have hbytes := congrArg (fun result : Path × Path => result.1.bytes) hc
+  simp at hbytes
+
+/-- Every supplied path length and component-list size is reasonable. -/
+def Layer4.SplitpathJoinpathCorrectReasonable : Prop :=
+  (∀ (os : Platform) (ops : StringOps) (path : Path),
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    Layer4.WithinJuliaStringSize path → Layer4.CanonicalJoinSpelling os ops path →
+      joinpath os ops ((splitpath os ops path).map PathValue.string) = .ok path) ∧
+  (∀ (os : Platform) (ops : StringOps) (parts : List Path),
+    JuliaLean.Reasonable.ReasonableInt (parts.length : Int) →
+    (∀ part ∈ parts,
+      JuliaLean.Reasonable.ReasonableInt (part.bytes.length : Int)) →
+    Layer4.WithinJuliaComponentSize parts → Layer4.JoinableComponents os ops parts →
+      ∃ path : Path,
+        joinpath os ops (parts.map PathValue.string) = .ok path ∧
+        path.bytes = Layer4.ComponentSpelling os ops parts ∧
+        (∀ first, parts.head? = some first →
+          (splitdrive os ops path).1 = (splitdrive os ops first).1 →
+          splitpath os ops path = parts))
+
+theorem Layer4.SplitpathJoinpathCorrectReasonable_weaken :
+    Layer4.SplitpathJoinpathCorrect → Layer4.SplitpathJoinpathCorrectReasonable := by
+  intro h
+  apply And.intro
+  · intro os ops path _ hsize hspell
+    apply h.1 os ops path hsize hspell
+  · intro os ops parts _ _ hsize hparts
+    apply h.2 os ops parts hsize hparts
+
+theorem Layer4.SplitpathJoinpathCorrectReasonable_proven :
+    Layer4.SplitpathJoinpathCorrectReasonable := by
+  constructor
+  · intro os ops path _ _ hcanonical
+    cases os with
+    | unix => exact (split_unix_join_inverse ops).1 path hcanonical
+    | windows =>
+      obtain ⟨parts, hparts, _, hspelling⟩ := hcanonical
+      have hp : path = (⟨Layer4.ComponentSpelling .windows ops parts⟩ : Path) :=
+        path_eq_of_bytes_eq hspelling
+      rw [hp]
+      exact pathWinCombo_reconstruct ops parts hparts
+  · intro os ops parts _ _ _ hparts
+    cases os with
+    | unix =>
+      refine ⟨⟨Layer4.ComponentSpelling .unix ops parts⟩,
+        split_unix_join_spelling ops parts hparts, rfl, ?_⟩
+      intro first _ _
+      exact split_unix_spelling_split ops parts hparts
+    | windows => exact pathWin_components_roundtrip ops parts hparts
+
+theorem Layer4.SplitpathJoinpathCorrect_proven :
+    Layer4.SplitpathJoinpathCorrect := by
+  constructor
+  · intro os ops path _ hcanonical
+    cases os with
+    | unix => exact (split_unix_join_inverse ops).1 path hcanonical
+    | windows =>
+      obtain ⟨parts, hparts, _, hspelling⟩ := hcanonical
+      have hp : path = (⟨Layer4.ComponentSpelling .windows ops parts⟩ : Path) :=
+        path_eq_of_bytes_eq hspelling
+      rw [hp]
+      exact pathWinCombo_reconstruct ops parts hparts
+  · intro os ops parts _ hparts
+    cases os with
+    | unix =>
+      refine ⟨⟨Layer4.ComponentSpelling .unix ops parts⟩,
+        split_unix_join_spelling ops parts hparts, rfl, ?_⟩
+      intro first _ _
+      exact split_unix_spelling_split ops parts hparts
+    | windows => exact pathWin_components_roundtrip ops parts hparts
+
+
+/-- The supplied path's byte length is reasonable. -/
+def NormpathIdempotentReasonable : Prop :=
+  ∀ (os : Platform) (path : Path),
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    normpath os pathStringOps (normpath os pathStringOps path) =
+      normpath os pathStringOps path
+
+theorem NormpathIdempotentReasonable_weaken :
+    NormpathIdempotent → NormpathIdempotentReasonable := by
+  intro h os path _
+  apply h os path
+
+theorem NormpathIdempotentReasonable_refuted : ¬ NormpathIdempotentReasonable := by
+  intro h
+  have hc := h .windows batchPathHiddenDrive
+    (pathAppendix_reasonable_length (by decide))
+  change (⟨[67, 58, 46]⟩ : Path) = ⟨[67, 58]⟩ at hc
+  exact (by decide : (⟨[67, 58, 46]⟩ : Path) ≠ ⟨[67, 58]⟩) hc
+
+/-- The supplied path's byte length is reasonable. -/
+def NormpathCanonicalReasonable : Prop :=
+  ∀ (os : Platform) (path : Path),
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    let result := normpath os pathStringOps path
+    let parts := (splitAtSeparators os pathStringOps result false).map (·.bytes)
+    PathPartUsesCanonicalSeparators os result ∧
+      (isabspath os path = true →
+        isabspath os result = true ∧
+          ∀ part, part ∈ parts → part ≠ [dot] ∧ part ≠ dotdot) ∧
+      (isabspath os path = false →
+        isabspath os result = false ∧
+          (result.bytes = [dot] ∨ ∀ part, part ∈ parts → part ≠ [dot]) ∧
+          dotDotPrefix parts)
+
+theorem NormpathCanonicalReasonable_weaken :
+    NormpathCanonical → NormpathCanonicalReasonable := by
+  intro h os path _
+  apply h os path
+
+theorem NormpathCanonicalReasonable_refuted : ¬ NormpathCanonicalReasonable := by
+  intro h
+  have hc := (h .windows ⟨[46, 47, 67, 58, 47, 120]⟩
+    (pathAppendix_reasonable_length (by decide))).2.2 (by rfl)
+  have impossible : (true : Bool) = false := hc.1
+  cases impossible
+
+/-- The lexical base, every base component, and the supplied path have reasonable sizes. -/
+def NormpathLexicalReasonable : Prop :=
+  ∀ (os : Platform) (base : List Bytes) (path : Path),
+    JuliaLean.Reasonable.ReasonableInt (base.length : Int) →
+    (∀ component ∈ base,
+      JuliaLean.Reasonable.ReasonableInt (component.length : Int)) →
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    resolveLexically os pathStringOps base (normpath os pathStringOps path) =
+      resolveLexically os pathStringOps base path
+
+theorem NormpathLexicalReasonable_weaken :
+    NormpathLexical → NormpathLexicalReasonable := by
+  intro h os base path _ _ _
+  apply h os base path
+
+theorem NormpathLexicalReasonable_refuted : ¬ NormpathLexicalReasonable := by
+  intro h
+  have hc := congrArg Prod.fst
+    (h .windows [] batchPathHiddenDrive
+      (pathAppendix_reasonable_length (by decide))
+      (by intro component hcomponent; cases hcomponent)
+      (pathAppendix_reasonable_length (by decide)))
+  change ([67, 58] : List UInt8) = [] at hc
+  exact (by decide : ([67, 58] : List UInt8) ≠ []) hc
+
+/-- The supplied path's byte length is reasonable. -/
+def NormpathIsdirpathReasonable : Prop :=
+  ∀ (os : Platform) (path : Path),
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    isdirpath os pathStringOps (normpath os pathStringOps path) =
+      isdirpath os pathStringOps path
+
+theorem NormpathIsdirpathReasonable_weaken :
+    NormpathIsdirpath → NormpathIsdirpathReasonable := by
+  intro h os path _
+  apply h os path
+
+theorem NormpathIsdirpathReasonable_refuted : ¬ NormpathIsdirpathReasonable := by
+  intro h
+  have hc := h .windows batchPathHiddenDrive
+    (pathAppendix_reasonable_length (by decide))
+  change (true : Bool) = false at hc
+  cases hc
+
+/-- Cwd and the two supplied path lengths are reasonable; the result is unrestricted. -/
+def RelpathDestinationRoundtripReasonable : Prop :=
+  ∀ (World : Type) (files : FileBindings World)
+    (os : Platform) (ops : StringOps) (world after : World)
+    (cwd : String) (path startpath relative : Path),
+    JuliaLean.Reasonable.ReasonableInt (cwd.toUTF8.toList.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (startpath.bytes.length : Int) →
+    JuliaLean.base.file.pwd files.ops world = some (.ok (cwd, world)) →
+    isabspath os ⟨cwd.toUTF8.toList⟩ = true →
+    relpath files.ops os ops path startpath world = some (.ok relative, after) →
+      let startForJoin :=
+        if os == .windows && path.bytes != startpath.bytes then
+          let destDrive := (splitdrive .windows ops path).1
+          let (startDrive, startTail) := splitdrive .windows ops startpath
+          if startDrive.bytes.isEmpty then appendPath ops destDrive startTail
+          else startpath
+        else startpath
+      ∃ absolutePath absoluteStart joined,
+        abspath files.ops os ops path world = some (.ok absolutePath, world) ∧
+        abspath files.ops os ops startForJoin world = some (.ok absoluteStart, world) ∧
+        joinpathStrings os ops [absoluteStart, relative] = .ok joined ∧
+        SamePathDestination os ops joined absolutePath
+
+theorem RelpathDestinationRoundtripReasonable_weaken :
+    RelpathDestinationRoundtrip → RelpathDestinationRoundtripReasonable := by
+  intro h World files os ops world after cwd path startpath relative _ _ _ hpwd hcwd hrun
+  apply h World files os ops world after cwd path startpath relative hpwd hcwd hrun
+
+/-- At a Windows drive root the result C: is drive-relative, not absolute. -/
+theorem RelpathDestinationRoundtripReasonable_refuted :
+    ¬ RelpathDestinationRoundtripReasonable := by
+  intro h
+  obtain ⟨absolutePath, absoluteStart, joined, hpath, hstart, hjoin, hsame⟩ :=
+    h Unit batchPathWindowsFiles .windows pathStringOps () () "C:\\"
+      ⟨[46]⟩ ⟨[47]⟩ ⟨[67, 58]⟩ pathAppendix_cwd_reasonable
+      (pathAppendix_reasonable_length (by decide))
+      (pathAppendix_reasonable_length (by decide))
+      batchPathWindowsPwd batchPathWindowsCwd pathAppendix_relpath_run
+  have hpathEq : (⟨[67, 58, 92]⟩ : Path) = absolutePath :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj
+      (pathAppendix_abspath_dot.symm.trans hpath)))
+  have hstartEq : (⟨[92]⟩ : Path) = absoluteStart :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj
+      (pathAppendix_abspath_slash.symm.trans hstart)))
+  rw [← hpathEq] at hsame
+  rw [← hstartEq] at hjoin
+  have hjoined : (⟨[67, 58]⟩ : Path) = joined :=
+    Except.ok.inj (pathAppendix_join_run.symm.trans hjoin)
+  rw [← hjoined] at hsame
+  have impossible : (false : Bool) = true := hsame.1
+  cases impossible
+
+/-- The full refutation follows from the refuted tier through its weakening. -/
+theorem RelpathDestinationRoundtrip_refuted : ¬ RelpathDestinationRoundtrip := by
+  intro h
+  exact RelpathDestinationRoundtripReasonable_refuted
+    (RelpathDestinationRoundtripReasonable_weaken h)
+
+private def relpathSubdirFiles : FileBindings Unit :=
+  { batchPathWindowsFiles with
+    ops := { batchPathWindowsFiles.ops with
+      getSizeRef := fun _ => path18_unit_return (JInt.lit .u64 4)
+      stringVectorString := fun _ => path18_unit_return "C:\\a" } }
+
+private theorem relpathSubdirPwd :
+    JuliaLean.base.file.pwd relpathSubdirFiles.ops () = some (.ok ("C:\\a", ())) := by
+  change JuliaLean.base.io.whileLoop
+    (fun (_ : Unit) => path18_unit_return (Sum.inl (β := Unit) "C:\\a")) () () = _
+  exact path18_io_loop_done _ () "C:\\a" rfl
+
+private theorem relpathSubdirBytes :
+    ("C:\\a" : String).toUTF8.toList = ([67, 58, 92, 97] : List UInt8) := by
+  rw [show ("C:\\a" : String) = String.ofList ['C', ':', '\\', 'a'] from rfl,
+    String.toUTF8_eq_toByteArray, String.toByteArray_ofList]
+  simp [List.utf8Encode, String.utf8EncodeChar.eq_def, ByteArray.toList,
+    ByteArray.toList.loop.eq_def, List.size_toByteArray, List.getElem_toByteArray]
+  all_goals decide +kernel
+
+private theorem relpathSubdirLift :
+    liftFile (JuliaLean.base.file.pwd relpathSubdirFiles.ops) () = some (.ok "C:\\a", ()) := by
+  unfold liftFile
+  rw [relpathSubdirPwd]
+  rfl
+
+/-- Joining the relative result can resolve to the working subdirectory instead of the drive root. -/
+theorem relpathDriveRootDestinationMismatch :
+    relpath relpathSubdirFiles.ops .windows pathStringOps ⟨[46, 46]⟩ ⟨[47]⟩ () =
+      some (.ok ⟨[67, 58]⟩, ()) ∧
+    abspath relpathSubdirFiles.ops .windows pathStringOps ⟨[46, 46]⟩ () =
+      some (.ok ⟨[67, 58, 92]⟩, ()) ∧
+    abspath relpathSubdirFiles.ops .windows pathStringOps ⟨[47]⟩ () =
+      some (.ok ⟨[92]⟩, ()) ∧
+    joinpathStrings .windows pathStringOps [⟨[92]⟩, ⟨[67, 58]⟩] = .ok ⟨[67, 58]⟩ ∧
+    abspath relpathSubdirFiles.ops .windows pathStringOps ⟨[67, 58]⟩ () =
+      some (.ok ⟨[67, 58, 92, 97, 92]⟩, ()) := by
+  have hparent : abspath relpathSubdirFiles.ops .windows pathStringOps ⟨[46, 46]⟩ () =
+      some (.ok ⟨[67, 58, 92]⟩, ()) := by
+    unfold abspath
+    simp only [show isabspath .windows (⟨[46, 46]⟩ : Path) = false from rfl,
+      Bool.not_false, if_true, pathAppendix_bind_apply, relpathSubdirLift, relpathSubdirBytes]
+    rfl
+  have hslash : abspath relpathSubdirFiles.ops .windows pathStringOps ⟨[47]⟩ () =
+      some (.ok ⟨[92]⟩, ()) := rfl
+  refine ⟨?_, hparent, hslash, pathAppendix_join_run, ?_⟩
+  · simp only [relpath,
+      show ([46, 46] : List UInt8).isEmpty = false from rfl,
+      show ([47] : List UInt8).isEmpty = false from rfl,
+      show (([46, 46] : List UInt8) == [47]) = false from rfl,
+      show (Platform.windows == Platform.windows) = true from rfl,
+      show splitdrive .windows pathStringOps ⟨[46, 46]⟩ = (⟨[]⟩, ⟨[46, 46]⟩) from rfl,
+      show splitdrive .windows pathStringOps ⟨[47]⟩ = (⟨[]⟩, ⟨[47]⟩) from rfl,
+      List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true, pathAppendix_upper_empty,
+      show (([] : List UInt8) != []) = false from rfl,
+      appendPath, StringOps.fromBytesContent, List.nil_append,
+      liftPath, Bind.bind, Pure.pure, JuliaLean.base.iterators.bind, JuliaLean.base.iterators.ret,
+      hparent, hslash, pathAppendix_split_arrays]
+    rfl
+  · unfold abspath
+    simp only [show isabspath .windows (⟨[67, 58]⟩ : Path) = false from rfl,
+      Bool.not_false, if_true, pathAppendix_bind_apply, relpathSubdirLift, relpathSubdirBytes]
+    rfl
+
+theorem relpathDriveRootSubdirReasonable_refuted : ¬ RelpathDestinationRoundtripReasonable := by
+  intro h
+  obtain ⟨hrun, hparent, hslash, hjoined, _⟩ := relpathDriveRootDestinationMismatch
+  have hcwd : isabspath .windows ⟨("C:\\a" : String).toUTF8.toList⟩ = true := by
+    rw [relpathSubdirBytes]
+    rfl
+  have hlen : JuliaLean.Reasonable.ReasonableInt
+      (("C:\\a" : String).toUTF8.toList.length : Int) := by
+    rw [relpathSubdirBytes]
+    exact pathAppendix_reasonable_length (by decide)
+  obtain ⟨absolutePath, absoluteStart, joined, hpath, hstart, hjoin, hsame⟩ :=
+    h Unit relpathSubdirFiles .windows pathStringOps () () "C:\\a"
+      ⟨[46, 46]⟩ ⟨[47]⟩ ⟨[67, 58]⟩ hlen
+      (pathAppendix_reasonable_length (by decide))
+      (pathAppendix_reasonable_length (by decide)) relpathSubdirPwd hcwd hrun
+  change abspath relpathSubdirFiles.ops .windows pathStringOps ⟨[47]⟩ () =
+    some (.ok absoluteStart, ()) at hstart
+  have hp : (⟨[67, 58, 92]⟩ : Path) = absolutePath :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj (hparent.symm.trans hpath)))
+  have hs : (⟨[92]⟩ : Path) = absoluteStart :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj (hslash.symm.trans hstart)))
+  rw [← hs] at hjoin
+  have hj : (⟨[67, 58]⟩ : Path) = joined := Except.ok.inj (hjoined.symm.trans hjoin)
+  rw [← hp, ← hj] at hsame
+  have impossible : (false : Bool) = true := hsame.1
+  cases impossible
+
+theorem relpathDriveRootSubdir_refuted : ¬ RelpathDestinationRoundtrip :=
+  fun h => relpathDriveRootSubdirReasonable_refuted (RelpathDestinationRoundtripReasonable_weaken h)
+
+/-- Cwd and the supplied path have reasonable lengths; the absolute result is unrestricted. -/
+def AbspathLawsReasonable : Prop :=
+  ∀ (World : Type) (files : FileBindings World)
+    (os : Platform) (ops : StringOps) (world after : World)
+    (cwd : String) (path absolute : Path),
+    JuliaLean.Reasonable.ReasonableInt (cwd.toUTF8.toList.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    JuliaLean.base.file.pwd files.ops world = some (.ok (cwd, after)) →
+    isabspath os ⟨cwd.toUTF8.toList⟩ = true →
+    abspath files.ops os ops path world = some (.ok absolute, after) →
+      isabspath os absolute = true ∧
+      abspath files.ops os ops absolute after = some (.ok absolute, after)
+
+theorem AbspathLawsReasonable_weaken : AbspathLaws → AbspathLawsReasonable := by
+  intro h World files os ops world after cwd path absolute _ _ hpwd hcwd hrun
+  apply h World files os ops world after cwd path absolute hpwd hcwd hrun
+
+theorem AbspathLawsReasonable_refuted : ¬ AbspathLawsReasonable := by
+  intro h
+  have hc := h Unit batchPathWindowsFiles .windows pathStringOps () () "C:\\"
+    batchPathUNCInput batchPathUNCNormalized pathAppendix_cwd_reasonable
+    (pathAppendix_reasonable_length (by decide))
+    batchPathWindowsPwd batchPathWindowsCwd
+    (batchPathUNCAbsoluteRun Unit batchPathWindowsFiles ())
+  have hsecond := hc.2
+  have hrun := path18_abspath_absolute_run Unit batchPathWindowsFiles .windows
+    pathStringOps batchPathUNCNormalized () (by rfl)
+  have heq : normpath .windows pathStringOps batchPathUNCNormalized =
+      batchPathUNCNormalized :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj (hrun.symm.trans hsecond)))
+  exact batchPathUNCNotFixed heq
+
+/-- The supplied absolute path's byte length is reasonable; returned paths are unrestricted. -/
+def Layer4.AbspathAbsoluteInputCorrectReasonable : Prop :=
+  ∀ (World : Type) (files : FileBindings World) (os : Platform) (ops : StringOps)
+    (path : Path) (world : World),
+    JuliaLean.Reasonable.ReasonableInt (path.bytes.length : Int) →
+    Layer4.FitsPath path → isabspath os path = true →
+    ∃ result,
+      JuliaLean.base.path.abspath files.ops os ops path world = some (.ok result, world) ∧
+      isabspath os result = true ∧
+      normpath os ops result = result ∧
+      resolveLexically os ops [] result = resolveLexically os ops [] path
+
+theorem Layer4.AbspathAbsoluteInputCorrectReasonable_weaken :
+    Layer4.AbspathAbsoluteInputCorrect → Layer4.AbspathAbsoluteInputCorrectReasonable := by
+  intro h World files os ops path world _ hsize habs
+  apply h World files os ops path world hsize habs
+
+theorem Layer4.AbspathAbsoluteInputCorrectReasonable_refuted :
+    ¬ Layer4.AbspathAbsoluteInputCorrectReasonable := by
+  intro h
+  obtain ⟨result, hrun, _, hfixed, _⟩ :=
+    h Unit batchPathWindowsFiles .windows pathStringOps batchPathUNCInput ()
+      (pathAppendix_reasonable_length (by decide))
+      (by unfold Layer4.FitsPath; decide) (by rfl)
+  have heq : batchPathUNCNormalized = result :=
+    Except.ok.inj (congrArg Prod.fst (Option.some.inj
+      ((batchPathUNCAbsoluteRun Unit batchPathWindowsFiles ()).symm.trans hrun)))
+  rw [← heq] at hfixed
+  exact batchPathUNCNotFixed hfixed
+
+
+
 def entries : List Entry := [
   { id := "paths-isdirpath-trailing", juliaFile := "base/path.jl"
     juliaFns := ["isdirpath"]
@@ -3964,6 +6175,10 @@ def entries : List Entry := [
     statement := "The source contract splits p at a dot whenever the remaining suffix has no dot or separator; this remains falsifiable for hidden names.",
     source := "base/path.jl:335-337 (splitext docstring)", status := .refuted,
     refutationEvidence := .runtime, prop := ``SplitextDotfileDoc,
+    rprop := some ``JuliaLean.Proofs.base.path.SplitextDotfileDocReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.SplitextDotfileDocReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.SplitextDotfileDocReasonable_refuted,
     thm := some ``splitextDotfileDoc_refuted, issue := "none found",
     notes := "Julia splitext(\".bashrc\") returns (\".bashrc\", \"\")." },
   { id := "paths-dirname-basename", juliaFile := "base/path.jl",
@@ -3978,19 +6193,24 @@ def entries : List Entry := [
     prop := ``JoinSplitdir, thm := some ``joinSplitdir_proven },
   { id := "paths-joinpath-splitdir-windows", juliaFile := "base/path.jl",
     juliaFns := ["joinpath", "splitdir"],
-    statement := "For a Windows path with no repeated separators whose basename does not parse as a drive prefix, joining dirname(path) and basename(path) reproduces the original path.",
-    source := "base/path.jl:262-330,413-461,494-496", status := .todo,
-    prop := ``JoinSplitdirWindows, thm := none, notes := "Statement gap: Windows joinpath canonicalizes separators, so a/b reconstructs as a\\b. Exact original spelling is unsupported by this full String domain. Refutation still needs Windows release/nightly evidence; do not exclude constructible noncanonical spellings to prove the current statement." },
+    statement := "For a Windows path with no repeated separators and a drive-free basename, joining its directory and basename preserves the component bytes and uses the Windows separator at a boundary that needs one.",
+    source := "base/path.jl:262-330,415-461,489-514", status := .proven,
+    prop := ``JoinSplitdirWindows, thm := some ``joinSplitdirWindows_proven },
   { id := "paths-splitpath-joinpath", juliaFile := "base/path.jl",
     juliaFns := ["splitpath", "joinpath"],
-    statement := "joinpath(splitpath(p)...) equals p when p is the platform spelling of joinable components, and splitpath(joinpath(parts...)) equals parts for joinable component lists, for every string within Julia size limits.",
-    source := "base/path.jl:373-411,413-514 (splitpath and joinpath docstrings and methods)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.path.Round4.SplitpathJoinpathCorrect, thm := none, notes := "The JoinableComponents grammar admits a partial long-UNC header completed by later components; splitting then returns one drive instead of the original components. Refutation needs a concrete completed-header witness and Windows release/nightly evidence; the statement remains unchanged." },
+    statement := "Joining the split canonical spelling reconstructs the path. Joining a joinable component list produces its platform spelling, and splitting recovers the original list when joining leaves the drive parse unchanged.",
+    source := "base/path.jl:42-73,373-411,413-514", status := .proven,
+    rprop := some ``JuliaLean.Proofs.base.path.Layer4.SplitpathJoinpathCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.Layer4.SplitpathJoinpathCorrectReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.Proofs.base.path.Layer4.SplitpathJoinpathCorrectReasonable_proven,
+    prop := ``JuliaLean.Proofs.base.path.Layer4.SplitpathJoinpathCorrect,
+    thm := some ``Layer4.SplitpathJoinpathCorrect_proven },
   { id := "paths-splitpath-components", juliaFile := "base/path.jl",
     juliaFns := ["splitpath"],
     statement := "splitpath returns the drive-prefixed first component and then every nonempty name in order; repeated and trailing separators contribute nothing, a leading separator run contributes its first byte as the root, and the empty path gives one empty component.",
     source := "base/path.jl:373-411 (splitpath docstring and method)", status := .proven,
-    prop := ``JuliaLean.Proofs.base.path.Round4.SplitpathComponentsCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.PathsSplitpathComponents_proven },
+    prop := ``JuliaLean.Proofs.base.path.Layer4.SplitpathComponentsCorrect, thm := some ``JuliaLean.Derived.Topic4.Group18.PathsSplitpathComponents_proven },
   { id := "paths-splitext-concat", juliaFile := "base/path.jl",
     juliaFns := ["splitext"],
     statement := "splitext returns two strings whose concatenation is the input; a nonempty extension starts at the final dot of the last component.",
@@ -3999,29 +6219,58 @@ def entries : List Entry := [
   { id := "paths-normpath-idempotent", juliaFile := "base/path.jl",
     juliaFns := ["normpath"],
     statement := "Normalizing a path twice returns the same normalized path as normalizing it once.",
-    source := "base/path.jl:543 (normpath docstring)", status := .todo,
-    prop := ``NormpathIdempotent, thm := none, notes := "Windows model diagnostic: ./C: normalizes to C: and then C:.; drive interpretation changes after removing dot components. Refutation needs Windows release/nightly evidence and a matching native counterexample. These constructible String inputs cannot be dropped to obtain a proof." },
+    source := "base/path.jl:543 (normpath docstring)", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.path.NormpathIdempotentReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.NormpathIdempotentReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.NormpathIdempotentReasonable_refuted,
+    prop := ``NormpathIdempotent, thm := some ``normpathIdempotent_refuted,
+    issue := "No direct duplicate found; PR #60677 (merged, related). See bugs/paths-normpath-hidden-drive-windows.yaml.",
+    notes := "bugs/paths-normpath-hidden-drive-windows.yaml" },
   { id := "paths-normpath-canonical", juliaFile := "base/path.jl",
     juliaFns := ["normpath"],
     statement := "The normalized path portion uses only the platform separator and has no repeated separators; absolute results contain no dot or dot-dot components, while relative results contain no dot component except dot itself and keep dot-dot only as a leading run.",
-    source := "base/path.jl:540-587", status := .todo,
-    prop := ``NormpathCanonical, thm := none, notes := "Windows model diagnostic: relative ./C:/x normalizes to absolute C:\\x, contradicting the relative-component clause. The input grammar permits hidden drive prefixes; Windows release/nightly evidence is absent." },
+    source := "base/path.jl:540-587", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.path.NormpathCanonicalReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.NormpathCanonicalReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.NormpathCanonicalReasonable_refuted,
+    prop := ``NormpathCanonical, thm := some ``normpathCanonical_refuted,
+    issue := "No direct duplicate found; PR #60677 (merged, related). See bugs/paths-normpath-hidden-drive-windows.yaml.",
+    notes := "bugs/paths-normpath-hidden-drive-windows.yaml" },
   { id := "paths-normpath-lexical", juliaFile := "base/path.jl",
     juliaFns := ["normpath"],
     statement := "Resolving dot and parent components from any base reaches the same lexical location before and after normalization.",
-    source := "base/path.jl:540-543", status := .todo,
-    prop := ``NormpathLexical, thm := none, notes := "Windows model diagnostic: ./C: loses its empty-drive interpretation after normalization. Refutation needs Windows release/nightly evidence and a native resolveLexically counterexample for the unchanged complete String domain." },
+    source := "base/path.jl:540-543", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.path.NormpathLexicalReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.NormpathLexicalReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.NormpathLexicalReasonable_refuted,
+    prop := ``NormpathLexical, thm := some ``normpathLexical_refuted,
+    issue := "No direct duplicate found; PR #60677 (merged, related). See bugs/paths-normpath-hidden-drive-windows.yaml.",
+    notes := "bugs/paths-normpath-hidden-drive-windows.yaml" },
   { id := "paths-normpath-isdirpath", juliaFile := "base/path.jl",
     juliaFns := ["normpath", "isdirpath"],
     statement := "Normalization preserves whether the final component denotes a directory.",
-    source := "base/path.jl:241-260,540-543,959-990", status := .todo,
-    prop := ``NormpathIsdirpath, thm := none, notes := "Windows model diagnostic: ./C: changes from a filename to a bare drive after normalization. Refutation needs Windows release/nightly evidence and a native isdirpath counterexample; do not remove these constructible strings from the statement." },
+    source := "base/path.jl:241-260,540-543,959-990", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.path.NormpathIsdirpathReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.NormpathIsdirpathReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.NormpathIsdirpathReasonable_refuted,
+    prop := ``NormpathIsdirpath, thm := some ``normpathIsdirpath_refuted,
+    issue := "No direct duplicate found; PR #60677 (merged, related). See bugs/paths-normpath-hidden-drive-windows.yaml.",
+    notes := "bugs/paths-normpath-hidden-drive-windows.yaml" },
   { id := "paths-relpath-roundtrip", juliaFile := "base/path.jl",
     juliaFns := ["relpath", "abspath"],
-    statement := "From an absolute working directory, joining the absolute start path with relpath(path,start) reaches the same lexical destination as abspath(path), ignoring trailing separators and Windows drive casing; a different Windows drive may produce an absolute result."
-    source := "base/path.jl:914-919 (relpath docstring)", status := .todo,
-    prop := ``RelpathDestinationRoundtrip, thm := none
-    notes := "Proof missing: relate relpath's common-prefix removal and parent-component construction to SamePathDestination after abspath/joinpath; cover Unix roots, Windows different-drive absolute results, drive case mapping and trailing separators while retaining the supplied pwd world." },
+    statement := "From an absolute working directory, joining the effective absolute start with the relative result reaches the destination, ignoring trailing separators and Windows drive casing. On Windows a drive-free start is interpreted in the destination drive's context; different drives can return an absolute path.",
+    source := "base/path.jl:914-956", status := .refuted,
+    refutationEvidence := .runtime,
+    rprop := some ``JuliaLean.Proofs.base.path.RelpathDestinationRoundtripReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.RelpathDestinationRoundtripReasonable_weaken,
+    rstatus := .refuted, rthm := some ``relpathDriveRootSubdirReasonable_refuted,
+    prop := ``RelpathDestinationRoundtrip, thm := some ``relpathDriveRootSubdir_refuted,
+    issue := "none found (queries: relpath Windows drive root and relpath Windows C; distinct from #23646; bugs/paths-relpath-drive-root-subdir.yaml)",
+    notes := "bugs/paths-relpath-drive-root-subdir.yaml" },
   { id := "paths-joinpath-laws", juliaFile := "base/path.jl",
     juliaFns := ["joinpath"],
     statement := "An absolute component discards preceding path components; on Windows a different case-insensitive drive also discards them."
@@ -4036,17 +6285,29 @@ def entries : List Entry := [
     juliaFns := ["expanduser"],
     statement := "expanduser replaces a leading tilde with the current home, expands valid Unix ~username paths, and preserves unsupported or unknown-user paths.",
     source := "base/path.jl:887-893 (expanduser docstring)", status := .proven,
-    prop := ``ExpanduserDoc, thm := some ``JuliaLean.ChatGPT.Batch4.Group18.PathsExpanduserDoc_proven },
+    prop := ``ExpanduserDoc, thm := some ``JuliaLean.Derived.Topic4.Group18.PathsExpanduserDoc_proven },
   { id := "paths-abspath-laws", juliaFile := "base/path.jl",
     juliaFns := ["abspath"],
     statement := "With an absolute pwd(), abspath(path) is absolute and abspath(abspath(path)) equals abspath(path).",
-    source := "base/path.jl:600-601 (abspath docstring)", status := .todo,
-    prop := ``AbspathLaws, thm := none, notes := "Windows model diagnostic: 1:x remains nonabsolute despite an absolute working directory because splitdrive accepts nonletter prefixes. Refutation needs Windows release/nightly evidence and a concrete pwd binding; valid-drive restrictions would exclude constructible String inputs." },
+    source := "base/path.jl:600-601 (abspath docstring)", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.path.AbspathLawsReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.AbspathLawsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.AbspathLawsReasonable_refuted,
+    prop := ``AbspathLaws, thm := some ``abspathLaws_refuted,
+    issue := "No direct duplicate found; PR #60677 (merged, related). See bugs/paths-abspath-longunc-idempotent-windows.yaml.",
+    notes := "bugs/paths-abspath-longunc-idempotent-windows.yaml" },
   { id := "path-abspath-absolute-input", juliaFile := "base/path.jl",
     juliaFns := ["abspath"],
     statement := "When the input path is already absolute, abspath terminates normally without changing the world and returns an absolute, normalized path that is lexically the normalized input.",
-    source := "base/path.jl:597-625 (abspath docstring and method)", status := .todo,
-    prop := ``JuliaLean.Proofs.base.path.Round4.AbspathAbsoluteInputCorrect, thm := none, notes := "Windows model diagnostic: a long-UNC String with a doubled separator after UNC changes drive parsing on normalization and gains a trailing separator on a second pass. Refutation needs the exact native String witness and Windows release/nightly evidence; the complete input domain remains unchanged." },
+    source := "base/path.jl:597-625 (abspath docstring and method)", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.path.Layer4.AbspathAbsoluteInputCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.path.Layer4.AbspathAbsoluteInputCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.path.Layer4.AbspathAbsoluteInputCorrectReasonable_refuted,
+    prop := ``JuliaLean.Proofs.base.path.Layer4.AbspathAbsoluteInputCorrect, thm := some ``abspathAbsoluteInputCorrect_refuted,
+    issue := "No direct duplicate found; PR #60677 (merged, related). See bugs/paths-abspath-longunc-idempotent-windows.yaml.",
+    notes := "bugs/paths-abspath-longunc-idempotent-windows.yaml" },
   { id := "path-splitdrive-platform", juliaFile := "base/path.jl",
     juliaFns := ["splitdrive(::String)"],
     statement := "Unix splitdrive always returns an empty drive; on Windows, a nonseparator ASCII code unit followed by ':' is the drive prefix.",

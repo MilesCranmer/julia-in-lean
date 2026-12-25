@@ -63,3 +63,6 @@ duplicates:
 lean:
   property: JuliaLean.RegexUnicode.Core.EachmatchOffsetsValid
   theorem: JuliaLean.RegexUnicode.Core.eachmatchOffsetsValid_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.RegexUnicode.Core.EachmatchOffsetsValidReasonable_refuted (`JuliaLean/Proofs/base/regex/registry.lean`)

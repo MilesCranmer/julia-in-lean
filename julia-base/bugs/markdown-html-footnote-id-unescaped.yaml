@@ -1,0 +1,84 @@
+id: markdown-html-footnote-id-unescaped
+title: "Markdown.html prints Footnote.id without HTML escaping in both footnote-title and inline footnote links while escaping it in id/href attributes"
+priority: P1
+kind: wrong-result
+area: Markdown
+files: [stdlib/Markdown/src/render/html.jl]
+functions:
+  - "Markdown.html(::IO, ::Markdown.Footnote)"
+  - "Markdown.htmlinline(::IO, ::Markdown.Footnote)"
+summary: |
+  In `stdlib/Markdown/src/render/html.jl:112-119` and `214-218`, `Markdown.html` renders
+  `Markdown.Footnote` objects using `withtag` for the outer element's `:id` and `:href`
+  attributes (which automatically escape `f.id` via `htmlesc`), yet prints `f.id` raw with
+  `print(io, f.id)` and `print(io, "[", f.id, "]")` in the visible HTML body:
+  - Block footnote: `Markdown.html(Markdown.Footnote("<b>1</b>", [Markdown.Paragraph(["body"])]))`
+    emits `<div class="footnote" id="footnote-&lt;b&gt;1&lt;/b&gt;"><p class="footnote-title"><b>1</b></p>...`
+  - Inline footnote link: `Markdown.html(Markdown.MD(Markdown.Paragraph([Markdown.Footnote("<b>1</b>", nothing)])))`
+    emits `<p><a href="#footnote-&lt;b&gt;1&lt;/b&gt;" class="footnote">[<b>1</b>]</a></p>`
+  Characters such as `<`, `>`, `&`, and `"` in `f.id` (including `<script>...</script>`)
+  therefore inject unescaped raw HTML into both the footnote heading and every inline
+  reference link.
+likelihood: |
+  Triggered whenever programmatically constructed `Markdown.Footnote` nodes (or docstrings /
+  ASTs whose footnote IDs contain `&`, `<`, or `>`) are rendered with `Markdown.html` or
+  `show(io, "text/html", md)` in notebooks or documentation generators.
+maybe_intended: ""
+reproducer: |
+  using Markdown
+  Markdown.html(Markdown.Footnote("<b>1</b>", [Markdown.Paragraph(["body"])]))
+  # => "<div class=\"footnote\" id=\"footnote-&lt;b&gt;1&lt;/b&gt;\"><p class=\"footnote-title\"><b>1</b></p><p>body</p>\n</div>"
+  Markdown.html(Markdown.MD(Markdown.Paragraph([Markdown.Footnote("<b>1</b>", nothing)])))
+  # => "<p><a href=\"#footnote-&lt;b&gt;1&lt;/b&gt;\" class=\"footnote\">[<b>1</b>]</a></p>\n"
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    block Footnote html  => "<div class=\"footnote\" id=\"footnote-&lt;b&gt;1&lt;/b&gt;\"><p class=\"footnote-title\"><b>1</b></p><p>body</p>\n</div>"
+    inline Footnote html => "<p><a href=\"#footnote-&lt;b&gt;1&lt;/b&gt;\" class=\"footnote\">[<b>1</b>]</a></p>\n"
+    REPRODUCED markdown-html-footnote-id-unescaped
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    block Footnote html  => "<div class=\"footnote\" id=\"footnote-&lt;b&gt;1&lt;/b&gt;\"><p class=\"footnote-title\"><b>1</b></p><p>body</p>\n</div>"
+    inline Footnote html => "<p><a href=\"#footnote-&lt;b&gt;1&lt;/b&gt;\" class=\"footnote\">[<b>1</b>]</a></p>\n"
+    REPRODUCED markdown-html-footnote-id-unescaped
+reproduced: {release: true, nightly: true}
+expected: |
+  `f.id` should be escaped via `htmlesc` in both `<p class="footnote-title">` and inline
+  `[...]` footnote links, producing `<p class="footnote-title">&lt;b&gt;1&lt;/b&gt;</p>` and
+  `[&lt;b&gt;1&lt;/b&gt;]`, consistent with `withtag`'s escaping of `:id` and `:href`.
+promised_by: |
+  `Markdown.html` (`stdlib/Markdown/src/render/html.jl:30-59, 112-119, 214-218`), which
+  escapes all plain-text fields and HTML attributes via `htmlesc` (and already escapes
+  `f.id` inside the `:id` and `:href` attributes of the same `Footnote` elements).
+cause: |
+  In `stdlib/Markdown/src/render/html.jl:115` and `216`:
+  ```julia
+  withtag(io, :p, :class => "footnote-title") do
+      print(io, f.id)
+  end
+  ...
+  withtag(io, :a, :href => "#footnote-$(f.id)", :class => "footnote") do
+      print(io, "[", f.id, "]")
+  end
+  ```
+  Both call `print` instead of `htmlesc` on `f.id`.
+possible_fix: |
+  Replace `print(io, f.id)` at line 115 with `htmlesc(io, f.id)`, and replace
+  `print(io, "[", f.id, "]")` at line 216 with `print(io, "["); htmlesc(io, f.id); print(io, "]")`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia Markdown percent_escape OR "footnote-title"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia. The report `markdown-html-admonition-title`
+    covers `Markdown.Admonition.title` (line 124) and states that footnotes were already
+    escaped.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.MarkdownHtmlFootnoteIdUnescaped.MarkdownHtmlFootnoteEscapesId
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.MarkdownHtmlFootnoteIdUnescaped.MarkdownHtmlFootnoteEscapesId_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.MarkdownHtmlFootnoteIdUnescaped.MarkdownHtmlFootnoteEscapesId_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.MarkdownHtmlFootnoteIdUnescaped.MarkdownHtmlFootnoteEscapesIdReasonable_refuted
+    Also proved `witness_footnote_raw_html_tag` and `control_alphanumeric_footnote` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

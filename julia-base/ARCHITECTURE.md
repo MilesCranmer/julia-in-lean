@@ -34,8 +34,17 @@ Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
   shared helpers in a `common/` subfolder. The parent module collects their entries.
 - `JuliaLean/stdlib/<path>.lean` and `JuliaLean/Proofs/stdlib/<path>/`:
   corresponding models and proofs for standard-library source files.
+- `JuliaLean/Reasonable.lean`, `JuliaLean/Reasonable/`: the input restrictions of
+  the reasonable-input tier (see below).
 - `JuliaLean/Registry.lean`: `all` concatenates the entry lists. Unsettled
   properties remain registered with status `todo`.
+- `JuliaLean/Evidence.lean`: imports the proofs that `bugs/*.yaml` cites and the
+  registry does not list. Nothing imports it; the audit script builds it.
+  `JuliaLean/Proofs/Bugs/<Topic>.lean` holds small self-contained models of single
+  bugs, `JuliaLean/Proofs/Search/` holds searches for counterexamples in one part
+  of Base, and `JuliaLean/CompilerChecks/`, `JuliaLean/Codegen/`,
+  `JuliaLean/Interleave/` and `JuliaLean/Rooting/` hold the parts of the compiler,
+  code generation, task-interleaving and GC-rooting models that reports cite.
 - `JuliaLean/CRuntime.lean`, `JuliaLean/CRuntime/`: C runtime protocol models.
   `JuliaLean.CRuntime.entries` is not part of `Registry.all`; `CRuntimeAudit.lean`
   audits it. `JuliaLean/src/<file>_c.lean` mirrors runtime C sources.
@@ -43,6 +52,7 @@ Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
   floating-point values, collections and IO. No project axioms are allowed.
 - `Audit.lean`, `Report.lean`: registry audit and TSV report (`registry.tsv`).
   The audit prints each open entry as `TODO <id>` and counts it without failing.
+  `CRuntimeAudit.lean` does the same for the C runtime entries.
 - `repro/<id>.jl`: pure-Julia confirmation harness for each refuted entry;
   prints `REPRODUCED <id>` only for the qualifying outcome, anything else
   otherwise. Model counterexamples may remain non-claiming harnesses. Reproducers
@@ -50,6 +60,9 @@ Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
   A refuted id without its own harness is confirmed by `repro/<bug>.jl` printing
   `REPRODUCED <bug>` when `bugs/<bug>.yaml` lists the id in `covers`;
   `scripts/repro-target.sh <id>` names the harness to run.
+- `repro/*-differential*.jl`: the Julia side of the differential tests. The Lean
+  side is a `Check` or `Validation` module under `JuliaLean/Proofs/base/` that
+  prints the model's results for the same inputs (`lake env lean --run <file>`).
 - `bugs/<id>.yaml`: one structured write-up per refuted entry (see below);
   `scripts/check-bugs.sh` validates them.
 - `scripts/source_comments.py`: seed a source-only model with `seed <source> <revision>`,
@@ -94,6 +107,48 @@ Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
 - Forbidden: `sorry`, `admit`, `native_decide`, `bv_decide`, `ofReduceBool`,
   and axioms beyond `propext`, `Classical.choice`, `Quot.sound`. No Mathlib.
 
+## Reasonable-input tier
+
+Many contracts fail only for inputs that ordinary programs never use, such as
+`typemin(Int)` or a length near `2^63`. An entry can therefore carry a second
+statement, weaker than `prop`, about ordinary inputs only. Four fields of
+`JuliaLean.Registry.Entry` hold it:
+
+| Field | Content |
+|---|---|
+| `rprop` | the statement of `prop` with added hypotheses that its integer, float and array inputs are reasonable, and nothing else changed |
+| `rweaken` | a theorem of type `prop → rprop`, which shows that `rprop` only weakens `prop` |
+| `rstatus` | `proven`, `refuted` or `todo`, for `rprop` |
+| `rthm` | a theorem of type `rprop` or `¬ rprop`, as `rstatus` says |
+
+`JuliaLean/Reasonable.lean` and `JuliaLean/Reasonable/Array.lean` define the
+hypotheses:
+
+- An integer has absolute value at most `2^31`, so a sum or product of two such
+  integers fits in `Int64`.
+- A float is `NaN`, an infinity, a zero, or a normal number whose exponent is at
+  most about half of what the format allows (`|e| ≤ 510` for `Float64`), so a
+  product of two finite nonzero values is normal and no sum of two overflows.
+- An array has 1-based axes, at most 32 dimensions and at most `2^31` elements.
+
+The hypotheses restrict inputs only. The statement still covers whatever Julia
+returns, including `NaN` and `Inf`.
+
+The two statuses together say how serious a failure is:
+
+- `prop` proven: the contract holds for every input. The tier follows and needs
+  no proof of its own.
+- `prop` refuted and `rprop` proven: the contract fails only for extreme inputs.
+- Both refuted: the contract fails for ordinary inputs. These failures matter most.
+- `prop` open and `rprop` proven: the contract holds for ordinary inputs, and the
+  extreme ones are not settled.
+
+`Audit.lean` checks the types and axioms of `rweaken` and `rthm`, fails when a
+tier is refuted but its `prop` is not, and prints `RTIER <status> <count>` lines.
+A proven `prop` counts there as a proven tier, and `none` counts the entries
+without a tier. Settle the tier before the full statement: its proof or
+counterexample usually shows how the full statement behaves.
+
 ## Workflow
 
 1. Model the functions; state the properties as registry entries (`todo`).
@@ -109,15 +164,15 @@ Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
    `"none found (queries: ...)"`). CRuntime model counterexamples use
    `modelCounterexample` evidence and a non-claiming Julia confirmation harness;
    they do not require a reproduced Julia outcome.
-   When a contract is refuted only through an exotic input (offset axes,
-   typemin/typemax, huge sizes, custom `AbstractArray` or `AbstractChar`
-   types), keep that refutation and also state the same contract for the
-   ordinary case (1-based `Array`s, small values, standard types) as a second
-   entry, and prove or refute it. A bug on ordinary inputs is far more
-   significant. The row's `entry` lists both ids. The full contract stays
-   refuted and linked. A proven full contract already covers ordinary inputs
-   and needs no second entry.
-4. From the package root, run `bash scripts/audit.sh`. It builds the library,
+   When a contract is refuted only through extreme numbers or offset axes
+   (typemin/typemax, huge sizes), keep that refutation and settle the entry's
+   reasonable-input tier. When it is refuted only through an unusual type (a
+   custom `AbstractArray` or `AbstractChar`), also state the same contract for
+   standard types as a second entry, and prove or refute it; the row's `entry`
+   lists both ids. A bug on ordinary inputs is far more significant. A proven
+   full contract already covers ordinary inputs and needs neither.
+4. From the package root, run `bash scripts/audit.sh`. It builds the library, the
+   cited proofs outside it (`JuliaLean.Evidence`) and the differential-test modules,
    scans Lean code for forbidden proof escapes while ignoring strings and comments,
    and checks the registry. Refresh the registry exports with
    `lake build JuliaLean.Registry.Print JuliaLean.Registry.Metadata`,

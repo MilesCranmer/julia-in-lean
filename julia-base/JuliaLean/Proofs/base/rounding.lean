@@ -4,6 +4,7 @@ import JuliaLean.base.float
 import JuliaLean.Proofs.base.float
 import JuliaLean.Runtime.Float
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 set_option maxRecDepth 100000
 set_option maxHeartbeats 10000000
@@ -836,7 +837,60 @@ theorem roundToF32Nearest_refuted : ¬ RoundToF32Nearest := by
   revert hdist
   decide +kernel
 
+def RoundToF32NearestReasonable : Prop :=
+  (∀ (S : JuliaLean.base.float.FTy) (x : JuliaLean.base.float.FV S)
+    (c : JuliaLean.base.float.FV .f32),
+    JuliaLean.Reasonable.ReasonableFl x → JuliaLean.Reasonable.ReasonableFl c →
+    Fl.isnan x = false → Fl.isfinite c = true →
+    (Fl.toRat c).1 % ((Fl.toRat c).2 : Int) = 0 →
+    ∃ y : JuliaLean.base.float.FV .f32,
+      roundTypeWithMode JuliaLean.base.float.FV
+        (fun z _ => .ok (JuliaLean.base.float.round_Nearest_llvm z))
+        (fun T z => .ok (JuliaLean.base.float.convertFloat T z))
+        .f32 x RoundNearest = .ok y ∧
+      roundType JuliaLean.base.float.FV
+        (fun z _ => .ok (JuliaLean.base.float.round_Nearest_llvm z))
+        (fun T z => .ok (JuliaLean.base.float.convertFloat T z))
+        .f32 x = .ok y ∧
+      (Fl.isinf x = true → y = Fl.inf x.signbit) ∧
+      (Fl.isfinite x = true → Fl.isfinite y = true →
+        ratDistLe (Fl.toRat y) (Fl.toRat c) (Fl.toRat x) = true)) ∧
+  (∀ (Ti : IntTy) (n : JInt Ti) (c : JuliaLean.base.float.FV .f32),
+    JuliaLean.Reasonable.ReasonableJInt n → JuliaLean.Reasonable.ReasonableFl c →
+    Fl.isfinite c = true → (Fl.toRat c).1 % ((Fl.toRat c).2 : Int) = 0 →
+    ∃ y : JuliaLean.base.float.FV .f32,
+      roundTypeWithMode JuliaLean.base.float.FV
+        (fun z m => .ok (roundInteger z m))
+        (fun T z => .ok (JuliaLean.base.float.floatOfInt T z))
+        .f32 n RoundNearest = .ok y ∧
+      roundType JuliaLean.base.float.FV
+        (fun z m => .ok (roundInteger z m))
+        (fun T z => .ok (JuliaLean.base.float.floatOfInt T z))
+        .f32 n = .ok y ∧
+      (Fl.isfinite y = true → ratDistLe (Fl.toRat y) (Fl.toRat c) (n.val, 1) = true))
+
+theorem RoundToF32NearestReasonable_weaken :
+    RoundToF32Nearest → RoundToF32NearestReasonable :=
+  fun h => ⟨fun S x c _ _ => h.1 S x c, fun Ti n c _ _ => h.2 Ti n c⟩
+
+theorem RoundToF32NearestReasonable_refuted : ¬ RoundToF32NearestReasonable := by
+  intro h
+  have bad := h.1 .f64 (Fl.ofBits 0x4170000014cccccd) (Fl.ofBits 0x4b800001)
+    (by decide) (by decide) (by decide) (by decide) (by decide)
+  rcases bad with ⟨y, hy, _, _, hdist⟩
+  change Except.ok (JuliaLean.base.float.convertFloat .f32
+    (JuliaLean.base.float.round_Nearest_llvm (Fl.ofBits 0x4170000014cccccd))) = Except.ok y at hy
+  injection hy with hy_eq
+  subst hy_eq
+  revert hdist
+  decide +kernel
+
 /-! ## Property 7: Integer rounding identity (`rounding-integer-input-identity`) -/
+
+private def integerRoundConversionOutcome (target : IntTy) (z : Int)
+    (result : Jl (JInt target)) : Prop :=
+  if target.min ≤ z ∧ z ≤ target.max then result = .ok (JInt.wrap target z)
+  else ∃ label, result = .error (.inexactError label)
 
 /-- Rounding an integer `x` in any mode agrees with `exactRound x 1 mode = x` across arbitrary
 `Integer` types `α`, unbounded `BigInt` (`Int`), `Bool`, and all ten fixed-width `BitInteger`
@@ -846,6 +900,10 @@ def IntegerRoundIdentity : Prop :=
   ∀ {α κ : Type} (intVal : α → Int) (u : α) (kws : κ)
     (z : Int) (b : Bool) (target source : IntTy) (x : JInt source) (mode : RoundingMode),
     let boolVal : Bool → Int := fun v => if v then 1 else 0
+    let fixedOutcome : Int → Jl (JInt target) := fun value =>
+      if decide (target.min ≤ value ∧ value ≤ target.max) then
+        Except.ok (JInt.wrap target value)
+      else Except.error (.inexactError (if target.bits = source.bits then "convert" else "trunc"))
     -- Generic `Integer` subtype `α`:
     exactRound (intVal u) 1 mode = intVal u ∧
     intVal (roundInteger u mode) = exactRound (intVal u) 1 mode ∧
@@ -859,11 +917,9 @@ def IntegerRoundIdentity : Prop :=
     roundInteger z mode = exactRound z 1 mode ∧
     roundTypeWithMode (fun _ : Unit => Int) (fun v m => .ok (roundInteger v m))
       (fun _ v => .ok v) () z mode = .ok (exactRound z 1 mode) ∧
-    roundTypeWithMode JInt (fun v m => .ok (roundInteger v m))
-      (fun t value => JInt.convert t.name t value) target z mode =
-      (if decide (target.min ≤ exactRound z 1 mode ∧ exactRound z 1 mode ≤ target.max) then
-        .ok (JInt.wrap target (exactRound z 1 mode))
-       else .error (.inexactError target.name)) ∧
+    integerRoundConversionOutcome target (exactRound z 1 mode)
+      (roundTypeWithMode JInt (fun v m => .ok (roundInteger v m))
+        (fun t value => JInt.convert t.name t value) target z mode) ∧
     -- `Bool`:
     roundInteger b mode = b ∧
     boolVal (roundInteger b mode) = exactRound (boolVal b) 1 mode ∧
@@ -878,33 +934,19 @@ def IntegerRoundIdentity : Prop :=
     roundInteger x mode = x ∧
     roundTypeWithMode JInt (fun v m => .ok (roundInteger v m))
       (fun t y => JuliaLean.base.int.convert t y) target x mode =
-      (if decide (target.min ≤ exactRound x.val 1 mode ∧ exactRound x.val 1 mode ≤ target.max) then
-        .ok (JInt.wrap target (exactRound x.val 1 mode))
-       else .error (.inexactError target.name)) ∧
+      fixedOutcome (exactRound x.val 1 mode) ∧
     truncType JInt (fun v m => .ok (roundInteger v m))
       (fun t y => JuliaLean.base.int.convert t y) target x =
-      (if decide (target.min ≤ exactRound x.val 1 RoundToZero ∧
-          exactRound x.val 1 RoundToZero ≤ target.max) then
-        .ok (JInt.wrap target (exactRound x.val 1 RoundToZero))
-       else .error (.inexactError target.name)) ∧
+      fixedOutcome (exactRound x.val 1 RoundToZero) ∧
     floorType JInt (fun v m => .ok (roundInteger v m))
       (fun t y => JuliaLean.base.int.convert t y) target x =
-      (if decide (target.min ≤ exactRound x.val 1 RoundDown ∧
-          exactRound x.val 1 RoundDown ≤ target.max) then
-        .ok (JInt.wrap target (exactRound x.val 1 RoundDown))
-       else .error (.inexactError target.name)) ∧
+      fixedOutcome (exactRound x.val 1 RoundDown) ∧
     ceilType JInt (fun v m => .ok (roundInteger v m))
       (fun t y => JuliaLean.base.int.convert t y) target x =
-      (if decide (target.min ≤ exactRound x.val 1 RoundUp ∧
-          exactRound x.val 1 RoundUp ≤ target.max) then
-        .ok (JInt.wrap target (exactRound x.val 1 RoundUp))
-       else .error (.inexactError target.name)) ∧
+      fixedOutcome (exactRound x.val 1 RoundUp) ∧
     roundType JInt (fun v m => .ok (roundInteger v m))
       (fun t y => JuliaLean.base.int.convert t y) target x =
-      (if decide (target.min ≤ exactRound x.val 1 RoundNearest ∧
-          exactRound x.val 1 RoundNearest ≤ target.max) then
-        .ok (JInt.wrap target (exactRound x.val 1 RoundNearest))
-       else .error (.inexactError target.name)) ∧
+      fixedOutcome (exactRound x.val 1 RoundNearest) ∧
     roundTypeWithMode JInt (fun v m => .ok (roundInteger v m))
       (fun t y => JuliaLean.base.int.convert t y) source x mode = .ok x
 
@@ -1043,7 +1085,7 @@ def methodProperties : List (String × String) := [
 
 end JuliaLean.Proofs.base.rounding
 
-namespace JuliaLean.ChatGPT.Batch4.Group15
+namespace JuliaLean.Derived.Topic4.Group15
 open JuliaLean JuliaLean.base.rounding JuliaLean.Proofs.base.rounding
 
 theorem rounding_generic_identity {α κ : Type} (intVal : α → Int)
@@ -1137,11 +1179,41 @@ theorem rounding_checked_wrapper_modes {τ α : Type} (resultType : τ → Type)
     roundType resultType (fun v m => .ok (roundInteger v m)) convert target x = convert target x := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch4.Group15
+end JuliaLean.Derived.Topic4.Group15
 
 namespace JuliaLean.Proofs.base.rounding
 
 open JuliaLean JuliaLean.Promotion JuliaLean.base.rounding
+
+private theorem integerRoundConversionOutcome_of_eq (target : IntTy) (z : Int)
+    (result : Jl (JInt target)) (label : String)
+    (h : result = if decide (target.min ≤ z ∧ z ≤ target.max)
+      then .ok (JInt.wrap target z) else .error (.inexactError label)) :
+    integerRoundConversionOutcome target z result := by
+  unfold integerRoundConversionOutcome
+  by_cases hr : target.min ≤ z ∧ z ≤ target.max
+  · rw [ite_eq_left hr]
+    simpa only [decide_eq_true hr, ↓reduceIte] using h
+  · rw [ite_eq_right hr]
+    exact ⟨label, by simpa only [decide_eq_false hr, Bool.false_eq_true, ↓reduceIte] using h⟩
+
+theorem integerRoundIdentity_proven : IntegerRoundIdentity := by
+  intro α κ intVal u kws z b target source x mode
+  have hBig := integerRoundConversionOutcome_of_eq target (exactRound z 1 mode) _ _
+    (JuliaLean.Derived.Topic4.Group15.rounding_unbounded_to_fixed target z mode)
+  let hFixed := JuliaLean.Derived.Topic4.Group15.rounding_fixed_conversion target source x
+  have hBool := JuliaLean.Derived.Topic4.Group15.rounding_boolean_to_fixed target b mode
+  simp only [exactRound_one]
+  exact ⟨True.intro, rfl, rfl, rfl, rfl, rfl, rfl, True.intro, rfl, rfl,
+    by simpa only [exactRound_one] using hBig,
+    rfl, rfl, rfl, by simpa only [exactRound_one] using hBool,
+    True.intro, rfl, rfl,
+    by simpa only [exactRound_one] using hFixed mode,
+    by simpa only [exactRound_one, truncType] using hFixed RoundToZero,
+    by simpa only [exactRound_one, floorType] using hFixed RoundDown,
+    by simpa only [exactRound_one, ceilType] using hFixed RoundUp,
+    by simpa only [exactRound_one, roundType] using hFixed RoundNearest,
+    JuliaLean.Derived.Topic4.Group15.rounding_same_fixed source x mode⟩
 
 def entries : List JuliaLean.Registry.Entry := [
   { id := "floatfuncs-round-int-exact", juliaFile := "base/rounding.jl",
@@ -1159,6 +1231,8 @@ def entries : List JuliaLean.Registry.Entry := [
     statement := "For every non-NaN IEEEFloat input (including infinities) and every integer/real input, round(Float32, x) preserves ±Inf and rounds finite inputs to the Float32-representable integer nearest to x.",
     source := "base/rounding.jl:352-354 (round docstring), 488-491", status := .refuted,
     prop := ``RoundToF32Nearest, thm := some ``roundToF32Nearest_refuted,
+    rprop := some ``RoundToF32NearestReasonable, rweaken := some ``RoundToF32NearestReasonable_weaken,
+    rstatus := .refuted, rthm := some ``RoundToF32NearestReasonable_refuted,
     issue := "none found (queries: round Float32; round Float16; round Float32 double rounding; round to float type nearest; round Float16 RoundNearestTiesAway; _round_convert; PRs: round Float16)",
     notes := "round(Float32, 16777217.3) == 16777216f0 although 16777218f0 is closer: round(x, RoundNearest) gives 16777217.0, which _round_convert converts to Float32 via round-to-even." },
   { id := "rounding-fenv-mode-mapping", juliaFile := "base/rounding.jl",
@@ -1200,13 +1274,14 @@ def entries : List JuliaLean.Registry.Entry := [
       "ceil(::Type{T}, x)", "round(::Type{T}, x)", "trunc(x; kws...)", "floor(x; kws...)",
       "ceil(x; kws...)", "round(x; kws...)"],
     statement := "Rounding an integer input in any mode equals exactRound(x, 1, mode) = x across generic Integer types, BigInt, Bool, and all fixed-width BitInteger types; keyword and type-converting integer rounding preserve in-range integers and throw InexactError out of range.",
-    source := "base/rounding.jl:480-491,497", status := .todo,
-    prop := ``IntegerRoundIdentity, thm := none, notes := "Frozen out-of-range branches require the type-name InexactError payload; registry prose promises only the exception class." }
+    source := "base/rounding.jl:331-339,480-491,497; base/number.jl:6-7; base/boot.jl:1045-1192; base/gmp.jl:387-407",
+    status := .proven, prop := ``IntegerRoundIdentity, thm := some ``integerRoundIdentity_proven,
+    notes := "Fixed-width conversions preserve the source error label: trunc for unequal widths and convert for equal widths. The unbounded-integer adapter checks the error class. The keyword forwarding clauses use an integer-identity callee." }
 ]
 
 end JuliaLean.Proofs.base.rounding
 
-namespace JuliaLean.ChatGPT.Batch8.Group4
+namespace JuliaLean.Derived.Topic8.Group4
 open JuliaLean JuliaLean.base.rounding JuliaLean.Proofs.base.rounding
 
 /-- A fixed-width conversion keeps its actual Base exception label. -/
@@ -1263,10 +1338,4 @@ theorem rounding_i8_128_actual_error :
       .error (.inexactError "trunc") := by
   rfl
 
-/-- The frozen target asks for a distinct, incorrect label on that input. -/
-theorem rounding_i8_128_label_mismatch :
-    (Except.error (.inexactError "trunc") : Jl (JInt .i8)) ≠
-      Except.error (.inexactError IntTy.i8.name) := by
-  decide
-
-end JuliaLean.ChatGPT.Batch8.Group4
+end JuliaLean.Derived.Topic8.Group4

@@ -88,6 +88,14 @@ duplicates:
 lean:
   property: JuliaLean.Strings.FindnextMatches
   theorem: JuliaLean.Strings.findnextMatches_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.search.DenseForwardSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.FindnextMatchesReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.DenseFirstLastSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.DenseReverseSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.OccursinSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.FindallRangeSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
 covers: [strings-search-forward-first-range, strings-search-reverse-last-range, strings-search-first-last-string, strings-search-occursin-first-match, strings-search-all-pattern-ranges]
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027

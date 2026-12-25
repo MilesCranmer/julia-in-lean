@@ -57,6 +57,9 @@ duplicates:
 lean:
   property: JuliaLean.Sort.PartialsortRangeCorrect
   theorem: JuliaLean.Sort.partialsortRangeCorrect_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.PartialSortRangeCorrectReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)
 current:
   commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
   reproduced: true

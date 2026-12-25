@@ -58,3 +58,6 @@ duplicates:
 lean:
   property: JuliaLean.Base64Uuid.Uuid5HashesName
   theorem: JuliaLean.Base64Uuid.uuid5HashesName_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Base64Uuid.Uuid5HashesNameReasonable_refuted (`JuliaLean/Proofs/stdlib/Base64/src/Base64.lean`)

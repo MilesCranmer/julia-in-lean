@@ -1,6 +1,7 @@
 import JuliaLean.Proofs.base.binaryplatforms.Registry
 import JuliaLean.Proofs.base.expr
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.toml.parser.Proven
 import JuliaLean.base.docs.Docs
 import JuliaLean.base.docs.bindings
@@ -50,6 +51,24 @@ theorem fieldDocsAttach_refuted : ¬ FieldDocsAttach := by
   revert this
   decide +kernel
 
+def FieldDocsAttachReasonable : Prop :=
+  ∀ (body : List JV) (fs : List (String × JV)),
+    JuliaLean.Reasonable.ReasonableInt (body.length : Int) →
+    (∀ v ∈ body, JuliaLean.Reasonable.ReasonableInt (JV.size v : Int)) →
+    fieldDocs none body = .ok fs →
+    ∀ f d, (f, d) ∈ fs → ∃ i, i < body.length ∧ (body[i]? == some d) = true ∧
+      (body[i + 1]?.bind declaredField) = some f
+
+theorem fieldDocsAttachReasonable_weaken : FieldDocsAttach → FieldDocsAttachReasonable := by
+  intro h body fs _ _
+  exact h body fs
+
+theorem fieldDocsAttachReasonable_refuted : ¬ FieldDocsAttachReasonable := by
+  intro h
+  have := h constBody _ (by decide) (by decide) constBody_fields "b" (.str "doc for a") (by simp)
+  revert this
+  decide +kernel
+
 /-- Fields declared as `x` or `x::T` get the docstring right before them. -/
 def FieldDocsPlain : Prop :=
   ∀ (d : String) (x : String) (T : JV),
@@ -80,6 +99,28 @@ theorem sig_vectorT :
 theorem docSignatureTypevar_refuted : ¬ DocSignatureTypevar := by
   intro h
   have h2 := h "g" "x" "T" vectorT
+  rw [sig_vectorT] at h2
+  have := congrArg (fun r => match r with | .ok v => JV.size v | .error _ => 0) h2
+  revert this
+  decide +kernel
+
+def DocSignatureTypevarReasonable : Prop :=
+  ∀ (f x T : String) (U : JV),
+    JuliaLean.Reasonable.ReasonableInt (f.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (x.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (T.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (JV.size U : Int) →
+    signature (.expr "where" [call (.sym f) [.expr "::" [.sym x, U]], .sym T]) =
+      .ok (wrapWhere (curly "Union" [curly "Tuple" [U]]) [.expr "<:" [.sym T, .sym "Any"]])
+
+theorem docSignatureTypevarReasonable_weaken :
+    DocSignatureTypevar → DocSignatureTypevarReasonable := by
+  intro h f x T U _ _ _ _
+  exact h f x T U
+
+theorem docSignatureTypevarReasonable_refuted : ¬ DocSignatureTypevarReasonable := by
+  intro h
+  have h2 := h "g" "x" "T" vectorT (by decide) (by decide) (by decide) (by decide)
   rw [sig_vectorT] at h2
   have := congrArg (fun r => match r with | .ok v => JV.size v | .error _ => 0) h2
   revert this
@@ -625,9 +666,10 @@ def proven (id file : String) (fns : List String) (statement source : String)
     prop, thm := some thm }
 
 def refuted (id file : String) (fns : List String) (statement source issue notes : String)
-    (prop thm : Lean.Name) : Entry :=
+    (prop thm : Lean.Name)
+    (rprop rweaken rthm : Option Lean.Name := none) (rstatus : Status := .todo) : Entry :=
   { id, juliaFile := file, juliaFns := fns, statement, source, status := .refuted,
-    prop, thm := some thm, issue, notes }
+    prop, thm := some thm, issue, notes, rprop, rweaken, rstatus, rthm }
 
 end JuliaLean.DocsSyntaxCov
 
@@ -655,7 +697,9 @@ def entries : List Entry := [
     "base/docs/Docs.jl:100-128; method-signature invariant"
     "none found (queries: Docs signature where, doc lookup where clause, docstring signature typevar)"
     "signature adds Tuple{T}, causing a Vector method docstring to match Tuple{Int}."
-    ``DocSignatureTypevar ``docSignatureTypevar_refuted,
+    ``DocSignatureTypevar ``docSignatureTypevar_refuted
+    (some ``DocSignatureTypevarReasonable) (some ``docSignatureTypevarReasonable_weaken)
+    (some ``docSignatureTypevarReasonable_refuted) .refuted,
   proven "docssyntaxcov-docs-meta" "base/docs/Docs.jl" ["meta", "initmeta"]
     "Documentation metadata is created only when requested and existing dictionaries are preserved."
     "base/docs/Docs.jl:80-98" ``MetaForms ``metaForms,
@@ -680,7 +724,9 @@ def entries : List Entry := [
     "base/docs/Docs.jl:343-392; Julia manual field-docstring syntax"
     "#58820 (open, duplicate); queries: field docstring const, struct field documentation const field"
     "A const field is skipped and its docstring attaches to the next ordinary field."
-    ``FieldDocsAttach ``fieldDocsAttach_refuted,
+    ``FieldDocsAttach ``fieldDocsAttach_refuted
+    (some ``FieldDocsAttachReasonable) (some ``fieldDocsAttachReasonable_weaken)
+    (some ``fieldDocsAttachReasonable_refuted) .refuted,
   proven "docssyntaxcov-docs-fields" "base/docs/Docs.jl" ["metadata"]
     "Plain and typed field declarations receive the preceding field docstring."
     "base/docs/Docs.jl:355-392" ``FieldDocsPlain ``fieldDocsPlain,

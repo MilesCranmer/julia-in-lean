@@ -53,4 +53,4 @@ duplicates:
     - "gh search prs takestring mark --repo JuliaLang/julia --limit 100 --json number,title,state,url"
 lean:
   property: JuliaLean.Proofs.base.iobuffer.TakestringEqTake
-  theorem: JuliaLean.ChatGPT.Batch6.Group1.IobuffersTakestringMark_refuted
+  theorem: JuliaLean.Derived.Topic6.Group1.IobuffersTakestringMark_refuted

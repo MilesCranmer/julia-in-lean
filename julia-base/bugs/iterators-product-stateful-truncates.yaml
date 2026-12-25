@@ -1,0 +1,97 @@
+id: iterators-product-stateful-truncates
+title: "Iterators.product silently truncates when an early factor is Stateful"
+priority: P2
+kind: wrong-result
+area: Iterators
+files: [base/iterators.jl]
+functions: ["Iterators.product", "iterate(::ProductIterator, states)", "_piterate1"]
+summary: |
+  product(Stateful([1, 2]), [10, 20]) yields only the two tuples paired with
+  10, instead of all four Cartesian-product tuples. eachline in the first
+  factor has the same failure. Reversing the factor order produces all four
+  tuples because the final factor never needs to restart.
+likelihood: |
+  Combining a streaming or stateful input with a small parameter grid is a
+  reasonable use of product. The result is silently incomplete, so callers can
+  process only the first outer group without an exception or warning.
+maybe_intended: |
+  The implementation uses nested-loop restart semantics, which ordinary arrays
+  support. The product docstring accepts iterators without requiring them to be
+  restartable. Stateful and eachline are public iterators, and silently dropping
+  combinations is not a safe interpretation of the contract.
+reproducer: |
+  stateful = Iterators.Stateful([1, 2])
+  product1 = Iterators.product(stateful, [10, 20])
+  advertised_trait = Base.IteratorSize(typeof(product1))
+  actual1 = collect(product1)
+  expected1 = [(1, 10), (2, 10), (1, 20), (2, 20)]
+
+  stateful_last = Iterators.Stateful([10, 20])
+  product2 = Iterators.product([1, 2], stateful_last)
+  actual2 = collect(product2)
+  expected2 = [(1, 10), (2, 10), (1, 20), (2, 20)]
+
+  io = IOBuffer("a\nb\n")
+  streamed = collect(Iterators.product(eachline(io), 1:2))
+
+  println("Stateful last control: actual = ", repr(actual2), ", expected = ", repr(expected2))
+  println("Stateful first: trait = ", advertised_trait, ", actual = ", repr(actual1), ", expected = ", repr(expected1))
+  println("eachline first: actual = ", repr(streamed), ", expected = ", repr([("a", 1), ("b", 1), ("a", 2), ("b", 2)]))
+
+  if actual1 != expected1 && actual2 == expected2 && streamed == [("a", 1), ("b", 1)]
+      println("REPRODUCED iterators-product-stateful-truncates")
+  end
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    Stateful last control: actual = [(1, 10), (2, 10), (1, 20), (2, 20)], expected = [(1, 10), (2, 10), (1, 20), (2, 20)]
+    Stateful first: trait = Base.SizeUnknown(), actual = [(1, 10), (2, 10)], expected = [(1, 10), (2, 10), (1, 20), (2, 20)]
+    eachline first: actual = [("a", 1), ("b", 1)], expected = [("a", 1), ("b", 1), ("a", 2), ("b", 2)]
+    REPRODUCED iterators-product-stateful-truncates
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    Stateful last control: actual = [(1, 10), (2, 10), (1, 20), (2, 20)], expected = [(1, 10), (2, 10), (1, 20), (2, 20)]
+    Stateful first: trait = Base.SizeUnknown(), actual = [(1, 10), (2, 10)], expected = [(1, 10), (2, 10), (1, 20), (2, 20)]
+    eachline first: actual = [("a", 1), ("b", 1)], expected = [("a", 1), ("b", 1), ("a", 2), ("b", 2)]
+    REPRODUCED iterators-product-stateful-truncates
+reproduced: {release: true, nightly: true}
+expected: |
+  product should yield every tuple from the Cartesian product regardless of the
+  placement of a Stateful or eachline factor. Both two-factor examples should
+  produce the same four tuples in first-factor-fastest order.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/iterators.jl:1128-1148 says product accepts iterators, returns their
+  product, and makes the first iterator change fastest. It does not require
+  restartable inputs or weaken the Cartesian-product result for Stateful inputs.
+cause: |
+  base/iterators.jl:1233-1243 advances a later factor only after the current
+  factor ends, then calls iterate(iter1) to restart the current factor. Stateful
+  and eachline retain their exhausted position, so iterate(iter1) returns
+  nothing and _piterate1 ends the entire product. No values are cached for replay.
+possible_fix: |
+  Carry a replay cache for factors that must restart, filling it during their
+  first traversal and replaying it after later factors advance. If product is
+  intentionally restricted to restartable iterators, introduce an enforceable
+  trait and throw before iteration rather than silently truncating the result.
+duplicates:
+  issues:
+    - {number: 64155, state: closed, relation: related}
+    - {number: 28753, state: closed, relation: related}
+    - {number: 43921, state: closed, relation: related}
+  prs:
+    - {number: 64313, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "product Stateful iterator restart"'
+    - 'repo:JuliaLang/julia "Iterators.product stateful truncates"'
+    - 'repo:JuliaLang/julia "product non-restartable iterator"'
+    - 'repo:JuliaLang/julia "product Channel iterator"'
+  notes: |
+    Issue #64155 and PR #64313 fix an ArgumentError after a product of stateful
+    factors has emitted all available values. This report has a different code
+    path and result: a non-final Stateful factor silently prevents later factors
+    from advancing, and the merged fix does not restore the missing tuples.
+lean:
+  property: ""
+  theorem: ""
+  notes: ""

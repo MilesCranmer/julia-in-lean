@@ -1407,6 +1407,83 @@ def mapreduce_multi {α β γ : Type} (ops : Operations) (f : ops.Function)
     Result (ReducedResult ops.Array γ) := do
   let mapped ← ops.mapMany (F := ops.Function) (α := α) (β := β) f A rest
   reduce (β := γ) ops op mapped dims init
+
+/-- Ordered entries in the NamedTuple backing Julia's keyword `Pairs`. -/
+inductive ReductionKeyword (Dim Init Extra : Type) where
+  | dims (value : Dim)
+  | init (value : Init)
+  | extra (name : {s : String // s ≠ "dims" ∧ s ≠ "init"}) (value : Extra)
+
+def ReductionKeyword.name : ReductionKeyword Dim Init Extra → String
+  | .dims _ => "dims"
+  | .init _ => "init"
+  | .extra key _ => key.val
+
+def ReductionPacket (Dim Init Extra : Type) :=
+  {entries : List (ReductionKeyword Dim Init Extra) // (entries.map ReductionKeyword.name).Nodup}
+
+def decodeReductionKeywords (dims : Dim) (keywords : List (ReductionKeyword Dim Init Extra)) :
+    Option (Dim × InitArg Init) :=
+  go dims .implicit keywords
+where
+  go (dims : Dim) (init : InitArg Init) : List (ReductionKeyword Dim Init Extra) →
+      Option (Dim × InitArg Init)
+    | [] => some (dims, init)
+    | .dims value :: rest => go value init rest
+    | .init value :: rest => go dims (.explicit value) rest
+    | .extra _ _ :: _ => none
+
+/-- Capture the keyword-call arguments when the selected Base `mapreduce` method
+does not accept the full packet. Custom keyword methods are selected at the call site. -/
+structure ReductionKeywordError (F O A D I X : Type) where
+  mapper : F
+  reducer : O
+  input : A
+  packet : ReductionPacket D I X
+
+def mapreduceKeywords {α β γ Extra : Type} (ops : Operations)
+    (f : ops.Function) (op : ops.Operator) (a : ops.Input α)
+    (packet : ReductionPacket ops.Region β Extra) :
+    Except (ReductionKeywordError ops.Function ops.Operator (ops.Input α) ops.Region β Extra)
+      (Result (ReducedResult ops.Array β)) :=
+  match decodeReductionKeywords ops.colonRegion packet.val with
+  | none => .error ⟨f, op, a, packet⟩
+  | some (dims, init) => .ok (mapreduce (γ := γ) ops f op a dims init)
+
+/-- `mapreduce(f, op, A, B...; kw...)`, lines 330–331. -/
+def mapreduceMultiKeywords {α β γ Extra : Type} (ops : Operations)
+    (reduceCall : ops.Operator → ops.Input β → ReductionPacket ops.Region γ Extra →
+      Result (ReducedResult ops.Array γ))
+    (f : ops.Function) (op : ops.Operator) (a : ops.Input α) (rest : List (ops.Input α))
+    (packet : ReductionPacket ops.Region γ Extra) : Result (ReducedResult ops.Array γ) := do
+  let mapped ← ops.mapMany f a rest
+  reduceCall op mapped packet
+
+inductive GeneratedReduction where
+  | sum | prod | maximum | minimum | extrema
+
+/-- The five generated mapped Colon specializations, line 1001. -/
+def generatedMappedColonKeywords {α β Extra : Type} (ops : Operations)
+    (mapreduceCall : ops.Function → ops.Operator → ops.Input α →
+      ReductionPacket ops.Region β Extra → Result (ReducedResult ops.Array β))
+    (kind : GeneratedReduction) (f : ops.Function) (a : ops.Input α)
+    (packet : ReductionPacket ops.Region β Extra) : Result (ReducedResult ops.Array β) :=
+  let (mapper, reducer) := match kind with
+    | .sum => (f, ops.addSum)
+    | .prod => (f, ops.mulProd)
+    | .maximum => (f, ops.maximum)
+    | .minimum => (f, ops.minimum)
+    | .extrema => (ops.makeExtremaMap f, ops.extremaRF)
+  mapreduceCall mapper reducer a packet
+
+/-- The five generated unmapped Colon specializations, line 1000. -/
+def generatedColonKeywords {α β Extra : Type} (ops : Operations)
+    (mapreduceCall : ops.Function → ops.Operator → ops.Input α →
+      ReductionPacket ops.Region β Extra → Result (ReducedResult ops.Array β))
+    (kind : GeneratedReduction) (a : ops.Input α) (packet : ReductionPacket ops.Region β Extra) :
+    Result (ReducedResult ops.Array β) :=
+  generatedMappedColonKeywords ops mapreduceCall kind ops.identity a packet
+
 mutual
 /--
 Julia source: base/reducedim.jl:996-996 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1476,9 +1553,9 @@ Julia source: base/reducedim.jl:1003-1003 @ f755f49a9e41380d7da126b3c1db9fe7f83d
         ($_fname)(R::ReshapedArray, ::Colon) = ($fname)(parent(R))
 ```
 -/
-def _sum_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α)
-    (init : InitArg β) : Result (ReducedResult ops.Array β) :=
-  sum ops (ops.parent A) ops.colonRegion init
+def _sum_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α) :
+    Result (ReducedResult ops.Array β) :=
+  sum ops (ops.parent A) ops.colonRegion .implicit
 
 /--
 Julia source: base/reducedim.jl:996-996 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1548,9 +1625,9 @@ Julia source: base/reducedim.jl:1003-1003 @ f755f49a9e41380d7da126b3c1db9fe7f83d
         ($_fname)(R::ReshapedArray, ::Colon) = ($fname)(parent(R))
 ```
 -/
-def _prod_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α)
-    (init : InitArg β) : Result (ReducedResult ops.Array β) :=
-  prod ops (ops.parent A) ops.colonRegion init
+def _prod_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α) :
+    Result (ReducedResult ops.Array β) :=
+  prod ops (ops.parent A) ops.colonRegion .implicit
 
 /--
 Julia source: base/reducedim.jl:996-996 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1620,9 +1697,9 @@ Julia source: base/reducedim.jl:1003-1003 @ f755f49a9e41380d7da126b3c1db9fe7f83d
         ($_fname)(R::ReshapedArray, ::Colon) = ($fname)(parent(R))
 ```
 -/
-def _maximum_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α)
-    (init : InitArg β) : Result (ReducedResult ops.Array β) :=
-  maximum ops (ops.parent A) ops.colonRegion init
+def _maximum_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α) :
+    Result (ReducedResult ops.Array β) :=
+  maximum ops (ops.parent A) ops.colonRegion .implicit
 
 /--
 Julia source: base/reducedim.jl:996-996 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1692,9 +1769,9 @@ Julia source: base/reducedim.jl:1003-1003 @ f755f49a9e41380d7da126b3c1db9fe7f83d
         ($_fname)(R::ReshapedArray, ::Colon) = ($fname)(parent(R))
 ```
 -/
-def _minimum_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α)
-    (init : InitArg β) : Result (ReducedResult ops.Array β) :=
-  minimum ops (ops.parent A) ops.colonRegion init
+def _minimum_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α) :
+    Result (ReducedResult ops.Array β) :=
+  minimum ops (ops.parent A) ops.colonRegion .implicit
 
 /--
 Julia source: base/reducedim.jl:996-996 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
@@ -1764,9 +1841,9 @@ Julia source: base/reducedim.jl:1003-1003 @ f755f49a9e41380d7da126b3c1db9fe7f83d
         ($_fname)(R::ReshapedArray, ::Colon) = ($fname)(parent(R))
 ```
 -/
-def _extrema_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α)
-    (init : InitArg β) : Result (ReducedResult ops.Array β) :=
-  extrema ops (ops.parent A) ops.colonRegion init
+def _extrema_reshaped_colon {α β : Type} (ops : Operations) (A : ops.Reshaped α) :
+    Result (ReducedResult ops.Array β) :=
+  extrema ops (ops.parent A) ops.colonRegion .implicit
 end
 
 def initarray! {α β : Type} (ops : Operations) (f : ops.Function)

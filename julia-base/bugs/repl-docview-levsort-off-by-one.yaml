@@ -1,0 +1,90 @@
+id: repl-docview-levsort-off-by-one
+title: "REPL.levsort breaks on `levenshtein > 3` without decrementing `i`, always returning an extra unrelated candidate with edit distance > 3"
+priority: P1
+kind: wrong-result
+area: REPL
+files: [stdlib/REPL/src/docview.jl]
+functions:
+  - "REPL.levsort"
+  - "REPL.print_correction"
+summary: |
+  In `stdlib/REPL/src/docview.jl:819-829`, `levsort(search, candidates)` sorts candidates by
+  Levenshtein edit distance and cuts off the prefix once edit distance exceeds 3:
+  ```julia
+  i = 0
+  for outer i = 1:length(candidates)
+      levenshtein(search, candidates[i].name) > 3 && break
+  end
+  return candidates[1:i]
+  ```
+  Because the loop executes `break` without decrementing `i` (`i -= 1`), unlike
+  `print_joined_cols` fifty lines below at `stdlib/REPL/src/docview.jl:877`
+  (`... > cols && (i-=1; break)`), `candidates[1:i]` always includes the first candidate
+  whose Levenshtein distance is `> 3`:
+  - `REPL.levsort("zzzzzzzzz", [AccessibleBinding(:a), AccessibleBinding(:b)])` returns
+    `[a]` (edit distance 9) instead of an empty list.
+  - `REPL.levsort("abc", [AccessibleBinding(:abc), AccessibleBinding(:zzzzzzzzz)])` returns
+    `[abc, zzzzzzzzz]` (edit distances `[0, 9]`) instead of `[abc]`.
+  - In REPL help mode, `?zzzzzzzzzzzz` displays `Perhaps you meant sizeof` (edit distance 11)
+    even though no binding is within edit distance 3.
+likelihood: |
+  Triggered on almost every REPL help-mode lookup (`?typo`) for an unknown identifier: every
+  suggestion list either appends an extra unrelated symbol with distance `> 3` or, when no
+  symbol is close at all, suggests a completely unrelated binding such as `sizeof`.
+maybe_intended: ""
+reproducer: |
+  using REPL
+  REPL.levsort("zzzzzzzzz", [REPL.AccessibleBinding(:a), REPL.AccessibleBinding(:b)])
+  # => REPL.AccessibleBinding[a] (distance 9 > 3)
+  REPL.levsort("abc", [REPL.AccessibleBinding(:abc), REPL.AccessibleBinding(:zzzzzzzzz)])
+  # => REPL.AccessibleBinding[abc, zzzzzzzzz] (distances [0, 9])
+  sprint(REPL.repl_corrections, "zzzzzzzzzzzz", Base)
+  # => "Couldn't find zzzzzzzzzzzz\nPerhaps you meant sizeof\n"
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    levsort("zzzzzzzzz", [:a, :b]) => ["a"] distances=[9]
+    levsort("abc", [:abc, :zzzzzzzzz]) => ["abc", "zzzzzzzzz"] distances=[0, 9]
+    repl_corrections("zzzzzzzzzzzz") => "Couldn't find zzzzzzzzzzzz\nPerhaps you meant sizeof_ios_t\n"
+    REPRODUCED repl-docview-levsort-off-by-one
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    levsort("zzzzzzzzz", [:a, :b]) => ["a"] distances=[9]
+    levsort("abc", [:abc, :zzzzzzzzz]) => ["abc", "zzzzzzzzz"] distances=[0, 9]
+    repl_corrections("zzzzzzzzzzzz") => "Couldn't find zzzzzzzzzzzz\nPerhaps you meant sizeof\n"
+    REPRODUCED repl-docview-levsort-off-by-one
+reproduced: {release: true, nightly: true}
+expected: |
+  `levsort(search, candidates)` should return only candidates with
+  `levenshtein(search, cand.name) <= 3` (returning `AccessibleBinding[]` when no candidate is
+  within edit distance 3, and `[abc]` for `levsort("abc", [:abc, :zzzzzzzzz])`).
+promised_by: |
+  `REPL.levsort` (`stdlib/REPL/src/docview.jl:824-828`) explicitly tests
+  `levenshtein(search, candidates[i].name) > 3 && break` to exclude candidates beyond edit
+  distance 3, paralleling `print_joined_cols` (`stdlib/REPL/src/docview.jl:875-879`).
+cause: |
+  In `stdlib/REPL/src/docview.jl:825-828`, `for outer i = 1:length(candidates)` breaks when
+  `levenshtein(search, candidates[i].name) > 3` while `i` still points to the rejected
+  element, so `return candidates[1:i]` includes that rejected element.
+possible_fix: |
+  Decrement `i` before breaking in `stdlib/REPL/src/docview.jl:826` (matching
+  `print_joined_cols` at line 877), and in `print_correction` skip printing `"Perhaps you meant "`
+  when `isempty(cors)`:
+  ```julia
+  levenshtein(search, candidates[i].name) > 3 && (i -= 1; break)
+  ```
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia levsort OR "Perhaps you meant" levenshtein'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplDocviewLevsortOffByOne.LevsortOnlyReturnsCloseMatches
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplDocviewLevsortOffByOne.LevsortOnlyReturnsCloseMatches_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplDocviewLevsortOffByOne.LevsortOnlyReturnsCloseMatches_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplDocviewLevsortOffByOne.LevsortOnlyReturnsCloseMatchesReasonable_refuted
+    Also proved `witness_all_far_returns_distance_9`, `witness_close_then_far_includes_far`,
+    and `control_all_close` in JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

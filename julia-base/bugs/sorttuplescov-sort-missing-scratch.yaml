@@ -96,3 +96,5 @@ lean:
     non-isbits Union metadata. The concrete counterexample is the reproducer's
     98-element prefix with Missing at position 17 and a same-typed scratch.
     The runtime reproducer also retains the original 1000-element case.
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.sort.SortMissingScratchAcceptedReasonable_refuted (`JuliaLean/Proofs/base/sort.lean`)

@@ -1,4 +1,5 @@
 import JuliaLean.base.operators
+import JuliaLean.Proofs.base.bitarray.ReasonableInput
 import JuliaLean.base.number
 import JuliaLean.base.tuple
 import JuliaLean.Core
@@ -15,6 +16,9 @@ import JuliaLean.Proofs.base.array
 import JuliaLean.Proofs.base.bitarray.common.count
 import JuliaLean.Proofs.base.bitarray.common.reshape
 import JuliaLean.Proofs.base.bitarray.common.shift
+import JuliaLean.Proofs.base.bitarray.PushProofHelpersDelete
+import JuliaLean.Proofs.base.bitarray.PushProofHelpersScalar
+import JuliaLean.Proofs.base.bitarray.PushProofHelpersKeep
 
 namespace JuliaLean.CompletionState5
 
@@ -73,19 +77,19 @@ end JuliaLean.CompletionState5
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- Range-level conversion errors do not change the mutable store. -/
 theorem dequeConvertError {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (x : X) (e : JuliaLean.base.range.Exc) (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (Round5.Round2.convertBoolMutation x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
-  simp only [Round5.Round2.convertBoolMutation, h, Round5.Round2.liftRangeResult]
+    (Layer5.Layer2.convertBoolMutation x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
+  simp only [Layer5.Layer2.convertBoolMutation, h, Layer5.Layer2.liftRangeResult]
   rfl
 
 /-- A rejected end-push conversion occurs before allocation or writes. -/
@@ -93,26 +97,26 @@ theorem dequePushConvertError {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (x : X) (e : JuliaLean.base.range.Exc) (B : BitVector) (s : State)
     (check : BitVector → I64 → BitMutationM Unit)
     (h : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (bitVectorPush Round5.Round2.convertBoolMutation check B x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
+    (bitVectorPush Layer5.Layer2.convertBoolMutation check B x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
   simp only [bitVectorPush, shape_run_bind, dequeConvertError x e s h]
 
 /-- A rejected front-push conversion occurs before allocation or writes. -/
 theorem dequePushfirstConvertError {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (x : X) (e : JuliaLean.base.range.Exc) (B : BitVector) (s : State)
     (h : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (bitVectorPushfirst Round5.Round2.convertBoolMutation B x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
+    (bitVectorPushfirst Layer5.Layer2.convertBoolMutation B x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
   simp only [bitVectorPushfirst, shape_run_bind, dequeConvertError x e s h]
 
-/-- The complete failed-conversion branch of the frozen deque property. -/
+/-- The complete failed-conversion branch of the deque property. -/
 theorem dequeFrozenConvertError {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (xs : List Bool) (x : X) (e : JuliaLean.base.range.Exc)
     (h : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    Round5.Round2.DequeAgrees xs x := by
-  simp only [Round5.Round2.DequeAgrees, h,
+    Layer5.Layer2.DequeAgrees xs x := by
+  simp only [Layer5.Layer2.DequeAgrees, h,
     dequePushConvertError x e (vectorBits xs) (initWords (encodeBits xs))
-      Round5.Round2.checkBitVectorBounds h,
+      Layer5.Layer2.checkBitVectorBounds h,
     dequePushfirstConvertError x e (vectorBits xs) (initWords (encodeBits xs)) h]
   exact ⟨True.intro, True.intro⟩
 
@@ -145,8 +149,8 @@ theorem insertConvertError {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (B : BitVector) (i : I64) (x : X) (e : JuliaLean.base.range.Exc) (s : State)
     (hi : int 1 ≤ i ∧ i ≤ B.len + int 1)
     (hx : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (bitVectorInsertInt Round5.Round2.convertBoolMutation B i x).run s =
-      (.error (Round5.Round2.mutationErrorOfRange e), s) := by
+    (bitVectorInsertInt Layer5.Layer2.convertBoolMutation B i x).run s =
+      (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
   simp only [bitVectorInsertInt, hi, and_self, decide_true, Bool.not_true,
     Bool.false_eq_true, ite_false, shape_run_bind, dequeConvertError x e s hx]
 
@@ -155,8 +159,8 @@ theorem insertPublicConvertError {X : Type} [JuliaLean.base.range.JConvert Bool 
     (B : BitVector) (i : I64) (x : X) (e : JuliaLean.base.range.Exc) (s : State)
     (hi : int 1 ≤ i ∧ i ≤ B.len + int 1)
     (hx : JuliaLean.base.range.JConvert.convert (T := Bool) x = .error e) :
-    (bitVectorInsert id (bitVectorInsertInt Round5.Round2.convertBoolMutation)
-      B i x).run s = (.error (Round5.Round2.mutationErrorOfRange e), s) := by
+    (bitVectorInsert id (bitVectorInsertInt Layer5.Layer2.convertBoolMutation)
+      B i x).run s = (.error (Layer5.Layer2.mutationErrorOfRange e), s) := by
   exact insertConvertError B i x e s hi hx
 
 /-- Invalid scalar deletions fail before touching the packed representation. -/
@@ -168,14 +172,14 @@ theorem deleteOutside (B : BitVector) (i : I64) (s : State)
     decide_false, Bool.not_false, ite_true]
   rfl
 
-/-- The frozen size hypothesis prevents incrementing a length from wrapping. -/
-theorem dequeLengthSucc (n : Nat) (h : n < Round5.maxVectorLength) :
+/-- The size hypothesis prevents incrementing a length from wrapping. -/
+theorem dequeLengthSucc (n : Nat) (h : n < Layer5.maxVectorLength) :
     int n + int 1 = int (n + 1 : Nat) := by
   rw [packedInt_add]
   rfl
 
-/-- Length values under the frozen bound are their mathematical naturals. -/
-theorem dequeLengthVal (n : Nat) (h : n < Round5.maxVectorLength) :
+/-- Length values under the bound are their mathematical naturals. -/
+theorem dequeLengthVal (n : Nat) (h : n < Layer5.maxVectorLength) :
     (int n).val = (n : Int) := by
   apply packedInt_val
   change n < 4611686018427387903 at h
@@ -183,7 +187,7 @@ theorem dequeLengthVal (n : Nat) (h : n < Round5.maxVectorLength) :
 
 /-- A valid insertion bound agrees with the one used by the packed algorithm. -/
 theorem insertBoundsAgree (xs : List Bool) (i : I64)
-    (h : xs.length + 1 < Round5.maxVectorLength) :
+    (h : xs.length + 1 < Layer5.maxVectorLength) :
     (int 1 ≤ i ∧ i ≤ int (xs.length + 1 : Nat)) ↔
       (int 1 ≤ i ∧ i ≤ (vectorBits xs).len + int 1) := by
   change (int 1 ≤ i ∧ i ≤ int (xs.length + 1 : Nat)) ↔
@@ -196,7 +200,7 @@ theorem dequePushFalseNoGrow {X : Type} [JuliaLean.base.range.JConvert Bool X]
     (check : BitVector → I64 → BitMutationM Unit)
     (hx : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok false)
     (hn : (mod64 B.len == int 0) = false) :
-    (bitVectorPush Round5.Round2.convertBoolMutation check B x).run s =
+    (bitVectorPush Layer5.Layer2.convertBoolMutation check B x).run s =
       (.ok { B with len := B.len + int 1 }, s) := by
   simp only [bitVectorPush, shape_run_bind, dequeConvertOk x false s hx,
     hn, Bool.false_eq_true, ite_false, shape_run_pure]
@@ -358,15 +362,15 @@ theorem dequeIntPred (j : Nat) (hj : j + 1 ≤ 9223372036854775807) :
 def dequeCarryLeftStep (words : List U64) (j : Nat) : List U64 :=
   words.set j (or_int (shl_int (words.getD j (u64 0)) (int 1))
     (lshr_int (words.getD (j - 1) (u64 0)) (int 63)))
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Descending carry updates read each source word before that word is overwritten. -/
 theorem dequeCarryLeftFoldGet (indices : List Nat) :
@@ -578,16 +582,16 @@ theorem dequeFrontWordsEncode (xs : List Bool) (value : Bool) :
       have hcarry := dequePackedConsLater xs value (k - 1)
       rw [hck] at hcarry
       exact hcarry
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- A single left-carry action, kept separate from its loop. -/
 def dequeCarryLeftAction (j : Nat) : BitMutationM Unit := do
@@ -882,7 +886,7 @@ def dequeEndTail (check : BitVector → I64 → BitMutationM Unit)
     pure ()
   return B
 
-/-- The frozen front-push model is exactly conversion, growth, then its tail. -/
+/-- The front-push model is exactly conversion, growth, then its tail. -/
 theorem dequeFrontFactor {X : Type} (convert : X → BitMutationM Bool)
     (B : BitVector) (x : X) :
     bitVectorPushfirst convert B x = (do
@@ -893,7 +897,7 @@ theorem dequeFrontFactor {X : Type} (convert : X → BitMutationM Bool)
     simp only [bitVectorPushfirst, dequeGrowthFor, dequeFrontTail, h, ite_true,
       Bool.false_eq_true, ite_false, bind_assoc, pure_bind]
 
-/-- The frozen end-push model has the same three-phase structure. -/
+/-- The end-push model has the same three-phase structure. -/
 theorem dequeEndFactor {X : Type} (convert : X → BitMutationM Bool)
     (check : BitVector → I64 → BitMutationM Unit) (B : BitVector) (x : X) :
     bitVectorPush convert check B x = (do
@@ -971,15 +975,15 @@ theorem dequeFrontTailLongFrom (B : BitVector) (value : Bool)
   simp only [dequeFrontTail, hlen, Bool.false_eq_true, ite_false,
     shape_run_bind, hl, hloop, hf, hs, shape_run_pure]
   rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- The descending Julia chunk range has exactly the pure carry indices. -/
 theorem dequeIntRangeTwo (n : Nat) (hn : n ≤ 9223372036854775807) :
@@ -1086,7 +1090,7 @@ theorem dequeGrowthForVector (xs : List Bool)
 
 /-- The growth phase initializes precisely the newly exposed packed chunk. -/
 theorem dequeGrowthPhaseRun (xs : List Bool)
-    (hn : xs.length < Round5.maxVectorLength) :
+    (hn : xs.length < Layer5.maxVectorLength) :
     (dequeGrowthFor (vectorBits xs)).run (initWords (encodeBits xs)) =
       (.ok (), dequeGrowthState xs) := by
   have hbits : xs.length ≤ 9223372036854775807 := by
@@ -1136,15 +1140,15 @@ theorem dequeBitSetRun (xs : List Bool) (spare i : Nat) (value : Bool)
 theorem dequePublicBoolWrite (B : BitVector) (i : I64) (value : Bool) (s out : State)
     (hn : 0 ≤ B.len.val) (hi : int 1 ≤ i ∧ i ≤ B.len)
     (hs : (unsafeBitSetIndex B.chunks value i).run s = (.ok (), out)) :
-    (bitArraySetIndex Round5.Round2.checkBitVectorBounds (fun b => pure b) B value i).run s =
+    (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds (fun b => pure b) B value i).run s =
       (.ok B, out) := by
-  simp only [bitArraySetIndex, Round5.Round2.checkBitVectorBounds, shape_run_bind,
+  simp only [bitArraySetIndex, Layer5.Layer2.checkBitVectorBounds, shape_run_bind,
     scalar_bounds_run B i s hn, hi, and_self, ite_true, shape_run_pure, hs]
   rfl
 
 /-- The front-push carry tail installs the encoding of a Boolean cons. -/
 theorem dequeFrontTailRun (xs : List Bool) (value : Bool)
-    (hn : xs.length < Round5.maxVectorLength) :
+    (hn : xs.length < Layer5.maxVectorLength) :
     (dequeFrontTail (vectorBits xs) value).run (dequeGrowthState xs) =
       (.ok { vectorBits xs with len := (vectorBits xs).len + int 1 },
         dequeWordStore (encodeBits (value :: xs)) (dequePushSpare xs)) := by
@@ -1205,8 +1209,8 @@ theorem dequeFrontTailRun (xs : List Bool) (value : Bool)
 
 /-- The end-push tail changes only the newly appended Boolean. -/
 theorem dequeEndTailRun (xs : List Bool) (value : Bool)
-    (hn : xs.length < Round5.maxVectorLength) :
-    (dequeEndTail Round5.Round2.checkBitVectorBounds (vectorBits xs) value).run
+    (hn : xs.length < Layer5.maxVectorLength) :
+    (dequeEndTail Layer5.Layer2.checkBitVectorBounds (vectorBits xs) value).run
       (dequeGrowthState xs) =
       (.ok { vectorBits xs with len := (vectorBits xs).len + int 1 },
         dequeWordStore (encodeBits (xs ++ [value])) (dequePushSpare xs)) := by
@@ -1243,36 +1247,36 @@ theorem dequeEndTailRun (xs : List Bool) (value : Bool)
       rw [hnew]
       exact hs
 
-/-- Complete successful end-push execution on the frozen initial store. -/
+/-- Complete successful end-push execution on the initial store. -/
 theorem dequePushRun (xs : List Bool) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hn : xs.length < Round5.maxVectorLength)
+    (hn : xs.length < Layer5.maxVectorLength)
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
-    (bitVectorPush Round5.Round2.convertBoolMutation Round5.Round2.checkBitVectorBounds
+    (bitVectorPush Layer5.Layer2.convertBoolMutation Layer5.Layer2.checkBitVectorBounds
       (vectorBits xs) x).run (initWords (encodeBits xs)) =
       (.ok { vectorBits xs with len := (vectorBits xs).len + int 1 },
         dequeWordStore (encodeBits (xs ++ [value])) (dequePushSpare xs)) := by
-  exact dequeEndFrom Round5.Round2.convertBoolMutation Round5.Round2.checkBitVectorBounds
+  exact dequeEndFrom Layer5.Layer2.convertBoolMutation Layer5.Layer2.checkBitVectorBounds
     (vectorBits xs) _ x value _ _ _ (dequeConvertOk x value _ hc)
     (dequeGrowthPhaseRun xs hn) (dequeEndTailRun xs value hn)
 
-/-- Complete successful front-push execution on the frozen initial store. -/
+/-- Complete successful front-push execution on the initial store. -/
 theorem dequePushfirstRun (xs : List Bool) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hn : xs.length < Round5.maxVectorLength)
+    (hn : xs.length < Layer5.maxVectorLength)
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
-    (bitVectorPushfirst Round5.Round2.convertBoolMutation (vectorBits xs) x).run
+    (bitVectorPushfirst Layer5.Layer2.convertBoolMutation (vectorBits xs) x).run
       (initWords (encodeBits xs)) =
       (.ok { vectorBits xs with len := (vectorBits xs).len + int 1 },
         dequeWordStore (encodeBits (value :: xs)) (dequePushSpare xs)) := by
-  exact dequeFrontFrom Round5.Round2.convertBoolMutation (vectorBits xs) _ x value _ _ _
+  exact dequeFrontFrom Layer5.Layer2.convertBoolMutation (vectorBits xs) _ x value _ _ _
     (dequeConvertOk x value _ hc) (dequeGrowthPhaseRun xs hn) (dequeFrontTailRun xs value hn)
 
 /-- A canonical encoded store supplies logical equality and packed padding together. -/
 theorem dequeEncodedObservations {N : Nat} (xs : List Bool) (B : BitArray N) (spare : Nat)
     (hn : xs.length ≤ 9223372036854775807) (hl : B.len = int xs.length) (hc : B.chunks = 0) :
     bitValues (dequeWordStore (encodeBits xs) spare) B = xs ∧
-      Round5.Round2.PackedInvariant (dequeWordStore (encodeBits xs) spare) B := by
+      Layer5.Layer2.PackedInvariant (dequeWordStore (encodeBits xs) spare) B := by
   have hcontents : (dequeWordStore (encodeBits xs) spare).contents B.chunks =
       (encodeBits xs).map some := by
     rw [hc]
@@ -1283,12 +1287,12 @@ theorem dequeEncodedObservations {N : Nat} (xs : List Bool) (B : BitArray N) (sp
 /-- End-push meets the complete successful observation contract. -/
 theorem dequePushCorrect (xs : List Bool) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hn : xs.length < Round5.maxVectorLength)
+    (hn : xs.length < Layer5.maxVectorLength)
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
     ∃ B' s',
-      (bitVectorPush Round5.Round2.convertBoolMutation Round5.Round2.checkBitVectorBounds
+      (bitVectorPush Layer5.Layer2.convertBoolMutation Layer5.Layer2.checkBitVectorBounds
         (vectorBits xs) x).run (initWords (encodeBits xs)) = (.ok B', s') ∧
-      bitValues s' B' = xs ++ [value] ∧ Round5.Round2.PackedInvariant s' B' := by
+      bitValues s' B' = xs ++ [value] ∧ Layer5.Layer2.PackedInvariant s' B' := by
   refine ⟨_, _, dequePushRun xs x value hn hc, ?_⟩
   apply dequeEncodedObservations
   · simp only [List.length_append, List.length_cons, List.length_nil, Nat.add_zero]
@@ -1302,12 +1306,12 @@ theorem dequePushCorrect (xs : List Bool) {X : Type}
 /-- Front-push meets the complete successful observation contract. -/
 theorem dequePushfirstCorrect (xs : List Bool) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hn : xs.length < Round5.maxVectorLength)
+    (hn : xs.length < Layer5.maxVectorLength)
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
     ∃ B' s',
-      (bitVectorPushfirst Round5.Round2.convertBoolMutation (vectorBits xs) x).run
+      (bitVectorPushfirst Layer5.Layer2.convertBoolMutation (vectorBits xs) x).run
         (initWords (encodeBits xs)) = (.ok B', s') ∧
-      bitValues s' B' = value :: xs ∧ Round5.Round2.PackedInvariant s' B' := by
+      bitValues s' B' = value :: xs ∧ Layer5.Layer2.PackedInvariant s' B' := by
   refine ⟨_, _, dequePushfirstRun xs x value hn hc, ?_⟩
   apply dequeEncodedObservations
   · simp only [List.length_cons]
@@ -1317,22 +1321,22 @@ theorem dequePushfirstCorrect (xs : List Bool) {X : Type}
     simp only [List.length_cons]
     exact dequeLengthSucc xs.length hn
   · rfl
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 /-- Lower-bound errors precede all packed-memory accesses. -/
 theorem rangeDelete_bad_first (B : BitVector) (r : BitRange) (s : State)
     (h : r.first < int 1) :
-    (Round5.Round2.deleteBitRangePublic B r).run s = (.error .bounds, s) := by
+    (Layer5.Layer2.deleteBitRangePublic B r).run s = (.error .bounds, s) := by
   rw [rangeDelete_public_eq]
   simp only [bitVectorDeleteRange, h, ite_true, shape_run_bind]
   rfl
@@ -1340,7 +1344,7 @@ theorem rangeDelete_bad_first (B : BitVector) (r : BitRange) (s : State)
 /-- Upper-bound errors precede all packed-memory accesses. -/
 theorem rangeDelete_bad_last (B : BitVector) (r : BitRange) (s : State)
     (hfirst : ¬ r.first < int 1) (hlast : r.last > B.len) :
-    (Round5.Round2.deleteBitRangePublic B r).run s = (.error .bounds, s) := by
+    (Layer5.Layer2.deleteBitRangePublic B r).run s = (.error .bounds, s) := by
   rw [rangeDelete_public_eq]
   simp only [bitVectorDeleteRange, hfirst, hlast, ite_false, ite_true,
     shape_run_bind, shape_run_pure]
@@ -1348,36 +1352,36 @@ theorem rangeDelete_bad_last (B : BitVector) (r : BitRange) (s : State)
 
 /-- The public range deletion method rejects a small empty range before mutation. -/
 theorem rangeDelete_empty_zero_rejected :
-    (JuliaLean.Proofs.base.bitarray.Round5.Round2.deleteBitRangePublic
+    (JuliaLean.Proofs.base.bitarray.Layer5.Layer2.deleteBitRangePublic
       (vectorBits []) ⟨int 0, int (-1)⟩).run (initWords (encodeBits [])) =
       (.error .bounds, initWords (encodeBits [])) := by
   rfl
 
 /-- The counterexample uses an empty BitVector and the public range `0:-1`. -/
 theorem BitarraysDeleteatEmptyRange_refuted :
-    ¬ JuliaLean.Proofs.base.bitarray.Round5.DeleteatRangeAgrees := by
+    ¬ JuliaLean.Proofs.base.bitarray.Layer5.DeleteatRangeAgrees := by
   intro h
   have hx := h [] (int 0) (int (-1)) (by decide)
   change
-    ((JuliaLean.Proofs.base.bitarray.Round5.Round2.deleteBitRangePublic
+    ((JuliaLean.Proofs.base.bitarray.Layer5.Layer2.deleteBitRangePublic
       (vectorBits []) ⟨int 0, int (-1)⟩).run (initWords (encodeBits []))).1 =
       .ok (vectorBits []) ∧
-    ((JuliaLean.Proofs.base.bitarray.Round5.Round2.deleteBitRangePublic
+    ((JuliaLean.Proofs.base.bitarray.Layer5.Layer2.deleteBitRangePublic
       (vectorBits []) ⟨int 0, int (-1)⟩).run (initWords (encodeBits []))).2 =
       initWords (encodeBits []) at hx
   rw [rangeDelete_empty_zero_rejected] at hx
   cases hx.1
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -1614,7 +1618,7 @@ theorem frontPopSuccess (xs : List Bool)
     ∃ (B' : BitVector) (s' : State),
       (bitVectorPopfirst (vectorBits xs)).run (initWords (encodeBits xs)) =
         (.ok (B', xs.headD false), s') ∧
-      bitValues s' B' = xs.drop 1 ∧ Round5.Round2.PackedInvariant s' B' := by
+      bitValues s' B' = xs.drop 1 ∧ Layer5.Layer2.PackedInvariant s' B' := by
   let B' : BitVector := {vectorBits xs with len := int ((xs.length - 1 : Nat) : Int)}
   let s' := dequeTailStore (encodeBits (xs.drop 1)) (frontPopStaleTail xs 32)
   have hlen : B'.len = int (xs.drop 1).length := by
@@ -1627,17 +1631,17 @@ theorem frontPopSuccess (xs : List Bool)
   exact ⟨B', s', frontPopPackedRun xs hp hn,
     frontPopBitsOfContents s' B' (xs.drop 1) hn' hlen hcontents,
     scalar_invariant_of_contents s' B' (xs.drop 1) hn' hlen hcontents⟩
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
@@ -1678,8 +1682,8 @@ theorem endPop_run
 theorem dequeEndPopAppend (xs : List Bool) (last : Bool)
     (hn : xs.length + 1 ≤ 9223372036854775807) :
     (bitVectorPop
-      (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-      (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation)
+      (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+      (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation)
       (vectorBits (xs ++ [last]))).run (initWords (encodeBits (xs ++ [last]))) =
       (.ok ({vectorBits (xs ++ [last]) with len := int xs.length}, last),
         dequeTailStore (encodeBits xs) (if xs.length % 64 = 0
@@ -1713,19 +1717,19 @@ theorem dequeEndPopAppend (xs : List Bool) (last : Bool)
   have hpred : B.len - int 1 = int xs.length := by
     rw [hBl, dequeIntSub]
     exact congrArg int (by omega)
-  have hread : (bitArrayGetIndex Round5.Round2.checkBitVectorBounds B B.len).run s =
+  have hread : (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds B B.len).run s =
       (.ok last, s) := by
-    change (bitArrayGetIndex Round5.Round2.checkBitArrayBounds B B.len).run s = _
+    change (bitArrayGetIndex Layer5.Layer2.checkBitArrayBounds B B.len).run s = _
     rw [scalar_public_read_valid B B.len s hnonnegative hvalid]
     change (unsafeBitGetIndex 0 B.len).run s = _
     rw [hBl]
     have h := scalar_read_initial (xs ++ [last]) xs.length hbound hi
     rw [endPop_getD_last] at h
     exact h
-  have hwrite : (bitArraySetIndex Round5.Round2.checkBitVectorBounds
-      Round5.Round2.convertBoolMutation B false B.len).run s = (.ok B, cleared) := by
-    change (bitArraySetIndex Round5.Round2.checkBitArrayBounds
-      Round5.Round2.convertBoolMutation B false B.len).run s = _
+  have hwrite : (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds
+      Layer5.Layer2.convertBoolMutation B false B.len).run s = (.ok B, cleared) := by
+    change (bitArraySetIndex Layer5.Layer2.checkBitArrayBounds
+      Layer5.Layer2.convertBoolMutation B false B.len).run s = _
     apply scalar_public_write_valid B false B.len false s cleared hnonnegative hvalid (by rfl)
     change (unsafeBitSetIndex 0 false B.len).run s = _
     rw [hBl]
@@ -1764,8 +1768,8 @@ theorem dequeEndPopAppend (xs : List Bool) (last : Bool)
       omega
     · simp only [hm, decide_false, Bool.false_eq_true, ite_false, dequeGrownWords]
       rfl
-  have h := endPop_run (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-    (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation)
+  have h := endPop_run (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+    (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation)
     B s s cleared out last hzero hread hwrite hdrop
   exact h.trans (by rw [hpred])
 
@@ -1783,8 +1787,8 @@ theorem endPopLastSplit (xs : List Bool) (hp : 0 < xs.length) :
 theorem endPopPackedRun (xs : List Bool)
     (hp : 0 < xs.length) (hn : xs.length ≤ 9223372036854775807) :
     (bitVectorPop
-      (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-      (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation)
+      (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+      (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation)
       (vectorBits xs)).run (initWords (encodeBits xs)) =
       (.ok ({vectorBits xs with len := int ((xs.length - 1 : Nat) : Int)},
         xs.getD (xs.length - 1) false),
@@ -1799,8 +1803,8 @@ theorem endPopPackedRun (xs : List Bool)
     (xs.getD (xs.length - 1) false) (by rw [hlen]; omega)
   have htransport := congrArg (fun ys : List Bool =>
     (bitVectorPop
-      (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-      (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation)
+      (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+      (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation)
       (vectorBits ys)).run (initWords (encodeBits ys))) hsplit.symm
   exact htransport.trans (h.trans (by
     simp only [vectorBits, List.length_append, List.length_cons, List.length_nil,
@@ -1811,12 +1815,12 @@ theorem endPopSuccess (xs : List Bool)
     (hp : 0 < xs.length) (hn : xs.length ≤ 9223372036854775807) :
     ∃ (B' : BitVector) (s' : State),
       (bitVectorPop
-        (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-        (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation)
+        (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+        (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation)
         (vectorBits xs)).run (initWords (encodeBits xs)) =
           (.ok (B', xs.getD (xs.length - 1) false), s') ∧
       bitValues s' B' = xs.take (xs.length - 1) ∧
-      Round5.Round2.PackedInvariant s' B' := by
+      Layer5.Layer2.PackedInvariant s' B' := by
   let B' : BitVector := {vectorBits xs with len := int ((xs.length - 1 : Nat) : Int)}
   let s' := dequeTailStore (encodeBits (xs.take (xs.length - 1)))
     (if xs.length % 64 = 1 then some (u64 0) :: List.replicate 32 none
@@ -1834,13 +1838,13 @@ theorem endPopSuccess (xs : List Bool)
   exact ⟨B', s', endPopPackedRun xs hp hn,
     scalar_bitValues_contents s' B' (xs.take (xs.length - 1)) hn' hlen hc,
     scalar_invariant_of_contents s' B' (xs.take (xs.length - 1)) hn' hlen hc⟩
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
@@ -1848,29 +1852,29 @@ open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
 set_option maxRecDepth 4096
 set_option maxHeartbeats 800000
 
-/-- The frozen deque result predicate with its four execution results made explicit. -/
+/-- The deque result predicate with its four execution results made explicit. -/
 def dequeObservation (xs : List Bool) (s : State)
     (converted : JuliaLean.base.range.JlX Bool)
     (push pushfront : Id (Except Error BitVector × MutableMemory U64))
     (pop popfront : Id (Except Error (BitVector × Bool) × MutableMemory U64)) : Prop :=
-  Round5.Round2.DequeAgrees.match_5 (fun _ => Prop) converted
+  Layer5.Layer2.DequeAgrees.match_5 (fun _ => Prop) converted
     (fun _ =>
-      Round5.Round2.DequeAgrees.match_1 (fun _ => Prop) push.1
+      Layer5.Layer2.DequeAgrees.match_1 (fun _ => Prop) push.1
         (fun _ => push.2 = s) (fun _ => False) ∧
-      Round5.Round2.DequeAgrees.match_1 (fun _ => Prop) pushfront.1
+      Layer5.Layer2.DequeAgrees.match_1 (fun _ => Prop) pushfront.1
         (fun _ => pushfront.2 = s) (fun _ => False))
     (fun value =>
       if xs.isEmpty then
-        (JuliaLean.Proofs.base.bitarray.AppendPrependAgrees.match_1
+        (JuliaLean.Proofs.base.bitarray.AppendPrependAgreesAt.match_1
           (fun _ _ => Prop) push.1 pushfront.1
           (fun pushed front =>
             bitValues push.2 pushed = [value] ∧ bitValues pushfront.2 front = [value] ∧
-            Round5.Round2.PackedInvariant push.2 pushed ∧
-            Round5.Round2.PackedInvariant pushfront.2 front)
+            Layer5.Layer2.PackedInvariant push.2 pushed ∧
+            Layer5.Layer2.PackedInvariant pushfront.2 front)
           (fun _ _ => False)) ∧
-        (Round5.Round2.DequeAgrees.match_3 (fun _ => Prop) pop.1
+        (Layer5.Layer2.DequeAgrees.match_3 (fun _ => Prop) pop.1
           (fun _ => pop.2 = s) (fun _ => False)) ∧
-        (Round5.Round2.DequeAgrees.match_3 (fun _ => Prop) popfront.1
+        (Layer5.Layer2.DequeAgrees.match_3 (fun _ => Prop) popfront.1
           (fun _ => popfront.2 = s) (fun _ => False))
       else
         JuliaLean.Proofs.base.bitarray.DequeAgrees.match_1 (fun _ _ _ _ => Prop)
@@ -1882,23 +1886,23 @@ def dequeObservation (xs : List Bool) (s : State)
             bitValues pop.2 popped = xs.take (xs.length - 1) ∧
             first = xs.headD false ∧
             bitValues popfront.2 frontPopped = xs.drop 1 ∧
-            Round5.Round2.PackedInvariant push.2 pushed ∧
-            Round5.Round2.PackedInvariant pushfront.2 front ∧
-            Round5.Round2.PackedInvariant pop.2 popped ∧
-            Round5.Round2.PackedInvariant popfront.2 frontPopped)
+            Layer5.Layer2.PackedInvariant push.2 pushed ∧
+            Layer5.Layer2.PackedInvariant pushfront.2 front ∧
+            Layer5.Layer2.PackedInvariant pop.2 popped ∧
+            Layer5.Layer2.PackedInvariant popfront.2 frontPopped)
           (fun _ _ _ _ => False))
 
-/-- Abstracting the execution results preserves the exact frozen proposition. -/
+/-- Abstracting the execution results preserves the exact proposition. -/
 theorem dequeFrozenFromObservation (xs : List Bool) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) :
     let B := vectorBits xs
     let s := initWords (encodeBits xs)
     dequeObservation xs s (JuliaLean.base.range.JConvert.convert (T := Bool) x)
-      ((bitVectorPush Round5.Round2.convertBoolMutation Round5.Round2.checkBitVectorBounds B x).run s)
-      ((bitVectorPushfirst Round5.Round2.convertBoolMutation B x).run s)
-      ((bitVectorPop (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-        (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation) B).run s)
-      ((bitVectorPopfirst B).run s) → Round5.Round2.DequeAgrees xs x := by
+      ((bitVectorPush Layer5.Layer2.convertBoolMutation Layer5.Layer2.checkBitVectorBounds B x).run s)
+      ((bitVectorPushfirst Layer5.Layer2.convertBoolMutation B x).run s)
+      ((bitVectorPop (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+        (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation) B).run s)
+      ((bitVectorPopfirst B).run s) → Layer5.Layer2.DequeAgrees xs x := by
   exact fun h => h
 
 /-- Failed conversions preserve both push states, irrespective of unused pop results. -/
@@ -1911,7 +1915,7 @@ theorem dequeObservationError (xs : List Bool) (s : State)
   simp only [dequeObservation, hp, hf]
   exact ⟨True.intro, True.intro⟩
 
-/-- Four successful nonempty deque calls combine into the frozen observation clause. -/
+/-- Four successful nonempty deque calls combine into the observation clause. -/
 theorem dequeObservationNonempty (xs : List Bool) (s : State) (value : Bool)
     (push pushfront : Id (Except Error BitVector × MutableMemory U64))
     (pop popfront : Id (Except Error (BitVector × Bool) × MutableMemory U64))
@@ -1923,8 +1927,8 @@ theorem dequeObservationNonempty (xs : List Bool) (s : State) (value : Bool)
     (hbp : bitValues sp Bp = xs ++ [value]) (hbf : bitValues sf Bf = value :: xs)
     (hbo : bitValues so Bo = xs.take (xs.length - 1))
     (hbof : bitValues sof Bof = xs.drop 1)
-    (hip : Round5.Round2.PackedInvariant sp Bp) (hif : Round5.Round2.PackedInvariant sf Bf)
-    (hio : Round5.Round2.PackedInvariant so Bo) (hiof : Round5.Round2.PackedInvariant sof Bof) :
+    (hip : Layer5.Layer2.PackedInvariant sp Bp) (hif : Layer5.Layer2.PackedInvariant sf Bf)
+    (hio : Layer5.Layer2.PackedInvariant so Bo) (hiof : Layer5.Layer2.PackedInvariant sof Bof) :
     dequeObservation xs s (.ok value) push pushfront pop popfront := by
   simp only [dequeObservation, hne, Bool.false_eq_true, ite_false, hp, hf, ho, hof]
   exact ⟨hbp, hbf, True.intro, hbo, True.intro, hbof, hip, hif, hio, hiof⟩
@@ -1937,7 +1941,7 @@ theorem dequeObservationEmpty (s : State) (value : Bool)
     (hp : push = (.ok Bp, sp)) (hf : pushfront = (.ok Bf, sf))
     (ho : pop = (.error eo, s)) (hof : popfront = (.error eof, s))
     (hbp : bitValues sp Bp = [value]) (hbf : bitValues sf Bf = [value])
-    (hip : Round5.Round2.PackedInvariant sp Bp) (hif : Round5.Round2.PackedInvariant sf Bf) :
+    (hip : Layer5.Layer2.PackedInvariant sp Bp) (hif : Layer5.Layer2.PackedInvariant sf Bf) :
     dequeObservation [] s (.ok value) push pushfront pop popfront := by
   simp only [dequeObservation, List.isEmpty_nil, ite_true, hp, hf, ho, hof]
   exact ⟨⟨hbp, hbf, hip, hif⟩, True.intro, True.intro⟩
@@ -1956,16 +1960,16 @@ theorem dequeObservationConvert (xs : List Bool) (s : State)
   | error e => exact he e hc
   | ok value => exact hv value hc
 
-/-- All four public deque operations satisfy the exact frozen logical and storage contract. -/
-theorem BitarraysDeque_proven : JuliaLean.Proofs.base.bitarray.Round5.DequeAgrees := by
+/-- All four public deque operations satisfy the exact logical and storage contract. -/
+theorem BitarraysDeque_proven : JuliaLean.Proofs.base.bitarray.Layer5.DequeAgrees := by
   intro xs X _ x hn
   let B := vectorBits xs
   let s := initWords (encodeBits xs)
-  let push := (bitVectorPush Round5.Round2.convertBoolMutation
-    Round5.Round2.checkBitVectorBounds B x).run s
-  let pushfront := (bitVectorPushfirst Round5.Round2.convertBoolMutation B x).run s
-  let pop := (bitVectorPop (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-    (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation) B).run s
+  let push := (bitVectorPush Layer5.Layer2.convertBoolMutation
+    Layer5.Layer2.checkBitVectorBounds B x).run s
+  let pushfront := (bitVectorPushfirst Layer5.Layer2.convertBoolMutation B x).run s
+  let pop := (bitVectorPop (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+    (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation) B).run s
   let popfront := (bitVectorPopfirst B).run s
   apply dequeFrozenFromObservation xs x
   change dequeObservation xs s (JuliaLean.base.range.JConvert.convert (T := Bool) x)
@@ -1973,8 +1977,8 @@ theorem BitarraysDeque_proven : JuliaLean.Proofs.base.bitarray.Round5.DequeAgree
   apply dequeObservationConvert xs s _ push pushfront pop popfront
   · intro e hc
     exact dequeObservationError xs s push pushfront pop popfront e
-      (Round5.Round2.mutationErrorOfRange e) (Round5.Round2.mutationErrorOfRange e)
-      (dequePushConvertError x e B s Round5.Round2.checkBitVectorBounds hc)
+      (Layer5.Layer2.mutationErrorOfRange e) (Layer5.Layer2.mutationErrorOfRange e)
+      (dequePushConvertError x e B s Layer5.Layer2.checkBitVectorBounds hc)
       (dequePushfirstConvertError x e B s hc)
   · intro value hc
     obtain ⟨Bp, sp, hp, hbp, hip⟩ := dequePushCorrect xs x value hn hc
@@ -1982,8 +1986,8 @@ theorem BitarraysDeque_proven : JuliaLean.Proofs.base.bitarray.Round5.DequeAgree
     by_cases hempty : xs = []
     · subst xs
       have ho : pop = (.error (.argument "argument must not be empty"), s) :=
-        dequePopEmpty (bitArrayGetIndex Round5.Round2.checkBitVectorBounds)
-          (bitArraySetIndex Round5.Round2.checkBitVectorBounds Round5.Round2.convertBoolMutation)
+        dequePopEmpty (bitArrayGetIndex Layer5.Layer2.checkBitVectorBounds)
+          (bitArraySetIndex Layer5.Layer2.checkBitVectorBounds Layer5.Layer2.convertBoolMutation)
           B s rfl
       have hof : popfront = (.error (.argument "argument must not be empty"), s) :=
         dequePopfirstEmpty B s rfl
@@ -2002,15 +2006,15 @@ theorem BitarraysDeque_proven : JuliaLean.Proofs.base.bitarray.Round5.DequeAgree
         | cons _ _ => rfl
       exact dequeObservationNonempty xs s value push pushfront pop popfront
         Bp Bf Bo Bof sp sf so sof hne hp hf ho hof hbp hbf hbo hbof hip hif hio hiof
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 /-- Logical insertion at a zero-based position. -/
 def insertLogical (xs : List Bool) (p : Nat) (value : Bool) : List Bool :=
@@ -2325,7 +2329,7 @@ theorem insertLogicalSet (xs : List Bool) (p : Nat) (value : Bool)
 
 /-- The insertion tail preserves low bits and shifts every higher bit once. -/
 theorem insertTailRun (xs : List Bool) (p : Nat) (value : Bool)
-    (hp : p ≤ xs.length) (hn : xs.length < Round5.maxVectorLength) :
+    (hp : p ≤ xs.length) (hn : xs.length < Layer5.maxVectorLength) :
     (insertTail (vectorBits xs) (int ((p + 1 : Nat) : Int)) value).run (dequeGrowthState xs) =
       (.ok { vectorBits xs with len := (vectorBits xs).len + int 1 },
         dequeWordStore (encodeBits (insertLogical xs p value)) (dequePushSpare xs)) := by
@@ -2380,9 +2384,9 @@ theorem insertTailRun (xs : List Bool) (p : Nat) (value : Bool)
     value (shifted.getD chunk (u64 0)) _ _ _ _ (scalar_chunks_nat p (by omega))
     (dequeWordLength words spare) hloop hget hmask hbit
 
-/-- A natural insertion position satisfies the frozen machine bounds check. -/
+/-- A natural insertion position satisfies the machine bounds check. -/
 theorem insertValidNat (xs : List Bool) (p : Nat)
-    (hp : p ≤ xs.length) (hn : xs.length < Round5.maxVectorLength) :
+    (hp : p ≤ xs.length) (hn : xs.length < Layer5.maxVectorLength) :
     int 1 ≤ int ((p + 1 : Nat) : Int) ∧
       int ((p + 1 : Nat) : Int) ≤ (vectorBits xs).len + int 1 := by
   have hbits : xs.length + 1 ≤ 9223372036854775807 := by
@@ -2399,25 +2403,25 @@ theorem insertValidNat (xs : List Bool) (p : Nat)
 /-- Complete successful insertion execution at a natural zero-based position. -/
 theorem insertRunNat (xs : List Bool) (p : Nat) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hp : p ≤ xs.length) (hn : xs.length < Round5.maxVectorLength)
+    (hp : p ≤ xs.length) (hn : xs.length < Layer5.maxVectorLength)
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
-    (bitVectorInsertInt Round5.Round2.convertBoolMutation (vectorBits xs)
+    (bitVectorInsertInt Layer5.Layer2.convertBoolMutation (vectorBits xs)
       (int ((p + 1 : Nat) : Int)) x).run (initWords (encodeBits xs)) =
       (.ok { vectorBits xs with len := (vectorBits xs).len + int 1 },
         dequeWordStore (encodeBits (insertLogical xs p value)) (dequePushSpare xs)) := by
-  exact insertFrom Round5.Round2.convertBoolMutation (vectorBits xs) _
+  exact insertFrom Layer5.Layer2.convertBoolMutation (vectorBits xs) _
     (int ((p + 1 : Nat) : Int)) x value _ _ _ (insertValidNat xs p hp hn)
     (dequeConvertOk x value _ hc) (dequeGrowthPhaseRun xs hn) (insertTailRun xs p value hp hn)
 
 /-- Complete successful insertion observations at a natural zero-based position. -/
 theorem insertCorrectNat (xs : List Bool) (p : Nat) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hp : p ≤ xs.length) (hn : xs.length < Round5.maxVectorLength)
+    (hp : p ≤ xs.length) (hn : xs.length < Layer5.maxVectorLength)
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
     ∃ B' s',
-      (bitVectorInsertInt Round5.Round2.convertBoolMutation (vectorBits xs)
+      (bitVectorInsertInt Layer5.Layer2.convertBoolMutation (vectorBits xs)
         (int ((p + 1 : Nat) : Int)) x).run (initWords (encodeBits xs)) = (.ok B', s') ∧
-      bitValues s' B' = insertLogical xs p value ∧ Round5.Round2.PackedInvariant s' B' := by
+      bitValues s' B' = insertLogical xs p value ∧ Layer5.Layer2.PackedInvariant s' B' := by
   refine ⟨_, _, insertRunNat xs p x value hp hn hc, ?_⟩
   apply dequeEncodedObservations
   · rw [insertLogicalLength xs p value hp]
@@ -2431,14 +2435,14 @@ theorem insertCorrectNat (xs : List Bool) (p : Nat) {X : Type}
 /-- The public insertion wrapper satisfies its complete successful contract. -/
 theorem insertPublicCorrect (xs : List Bool) (i : I64) {X : Type}
     [JuliaLean.base.range.JConvert Bool X] (x : X) (value : Bool)
-    (hn : xs.length + 1 < Round5.maxVectorLength)
+    (hn : xs.length + 1 < Layer5.maxVectorLength)
     (hi : int 1 ≤ i ∧ i ≤ int ((xs.length + 1 : Nat) : Int))
     (hc : JuliaLean.base.range.JConvert.convert (T := Bool) x = .ok value) :
     ∃ B' s',
-      (bitVectorInsert id (bitVectorInsertInt Round5.Round2.convertBoolMutation)
+      (bitVectorInsert id (bitVectorInsertInt Layer5.Layer2.convertBoolMutation)
         (vectorBits xs) i x).run (initWords (encodeBits xs)) = (.ok B', s') ∧
       bitValues s' B' = xs.take (i.val.toNat - 1) ++ [value] ++ xs.drop (i.val.toNat - 1) ∧
-      Round5.Round2.PackedInvariant s' B' := by
+      Layer5.Layer2.PackedInvariant s' B' := by
   have hbits : xs.length + 1 ≤ 9223372036854775807 := by
     change xs.length + 1 < 4611686018427387903 at hn
     omega
@@ -2448,7 +2452,7 @@ theorem insertPublicCorrect (xs : List Bool) (i : I64) {X : Type}
     exact hi
   let p := i.val.toNat - 1
   have hp : p ≤ xs.length := by dsimp only [p]; omega
-  have hn' : xs.length < Round5.maxVectorLength := by omega
+  have hn' : xs.length < Layer5.maxVectorLength := by omega
   have he : i = int ((p + 1 : Nat) : Int) := by
     apply Subtype.ext
     rw [packedInt_val (p + 1) (by omega)]
@@ -2456,7 +2460,7 @@ theorem insertPublicCorrect (xs : List Bool) (i : I64) {X : Type}
     omega
   obtain ⟨B', s', hr, hv, hinv⟩ := insertCorrectNat xs p x value hp hn' hc
   refine ⟨B', s', ?_, ?_, hinv⟩
-  · change (bitVectorInsertInt Round5.Round2.convertBoolMutation (vectorBits xs) i x).run
+  · change (bitVectorInsertInt Layer5.Layer2.convertBoolMutation (vectorBits xs) i x).run
       (initWords (encodeBits xs)) = _
     rw [he]
     exact hr
@@ -2777,17 +2781,17 @@ theorem deleteWordsEncode (xs : List Bool) (p : Nat) (hp : p < xs.length) :
         · subst k
           exact hselected
         · exact hinner k (by omega)
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
-open JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -3074,7 +3078,7 @@ theorem deleteCorrectNat (xs : List Bool) (p : Nat)
     ∃ (B' : BitArray 1) (s' : State),
       (bitVectorDeleteAtInt (vectorBits xs) (int ((p + 1 : Nat) : Int))).run
         (initWords (encodeBits xs)) = (.ok B', s') ∧
-      bitValues s' B' = deleteLogical xs p ∧ Round5.Round2.PackedInvariant s' B' := by
+      bitValues s' B' = deleteLogical xs p ∧ Layer5.Layer2.PackedInvariant s' B' := by
   let B' : BitArray 1 := {vectorBits xs with len := int ((xs.length - 1 : Nat) : Int)}
   let s' := dequeTailStore (encodeBits (deleteLogical xs p)) (deleteStaleTail xs p 32)
   have hn' : (deleteLogical xs p).length ≤ 9223372036854775807 := by
@@ -3097,7 +3101,7 @@ theorem deletePublicCorrect (xs : List Bool) (i : I64)
       (bitVectorDeleteAt (fun _ : I64 => false) (fun _ => pure ()) id
         (vectorBits xs) i).run (initWords (encodeBits xs)) = (.ok B', s') ∧
       bitValues s' B' = xs.take (i.val.toNat - 1) ++ xs.drop i.val.toNat ∧
-      Round5.Round2.PackedInvariant s' B' := by
+      Layer5.Layer2.PackedInvariant s' B' := by
   obtain ⟨hp, he⟩ := scalar_valid_index_coordinates xs i hn hi
   obtain ⟨B', s', hr, hb, hinv⟩ := deleteCorrectNat xs (i.val.toNat - 1) hp hn
   have hposit : 1 ≤ i.val.toNat := by
@@ -3111,13 +3115,13 @@ theorem deletePublicCorrect (xs : List Bool) (i : I64)
     exact hpub.trans (hindex.trans hr)
   · rw [hb]
     simp only [deleteLogical, Nat.sub_add_cancel hposit]
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int
 open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
@@ -3125,25 +3129,25 @@ open JuliaLean.base.bitarray JuliaLean.Proofs.base.bitarray
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
-/-- The frozen insertion/deletion observations on abstract execution results. -/
+/-- The insertion/deletion observations on abstract execution results. -/
 def insertDeleteObservation (xs : List Bool) (i : I64) (s : State)
     (converted : JuliaLean.base.range.JlX Bool)
     (inserted deleted : Id (Except Error BitVector × MutableMemory U64)) : Prop :=
   (int 1 ≤ i ∧ i ≤ int (Int.ofNat (xs.length + 1))) →
-    (Round5.Round2.DequeAgrees.match_5 (fun _ => Prop) converted
-      (fun _ => Round5.Round2.DequeAgrees.match_1 (fun _ => Prop) inserted.1
+    (Layer5.Layer2.DequeAgrees.match_5 (fun _ => Prop) converted
+      (fun _ => Layer5.Layer2.DequeAgrees.match_1 (fun _ => Prop) inserted.1
         (fun _ => inserted.2 = s) (fun _ => False))
       (fun value => JuliaLean.Proofs.base.bitarray.InsertDeleteAgrees.match_1
         (fun _ => Prop) inserted.1
         (fun B' => bitValues inserted.2 B' =
           xs.take (i.val.toNat - 1) ++ [value] ++ xs.drop (i.val.toNat - 1) ∧
-          Round5.Round2.PackedInvariant inserted.2 B')
+          Layer5.Layer2.PackedInvariant inserted.2 B')
         (fun _ => False))) ∧
     (if int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length) then
       JuliaLean.Proofs.base.bitarray.InsertDeleteAgrees.match_1 (fun _ => Prop) deleted.1
         (fun B' => bitValues deleted.2 B' =
           xs.take (i.val.toNat - 1) ++ xs.drop i.val.toNat ∧
-          Round5.Round2.PackedInvariant deleted.2 B')
+          Layer5.Layer2.PackedInvariant deleted.2 B')
         (fun _ => False)
       else True)
 
@@ -3152,12 +3156,12 @@ theorem insertDeleteFrozenFromObservation (xs : List Bool) (i : I64)
     let B := vectorBits xs
     let s := initWords (encodeBits xs)
     insertDeleteObservation xs i s (JuliaLean.base.range.JConvert.convert (T := Bool) x)
-      ((bitVectorInsert id (bitVectorInsertInt Round5.Round2.convertBoolMutation) B i x).run s)
+      ((bitVectorInsert id (bitVectorInsertInt Layer5.Layer2.convertBoolMutation) B i x).run s)
       ((bitVectorDeleteAt (fun _ : I64 => false) (fun _ => pure ()) id B i).run s) →
-      Round5.Round2.InsertDeleteAgrees xs i x := by
+      Layer5.Layer2.InsertDeleteAgrees xs i x := by
   exact fun h => h
 
-/-- Successful and rejected insertions and valid deletions imply the frozen observations. -/
+/-- Successful and rejected insertions and valid deletions imply the observations. -/
 theorem insertDeleteObservationFrom (xs : List Bool) (i : I64) (s : State)
     (converted : JuliaLean.base.range.JlX Bool)
     (inserted deleted : Id (Except Error BitVector × MutableMemory U64))
@@ -3166,11 +3170,11 @@ theorem insertDeleteObservationFrom (xs : List Bool) (i : I64) (s : State)
     (hv : (int 1 ≤ i ∧ i ≤ int (Int.ofNat (xs.length + 1))) →
       ∀ value, converted = .ok value → ∃ B' s', inserted = (.ok B', s') ∧
         bitValues s' B' = xs.take (i.val.toNat - 1) ++ [value] ++ xs.drop (i.val.toNat - 1) ∧
-        Round5.Round2.PackedInvariant s' B')
+        Layer5.Layer2.PackedInvariant s' B')
     (hd : (int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length)) →
       ∃ B' s', deleted = (.ok B', s') ∧
         bitValues s' B' = xs.take (i.val.toNat - 1) ++ xs.drop i.val.toNat ∧
-        Round5.Round2.PackedInvariant s' B') :
+        Layer5.Layer2.PackedInvariant s' B') :
     insertDeleteObservation xs i s converted inserted deleted := by
   intro hi
   constructor
@@ -3188,23 +3192,23 @@ theorem insertDeleteObservationFrom (xs : List Bool) (i : I64) (s : State)
       exact ⟨hb, hinv⟩
     · simp only [hi', ite_false]
 
-/-- Scalar insertion and deletion satisfy the exact frozen logical and packed-storage contract. -/
+/-- Scalar insertion and deletion satisfy the exact logical and packed-storage contract. -/
 theorem BitarraysInsertDeleteat_proven :
-    JuliaLean.Proofs.base.bitarray.Round5.InsertDeleteAgrees := by
+    JuliaLean.Proofs.base.bitarray.Layer5.InsertDeleteAgrees := by
   intro xs i X _ x hn
   let B := vectorBits xs
   let s := initWords (encodeBits xs)
-  let inserted := (bitVectorInsert id (bitVectorInsertInt Round5.Round2.convertBoolMutation) B i x).run s
+  let inserted := (bitVectorInsert id (bitVectorInsertInt Layer5.Layer2.convertBoolMutation) B i x).run s
   let deleted := (bitVectorDeleteAt (fun _ : I64 => false) (fun _ => pure ()) id B i).run s
   apply insertDeleteFrozenFromObservation xs i x
   change insertDeleteObservation xs i s (JuliaLean.base.range.JConvert.convert (T := Bool) x)
     inserted deleted
   apply insertDeleteObservationFrom xs i s _ inserted deleted
   · intro hi e hc
-    refine ⟨Round5.Round2.mutationErrorOfRange e, ?_⟩
+    refine ⟨Layer5.Layer2.mutationErrorOfRange e, ?_⟩
     apply insertPublicConvertError B i x e s
     · have hlen : int (Int.ofNat (xs.length + 1)) = B.len + int 1 := by
-        have hn' : xs.length < Round5.maxVectorLength := by omega
+        have hn' : xs.length < Layer5.maxVectorLength := by omega
         exact (dequeLengthSucc xs.length hn').symm
       rw [hlen] at hi
       exact hi
@@ -3216,15 +3220,15 @@ theorem BitarraysInsertDeleteat_proven :
       change xs.length + 1 < 4611686018427387903 at hn
       omega
     exact deletePublicCorrect xs i hbound hi
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
@@ -3237,7 +3241,7 @@ theorem rangeSingleDeleteFrom (B result : BitVector) (r : BitRange)
     (hcopy : (copyChunks B.chunks r.first B.chunks (r.last + int 1) (B.len - r.last)).run s =
       (.ok (), copied))
     (hfinish : (rangeSingleFinish B newLength oldChunks).run copied = (.ok result, out)) :
-    (Round5.Round2.deleteBitRangePublic B r).run s = (.ok result, out) := by
+    (Layer5.Layer2.deleteBitRangePublic B r).run s = (.ok result, out) := by
   rw [rangeDelete_public_eq]
   simp only [bitVectorDeleteRange, hf, hl, ite_false, hn, shape_run_bind, hcount, hcopy]
   exact hfinish
@@ -3249,15 +3253,15 @@ theorem rangeSingleNewLength (n first last : Nat) (hf : first < last) (hl : last
   rw [dequeIntSub, packedInt_add, dequeIntSub]
   apply congrArg int
   omega
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3652,7 +3656,7 @@ theorem rangeEmptyFinishRun (xs : List Bool) (spare : Nat)
 /-- Every canonical empty interval p+1:p inside a vector of at most two chunks is an exact no-op. -/
 theorem rangeEmptyInsideRun (xs : List Bool) (p : Nat)
     (hp : p ≤ xs.length) (hn : xs.length ≤ 128) :
-    (Round5.Round2.deleteBitRangePublic (vectorBits xs)
+    (Layer5.Layer2.deleteBitRangePublic (vectorBits xs)
       ⟨int ((p + 1 : Nat) : Int), int p⟩).run (initWords (encodeBits xs)) =
         (.ok (vectorBits xs), initWords (encodeBits xs)) := by
   rw [← dequeWordStoreInitial]
@@ -3691,28 +3695,28 @@ theorem rangeEmptyInsideRun (xs : List Bool) (p : Nat)
     exact rangeEmptyCopyRun xs p 32 hp hn
   · exact rangeEmptyFinishRun xs 32 (by omega)
 
-/-- Native canonical empty endpoints satisfy the frozen empty-range assertion through two chunks. -/
+/-- Native canonical empty endpoints satisfy the empty-range assertion through two chunks. -/
 theorem BitarraysDeleteatCanonicalEmpty_twoChunks (xs : List Bool) (p : Nat)
     (hp : p ≤ xs.length) (hn : xs.length ≤ 128) :
-    Round5.Round2.DeleteatRangeAgrees xs (int ((p + 1 : Nat) : Int)) (int p) := by
+    Layer5.Layer2.DeleteatRangeAgrees xs (int ((p + 1 : Nat) : Int)) (int p) := by
   have horder : int ((p + 1 : Nat) : Int) > int p := by
     change (int p).val < (int ((p + 1 : Nat) : Int)).val
     rw [packedInt_val p (by omega), packedInt_val (p + 1) (by omega)]
     omega
-  unfold Round5.Round2.DeleteatRangeAgrees
+  unfold Layer5.Layer2.DeleteatRangeAgrees
   dsimp only
   rw [if_pos horder, rangeEmptyInsideRun xs p hp hn]
   exact ⟨rfl, rfl⟩
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -3842,15 +3846,15 @@ theorem prefixDeleteTwoEncoding (xs : List Bool) (count : Nat)
         exact prefixDeleteFullLowWord xs count (by omega)
       · rw [if_neg (by omega), shiftNearLeftEncodedGet xs chunk hb]
         exact prefixDeleteUnchangedWord xs count chunk (by omega)
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3880,16 +3884,16 @@ theorem prefixDeleteWordsEncode (xs : List Bool) (count : Nat)
     exact prefixDeleteOneEncoding xs count hc hs
   · rw [prefixDeleteWords, if_neg hs]
     exact prefixDeleteTwoEncoding xs count hc (by omega) hk
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -3904,15 +3908,15 @@ theorem rangeBoundaryTake (xs : List Bool) (first last : Nat)
   unfold rangeBoundaryBits
   rw [← hlen]
   exact List.take_left
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean JuliaLean.Registry JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
-namespace JuliaLean.ChatGPT.Batch3.Group1
+namespace JuliaLean.Derived.Topic3.Group1
 open JuliaLean JuliaLean.C JuliaLean.base.array JuliaLean.base.bitarray JuliaLean.base.int
-open JuliaLean.Proofs.base.bitarray JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray JuliaLean.Derived.Topic2.Group4
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 set_option backward.isDefEq.respectTransparency false
@@ -3920,16 +3924,16 @@ set_option backward.isDefEq.respectTransparency false
 /-- A canonical successful interval deletion has the precise logical values and invariant. -/
 theorem boundaryDeleteObserve (xs : List Bool) (first last : Nat)
     (hn : xs.length ≤ 9223372036854775807) (hf : first ≤ last) (hl : last ≤ xs.length)
-    (hr : (Round5.Round2.deleteBitRangePublic (vectorBits xs)
+    (hr : (Layer5.Layer2.deleteBitRangePublic (vectorBits xs)
       ⟨int ((first + 1 : Nat) : Int), int last⟩).run (initWords (encodeBits xs)) =
       (.ok {vectorBits xs with len := int ((first + (xs.length - last) : Nat) : Int)},
         dequeWordStore (encodeBits (xs.take first ++ xs.drop last))
           (32 + (wordCount xs.length - wordCount (first + (xs.length - last)))))) :
     ∃ B' out,
-      (Round5.Round2.deleteBitRangePublic (vectorBits xs)
+      (Layer5.Layer2.deleteBitRangePublic (vectorBits xs)
         ⟨int ((first + 1 : Nat) : Int), int last⟩).run (initWords (encodeBits xs)) = (.ok B', out) ∧
       B'.len = int ((first + (xs.length - last) : Nat) : Int) ∧
-      bitValues out B' = xs.take first ++ xs.drop last ∧ Round5.Round2.PackedInvariant out B' := by
+      bitValues out B' = xs.take first ++ xs.drop last ∧ Layer5.Layer2.PackedInvariant out B' := by
   let ys := xs.take first ++ xs.drop last
   let n := first + (xs.length - last)
   let B' : BitArray 1 := {vectorBits xs with len := int n}
@@ -3944,20 +3948,20 @@ theorem boundaryDeleteObserve (xs : List Bool) (first last : Nat)
     dequeWordContents _ _ (packedEncoded_lengthBound _ hb)
   exact ⟨B', out, hr, rfl, scalar_bitValues_contents out B' ys hb hnew hm,
     scalar_invariant_of_contents out B' ys hb hnew hm⟩
-end JuliaLean.ChatGPT.Batch3.Group1
+end JuliaLean.Derived.Topic3.Group1
 end JuliaLean.Proofs.base.bitarray
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
 
-/-- The frozen mask callback enumerates selected zero-based positions in source order. -/
+/-- The mask callback enumerates selected zero-based positions in source order. -/
 def ctor_mask_selected (mask : List Bool) : List Nat :=
   (List.range mask.length).filter (fun j => mask.getD j false)
 
@@ -4004,7 +4008,7 @@ theorem ctor_mask_ordered_after (selected before after : List Nat) (i : Nat)
   simp only [List.filter_append, List.filter_cons, Nat.lt_irrefl, decide_false,
     Bool.false_eq_true, ite_false, hbefore, hafter, List.nil_append]
 
-/-- The exact frozen next-mask search removes the prefix through the just-processed selection. -/
+/-- The exact next-mask search removes the prefix through the just-processed selection. -/
 theorem ctor_mask_filter_after (selected before after : List Nat) (i : Nat)
     (hordered : selected.Pairwise (· < ·))
     (hbound : ∀ j ∈ selected, j < 64)
@@ -4032,7 +4036,7 @@ theorem ctor_mask_next_head (selected before after : List Nat) (i : Nat)
         after.head?.map (fun j => int ((j + 1 : Nat) : Int)) := by
   rw [ctor_mask_filter_after selected before after i hordered hbound hdecomp]
 
-/-- The frozen pure next-mask callback preserves the heap and returns exactly the remaining head. -/
+/-- The pure next-mask callback preserves the heap and returns exactly the remaining head. -/
 theorem ctor_mask_next_run (selected before after : List Nat) (i : Nat) (s : State)
     (hordered : selected.Pairwise (· < ·))
     (hbound : ∀ j ∈ selected, j < 64)
@@ -4049,7 +4053,7 @@ theorem ctor_mask_first_run (i : Nat) (after : List Nat) (s : State) :
     (pure (((i :: after).head?).map (fun j => int ((j + 1 : Nat) : Int))) :
       BitMutationM (Option I64)).run s = (.ok (some (int ((i + 1 : Nat) : Int))), s) := rfl
 
-/-- The raw selection expression used by the frozen mask target satisfies the exact suffix law. -/
+/-- The raw selection expression used by the mask target satisfies the exact suffix law. -/
 theorem ctor_mask_selected_after (mask : List Bool) (before after : List Nat) (i : Nat)
     (hn : mask.length ≤ 64)
     (hdecomp : ctor_mask_selected mask = before ++ i :: after) :
@@ -4063,17 +4067,17 @@ theorem ctor_mask_iterator_first (i : Nat) (after : List Nat) :
     Option.map (fun value : I64 => (value, (0 : Nat)))
       (((i :: after).map (fun j => int ((j + 1 : Nat) : Int))).head?) =
         some (int ((i + 1 : Nat) : Int), (0 : Nat)) := rfl
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 section
-namespace JuliaLean.ChatGPT.Batch5.Group2
+namespace JuliaLean.Derived.Topic5.Group2
 
 open JuliaLean JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
 open JuliaLean.Proofs.base.bitarray
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch2.Group4
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group1
-open JuliaLean.Proofs.base.bitarray.JuliaLean.ChatGPT.Batch3.Group2
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic2.Group4
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group1
+open JuliaLean.Proofs.base.bitarray.JuliaLean.Derived.Topic3.Group2
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
@@ -4270,7 +4274,7 @@ theorem scan_maskDelete_after_complete (xs kept : List Bool) (word : U64)
 termination_by xs.length - start
 decreasing_by omega
 
-/-- The exact pure next-selection callback in the frozen Boolean-mask target. -/
+/-- The exact pure next-selection callback in the Boolean-mask target. -/
 def scan_maskDelete_next (selected : List Nat) (start : I64) : BitMutationM (Option I64) :=
   pure (((selected.filter (fun i => int ((i + 1 : Nat) : Int) ≥ start)).head?).map
     (fun i => int ((i + 1 : Nat) : Int)))
@@ -4287,7 +4291,7 @@ theorem scan_maskDelete_action_none (xs mask : List Bool) (hl : xs.length = mask
   simp only [vectorBits, hs, hsize, Bool.false_eq_true, ite_false, List.head?_nil,
     Option.map_none, pure_bind, Option.isNone_none, ite_true]
 
-/-- The frozen first and next searches initialize the generic compaction loop
+/-- The first and next searches initialize the generic compaction loop
 at exactly the first selected bit and the remaining ordered selections. -/
 theorem scan_maskDelete_action_nonempty (xs mask : List Bool) (i : Nat) (rest : List Nat)
     (hl : xs.length = mask.length) (hn : xs.length ≤ 64)
@@ -4333,12 +4337,12 @@ theorem scan_maskDelete_action_nonempty (xs mask : List Bool) (i : Nat) (rest : 
   simp only [ctor_mask_selected, hsraw, bind_assoc, pure_bind]
   rfl
 
-/-- The exact retained-value expression in the frozen Boolean-mask target. -/
+/-- The exact retained-value expression in the Boolean-mask target. -/
 def scan_maskDelete_expected (xs mask : List Bool) : List Bool :=
   (List.range xs.length).filterMap (fun i =>
     if mask.getD i false then none else some (xs.getD i false))
 
-/-- Ordered selected-position blocks coincide with the frozen Boolean-mask result. -/
+/-- Ordered selected-position blocks coincide with the Boolean-mask result. -/
 theorem scan_maskDelete_blocks_expected (xs mask : List Bool) (hl : xs.length = mask.length) :
     scan_maskDelete_blocks xs (ctor_mask_selected mask) 0 = scan_maskDelete_expected xs mask := by
   have hvalid : ∀ i ∈ ctor_mask_selected mask, i < xs.length := by
@@ -4354,7 +4358,7 @@ theorem scan_maskDelete_blocks_expected (xs mask : List Bool) (hl : xs.length = 
     simp only [List.contains_iff_mem, ctor_mask_selected_mem, hin, true_and]
   rw [hm]
 
-/-- The full frozen Boolean-mask deletion succeeds and returns exactly the stable
+/-- The full Boolean-mask deletion succeeds and returns exactly the stable
 filtered source for every input and equal-length mask contained in one word. -/
 theorem scan_maskDelete_single_chunk_success (xs mask : List Bool)
     (hl : xs.length = mask.length) (hn : xs.length ≤ 64) :
@@ -4418,13 +4422,13 @@ theorem scan_maskDelete_single_chunk_success (xs mask : List Bool)
     exact ⟨{vectorBits xs with len := int ((xs.length - 1 - rest.length : Nat) : Int)}, out,
       hrun, hbits.trans hexpected⟩
 
-/-- The frozen result observation, factored to keep execution transport closed. -/
+/-- The result observation, factored to keep execution transport closed. -/
 def scan_maskDelete_outcome (expected : List Bool) (result : Except Error BitVector × State) : Prop :=
   match result.1 with
   | .ok output => bitValues result.2 output = expected
   | .error _ => False
 
-/-- The exact frozen per-input mask-deletion observation holds throughout the
+/-- The exact per-input mask-deletion observation holds throughout the
 single-word domain, with arbitrary masks and arbitrary original bit contents. -/
 theorem scan_maskDelete_single_chunk_observation (xs mask : List Bool)
     (hl : xs.length = mask.length) (hn : xs.length ≤ 64) :
@@ -4433,7 +4437,7 @@ theorem scan_maskDelete_single_chunk_observation (xs mask : List Bool)
       ((copy_delete_mask_action xs mask).run (initWords (encodeBits xs))) := by
   obtain ⟨output, out, hrun, hbits⟩ := scan_maskDelete_single_chunk_success xs mask hl hn
   exact Eq.mpr (congrArg (scan_maskDelete_outcome (scan_maskDelete_expected xs mask)) hrun) hbits
-end JuliaLean.ChatGPT.Batch5.Group2
+end JuliaLean.Derived.Topic5.Group2
 end
 
 
@@ -4633,32 +4637,175 @@ set_option Elab.async false
 namespace JuliaLean.Proofs.base.bitarray
 
 open JuliaLean.Registry
+namespace Layer5
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def DeleteatRangeInsideAgreesReasonable : Prop :=
+  ∀ (xs : List Bool) (first last : I64),
+    ReasonableInt (xs.length : Int) → ReasonableJInt first → ReasonableJInt last →
+    xs.length < maxVectorLength →
+    _root_.JuliaLean.Proofs.base.bitarray.Layer5.Layer2.DeleteatRangeInsideAgrees xs first last
+
+theorem DeleteatRangeInsideAgreesReasonable_weaken :
+    DeleteatRangeInsideAgrees → DeleteatRangeInsideAgreesReasonable := by
+  intro h xs first last _ _ _ hn
+  apply h xs first last hn
+
+theorem DeleteatRangeInsideAgrees_proven : DeleteatRangeInsideAgrees :=
+  PushProofHelpersDelete.deleteatRangeInside_proven
+
+theorem DeleteatRangeInsideAgreesReasonable_proven : DeleteatRangeInsideAgreesReasonable :=
+  DeleteatRangeInsideAgreesReasonable_weaken DeleteatRangeInsideAgrees_proven
+
+def DeleteatRangeAgreesReasonable : Prop :=
+  ∀ (xs : List Bool) (first last : I64),
+    ReasonableInt (xs.length : Int) → ReasonableJInt first → ReasonableJInt last →
+    xs.length < maxVectorLength → Layer2.DeleteatRangeAgrees xs first last
+
+theorem DeleteatRangeAgreesReasonable_weaken :
+    DeleteatRangeAgrees → DeleteatRangeAgreesReasonable := by
+  intro h xs first last _ _ _ hn
+  apply h xs first last hn
+
+theorem DeleteatRangeAgreesReasonable_refuted : ¬ DeleteatRangeAgreesReasonable := by
+  intro h
+  have hx := h [] (int 0) (int (-1)) (by decide) (by decide) (by decide) (by decide)
+  change ((Layer2.deleteBitRangePublic
+      (vectorBits []) ⟨int 0, int (-1)⟩).run (initWords (encodeBits []))).1 =
+      .ok (vectorBits []) ∧
+    ((Layer2.deleteBitRangePublic
+      (vectorBits []) ⟨int 0, int (-1)⟩).run (initWords (encodeBits []))).2 =
+      initWords (encodeBits []) at hx
+  rw [JuliaLean.Derived.Topic3.Group1.rangeDelete_empty_zero_rejected] at hx
+  cases hx.1
+
+end Layer5
 def entriesPush1 : List JuliaLean.Registry.Entry := [
   { id := "bitarrays-deque", juliaFile := "base/bitarray.jl", juliaFns := ["push!(::BitVector, x)", "pop!(::BitVector)", "pushfirst!(::BitVector, x)", "popfirst!(::BitVector)"],
     statement := "push! and pushfirst! add the converted Bool at the end or beginning; nonempty pop! and popfirst! return and remove the last or first bit. Empty pops and failed conversions leave state unchanged, and successful operations preserve packed padding.", source := "base/bitarray.jl:739-755,827-882; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .proven, prop := ``Round5.DequeAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group1.BitarraysDeque_proven },
+    status := .proven, prop := ``Layer5.DequeAgrees, thm := some ``JuliaLean.Derived.Topic3.Group1.BitarraysDeque_proven },
   { id := "bitarrays-insert-deleteat", juliaFile := "base/bitarray.jl", juliaFns := ["insert!(::BitVector, i, x)", "deleteat!(::BitVector, i::Integer)"],
     statement := "For valid insertion and deletion positions, insert! and deleteat! preserve logical order and packed padding; failed Bool conversions leave state unchanged.", source := "base/bitarray.jl:884-953; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .proven, prop := ``Round5.InsertDeleteAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group1.BitarraysInsertDeleteat_proven },
+    status := .proven, prop := ``Layer5.InsertDeleteAgrees, thm := some ``JuliaLean.Derived.Topic3.Group1.BitarraysInsertDeleteat_proven },
   { id := "bitarrays-deleteat-empty-range", juliaFile := "base/bitarray.jl", juliaFns := ["deleteat!(::BitVector, ::AbstractUnitRange{Int})", "splice!(::BitVector, ::AbstractUnitRange{Int}, ins)"],
     statement := "Every empty UnitRange is a no-op, including 0:-1; valid nonempty ranges delete their bits and preserve packed padding.", source := "base/bitarray.jl:955-977; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .refuted, prop := ``Round5.DeleteatRangeAgrees, thm := some ``JuliaLean.ChatGPT.Batch3.Group1.BitarraysDeleteatEmptyRange_refuted,
+    rprop := some ``Layer5.DeleteatRangeAgreesReasonable,
+    rweaken := some ``Layer5.DeleteatRangeAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``Layer5.DeleteatRangeAgreesReasonable_refuted,
+    status := .refuted, prop := ``Layer5.DeleteatRangeAgrees, thm := some ``JuliaLean.Derived.Topic3.Group1.BitarraysDeleteatEmptyRange_refuted,
     issue := "none found" },
   { id := "bitarrays-deleteat-range-inside", juliaFile := "base/bitarray.jl", juliaFns := ["deleteat!(::BitVector, ::AbstractUnitRange{Int})", "copy_chunks!"],
     statement := "Deleting a valid nonempty UnitRange removes its bits and preserves zero padding in the final chunk.", source := "base/bitarray.jl:955-977; unused bits are zero (base/bitarray.jl:5-6)",
-    status := .todo, prop := ``Round5.DeleteatRangeInsideAgrees, thm := none, notes := "No complete exact proof returned. the remaining exact target is blocked by copyChunks reading ks0+i-1 where the quoted Julia source reads ks0+i." }
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Layer5.DeleteatRangeInsideAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Layer5.DeleteatRangeInsideAgreesReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Layer5.DeleteatRangeInsideAgreesReasonable_proven,
+    status := .proven, prop := ``Layer5.DeleteatRangeInsideAgrees, thm := some ``JuliaLean.Proofs.base.bitarray.Layer5.DeleteatRangeInsideAgrees_proven }
 ]
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def DeleteAtIndicesAgreesReasonable : Prop :=
+  ∀ (xs : List Bool) (indices : List I64),
+    ReasonableInt (xs.length : Int) → ReasonableInt (indices.length : Int) →
+    (∀ i ∈ indices, ReasonableJInt i) →
+    (∀ i ∈ indices, int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length)) →
+    indices.Pairwise (· < ·) →
+    let B := vectorBits xs
+    let iterate : List I64 → Option (I64 × Nat) := fun values => values.head?.map fun value => (value, 0)
+    let next : List I64 → Nat → Option (I64 × Nat) := fun values index => values[index + 1]?.map fun value => (value, index + 1)
+    let check : BitVector → I64 → BitMutationM Unit := fun _ i =>
+      if int 1 ≤ i ∧ i ≤ int (Int.ofNat xs.length) then pure () else throw .bounds
+    let result := (bitVectorDeleteAtIndices iterate next check (fun _ => false) id B indices).run (initWords (encodeBits xs))
+    let expected := (List.range xs.length).filterMap fun i =>
+      if indices.contains (int (Int.ofNat (i+1))) then none else some (xs.getD i false)
+    match result.1 with | .ok output => bitValues result.2 output = expected | .error _ => False
+
+theorem DeleteAtIndicesAgreesReasonable_weaken :
+    DeleteAtIndicesAgrees → DeleteAtIndicesAgreesReasonable := by
+  intro h xs indices _ _ _ hv ho
+  apply h xs indices hv ho
+
+theorem DeleteAtIndicesAgreesReasonable_proven : DeleteAtIndicesAgreesReasonable := by
+  intro xs indices hxs _ _ hv ho
+  have hlen : xs.length ≤ 2 ^ 31 := by
+    simpa only [ReasonableInt, Int.natAbs_natCast] using hxs
+  exact PushProofHelpersDelete.deleteAtIndices_bounded xs indices hlen hv ho
+
+def DeleteAtMaskAgreesReasonable : Prop :=
+  ∀ (xs mask : List Bool),
+    ReasonableInt (xs.length : Int) → ReasonableInt (mask.length : Int) →
+    xs.length = mask.length →
+    DeleteAtMaskAgreesAt xs mask
+
+theorem DeleteAtMaskAgreesReasonable_weaken :
+    DeleteAtMaskAgrees → DeleteAtMaskAgreesReasonable := by
+  intro h
+  unfold DeleteAtMaskAgrees at h
+  unfold DeleteAtMaskAgreesReasonable
+  intro xs mask _ _ hl
+  with_reducible exact h xs mask hl
+
+theorem DeleteAtMaskAgreesReasonable_proven : DeleteAtMaskAgreesReasonable := by
+  intro xs mask hxs _ hl
+  have hlen : xs.length ≤ 2 ^ 31 := by
+    simpa only [ReasonableInt, Int.natAbs_natCast] using hxs
+  with_reducible exact PushProofHelpersDelete.deleteAtMask_bounded xs mask hlen hl
+
+end
 def entriesPush2 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-delete-at-indices-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["deleteat!@979"],
     statement := "Deleting sorted unique valid indices removes exactly those elements.", source := "obvious invariant; base/bitarray.jl:979",
-    status := .todo, prop := ``DeleteAtIndicesAgrees, thm := none, notes := "No complete exact proof returned. the complete multiword target remains blocked by the old forward-copy source-index mismatch." },
+    rprop := some ``JuliaLean.Proofs.base.bitarray.DeleteAtIndicesAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.DeleteAtIndicesAgreesReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.DeleteAtIndicesAgreesReasonable_proven,
+    status := .todo, prop := ``DeleteAtIndicesAgrees, thm := none, notes := "Reasonable tier proved for multiword BitVectors up to 2^31 bits; full-domain list harness lacks a native Int length premise." },
   { id := "bitarray-delete-at-mask-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["deleteat!@1022"],
     statement := "Deleting a Boolean mask removes exactly the elements selected by true mask entries.", source := "obvious invariant; base/bitarray.jl:1022",
-    status := .todo, prop := ``DeleteAtMaskAgrees, thm := none, notes := "No complete exact proof returned. the complete multiword target remains blocked by the old forward-copy source-index mismatch." }
+    rprop := some ``JuliaLean.Proofs.base.bitarray.DeleteAtMaskAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.DeleteAtMaskAgreesReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.DeleteAtMaskAgreesReasonable_proven,
+    status := .todo, prop := ``DeleteAtMaskAgrees, thm := none, notes := "Reasonable tier proved for multiword BitVectors up to 2^31 bits; full-domain list harness lacks a native Int length premise." }
 ]
+section
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def SpliceRemovedAgreesReasonable : Prop :=
+  ∀ (xs ins : List Bool) (first last : I64),
+    ReasonableInt (xs.length : Int) → ReasonableInt (ins.length : Int) →
+    ReasonableJInt first → ReasonableJInt last →
+    int 1 ≤ first → first ≤ int (Int.ofNat (xs.length+1)) → last ≤ int (Int.ofNat xs.length) →
+    let B := vectorBits xs
+    let convert : List Bool → BitMutationM (BitArray 1) := fun values => makeBitVector values
+    let slice : BitVector → BitRange → BitMutationM BitVector := fun source r => do
+      let values := spliceSliceList (bitValues (initWords (encodeBits xs)) source) r
+      makeBitVector values
+    let empty : BitMutationM BitVector := makeBitVector []
+    let result := (bitVectorSpliceInt convert (fun x y => pure (x+y)) slice empty rangeLengthSpec
+      (fun _ _ => pure ()) B ⟨first,last⟩ ins).run (initWords (encodeBits xs))
+    match result.1 with
+    | .ok removed => bitValues result.2 removed = spliceSliceList xs ⟨first,last⟩
+    | .error _ => False
+
+theorem SpliceRemovedAgreesReasonable_weaken :
+    SpliceRemovedAgrees → SpliceRemovedAgreesReasonable := by
+  intro h xs ins first last _ _ _ _ hfirst hstart hlast
+  apply h xs ins first last hfirst hstart hlast
+
+end
 def entriesPush3 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-splice-removed-agrees", juliaFile := "base/bitarray.jl", juliaFns := ["splice!@1126", "_splice_int!@1087", "splice!@1082", "empty!@1137", "splice!@1066"],
     statement := "splice! returns the elements covered by its range before replacing them.", source := "obvious invariant; base/bitarray.jl:1066",
+    rprop := some ``JuliaLean.Proofs.base.bitarray.SpliceRemovedAgreesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.SpliceRemovedAgreesReasonable_weaken,
     status := .todo, prop := ``SpliceRemovedAgrees, thm := none, notes := "Model treats fresh UInt64 chunk contents as undefined and can throw during read/modify/write; the same 65-bit public splice succeeds on release and nightly. Prop therefore describes a model defect." }
 ]
 open JuliaLean JuliaLean.base.bitarray JuliaLean.base.bitarray.Models1Group15
@@ -4709,43 +4856,256 @@ theorem KeepDispatchErrors_proven : KeepDispatchErrors := by
   intro I keep B indices initial final error h
   exact ⟨h, h⟩
 
+namespace Models1Group16
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.array JuliaLean.base.int JuliaLean.base.bitarray
+open JuliaLean.Proofs.base.bitarray.Part1Reasonable
+
+
+def PushFirstScalarContractReasonable : Prop :=
+  ∀ (s : Heap) (B : BitVector) (item : JuliaLean.base.bitarray.Models1Group16.ScalarItem), HeapInput s → ArrayInput B → ScalarInput item → Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.pushFirstScalar B item).run s
+    match scalarValue item with
+    | none => result.1 = .error .inexact ∧ result.2 = s
+    | some value =>
+        match result.1 with
+        | .ok output =>
+            output.chunks = B.chunks ∧ output.dims = B.dims ∧
+            output.len.val = B.len.val + 1 ∧
+            bits result.2 output = value :: bits s B ∧
+            (Packed s B → Packed result.2 output)
+        | .error _ => False
+
+theorem PushFirstScalarContractReasonable_weaken :
+    PushFirstScalarContract → PushFirstScalarContractReasonable := by
+  intro h s B item _ _ _ hr
+  apply h s B item hr
+
+def InsertMachineScalarContractReasonable : Prop :=
+  ∀ (t : IntTy) (s : Heap) (B : BitVector) (i : JInt t) (item : JuliaLean.base.bitarray.Models1Group16.ScalarItem),
+    HeapInput s → ArrayInput B → ReasonableJInt i → ScalarInput item →
+    Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.insertMachineScalar B i item).run s
+    if ¬ FitsNative i.val then result.1 = .error .inexact ∧ result.2 = s
+    else if i.val < 1 ∨
+        (if B.len.val = (2 : Int)^63 - 1 then -(2 : Int)^63 else B.len.val + 1) < i.val then
+      result.1 = .error .bounds ∧ result.2 = s
+    else
+      match scalarValue item with
+      | none => result.1 = .error .inexact ∧ result.2 = s
+      | some value =>
+          match result.1 with
+          | .ok output =>
+              output.chunks = B.chunks ∧ output.dims = B.dims ∧
+              output.len.val = B.len.val + 1 ∧
+              bits result.2 output =
+                (bits s B).take (i.val - 1).toNat ++ [value] ++
+                (bits s B).drop (i.val - 1).toNat ∧
+              (Packed s B → Packed result.2 output)
+          | .error _ => False
+
+theorem InsertMachineScalarContractReasonable_weaken :
+    InsertMachineScalarContract → InsertMachineScalarContractReasonable := by
+  intro h t s B i item _ _ _ _ hr
+  apply h t s B i item hr
+
+def DeleteAtMachineContractReasonable : Prop :=
+  ∀ (t : IntTy) (s : Heap) (B : BitVector) (i : JInt t),
+    HeapInput s → ArrayInput B → ReasonableJInt i →
+    Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.deleteAtMachine B i).run s
+    if ¬ FitsNative i.val then result.1 = .error .inexact ∧ result.2 = s
+    else if i.val < 1 ∨ B.len.val < i.val then
+      result.1 = .error .bounds ∧ result.2 = s
+    else
+      match result.1 with
+      | .ok updated =>
+          updated.chunks = B.chunks ∧ updated.len.val = B.len.val - 1 ∧
+          updated.dims = B.dims ∧
+          bits result.2 updated = (bits s B).eraseIdx (i.val - 1).toNat ∧
+          (Packed s B → Packed result.2 updated)
+      | .error _ => False
+
+theorem DeleteAtMachineContractReasonable_weaken :
+    DeleteAtMachineContract → DeleteAtMachineContractReasonable := by
+  intro h t s B i _ _ _ hr
+  apply h t s B i hr
+
+def KeepNativeTupleContractReasonable : Prop :=
+  ∀ (s : Heap) (B : BitVector) (indices : List I64),
+    HeapInput s → ArrayInput B → ReasonableInt (indices.length : Int) →
+    (∀ i ∈ indices, ReasonableJInt i) → Readable s B → indices.length < 2 ^ 63 →
+    let result := (JuliaLean.base.bitarray.Models1Group16.keepNativeTuple B indices).run s
+    (∀ (p : Nat) (previous current : I64),
+      ReasonableInt (p : Int) → ReasonableJInt previous → ReasonableJInt current →
+      0 < p → indices[p - 1]? = some previous → indices[p]? = some current →
+      NativeTuplePrefixOK B indices p → current.val ≤ previous.val →
+      result.1 = .error (.argument "indices must be unique and sorted") ∧
+      MutationFrame s result.2 B.chunks) ∧
+    (∀ (p : Nat) (current : I64),
+      ReasonableInt (p : Int) → ReasonableJInt current →
+      indices[p]? = some current → NativeTuplePrefixOK B indices p →
+      (p = 0 ∨ ∃ previous, indices[p - 1]? = some previous ∧ previous.val < current.val) →
+      (current.val < 1 ∨ B.len.val < current.val) →
+      result.1 = .error .bounds ∧ MutationFrame s result.2 B.chunks) ∧
+    (NativeTuplePrefixOK B indices indices.length →
+      if indices.length = 2 ^ 63 - 1 then
+        result.1 = .error .bounds ∧ result.2 = s
+      else
+        match result.1 with
+        | .ok updated =>
+            updated.chunks = B.chunks ∧ updated.dims = B.dims ∧
+            updated.len.val = (indices.length : Int) ∧ Packed result.2 updated ∧
+            bits result.2 updated = indices.map (fun k => bitAt s B (k.val - 1).toNat)
+        | .error _ => False)
+
+theorem KeepNativeTupleContractReasonable_weaken :
+    KeepNativeTupleContract → KeepNativeTupleContractReasonable := by
+  intro h s B indices _ _ _ _ hr hn
+  apply And.intro
+  · intro p previous current _ _ _ hp hprevious hcurrent hprefix horder
+    apply (h s B indices hr hn).1 p previous current hp hprevious hcurrent hprefix horder
+  · apply And.intro
+    · intro p current _ _ hcurrent hprefix horder houtside
+      apply (h s B indices hr hn).2.1 p current hcurrent hprefix horder houtside
+    · apply (h s B indices hr hn).2.2
+
+def KeepBitMaskContractReasonable : Prop :=
+  ∀ (s : Heap) (B mask : BitVector),
+    HeapInput s → ArrayInput B → ArrayInput mask →
+    Readable s B → Readable s mask →
+    let result := (JuliaLean.base.bitarray.Models1Group16.keepBitMask B mask).run s
+    if mask.len ≠ B.len then
+      result.1 = .error .bounds ∧ result.2 = s
+    else if B.len.val = (2 : Int)^63 - 1 ∧ (bits s mask).all id = true then
+      result.1 = .error .bounds ∧ result.2 = s
+    else
+      match result.1 with
+      | .ok updated =>
+          updated.chunks = B.chunks ∧ updated.dims = B.dims ∧
+          updated.len.val.toNat ≤ B.len.val.toNat ∧ Packed result.2 updated ∧
+          (bits result.2 updated).Sublist (bits s B) ∧
+          (SnapshotSafe s B mask → bits result.2 updated = MaskSelected s B mask)
+      | .error _ => False
+
+theorem KeepBitMaskContractReasonable_weaken :
+    KeepBitMaskContract → KeepBitMaskContractReasonable := by
+  intro h s B mask _ _ _ hr hm
+  apply h s B mask hr hm
+
+def SpliceMachineContractReasonable : Prop :=
+  ∀ (t : IntTy) (s : Heap) (B : BitVector) (i : JInt t),
+    HeapInput s → ArrayInput B → ReasonableJInt i →
+    Readable s B →
+    let result := (JuliaLean.base.bitarray.Models1Group16.spliceMachine B i).run s
+    if ¬ FitsNative i.val then result.1 = .error .inexact ∧ result.2 = s
+    else if i.val < 1 ∨ B.len.val < i.val then
+      result.1 = .error .bounds ∧ result.2 = s
+    else
+      match result.1 with
+      | .ok (updated, removed) =>
+          removed = bitAt s B (i.val - 1).toNat ∧
+          updated.chunks = B.chunks ∧ updated.len.val = B.len.val - 1 ∧
+          updated.dims = B.dims ∧
+          bits result.2 updated = (bits s B).eraseIdx (i.val - 1).toNat ∧
+          (Packed s B → Packed result.2 updated)
+      | .error _ => False
+
+theorem SpliceMachineContractReasonable_weaken :
+    SpliceMachineContract → SpliceMachineContractReasonable := by
+  intro h t s B i _ _ _ hr
+  apply h t s B i hr
+
+theorem PushFirstScalarContractReasonable_proven : PushFirstScalarContractReasonable := by
+  unfold PushFirstScalarContractReasonable scalarValue
+  intro s B item hs hB _ hr
+  exact PushProofHelpersScalar.pushFirstScalar_reasonable_proof s B item hs hB hr
+
+theorem InsertMachineScalarContractReasonable_proven : InsertMachineScalarContractReasonable := by
+  unfold InsertMachineScalarContractReasonable scalarValue
+  intro t s B i item hs hB _ _ hr
+  exact PushProofHelpersScalar.insertMachineScalar_reasonable_proof s B i item hs hB hr
+
+theorem DeleteAtMachineContract_proven : DeleteAtMachineContract :=
+  fun _ s B i hr => PushProofHelpersScalar.deleteAtMachine_proof s B i hr
+
+theorem DeleteAtMachineContractReasonable_proven : DeleteAtMachineContractReasonable :=
+  DeleteAtMachineContractReasonable_weaken DeleteAtMachineContract_proven
+
+theorem KeepNativeTupleContract_proven : KeepNativeTupleContract := by
+  unfold KeepNativeTupleContract NativeTuplePrefixOK
+  intro s B indices hr hlen
+  exact PushProofHelpersKeep.keepNativeTuple_proof s B indices hr hlen
+
+theorem KeepNativeTupleContractReasonable_proven : KeepNativeTupleContractReasonable :=
+  KeepNativeTupleContractReasonable_weaken KeepNativeTupleContract_proven
+
+theorem KeepBitMaskContract_proven : KeepBitMaskContract := by
+  unfold KeepBitMaskContract MaskSelected
+  intro s B mask hB hM
+  exact PushProofHelpersKeep.keepBitMask_proof s B mask hB hM
+
+theorem KeepBitMaskContractReasonable_proven : KeepBitMaskContractReasonable :=
+  KeepBitMaskContractReasonable_weaken KeepBitMaskContract_proven
+
+theorem SpliceMachineContract_proven : SpliceMachineContract :=
+  fun _ s B i hr => PushProofHelpersScalar.spliceMachine_proof s B i hr
+
+theorem SpliceMachineContractReasonable_proven : SpliceMachineContractReasonable :=
+  SpliceMachineContractReasonable_weaken SpliceMachineContract_proven
+
+end Models1Group16
 def entriesPush4 : List JuliaLean.Registry.Entry := [
   { id := "bitarray-pushfirst-scalar", juliaFile := "base/bitarray.jl",
     juliaFns := ["pushfirst!(::BitVector, ::Union{Bool,BitInteger})"],
     statement := "Prepending a represented scalar converts before mutation, adds its exact Boolean value at the front, and preserves the previous logical sequence; conversion failures preserve all storage.",
     source := "base/bitarray.jl:839-859; base/bool.jl:170; base/number.jl:6-7", status := .todo,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.PushFirstScalarContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.PushFirstScalarContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.PushFirstScalarContractReasonable_proven,
     prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.PushFirstScalarContract, thm := none,
-    notes := "Statement defect: At logical length typemax(Int), a readable input needs 2^57 chunk words and the source increments its length with native wrap while the statement requires mathematical length + 1; Julia cannot construct this exabyte-sized input, so the statement needs length < typemax(Int) and sufficient growth-allocation headroom, or explicit allocation-error cases." },
+    notes := "Reasonable tier proved under HeapInput/ArrayInput. Statement defect at full domain: at logical length typemax(Int), a readable input needs 2^57 chunk words and the source increments its length with native wrap while the statement requires mathematical length + 1." },
   { id := "bitarray-insert-machine-scalar", juliaFile := "base/bitarray.jl",
     juliaFns := ["insert!(::BitVector, ::BitInteger, ::Union{Bool,BitInteger})", "_insert_int!(::BitVector, ::Int, ::Union{Bool,BitInteger})"],
     statement := "Insertion checks machine-index conversion, native bounds and scalar Boolean conversion in source order, then preserves the original logical prefix and suffix around the inserted bit.",
     source := "base/bitarray.jl:884-911; base/bool.jl:170", status := .todo,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.InsertMachineScalarContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.InsertMachineScalarContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.InsertMachineScalarContractReasonable_proven,
     prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.InsertMachineScalarContract, thm := none,
-    notes := "Statement defect: A logical-empty vector with 2^60-1 initialized backing chunk words, offset 1, index 1, and value false requests growth to at least 2^60 words and returns an allocation ArgumentError; Julia cannot construct this roughly nine-exabyte input, so the statement needs the computed growth-allocation request < 2^60 or explicit allocation-error cases." },
+    notes := "Reasonable tier proved under HeapInput/ArrayInput. Statement defect at full domain: a logical-empty vector with 2^60-1 initialized backing chunk words requests growth >= 2^60 words and returns an allocation ArgumentError." },
   { id := "bitarray-deleteat-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["deleteat!(::BitVector, ::Integer)", "_deleteat!(::BitVector, ::Int)"],
     statement := "For all ten non-Bool machine Integer types, deleting an index removes precisely that logical bit, preserving the shared chunk handle and suffix order; conversion and bounds errors leave the heap unchanged.",
-    source := "base/bitarray.jl:913-953; base/array.jl:1876-1881,1912-1919", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.DeleteAtMachineContract, thm := none,
-    notes := "No complete exact proof returned. searchNativeInteger and deleteAtMachineConversionFailure establish native conversion and its unchanged-heap failure case; remaining goal: bounds behavior and the exact deletion shift with packing and mutation-frame preservation." },
+    source := "base/bitarray.jl:913-953; base/array.jl:1876-1881,1912-1919", status := .proven,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.DeleteAtMachineContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.DeleteAtMachineContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.DeleteAtMachineContractReasonable_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.DeleteAtMachineContract, thm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.DeleteAtMachineContract_proven },
   { id := "bitarray-keep-native-tuple", juliaFile := "base/bitarray.jl",
     juliaFns := ["keepat!(::BitVector, ::Tuple{Vararg{Int}})"],
     statement := "Keeping native tuple indices preserves the selected old logical values in order, retains earliest sorted/bounds errors and their mutation frame, and includes native nextind overflow.",
-    source := "base/bitarray.jl:1063; base/abstractarray.jl:3699-3715", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepNativeTupleContract, thm := none,
-    notes := "Unproved and unchecked. Complete concrete specialization; full generic inventory row remains blocked. Actual live reads and source error order retained; no supplied implementation callback." },
+    source := "base/bitarray.jl:1063; base/abstractarray.jl:3699-3715", status := .proven,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepNativeTupleContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepNativeTupleContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepNativeTupleContractReasonable_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepNativeTupleContract, thm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepNativeTupleContract_proven },
   { id := "bitarray-keep-bit-mask", juliaFile := "base/bitarray.jl",
     juliaFns := ["keepat!(::BitVector, ::BitVector)"],
     statement := "A live BitVector mask retains an ordered subsequence, checks mask length before mutation, and agrees with snapshot-mask selection on documented safe aliases; all overlap and nextind-overflow cases remain represented.",
-    source := "base/bitarray.jl:1064; base/abstractarray.jl:3717-3729", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepBitMaskContract, thm := none,
-    notes := "Unproved and unchecked. Complete concrete specialization; full generic inventory row remains blocked. Actual live reads and source error order retained; no supplied implementation callback." },
+    source := "base/bitarray.jl:1064; base/abstractarray.jl:3717-3729", status := .proven,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepBitMaskContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepBitMaskContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepBitMaskContractReasonable_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepBitMaskContract, thm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.KeepBitMaskContract_proven },
   { id := "bitarray-splice-machine", juliaFile := "base/bitarray.jl",
     juliaFns := ["splice!(::BitVector, ::Integer)"],
     statement := "For all ten non-Bool machine Integer types, scalar splice returns the previous selected Boolean and the shortened header; conversion and bounds errors precede mutation.",
-    source := "base/bitarray.jl:1066-1078; base/array.jl:2015-2021", status := .todo,
-    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.SpliceMachineContract, thm := none,
-    notes := "No complete exact proof returned. searchNativeInteger and spliceMachineConversionFailure establish native conversion and its unchanged-heap failure case; remaining goal: bounds behavior, returned scalar, shortened header, and exact suffix preservation." },
+    source := "base/bitarray.jl:1066-1078; base/array.jl:2015-2021", status := .proven,
+    rprop := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.SpliceMachineContractReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.SpliceMachineContractReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.SpliceMachineContractReasonable_proven,
+    prop := ``JuliaLean.Proofs.base.bitarray.Models1Group16.SpliceMachineContract, thm := some ``JuliaLean.Proofs.base.bitarray.Models1Group16.SpliceMachineContract_proven },
   { id := "bitarray-push-conversion-errors", juliaFile := "base/bitarray.jl",
     juliaFns := ["push!(B::BitVector, item)"],
     statement := "Pushing propagates the item conversion's exception and preceding effects without subsequently growing storage or changing the target's length.",

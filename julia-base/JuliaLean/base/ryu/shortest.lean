@@ -457,9 +457,17 @@ def ryuSmallPow5Split (x : RyuSmall) (i : Int) : Nat :=
   let shift : Int := (nbits pow : Int) - x.pow5Bitcount
   if shift ≥ 0 then pow / 2^shift.toNat else pow * 2^(-shift).toNat
 
+-- The interval endpoints in base/ryu/shortest.jl:51-63,73-81 have the
+-- result type of mulshift (base/ryu/utils.jl:45-52).
+private def ryuSmallIntervalWrap (x : RyuSmall) (n : Int) : Int :=
+  n % (2 : Int)^(max x.width 32)
+
+private def ryuSmallIntervalSub (x : RyuSmall) (a b : Int) : Int :=
+  ryuSmallIntervalWrap x (a - b)
+
 def ryuSmallMulshift (x : RyuSmall) (m mul : Nat) (j : Int) : RyuU64 :=
   let shifted := if j ≥ 0 then m * mul / 2^j.toNat else m * mul * 2^(-j).toNat
-  JInt.lit .u64 (x.wrap shifted)
+  JInt.lit .u64 (ryuSmallIntervalWrap x shifted)
 
 def ryuSmallPow5 (x : RyuSmall) (m : Nat) (q : Int) : Bool :=
   m % x.wrap (5^q.toNat) == 0
@@ -480,7 +488,7 @@ def ryuSmallInitialState (x : RyuSmall) (e2 : Int) (mfIsEven uShiftHalf : Bool)
       let a := ryuSmallMulshift x u mul i
       let b := ryuSmallMulshift x v mul i
       let c := ryuSmallMulshift x w mul i
-      let bLast := if q != 0 && x.sub c.val.toNat 1 / 10 ≤ a.val / 10 then
+      let bLast := if q != 0 && ryuSmallIntervalSub x c.val 1 / 10 ≤ a.val / 10 then
           JInt.lit .u8 ((ryuSmallMulshift x v (ryuSmallPow5InvSplit x (q - 1))
             (-e2 + q - 1 + ((x.pow5InvBitcount : Int) + pow5bits (q - 1) - 1))).val % 10)
         else JInt.lit .u8 0
@@ -488,7 +496,7 @@ def ryuSmallInitialState (x : RyuSmall) (e2 : Int) (mfIsEven uShiftHalf : Bool)
         let vmod5 := v - 5 * (v / 5)
         if vmod5 == 0 then (a, b, c, q, false, ryuSmallPow5 x v q, bLast)
         else if mfIsEven then (a, b, c, q, ryuSmallPow5 x u q, false, bLast)
-        else (a, b, JInt.lit .u64 (x.sub c.val.toNat (if ryuSmallPow5 x w q then 1 else 0)),
+        else (a, b, JInt.lit .u64 (ryuSmallIntervalSub x c.val (if ryuSmallPow5 x w q then 1 else 0)),
           q, false, false, bLast)
       else (a, b, c, q, false, false, bLast)
     else
@@ -501,13 +509,13 @@ def ryuSmallInitialState (x : RyuSmall) (e2 : Int) (mfIsEven uShiftHalf : Bool)
       let a := ryuSmallMulshift x u mul j
       let b := ryuSmallMulshift x v mul j
       let c := ryuSmallMulshift x w mul j
-      let bLast := if q != 0 && x.sub c.val.toNat 1 / 10 ≤ a.val / 10 then
+      let bLast := if q != 0 && ryuSmallIntervalSub x c.val 1 / 10 ≤ a.val / 10 then
           let j' := q - 1 - (pow5bits (i + 1) - x.pow5Bitcount)
           JInt.lit .u8 ((ryuSmallMulshift x v (ryuSmallPow5Split x (i + 1)) j').val % 10)
         else JInt.lit .u8 0
       if q ≤ 1 then
         if mfIsEven then (a, b, c, e10, !uShiftHalf, true, bLast)
-        else (a, b, JInt.lit .u64 (x.sub c.val.toNat 1), e10, false, true, bLast)
+        else (a, b, JInt.lit .u64 (ryuSmallIntervalSub x c.val 1), e10, false, true, bLast)
       else if q < x.qbound then
         (a, b, c, e10, false, ryuSmallPow2 v (q - 1), bLast)
       else (a, b, c, e10, false, false, bLast)
@@ -568,7 +576,7 @@ def smallFloat32 (x : Fl single) : JuliaLean.MemSafety.G2.RyuSmall :=
 
 def writeReducedShortest (x : F64) (reduced : ParsePrint.Ryu.U64 × Int)
     (plus space hash : Bool) (precision : Int) (expchar : Nat)
-    (padexp : Bool) (decchar : Nat) (defaultDigits : Int) :
+    (padexp : Bool) (decchar : Nat) (defaultDigits : Int) (typedFloat32 : Bool := false) :
     List Nat :=
   let (output, nexp) := reduced
   let sign := ParsePrint.Ryu.appendSign x plus space
@@ -583,20 +591,24 @@ def writeReducedShortest (x : F64) (reduced : ParsePrint.Ryu.U64 × Int)
             (F64.ofInt (JInt.wrap .i64 (10 ^ (pt - olength).toNat)).val))
           ParsePrint.Ryu.c005)))
   if fixedForm then
-    if pt ≤ 0 then
-      let pad := precision - olength
-      sign ++ [48, decchar] ++ ParsePrint.Ryu.zeros pt.natAbs ++ digits ++
-        (if hash then ParsePrint.Ryu.zeros pad.toNat else [])
-    else if pt ≥ olength then
-      let pad := precision - olength - nexp
-      sign ++ digits ++ ParsePrint.Ryu.zeros nexp.toNat ++
-        (if hash then [decchar] ++ (if pad < 0 then [48] else []) ++
-          ParsePrint.Ryu.zeros pad.toNat else [])
-    else
-      let pointoff := olength - nexp.natAbs
-      let pad := precision - olength
-      sign ++ digits.take pointoff ++ [decchar] ++ digits.drop pointoff ++
-        (if hash then ParsePrint.Ryu.zeros pad.toNat else [])
+    let body :=
+      if pt ≤ 0 then
+        let pad := precision - olength
+        sign ++ [48, decchar] ++ ParsePrint.Ryu.zeros pt.natAbs ++ digits ++
+          (if hash then ParsePrint.Ryu.zeros pad.toNat else [])
+      else if pt ≥ olength then
+        let pad := precision - olength - nexp
+        sign ++ digits ++ ParsePrint.Ryu.zeros nexp.toNat ++
+          (if hash then [decchar] ++ (if pad < 0 then [48] else []) ++
+            ParsePrint.Ryu.zeros pad.toNat else [])
+      else
+        let pointoff := olength - nexp.natAbs
+        let pad := precision - olength
+        sign ++ digits.take pointoff ++ [decchar] ++ digits.drop pointoff ++
+          (if hash then ParsePrint.Ryu.zeros pad.toNat else [])
+    match typedFloat32 with
+    | false => body
+    | true => body ++ [102, 48]
   else
     let (mant, pad) :=
       if olength > 1 || hash then
@@ -641,9 +653,8 @@ def writeShortestSmall (x : F64) (reduced : ParsePrint.Ryu.U64 × Int)
   else
     let pre := if typed && isFloat16 then [70, 108, 111, 97, 116, 49, 54, 40] else []
     let body := writeReducedShortest x reduced plus space hash precision expchar padexp decchar
-      (if isFloat16 then 3 else 6)
-    pre ++ body ++
-      (if typed && isFloat16 then [41] else if typed then [102, 48] else [])
+      (if isFloat16 then 3 else 6) (typed && !isFloat16)
+    pre ++ body ++ (if typed && isFloat16 then [41] else [])
 
 def writeshortest16 (x : Fl half) (plus space hash : Bool) (precision : Int)
     (expchar : Nat) (padexp : Bool) (decchar : Nat) (typed compact : Bool) :

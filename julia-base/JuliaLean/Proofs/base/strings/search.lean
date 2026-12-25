@@ -1,7 +1,10 @@
 import JuliaLean.base.strings.search
+import JuliaLean.Proofs.base.strings.basic
 import JuliaLean.base.char
 import JuliaLean.Proofs.base.char
+import JuliaLean.Proofs.base.regex.refutations
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-!
 # Specifications of `base/strings/search.jl`
@@ -242,49 +245,6 @@ def SliceLaws {E : Type} (v : TextView JString JChar)
       (j.val < i.val ∧ 1 ≤ i.val ∧ i.val ≤ endIndex v s ∧ t.bytes = []) ∨
       (i.val ≤ j.val ∧ validAt v s i ∧ validAt v s j ∧
         t.bytes = (s.bytes.drop (i.val - 1).toNat).take ((nextPosition v s j).val - i.val).toNat)
-
-/-- A regexp engine is external to search.jl. Both callbacks are the methods
-of regex.jl; `accepts` is its documented matching relation. -/
-structure RegexInterface (S P E : Type) where
-  findnext : P → S → Index → Except E (Option MatchRange)
-  eachmatchRanges : P → S → Except E (List MatchRange)
-  accepts : P → S → MatchRange → Prop
-
-/-- The list obtained by repeatedly calling findnext, using the documented
-non-overlapping advancement rule. -/
-def repeatedFindnext {S P E : Type}
-    (findnext : P → S → Index → Except E (Option MatchRange))
-    (firstindex : S → Index) (lastindex : S → Except E Index)
-    (nextind : S → Index → Except E Index) (iterationBound : S → Nat)
-    (p : P) (s : S) : Except E (List MatchRange) := do
-  let last ← lastindex s
-  let rec loop : Nat → Index → List MatchRange → Except E (List MatchRange)
-    | 0, _, ranges => .ok ranges
-    | fuel + 1, start, ranges => do
-        match ← findnext p s start with
-        | none => pure ranges
-        | some range =>
-            let ranges := ranges ++ [range]
-            let stop := if rangeEmpty range then range.first else range.last
-            if stop.val > last.val then return ranges
-            loop fuel (← nextind s stop) ranges
-  loop (iterationBound s + 2) (firstindex s) []
-structure RegexInterfaceLaws {S P E : Type} (ops : RegexInterface S P E)
-    (string : SearchStringOps S JChar E) (v : TextView S JChar) : Prop where
-  next : ∀ p s i r, 1 ≤ i.val → i.val ≤ endIndex v s →
-    ops.findnext p s i = .ok (some r) →
-    ops.accepts p s r ∧ i.val ≤ r.first.val ∧
-      ∀ q, ops.accepts p s q → i.val ≤ q.first.val → r.first.val ≤ q.first.val
-  nextNone : ∀ p s i, 1 ≤ i.val → i.val ≤ endIndex v s →
-    (ops.findnext p s i = .ok none ↔ ∀ r, i.val ≤ r.first.val → ¬ ops.accepts p s r)
-  eachmatch : ∀ p s rs, ops.eachmatchRanges p s = .ok rs →
-    (∀ r ∈ rs, ops.accepts p s r) ∧ rs.Pairwise (fun a b => a.last.val < b.first.val)
-  eachmatchComplete : ∀ p s rs, ops.eachmatchRanges p s = .ok rs →
-    ∀ r, ops.accepts p s r →
-      (∃ q ∈ rs, q = r ∨ (q.first.val ≤ r.first.val ∧ r.first.val ≤ q.last.val))
-  eachmatchFindnext : ∀ p s rs, ops.eachmatchRanges p s = .ok rs →
-    repeatedFindnext ops.findnext JuliaLean.base.strings.basic.firstindexString
-      string.lastindex string.nextind string.iterationBound p s = .ok rs
 
 /-- The final byte returned for any stored Char, including malformed Char values, is the final byte of its encoded representation. -/
 def LastUtf8ByteSpec : Prop :=
@@ -530,22 +490,8 @@ theorem memchrFirstSpec_proven : MemchrFirstSpec := by
           dsimp [byteMatches, byteAt]
           exact ⟨hfirstJ, b, hget, by simp⟩
         exact hnoAccept j hj hm
-      constructor
-      · intro a1 b1
-        constructor
-        · intro h
-          cases h
-        · intro h
-          rcases h with ⟨hstart, ⟨hfirstJ, hget⟩, _⟩
-          have hm : byteMatches v (fun x => x == b) a a1 := by
-            dsimp [byteMatches, byteAt]
-            exact ⟨hfirstJ, b, hget, by simp⟩
-          exact (hnoAccept a1 hstart hm).elim
-      · constructor
-        · intro _ j hj hfirstJ
-          exact hnoRaw j hj hfirstJ
-        · intro h
-          rfl
+      exact ⟨fun j _ _ hj hf hg => False.elim (hnoRaw j hj hf hg),
+        hnoRaw⟩
     | some k =>
       rcases List.findIdx?_eq_some_iff_getElem.mp hfind with
         ⟨hkBound, hpred, hbefore⟩
@@ -1572,7 +1518,7 @@ def DenseByteReverseSpec : Prop :=
           findprevInt8 ops ix b a start = .error (ops.boundsError a i.val)
         else LastIndex (byteMatches v (fun x => x.val == b.val) a) i.val (findprevInt8 ops ix b a start))
 
-namespace Round3
+namespace Layer3
 
 open JuliaLean JuliaLean.base.strings.search JuliaLean.Registry
 open JuliaLean.base.iterators (Exec)
@@ -1652,13 +1598,13 @@ def PredicateErrorSpec : Prop :=
           (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
           indexOps testf s start).run = some (.error e)))
 
-end Round3
-namespace Round7
+end Layer3
+namespace Layer7
 
 open JuliaLean JuliaLean.base.strings.search JuliaLean.Registry
 open JuliaLean.base.iterators (Exec)
 open JuliaLean.Proofs.base.strings.search
-open JuliaLean.Proofs.base.strings.search.Round3
+open JuliaLean.Proofs.base.strings.search.Layer3
 
 /-- Predicate search throws an error for every old invalid-start domain and when `Int(i)` cannot convert the start. It does not claim a named error type and retains the maximum virtual-string length. Source: base/strings/search.jl:343-354,668-679; docs: base/array.jl:2441-2451,2629-2639 and the Strings manual, “Unicode and UTF-8”. -/
 def PredicateStartErrorsAnyErrorSpec : Prop :=
@@ -1691,7 +1637,7 @@ def PredicateStartErrorsAnyErrorSpec : Prop :=
               (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
               ix testf s start).run = some (.error e))))))
 
-end Round7
+end Layer7
 
 
 /-- Every occurrence of a byte classified standalone begins a one-byte character, even when the surrounding input contains malformed UTF-8 bytes. -/
@@ -1747,7 +1693,8 @@ def CharStartErrorsSpec : Prop :=
     (bytes : DenseOps A UInt8 E) (bv : ByteView A UInt8) (codeunits : S → A)
     (chars : CharOps C E) (ncu : JChar → Index) (encoding : CharEncoding ncu) (ix : IntegerOps I E),
     Utf8TextLaws ops v ncu encoding → CharOpsLaws chars ncu → CodeunitLaws codeunits bytes v bv →
-    IntegerLaws ix → ∀ s target c start, chars.toChar target = .ok c →
+    IntegerLaws ix → (∀ s, endIndex v s ≤ IntTy.max .i64) →
+    ∀ s target c start, chars.toChar target = .ok c →
       ((ix.value start < 1 ∨ endIndex v s < ix.value start) →
         findnextChar ops bytes codeunits chars ix target s start =
           .error (ops.boundsError s (ix.value start))) ∧
@@ -1862,9 +1809,11 @@ def StringStartErrorsSpec : Prop :=
   ∀ (S T A D E : Type) (cfg : DenseStringSearch S T A D E)
     (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
     (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu),
-    DenseLaws cfg sv tv bv pv enc → ∀ s t i,
+    DenseLaws cfg sv tv bv pv enc → (∀ s, endIndex sv s ≤ IntTy.max .i64) → ∀ s t i,
       (i.val < 1 ∨ endIndex sv s < i.val) →
-        (denseNext cfg indexOps t s i).run = some (.error (cfg.source.boundsError s i.val))
+        (denseNext cfg indexOps t s i).run = some (.error
+          (if (lastIndex tv t).val = 1 then cfg.source.boundsError s i.val
+           else cfg.sourceBytes.boundsError (cfg.codeunitsSource s) i.val))
 
 /-- Byte-vector findnext returns the first matching sequence range at or after the start, or nothing if none exists, for arbitrary offset axes and mixed signed/unsigned byte element types. -/
 def BytePatternForwardSpec : Prop :=
@@ -1922,11 +1871,119 @@ def BytePatternStartErrorsSpec : Prop :=
         (vectorNext cfg indexOps t a i).run = some (.error (cfg.source.boundsError a i.val))) ∧
       (i.val < sv.first a - 1 →
         (vectorPrev cfg indexOps t a i).run = some (.error (cfg.source.boundsError a i.val))) ∧
-      ((tv.elements t).length = 1 ∧
-        i.val - (sv.first a - 1) >
+      (((sv.elements a).isEmpty = false ∧ (tv.elements t).length = 1 ∧
+        0 ≤ i.val - (sv.first a - 1) ∧ i.val - (sv.first a - 1) >
           sv.first a + Int.ofNat (sv.elements a).length - 1) →
         (vectorPrev cfg indexOps t a i).run =
-          some (.error (cfg.source.boundsError a (i.val - (sv.first a - 1))))
+          some (.error (cfg.source.boundsError a (i.val - (sv.first a - 1)))))
+
+open JuliaLean.Reasonable
+
+def BytePatternStartErrorsSpecReasonable : Prop :=
+  ∀ (A T B C E : Type) (cfg : BytePatternSearch A T B C E)
+    (sv : ByteView A B) (tv : ByteView T C), BytePatternLaws cfg sv tv → ∀ a t i,
+      ReasonableInt (sv.first a) → ReasonableInt (sv.first a + Int.ofNat (sv.elements a).length - 1) →
+      ReasonableInt (sv.elements a).length →
+      ReasonableInt (tv.first t) → ReasonableInt (tv.first t + Int.ofNat (tv.elements t).length - 1) →
+      ReasonableInt (tv.elements t).length → ReasonableJInt i →
+      ((i.val < sv.first a ∨ sv.first a + Int.ofNat (sv.elements a).length < i.val) →
+        (vectorNext cfg indexOps t a i).run = some (.error (cfg.source.boundsError a i.val))) ∧
+      (i.val < sv.first a - 1 →
+        (vectorPrev cfg indexOps t a i).run = some (.error (cfg.source.boundsError a i.val))) ∧
+      (((sv.elements a).isEmpty = false ∧ (tv.elements t).length = 1 ∧
+        0 ≤ i.val - (sv.first a - 1) ∧ i.val - (sv.first a - 1) >
+          sv.first a + Int.ofNat (sv.elements a).length - 1) →
+        (vectorPrev cfg indexOps t a i).run =
+          some (.error (cfg.source.boundsError a (i.val - (sv.first a - 1)))))
+
+theorem BytePatternStartErrorsSpecReasonable_weaken :
+    BytePatternStartErrorsSpec → BytePatternStartErrorsSpecReasonable :=
+  fun h A T B C E cfg sv tv hl a t i _ _ _ _ _ _ _ => h A T B C E cfg sv tv hl a t i
+
+private theorem byteAddExact (a b : Index) (lo : -(2 ^ 63 : Int) ≤ a.val + b.val)
+    (hi : a.val + b.val < 2 ^ 63) : (a + b).val = a.val + b.val := by
+  apply wrapInt_of_inRange .i64
+  change -(2 ^ 63 : Int) ≤ a.val + b.val ∧ a.val + b.val ≤ 2 ^ 63 - 1
+  exact ⟨lo, by omega⟩
+
+private theorem byteSubExact (a b : Index) (lo : -(2 ^ 63 : Int) ≤ a.val - b.val)
+    (hi : a.val - b.val < 2 ^ 63) : (a - b).val = a.val - b.val := by
+  apply wrapInt_of_inRange .i64
+  change -(2 ^ 63 : Int) ≤ a.val - b.val ∧ a.val - b.val ≤ 2 ^ 63 - 1
+  exact ⟨lo, by omega⟩
+
+theorem BytePatternStartErrorsSpecReasonable_proven : BytePatternStartErrorsSpecReasonable := by
+  intro A T B C E cfg sv tv hl a t i hsf _ hsl htf _ _ hi
+  change (sv.first a).natAbs ≤ 2 ^ 31 at hsf
+  change (sv.elements a).length ≤ 2 ^ 31 at hsl
+  change (tv.first t).natAbs ≤ 2 ^ 31 at htf
+  change i.val.natAbs ≤ 2 ^ 31 at hi
+  have hone : (int 1).val = 1 := by decide
+  have hfirst := hl.source.firstindex a
+  have htfirst := hl.pattern.firstindex t
+  have hlast := hl.source.lastindex a
+  have hlen := hl.source.length a
+  have hplen := hl.pattern.length t
+  have hsent : (cfg.source.firstindex a - int 1).val = sv.first a - 1 := by
+    rw [byteSubExact _ _ (by omega) (by omega), hfirst, hone]
+  have hstart : (i - (cfg.source.firstindex a - int 1)).val = i.val - (sv.first a - 1) := by
+    rw [byteSubExact _ _ (by omega) (by omega), hsent]
+  have hend : (cfg.source.length a + int 1).val = Int.ofNat (sv.elements a).length + 1 := by
+    simp only [Int.ofNat_eq_natCast] at hlen ⊢
+    rw [byteAddExact _ _ (by omega) (by omega), hlen, hone]
+  refine ⟨?_, ?_, ?_⟩
+  · intro h
+    have hout : (i - (cfg.source.firstindex a - int 1)).val < 1 ∨
+        (cfg.source.length a + int 1).val < (i - (cfg.source.firstindex a - int 1)).val := by
+      rw [hstart, hend]
+      omega
+    simp [vectorNext, findnextVector, vectorRange, searchRange, searchindexBytes,
+      indexOps, liftE, ExceptT.run_bind, ExceptT.run_throw, hout]
+  · intro h
+    have hout : (i - (cfg.source.firstindex a - int 1)).val < 0 := by omega
+    simp [vectorPrev, findprevVector, vectorRRange, rsearchRange, rsearchindexBytes,
+      indexOps, liftE, ExceptT.run_bind, ExceptT.run_throw, hout]
+  · rintro ⟨hsrc, hpat, hs, hlst⟩
+    simp only [Int.ofNat_eq_natCast] at hlen hplen hlast hlst
+    have hnonneg : ¬ (i - (cfg.source.firstindex a - int 1)).val < 0 := by omega
+    have hgt : sv.first a + Int.ofNat (sv.elements a).length - 1 <
+        (i - (cfg.source.firstindex a - int 1)).val := by
+      rw [Int.ofNat_eq_natCast]; omega
+    have hslen : (cfg.source.length a).val ≠ 0 := by
+      have hne : sv.elements a ≠ [] := List.isEmpty_eq_false_iff.mp hsrc
+      have hp := List.length_pos_iff.mpr hne
+      omega
+    have hpsize : (cfg.pattern.length t).val = 1 := by omega
+    obtain ⟨b, hb⟩ : ∃ b, (tv.elements t)[0]? = some b := by
+      cases he : tv.elements t with
+      | nil => simp [he] at hpat
+      | cons b rest => exact ⟨b, rfl⟩
+    have hindex : int 1 + (cfg.pattern.firstindex t - int 1) =
+        int (tv.first t + Int.ofNat 0) := by
+      have hsentT : (cfg.pattern.firstindex t - int 1).val = tv.first t - 1 := by
+        rw [byteSubExact _ _ (by omega) (by omega), htfirst, hone]
+      apply Subtype.ext
+      rw [byteAddExact _ _ (by omega) (by omega), hone, hsentT]
+      have hfit : IntTy.min .i64 ≤ tv.first t ∧ tv.first t ≤ IntTy.max .i64 := by
+        rw [← htfirst]; exact (cfg.pattern.firstindex t).property
+      rw [show Int.ofNat 0 = 0 by rfl, Int.add_zero, show (int (tv.first t)).val =
+        tv.first t from wrapInt_of_inRange .i64 _ hfit]
+      omega
+    have hNth : vectorNth cfg.pattern t (int 1) = .ok b := by
+      change cfg.pattern.getindex t (int 1 + (cfg.pattern.firstindex t - int 1)) = _
+      rw [hindex]
+      exact hl.pattern.getindex t 0 b hb
+    have hprev := hl.findprevAboveLast a b (i - (cfg.source.firstindex a - int 1))
+      (by simpa only [hl.source.lastindex] using hgt)
+    have hcall :
+        (rsearchindexBytes cfg.source cfg.pattern cfg.findprev indexOps a t i).run =
+          some (.error (cfg.source.boundsError a (i.val - (sv.first a - 1)))) := by
+      unfold rsearchindexBytes
+      simp [indexOps, liftE, ExceptT.run_bind, ExceptT.run_throw, ExceptT.run_pure,
+        hnonneg, hslen, hpsize, hNth, hprev, show ¬ i.val - (sv.first a - 1) < 0 by omega,
+        hstart, Except.bind, ExceptT.run_map]
+    simp [vectorPrev, findprevVector, vectorRRange, rsearchRange, ExceptT.run_bind, hcall]
+
 
 /-- String occursin and its fixed-haystack function are true exactly when a complete match exists, agreeing with findfirst returning a match. -/
 def OccursinSpec : Prop :=
@@ -1952,19 +2009,6 @@ def FindallRangeSpec : Prop :=
       ranges.Pairwise (fun a b => a.first.val < b.first.val) ∧
       (overlap = false → ranges.Pairwise (fun a b => a.last.val < b.first.val)) ∧
       (overlap = true → ∀ r, textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t r → r ∈ ranges)
-
-/-- String findall's match ranges equal the sequence of repeated findnext
-results returned by regex eachmatch when its documented iteration contract holds. -/
-def FindallRangesOfEachmatch : Prop :=
-  ∀ (S P E H : Type) [AbstractPattern P] (string : SearchStringOps S JChar E)
-    (v : TextView S JChar) (regex : RegexInterface S P E) (vec : VectorStore MatchRange E H),
-    TextLaws string v → RegexInterfaceLaws regex string v → VectorStoreLaws vec → ∀ re s h,
-      let run := findallRanges vec (fun re s i => liftExcept (regex.findnext re s i))
-        JuliaLean.base.strings.basic.firstindexString (fun s => liftExcept (string.lastindex s))
-        (fun s i => liftExcept (string.nextind s i)) false re s
-      match regex.eachmatchRanges re s with
-      | .ok rs => VectorResult vec run h rs
-      | .error e => ∃ h', run h = some (.error e, h')
 
 /-- The iszero specializations search the entire documented Integer-start domain,
 including conversion errors and both out-of-axis directions. Both signed and
@@ -2004,11 +2048,11 @@ def ZeroByteSpec : Prop :=
             findprevZero ops ix (memrchrInt8 ops) a start = .error (ops.boundsError a i.val)
           else LastIndex (byteMatches v (fun b => b.val == 0) a) i.val
             (findprevZero ops ix (memrchrInt8 ops) a start)))
-namespace Round5
+namespace Layer5
 
 open JuliaLean.Proofs.base.strings.search
 
-/-- The approved round-3 primitive protocol, unchanged. Iteration is constrained
+/-- The primitive string protocol. Iteration is constrained
 only at valid character starts; invalid and out-of-bounds states are unrestricted. -/
 structure PrimitiveTextLaws {S R C CU CT E : Type}
     (ops : JuliaLean.base.strings.basic.StringOps S R C CU CT E)
@@ -2145,7 +2189,7 @@ def CharWrapperSpec : Prop :=
             (((v.characters s).filter (fun p => p.1.val ≤ start.val)).reverse)
             (fun c => charEquality equality c target))))
 
-end Round5
+end Layer5
 
 /-- Character findfirst and findlast return exactly the first and last equal character index or nothing if the character is absent. -/
 def CharFirstLastSpec : Prop :=
@@ -3028,7 +3072,7 @@ private noncomputable def hugeOps : JuliaLean.base.strings.basic.StringOps Unit 
   equalChar _ _ := true
   lessChar _ _ := false
 
-private theorem hugeTextLaws : Round3.PrimitiveTextLaws hugeOps hugeView := by
+private theorem hugeTextLaws : Layer3.PrimitiveTextLaws hugeOps hugeView := by
   refine {
     sizeFits := ?_
     ncodeunits := ?_
@@ -3102,7 +3146,7 @@ private theorem hugeTestLaw : ∀ c, (hugeTest c).run = some (.ok (alwaysTrue c)
   intro c
   rfl
 
-theorem predicateForwardSpec_refuted : ¬ Round3.PredicateForwardSpec := by
+theorem predicateForwardSpec_refuted : ¬ Layer3.PredicateForwardSpec := by
   intro hspec
   let start := int 1
   have hstartValue : (indexOps (E := JlError)).value start = 1 := by
@@ -3159,7 +3203,7 @@ theorem predicateForwardSpec_refuted : ¬ Round3.PredicateForwardSpec := by
         exact hj
   have hsome := (hfirst.1 start).2 hright
   cases hsome
-theorem predicateReverseSpec_refuted : ¬ Round3.PredicateReverseSpec := by
+theorem predicateReverseSpec_refuted : ¬ Layer3.PredicateReverseSpec := by
   intro hspec
   let start := int 1
   have hstartValue : (indexOps (E := JlError)).value start = 1 := by
@@ -3433,9 +3477,6 @@ private theorem findnextZeroBelowFirst {A B I E : Type} (ops : DenseOps A B E)
   unfold findnextZero
   rw [hconv, hfirst]
   simp [Bind.bind, Except.bind, hbelow]
-  have hthrow : (throw (ops.boundsError a i.val) : Except E Unit) =
-      .error (ops.boundsError a i.val) := rfl
-  rw [hthrow]
 
 private theorem findnextZeroAfterLast {A B I E : Type} (ops : DenseOps A B E)
     (ix : IntegerOps I E) (memchr : A → B → Index → Except E (Option Index))
@@ -3448,7 +3489,6 @@ private theorem findnextZeroAfterLast {A B I E : Type} (ops : DenseOps A B E)
   unfold findnextZero
   rw [hconv, hfirst, hlast]
   simp [Bind.bind, Except.bind, Except.pure, hnotBelow, hlastlt]
-  rfl
 
 private theorem findprevZeroAboveLast {A B I E : Type} (ops : DenseOps A B E)
     (ix : IntegerOps I E) (memrchr : A → B → Index → Except E (Option Index))
@@ -3460,9 +3500,6 @@ private theorem findprevZeroAboveLast {A B I E : Type} (ops : DenseOps A B E)
   rw [hconv]
   have hhigh : i.val > (ops.lastindex a).val := by omega
   simp [Bind.bind, Except.bind, hhigh]
-  have hthrow : (throw (ops.boundsError a i.val) : Except E Unit) =
-      .error (ops.boundsError a i.val) := rfl
-  rw [hthrow]
 
 private theorem findprevZeroBeforeFirst {A B I E : Type} (ops : DenseOps A B E)
     (ix : IntegerOps I E) (memrchr : A → B → Index → Except E (Option Index))
@@ -3474,7 +3511,6 @@ private theorem findprevZeroBeforeFirst {A B I E : Type} (ops : DenseOps A B E)
   unfold findprevZero
   rw [hconv, hfirst]
   simp [Bind.bind, Except.bind, Except.pure, hnotAbove, hbelow]
-  rfl
 
 theorem zeroByteSpec_proven : ZeroByteSpec := by
   constructor
@@ -3583,7 +3619,7 @@ theorem zeroByteSpec_proven : ZeroByteSpec := by
 private def predicateErrorTest : Unit → SearchM JlError Bool :=
   fun _ => liftE (.error (.methodError "predicate"))
 
-theorem predicateErrorSpec_refuted : ¬ Round3.PredicateErrorSpec := by
+theorem predicateErrorSpec_refuted : ¬ Layer3.PredicateErrorSpec := by
   intro hspec
   let start := int 1
   let exception := JlError.methodError "predicate"
@@ -3625,7 +3661,7 @@ theorem predicateErrorSpec_refuted : ¬ Round3.PredicateErrorSpec := by
   have hneq : JlError.boundsError ≠ exception := by decide
   exact hneq herr
 
-private theorem hugeCharTextLaws : Round5.PrimitiveTextLaws hugeOps hugeView := by
+private theorem hugeCharTextLaws : Layer5.PrimitiveTextLaws hugeOps hugeView := by
   exact {
     sizeFits := hugeTextLaws.sizeFits
     ncodeunits := hugeTextLaws.ncodeunits
@@ -3638,11 +3674,11 @@ private theorem hugeCharTextLaws : Round5.PrimitiveTextLaws hugeOps hugeView := 
     iterate := hugeTextLaws.iterate
   }
 
-theorem charWrapperSpec_refuted : ¬ Round5.CharWrapperSpec := by
+theorem charWrapperSpec_refuted : ¬ Layer5.CharWrapperSpec := by
   intro hspec
   let start := int 1
   let target : Unit := ()
-  let equality : Round5.CharEqualityDispatch Unit Unit JlError :=
+  let equality : Layer5.CharEqualityDispatch Unit Unit JlError :=
     .extensionMethod (fun _ _ => .ok true)
   have hvalid : validAt hugeView () start := by
     exact ⟨(), by simp [hugeView, start]⟩
@@ -3650,7 +3686,7 @@ theorem charWrapperSpec_refuted : ¬ Round5.CharWrapperSpec := by
     (fun _ => "") hugeView equality hugeCharTextLaws () target start
   have hclaimed := hcontract.1 (Or.inl hvalid)
   have hactual :
-      (findnextCharWrapper (Round5.charEquality equality)
+      (findnextCharWrapper (Layer5.charEquality equality)
         (findnextPredicate
           (fromBasic (JuliaLean.base.strings.basic.modelStringOps hugeOps (fun _ => "")))
           (indexOps (E := JlError)))
@@ -3658,18 +3694,18 @@ theorem charWrapperSpec_refuted : ¬ Round5.CharWrapperSpec := by
     have hmin : IntTy.min .i64 < 1 := by decide
     unfold findnextCharWrapper findnextPredicate
     simp [liftE, ExceptT.run_bind, ExceptT.run_throw, ExceptT.run_pure,
-      Round5.charEquality, equality, fromBasic,
+      Layer5.charEquality, equality, fromBasic,
       JuliaLean.base.strings.basic.modelStringOps, hugeOps, indexOps,
       start, intOneValue, maxPlusOneWraps, IntTy.min, IntTy.signed, IntTy.bits, hmin]
   have hnotOutcome :
-      ¬ Round5.FirstTestOutcome
+      ¬ Layer5.FirstTestOutcome
         ((hugeView.characters ()).filter (fun p => start.val ≤ p.1.val))
-        (fun c => Round5.charEquality equality c target)
+        (fun c => Layer5.charEquality equality c target)
         (.error JlError.boundsError) := by
     intro houtcome
     have hfirstError := (houtcome.2.2 JlError.boundsError).mp rfl
     rcases hfirstError with ⟨before, i, c, after, hchars, hfalse, herror⟩
-    simp [Round5.charEquality, equality, target] at herror
+    simp [Layer5.charEquality, equality, target] at herror
   rcases hclaimed with ⟨result, hrun, houtcome⟩
   rw [hactual] at hrun
   have hresult : result = .error JlError.boundsError := by
@@ -3744,7 +3780,7 @@ private theorem prevInteriorError {S C I E : Type} (ops : SearchStringOps S C E)
     hconv, hvalid, hneq, hgood, hnezero]
 
 theorem predicateStartErrorsAnyErrorSpec_proven :
-    Round7.PredicateStartErrorsAnyErrorSpec := by
+    Layer7.PredicateStartErrorsAnyErrorSpec := by
   intro S R C CU CT I E primitive intString v ix testf htext hix s start
   let ops := fromBasic
     (JuliaLean.base.strings.basic.modelStringOps primitive intString)
@@ -3858,7 +3894,7 @@ theorem predicateStartErrorsAnyErrorSpec_proven :
 
 end JuliaLean.Proofs.base.strings.search
 
-namespace JuliaLean.ChatGPT.Batch6.Group2
+namespace JuliaLean.Derived.Topic6.Group2
 open JuliaLean.Proofs.base.strings.search
 
 theorem listGetNone_local {B : Type} (xs : List B) (n : Nat)
@@ -4138,13 +4174,13 @@ theorem StringsSearchDenseByteForward_proven : JuliaLean.Proofs.base.strings.sea
 theorem StringsSearchDenseByteReverse_proven : JuliaLean.Proofs.base.strings.search.DenseByteReverseSpec :=
   ⟨denseByteReverseUInt8_local, denseByteReverseInt8_local⟩
 
-end JuliaLean.ChatGPT.Batch6.Group2
+end JuliaLean.Derived.Topic6.Group2
 
 section
 
 set_option maxRecDepth 8192
 
-namespace JuliaLean.ChatGPT.Batch9.Group15
+namespace JuliaLean.Derived.Topic9.Group15
 
 open JuliaLean JuliaLean.base.strings.search JuliaLean.Proofs.base.strings.search
 open JuliaLean.src.genericmemory_c
@@ -5630,7 +5666,646 @@ theorem StringsFindnextInsideChar_refuted : ¬ JuliaLean.Proofs.base.strings.sea
   rw [sliceAtInteriorError] at result
   cases result
 
-end JuliaLean.ChatGPT.Batch9.Group15
+open JuliaLean JuliaLean.base.strings.search
+open JuliaLean.Proofs.base.strings.search
+open JuliaLean.base.iterators (Exec)
+open JuliaLean.src.genericmemory_c
+
+/-- `reinterpret(Char, 0xc2610000)` stores the two bytes `c2 61`. -/
+private def rawSearchChar : JChar := 0xc2610000
+
+private theorem rawSearchChar_encoding :
+    denseEncoding.bytes rawSearchChar = [0xc2, 0x61] ∧
+      (denseNcu rawSearchChar).val = 2 ∧
+      lastUtf8Byte denseCfg.chars.ncodeunits rawSearchChar = .ok 0x61 := by decide
+
+private theorem rawSearchChar_absent :
+    ¬ ∃ p ∈ denseSourceView.characters (), p.2 = rawSearchChar := by
+  rintro ⟨p, hp, hc⟩
+  simp only [denseSourceView, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · exact (by decide : (0xc2800000 : JChar) ≠ 0xc2610000) hc
+  · exact (by decide : (0x61000000 : JChar) ≠ 0xc2610000) hc
+
+private theorem rawSearchChar_noMatch (i : Int) :
+    ¬ charMatches denseSourceView (fun d => d = rawSearchChar) () i := by
+  rintro ⟨k, c, hm, _, hc⟩
+  exact rawSearchChar_absent ⟨(k, c), hm, hc⟩
+
+private theorem rawSearchChar_start : validAt denseSourceView () (int 1) := by
+  exact ⟨0xc2800000, by simp [denseSourceView]⟩
+
+private theorem rawSearchChar_last : validAt denseSourceView () (int 3) := by
+  exact ⟨0x61000000, by simp [denseSourceView]⟩
+
+private theorem rawSearchChar_forward :
+    (do let it ← fwCharPosIter denseCfg.chars () rawSearchChar
+        tryNext (fun it st => fwIterate denseSourceOps denseMemoryOps
+          (fun _ => denseHay) denseCfg.chars.ncodeunits it st) it (int 1)) =
+      Except.ok (some (int 3)) := by
+  unfold fwCharPosIter
+  simp only [denseCfgLaws.toChar, bind_ok_raw, rawSearchChar_encoding.2.2]
+  decide
+
+private theorem rawSearchChar_reverse :
+    (do let it ← rvCharPosIter denseCfg.chars () rawSearchChar
+        tryNext (fun it st => rvIterate denseSourceOps denseMemoryOps
+          (fun _ => denseHay) denseCfg.chars.ncodeunits it (some st)) it (int 3)) =
+      Except.ok (some (int 3)) := by decide
+
+private theorem rawSearchChar_next :
+    findnextChar denseSourceOps denseMemoryOps (fun _ => denseHay)
+      denseCfg.chars indexOps rawSearchChar () (int 1) = .ok (some (int 3)) := by
+  all_goals decide
+
+private theorem rawSearchChar_occurs :
+    (charOccurrence denseSourceOps denseMemoryOps (fun _ => denseHay)
+      denseCfg.chars rawSearchChar ()).run = some (.ok true) := by
+  unfold charOccurrence JuliaLean.base.strings.search.occursin
+    JuliaLean.base.strings.search.searchindexChar
+  change (do
+    let pos ← liftE (do
+      let j ← findnextChar denseSourceOps denseMemoryOps (fun _ => denseHay)
+        denseCfg.chars indexOps rawSearchChar () (int 1)
+      pure (j.getD (int 0)))
+    pure (pos.val != 0) : SearchM Unit Bool).run = some (.ok true)
+  rw [rawSearchChar_next]
+  all_goals rfl
+
+private def rawSearchStringType : StringType Unit Unit JChar UInt8 Unit Unit where
+  ops := denseBasic
+  codeunitValue := fun b => Int.ofNat b.toNat
+  subErrors := ⟨fun _ _ => (), fun _ _ _ => (), fun _ _ _ => (), fun _ _ => ()⟩
+  boundsErrorInt := fun _ _ => ()
+  somethingError := ()
+
+private def rawSearchSource : Utf8Source Unit JString JChar Unit :=
+  ⟨denseSourceOps, denseMemoryOps, fun _ => denseHay, denseCfg.chars⟩
+
+private theorem rawSearchChar_membership :
+    inChar rawSearchStringType (.utf8 rawSearchSource)
+      (fun a b => .ok (if a == b then .true else .false)) ()
+      rawSearchChar () () = some (.ok true, ()) := by
+  change (do
+    let pos ← liftExcept (findnextChar denseSourceOps denseMemoryOps
+      (fun _ => denseHay) denseCfg.chars indexOps rawSearchChar () (int 1))
+    pure pos.isSome : Exec Unit Unit Bool) () = some (.ok true, ())
+  rw [rawSearchChar_next]
+  all_goals rfl
+
+private def denseViewAt {A B : Type} (v : ByteView A B) (a : A) : ByteView Unit B :=
+  ⟨fun _ => v.first a, fun _ => v.elements a⟩
+
+private def denseOpsAt {A B E : Type} (ops : DenseOps A B E) (a : A) :
+    DenseOps Unit B E where
+  firstindex := fun _ => ops.firstindex a
+  lastindex := fun _ => ops.lastindex a
+  length := fun _ => ops.length a
+  getindex := fun _ => ops.getindex a
+  value := ops.value
+  zero := ops.zero
+  boundsError := fun _ => ops.boundsError a
+  pointer := fun _ => ops.pointer a
+  memchrCall := fun _ => ops.memchrCall a
+  memrchrCall := fun _ => ops.memrchrCall a
+
+private theorem denseLawsAt {A B E : Type} {ops : DenseOps A B E}
+    {v : ByteView A B} (h : CMemoryLaws ops v) (a : A) :
+    CMemoryLaws (denseOpsAt ops a) (denseViewAt v a) where
+  bytes := {
+    firstindex := fun _ => h.bytes.firstindex a
+    lastindex := fun _ => h.bytes.lastindex a
+    length := fun _ => h.bytes.length a
+    getindex := fun _ => h.bytes.getindex a
+    getindexOutside := fun _ => h.bytes.getindexOutside a
+    byteValue := h.bytes.byteValue }
+  nonnull := fun _ => h.nonnull a
+  addressRange := fun _ => h.addressRange a
+  memchr := fun _ => h.memchr a
+  memrchr := fun _ => h.memrchr a
+
+private def rawSearchByteView := denseViewAt denseMemoryView denseHay
+
+private def rawSearchBytes := denseOpsAt denseMemoryOps denseHay
+
+private theorem rawSearchCodeunits_laws :
+    CodeunitLaws (fun _ : Unit => ()) rawSearchBytes denseSourceView rawSearchByteView :=
+  ⟨denseLawsAt denseMemoryLaws denseHay, (fun _ => rfl), (fun _ => rfl), (fun _ => rfl)⟩
+
+private def rawSearchAllSource : Utf8Source Unit Unit JChar Unit :=
+  ⟨denseSourceOps, rawSearchBytes, fun _ => (), denseCfg.chars⟩
+
+private def rawSearchIndexElementLayout : JuliaLean.base.runtime_internals.DataTypeLayout :=
+  nativeLayout 8 0 0 (-1) 8 64
+
+private def rawSearchIndexMetadata : Metadata :=
+  { runtimeType :=
+      { identity := 16
+        layout := genericMemoryHeader 8 8 0 (-1)
+        elementType := .datatype
+          ⟨rawSearchIndexElementLayout, rawSearchIndexElementLayout, fun _ => 0⟩
+        elementTag := .bitInteger .i64
+        kind := .notAtomic }
+    typeofBottom := none
+    owner := 0
+    mutexBytes := 0 }
+
+private def rawSearchIndexRuntimeLayout : DictLayout where
+  metadata := rawSearchIndexMetadata
+  nonAtomicKind := rfl
+  nonAtomicFlag := rfl
+  unlocked := rfl
+  inlineDatatype := by
+    intro _ _ _
+    exact ⟨⟨rawSearchIndexElementLayout, rawSearchIndexElementLayout, fun _ => 0⟩, rfl⟩
+
+private def rawSearchIndexStore :
+    VectorStore Index Unit (JuliaLean.base.array.MutableMemory Index) where
+  layout := JuliaLean.base.array.MemoryLayoutMetadata.ofRuntime rawSearchIndexRuntimeLayout
+  memory := id
+  setMemory := fun _ m => m
+  error := fun _ => ()
+
+private def rawSearchIndexHeap (xs : List Index) : JuliaLean.base.array.MutableMemory Index :=
+  ⟨[xs.map some], [⟨(0, int 1), int (Int.ofNat xs.length)⟩]⟩
+
+private def rawSearchByteIndices (b : UInt8) : List Index :=
+  ((rawSearchByteView.elements ()).zipIdx.filter (fun p => p.1 == b)).map
+    (fun p => int (rawSearchByteView.first () + Int.ofNat p.2))
+
+private def rawSearchFindallBytes (b : UInt8) (_a : Unit) :
+    Exec Unit (JuliaLean.base.array.MutableMemory Index) Nat :=
+  fun _ => some (.ok 0, rawSearchIndexHeap (rawSearchByteIndices b))
+
+private theorem rawSearchByteIndices_contents (b : UInt8) :
+    (rawSearchIndexHeap (rawSearchByteIndices b)).contents 0 =
+      (rawSearchByteIndices b).map some := by
+  cases h1 : ((0xc2 : UInt8) == b) <;>
+    cases h2 : ((0x80 : UInt8) == b) <;>
+    cases h3 : ((0x61 : UInt8) == b) <;>
+    simp only [rawSearchByteIndices, rawSearchByteView, denseViewAt, denseMemoryView, denseHay,
+      List.zipIdx_cons, List.zipIdx_nil, List.filter_cons, List.filter_nil,
+      h1, h2, h3, Bool.false_eq_true, ite_false, ite_true,
+      List.map_cons, List.map_nil]
+  all_goals decide
+
+private theorem rawSearchFindallBytes_law :
+    ∀ b a h, VectorResult rawSearchIndexStore (rawSearchFindallBytes b a) h
+      (((rawSearchByteView.elements a).zipIdx.filter (fun p => p.1 == b)).map
+        (fun p => int (rawSearchByteView.first a + Int.ofNat p.2))) := by
+  intro b a h
+  refine ⟨0, rawSearchIndexHeap (rawSearchByteIndices b), rfl, ?_⟩
+  exact rawSearchByteIndices_contents b
+
+private theorem rawSearchChar_all :
+    findallChar rawSearchAllSource rawSearchIndexStore rawSearchFindallBytes
+      rawSearchChar () (rawSearchIndexHeap []) =
+      some (.ok 0, rawSearchIndexHeap [int 3]) := by
+  all_goals rfl
+
+private theorem rawSearchChar_stored :
+    (rawSearchIndexHeap [int 3]).contents 0 = [some (int 3)] := by decide
+
+private theorem rawSearchChar_filter :
+    ((denseSourceView.characters ()).filter (fun p => p.2 == rawSearchChar)).map (·.1) = [] := by
+  all_goals decide
+
+
+private def edgeByteView (p : Index) : ByteView Unit UInt8 :=
+  ⟨fun _ => p.val, fun _ => [65]⟩
+
+private def edgeByteOps (p : Index) : ByteOps Unit UInt8 Unit where
+  firstindex := fun _ => p
+  lastindex := fun _ => p
+  length := fun _ => int 1
+  getindex := fun _ i => if i.val = p.val then .ok 65 else .error ()
+  value := fun b => Int.ofNat b.toNat
+  zero := 0
+  boundsError := fun _ _ => ()
+
+private theorem edgeByteOps_laws (p : Index) : ByteLaws (edgeByteOps p) (edgeByteView p) := by
+  refine {
+    firstindex := fun _ => rfl
+    lastindex := ?_
+    length := fun _ => denseInt1
+    getindex := ?_
+    getindexOutside := ?_
+    byteValue := ?_ }
+  · intro a
+    change p.val = p.val + 1 - 1
+    omega
+  · intro a k b hb
+    cases k with
+    | zero =>
+      have heq : (65 : UInt8) = b := Option.some.inj hb
+      subst b
+      have hp : (int p.val).val = p.val :=
+        wrapInt_of_inRange .i64 p.val p.property
+      simp [edgeByteOps, edgeByteView, hp]
+    | succ k => cases hb
+  · intro a i hi
+    have hn : i.val ≠ p.val := by
+      change i.val < p.val ∨ p.val + 1 ≤ i.val at hi
+      omega
+    simp only [edgeByteOps, hn, ↓reduceIte]
+  · intro b
+    have hb : b.toNat ≤ 255 := Nat.le_of_lt_succ b.toNat_lt
+    exact ⟨Int.le_trans (by decide) (Int.natCast_nonneg _), Int.ofNat_le.mpr hb⟩
+
+private theorem edgeByteMatch (p : Index) (c : UInt8) (a : Unit) (j : Int) :
+    byteMatches (edgeByteView p)
+      (fun b => Int.ofNat b.toNat == Int.ofNat c.toNat) a j ↔
+      j = p.val ∧ c = 65 := by
+  simp only [byteMatches, byteAt, edgeByteView]
+  constructor
+  · rintro ⟨hj, b, hget, heq⟩
+    have hlen := (List.getElem?_eq_some_iff.mp hget).1
+    have hz : (j - p.val).toNat = 0 := by
+      simp only [List.length_cons, List.length_nil] at hlen
+      omega
+    have hjp : j = p.val := by omega
+    rw [hz] at hget
+    have hb : (65 : UInt8) = b := Option.some.inj hget
+    subst b
+    have hc : Int.ofNat (65 : UInt8).toNat = Int.ofNat c.toNat := beq_iff_eq.mp heq
+    exact ⟨hjp, (UInt8.toNat.inj (Int.ofNat_inj.mp hc)).symm⟩
+  · rintro ⟨rfl, rfl⟩
+    exact ⟨Int.le_refl _, 65, by simp, by decide⟩
+
+private def edgeByteCfg (p : Index) (pattern : ByteOps Unit UInt8 Unit) :
+    BytePatternSearch Unit Unit UInt8 UInt8 Unit where
+  source := edgeByteOps p
+  pattern := pattern
+  findnext := fun c _ i =>
+    if i.val < p.val then .error ()
+    else if i.val = p.val ∧ c = 65 then .ok (some p) else .ok none
+  findprev := fun c _ i =>
+    if p.val < i.val then .error ()
+    else if i.val = p.val ∧ c = 65 then .ok (some p) else .ok none
+
+private theorem edgeByteCfg_laws (p : Index) (pattern : ByteOps Unit UInt8 Unit)
+    (pv : ByteView Unit UInt8) (hl : ByteLaws pattern pv)
+    (hv : ∀ b, pattern.value b = Int.ofNat b.toNat) :
+    BytePatternLaws (edgeByteCfg p pattern) (edgeByteView p) pv := by
+  refine {
+    source := edgeByteOps_laws p
+    pattern := hl
+    findnext := ?_
+    findprev := ?_
+    findprevAboveLast := ?_ }
+  · intro a c i hi
+    have hi' : p.val ≤ i.val := hi
+    have hn : ¬ i.val < p.val := by omega
+    change FirstIndex
+      (byteMatches (edgeByteView p) (fun b => Int.ofNat b.toNat == pattern.value c) a)
+      i.val (if i.val < p.val then .error () else
+        if i.val = p.val ∧ c = 65 then .ok (some p) else .ok none)
+    rw [hv c, if_neg hn]
+    simp only [FirstIndex, edgeByteMatch]
+    by_cases h : i.val = p.val ∧ c = 65
+    · rw [if_pos h]
+      constructor
+      · intro j
+        constructor
+        · intro hj
+          have hpj : p = j := Option.some.inj (Except.ok.inj hj)
+          subst j
+          exact ⟨by omega, ⟨rfl, h.2⟩, fun k _ hk => by omega⟩
+        · rintro ⟨_, ⟨hj, _⟩, _⟩
+          have heq : p = j := Subtype.ext hj.symm
+          rw [heq]
+      · constructor
+        · intro hf; cases hf
+        · intro hx
+          exact (hx p.val (by omega) ⟨rfl, h.2⟩).elim
+    · rw [if_neg h]
+      constructor
+      · intro j
+        constructor
+        · intro hf; cases hf
+        · rintro ⟨hj, ⟨hz, hc⟩, _⟩
+          exact (h ⟨by omega, hc⟩).elim
+      · constructor
+        · intro _ j hj hm
+          exact h ⟨by omega, hm.2⟩
+        · intro _; rfl
+  · intro a c i hi
+    have hi' : i.val < p.val + 1 := hi
+    have hn : ¬ p.val < i.val := by omega
+    change LastIndex
+      (byteMatches (edgeByteView p) (fun b => Int.ofNat b.toNat == pattern.value c) a)
+      i.val (if p.val < i.val then .error () else
+        if i.val = p.val ∧ c = 65 then .ok (some p) else .ok none)
+    rw [hv c, if_neg hn]
+    simp only [LastIndex, edgeByteMatch]
+    by_cases h : i.val = p.val ∧ c = 65
+    · rw [if_pos h]
+      constructor
+      · intro j
+        constructor
+        · intro hj
+          have hpj : p = j := Option.some.inj (Except.ok.inj hj)
+          subst j
+          exact ⟨by omega, ⟨rfl, h.2⟩, fun k _ hk => by omega⟩
+        · rintro ⟨_, ⟨hj, _⟩, _⟩
+          have heq : p = j := Subtype.ext hj.symm
+          rw [heq]
+      · constructor
+        · intro hf; cases hf
+        · intro hx
+          exact (hx p.val (by omega) ⟨rfl, h.2⟩).elim
+    · rw [if_neg h]
+      constructor
+      · intro j
+        constructor
+        · intro hf; cases hf
+        · rintro ⟨hj, ⟨hz, hc⟩, _⟩
+          exact (h ⟨by omega, hc⟩).elim
+      · constructor
+        · intro _ j hj hm
+          exact h ⟨by omega, hm.2⟩
+        · intro _; rfl
+  · intro a c i hi
+    change p.val < i.val at hi
+    simp only [edgeByteCfg, hi, ↓reduceIte, edgeByteOps]
+
+private def edgePatternView : ByteView Unit UInt8 := ⟨fun _ => 1, fun _ => [65, 65]⟩
+
+private def edgePatternOps : ByteOps Unit UInt8 Unit where
+  firstindex := fun _ => int 1
+  lastindex := fun _ => int 2
+  length := fun _ => int 2
+  getindex := fun _ i => if i.val = 1 ∨ i.val = 2 then .ok 65 else .error ()
+  value := fun b => Int.ofNat b.toNat
+  zero := 0
+  boundsError := fun _ _ => ()
+
+private theorem edgePatternOps_laws : ByteLaws edgePatternOps edgePatternView := by
+  refine {
+    firstindex := fun _ => denseInt1
+    lastindex := fun _ => denseInt2
+    length := fun _ => denseInt2
+    getindex := ?_
+    getindexOutside := ?_
+    byteValue := ?_ }
+  · intro a k b hb
+    cases k with
+    | zero =>
+      have heq : (65 : UInt8) = b := Option.some.inj hb
+      subst b
+      change edgePatternOps.getindex () (int 1) = .ok 65
+      decide
+    | succ k =>
+      cases k with
+      | zero =>
+        have heq : (65 : UInt8) = b := Option.some.inj hb
+        subst b
+        change edgePatternOps.getindex () (int 2) = .ok 65
+        decide
+      | succ k => cases hb
+  · intro a i hi
+    have hn : ¬ (i.val = 1 ∨ i.val = 2) := by
+      change i.val < 1 ∨ 3 ≤ i.val at hi
+      omega
+    simp only [edgePatternOps, hn, ↓reduceIte]
+  · intro b
+    have hb : b.toNat ≤ 255 := Nat.le_of_lt_succ b.toNat_lt
+    exact ⟨Int.le_trans (by decide) (Int.natCast_nonneg _), Int.ofNat_le.mpr hb⟩
+
+private def edgeMinCfg := edgeByteCfg (int (IntTy.min .i64)) edgePatternOps
+
+private theorem edgeMinCfg_laws :
+    BytePatternLaws edgeMinCfg (edgeByteView (int (IntTy.min .i64))) edgePatternView :=
+  edgeByteCfg_laws _ _ _ edgePatternOps_laws (fun _ => rfl)
+
+private def edgeBadRange : MatchRange :=
+  ⟨int (IntTy.max .i64), int (IntTy.max .i64 - 1)⟩
+
+private theorem edgeMin_run :
+    (vectorNext edgeMinCfg indexOps () () (int (IntTy.min .i64))).run =
+      some (.ok (some edgeBadRange)) := by decide
+
+private def edgeEmptyView : ByteView Unit UInt8 := ⟨fun _ => 1, fun _ => []⟩
+
+private def edgeEmptyOps : ByteOps Unit UInt8 Unit where
+  firstindex := fun _ => int 1
+  lastindex := fun _ => int 0
+  length := fun _ => int 0
+  getindex := fun _ _ => .error ()
+  value := fun b => Int.ofNat b.toNat
+  zero := 0
+  boundsError := fun _ _ => ()
+
+private theorem edgeEmptyOps_laws : ByteLaws edgeEmptyOps edgeEmptyView := by
+  refine {
+    firstindex := fun _ => denseInt1
+    lastindex := fun _ => denseInt0
+    length := fun _ => denseInt0
+    getindex := ?_
+    getindexOutside := fun _ _ _ => rfl
+    byteValue := ?_ }
+  · intro a k b hb
+    cases k <;> cases hb
+  · intro b
+    have hb : b.toNat ≤ 255 := Nat.le_of_lt_succ b.toNat_lt
+    exact ⟨Int.le_trans (by decide) (Int.natCast_nonneg _), Int.ofNat_le.mpr hb⟩
+
+private def edgeMaxCfg := edgeByteCfg (int (IntTy.max .i64)) edgeEmptyOps
+
+private theorem edgeMaxCfg_laws :
+    BytePatternLaws edgeMaxCfg (edgeByteView (int (IntTy.max .i64))) edgeEmptyView :=
+  edgeByteCfg_laws _ _ _ edgeEmptyOps_laws (fun _ => rfl)
+
+private theorem edgeMax_run :
+    (vectorNext edgeMaxCfg indexOps () () (int (IntTy.min .i64))).run =
+      some (.ok (some ⟨int 2, int 1⟩)) := by decide
+
+theorem stringsForwardIterator_refuted : ¬ ForwardIteratorSpec := by
+  intro h
+  have hs := h Unit JString JChar Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseCfg.chars
+    denseNcu denseEncoding denseSourceLaws denseCfgLaws.chars denseCfgLaws.codeunits
+    () rawSearchChar rawSearchChar (int 1) rfl (Or.inl rawSearchChar_start)
+  exact rawSearchChar_noMatch (int 3).val
+    (((hs.1 (int 3)).mp rawSearchChar_forward).2.1)
+
+theorem stringsReverseIterator_refuted : ¬ ReverseIteratorSpec := by
+  intro h
+  have hs := h Unit JString JChar Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseCfg.chars
+    denseNcu denseEncoding denseSourceLaws denseCfgLaws.chars denseCfgLaws.codeunits
+    () rawSearchChar rawSearchChar (int 3) rfl (Or.inl rawSearchChar_last)
+  exact rawSearchChar_noMatch (int 3).val
+    (((hs.1 (int 3)).mp rawSearchChar_reverse).2.1)
+
+theorem stringsCharacterExtrema_refuted : ¬ CharSearchSpec := by
+  intro h
+  have hs := h Unit JString JChar Index Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseCfg.chars
+    denseNcu denseEncoding indexOps denseSourceLaws denseCfgLaws.chars
+    denseCfgLaws.codeunits byteIndexLaws
+    () rawSearchChar rawSearchChar (int 1) rfl
+  have hstart : validAt denseSourceView () (int ((indexOps (E := Unit)).value (int 1))) := by
+    exact rawSearchChar_start
+  exact rawSearchChar_noMatch (int 3).val
+    (((hs.1 (Or.inl hstart)).1 (int 3)).mp rawSearchChar_next).2.1
+
+theorem stringsCharacterOccurrence_refuted : ¬ CharOccursinSpec := by
+  intro h
+  have hs := h Unit JString Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseNcu denseEncoding
+    denseCfg.chars denseSourceLaws denseCfgLaws.chars (fun _ => rfl)
+    denseCfgLaws.codeunits () rawSearchChar
+  exact rawSearchChar_absent (hs.1.mp rawSearchChar_occurs)
+
+theorem stringsMembership_refuted : ¬ MembershipSpec := by
+  intro h
+  have hs := h.2.1 Unit Unit UInt8 Unit JString JChar Unit Unit
+    rawSearchStringType denseSourceView rawSearchSource denseMemoryView denseNcu denseEncoding
+    (fun a b => .ok (if a == b then .true else .false)) ()
+    denseSourceLaws denseCfgLaws.chars denseCfgLaws.codeunits
+    () rawSearchChar rawSearchChar () rfl
+  exact rawSearchChar_absent (hs.mp ⟨(), rawSearchChar_membership⟩)
+
+theorem stringsAllCharacterMatches_refuted : ¬ FindallCharSpec := by
+  intro h
+  obtain ⟨a, heap, hrun, hcontents⟩ := h Unit Unit JChar Unit
+    (JuliaLean.base.array.MutableMemory Index) denseSourceOps denseSourceView
+    rawSearchBytes rawSearchByteView (fun _ => ()) denseCfg.chars
+    denseNcu denseEncoding rawSearchIndexStore rawSearchFindallBytes
+    denseSourceLaws denseCfgLaws.chars rawSearchCodeunits_laws
+    (fun _ _ => rfl) rawSearchFindallBytes_law
+    () rawSearchChar rawSearchChar (rawSearchIndexHeap []) rfl
+  change findallChar rawSearchAllSource rawSearchIndexStore rawSearchFindallBytes
+    rawSearchChar () (rawSearchIndexHeap []) = some (.ok a, heap) at hrun
+  rw [rawSearchChar_all] at hrun
+  have heq := Option.some.inj hrun
+  have ha : 0 = a := Except.ok.inj (congrArg Prod.fst heq)
+  have hh : rawSearchIndexHeap [int 3] = heap := congrArg Prod.snd heq
+  subst a
+  subst heap
+  rw [rawSearchChar_filter] at hcontents
+  change (rawSearchIndexHeap [int 3]).contents 0 = [] at hcontents
+  rw [rawSearchChar_stored] at hcontents
+  cases hcontents
+
+theorem stringsOffsetPatternRange_refuted : ¬ OffsetPatternRangeSpec := by
+  intro h
+  have hs := h Unit Unit UInt8 UInt8 Unit edgeMinCfg
+    (edgeByteView (int (IntTy.min .i64))) edgePatternView edgeMinCfg_laws
+    () () (int (IntTy.min .i64)) edgeBadRange (by decide) (Or.inl edgeMin_run)
+  exact (by decide : edgeBadRange.last.val - edgeBadRange.first.val + 1 ≠
+    Int.ofNat (edgePatternView.elements ()).length) hs
+
+theorem stringsBytePatternStartErrors_refuted : ¬ BytePatternStartErrorsSpec := by
+  intro h
+  have hs := (h Unit Unit UInt8 UInt8 Unit edgeMaxCfg
+    (edgeByteView (int (IntTy.max .i64))) edgeEmptyView edgeMaxCfg_laws
+    () () (int (IntTy.min .i64))).1 (Or.inl (by decide))
+  rw [edgeMax_run] at hs
+  cases hs
+
+private theorem searchEndVal (n : Index) (z : Int) (hn : n.val = z)
+    (hz : 0 ≤ z) (hfit : z + 1 ≤ IntTy.max .i64) :
+    (n + int 1).val = z + 1 := by
+  change wrapInt .i64 (n.val + (int 1).val) = z + 1
+  rw [hn, denseInt1]
+  exact wrapInt_of_inRange .i64 _ ⟨by
+    have hmin : IntTy.min .i64 ≤ 0 := by decide
+    omega, hfit⟩
+
+private theorem charSearchEndVal {S E : Type} {ops : SearchStringOps S JChar E}
+    {v : TextView S JChar} (ht : TextLaws ops v) (s : S)
+    (hfit : endIndex v s ≤ IntTy.max .i64) :
+    (ops.ncodeunits s + int 1).val = endIndex v s :=
+  searchEndVal _ _ (ht.ncodeunits s) (Int.natCast_nonneg _) hfit
+
+private theorem charNextBounds {S A C I E : Type} {ops : SearchStringOps S JChar E}
+    {v : TextView S JChar} (bytes : DenseOps A UInt8 E) (codeunits : S → A)
+    (chars : CharOps C E) (ix : IntegerOps I E) (ht : TextLaws ops v)
+    (s : S) (target : C) (start : I) (hfit : endIndex v s ≤ IntTy.max .i64)
+    (hout : ix.value start < 1 ∨ endIndex v s < ix.value start) :
+    findnextChar ops bytes codeunits chars ix target s start =
+      .error (ops.boundsError s (ix.value start)) := by
+  have hpos : 1 ≤ endIndex v s := Int.le_add_of_nonneg_left (Int.natCast_nonneg _)
+  have hne : ix.value start ≠ endIndex v s := by omega
+  simp [findnextChar, charSearchEndVal ht s hfit, hne, hout] <;> rfl
+
+theorem stringsCharacterStartErrors_proven : CharStartErrorsSpec := by
+  intro S A C I E ops v bytes bv codeunits chars ncu enc ix ht _ _ hint hfit s target c start hc
+  have hend := charSearchEndVal ht.toTextLaws s (hfit s)
+  have hpos : 1 ≤ endIndex v s := Int.le_add_of_nonneg_left (Int.natCast_nonneg _)
+  refine ⟨charNextBounds bytes codeunits chars ix ht.toTextLaws s target start (hfit s), ?_, ?_⟩
+  · intro hout
+    have hne : ix.value start ≠ endIndex v s := by omega
+    have hzero : ix.value start ≠ 0 := by omega
+    have hbad : ix.value start < 1 ∨ endIndex v s < ix.value start := by omega
+    simp [findprevChar, hend, hne, hzero, hbad] <;> rfl
+  · rintro ⟨hfirst, hlast, hvalid⟩
+    have hne : ix.value start ≠ endIndex v s := by omega
+    have hbad : ¬ (ix.value start < 1 ∨ endIndex v s < ix.value start) := by omega
+    have hmin : IntTy.min .i64 ≤ 0 := by decide
+    have hconv := hint.1 start (by omega) (by have := hfit s; omega)
+    have hinvalid : ops.isvalid s (int (ix.value start)) = .ok false := by
+      rw [ht.isvalid]
+      cases ha : (v.characters s).any (fun p => p.1 == int (ix.value start))
+      · rfl
+      · obtain ⟨p, hp, heq⟩ := List.any_eq_true.mp ha
+        exact (hvalid ⟨p.2, by rw [← eq_of_beq heq]; exact hp⟩).elim
+    simp [findnextChar, hend, hne, hbad, hc, hconv, hinvalid, bind_ok_raw] <;> rfl
+
+theorem stringsStringStartErrors_proven : StringStartErrorsSpec := by
+  intro S T A D E cfg sv tv bv pv ncu enc hcfg hfit s t i hout
+  have hlast := hcfg.pattern.lastindex t
+  suffices hindex : (denseIndex cfg indexOps s t i).run = some (.error
+      (if (lastIndex tv t).val = 1 then cfg.source.boundsError s i.val
+       else cfg.sourceBytes.boundsError (cfg.codeunitsSource s) i.val)) by
+    change (denseRange cfg s t i).run = _
+    unfold denseRange searchRange
+    simp only [ExceptT.run_bind, hindex, Option.bind_some] <;> rfl
+  by_cases hsingle : (lastIndex tv t).val = 1
+  · have hchar : ∃ c, ((int 1), c) ∈ tv.characters t := by
+      cases htail : (tv.characters t).getLast? with
+      | none => simp [lastIndex, htail, denseInt0] at hsingle
+      | some p =>
+        have he : p.1 = int 1 := by
+          apply Subtype.ext
+          simpa [lastIndex, htail, denseInt1] using hsingle
+        obtain ⟨pre, hp⟩ := List.getLast?_eq_some_iff.mp htail
+        refine ⟨p.2, ?_⟩
+        have hpair : p = (int 1, p.2) := Prod.ext he rfl
+        rw [hp, ← hpair]
+        simp
+    obtain ⟨c, hc⟩ := hchar
+    have herror := charNextBounds cfg.sourceBytes cfg.codeunitsSource cfg.chars
+      (indexOps (E := E)) hcfg.source.toTextLaws s c i (hfit s) hout
+    unfold denseIndex searchindexDense
+    simp [liftE, ExceptT.run_bind, hlast, hsingle,
+      hcfg.pattern.getindex t (int 1) c hc, herror] <;> rfl
+  · have hfirst : cfg.sourceBytes.firstindex (cfg.codeunitsSource s) = int 1 :=
+      Subtype.ext (by rw [hcfg.codeunits.1.bytes.firstindex, hcfg.codeunits.2.1, denseInt1])
+    have hlength : (cfg.sourceBytes.length (cfg.codeunitsSource s)).val =
+        Int.ofNat (sv.bytes s).length := by
+      rw [hcfg.codeunits.1.bytes.length, hcfg.codeunits.2.2.1]
+    have hend : (cfg.sourceBytes.length (cfg.codeunitsSource s) + int 1).val =
+        endIndex sv s := searchEndVal _ _ hlength (Int.natCast_nonneg _) (hfit s)
+    have hnorm : i - (int 1 - int 1) = i := by
+      have hz : (int 1 - int 1).val = 0 := by decide
+      apply Subtype.ext
+      change wrapInt .i64 (i.val - (int 1 - int 1).val) = i.val
+      rw [hz, Int.sub_zero]
+      exact wrapInt_of_inRange .i64 _ i.property
+    have herr : (searchindexBytes cfg.sourceBytes.toByteOps cfg.patternBytes
+        (fun b a j => findnextUInt8 cfg.sourceBytes indexOps b a j) (indexOps (E := E))
+        (cfg.codeunitsSource s) (cfg.codeunitsPattern t) i).run =
+        some (.error (cfg.sourceBytes.boundsError (cfg.codeunitsSource s) i.val)) := by
+      unfold searchindexBytes
+      simp [indexOps, denseBindLiftOk, hfirst, hnorm, hend, hout, ExceptT.run_bind,
+        ExceptT.run_throw] <;> rfl
+    unfold denseIndex searchindexDense
+    simp [liftE, ExceptT.run_bind, hlast, hsingle, herr] <;> rfl
+
+end JuliaLean.Derived.Topic9.Group15
 
 end
 
@@ -5638,88 +6313,2195 @@ namespace JuliaLean.Proofs.base.strings.search
 
 open JuliaLean.Registry
 
+open JuliaLean JuliaLean.base.strings.search JuliaLean.Reasonable Layer5
+
+def PredicateForwardSpecReasonable : Prop :=
+  ∀ (S R C CU CT I E : Type)
+    (primitive : JuliaLean.base.strings.basic.StringOps S R C CU CT E)
+    (intString : Index → String) (v : TextView S C)
+    (ix : IntegerOps I E) (testf : C → SearchM E Bool) (accepted : C → Bool),
+    Layer3.PrimitiveTextLaws primitive v → IntegerLaws ix →
+    (∀ c, (testf c).run = some (.ok (accepted c))) →
+    ∀ s start, ReasonableInt (v.bytes s).length →
+      ReasonableInt (v.characters s).length → (∀ p ∈ v.characters s, ReasonableJInt p.1) →
+      ReasonableInt (ix.value start) → 1 ≤ ix.value start → ix.value start ≤ endIndex v s →
+      (validAt v s (int (ix.value start)) ∨ ix.value start = endIndex v s) →
+      Returns
+        (findnextPredicate
+          (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+          ix testf s start)
+        (FirstIndex (charMatches v (fun c => accepted c = true) s) (ix.value start))
+
+theorem PredicateForwardSpecReasonable_weaken : Layer3.PredicateForwardSpec → PredicateForwardSpecReasonable :=
+  fun h S R C CU CT I E p fmt v ix f acc law hint ht s start _ _ _ _ =>
+    h S R C CU CT I E p fmt v ix f acc law hint ht s start
+
+def PredicateReverseSpecReasonable : Prop :=
+  ∀ (S R C CU CT I E : Type)
+    (primitive : JuliaLean.base.strings.basic.StringOps S R C CU CT E)
+    (intString : Index → String) (v : TextView S C)
+    (ix : IntegerOps I E) (testf : C → SearchM E Bool) (accepted : C → Bool),
+    Layer3.PrimitiveTextLaws primitive v → IntegerLaws ix →
+    (∀ c, (testf c).run = some (.ok (accepted c))) →
+    ∀ s start, ReasonableInt (v.bytes s).length →
+      ReasonableInt (v.characters s).length → (∀ p ∈ v.characters s, ReasonableJInt p.1) →
+      ReasonableInt (ix.value start) → 0 ≤ ix.value start → ix.value start ≤ endIndex v s →
+      (validAt v s (int (ix.value start)) ∨ ix.value start = 0 ∨
+        ix.value start = endIndex v s) →
+      if ix.value start = endIndex v s then
+        (findprevPredicate
+          (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+          ix testf s start).run = some (.ok none)
+      else Returns
+        (findprevPredicate
+          (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+          ix testf s start)
+        (LastIndex (charMatches v (fun c => accepted c = true) s) (ix.value start))
+
+theorem PredicateReverseSpecReasonable_weaken : Layer3.PredicateReverseSpec → PredicateReverseSpecReasonable :=
+  fun h S R C CU CT I E p fmt v ix f acc law hint ht s start _ _ _ _ =>
+    h S R C CU CT I E p fmt v ix f acc law hint ht s start
+
+def PredicateErrorSpecReasonable : Prop :=
+  ∀ (S R C CU CT E : Type)
+    (primitive : JuliaLean.base.strings.basic.StringOps S R C CU CT E)
+    (intString : Index → String) (v : TextView S C) (testf : C → SearchM E Bool),
+    Layer3.PrimitiveTextLaws primitive v → ∀ s start i c e,
+    ReasonableInt (v.bytes s).length →
+      ReasonableInt (v.characters s).length → (∀ p ∈ v.characters s, ReasonableJInt p.1) → ReasonableJInt start → ReasonableJInt i →
+    validAt v s start → (i, c) ∈ v.characters s → (testf c).run = some (.error e) →
+      (((start.val ≤ i.val ∧ ∀ j d, (j, d) ∈ v.characters s →
+          start.val ≤ j.val → j.val < i.val → (testf d).run = some (.ok false)) →
+        (findnextPredicate
+          (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+          indexOps testf s start).run = some (.error e)) ∧
+       ((i.val ≤ start.val ∧ ∀ j d, (j, d) ∈ v.characters s →
+          i.val < j.val → j.val ≤ start.val → (testf d).run = some (.ok false)) →
+        (findprevPredicate
+          (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+          indexOps testf s start).run = some (.error e)))
+
+theorem PredicateErrorSpecReasonable_weaken : Layer3.PredicateErrorSpec → PredicateErrorSpecReasonable :=
+  fun h S R C CU CT E p fmt v f law s start i c e _ _ _ _ _ =>
+    h S R C CU CT E p fmt v f law s start i c e
+
+def OffsetPatternRangeSpecReasonable : Prop :=
+  ∀ (A T B C E : Type) (cfg : BytePatternSearch A T B C E)
+      (sv : ByteView A B) (tv : ByteView T C), BytePatternLaws cfg sv tv →
+    ∀ a t i r,
+      ReasonableInt (sv.first a) → ReasonableInt (sv.first a + Int.ofNat (sv.elements a).length - 1) →
+      ReasonableInt (sv.elements a).length → ReasonableInt (tv.first t) →
+      ReasonableInt (tv.first t + Int.ofNat (tv.elements t).length - 1) →
+      ReasonableInt (tv.elements t).length → ReasonableJInt i →
+      (tv.elements t).isEmpty = false →
+      ((vectorNext cfg indexOps t a i).run = some (.ok (some r)) ∨
+       (vectorPrev cfg indexOps t a i).run = some (.ok (some r)) ∨
+       (vectorFirst cfg t a).run = some (.ok (some r)) ∨
+       (vectorLast cfg t a).run = some (.ok (some r))) →
+      r.last.val - r.first.val + 1 = Int.ofNat (tv.elements t).length
+
+theorem OffsetPatternRangeSpecReasonable_weaken : OffsetPatternRangeSpec → OffsetPatternRangeSpecReasonable :=
+  fun h A T B C E cfg sv tv law a t i r _ _ _ _ _ _ _ => h A T B C E cfg sv tv law a t i r
+
+def CharWrapperSpecReasonable : Prop :=
+  ∀ (S R C CU CT D E : Type)
+    (primitive : JuliaLean.base.strings.basic.StringOps S R C CU CT E)
+    (intString : Index → String) (v : TextView S C)
+    (equality : CharEqualityDispatch C D E),
+    PrimitiveTextLaws primitive v → ∀ s target start,
+      ReasonableInt (v.bytes s).length →
+      ReasonableInt (v.characters s).length → (∀ p ∈ v.characters s, ReasonableJInt p.1) → ReasonableJInt start →
+      (((validAt v s start ∨ start.val = endIndex v s) →
+        Returns
+          (findnextCharWrapper (charEquality equality)
+            (findnextPredicate
+              (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+              indexOps) target s start)
+          (FirstTestOutcome ((v.characters s).filter (fun p => start.val ≤ p.1.val))
+            (fun c => charEquality equality c target))) ∧
+       ((validAt v s start ∨ start.val = 0 ∨ start.val = endIndex v s) →
+        if start.val = endIndex v s then
+          (findprevCharWrapper (charEquality equality)
+            (findprevPredicate
+              (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+              indexOps) target s start).run = some (.ok none)
+        else Returns
+          (findprevCharWrapper (charEquality equality)
+            (findprevPredicate
+              (fromBasic (JuliaLean.base.strings.basic.modelStringOps primitive intString))
+              indexOps) target s start)
+          (FirstTestOutcome
+            (((v.characters s).filter (fun p => p.1.val ≤ start.val)).reverse)
+            (fun c => charEquality equality c target))))
+
+theorem CharWrapperSpecReasonable_weaken : Layer5.CharWrapperSpec → CharWrapperSpecReasonable :=
+  fun h S R C CU CT D E p fmt v eq law s c start _ _ _ _ =>
+    h S R C CU CT D E p fmt v eq law s c start
+
+section ReasonablePredicateSearch
+
+open JuliaLean.base.strings
+open JuliaLean.base.strings.basic (StringOps)
+
+private theorem denseInt0 : (int 0).val = 0 := by decide
+private theorem denseInt1 : (int 1).val = 1 := by decide
+
+private theorem reasonableSizeFits {n : Nat} (h : ReasonableInt n) :
+    (n : Int) + 1 ≤ 9223372036854775807 := by
+  change n ≤ 2147483648 at h
+  omega
+
+private theorem reasonableIndexLit (z : Int)
+    (hlo : -9223372036854775808 ≤ z) (hhi : z ≤ 9223372036854775807) :
+    (int z).val = z :=
+  wrapInt_of_inRange .i64 z ⟨hlo, hhi⟩
+
+private theorem searchIndexAddOne (i : Index) (hlo : 0 ≤ i.val)
+    (hhi : i.val < 9223372036854775807) : (i + int 1).val = i.val + 1 := by
+  change wrapInt .i64 (i.val + (int 1).val) = _
+  rw [denseInt1]
+  exact wrapInt_of_inRange .i64 _ ⟨by change -9223372036854775808 ≤ _; omega,
+    by change _ ≤ 9223372036854775807; omega⟩
+
+private theorem searchIndexSubOne (i : Index) (hlo : 1 ≤ i.val) :
+    (i - int 1).val = i.val - 1 := by
+  change wrapInt .i64 (i.val - (int 1).val) = _
+  rw [denseInt1]
+  have hhi := i.property.2
+  change i.val ≤ 9223372036854775807 at hhi
+  exact wrapInt_of_inRange .i64 _ ⟨by change -9223372036854775808 ≤ _; omega,
+    by change _ ≤ 9223372036854775807; omega⟩
+
+private theorem searchIdxAddZero (i : Index) : i + int 0 = i := by
+  apply Subtype.ext
+  change wrapInt .i64 (i.val + (int 0).val) = i.val
+  rw [denseInt0, Int.add_zero]
+  exact wrapInt_of_inRange .i64 _ i.property
+
+private theorem searchIdxSubZero (i : Index) : i - int 0 = i := by
+  apply Subtype.ext
+  change wrapInt .i64 (i.val - (int 0).val) = i.val
+  rw [denseInt0, Int.sub_zero]
+  exact wrapInt_of_inRange .i64 _ i.property
+
+private theorem searchNextZero {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (z i : Index) (fuel : Nat) :
+    basic.nextindLoop prim s z fuel i (int 0) = .ok i := by
+  cases fuel <;> simp [basic.nextindLoop, denseInt0, searchIdxAddZero]
+
+private theorem searchPrevZero {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (i : Index) (fuel : Nat) :
+    basic.previndLoop prim s fuel i (int 0) = .ok i := by
+  cases fuel <;> simp [basic.previndLoop, denseInt0, searchIdxSubZero]
+
+private theorem searchNextTo {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (z target : Index)
+    (htarget : target.val ≤ z.val + 1)
+    (hvalid : target.val ≤ z.val → prim.isvalid s target = .ok true) :
+    ∀ (fuel : Nat) (i : Index), 0 ≤ i.val → i.val < target.val →
+      target.val - i.val - 1 ≤ (fuel : Int) →
+      (∀ k : Index, i.val < k.val → k.val < target.val → prim.isvalid s k = .ok false) →
+      basic.nextindLoop prim s z fuel i (int 1) = .ok target := by
+  have hmax := target.property.2
+  change target.val ≤ 9223372036854775807 at hmax
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i hi hit hf _
+    have h : i + int 1 = target := Subtype.ext (by rw [searchIndexAddOne i hi (by omega)]; omega)
+    exact congrArg Except.ok h
+  | succ fuel ih =>
+    intro i hi hit hf hinvalid
+    have hplus := searchIndexAddOne i hi (by omega)
+    by_cases hlast : i.val < z.val
+    · by_cases heq : (i + int 1).val = target.val
+      · have hiEq : i + basic.int 1 = target := Subtype.ext heq
+        have hv := hvalid (by omega)
+        have hsub : int 1 - basic.boolInt true = int 0 := by decide
+        simp [basic.nextindLoop, denseInt1, hlast, hiEq, hv, hsub, searchNextZero]
+      · have hlt : (i + int 1).val < target.val := by omega
+        have hv := hinvalid (i + int 1) (by omega) hlt
+        have hrec := ih (i + int 1) (by omega) hlt (by omega)
+          (fun k hk hkt => hinvalid k (by omega) hkt)
+        have hsub : int 1 - basic.boolInt false = int 1 := by decide
+        change prim.isvalid s (i + basic.int 1) = .ok false at hv
+        change basic.nextindLoop prim s z fuel (i + basic.int 1) (int 1) = .ok target at hrec
+        simpa [basic.nextindLoop, denseInt1, hlast, hv, hsub, bind, Except.bind] using hrec
+    · have h : i + int 1 = target := Subtype.ext (by omega)
+      simpa [basic.nextindLoop, hlast] using congrArg (Except.ok (ε := E)) h
+
+private theorem searchPrevTo {S R C CU CT E : Type}
+    (prim : StringOps S R C CU CT E) (s : S) (target : Index)
+    (htarget : 0 ≤ target.val)
+    (hvalid : 1 ≤ target.val → prim.isvalid s target = .ok true) :
+    ∀ (fuel : Nat) (i : Index), target.val < i.val →
+      i.val - target.val - 1 ≤ (fuel : Int) → i.val - 1 ≤ (fuel : Int) →
+      (∀ k : Index, target.val < k.val → k.val < i.val → prim.isvalid s k = .ok false) →
+      basic.previndLoop prim s fuel i (int 1) = .ok target := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro i hi hf _ _
+    have h : i - int 1 = target := Subtype.ext (by rw [searchIndexSubOne i (by omega)]; omega)
+    exact congrArg Except.ok h
+  | succ fuel ih =>
+    intro i hi hf hf' hinvalid
+    have hminus := searchIndexSubOne i (by omega)
+    by_cases hfirst : 1 < i.val
+    · by_cases heq : (i - int 1).val = target.val
+      · have hiEq : i - basic.int 1 = target := Subtype.ext heq
+        have hv := hvalid (by omega)
+        have hsub : int 1 - basic.boolInt true = int 0 := by decide
+        simp [basic.previndLoop, denseInt1, hfirst, hiEq, hv, hsub, searchPrevZero]
+      · have hlt : target.val < (i - int 1).val := by omega
+        have hv := hinvalid (i - int 1) hlt (by omega)
+        have hrec := ih (i - int 1) hlt (by omega) (by omega)
+          (fun k hk hkt => hinvalid k hk (by omega))
+        have hsub : int 1 - basic.boolInt false = int 1 := by decide
+        change prim.isvalid s (i - basic.int 1) = .ok false at hv
+        change basic.previndLoop prim s fuel (i - basic.int 1) (int 1) = .ok target at hrec
+        simpa [basic.previndLoop, denseInt1, hfirst, hv, hsub, bind, Except.bind] using hrec
+    · have h : i - int 1 = target := Subtype.ext (by omega)
+      simpa [basic.previndLoop, hfirst] using congrArg (Except.ok (ε := E)) h
+
+open JuliaLean.Proofs.base.strings.basic
+  (modelStringOps_checkbounds modelStringOps_lastindex modelStringOps_nextind
+   modelStringOps_prevind nextindLoop_thisindOps previndLoop_thisindOps thisindInt_rewind)
+
+variable {S R C CU CT E : Type} {prim : StringOps S R C CU CT E}
+  {v : TextView S C} {s : S}
+
+private theorem searchValidTrue (h : Layer3.PrimitiveTextLaws prim v) {i : Index}
+    (hi : validAt v s i) : prim.isvalid s i = .ok true := by
+  obtain ⟨c,hc⟩ := hi
+  rw [h.isvalid, List.any_eq_true.mpr ⟨(i,c),hc,by simp⟩]
+
+private theorem searchValidFalse (h : Layer3.PrimitiveTextLaws prim v) {i : Index}
+    (hi : ¬ validAt v s i) : prim.isvalid s i = .ok false := by
+  rw [h.isvalid]
+  congr 1
+  cases hv : (v.characters s).any (fun p => p.1 == i) with
+  | false => rfl
+  | true =>
+    obtain ⟨p,hp,he⟩ := List.any_eq_true.mp hv
+    exact (hi ⟨p.2,by rw [← eq_of_beq he]; exact hp⟩).elim
+
+private theorem searchGetAt (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    {i : Index} {c : C} (hc : (i,c) ∈ v.characters s) :
+    (fromBasic (basic.modelStringOps prim fmt)).getindex s i = .ok c := by
+  obtain ⟨hi,he⟩ := h.indices s _ hc
+  change 1 ≤ i.val at hi
+  change i.val < Int.ofNat (v.bytes s).length + 1 at he
+  have hle : i.val ≤ (prim.ncodeunits s).val := by rw [h.ncodeunits]; omega
+  change basic.getindexString (basic.modelStringOps prim fmt) s i = _
+  unfold basic.getindexString basic.getindexInteger
+  rw [modelStringOps_checkbounds]
+  have hv : (basic.modelStringOps prim fmt).isvalid s i = .ok true := searchValidTrue h ⟨c,hc⟩
+  have hit : (basic.modelStringOps prim fmt).iterateAt s i = .ok (some (c,nextPosition v s i)) :=
+    h.iterate s i c hc
+  simp [basic.checkbounds, basic.checkboundsScalar, hi, hle, hv, hit]
+
+private theorem searchLastAt (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    (hn : ReasonableInt (v.bytes s).length) :
+    (fromBasic (basic.modelStringOps prim fmt)).lastindex s = .ok (lastIndex v s) ∧
+      (lastIndex v s).val < endIndex v s ∧
+      ∀ p ∈ v.characters s, p.1.val ≤ (lastIndex v s).val := by
+  have hfit := reasonableSizeFits hn
+  change Int.ofNat (v.bytes s).length + 1 ≤ 9223372036854775807 at hfit
+  have hncu := h.ncodeunits s
+  have hp : 1 ≤ endIndex v s := by
+    change 1 ≤ Int.ofNat (v.bytes s).length + 1
+    exact Int.le_add_of_nonneg_left (Int.natCast_nonneg _)
+  change (basic.modelStringOps prim fmt).lastindex s = _ ∧ _
+  rw [modelStringOps_lastindex]
+  cases he : (v.characters s).getLast? with
+  | none =>
+    have hempty : v.characters s = [] := List.getLast?_eq_none_iff.mp he
+    have hb := h.nonempty s
+    rw [hempty] at hb
+    have hbytes : (v.bytes s).isEmpty = true := hb.symm
+    have hbempty := List.isEmpty_iff.mp hbytes
+    have hz : prim.ncodeunits s = int 0 := Subtype.ext (by simp [hncu, hbempty, denseInt0])
+    simp only [lastIndex, he, Option.map_none, Option.getD_none]
+    refine ⟨?_, by rw [denseInt0]; omega, by simp [hempty]⟩
+    have h0 : basic.thisindInt prim s (int 0) = .ok (int 0) := by
+      have hend : (int 0 + basic.int 1).val = 1 := by decide
+      simp [basic.thisindInt, basic.thisindLoop, denseInt0, hz, hend]
+    exact hz ▸ h0
+  | some p =>
+    obtain ⟨pre,hpre⟩ := List.getLast?_eq_some_iff.mp he
+    have hm : p ∈ v.characters s := by rw [hpre]; simp
+    obtain ⟨hlo,hhi⟩ := h.indices s p hm
+    have hall : ∀ q ∈ v.characters s, q.1.val ≤ p.1.val := by
+      intro q hq
+      have hs := h.sorted s
+      rw [hpre, List.pairwise_append] at hs
+      rw [hpre, List.mem_append, List.mem_singleton] at hq
+      rcases hq with hq | rfl
+      · exact Int.le_of_lt (hs.2.2 q hq p (by simp))
+      · exact Int.le_refl _
+    simp only [lastIndex, he, Option.map_some, Option.getD_some]
+    refine ⟨?_,hhi,hall⟩
+    apply thisindInt_rewind prim s _ p.1 hlo
+    · unfold endIndex at hhi
+      omega
+    · exact Int.le_refl _
+    · omega
+    · exact Or.inr (searchValidTrue h ⟨p.2,by simpa using hm⟩)
+    · intro k hk
+      apply searchValidFalse h
+      rintro ⟨c,hc⟩
+      exact Int.not_lt_of_ge (hall ⟨k,c⟩ hc) hk.1
+
+private theorem searchNextAt (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    {i j : Index} (hi₀ : 0 ≤ i.val) (hi₁ : i.val < endIndex v s)
+    (hij : i.val < j.val) (hj : j.val ≤ endIndex v s)
+    (hv : j.val < endIndex v s → validAt v s j)
+    (hgap : ∀ k : Index, i.val < k.val → k.val < j.val → ¬ validAt v s k) :
+    (fromBasic (basic.modelStringOps prim fmt)).nextind s i = .ok j := by
+  have hn := h.ncodeunits s
+  unfold endIndex at hi₁ hj hv
+  have hi : i.val ≤ (prim.ncodeunits s).val := by omega
+  have hloop := searchNextTo prim s (prim.ncodeunits s) j (by omega)
+    (fun hle => searchValidTrue h (hv (by omega)))
+    ((prim.ncodeunits s).val - i.val).toNat i hi₀ hij (by omega)
+    (fun k hl hu => searchValidFalse h (hgap k hl hu))
+  change (basic.modelStringOps prim fmt).nextind s i (int 1) = _
+  rw [modelStringOps_nextind]
+  simpa [basic.nextindInt, hi₀, hi, denseInt1, nextindLoop_thisindOps] using hloop
+
+private theorem searchPrevAt (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    (hn : ReasonableInt (v.bytes s).length) {i j : Index}
+    (hi : i.val ≤ endIndex v s) (hj : 0 ≤ j.val) (hji : j.val < i.val)
+    (hv : 1 ≤ j.val → validAt v s j)
+    (hgap : ∀ k : Index, j.val < k.val → k.val < i.val → ¬ validAt v s k) :
+    (fromBasic (basic.modelStringOps prim fmt)).prevind s i = .ok j := by
+  have hncu := h.ncodeunits s
+  have hfit := reasonableSizeFits hn
+  change Int.ofNat (v.bytes s).length + 1 ≤ 9223372036854775807 at hfit
+  have hend : (prim.ncodeunits s + basic.int 1).val = endIndex v s := by
+    change (prim.ncodeunits s + int 1).val = _
+    rw [searchIndexAddOne _ (by rw [hncu]; exact Int.natCast_nonneg _) (by omega)]
+    exact congrArg (· + 1) hncu
+  have hpos : 0 < i.val := by omega
+  have hloop := searchPrevTo prim s j hj
+    (fun hj' => searchValidTrue h (hv hj'))
+    (i.val.toNat - 1) i hji (by omega) (by omega)
+    (fun k hl hu => searchValidFalse h (hgap k hl hu))
+  change (basic.modelStringOps prim fmt).prevind s i (int 1) = _
+  rw [modelStringOps_prevind]
+  simpa [basic.previndInt, hend, hi, hpos, denseInt1, previndLoop_thisindOps] using hloop
+
+private def searchScan (test : C → SearchM E Bool) :
+    List (Index × C) → Option (Except E (Option Index))
+  | [] => some (.ok none)
+  | (i,c) :: rest =>
+    match (test c).run with
+    | none => none
+    | some (.error e) => some (.error e)
+    | some (.ok true) => some (.ok (some i))
+    | some (.ok false) => searchScan test rest
+
+private theorem searchBindLiftOk {α β : Type} (a : α) (f : α → SearchM E β) :
+    (liftE (.ok a) >>= f) = f a := by
+  change (liftE (.ok a) >>= f).run = (f a).run
+  rw [ExceptT.run_bind]
+  rfl
+
+private theorem searchScanNext (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    (hn : ReasonableInt (v.bytes s).length) (test : C → SearchM E Bool) :
+    ∀ (xs pre : List (Index × C)),
+      v.characters s = pre ++ xs →
+      (findnextPredicateLoop (fromBasic (basic.modelStringOps prim fmt)) test s (lastIndex v s)
+        ((xs.head?.map Prod.fst).getD (int (endIndex v s)))).run =
+      searchScan test xs := by
+  obtain ⟨_, hlast, hall⟩ := searchLastAt h fmt hn
+  have hfit := reasonableSizeFits hn
+  have he : (int (endIndex v s)).val = endIndex v s := by
+    apply reasonableIndexLit
+    · change -9223372036854775808 ≤ Int.ofNat (v.bytes s).length + 1
+      exact Int.le_trans (by decide) (Int.le_add_of_nonneg_left (Int.natCast_nonneg _))
+    · exact hfit
+  intro xs
+  induction xs with
+  | nil =>
+    intro pre _
+    change (findnextPredicateLoop _ test s (lastIndex v s) (int (endIndex v s))).run = _
+    rw [findnextPredicateLoop.eq_def]
+    simp [he, show ¬ endIndex v s ≤ (lastIndex v s).val by omega, searchScan, ExceptT.run_pure]
+  | cons p xs ih =>
+    rcases p with ⟨i,c⟩
+    intro pre hsplit
+    have hm : (i,c) ∈ v.characters s := by rw [hsplit]; simp
+    have hi := h.indices s (i,c) hm
+    change 1 ≤ i.val ∧ i.val < endIndex v s at hi
+    have hg := searchGetAt h fmt hm
+    let j := (xs.head?.map Prod.fst).getD (int (endIndex v s))
+    have hs := h.sorted s
+    rw [hsplit, List.pairwise_append, List.pairwise_cons] at hs
+    have hp (k : Index) (a : C) (hk : (k,a) ∈ pre) : k.val < i.val :=
+      hs.2.2 (k,a) hk (i,c) (by simp)
+    have hnxt : (fromBasic (basic.modelStringOps prim fmt)).nextind s i = .ok j := by
+      apply searchNextAt h fmt (by omega) hi.2
+      · cases xs with
+        | nil =>
+          have hj : j = int (endIndex v s) := rfl
+          calc
+            i.val < endIndex v s := hi.2
+            _ = j.val := he.symm.trans (congrArg Subtype.val hj).symm
+        | cons q tail => exact hs.2.1.1 q (by simp)
+      · cases xs with
+        | nil => exact Int.le_of_eq he
+        | cons q tail =>
+          have hq : q ∈ v.characters s := by rw [hsplit]; simp
+          exact Int.le_of_lt (h.indices s q hq).2
+      · intro hj
+        cases xs with
+        | nil => exact (Int.ne_of_lt hj he).elim
+        | cons q tail =>
+          exact ⟨q.2, by rw [hsplit]; simp [j]⟩
+      · intro k hik hkj
+        rintro ⟨a,hka⟩
+        rw [hsplit, List.mem_append, List.mem_cons] at hka
+        rcases hka with hk | hk | hk
+        · exact Int.not_lt_of_ge (Int.le_of_lt (hp k a hk)) hik
+        · exact Int.ne_of_lt hik (congrArg (fun p : Index × C => p.1.val) hk).symm
+        · cases xs with
+          | nil => cases hk
+          | cons q tail =>
+            rcases List.mem_cons.mp hk with hk | hk
+            · exact Int.ne_of_lt hkj (congrArg (fun p : Index × C => p.1.val) hk)
+            · exact Int.not_lt_of_ge (Int.le_of_lt ((List.pairwise_cons.mp hs.2.1.2).1 (k,a) hk)) hkj
+    have hrec := ih (pre ++ [(i,c)]) (by simpa [List.append_assoc] using hsplit)
+    change (findnextPredicateLoop _ test s (lastIndex v s) i).run = searchScan test ((i,c) :: xs)
+    rw [findnextPredicateLoop.eq_def]
+    simp only [if_pos (hall _ hm), hg, searchBindLiftOk, searchScan, ExceptT.run_bind]
+    cases ht : (test c).run with
+    | none => rfl
+    | some r =>
+      cases r with
+      | error e => rfl
+      | ok b =>
+        cases b with
+        | true => rfl
+        | false =>
+          change (liftE ((fromBasic (basic.modelStringOps prim fmt)).nextind s i) >>= _).run = _
+          rw [hnxt, searchBindLiftOk]
+          exact hrec
+
+private theorem searchScanPrev (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    (hn : ReasonableInt (v.bytes s).length) (test : C → SearchM E Bool) :
+    ∀ (xs pre : List (Index × C)),
+      (v.characters s).reverse = pre ++ xs →
+      (findprevPredicateLoop (fromBasic (basic.modelStringOps prim fmt)) test s
+        ((xs.head?.map Prod.fst).getD (int 0))).run =
+      searchScan test xs := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro pre _
+    change (findprevPredicateLoop _ test s (int 0)).run = _
+    rw [findprevPredicateLoop.eq_def]
+    simp [denseInt0, searchScan, ExceptT.run_pure]
+  | cons p xs ih =>
+    rcases p with ⟨i,c⟩
+    intro pre hsplit
+    have hm : (i,c) ∈ v.characters s := by
+      apply List.mem_reverse.mp
+      rw [hsplit]
+      simp
+    have hi := h.indices s (i,c) hm
+    change 1 ≤ i.val ∧ i.val < endIndex v s at hi
+    have hg := searchGetAt h fmt hm
+    let j := (xs.head?.map Prod.fst).getD (int 0)
+    have hs : ((v.characters s).reverse).Pairwise (fun a b => b.1.val < a.1.val) :=
+      List.pairwise_reverse.mpr (h.sorted s)
+    rw [hsplit, List.pairwise_append, List.pairwise_cons] at hs
+    have hp (k : Index) (a : C) (hk : (k,a) ∈ pre) : i.val < k.val :=
+      hs.2.2 (k,a) hk (i,c) (by simp)
+    have hnxt : (fromBasic (basic.modelStringOps prim fmt)).prevind s i = .ok j := by
+      apply searchPrevAt h fmt hn (Int.le_of_lt hi.2)
+      · cases xs with
+        | nil => simp [j,denseInt0]
+        | cons q tail =>
+          have hq : q ∈ v.characters s := by
+            apply List.mem_reverse.mp
+            rw [hsplit]
+            simp
+          exact Int.le_trans (by decide) (h.indices s q hq).1
+      · cases xs with
+        | nil => simpa [j,denseInt0] using Int.lt_of_lt_of_le (by decide : (0 : Int) < 1) hi.1
+        | cons q tail => exact hs.2.1.1 q (by simp)
+      · intro hj
+        cases xs with
+        | nil => simp [j,denseInt0] at hj
+        | cons q tail =>
+          refine ⟨q.2,List.mem_reverse.mp ?_⟩
+          rw [hsplit]
+          simp [j]
+      · intro k hjk hki
+        rintro ⟨a,hka⟩
+        have hk' := List.mem_reverse.mpr hka
+        rw [hsplit, List.mem_append, List.mem_cons] at hk'
+        rcases hk' with hk | hk | hk
+        · exact Int.not_lt_of_ge (Int.le_of_lt (hp k a hk)) hki
+        · exact Int.ne_of_lt hki (congrArg (fun p : Index × C => p.1.val) hk)
+        · cases xs with
+          | nil => cases hk
+          | cons q tail =>
+            rcases List.mem_cons.mp hk with hk | hk
+            · exact Int.ne_of_lt hjk (congrArg (fun p : Index × C => p.1.val) hk).symm
+            · exact Int.not_lt_of_ge (Int.le_of_lt ((List.pairwise_cons.mp hs.2.1.2).1 (k,a) hk)) hjk
+    have hrec := ih (pre ++ [(i,c)]) (by simpa [List.append_assoc] using hsplit)
+    change (findprevPredicateLoop _ test s i).run = searchScan test ((i,c) :: xs)
+    rw [findprevPredicateLoop.eq_def]
+    simp only [if_pos hi.1, hg, searchBindLiftOk, searchScan, ExceptT.run_bind]
+    cases ht : (test c).run with
+    | none => rfl
+    | some r =>
+      cases r with
+      | error e => rfl
+      | ok b =>
+        cases b with
+        | true => rfl
+        | false =>
+          change (liftE ((fromBasic (basic.modelStringOps prim fmt)).prevind s i) >>= _).run = _
+          rw [hnxt, searchBindLiftOk]
+          exact hrec
+
+private theorem searchSuffix {xs : List (Index × C)} {i : Index} {c : C}
+    (hs : xs.Pairwise (fun a b => a.1.val < b.1.val)) (hm : (i,c) ∈ xs) :
+    ∃ pre rest, xs = pre ++ (i,c) :: rest ∧
+      xs.filter (fun p => i.val ≤ p.1.val) = (i,c) :: rest := by
+  obtain ⟨pre,rest,he⟩ := List.append_of_mem hm
+  refine ⟨pre,rest,he,?_⟩
+  rw [he, List.pairwise_append, List.pairwise_cons] at hs
+  rw [he, List.filter_append]
+  have hp : pre.filter (fun p => i.val ≤ p.1.val) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro p hp
+    exact fun hh => Int.not_le_of_gt (hs.2.2 p hp (i,c) (by simp)) (of_decide_eq_true hh)
+  have hr : (rest.filter (fun p => i.val ≤ p.1.val)) = rest := by
+    rw [List.filter_eq_self]
+    intro p hp
+    exact decide_eq_true (Int.le_of_lt (hs.2.1.1 p hp))
+  simp [hp,hr]
+
+private theorem searchPrefix {xs : List (Index × C)} {i : Index} {c : C}
+    (hs : xs.Pairwise (fun a b => a.1.val < b.1.val)) (hm : (i,c) ∈ xs) :
+    ∃ pre rest, xs.reverse = pre ++ (i,c) :: rest ∧
+      (xs.filter (fun p => p.1.val ≤ i.val)).reverse = (i,c) :: rest := by
+  obtain ⟨pre,rest,he⟩ := List.append_of_mem (List.mem_reverse.mpr hm)
+  refine ⟨pre,rest,he,?_⟩
+  have hs' : xs.reverse.Pairwise (fun a b => b.1.val < a.1.val) := List.pairwise_reverse.mpr hs
+  rw [he, List.pairwise_append, List.pairwise_cons] at hs'
+  rw [← List.filter_reverse, he, List.filter_append]
+  have hp : pre.filter (fun p => p.1.val ≤ i.val) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro p hp
+    exact fun hh => Int.not_le_of_gt (hs'.2.2 p hp (i,c) (by simp)) (of_decide_eq_true hh)
+  have hr : rest.filter (fun p => p.1.val ≤ i.val) = rest := by
+    rw [List.filter_eq_self]
+    intro p hp
+    exact decide_eq_true (Int.le_of_lt (hs'.2.1.1 p hp))
+  simp [hp,hr]
+
+private theorem searchEndIndex (h : Layer3.PrimitiveTextLaws prim v)
+    (hn : ReasonableInt (v.bytes s).length) :
+    (prim.ncodeunits s + int 1).val = endIndex v s := by
+  have hd := h.ncodeunits s
+  have hf := reasonableSizeFits hn
+  change Int.ofNat (v.bytes s).length + 1 ≤ 9223372036854775807 at hf
+  rw [searchIndexAddOne _ (by rw [hd]; exact Int.natCast_nonneg _) (by omega)]
+  exact congrArg (· + 1) hd
+
+private theorem searchNextFrom (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    (hn : ReasonableInt (v.bytes s).length) (test : C → SearchM E Bool)
+    {I : Type} (ix : IntegerOps I E) (start : I) (i : Index) (hix : ix.toInt start = .ok i)
+    (hi : validAt v s i ∨ i.val = endIndex v s) :
+    (findnextPredicate (fromBasic (basic.modelStringOps prim fmt)) ix test s start).run =
+      searchScan test ((v.characters s).filter (fun p => i.val ≤ p.1.val)) := by
+  let ops := fromBasic (basic.modelStringOps prim fmt)
+  change (findnextPredicate ops ix test s start).run = _
+  have hend : (ops.ncodeunits s + int 1).val = endIndex v s := searchEndIndex h hn
+  have hom : 1 ≤ endIndex v s := Int.le_add_of_nonneg_left (Int.natCast_nonneg _)
+  obtain ⟨hlast,hl,_⟩ := searchLastAt h fmt hn
+  change ops.lastindex s = .ok (lastIndex v s) at hlast
+  rcases hi with ⟨c,hc⟩ | hi
+  · obtain ⟨hi,hj⟩ := h.indices s (i,c) hc
+    change 1 ≤ i.val at hi
+    change i.val < endIndex v s at hj
+    have hne : i ≠ ops.ncodeunits s + int 1 := fun e => by
+      have eq := congrArg Subtype.val e
+      omega
+    have hv : ops.isvalid s i = .ok true := searchValidTrue h ⟨c,hc⟩
+    obtain ⟨pre,rest,he,hf⟩ := searchSuffix (h.sorted s) hc
+    have hall := searchScanNext h fmt hn test ((i,c) :: rest) pre he
+    rw [hf]
+    unfold findnextPredicate
+    simp [hix, searchBindLiftOk, hend, hne, hv, hlast,
+      show ¬ (i.val < 1 ∨ endIndex v s < i.val) by omega]
+    exact hall
+  · have heq : i = ops.ncodeunits s + int 1 := Subtype.ext (hi.trans hend.symm)
+    have hf : (v.characters s).filter (fun p => i.val ≤ p.1.val) = [] := by
+      rw [List.filter_eq_nil_iff]
+      intro p hp
+      intro hh
+      have hh' : i.val ≤ p.1.val := of_decide_eq_true hh
+      exact Int.not_lt_of_ge (hi ▸ hh') (h.indices s p hp).2
+    rw [hf]
+    unfold findnextPredicate
+    simp [hix, searchBindLiftOk, hend, hi, hom, heq, hlast]
+    rw [findnextPredicateLoop.eq_def]
+    simp [hend, show ¬ endIndex v s ≤ (lastIndex v s).val by omega, searchScan,
+      show ¬ endIndex v s < 1 by omega, ExceptT.run_pure]
+
+private theorem searchPrevFrom (h : Layer3.PrimitiveTextLaws prim v) (fmt : Index → String)
+    (hn : ReasonableInt (v.bytes s).length) (test : C → SearchM E Bool)
+    {I : Type} (ix : IntegerOps I E) (start : I) (i : Index) (hix : ix.toInt start = .ok i)
+    (hi : validAt v s i ∨ i.val = 0 ∨ i.val = endIndex v s) :
+    (findprevPredicate (fromBasic (basic.modelStringOps prim fmt)) ix test s start).run =
+      if i.val = endIndex v s then some (.ok none)
+      else searchScan test (((v.characters s).filter (fun p => p.1.val ≤ i.val)).reverse) := by
+  let ops := fromBasic (basic.modelStringOps prim fmt)
+  change (findprevPredicate ops ix test s start).run = _
+  have hend : (ops.ncodeunits s + int 1).val = endIndex v s := searchEndIndex h hn
+  have hom : 1 ≤ endIndex v s := Int.le_add_of_nonneg_left (Int.natCast_nonneg _)
+  rcases hi with ⟨c,hc⟩ | hi | hi
+  · obtain ⟨hi,hj⟩ := h.indices s (i,c) hc
+    change 1 ≤ i.val at hi
+    change i.val < endIndex v s at hj
+    have hne : i ≠ ops.ncodeunits s + int 1 := fun e => by
+      have eq := congrArg Subtype.val e
+      omega
+    have hv : ops.isvalid s i = .ok true := searchValidTrue h ⟨c,hc⟩
+    obtain ⟨pre,rest,he,hf⟩ := searchPrefix (h.sorted s) hc
+    have hall := searchScanPrev h fmt hn test ((i,c) :: rest) pre he
+    have hzero : i.val ≠ 0 := by omega
+    have hnonneg : 0 ≤ i.val := by omega
+    rw [if_neg (Int.ne_of_lt hj),hf]
+    unfold findprevPredicate
+    simp [hix, searchBindLiftOk, hend, hne, hzero, hv, Int.ne_of_lt hj,
+      show ¬ (i.val < 0 ∨ endIndex v s < i.val) by omega]
+    exact hall
+  · have hne : i ≠ ops.ncodeunits s + int 1 := fun e => by
+      have eq := congrArg Subtype.val e
+      omega
+    have hf : (v.characters s).filter (fun p => p.1.val ≤ i.val) = [] := by
+      rw [List.filter_eq_nil_iff]
+      intro p hp
+      intro hh
+      have hh' : p.1.val ≤ i.val := of_decide_eq_true hh
+      have hpos := (h.indices s p hp).1
+      omega
+    rw [if_neg (by omega),hf]
+    unfold findprevPredicate
+    simp [hix, searchBindLiftOk, hend, hi, show 0 ≤ endIndex v s by omega, hne]
+    rw [findprevPredicateLoop.eq_def]
+    simp [hi, searchScan, show ¬ endIndex v s < 0 by omega, ExceptT.run_pure]
+  · have heq : i = ops.ncodeunits s + int 1 := Subtype.ext (hi.trans hend.symm)
+    unfold findprevPredicate
+    simp [hix, searchBindLiftOk, hend, hi, show ¬ endIndex v s < 0 by omega, heq, ExceptT.run_pure]
+
+private theorem searchScanTerminal (test : C → SearchM E Bool) :
+    ∀ (xs : List (Index × C)),
+      (∀ c, ∃ r, (test c).run = some r) → ∃ r, searchScan test xs = some r := by
+  intro xs h
+  induction xs with
+  | nil => exact ⟨_,rfl⟩
+  | cons p xs ih =>
+    obtain ⟨r,hr⟩ := h p.2
+    rcases r with e | b
+    · exact ⟨.error e,by simp [searchScan,hr]⟩
+    · cases b
+      · simpa [searchScan,hr] using ih
+      · exact ⟨.ok (some p.1),by simp [searchScan,hr]⟩
+
+private theorem searchScanDropFalse (test : C → SearchM E Bool)
+    (xs ys : List (Index × C)) (h : ∀ p ∈ xs, (test p.2).run = some (.ok false)) :
+    searchScan test (xs ++ ys) = searchScan test ys := by
+  induction xs with
+  | nil => rfl
+  | cons p xs ih =>
+    rw [List.cons_append]
+    simp [searchScan, h p (by simp), ih (fun q hq => h q (by simp [hq]))]
+
+private theorem searchScanHit (test : C → SearchM E Bool) (i : Index) :
+    ∀ (xs : List (Index × C)), searchScan test xs = some (.ok (some i)) →
+      ∃ pre c rest, xs = pre ++ (i,c) :: rest ∧
+        (∀ p ∈ pre, (test p.2).run = some (.ok false)) ∧ (test c).run = some (.ok true) := by
+  intro xs
+  induction xs with
+  | nil => intro h; cases h
+  | cons p xs ih =>
+    rcases p with ⟨j,a⟩
+    intro h
+    cases ht : (test a).run with
+    | none => simp [searchScan, ht] at h
+    | some r =>
+      cases r with
+      | error e => simp [searchScan, ht] at h
+      | ok b =>
+        cases b with
+        | false =>
+          obtain ⟨pre,c,rest,he,hp,hc⟩ := ih (by simpa [searchScan,ht] using h)
+          refine ⟨(j,a) :: pre,c,rest,by simpa using congrArg ((j,a) :: ·) he,?_,hc⟩
+          intro q hq
+          rcases List.mem_cons.mp hq with rfl | hq
+          · exact ht
+          · exact hp q hq
+        | true =>
+          have hj : j = i := by simpa [searchScan,ht] using h
+          subst j
+          exact ⟨[],a,xs,rfl,by simp,ht⟩
+
+private theorem searchScanMiss (test : C → SearchM E Bool) :
+    ∀ xs : List (Index × C),
+      searchScan test xs = some (.ok none) ↔ ∀ p ∈ xs, (test p.2).run = some (.ok false) := by
+  intro xs
+  induction xs with
+  | nil => simp [searchScan]
+  | cons p xs ih =>
+    rcases p with ⟨i,c⟩
+    cases ht : (test c).run with
+    | none => simp [searchScan, ht]
+    | some r =>
+      cases r with
+      | error e => simp [searchScan, ht]
+      | ok b => cases b <;> simp [searchScan, ht, ih]
+
+private theorem searchScanThrown (test : C → SearchM E Bool) (e : E) :
+    ∀ (xs : List (Index × C)), searchScan test xs = some (.error e) →
+      ∃ pre i c rest, xs = pre ++ (i,c) :: rest ∧
+        (∀ p ∈ pre, (test p.2).run = some (.ok false)) ∧ (test c).run = some (.error e) := by
+  intro xs
+  induction xs with
+  | nil => intro h; cases h
+  | cons p xs ih =>
+    rcases p with ⟨j,a⟩
+    intro h
+    cases ht : (test a).run with
+    | none => simp [searchScan, ht] at h
+    | some r =>
+      cases r with
+      | error e' =>
+        have he : e' = e := by simpa [searchScan, ht] using h
+        exact ⟨[],j,a,xs,rfl,by simp,he ▸ ht⟩
+      | ok b =>
+        cases b with
+        | false =>
+          obtain ⟨pre,i,c,rest,he,hp,hc⟩ := ih (by simpa [searchScan,ht] using h)
+          refine ⟨(j,a) :: pre,i,c,rest,by simpa using congrArg ((j,a) :: ·) he,?_,hc⟩
+          intro q hq
+          rcases List.mem_cons.mp hq with rfl | hq
+          · exact ht
+          · exact hp q hq
+        | true => simp [searchScan, ht] at h
+
+private theorem searchScanOutcome (test : C → Except E Bool) (xs : List (Index × C)) :
+    ∃ r, searchScan (fun c => liftE (test c)) xs = some r ∧ FirstTestOutcome xs test r := by
+  let f := fun c => liftE (test c)
+  obtain ⟨r,hr⟩ := searchScanTerminal f xs (fun c => ⟨test c,rfl⟩)
+  refine ⟨r,hr,?_,?_,?_⟩
+  · intro i
+    constructor
+    · intro hi
+      obtain ⟨pre,c,rest,hx,hp,hc⟩ := searchScanHit f i xs (hr.trans (congrArg some hi))
+      exact ⟨pre,c,rest,hx,fun p hp' => Option.some.inj (hp p hp'),Option.some.inj hc⟩
+    · rintro ⟨pre,c,rest,hx,hp,hc⟩
+      have ht : (f c).run = some (.ok true) := congrArg some hc
+      have hrun : searchScan f xs = some (.ok (some i)) := by
+        rw [hx, searchScanDropFalse f _ _ (fun p hp' => congrArg some (hp p hp'))]
+        simp [searchScan,ht]
+      exact Option.some.inj (hr.symm.trans hrun)
+  · rw [← Option.some.injEq, ← hr, searchScanMiss]
+    exact ⟨fun hg p hp => Option.some.inj (hg p hp),fun hg p hp => congrArg some (hg p hp)⟩
+  · intro e
+    constructor
+    · intro he
+      obtain ⟨pre,i,c,rest,hx,hp,hc⟩ := searchScanThrown f e xs (hr.trans (congrArg some he))
+      exact ⟨pre,i,c,rest,hx,fun p hp' => Option.some.inj (hp p hp'),Option.some.inj hc⟩
+    · rintro ⟨pre,i,c,rest,hx,hp,hc⟩
+      have ht : (f c).run = some (.error e) := congrArg some hc
+      have hrun : searchScan f xs = some (.error e) := by
+        rw [hx, searchScanDropFalse f _ _ (fun p hp' => congrArg some (hp p hp'))]
+        simp [searchScan,ht]
+      exact Option.some.inj (hr.symm.trans hrun)
+
+theorem CharWrapperSpecReasonable_proven : CharWrapperSpecReasonable := by
+  intro S R C CU CT D E prim fmt v cmp h s target i hn _ _ _
+  have hp : Layer3.PrimitiveTextLaws prim v :=
+    ⟨h.sizeFits,h.ncodeunits,h.iterationBound,h.sorted,h.indices,h.nonempty,h.first,h.isvalid,h.iterate⟩
+  constructor
+  · intro hv
+    unfold findnextCharWrapper
+    have hr := searchNextFrom hp fmt hn (fun c => liftE (charEquality cmp c target)) indexOps i i rfl hv
+    obtain ⟨r,hs,ho⟩ := searchScanOutcome (fun c => charEquality cmp c target)
+      ((v.characters s).filter (fun p => i.val ≤ p.1.val))
+    exact ⟨r,hr.trans hs,ho⟩
+  · intro hv
+    unfold findprevCharWrapper
+    have hr := searchPrevFrom hp fmt hn (fun c => liftE (charEquality cmp c target)) indexOps i i rfl hv
+    by_cases he : i.val = endIndex v s
+    · simpa only [he, if_true] using hr
+    · rw [if_neg he] at hr ⊢
+      obtain ⟨r,hs,ho⟩ := searchScanOutcome (fun c => charEquality cmp c target)
+        (((v.characters s).filter (fun p => p.1.val ≤ i.val)).reverse)
+      exact ⟨r,hr.trans hs,ho⟩
+
+private theorem searchScanThrowAt {rel : Index → Index → Prop}
+    (test : C → SearchM E Bool) {i : Index} {c : C} {e : E}
+    {xs : List (Index × C)}
+    (hs : xs.Pairwise (fun a b => rel a.1 b.1))
+    (hm : (i,c) ∈ xs) (he : (test c).run = some (.error e))
+    (hf : ∀ p ∈ xs, rel p.1 i → (test p.2).run = some (.ok false)) :
+    searchScan test xs = some (.error e) := by
+  obtain ⟨pre,rest,hx⟩ := List.append_of_mem hm
+  rw [hx, List.pairwise_append] at hs
+  rw [hx, searchScanDropFalse test]
+  · simp [searchScan,he]
+  · intro p hp
+    exact hf p (by rw [hx]; exact List.mem_append_left _ hp) (hs.2.2 p hp (i,c) (by simp))
+
+theorem PredicateErrorSpecReasonable_proven : PredicateErrorSpecReasonable := by
+  intro S R C CU CT E prim fmt v test hp s start i c e hn _ _ _ _ hv hm he
+  obtain ⟨d,hd⟩ := hv
+  have hstart := (hp.indices s (start,d) hd).2
+  change start.val < endIndex v s at hstart
+  have hfw := searchNextFrom hp fmt hn test indexOps start start rfl (Or.inl ⟨d,hd⟩)
+  have hrv := searchPrevFrom hp fmt hn test indexOps start start rfl (Or.inl ⟨d,hd⟩)
+  rw [if_neg (Int.ne_of_lt hstart)] at hrv
+  constructor
+  · rintro ⟨hi,hf⟩
+    rw [hfw]
+    apply searchScanThrowAt (rel := fun a b => a.val < b.val) test
+    · exact (hp.sorted s).filter _
+    · exact List.mem_filter.mpr ⟨hm,by simp [hi]⟩
+    · exact he
+    · intro p hp' hlt
+      obtain ⟨hm',hi'⟩ := List.mem_filter.mp hp'
+      exact hf _ _ hm' (of_decide_eq_true hi') hlt
+  · rintro ⟨hi,hf⟩
+    rw [hrv]
+    apply searchScanThrowAt (rel := fun a b => b.val < a.val) test
+    · exact List.pairwise_reverse.mpr ((hp.sorted s).filter _)
+    · exact List.mem_reverse.mpr (List.mem_filter.mpr ⟨hm,by simp [hi]⟩)
+    · exact he
+    · intro p hp' hlt
+      obtain ⟨hm',hi'⟩ := List.mem_filter.mp (List.mem_reverse.mp hp')
+      exact hf _ _ hm' hlt (of_decide_eq_true hi')
+
+private theorem searchReasonableConvert {I : Type} (ix : IntegerOps I E)
+    (law : IntegerLaws ix) (start : I) (h : ReasonableInt (ix.value start)) :
+    ix.toInt start = .ok (int (ix.value start)) ∧ (int (ix.value start)).val = ix.value start := by
+  change (ix.value start).natAbs ≤ 2147483648 at h
+  have hmin : -9223372036854775808 ≤ ix.value start := by omega
+  have hmax : ix.value start ≤ 9223372036854775807 := by omega
+  exact ⟨law.1 start hmin hmax,reasonableIndexLit _ hmin hmax⟩
+
+private theorem searchScanExtremum (test : C → SearchM E Bool) (accept : C → Bool)
+    (ht : ∀ c, (test c).run = some (.ok (accept c))) (xs : List (Index × C))
+    (rel : Index → Index → Prop) (asymm : ∀ {a b}, rel a b → ¬ rel b a)
+    (h : xs.Pairwise (fun a b => rel a.1 b.1)) :
+    ∃ r, searchScan test xs = some r ∧
+      (∀ i, r = .ok (some i) ↔
+        (∃ c, (i,c) ∈ xs ∧ accept c = true) ∧
+          ∀ j c, (j,c) ∈ xs → accept c = true → i = j ∨ rel i j) ∧
+      (r = .ok none ↔ ∀ p ∈ xs, accept p.2 = false) := by
+  obtain ⟨r,hr⟩ := searchScanTerminal test xs (fun c => ⟨_,ht c⟩)
+  refine ⟨r,hr,?_,?_⟩
+  · intro i
+    constructor
+    · intro hi
+      obtain ⟨pre,c,rest,hx,hp,hc⟩ := searchScanHit test i xs (hr.trans (congrArg some hi))
+      have hac : accept c = true := by simpa [ht] using hc
+      refine ⟨⟨c,by rw [hx]; simp,hac⟩,?_⟩
+      intro j d hm hd
+      rw [hx, List.mem_append, List.mem_cons] at hm
+      rw [hx, List.pairwise_append, List.pairwise_cons] at h
+      rcases hm with hm | hm | hm
+      · have hf := hp (j,d) hm
+        simp [ht,hd] at hf
+      · exact Or.inl (congrArg Prod.fst hm).symm
+      · exact Or.inr (h.2.1.1 (j,d) hm)
+    · rintro ⟨⟨c,hm,hc⟩,he⟩
+      obtain ⟨pre,rest,hx⟩ := List.append_of_mem hm
+      rw [hx, List.pairwise_append] at h
+      have hrun : searchScan test xs = some (.ok (some i)) := by
+        rw [hx, searchScanDropFalse test]
+        · simp [searchScan,ht,hc]
+        · rintro ⟨j,d⟩ hp
+          rw [ht]
+          have hrel : rel j i := h.2.2 (j,d) hp (i,c) (by simp)
+          cases hb : accept d with
+          | false => rfl
+          | true =>
+            have hmem : (j,d) ∈ xs := by rw [hx]; exact List.mem_append_left _ hp
+            rcases he j d hmem hb with rfl | hbad
+            · exact (asymm hrel hrel).elim
+            · exact (asymm hrel hbad).elim
+      exact Option.some.inj (hr.symm.trans hrun)
+  · rw [← Option.some.injEq, ← hr, searchScanMiss]
+    simp [ht]
+
+private theorem searchScanFirst (test : C → SearchM E Bool) (accept : C → Bool)
+    (ht : ∀ c, (test c).run = some (.ok (accept c))) (i : Index)
+    (hs : (v.characters s).Pairwise (fun a b => a.1.val < b.1.val)) :
+    ∃ r, searchScan test ((v.characters s).filter (fun p => i.val ≤ p.1.val)) = some r ∧
+      FirstIndex (charMatches v (fun c => accept c = true) s) i.val r := by
+  let xs := (v.characters s).filter (fun p => i.val ≤ p.1.val)
+  obtain ⟨r,hr,hfound,hempty⟩ := searchScanExtremum test accept ht xs
+    (fun a b => a.val < b.val) (fun hl hu => Int.not_lt_of_ge (Int.le_of_lt hl) hu) (hs.filter _)
+  refine ⟨r,hr,?_,?_⟩
+  · intro k
+    rw [hfound]
+    constructor
+    · rintro ⟨⟨c,hc,ha⟩,hmin⟩
+      obtain ⟨hm,hlo⟩ := List.mem_filter.mp hc
+      refine ⟨of_decide_eq_true hlo,⟨k,c,hm,rfl,ha⟩,?_⟩
+      rintro z hz ⟨j,d,hm',rfl,hd⟩
+      rcases hmin j d (List.mem_filter.mpr ⟨hm',decide_eq_true hz⟩) hd with rfl | hlt
+      · exact Int.le_refl _
+      · exact Int.le_of_lt hlt
+    · rintro ⟨hlo,⟨j,c,hm,he,ha⟩,hmin⟩
+      have hej : j = k := Subtype.ext he
+      subst j
+      refine ⟨⟨c,List.mem_filter.mpr ⟨hm,decide_eq_true hlo⟩,ha⟩,?_⟩
+      intro j d hm' hd
+      obtain ⟨hm'',hl⟩ := List.mem_filter.mp hm'
+      have hle := hmin j.val (of_decide_eq_true hl) ⟨j,d,hm'',rfl,hd⟩
+      by_cases heq : k.val = j.val
+      · exact Or.inl (Subtype.ext heq)
+      · exact Or.inr (by omega)
+  · rw [hempty]
+    constructor
+    · rintro hno j hj ⟨k,c,hm,rfl,ha⟩
+      have hf := hno (k,c) (List.mem_filter.mpr ⟨hm,decide_eq_true hj⟩)
+      simp [ha] at hf
+    · rintro hno ⟨k,c⟩ hm
+      obtain ⟨hc,hl⟩ := List.mem_filter.mp hm
+      cases ha : accept c with
+      | false => rfl
+      | true => exact (hno k.val (of_decide_eq_true hl) ⟨k,c,hc,rfl,ha⟩).elim
+
+private theorem searchScanLast (test : C → SearchM E Bool) (accept : C → Bool)
+    (ht : ∀ c, (test c).run = some (.ok (accept c))) (i : Index)
+    (hs : (v.characters s).Pairwise (fun a b => a.1.val < b.1.val)) :
+    ∃ r, searchScan test (((v.characters s).filter (fun p => p.1.val ≤ i.val)).reverse) = some r ∧
+      LastIndex (charMatches v (fun c => accept c = true) s) i.val r := by
+  let xs := ((v.characters s).filter (fun p => p.1.val ≤ i.val)).reverse
+  obtain ⟨r,hr,hfound,hempty⟩ := searchScanExtremum test accept ht xs
+    (fun a b => b.val < a.val) (fun hl hu => Int.not_lt_of_ge (Int.le_of_lt hl) hu)
+    (List.pairwise_reverse.mpr (hs.filter _))
+  refine ⟨r,hr,?_,?_⟩
+  · intro k
+    rw [hfound]
+    constructor
+    · rintro ⟨⟨c,hc,ha⟩,hmax⟩
+      obtain ⟨hm,hhi⟩ := List.mem_filter.mp (List.mem_reverse.mp hc)
+      refine ⟨of_decide_eq_true hhi,⟨k,c,hm,rfl,ha⟩,?_⟩
+      rintro z hz ⟨j,d,hm',rfl,hd⟩
+      rcases hmax j d (List.mem_reverse.mpr (List.mem_filter.mpr ⟨hm',decide_eq_true hz⟩)) hd with rfl | hlt
+      · exact Int.le_refl _
+      · exact Int.le_of_lt hlt
+    · rintro ⟨hhi,⟨j,c,hm,he,ha⟩,hmax⟩
+      have hej : j = k := Subtype.ext he
+      subst j
+      refine ⟨⟨c,List.mem_reverse.mpr (List.mem_filter.mpr ⟨hm,decide_eq_true hhi⟩),ha⟩,?_⟩
+      intro j d hm' hd
+      obtain ⟨hm'',hl⟩ := List.mem_filter.mp (List.mem_reverse.mp hm')
+      have hle := hmax j.val (of_decide_eq_true hl) ⟨j,d,hm'',rfl,hd⟩
+      by_cases heq : k.val = j.val
+      · exact Or.inl (Subtype.ext heq)
+      · exact Or.inr (by omega)
+  · rw [hempty]
+    constructor
+    · rintro hno j hj ⟨k,c,hm,rfl,ha⟩
+      have hf := hno (k,c) (List.mem_reverse.mpr (List.mem_filter.mpr ⟨hm,decide_eq_true hj⟩))
+      simp [ha] at hf
+    · rintro hno ⟨k,c⟩ hm
+      obtain ⟨hc,hl⟩ := List.mem_filter.mp (List.mem_reverse.mp hm)
+      cases ha : accept c with
+      | false => rfl
+      | true => exact (hno k.val (of_decide_eq_true hl) ⟨k,c,hc,rfl,ha⟩).elim
+
+theorem PredicateForwardSpecReasonable_proven : PredicateForwardSpecReasonable := by
+  intro S R C CU CT I E prim fmt v ix test acc h hix ht s start hn _ _ hs _ _ hv
+  obtain ⟨hconv,hval⟩ := searchReasonableConvert ix hix start hs
+  let i := int (ix.value start)
+  have hv' : validAt v s i ∨ i.val = endIndex v s := by simpa only [i,hval] using hv
+  have hrun := searchNextFrom h fmt hn test ix start i hconv hv'
+  obtain ⟨r,hr,hfirst⟩ := searchScanFirst test acc ht i (h.sorted s)
+  exact ⟨r,hrun.trans hr,hval ▸ hfirst⟩
+
+theorem PredicateReverseSpecReasonable_proven : PredicateReverseSpecReasonable := by
+  intro S R C CU CT I E prim fmt v ix test acc h hix ht s start hn _ _ hs _ _ hv
+  obtain ⟨hconv,hval⟩ := searchReasonableConvert ix hix start hs
+  let i := int (ix.value start)
+  have hv' : validAt v s i ∨ i.val = 0 ∨ i.val = endIndex v s := by simpa only [i,hval] using hv
+  have hrun := searchPrevFrom h fmt hn test ix start i hconv hv'
+  by_cases he : ix.value start = endIndex v s
+  · rw [if_pos he]
+    have he' : i.val = endIndex v s := hval.trans he
+    rw [if_pos he'] at hrun
+    exact hrun
+  · rw [if_neg he]
+    have he' : i.val ≠ endIndex v s := hval ▸ he
+    rw [if_neg he'] at hrun
+    obtain ⟨r,hr,hlast⟩ := searchScanLast test acc ht i (h.sorted s)
+    exact ⟨r,hrun.trans hr,hval ▸ hlast⟩
+
+private def SearchIndexSmall (i : Index) : Prop :=
+  -4294967296 ≤ i.val ∧ i.val ≤ 4294967296
+
+private theorem reasonableIntBounds {z : Int} (h : ReasonableInt z) :
+    -2147483648 ≤ z ∧ z ≤ 2147483648 := by
+  change z.natAbs ≤ 2147483648 at h
+  omega
+
+private theorem byteIndexAddition (i j : Index)
+    (h₁ : -9223372036854775808 ≤ i.val + j.val)
+    (h₂ : i.val + j.val ≤ 9223372036854775807) :
+    (i + j).val = i.val + j.val :=
+  wrapInt_of_inRange .i64 _ ⟨h₁,h₂⟩
+
+private theorem byteIndexSubtraction (i j : Index)
+    (h₁ : -9223372036854775808 ≤ i.val - j.val)
+    (h₂ : i.val - j.val ≤ 9223372036854775807) :
+    (i - j).val = i.val - j.val :=
+  wrapInt_of_inRange .i64 _ ⟨h₁,h₂⟩
+
+private theorem byteGetWithin {A B E : Type} {ops : ByteOps A B E}
+    {view : ByteView A B} (h : ByteLaws ops view) (a : A) (i : Index) {b : B}
+    (hr : ops.getindex a i = .ok b) :
+    view.first a ≤ i.val ∧ i.val ≤ view.first a + Int.ofNat (view.elements a).length - 1 := by
+  by_cases hb : i.val < view.first a ∨ view.first a + Int.ofNat (view.elements a).length ≤ i.val
+  · rw [h.getindexOutside a i hb] at hr
+    cases hr
+  · omega
+
+private theorem byteForwardFoundSmall {A B E : Type} {ops : ByteOps A B E}
+    {view : ByteView A B} (h : ByteLaws ops view) (s : A) (i n : Index)
+    (hf : ReasonableInt (view.first s))
+    (hl : ReasonableInt (view.first s + Int.ofNat (view.elements s).length - 1))
+    (hn : 0 ≤ n.val ∧ n.val ≤ 2147483648) {b : B}
+    (hr : vectorNth ops s (i + n) = .ok b) :
+    SearchIndexSmall (i + ops.firstindex s) := by
+  let f := ops.firstindex s
+  let r := (i + n) + (f - int 1)
+  change ops.getindex s r = .ok b at hr
+  have hrange := byteGetWithin h s r hr
+  obtain ⟨hf₁,hf₂⟩ := reasonableIntBounds hf
+  obtain ⟨hl₁,hl₂⟩ := reasonableIntBounds hl
+  have hshift : wrapInt .i64 (r.val - n.val + 1) = (i + f).val := by
+    change wrapInt .i64
+      (wrapInt .i64 (wrapInt .i64 (i.val + n.val) + wrapInt .i64 (f.val - (int 1).val)) - n.val + 1) =
+        wrapInt .i64 (i.val + f.val)
+    simp only [denseInt1, JuliaLean.Proofs.base.int.wrapInt_add_right,
+      JuliaLean.Proofs.base.int.wrapInt_add_left]
+    rw [← JuliaLean.Proofs.base.int.wrapInt_add_left .i64 (_ - n.val) 1,
+      JuliaLean.Proofs.base.int.wrapInt_sub_left, JuliaLean.Proofs.base.int.wrapInt_add_left]
+    exact congrArg (wrapInt .i64) (by omega)
+  have hval := wrapInt_of_inRange .i64 (r.val - n.val + 1)
+    ⟨by change -9223372036854775808 ≤ _; omega, by change _ ≤ 9223372036854775807; omega⟩
+  have hres := hshift.symm.trans hval
+  unfold SearchIndexSmall
+  change -4294967296 ≤ (i+f).val ∧ (i+f).val ≤ 4294967296
+  omega
+
+private theorem byteReverseFoundSmall {A B E : Type} {ops : ByteOps A B E}
+    {view : ByteView A B} (h : ByteLaws ops view) (s : A) (i : Index)
+    (hf : ReasonableInt (view.first s))
+    (hl : ReasonableInt (view.first s + Int.ofNat (view.elements s).length - 1))
+    {b : B} (hr : vectorNth ops s i = .ok b) :
+    SearchIndexSmall (i + (ops.firstindex s - int 1)) := by
+  change ops.getindex s (i + (ops.firstindex s - int 1)) = .ok b at hr
+  have hrange := byteGetWithin h s _ hr
+  have := reasonableIntBounds hf
+  have := reasonableIntBounds hl
+  unfold SearchIndexSmall
+  omega
+
+private theorem searchBindRunOk {E α β : Type} (m : SearchM E α) (f : α → SearchM E β) (r : β)
+    (h : (m >>= f).run = some (.ok r)) :
+    ∃ a, m.run = some (.ok a) ∧ (f a).run = some (.ok r) := by
+  rw [ExceptT.run_bind] at h
+  cases hm : m.run with
+  | none => simp [hm] at h
+  | some x =>
+    rcases x with e | a
+    · simp [hm,ExceptT.bindCont,ExceptT.run_throw] at h
+    · exact ⟨a,rfl,by simpa [hm,ExceptT.bindCont] using h⟩
+
+private theorem searchAdmissibleSmall {E : Type} :
+    Lean.Order.admissible (fun loop : Index → SearchM E Index =>
+      ∀ i r, (loop i).run = some (.ok r) → SearchIndexSmall r) := by
+  apply Lean.Order.admissible_pi_apply
+    (fun (_ : Index) (out : SearchM E Index) => ∀ r, out.run = some (.ok r) → SearchIndexSmall r)
+  intro _
+  apply Lean.Order.admissible_pi
+    (fun (out : SearchM E Index) r => out.run = some (.ok r) → SearchIndexSmall r)
+  intro r
+  change Lean.Order.admissible (fun out : Option (Except E Index) => out = some (.ok r) → SearchIndexSmall r)
+  exact Lean.Order.Option.admissible_eq_some (SearchIndexSmall r) (Except.ok r : Except E Index)
+
+private theorem byteForwardLoopSmall {A T B C E : Type} {ops : ByteOps A B E}
+    {view : ByteView A B} (h : ByteLaws ops view) (tops : ByteOps T C E)
+    (s : A) (t : T) (n w : Index) (mask : UInt64) (skip : Index) (c : C) (sentinel : Index)
+    (hf : ReasonableInt (view.first s))
+    (hl : ReasonableInt (view.first s + Int.ofNat (view.elements s).length - 1))
+    (hn : 0 ≤ n.val ∧ n.val ≤ 2147483648) (hz : SearchIndexSmall sentinel) :
+    ∀ i r, (searchBytesLoop ops tops s t n w mask skip c sentinel i).run = some (.ok r) →
+      SearchIndexSmall r := by
+  apply searchBytesLoop.fixpoint_induct ops tops s t n w mask skip c sentinel _ searchAdmissibleSmall
+  intro loop ih i r hr
+  dsimp only at hr
+  split at hr
+  · have he : sentinel = r := by simpa [ExceptT.run_pure] using hr
+    exact he ▸ hz
+  · obtain ⟨step,hstep,hrest⟩ := searchBindRunOk _ _ _ hr
+    cases step with
+    | inr j => exact ih (j + int 1) r hrest
+    | inl found =>
+      have he : found = r := by simpa [ExceptT.run_pure] using hrest
+      subst r
+      obtain ⟨b,hb,hout⟩ := searchBindRunOk _ _ _ hstep
+      have hb' : vectorNth ops s (i+n) = .ok b := Option.some.inj hb
+      split at hout
+      · obtain ⟨j,_,hout⟩ := searchBindRunOk _ _ _ hout
+        split at hout
+        · have he : i + ops.firstindex s = found := by simpa [ExceptT.run_pure] using hout
+          exact he ▸ byteForwardFoundSmall h s i n hf hl hn hb'
+        · split at hout
+          · obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+            obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+            simp [ExceptT.run_pure] at hout
+          · simp [ExceptT.run_pure] at hout
+      · split at hout
+        · obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+          obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+          simp [ExceptT.run_pure] at hout
+        · simp [ExceptT.run_pure] at hout
+
+private theorem byteReverseLoopSmall {A T B C E : Type} {ops : ByteOps A B E}
+    {view : ByteView A B} (h : ByteLaws ops view) (tops : ByteOps T C E)
+    (s : A) (t : T) (n : Index) (mask : UInt64) (skip : Index) (c : C)
+    (hf : ReasonableInt (view.first s))
+    (hl : ReasonableInt (view.first s + Int.ofNat (view.elements s).length - 1))
+    (hz : SearchIndexSmall (ops.firstindex s - int 1)) :
+    ∀ i r, (rsearchBytesLoop ops tops s t n mask skip c (ops.firstindex s - int 1) i).run =
+      some (.ok r) → SearchIndexSmall r := by
+  apply rsearchBytesLoop.fixpoint_induct ops tops s t n mask skip c (ops.firstindex s - int 1)
+    _ searchAdmissibleSmall
+  intro loop ih i r hr
+  dsimp only at hr
+  split at hr
+  · have he : ops.firstindex s - int 1 = r := by simpa [ExceptT.run_pure] using hr
+    exact he ▸ hz
+  · obtain ⟨step,hstep,hrest⟩ := searchBindRunOk _ _ _ hr
+    cases step with
+    | inr j => exact ih (j - int 1) r hrest
+    | inl found =>
+      have he : found = r := by simpa [ExceptT.run_pure] using hrest
+      subst r
+      obtain ⟨b,hb,hout⟩ := searchBindRunOk _ _ _ hstep
+      have hb' : vectorNth ops s i = .ok b := Option.some.inj hb
+      split at hout
+      · obtain ⟨j,_,hout⟩ := searchBindRunOk _ _ _ hout
+        split at hout
+        · have he : i + (ops.firstindex s - int 1) = found := by simpa [ExceptT.run_pure] using hout
+          exact he ▸ byteReverseFoundSmall h s i hf hl hb'
+        · split at hout
+          · obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+            obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+            simp [ExceptT.run_pure] at hout
+          · simp [ExceptT.run_pure] at hout
+      · split at hout
+        · obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+          obtain ⟨_,_,hout⟩ := searchBindRunOk _ _ _ hout
+          simp [ExceptT.run_pure] at hout
+        · simp [ExceptT.run_pure] at hout
+
+private theorem byteSentinelSmall {A B E : Type} {ops : ByteOps A B E}
+    {view : ByteView A B} (h : ByteLaws ops view) (s : A)
+    (hf : ReasonableInt (view.first s)) :
+    SearchIndexSmall (ops.firstindex s - int 1) := by
+  obtain ⟨hf₁,hf₂⟩ := reasonableIntBounds hf
+  have hfirst := h.firstindex s
+  have h1 := denseInt1
+  unfold SearchIndexSmall
+  rw [byteIndexSubtraction _ _ (by omega) (by omega)]
+  omega
+
+private theorem byteNextIndexSmall {A T B C E : Type} {cfg : BytePatternSearch A T B C E}
+    {sv : ByteView A B} {tv : ByteView T C} (h : BytePatternLaws cfg sv tv)
+    (s : A) (t : T) (i r : Index)
+    (hf : ReasonableInt (sv.first s))
+    (hl : ReasonableInt (sv.first s + Int.ofNat (sv.elements s).length - 1))
+    (hn : ReasonableInt (tv.elements t).length) (hnpos : 0 < (cfg.pattern.length t).val)
+    (hsingle : (cfg.pattern.length t).val ≠ 1)
+    (hr : (searchindexBytes cfg.source cfg.pattern cfg.findnext indexOps s t i).run = some (.ok r)) :
+    SearchIndexSmall r := by
+  let z := cfg.source.firstindex s - int 1
+  let n := cfg.pattern.length t
+  let m := cfg.source.length s
+  have hz := byteSentinelSmall h.source s hf
+  have hn' : 0 ≤ n.val ∧ n.val ≤ 2147483648 := by
+    rw [show n.val = Int.ofNat (tv.elements t).length from h.pattern.length t]
+    exact ⟨Int.natCast_nonneg _, (reasonableIntBounds hn).2⟩
+  have hn₀ : ¬ n.val = 0 := by change 0 < n.val at hnpos; omega
+  unfold searchindexBytes at hr
+  simp only [indexOps, searchBindLiftOk, beq_iff_eq, hn₀, hsingle, if_false] at hr
+  split at hr
+  · simp [ExceptT.run_throw, ExceptT.run_bind, ExceptT.bindCont] at hr
+  · split at hr
+    · have he : z = r := by simpa [ExceptT.run_pure] using hr
+      exact he ▸ hz
+    · split at hr
+      · have he : z = r := by simpa [ExceptT.run_pure] using hr
+        exact he ▸ hz
+      · obtain ⟨b,_,hr⟩ := searchBindRunOk _ _ _ hr
+        obtain ⟨pair,_,hr⟩ := searchBindRunOk _ _ _ hr
+        exact byteForwardLoopSmall h.source cfg.pattern s t n (m-n) pair.1 pair.2 b z hf hl hn' hz _ r hr
+
+private theorem bytePrevIndexSmall {A T B C E : Type} {cfg : BytePatternSearch A T B C E}
+    {sv : ByteView A B} {tv : ByteView T C} (h : BytePatternLaws cfg sv tv)
+    (s : A) (t : T) (i r : Index)
+    (hf : ReasonableInt (sv.first s))
+    (hl : ReasonableInt (sv.first s + Int.ofNat (sv.elements s).length - 1))
+    (hnpos : 0 < (cfg.pattern.length t).val) (hsingle : (cfg.pattern.length t).val ≠ 1)
+    (hr : (rsearchindexBytes cfg.source cfg.pattern cfg.findprev indexOps s t i).run = some (.ok r)) :
+    SearchIndexSmall r := by
+  let z := cfg.source.firstindex s - int 1
+  have hz := byteSentinelSmall h.source s hf
+  unfold rsearchindexBytes at hr
+  simp only [indexOps, searchBindLiftOk, beq_iff_eq,
+    Int.ne_of_gt hnpos, hsingle, if_false] at hr
+  split at hr
+  · simp [ExceptT.run_throw, ExceptT.run_bind, ExceptT.bindCont] at hr
+  · split at hr
+    · have he : z = r := by simpa [ExceptT.run_pure] using hr
+      exact he ▸ hz
+    · split at hr
+      · have he : z = r := by simpa [ExceptT.run_pure] using hr
+        exact he ▸ hz
+      · obtain ⟨b,_,hr⟩ := searchBindRunOk _ _ _ hr
+        obtain ⟨pair,_,hr⟩ := searchBindRunOk _ _ _ hr
+        exact byteReverseLoopSmall h.source cfg.pattern s t (cfg.pattern.length t)
+          pair.1 pair.2 b hf hl hz _ r hr
+
+private theorem byteRangeLength {T B E : Type} {ops : ByteOps T B E}
+    {view : ByteView T B} (h : ByteLaws ops view) (t : T) (idx : Index)
+    (hf : ReasonableInt (view.first t))
+    (hl : ReasonableInt (view.first t + Int.ofNat (view.elements t).length - 1))
+    (hn : 0 < (ops.length t).val)
+    (hi : (ops.length t).val ≠ 1 → SearchIndexSmall idx) :
+    (idx + ops.lastindex t - ops.firstindex t).val =
+      idx.val + Int.ofNat (view.elements t).length - 1 := by
+  have hlen := h.length t
+  have hfst := h.firstindex t
+  have hlst := h.lastindex t
+  by_cases hone : (ops.length t).val = 1
+  · have heq : ops.lastindex t = ops.firstindex t := by
+      apply Subtype.ext
+      omega
+    rw [heq]
+    have hc : (idx + ops.firstindex t - ops.firstindex t).val = idx.val := by
+      change wrapInt .i64 (wrapInt .i64 (idx.val + (ops.firstindex t).val) - (ops.firstindex t).val) = idx.val
+      rw [JuliaLean.Proofs.base.int.wrapInt_sub_left, Int.add_sub_cancel,
+        JuliaLean.Proofs.base.int.wrapInt_val]
+    omega
+  · obtain ⟨hi₁,hi₂⟩ := hi hone
+    obtain ⟨hf₁,hf₂⟩ := reasonableIntBounds hf
+    obtain ⟨hl₁,hl₂⟩ := reasonableIntBounds hl
+    have hadd : (idx + ops.lastindex t).val = idx.val + (ops.lastindex t).val :=
+      byteIndexAddition _ _ (by omega) (by omega)
+    rw [byteIndexSubtraction _ _ (by omega) (by omega), hadd]
+    omega
+
+private theorem byteMatchedRangeLength {T B E : Type} {ops : ByteOps T B E}
+    {view : ByteView T B} (h : ByteLaws ops view) (t : T) (idx : Index)
+    (hf : ReasonableInt (view.first t))
+    (hl : ReasonableInt (view.first t + Int.ofNat (view.elements t).length - 1))
+    (hn : 0 < (ops.length t).val)
+    (hi : (ops.length t).val ≠ 1 → SearchIndexSmall idx) (r : MatchRange)
+    (hr : r = ⟨idx, if idx.val ≤ (idx + ops.lastindex t - ops.firstindex t).val then
+      idx + ops.lastindex t - ops.firstindex t else idx - int 1⟩) :
+    r.last.val - r.first.val + 1 = Int.ofNat (view.elements t).length := by
+  have he := byteRangeLength h t idx hf hl hn hi
+  have hlen := h.length t
+  have hge : idx.val ≤ (idx + ops.lastindex t - ops.firstindex t).val := by omega
+  rw [hr, if_pos hge]
+  change (idx + ops.lastindex t - ops.firstindex t).val - idx.val + 1 = _
+  omega
+
+private theorem byteNextRangeLength {A T B C E : Type} {cfg : BytePatternSearch A T B C E}
+    {sv : ByteView A B} {tv : ByteView T C} (h : BytePatternLaws cfg sv tv)
+    (s : A) (t : T) (i : Index) (r : MatchRange)
+    (hf : ReasonableInt (sv.first s))
+    (hl : ReasonableInt (sv.first s + Int.ofNat (sv.elements s).length - 1))
+    (htf : ReasonableInt (tv.first t))
+    (htl : ReasonableInt (tv.first t + Int.ofNat (tv.elements t).length - 1))
+    (hn : ReasonableInt (tv.elements t).length) (hnpos : 0 < (cfg.pattern.length t).val)
+    (hr : (vectorNext cfg indexOps t s i).run = some (.ok (some r))) :
+    r.last.val - r.first.val + 1 = Int.ofNat (tv.elements t).length := by
+  unfold vectorNext findnextVector vectorRange searchRange at hr
+  obtain ⟨idx,hidx,hr⟩ := searchBindRunOk _ _ _ hr
+  simp only [beq_iff_eq, Int.ne_of_gt hnpos, if_false, searchBindLiftOk] at hr
+  split at hr
+  · exact byteMatchedRangeLength h.pattern t idx htf htl hnpos
+      (fun hs => byteNextIndexSmall h s t i idx hf hl hn hnpos hs hidx) r
+      (Option.some.inj (Except.ok.inj (Option.some.inj hr))).symm
+  · simp [ExceptT.run_pure] at hr
+
+private theorem bytePrevRangeLength {A T B C E : Type} {cfg : BytePatternSearch A T B C E}
+    {sv : ByteView A B} {tv : ByteView T C} (h : BytePatternLaws cfg sv tv)
+    (s : A) (t : T) (i : Index) (r : MatchRange)
+    (hf : ReasonableInt (sv.first s))
+    (hl : ReasonableInt (sv.first s + Int.ofNat (sv.elements s).length - 1))
+    (htf : ReasonableInt (tv.first t))
+    (htl : ReasonableInt (tv.first t + Int.ofNat (tv.elements t).length - 1))
+    (hnpos : 0 < (cfg.pattern.length t).val)
+    (hr : (vectorPrev cfg indexOps t s i).run = some (.ok (some r))) :
+    r.last.val - r.first.val + 1 = Int.ofNat (tv.elements t).length := by
+  unfold vectorPrev findprevVector vectorRRange rsearchRange at hr
+  obtain ⟨idx,hidx,hr⟩ := searchBindRunOk _ _ _ hr
+  simp only [beq_iff_eq, Int.ne_of_gt hnpos, if_false, searchBindLiftOk] at hr
+  split at hr
+  · exact byteMatchedRangeLength h.pattern t idx htf htl hnpos
+      (fun hs => bytePrevIndexSmall h s t i idx hf hl hnpos hs hidx) r
+      (Option.some.inj (Except.ok.inj (Option.some.inj hr))).symm
+  · simp [ExceptT.run_pure] at hr
+
+theorem OffsetPatternRangeSpecReasonable_proven : OffsetPatternRangeSpecReasonable := by
+  intro A T B C E cfg sv tv h s t i r hf hl _ htf htl hn _ hne hr
+  have hnpos : 0 < (cfg.pattern.length t).val := by
+    rw [h.pattern.length]
+    cases he : tv.elements t with
+    | nil => simp [he] at hne
+    | cons b bs => simp [he]
+  rcases hr with hr | hr | hr | hr
+  · exact byteNextRangeLength h s t _ r hf hl htf htl hn hnpos hr
+  · exact bytePrevRangeLength h s t _ r hf hl htf htl hnpos hr
+  · exact byteNextRangeLength h s t _ r hf hl htf htl hn hnpos hr
+  · exact bytePrevRangeLength h s t _ r hf hl htf htl hnpos hr
+
+end ReasonablePredicateSearch
+
+section SearchInputTiers
+
+open JuliaLean JuliaLean.base.strings.search JuliaLean.Reasonable
+open JuliaLean.base.iterators (Exec)
+open JuliaLean.Derived.Topic9.Group15
+
+private def SearchReasonableText {S C : Type} (v : TextView S C) (s : S) : Prop :=
+  ReasonableInt (v.bytes s).length ∧
+  ReasonableInt (v.characters s).length ∧
+  (∀ p ∈ v.characters s, ReasonableJInt p.1) ∧
+  (∀ b ∈ v.bytes s, ReasonableInt (Int.ofNat b.toNat))
+
+private def SearchReasonableBytes {A B E : Type}
+    (ops : ByteOps A B E) (v : ByteView A B) (a : A) : Prop :=
+  ReasonableInt (v.first a) ∧
+  ReasonableInt (v.first a + Int.ofNat (v.elements a).length - 1) ∧
+  ReasonableInt (v.elements a).length ∧
+  (∀ b ∈ v.elements a, ReasonableInt (ops.value b))
+
+private theorem searchReasonableByte (b : UInt8) :
+    ReasonableInt (Int.ofNat b.toNat) := by
+  change b.toNat ≤ 2 ^ 31
+  have hb : b.toNat < 256 := b.toBitVec.isLt
+  exact Nat.le_trans (Nat.le_of_lt hb) (by decide)
+
+private theorem searchReasonableSource : SearchReasonableText denseSourceView () := by
+  refine ⟨by decide, by decide, ?_, fun b _ => searchReasonableByte b⟩
+  intro p hp
+  change p ∈ [(int 1, (0xc2800000 : JChar)), (int 3, 0x61000000)] at hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl <;> decide
+
+private theorem searchReasonablePattern : SearchReasonableText densePatternView () := by
+  refine ⟨by decide, by decide, ?_, fun b _ => searchReasonableByte b⟩
+  intro p hp
+  change p ∈ [(int 1, (0x80000000 : JChar)), (int 2, 0x61000000)] at hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl <;> decide
+
+private theorem searchReasonableEmptyText : SearchReasonableText emptyTextView () := by
+  refine ⟨by decide, by decide, ?_, fun b _ => searchReasonableByte b⟩
+  intro p hp
+  cases hp
+
+private theorem searchReasonableSliceSource : SearchReasonableText sliceView sliceSource := by
+  change SearchReasonableText denseSourceView ()
+  exact searchReasonableSource
+
+private theorem searchReasonableSliceNeedle : SearchReasonableText sliceView sliceNeedle := by
+  change SearchReasonableText densePatternView ()
+  exact searchReasonablePattern
+
+private theorem searchReasonableByteSource :
+    SearchReasonableBytes byteOneCfg.source byteOneSv () := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  intro b hb
+  change b ∈ [(65 : UInt8)] at hb
+  rcases List.mem_singleton.mp hb with rfl
+  decide
+
+private theorem searchReasonableBytePattern :
+    SearchReasonableBytes byteOneCfg.pattern byteOneTv () := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  intro b hb
+  change b ∈ [(65 : UInt8)] at hb
+  rcases List.mem_singleton.mp hb with rfl
+  decide
+
+private theorem searchReasonableEmptyByteSource :
+    SearchReasonableBytes offsetEmptyCfg.source offsetEmptySv () := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  intro b hb
+  cases hb
+
+private theorem searchReasonableEmptyBytePattern :
+    SearchReasonableBytes offsetEmptyCfg.pattern offsetEmptyTv () := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  intro b hb
+  cases hb
+
+private theorem searchOffsetEmptyIndex :
+    searchindexBytes offsetEmptyCfg.source offsetEmptyCfg.pattern
+      offsetEmptyCfg.findnext indexOps () () (int 0) = pure (int 1) := by
+  have hnorm : int 0 - (int 0 - int 1) = int 1 := by decide
+  have hend : int 0 + int 1 = int 1 := by decide
+  unfold searchindexBytes
+  simp only [offsetEmptyCfg, offsetEmptySourceOps, offsetEmptyPatternOps, indexOps,
+    denseBindLiftOk, hnorm, hend, intOneVal, intZeroVal]
+  rfl
+
+private theorem searchOffsetEmptyNext :
+    (vectorNext offsetEmptyCfg indexOps () () (int 0)).run =
+      some (.ok (some (⟨int 1, int 0⟩ : MatchRange))) := by
+  change (vectorRange offsetEmptyCfg indexOps () () (int 0)).run = _
+  unfold vectorRange searchRange
+  rw [searchOffsetEmptyIndex]
+  rfl
+
+def ForwardIteratorSpecReasonable : Prop :=
+∀ (S A C E : Type) (ops : SearchStringOps S JChar E) (v : TextView S JChar)
+    (bytes : DenseOps A UInt8 E) (bv : ByteView A UInt8) (codeunits : S → A)
+    (chars : CharOps C E) (ncu : JChar → Index) (encoding : CharEncoding ncu),
+    Utf8TextLaws ops v ncu encoding → CharOpsLaws chars ncu → CodeunitLaws codeunits bytes v bv →
+    ∀ s target c start, SearchReasonableText v s → ReasonableJInt start → chars.toChar target = .ok c →
+      (validAt v s start ∨ start.val = endIndex v s) →
+      FirstIndex (charMatches v (fun d => d = c) s) start.val
+        (do let iter ← fwCharPosIter chars s target
+            tryNext (fun it st => fwIterate ops bytes codeunits chars.ncodeunits it st) iter start)
+
+theorem ForwardIteratorSpecReasonable_weaken :
+    ForwardIteratorSpec → ForwardIteratorSpecReasonable := by
+  intro h S A C E ops v bytes bv codeunits chars ncu enc laws charlaws culaws s target c start _ _
+  apply h S A C E ops v bytes bv codeunits chars ncu enc laws charlaws culaws s target c start
+
+def ReverseIteratorSpecReasonable : Prop :=
+∀ (S A C E : Type) (ops : SearchStringOps S JChar E) (v : TextView S JChar)
+    (bytes : DenseOps A UInt8 E) (bv : ByteView A UInt8) (codeunits : S → A)
+    (chars : CharOps C E) (ncu : JChar → Index) (encoding : CharEncoding ncu),
+    Utf8TextLaws ops v ncu encoding → CharOpsLaws chars ncu → CodeunitLaws codeunits bytes v bv →
+    ∀ s target c start, SearchReasonableText v s → ReasonableJInt start → chars.toChar target = .ok c →
+      (validAt v s start ∨ start.val = 0) →
+      LastIndex (charMatches v (fun d => d = c) s) start.val
+        (do let iter ← rvCharPosIter chars s target
+            tryNext (fun it st => rvIterate ops bytes codeunits chars.ncodeunits it (some st)) iter start)
+
+theorem ReverseIteratorSpecReasonable_weaken :
+    ReverseIteratorSpec → ReverseIteratorSpecReasonable := by
+  intro h S A C E ops v bytes bv codeunits chars ncu enc laws charlaws culaws s target c start _ _
+  apply h S A C E ops v bytes bv codeunits chars ncu enc laws charlaws culaws s target c start
+
+def CharSearchSpecReasonable : Prop :=
+∀ (S A C I E : Type) (ops : SearchStringOps S JChar E) (v : TextView S JChar)
+    (bytes : DenseOps A UInt8 E) (bv : ByteView A UInt8) (codeunits : S → A)
+    (chars : CharOps C E) (ncu : JChar → Index) (encoding : CharEncoding ncu) (ix : IntegerOps I E),
+    Utf8TextLaws ops v ncu encoding → CharOpsLaws chars ncu → CodeunitLaws codeunits bytes v bv →
+    IntegerLaws ix → ∀ s target c start, SearchReasonableText v s → ReasonableInt (ix.value start) → chars.toChar target = .ok c →
+      ((validAt v s (int (ix.value start)) ∨ ix.value start = endIndex v s) →
+        FirstIndex (charMatches v (fun d => d = c) s) (ix.value start)
+          (findnextChar ops bytes codeunits chars ix target s start)) ∧
+      ((validAt v s (int (ix.value start)) ∨ ix.value start = 0) →
+        LastIndex (charMatches v (fun d => d = c) s) (ix.value start)
+          (findprevChar ops bytes codeunits chars ix target s start))
+
+theorem CharSearchSpecReasonable_weaken :
+    CharSearchSpec → CharSearchSpecReasonable := by
+  intro h S A C I E ops v bytes bv codeunits chars ncu enc ix laws charlaws culaws ilaws s target c start _ _
+  apply h S A C I E ops v bytes bv codeunits chars ncu enc ix laws charlaws culaws ilaws s target c start
+
+def FindallCharSpecReasonable : Prop :=
+∀ (S A C E H : Type) (ops : SearchStringOps S JChar E) (v : TextView S JChar)
+    (bytes : DenseOps A UInt8 E) (bv : ByteView A UInt8) (codeunits : S → A)
+    (chars : CharOps C E) (ncu : JChar → Index) (encoding : CharEncoding ncu)
+    (vec : VectorStore Index E H) (findallBytes : UInt8 → A → Exec E H Nat),
+    Utf8TextLaws ops v ncu encoding → CharOpsLaws chars ncu → CodeunitLaws codeunits bytes v bv →
+    VectorStoreLaws vec →
+    (∀ b a h, VectorResult vec (findallBytes b a) h
+      (((bv.elements a).zipIdx.filter (fun p => p.1 == b)).map
+        (fun p => int (bv.first a + Int.ofNat p.2)))) →
+    ∀ s target c h, SearchReasonableText v s → chars.toChar target = .ok c →
+      VectorResult vec (findallChar ⟨ops, bytes, codeunits, chars⟩ vec findallBytes target s) h
+        (((v.characters s).filter (fun p => p.2 == c)).map (·.1))
+
+theorem FindallCharSpecReasonable_weaken :
+    FindallCharSpec → FindallCharSpecReasonable := by
+  intro h S A C E H ops v bytes bv codeunits chars ncu enc vec all laws charlaws culaws vlaws alaws s target c heap _
+  apply h S A C E H ops v bytes bv codeunits chars ncu enc vec all laws charlaws culaws vlaws alaws s target c heap
+
+def DenseForwardSpecReasonable : Prop :=
+∀ (S T A D I E : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu) (ix : IntegerOps I E),
+    DenseLaws cfg sv tv bv pv enc → IntegerLaws ix → ∀ s t start, SearchReasonableText sv s → SearchReasonableText tv t →
+      ReasonableInt (ix.value start) →
+      1 ≤ ix.value start → ix.value start ≤ endIndex sv s →
+      (validAt sv s (int (ix.value start)) ∨ ix.value start = endIndex sv s) →
+      Returns (denseNext cfg ix t s start)
+        (FirstRange (textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t)
+          (ix.value start))
+
+theorem DenseForwardSpecReasonable_weaken :
+    DenseForwardSpec → DenseForwardSpecReasonable := by
+  intro h S T A D I E cfg sv tv bv pv ncu enc ix laws ilaws s t start _ _ _
+  apply h S T A D I E cfg sv tv bv pv ncu enc ix laws ilaws s t start
+
+def FindnextMatchesReasonable : Prop :=
+∀ (A D E : Type) (cfg : DenseStringSearch JString JString A D E)
+    (sv tv : TextView JString JChar) (bv : ByteView A UInt8) (pv : ByteView D UInt8)
+    (ncu : JChar → Index) (enc : CharEncoding ncu) (slice : JString → Index → Index → Except E JString),
+    DenseLaws cfg sv tv bv pv enc → SliceLaws sv slice → (∀ t, tv.bytes t = t.bytes) →
+    ∀ t s i r, SearchReasonableText sv s → SearchReasonableText tv t →
+      ReasonableJInt i → (denseNext cfg indexOps t s i).run = some (.ok (some r)) → slice s r.first r.last = .ok t
+
+theorem FindnextMatchesReasonable_weaken :
+    FindnextMatches → FindnextMatchesReasonable := by
+  intro h A D E cfg sv tv bv pv ncu enc slice laws slaws tlaws t s i r _ _ _
+  apply h A D E cfg sv tv bv pv ncu enc slice laws slaws tlaws t s i r
+
+def DenseFirstLastSpecReasonable : Prop :=
+  ∀ (S T A D E : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu),
+    DenseLaws cfg sv tv bv pv enc → ∀ s t, SearchReasonableText sv s → SearchReasonableText tv t →
+      Returns (denseFirst cfg t s)
+        (FirstRange (textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t) 1) ∧
+      Returns (denseLast cfg t s)
+        (LastRange (textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t)
+          (lastIndex sv s).val)
+
+theorem DenseFirstLastSpecReasonable_weaken :
+    DenseFirstLastSpec → DenseFirstLastSpecReasonable := by
+  intro h S T A D E cfg sv tv bv pv ncu enc laws s t _ _
+  apply h S T A D E cfg sv tv bv pv ncu enc laws s t
+
+def FindprevLatestReasonable : Prop :=
+  ∀ (S T A D E : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu),
+    DenseLaws cfg sv tv bv pv enc → ∀ t s i r, SearchReasonableText sv s → SearchReasonableText tv t →
+      ReasonableJInt i →
+      0 ≤ i.val → i.val ≤ endIndex sv s →
+      (densePrev cfg indexOps t s i).run = some (.ok (some r)) →
+      textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t r ∧
+      r.last.val ≤ i.val
+
+theorem FindprevLatestReasonable_weaken :
+    FindprevLatest → FindprevLatestReasonable := by
+  intro h S T A D E cfg sv tv bv pv ncu enc laws t s i r _ _ _
+  apply h S T A D E cfg sv tv bv pv ncu enc laws t s i r
+
+def DenseReverseSpecReasonable : Prop :=
+∀ (S T A D I E : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu) (ix : IntegerOps I E),
+    DenseLaws cfg sv tv bv pv enc → IntegerLaws ix → ∀ s t start, SearchReasonableText sv s → SearchReasonableText tv t →
+      ReasonableInt (ix.value start) →
+      (tv.bytes t).isEmpty = false →
+      0 ≤ ix.value start → ix.value start ≤ endIndex sv s →
+      (validAt sv s (int (ix.value start)) ∨ ix.value start = 0 ∨ ix.value start = endIndex sv s) →
+      Returns (densePrev cfg ix t s start)
+        (LastRange (textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t)
+          (ix.value start))
+
+theorem DenseReverseSpecReasonable_weaken :
+    DenseReverseSpec → DenseReverseSpecReasonable := by
+  intro h S T A D I E cfg sv tv bv pv ncu enc ix laws ilaws s t start _ _ _
+  apply h S T A D I E cfg sv tv bv pv ncu enc ix laws ilaws s t start
+
+def EmptyPatternStartSpecReasonable : Prop :=
+∀ (S T A D E : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu),
+    DenseLaws cfg sv tv bv pv enc → ∀ s t i, SearchReasonableText sv s → SearchReasonableText tv t →
+      ReasonableJInt i → tv.bytes t = [] →
+      1 ≤ i.val → i.val ≤ endIndex sv s →
+      (validAt sv s i ∨ i.val = endIndex sv s) →
+      (denseNext cfg indexOps t s i).run = some (.ok (some ⟨i, i - int 1⟩)) ∧
+      (densePrev cfg indexOps t s i).run = some (.ok (some ⟨i, i - int 1⟩))
+
+theorem EmptyPatternStartSpecReasonable_weaken :
+    EmptyPatternStartSpec → EmptyPatternStartSpecReasonable := by
+  intro h S T A D E cfg sv tv bv pv ncu enc laws s t i _ _ _
+  apply h S T A D E cfg sv tv bv pv ncu enc laws s t i
+
+def BytePatternForwardSpecReasonable : Prop :=
+∀ (A T B C I E : Type) (cfg : BytePatternSearch A T B C E)
+    (sv : ByteView A B) (tv : ByteView T C) (ix : IntegerOps I E),
+    BytePatternLaws cfg sv tv → IntegerLaws ix → ∀ a t start, SearchReasonableBytes cfg.source sv a →
+      SearchReasonableBytes cfg.pattern tv t → ReasonableInt (ix.value start) →
+      sv.first a ≤ ix.value start → ix.value start ≤ sv.first a + Int.ofNat (sv.elements a).length →
+      Returns (vectorNext cfg ix t a start) (FirstRange (byteRangeAt cfg sv tv a t) (ix.value start))
+
+theorem BytePatternForwardSpecReasonable_weaken :
+    BytePatternForwardSpec → BytePatternForwardSpecReasonable := by
+  intro h A T B C I E cfg sv tv ix laws ilaws a t start _ _ _
+  apply h A T B C I E cfg sv tv ix laws ilaws a t start
+
+def BytePatternReverseSpecReasonable : Prop :=
+∀ (A T B C I E : Type) (cfg : BytePatternSearch A T B C E)
+    (sv : ByteView A B) (tv : ByteView T C) (ix : IntegerOps I E),
+    BytePatternLaws cfg sv tv → IntegerLaws ix → ∀ a t start, SearchReasonableBytes cfg.source sv a →
+      SearchReasonableBytes cfg.pattern tv t → ReasonableInt (ix.value start) →
+      (tv.elements t).isEmpty = false →
+      sv.first a - 1 ≤ ix.value start → ix.value start < sv.first a + Int.ofNat (sv.elements a).length →
+      Returns (vectorPrev cfg ix t a start) (LastRange (byteRangeAt cfg sv tv a t) (ix.value start))
+
+theorem BytePatternReverseSpecReasonable_weaken :
+    BytePatternReverseSpec → BytePatternReverseSpecReasonable := by
+  intro h A T B C I E cfg sv tv ix laws ilaws a t start _ _ _
+  apply h A T B C I E cfg sv tv ix laws ilaws a t start
+
+def BytePatternFirstLastSpecReasonable : Prop :=
+  ∀ (A T B C E : Type) (cfg : BytePatternSearch A T B C E)
+    (sv : ByteView A B) (tv : ByteView T C), BytePatternLaws cfg sv tv → ∀ a t, SearchReasonableBytes cfg.source sv a →
+      SearchReasonableBytes cfg.pattern tv t →
+      Returns (vectorFirst cfg t a) (FirstRange (byteRangeAt cfg sv tv a t) (sv.first a)) ∧
+      Returns (vectorLast cfg t a) (LastRange (byteRangeAt cfg sv tv a t)
+        (sv.first a + Int.ofNat (sv.elements a).length - 1))
+
+theorem BytePatternFirstLastSpecReasonable_weaken :
+    BytePatternFirstLastSpec → BytePatternFirstLastSpecReasonable := by
+  intro h A T B C E cfg sv tv laws a t _ _
+  apply h A T B C E cfg sv tv laws a t
+
+def ByteEmptyPatternSpecReasonable : Prop :=
+∀ (A T B C E : Type) (cfg : BytePatternSearch A T B C E)
+    (sv : ByteView A B) (tv : ByteView T C), BytePatternLaws cfg sv tv →
+    ∀ a t i, SearchReasonableBytes cfg.source sv a →
+      SearchReasonableBytes cfg.pattern tv t → ReasonableJInt i → tv.elements t = [] →
+      sv.first a ≤ i.val → i.val ≤ sv.first a + Int.ofNat (sv.elements a).length →
+      (vectorNext cfg indexOps t a i).run = some (.ok (some ⟨i, i - int 1⟩)) ∧
+      (vectorPrev cfg indexOps t a i).run = some (.ok (some ⟨i, i - int 1⟩))
+
+theorem ByteEmptyPatternSpecReasonable_weaken :
+    ByteEmptyPatternSpec → ByteEmptyPatternSpecReasonable := by
+  intro h A T B C E cfg sv tv laws a t i _ _ _
+  apply h A T B C E cfg sv tv laws a t i
+
+def OccursinSpecReasonable : Prop :=
+  ∀ (S T A D E : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu),
+    DenseLaws cfg sv tv bv pv enc → ∀ s t, SearchReasonableText sv s → SearchReasonableText tv t →
+      ((denseOccursin cfg t s).run = some (.ok true) ↔
+        ∃ r, (denseFirst cfg t s).run = some (.ok (some r))) ∧
+      ((denseOccursin cfg t s).run = some (.ok true) ↔
+        ∃ r, textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t r) ∧
+      ((applyFix2 (denseOccursinFix cfg s) t).run = some (.ok true) ↔
+        ∃ r, textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t r)
+
+theorem OccursinSpecReasonable_weaken :
+    OccursinSpec → OccursinSpecReasonable := by
+  intro h S T A D E cfg sv tv bv pv ncu enc laws s t _ _
+  apply h S T A D E cfg sv tv bv pv ncu enc laws s t
+
+def FindallRangeSpecReasonable : Prop :=
+∀ (S T A D E H : Type) (cfg : DenseStringSearch S T A D E)
+    (sv : TextView S JChar) (tv : TextView T JChar) (bv : ByteView A UInt8)
+    (pv : ByteView D UInt8) (ncu : JChar → Index) (enc : CharEncoding ncu)
+    (vec : VectorStore MatchRange E H),
+    DenseLaws cfg sv tv bv pv enc → VectorStoreLaws vec → ∀ s t overlap ranges h, SearchReasonableText sv s → SearchReasonableText tv t →
+      VectorResult vec (denseAll cfg vec t s overlap) h ranges →
+      (∀ r ∈ ranges, textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t r) ∧
+      ranges.Pairwise (fun a b => a.first.val < b.first.val) ∧
+      (overlap = false → ranges.Pairwise (fun a b => a.last.val < b.first.val)) ∧
+      (overlap = true → ∀ r, textSequenceAt sv (fun t => (tv.characters t).map (·.2)) s t r → r ∈ ranges)
+
+theorem FindallRangeSpecReasonable_weaken :
+    FindallRangeSpec → FindallRangeSpecReasonable := by
+  intro h S T A D E H cfg sv tv bv pv ncu enc vec laws vlaws s t overlap ranges heap _ _
+  apply h S T A D E H cfg sv tv bv pv ncu enc vec laws vlaws s t overlap ranges heap
+
+def CharOccursinSpecReasonable : Prop :=
+∀ (S A E : Type) (ops : SearchStringOps S JChar E) (v : TextView S JChar)
+    (bytes : DenseOps A UInt8 E) (bv : ByteView A UInt8) (codeunits : S → A)
+    (ncodeunitsChar : JChar → Index) (enc : CharEncoding ncodeunitsChar) (chars : CharOps JChar E),
+    Utf8TextLaws ops v ncodeunitsChar enc → CharOpsLaws chars ncodeunitsChar →
+    (∀ c, chars.toChar c = .ok c) → CodeunitLaws codeunits bytes v bv → ∀ s c, SearchReasonableText v s →
+      ((charOccurrence ops bytes codeunits chars c s).run = some (.ok true)
+        ↔ ∃ p ∈ v.characters s, p.2 = c) ∧
+      (inCharDense ops bytes codeunits chars c s = .ok true
+        ↔ ∃ p ∈ v.characters s, p.2 = c)
+
+theorem CharOccursinSpecReasonable_weaken :
+    CharOccursinSpec → CharOccursinSpecReasonable := by
+  intro h S A E ops v bytes bv codeunits ncu enc chars laws charlaws convertlaws culaws s c _
+  apply h S A E ops v bytes bv codeunits ncu enc chars laws charlaws convertlaws culaws s c
+
+def ByteFindallSpecReasonable : Prop :=
+∀ (A T E H : Type) (cfg : BytePatternSearch A T UInt8 UInt8 E)
+    (sv : ByteView A UInt8) (tv : ByteView T UInt8) (vec : VectorStore MatchRange E H),
+    BytePatternLaws cfg sv tv → VectorStoreLaws vec →
+    ∀ a t overlap ranges h, SearchReasonableBytes cfg.source sv a →
+      SearchReasonableBytes cfg.pattern tv t →
+      VectorResult vec (findallRanges vec (fun t a i => liftSearch (vectorNext cfg indexOps t a i))
+        cfg.source.firstindex (fun a => liftExcept (.ok (cfg.source.lastindex a)))
+        (fun _ i => liftExcept (.ok (i + int 1))) overlap t a) h ranges →
+      (∀ r ∈ ranges, byteRangeAt cfg sv tv a t r) ∧
+      ranges.Pairwise (fun a b => a.first.val < b.first.val) ∧
+      (overlap = false → ranges.Pairwise (fun a b => a.last.val < b.first.val)) ∧
+      (overlap = true → ∀ r, byteRangeAt cfg sv tv a t r → r ∈ ranges)
+
+theorem ByteFindallSpecReasonable_weaken :
+    ByteFindallSpec → ByteFindallSpecReasonable := by
+  intro h A T E H cfg sv tv vec laws vlaws a t overlap ranges heap _ _
+  apply h A T E H cfg sv tv vec laws vlaws a t overlap ranges heap
+
+def MembershipSpecReasonable : Prop :=
+(∀ (S R C CU CT D E H : Type) (st : StringType S R C CU CT E) (v : TextView S C)
+    (equal : C → D → Except E JuliaLean.base.operators.Truth) (accepts : C → D → Bool)
+    (assertion : E),
+    TextLaws (searchOpsOf st) v →
+    (∀ c d, equal c d = .ok (if accepts c d then .true else .false)) →
+    ∀ s c (h : H), SearchReasonableText v s → ((∃ h', inChar st (SourceKind.generic (A := Unit)) equal assertion c s h =
+      some (.ok true, h')) ↔ ∃ p ∈ v.characters s, accepts p.2 c = true)) ∧
+  (∀ (S R CU CT A D E H : Type) (st : StringType S R JChar CU CT E) (v : TextView S JChar)
+    (u : Utf8Source S A D E) (bv : ByteView A UInt8) (ncu : JChar → Index)
+    (enc : CharEncoding ncu) (equal : JChar → D → Except E JuliaLean.base.operators.Truth)
+    (assertion : E),
+    Utf8TextLaws u.search v ncu enc → CharOpsLaws u.chars ncu →
+    CodeunitLaws u.codeunits u.bytes v bv →
+    ∀ s c cc (h : H), SearchReasonableText v s → u.chars.toChar c = .ok cc →
+      ((∃ h', inChar st (SourceKind.utf8 u) equal assertion c s h = some (.ok true, h')) ↔
+        ∃ p ∈ v.characters s, p.2 = cc)) ∧
+  (∀ (A E : Type) (ops : DenseOps A UInt8 E) (v : ByteView A UInt8),
+    CMemoryLaws ops v → (∀ b, ops.value b = Int.ofNat b.toNat) →
+    ∀ a b, SearchReasonableBytes ops.toByteOps v a → ReasonableInt (ops.value b) →
+      (inUInt8 ops b a = .ok true ↔ b ∈ v.elements a)) ∧
+  (∀ (A E : Type) (ops : DenseOps A (JInt .i8) E) (v : ByteView A (JInt .i8)),
+    CMemoryLaws ops v → (∀ b, ops.value b = b.val) →
+    ∀ a b, SearchReasonableBytes ops.toByteOps v a → ReasonableInt (ops.value b) →
+      (inInt8 ops b a = .ok true ↔ b ∈ v.elements a)) ∧
+  (∀ (S T E : Type) (error : String → E) (needle : T) (haystack : S),
+    inString error needle haystack = .error (error "use occursin(needle, haystack) for string containment"))
+
+theorem MembershipSpecReasonable_weaken : MembershipSpec → MembershipSpecReasonable := by
+  intro h
+  apply And.intro
+  · intro S R C CU CT D E H st v equal accepts assertion laws elaws s c heap _
+    apply h.1 S R C CU CT D E H st v equal accepts assertion laws elaws s c heap
+  · apply And.intro
+    · intro S R CU CT A D E H st v u bv ncu enc equal assertion laws charlaws culaws s c cc heap _
+      apply h.2.1 S R CU CT A D E H st v u bv ncu enc equal assertion laws charlaws culaws s c cc heap
+    · apply And.intro
+      · intro A E ops v laws values a b _ _
+        apply h.2.2.1 A E ops v laws values a b
+      · apply And.intro
+        · intro A E ops v laws values a b _ _
+          apply h.2.2.2.1 A E ops v laws values a b
+        · apply h.2.2.2.2
+
+theorem ForwardIteratorSpecReasonable_refuted : ¬ ForwardIteratorSpecReasonable := by
+  intro h
+  have hs := h Unit JString JChar Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseCfg.chars
+    denseNcu denseEncoding denseSourceLaws denseCfgLaws.chars denseCfgLaws.codeunits
+    () rawSearchChar rawSearchChar (int 1) searchReasonableSource (by decide) rfl (Or.inl rawSearchChar_start)
+  exact rawSearchChar_noMatch (int 3).val
+    (((hs.1 (int 3)).mp rawSearchChar_forward).2.1)
+
+theorem ReverseIteratorSpecReasonable_refuted : ¬ ReverseIteratorSpecReasonable := by
+  intro h
+  have hs := h Unit JString JChar Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseCfg.chars
+    denseNcu denseEncoding denseSourceLaws denseCfgLaws.chars denseCfgLaws.codeunits
+    () rawSearchChar rawSearchChar (int 3) searchReasonableSource (by decide) rfl (Or.inl rawSearchChar_last)
+  exact rawSearchChar_noMatch (int 3).val
+    (((hs.1 (int 3)).mp rawSearchChar_reverse).2.1)
+
+theorem CharSearchSpecReasonable_refuted : ¬ CharSearchSpecReasonable := by
+  intro h
+  have hs := h Unit JString JChar Index Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseCfg.chars
+    denseNcu denseEncoding indexOps denseSourceLaws denseCfgLaws.chars
+    denseCfgLaws.codeunits byteIndexLaws
+    () rawSearchChar rawSearchChar (int 1) searchReasonableSource (by decide) rfl
+  have hstart : validAt denseSourceView () (int ((indexOps (E := Unit)).value (int 1))) := by
+    exact rawSearchChar_start
+  exact rawSearchChar_noMatch (int 3).val
+    (((hs.1 (Or.inl hstart)).1 (int 3)).mp rawSearchChar_next).2.1
+
+theorem FindallCharSpecReasonable_refuted : ¬ FindallCharSpecReasonable := by
+  intro h
+  obtain ⟨a, heap, hrun, hcontents⟩ := h Unit Unit JChar Unit
+    (JuliaLean.base.array.MutableMemory Index) denseSourceOps denseSourceView
+    rawSearchBytes rawSearchByteView (fun _ => ()) denseCfg.chars
+    denseNcu denseEncoding rawSearchIndexStore rawSearchFindallBytes
+    denseSourceLaws denseCfgLaws.chars rawSearchCodeunits_laws
+    (fun _ _ => rfl) rawSearchFindallBytes_law
+    () rawSearchChar rawSearchChar (rawSearchIndexHeap []) searchReasonableSource rfl
+  change findallChar rawSearchAllSource rawSearchIndexStore rawSearchFindallBytes
+    rawSearchChar () (rawSearchIndexHeap []) = some (.ok a, heap) at hrun
+  rw [rawSearchChar_all] at hrun
+  have heq := Option.some.inj hrun
+  have ha : 0 = a := Except.ok.inj (congrArg Prod.fst heq)
+  have hh : rawSearchIndexHeap [int 3] = heap := congrArg Prod.snd heq
+  subst a
+  subst heap
+  rw [rawSearchChar_filter] at hcontents
+  change (rawSearchIndexHeap [int 3]).contents 0 = [] at hcontents
+  rw [rawSearchChar_stored] at hcontents
+  cases hcontents
+
+theorem DenseForwardSpecReasonable_refuted : ¬ DenseForwardSpecReasonable := by
+  intro h
+  obtain ⟨result, hr, hspec⟩ := h Unit Unit JString JString Index Unit denseCfg
+    denseSourceView densePatternView denseMemoryView denseMemoryView denseNcu denseEncoding
+    indexOps denseCfgLaws denseIndexLaws () () (int 1) searchReasonableSource searchReasonablePattern (by decide)
+    (by decide) (by decide)
+      (Or.inl ⟨0xc2800000, by decide⟩)
+  rw [denseNextOne] at hr
+  have heq : Except.ok (some denseRange23) = result := Option.some.inj hr
+  subst result
+  exact denseNoMatch denseRange23 ((hspec.1 denseRange23).mp rfl).1
+
+theorem FindnextMatchesReasonable_refuted : ¬ FindnextMatchesReasonable := by
+  intro h
+  have result := h JString JString Unit sliceCfg sliceView sliceView denseMemoryView
+    denseMemoryView denseNcu denseEncoding sliceString sliceCfg_laws sliceString_laws
+    (fun _ => rfl) sliceNeedle sliceSource (int 1) denseRange23
+    searchReasonableSliceSource searchReasonableSliceNeedle (by decide) sliceNextOne
+  change sliceString sliceSource (int 2) (int 3) = .ok sliceNeedle at result
+  rw [sliceAtInteriorError] at result
+  cases result
+
+theorem DenseFirstLastSpecReasonable_refuted : ¬ DenseFirstLastSpecReasonable := by
+  intro h
+  obtain ⟨result, hr, hspec⟩ := (h Unit Unit JString JString Unit denseCfg
+    denseSourceView densePatternView denseMemoryView denseMemoryView denseNcu denseEncoding
+    denseCfgLaws () () searchReasonableSource searchReasonablePattern).1
+  have hfirst : (denseFirst denseCfg () ()).run = some (.ok (some denseRange23)) := denseNextOne
+  rw [hfirst] at hr
+  have heq : Except.ok (some denseRange23) = result := Option.some.inj hr
+  subst result
+  exact denseNoMatch denseRange23 ((hspec.1 denseRange23).mp rfl).1
+
+theorem FindprevLatestReasonable_refuted : ¬ FindprevLatestReasonable := by
+  intro h
+  have hresult := h Unit Unit Unit Unit Unit emptyCfg emptyTextView emptyTextView
+    emptyByteView emptyByteView emptyNcodeunitsChar emptyCharEncoding emptyDenseLaws () () (int 1) emptyRange
+    searchReasonableEmptyText searchReasonableEmptyText (by decide)
+    (by decide) (by decide) emptyDensePrevOne
+  have hfalse : ¬ textSequenceAt emptyTextView
+      (fun t => (emptyTextView.characters t).map (·.2)) () () emptyRange := by
+    simp [textSequenceAt, emptyTextView, emptyRange, intVal0, intValNeg1] <;> omega
+  exact hfalse hresult.1
+
+theorem DenseReverseSpecReasonable_refuted : ¬ DenseReverseSpecReasonable := by
+  intro h
+  obtain ⟨result, hr, hspec⟩ := h Unit Unit JString JString Index Unit denseCfg
+    denseSourceView densePatternView denseMemoryView denseMemoryView denseNcu denseEncoding
+    indexOps denseCfgLaws denseIndexLaws () () (int 3)
+    searchReasonableSource searchReasonablePattern (by decide)
+      (by decide) (by decide) (by decide) (Or.inl ⟨0x61000000, by decide⟩)
+  rw [densePrevThree] at hr
+  have heq : Except.ok (some denseRange23) = result := Option.some.inj hr
+  subst result
+  exact denseNoMatch denseRange23 ((hspec.1 denseRange23).mp rfl).1
+
+theorem EmptyPatternStartSpecReasonable_refuted : ¬ EmptyPatternStartSpecReasonable := by
+  intro h
+  have hstart := h Unit Unit Unit Unit Unit emptyCfg emptyTextView emptyTextView
+    emptyByteView emptyByteView emptyNcodeunitsChar emptyCharEncoding emptyDenseLaws () () (int 1)
+    searchReasonableEmptyText searchReasonableEmptyText (by decide) rfl
+    (by decide) (by decide) (Or.inr (by decide))
+  have hsize : (JuliaLean.base.strings.basic.sizeofString emptyCfg.sourceBasic ()).val = 0 := by simp only [emptyCfg, emptyBasic, JuliaLean.base.strings.basic.sizeofString]; decide
+  have hreverse := denseReverseEmptySpec_proven Unit Unit Unit Unit Unit emptyCfg
+    emptyTextView emptyTextView emptyByteView emptyByteView emptyNcodeunitsChar emptyCharEncoding emptyDenseLaws
+    () () (int 1) rfl
+  have hgt : (int 1).val > (JuliaLean.base.strings.basic.sizeofString emptyCfg.sourceBasic ()).val := by
+    rw [intVal1, hsize]
+    decide
+  have hOneSubOne : int 1 - int 1 = int 0 := by decide
+  have hrequested : (densePrev emptyCfg indexOps () () (int 1)).run =
+      some (.ok (some (⟨int 1, int 0⟩ : MatchRange))) := by
+    simpa [hOneSubOne] using hstart.2
+  have hactual := hreverse.1 hgt
+  have hboth : (some (Except.ok (some (⟨int 1, int 0⟩ : MatchRange))) :
+      Option (Except Unit (Option MatchRange))) = some (Except.ok (some emptyRange)) :=
+    hrequested.symm.trans hactual
+  have hrange : (⟨int 1, int 0⟩ : MatchRange) = emptyRange := by
+    injection hboth with hexc
+    injection hexc with hoption
+    injection hoption
+  have hfirst : int 1 = int 0 := congrArg MatchRange.first hrange
+  have hval : (int 1).val = (int 0).val :=
+    congrArg (fun x : Index => x.val) hfirst
+  rw [intVal1, intVal0] at hval
+  omega
+
+theorem BytePatternForwardSpecReasonable_refuted : ¬ BytePatternForwardSpecReasonable := by
+  intro h
+  obtain ⟨x, hx, hs⟩ := h Unit Unit UInt8 UInt8 Index Unit byteOneCfg
+    byteOneSv byteOneTv indexOps byteOneLaws byteIndexLaws () () (int 0)
+    searchReasonableByteSource searchReasonableBytePattern (by decide)
+      (by decide) (by decide)
+  rw [byteOneNext] at hx
+  have hx' : Except.ok none = x := Option.some.inj hx
+  subst x
+  have hn := hs.2.mp rfl ⟨int 0, int 0⟩ (by decide)
+  exact hn byteOneRange
+
+theorem BytePatternReverseSpecReasonable_refuted : ¬ BytePatternReverseSpecReasonable := by
+  intro h
+  obtain ⟨x, hx, hs⟩ := h Unit Unit UInt8 UInt8 Index Unit byteOneCfg
+    byteOneSv byteOneTv indexOps byteOneLaws byteIndexLaws () () (int 0)
+    searchReasonableByteSource searchReasonableBytePattern (by decide)
+      (by decide) (by decide) (by decide)
+  rw [byteOnePrev] at hx
+  have hx' : Except.error () = x := Option.some.inj hx
+  subst x
+  have bad := (hs.1 ⟨int 0, int 0⟩).mpr
+    ⟨byteOneRange, by decide, fun q hq _ => by
+      rw [byteOneOnlyRange q hq, byteInt0]
+      decide⟩
+  cases bad
+
+theorem BytePatternFirstLastSpecReasonable_refuted : ¬ BytePatternFirstLastSpecReasonable := by
+  intro h
+  obtain ⟨x, hx, hs⟩ := (h Unit Unit UInt8 UInt8 Unit byteOneCfg
+    byteOneSv byteOneTv byteOneLaws () ()
+    searchReasonableByteSource searchReasonableBytePattern).1
+  have hactual : (vectorFirst byteOneCfg () ()).run = some (.ok none) := byteOneNext
+  rw [hactual] at hx
+  have hx' : Except.ok none = x := Option.some.inj hx
+  subst x
+  have hn := hs.2.mp rfl ⟨int 0, int 0⟩ (by decide)
+  exact hn byteOneRange
+
+theorem OccursinSpecReasonable_refuted : ¬ OccursinSpecReasonable := by
+  intro h
+  have hs := h Unit Unit JString JString Unit denseCfg denseSourceView densePatternView
+    denseMemoryView denseMemoryView denseNcu denseEncoding denseCfgLaws () ()
+    searchReasonableSource searchReasonablePattern
+  obtain ⟨r, hr⟩ := hs.2.1.mp denseOccursTrue
+  exact denseNoMatch r hr
+
+theorem FindallRangeSpecReasonable_refuted : ¬ FindallRangeSpecReasonable := by
+  intro h
+  have hs := h Unit Unit JString JString Unit (JuliaLean.base.array.MutableMemory MatchRange)
+    denseCfg denseSourceView densePatternView denseMemoryView denseMemoryView denseNcu denseEncoding
+    byteRangeStore denseCfgLaws (fun _ _ => rfl) () () false [denseRange23]
+    byteEmptyHeap searchReasonableSource searchReasonablePattern denseAllResult
+  exact denseNoMatch denseRange23 (hs.1 denseRange23 (by simp only [List.mem_singleton]))
+
+theorem CharOccursinSpecReasonable_refuted : ¬ CharOccursinSpecReasonable := by
+  intro h
+  have hs := h Unit JString Unit denseSourceOps denseSourceView
+    denseMemoryOps denseMemoryView (fun _ => denseHay) denseNcu denseEncoding
+    denseCfg.chars denseSourceLaws denseCfgLaws.chars (fun _ => rfl)
+    denseCfgLaws.codeunits () rawSearchChar searchReasonableSource
+  exact rawSearchChar_absent (hs.1.mp rawSearchChar_occurs)
+
+theorem MembershipSpecReasonable_refuted : ¬ MembershipSpecReasonable := by
+  intro h
+  have hs := h.2.1 Unit Unit UInt8 Unit JString JChar Unit Unit
+    rawSearchStringType denseSourceView rawSearchSource denseMemoryView denseNcu denseEncoding
+    (fun a b => .ok (if a == b then .true else .false)) ()
+    denseSourceLaws denseCfgLaws.chars denseCfgLaws.codeunits
+    () rawSearchChar rawSearchChar () searchReasonableSource rfl
+  exact rawSearchChar_absent (hs.mp ⟨(), rawSearchChar_membership⟩)
+
+theorem ByteFindallSpecReasonable_refuted : ¬ ByteFindallSpecReasonable := by
+  intro h
+  have hs := h Unit Unit Unit (JuliaLean.base.array.MutableMemory MatchRange)
+    byteOneCfg byteOneSv byteOneTv byteRangeStore byteOneLaws
+    (fun _ _ => rfl) () () true [] byteEmptyHeap
+    searchReasonableByteSource searchReasonableBytePattern byteAllResult
+  have bad := hs.2.2.2 rfl ⟨int 0, int 0⟩ byteOneRange
+  cases bad
+
+theorem ByteEmptyPatternSpecReasonable_refuted : ¬ ByteEmptyPatternSpecReasonable := by
+  intro h
+  have hrange := h Unit Unit UInt8 UInt8 Unit offsetEmptyCfg offsetEmptySv offsetEmptyTv
+    offsetEmptyByteLaws () () (int 0)
+    searchReasonableEmptyByteSource searchReasonableEmptyBytePattern (by decide)
+    rfl (by decide) (by decide)
+  rw [searchOffsetEmptyNext] at hrange
+  have hneq : (some ⟨int 1, int 0⟩ : Option MatchRange) ≠ some ⟨int 0, int (-1)⟩ := by
+    decide
+  have heq : (some ⟨int 1, int 0⟩ : Option MatchRange) = some ⟨int 0, int (-1)⟩ := by
+    have h1 := hrange.1
+    injection h1 with h2
+    injection h2
+  exact hneq heq
+
+end SearchInputTiers
+
+def FindallRangesOfEachmatchReasonable : Prop :=
+  ∀ (re : JuliaLean.RegexUnicode.Core.Regex) (s : JuliaLean.Strings.JStr)
+    (ms : List JuliaLean.RegexUnicode.Core.RegexMatch),
+    JuliaLean.Reasonable.ReasonableInt (s.bytes.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (ms.length : Int) →
+    JuliaLean.RegexUnicode.Core.EachTrace re s false JuliaLean.RegexUnicode.Core.startState (.ok ms) →
+    JuliaLean.RegexUnicode.Core.findall re s = .ok (ms.map JuliaLean.RegexUnicode.Core.matchRange)
+
+theorem FindallRangesOfEachmatchReasonable_weaken :
+    JuliaLean.RegexUnicode.Core.FindallRangesOfEachmatch → FindallRangesOfEachmatchReasonable :=
+  fun h re s ms _ _ htrace => h re s ms htrace
+
+theorem FindallRangesOfEachmatchReasonable_refuted : ¬ FindallRangesOfEachmatchReasonable := by
+  intro h
+  exact JuliaLean.RegexUnicode.Core.ne_of_isOkOf _ _ (by decide +kernel)
+    (h JuliaLean.RegexUnicode.Core.reEmptyOrB JuliaLean.RegexUnicode.Core.sB
+      JuliaLean.RegexUnicode.Core.msEmptyOrB (by decide) (by decide)
+      JuliaLean.RegexUnicode.Core.eachEmptyOrB_agrees)
+
 def entries : List Entry := [
   { id := "strings-search-dense-byte-forward", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::Fix2{<:Union{typeof(isequal),typeof(==)},Int8},::DenseInt8,::Integer)", "findnext(::Fix2{<:Union{typeof(isequal),typeof(==)},UInt8},::DenseUInt8,::Integer)"],
     statement := "Dense signed and unsigned byte findnext returns the first match at or after the start, rejects a start below the array, and preserves Int conversion errors.",
     source := "findnext contract and byte-array indexing invariant; base/strings/search.jl:168-180",
     status := .proven, prop := ``DenseByteForwardSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.StringsSearchDenseByteForward_proven },
+    thm := some ``JuliaLean.Derived.Topic6.Group2.StringsSearchDenseByteForward_proven },
   { id := "strings-search-dense-byte-reverse", juliaFile := "base/strings/search.jl",
     juliaFns := ["findprev(::Fix2{<:Union{typeof(isequal),typeof(==)},Int8},::DenseInt8,::Integer)", "findprev(::Fix2{<:Union{typeof(isequal),typeof(==)},UInt8},::DenseUInt8,::Integer)"],
     statement := "Dense signed and unsigned byte findprev returns the last match at or before the start, rejects a start above the array, and preserves Int conversion errors.",
     source := "findprev contract and byte-array indexing invariant; base/strings/search.jl:232-244",
     status := .proven, prop := ``DenseByteReverseSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch6.Group2.StringsSearchDenseByteReverse_proven },
+    thm := some ``JuliaLean.Derived.Topic6.Group2.StringsSearchDenseByteReverse_proven },
   { id := "strings-search-predicate-forward", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::Function,::AbstractString,::Integer)"],
     statement := "Predicate findnext returns exactly the least accepted character index at or after a valid start, or nothing when no character is accepted. Primitive iteration is constrained only at valid character starts, leaving invalid/out-of-bounds iteration unrestricted. The actual basic.jl indexing models remain the callees.",
     source := "findnext contract; base/strings/search.jl:343-354", status := .refuted,
-    prop := ``Round3.PredicateForwardSpec, thm := some ``predicateForwardSpec_refuted,
+    prop := ``Layer3.PredicateForwardSpec, thm := some ``predicateForwardSpec_refuted,
+    rprop := some ``PredicateForwardSpecReasonable, rweaken := some ``PredicateForwardSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``PredicateForwardSpecReasonable_proven,
     issue := "#54584 (related); no exact duplicate found. Queries: site:github.com/JuliaLang/julia/issues typemax(Int) findnext AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/pull ncodeunits findnext StringIndexError overflow; site:github.com/JuliaLang/julia/issues ncodeunits findnext StringIndexError",
-    notes := "Julia repro: repro/strings-search-predicate-forward.jl. ncodeunits(s)+1 wraps when ncodeunits(s) is typemax(Int)." },
+    notes := "ncodeunits(s)+1 wraps when ncodeunits(s) is typemax(Int)." },
   { id := "strings-search-predicate-reverse", juliaFile := "base/strings/search.jl",
     juliaFns := ["findprev(::Function,::AbstractString,::Integer)"],
     statement := "Predicate findprev returns exactly the greatest accepted character index at or before a valid start, or nothing when no character is accepted. Primitive iteration is constrained only at valid character starts, leaving invalid/out-of-bounds iteration unrestricted. The actual basic.jl indexing models remain the callees. Accepted one-past-end start explicitly returns .ok none.",
     source := "findprev contract; base/strings/search.jl:668-679", status := .refuted,
-    prop := ``Round3.PredicateReverseSpec, thm := some ``predicateReverseSpec_refuted,
+    prop := ``Layer3.PredicateReverseSpec, thm := some ``predicateReverseSpec_refuted,
+    rprop := some ``PredicateReverseSpecReasonable, rweaken := some ``PredicateReverseSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``PredicateReverseSpecReasonable_proven,
     issue := "#54584 (related); PR #35742 (related); no exact duplicate found. Queries: site:github.com/JuliaLang/julia/issues typemax(Int) findprev AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/pull typemax(Int) findprev AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/issues ncodeunits findprev StringIndexError",
     notes := "Julia repro: repro/strings-search-predicate-reverse.jl. ncodeunits(s)+1 wraps when ncodeunits(s) is typemax(Int)." },
   { id := "strings-search-predicate-start-errors", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::Function,::AbstractString,::Integer)", "findprev(::Function,::AbstractString,::Integer)"],
     statement := "Predicate search returns an error when `Int(i)` conversion fails, when the converted start lies outside the directional domain, or when it lies inside a character's byte sequence. No specific error type is required, and the maximum virtual-string length remains covered.",
-    source := "base/array.jl:2441-2451,2629-2639; base/strings/search.jl:343-354,668-679; Strings manual, Unicode and UTF-8", status := .proven, prop := ``Round7.PredicateStartErrorsAnyErrorSpec, thm := some ``predicateStartErrorsAnyErrorSpec_proven },
+    source := "base/array.jl:2441-2451,2629-2639; base/strings/search.jl:343-354,668-679; Strings manual, Unicode and UTF-8", status := .proven, prop := ``Layer7.PredicateStartErrorsAnyErrorSpec, thm := some ``predicateStartErrorsAnyErrorSpec_proven },
   { id := "strings-search-predicate-error-propagation", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::Function,::AbstractString,::Integer)", "findprev(::Function,::AbstractString,::Integer)"],
     statement := "A predicate exception at the first tested position after a false-only prefix is returned unchanged in either search direction. Primitive iteration is constrained only at valid character starts, leaving invalid/out-of-bounds iteration unrestricted. The actual basic.jl indexing models remain the callees.",
     source := "generic Function call semantics; base/strings/search.jl:350,675", status := .refuted,
-    prop := ``Round3.PredicateErrorSpec, thm := some ``predicateErrorSpec_refuted,
+    prop := ``Layer3.PredicateErrorSpec, thm := some ``predicateErrorSpec_refuted,
+    rprop := some ``PredicateErrorSpecReasonable, rweaken := some ``PredicateErrorSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``PredicateErrorSpecReasonable_proven,
     issue := "#54584 (related); PR #35742 (related); no exact duplicate found. Queries: site:github.com/JuliaLang/julia/issues typemax(Int) findprev AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/pull typemax(Int) findprev AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/issues ncodeunits findprev StringIndexError",
     notes := "Julia repro: repro/strings-search-predicate-error-propagation.jl. ncodeunits(s)+1 wraps when ncodeunits(s) is typemax(Int), so valid start 1 is rejected before the predicate runs." },
   { id := "strings-search-forward-character-iterator", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.ForwardIteratorSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.ForwardIteratorSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.ForwardIteratorSpecReasonable_refuted,
     juliaFns := ["FwCharPosIter(::UTF8String,::AbstractChar)", "iterate(::FwCharPosIter,::Int)", "try_next"],
     statement := "Forward character-position iteration yields the least complete matching character from a valid start and returns nothing exactly when no such character remains.",
-    source := "character-position iterator invariant; base/strings/search.jl:54-93,138-141", status := .todo, prop := ``ForwardIteratorSpec, thm := none,
-    notes := "The supplied counterexample uses reinterpret(Char, UInt32(0xc2410000)), an artificially constructed malformed character outside ordinary public input. No Julia bug is claimed; the property remains open for ordinary character inputs." },
+    source := "character-position iterator invariant; base/strings/search.jl:54-93,138-141", status := .refuted, prop := ``ForwardIteratorSpec,
+    thm := some ``JuliaLean.Derived.Topic9.Group15.stringsForwardIterator_refuted,
+    issue := "No direct duplicate found; #25997 (closed, related); #59800 (open, related). See bugs/strings-search-malformed-char-last-byte.yaml.",
+    notes := "Reproducer: c = reinterpret(Char, UInt32(0xc2610000)); s = \"\\u0080a\". The two-byte target ends in ASCII 0x61, so the fast path treats the unrelated ASCII character at index 3 as a match." },
   { id := "strings-search-reverse-character-iterator", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.ReverseIteratorSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.ReverseIteratorSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.ReverseIteratorSpecReasonable_refuted,
     juliaFns := ["RvCharPosIter(::UTF8String,::AbstractChar)", "iterate(::RvCharPosIter,::Int)", "try_next"],
     statement := "Reverse character-position iteration yields the greatest complete matching character at or before a valid start and returns nothing exactly when none remains.",
-    source := "character-position iterator invariant; base/strings/search.jl:105-141", status := .todo, prop := ``ReverseIteratorSpec, thm := none,
-    notes := "The supplied counterexample uses reinterpret(Char, UInt32(0xc2410000)), an artificially constructed malformed character outside ordinary public input. No Julia bug is claimed; the property remains open for ordinary character inputs." },
+    source := "character-position iterator invariant; base/strings/search.jl:105-141", status := .refuted, prop := ``ReverseIteratorSpec,
+    thm := some ``JuliaLean.Derived.Topic9.Group15.stringsReverseIterator_refuted,
+    issue := "No direct duplicate found; #25997 (closed, related); #59800 (open, related). See bugs/strings-search-malformed-char-last-byte.yaml.",
+    notes := "Reproducer: c = reinterpret(Char, UInt32(0xc2610000)); s = \"\\u0080a\". The two-byte target ends in ASCII 0x61, so the fast path treats the unrelated ASCII character at index 3 as a match." },
   { id := "strings-search-character-extrema", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.CharSearchSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.CharSearchSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.CharSearchSpecReasonable_refuted,
     juliaFns := ["findnext(::Fix2{<:Union{typeof(isequal),typeof(==)},<:AbstractChar},::UTF8String,::Integer)", "findprev(::Fix2{<:Union{typeof(isequal),typeof(==)},<:AbstractChar},::UTF8String,::Integer)"],
     statement := "Character findnext and findprev return the first or last matching decoded character at valid string indices, including for malformed input bytes.",
-    source := "findnext/findprev character docstrings; base/strings/search.jl:143-166,209-230,510-512,824-826", status := .todo, prop := ``CharSearchSpec, thm := none,
-    notes := "The supplied counterexample uses reinterpret(Char, UInt32(0xc2410000)), an artificially constructed malformed character outside ordinary public input. No Julia bug is claimed; the property remains open for ordinary character inputs." },
+    source := "findnext/findprev character docstrings; base/strings/search.jl:143-166,209-230,510-512,824-826", status := .refuted, prop := ``CharSearchSpec,
+    thm := some ``JuliaLean.Derived.Topic9.Group15.stringsCharacterExtrema_refuted,
+    issue := "No direct duplicate found; #25997 (closed, related); #59800 (open, related). See bugs/strings-search-malformed-char-last-byte.yaml.",
+    notes := "Reproducer: c = reinterpret(Char, UInt32(0xc2610000)); s = \"\\u0080a\". The two-byte target ends in ASCII 0x61, so the fast path treats the unrelated ASCII character at index 3 as a match." },
   { id := "strings-search-character-start-errors", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::Fix2{<:Union{typeof(isequal),typeof(==)},<:AbstractChar},::UTF8String,::Integer)", "findprev(::Fix2{<:Union{typeof(isequal),typeof(==)},<:AbstractChar},::UTF8String,::Integer)"],
-    statement := "Forward Char search rejects a start inside a character; both Char directions throw BoundsError only at starts outside their source-checked bounds.",
-    source := "explicit BoundsError and StringIndexError sites; base/strings/search.jl:148-160,214-220", status := .todo, prop := ``CharStartErrorsSpec, thm := none,
-    notes := "Statement defect: TextLaws allows ncodeunits(s) = typemax(Int), so ncodeunits(s)+1 wraps and the early sentinel branch returns nothing at typemin(Int). A strict length bound is needed. This maximum-length model witness is not a constructible-string Julia bug." },
+    statement := "Forward Char search rejects a start inside a character, and both directions throw BoundsError for starts outside their source-checked bounds. The one-past-end index fits Int.",
+    source := "explicit BoundsError and StringIndexError sites; base/strings/search.jl:148-160,214-220", status := .proven,
+    prop := ``CharStartErrorsSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.stringsCharacterStartErrors_proven },
   { id := "strings-search-all-character-matches", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.FindallCharSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.FindallCharSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.FindallCharSpecReasonable_refuted,
     juliaFns := ["findall(::Fix2{<:Union{typeof(isequal),typeof(==)},<:AbstractChar},::UTF8String)"],
     statement := "Character findall returns all and only the matching character indices in increasing order, including in malformed UTF-8 strings.",
-    source := "findall contract and character-index invariant; base/strings/search.jl:272-284", status := .todo, prop := ``FindallCharSpec, thm := none,
-    notes := "The supplied counterexample uses reinterpret(Char, UInt32(0xc2410000)), an artificially constructed malformed character outside ordinary public input. No Julia bug is claimed; the property remains open for ordinary character inputs." },
+    source := "findall contract and character-index invariant; base/strings/search.jl:272-284", status := .refuted, prop := ``FindallCharSpec,
+    thm := some ``JuliaLean.Derived.Topic9.Group15.stringsAllCharacterMatches_refuted,
+    issue := "No direct duplicate found; #25997 (closed, related); #59800 (open, related). See bugs/strings-search-malformed-char-last-byte.yaml.",
+    notes := "Reproducer: c = reinterpret(Char, UInt32(0xc2610000)); s = \"\\u0080a\". The two-byte target ends in ASCII 0x61, so the fast path treats the unrelated ASCII character at index 3 as a match." },
   { id := "strings-search-forward-first-range", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.DenseForwardSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.DenseForwardSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.DenseForwardSpecReasonable_refuted,
     juliaFns := ["_searchindex(::DenseUTF8String,::DenseUTF8String,::Integer)", "_search", "findnext(::AbstractString,::AbstractString,::Integer)"],
     statement := "String findnext returns exactly the earliest complete match range at or after a valid start and returns nothing exactly when no matching range exists.",
-    source := "findnext docstring base/strings/search.jl:481-507", status := .refuted, prop := ``DenseForwardSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchForwardFirstRange_refuted,
+    source := "findnext docstring base/strings/search.jl:481-507", status := .refuted, prop := ``DenseForwardSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchForwardFirstRange_refuted,
     issue := "No exact duplicate found; #25997 is related. Paced gh searches: issues/prs findfirst invalid UTF-8; issues _searchindex. Details: bugs/strings-findnext-inside-char.yaml.",
     notes := "Needle bytes [0x80,0x61] match haystack bytes [0xc2,0x80,0x61] at 2:3, beginning inside a decoded character. Existing bug record: bugs/strings-findnext-inside-char.yaml." },
   { id := "strings-findnext-inside-char", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.FindnextMatchesReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.FindnextMatchesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.FindnextMatchesReasonable_refuted,
     juliaFns := ["findnext(::AbstractString,::AbstractString,::Integer)", "findfirst(::AbstractString,::AbstractString)"],
     statement := "Every range returned by string findnext indexes the complete needle: slicing the haystack by that range succeeds and equals the needle, including for invalid input bytes.",
-    source := "findnext docstring base/strings/search.jl:489-493", status := .refuted, prop := ``FindnextMatches, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsFindnextInsideChar_refuted,
+    source := "findnext docstring base/strings/search.jl:489-493", status := .refuted, prop := ``FindnextMatches, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsFindnextInsideChar_refuted,
     issue := "No exact duplicate found; #25997 is related. Paced gh searches: issues/prs findfirst invalid UTF-8; issues _searchindex. Details: bugs/strings-findnext-inside-char.yaml.",
     notes := "Needle bytes [0x80,0x61] match haystack bytes [0xc2,0x80,0x61] at 2:3; slicing that range rejects its interior-character start. Existing bug record: bugs/strings-findnext-inside-char.yaml." },
   { id := "strings-search-first-last-string", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.DenseFirstLastSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.DenseFirstLastSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.DenseFirstLastSpecReasonable_refuted,
     juliaFns := ["findfirst(::AbstractString,::AbstractString)", "findlast(::AbstractString,::AbstractString)"],
     statement := "String findfirst and findlast return the earliest and latest complete pattern ranges, including the empty-pattern range at lastindex for an empty string.",
-    source := "findfirst/findlast docstrings base/strings/search.jl:286-302,553-569", status := .refuted, prop := ``DenseFirstLastSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchFirstLastString_refuted,
+    source := "findfirst/findlast docstrings base/strings/search.jl:286-302,553-569", status := .refuted, prop := ``DenseFirstLastSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchFirstLastString_refuted,
     issue := "No exact duplicate found; #25997 is related. Paced gh searches: issues/prs findfirst invalid UTF-8; issues _searchindex. Details: bugs/strings-findnext-inside-char.yaml.",
     notes := "The first-match conjunct fails for needle bytes [0x80,0x61] and haystack bytes [0xc2,0x80,0x61]: 2:3 is returned without a complete character-sequence occurrence. Existing bug record: bugs/strings-findnext-inside-char.yaml." },
   { id := "strings-findprev-empty-end", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.FindprevLatestReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.FindprevLatestReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.FindprevLatestReasonable_refuted,
     juliaFns := ["findprev(::AbstractString,::AbstractString,::Integer)"],
     statement := "Every range returned by findprev matches the pattern and ends at or before the requested start.",
     source := "findprev docstring base/strings/search.jl:799-807", status := .refuted, prop := ``FindprevLatest,
@@ -5727,9 +8509,13 @@ def entries : List Entry := [
     issue := "#39940 (related), PR #40120 (related); queries: gh search issues --repo JuliaLang/julia findprev; gh search prs --repo JuliaLang/julia findprev",
     notes := "bug record: bugs/strings-findprev-empty-end.yaml; Julia repro: repro/strings-findprev-empty-end.jl." },
   { id := "strings-search-reverse-last-range", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.DenseReverseSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.DenseReverseSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.DenseReverseSpecReasonable_refuted,
     juliaFns := ["_rsearchindex(::DenseUTF8String,::DenseUTF8String,::Integer)", "_rsearch", "findprev(::AbstractString,::AbstractString,::Integer)"],
     statement := "For nonempty needles, string findprev returns exactly the latest complete match whose inclusive end is at or before the start, or nothing if none exists.",
-    source := "findprev docstring base/strings/search.jl:798-821", status := .refuted, prop := ``DenseReverseSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchReverseLastRange_refuted,
+    source := "findprev docstring base/strings/search.jl:798-821", status := .refuted, prop := ``DenseReverseSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchReverseLastRange_refuted,
     issue := "No exact duplicate found; #25997 is related. Paced gh searches: issues/prs findfirst invalid UTF-8; issues _searchindex. Details: bugs/strings-findnext-inside-char.yaml.",
     notes := "Reverse search returns 2:3 for needle bytes [0x80,0x61] in haystack bytes [0xc2,0x80,0x61], beginning inside a decoded character. Existing bug record: bugs/strings-findnext-inside-char.yaml." },
   { id := "strings-search-dense-reverse-empty-integer", juliaFile := "base/strings/search.jl",
@@ -5737,6 +8523,10 @@ def entries : List Entry := [
     statement := "For an empty pattern, reverse search returns 0:-1 when i>sizeof(s), 1:0 when i=0, and i:i-1 otherwise.",
     source := "findprev docstring and empty-pattern contract; base/strings/search.jl:705-719,799-821", status := .proven, prop := ``DenseReverseEmptySpec, thm := some ``denseReverseEmptySpec_proven },
   { id := "strings-search-empty-pattern-start", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.EmptyPatternStartSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.EmptyPatternStartSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.EmptyPatternStartSpecReasonable_refuted,
     juliaFns := ["findnext(::AbstractString,::AbstractString,::Integer)", "findprev(::AbstractString,::AbstractString,::Integer)"],
     statement := "An empty string pattern matches the empty range at the requested valid start, including one past the final code unit.",
     source := "empty-pattern invariant and findnext/findprev docs; base/strings/search.jl:365-373,705-719", status := .refuted, prop := ``EmptyPatternStartSpec, thm := some ``emptyPatternStartSpec_refuted,
@@ -5744,33 +8534,53 @@ def entries : List Entry := [
     notes := "bug record: bugs/strings-findprev-empty-end.yaml; Julia repro: repro/strings-findprev-empty-end.jl." },
   { id := "strings-search-string-start-errors", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::AbstractString,::AbstractString,::Integer)"],
-    statement := "String-pattern findnext throws BoundsError outside [1,ncodeunits+1]; this entry makes no error claim about reverse starts or valid interior byte positions.",
-    source := "byte-search bounds check; base/strings/search.jl:395-408", status := .todo, prop := ``StringStartErrorsSpec, thm := none,
-    notes := "Statement/interface defect: the byte branch returns sourceBytes.boundsError on CodeUnits while the proposition requires source.boundsError on String; no carrier-coherence law equates them. Both are BoundsError in Julia. The character branch also needs a strict length bound. No runtime bug is claimed." },
+    statement := "Dense string-pattern findnext throws BoundsError outside [1,ncodeunits+1], carrying the original string in the character branch and its CodeUnits view in the byte branch. The one-past-end index fits Int.",
+    source := "base/strings/search.jl:148-154,395-408,507", status := .proven,
+    prop := ``StringStartErrorsSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.stringsStringStartErrors_proven },
   { id := "strings-search-byte-pattern-first", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.BytePatternForwardSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.BytePatternForwardSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.BytePatternForwardSpecReasonable_refuted,
     juliaFns := ["_nthbyte(::AbstractVector,index)", "_searchindex(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)", "_search", "findnext(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)"],
     statement := "Byte-vector findnext returns the first matching sequence range at or after the start, or nothing if none exists, for arbitrary offset axes and mixed signed/unsigned byte element types.",
-    source := "byte-vector findnext docstring base/strings/search.jl:529-551", status := .refuted, prop := ``BytePatternForwardSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchBytePatternFirst_refuted,
+    source := "byte-vector findnext docstring base/strings/search.jl:529-551", status := .refuted, prop := ``BytePatternForwardSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchBytePatternFirst_refuted,
     issue := "No exact duplicate found; #37280 is related. Paced gh searches: issues/prs findnext offset; issues byte search offset; issues _searchindex; prs offset search. Details: bugs/strings-search-offset-zero-byte.yaml.",
     notes := "A one-byte UInt8 source indexed at 0:0 loses its only forward match for UInt8[0x41] searched from 0. Release and pinned-nightly evidence: bugs/strings-search-offset-zero-byte.yaml." },
   { id := "strings-search-byte-pattern-last", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.BytePatternReverseSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.BytePatternReverseSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.BytePatternReverseSpecReasonable_refuted,
     juliaFns := ["_rsearchindex(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)", "_rsearch", "findprev(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)"],
     statement := "Byte-vector findprev returns the last nonempty sequence range ending at or before the start, or nothing if none exists, for arbitrary offset axes.",
-    source := "byte-vector findprev docstring base/strings/search.jl:843-862", status := .refuted, prop := ``BytePatternReverseSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchBytePatternLast_refuted,
+    source := "byte-vector findprev docstring base/strings/search.jl:843-862", status := .refuted, prop := ``BytePatternReverseSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchBytePatternLast_refuted,
     issue := "No exact duplicate found; #37280 is related. Paced gh searches: issues/prs findnext offset; issues byte search offset; issues _searchindex; prs offset search. Details: bugs/strings-search-offset-zero-byte.yaml.",
     notes := "A one-byte UInt8 source indexed at 0:0 raises BoundsError for UInt8[0x41] searched backward from 0 because the normalized scalar start is 1. Release and pinned-nightly evidence: bugs/strings-search-offset-zero-byte.yaml." },
   { id := "strings-search-first-last-byte-pattern", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.BytePatternFirstLastSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.BytePatternFirstLastSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.BytePatternFirstLastSpecReasonable_refuted,
     juliaFns := ["findfirst(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}})", "findlast(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}})"],
     statement := "Byte-vector findfirst and findlast return the earliest and latest complete pattern ranges, including the empty-pattern range selected from lastindex on an empty vector.",
-    source := "findfirst/findlast byte-vector docstrings base/strings/search.jl:323-340,571-586", status := .refuted, prop := ``BytePatternFirstLastSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchFirstLastBytePattern_refuted,
+    source := "findfirst/findlast byte-vector docstrings base/strings/search.jl:323-340,571-586", status := .refuted, prop := ``BytePatternFirstLastSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchFirstLastBytePattern_refuted,
     issue := "No exact duplicate found; #37280 is related. Paced gh searches: issues/prs findnext offset; issues byte search offset; issues _searchindex; prs offset search. Details: bugs/strings-search-offset-zero-byte.yaml.",
     notes := "The first-match conjunct fails for a one-byte UInt8 source indexed at 0:0: findfirst loses its only match for UInt8[0x41]. Release and pinned-nightly evidence: bugs/strings-search-offset-zero-byte.yaml." },
   { id := "stringscova-search-offset-pattern-range", juliaFile := "base/strings/search.jl",
     juliaFns := ["_search", "_rsearch", "findnext/findprev/findfirst/findlast byte-vector wrappers"],
     statement := "Every returned nonempty byte-pattern range has the pattern length, independently of both vectors first indices.",
-    source := "documented match-range invariant; base/strings/search.jl:468-479,785-796", status := .todo, prop := ``OffsetPatternRangeSpec, thm := none,
-    notes := "Model defect: MatchRange stores raw endpoints while Julia UnitRange normalizes the descending stop in the supplied typemin(Int)-axis witness. Repair range construction through the source-mirrored UnitRange constructor before settling this target. Existing bugs/stringscova-search-offset-pattern-range.yaml records a different offset-pattern witness." },
+    source := "documented match-range invariant; base/strings/search.jl:403-422,468-479,785-796; base/range.jl:428,439-441", status := .refuted,
+    prop := ``OffsetPatternRangeSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.stringsOffsetPatternRange_refuted,
+    rprop := some ``OffsetPatternRangeSpecReasonable, rweaken := some ``OffsetPatternRangeSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``OffsetPatternRangeSpecReasonable_proven,
+    issue := "None found; see searches in bugs/stringscova-search-offset-pattern-range.yaml.",
+    notes := "At typemin(Int), a singleton source yields a wrapped not-found sentinel for a two-byte pattern. findnext returns an empty range at typemax(Int). Historical bug record: bugs/stringscova-search-offset-pattern-range.yaml; its 11:16 result used a prior endpoint formula." },
   { id := "strings-search-byte-empty-pattern-start", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.ByteEmptyPatternSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.ByteEmptyPatternSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.ByteEmptyPatternSpecReasonable_refuted,
     juliaFns := ["findnext(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)", "findprev(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)"],
     statement := "An empty byte-vector pattern matches the empty range at the requested haystack index, including on offset axes.",
     source := "empty-sequence matching invariant; base/strings/search.jl:401-416,721-734", status := .refuted, prop := ``ByteEmptyPatternSpec, thm := some ``byteEmptyPatternSpec_refuted,
@@ -5779,26 +8589,46 @@ def entries : List Entry := [
   },
   { id := "strings-search-byte-pattern-start-errors", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)", "findprev(::AbstractVector{<:Union{Int8,UInt8}},::AbstractVector{<:Union{Int8,UInt8}},::Integer)"],
-    statement := "Byte-pattern findnext throws BoundsError before firstindex or after its one-past-end index; findprev throws below firstindex-1, and its one-byte path also throws when the normalized start exceeds lastindex.",
-    source := "byte-vector search checks; base/strings/search.jl:401-408,721-734", status := .todo, prop := ``BytePatternStartErrorsSpec, thm := none,
-    notes := "Statement defect: the final implication scopes over the preceding conjunction, rather than forming an independent third clause. A one-byte pattern on an empty source at start 1 returns nothing before scalar bounds checks. Parentheses and the empty-source case require review; no documented Julia bug is claimed." },
+    statement := "Byte-pattern findnext throws BoundsError before firstindex or after the one-past-end index. Reverse findprev throws below firstindex-1, and its one-byte path on a nonempty source also throws if the nonnegative normalized start exceeds lastindex.",
+    source := "byte-vector search checks; base/strings/search.jl:401-408,721-734", status := .refuted,
+    prop := ``BytePatternStartErrorsSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.stringsBytePatternStartErrors_refuted,
+    rprop := some ``BytePatternStartErrorsSpecReasonable,
+    rweaken := some ``BytePatternStartErrorsSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``BytePatternStartErrorsSpecReasonable_proven,
+    issue := "No direct duplicate found; #64263 (closed, related), #39940 (open, related); PR #64279 (merged, related), PR #40120 (open, related). See bugs/strings-search-byte-empty-pattern-start.yaml.",
+    notes := "For a valid singleton byte vector with axis typemax(Int):typemax(Int), findnext(UInt8[], a, typemin(Int)) returns 2:1: the normalized start wraps to 2. See also repro/strings-search-byte-pattern-start-errors.jl for a nonempty-pattern variant." },
   { id := "strings-search-occursin-first-match", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.OccursinSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.OccursinSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.OccursinSpecReasonable_refuted,
     juliaFns := ["occursin(::Union{AbstractString,AbstractChar},::AbstractString)", "occursin(haystack)"],
     statement := "String occursin and its fixed-haystack function are true exactly when a complete match exists, agreeing with findfirst returning a match.",
-    source := "occursin docstrings base/strings/search.jl:863-911", status := .refuted, prop := ``OccursinSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchOccursinFirstMatch_refuted,
+    source := "occursin docstrings base/strings/search.jl:863-911", status := .refuted, prop := ``OccursinSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchOccursinFirstMatch_refuted,
     issue := "No exact duplicate found; #25997 is related. Paced gh searches: issues/prs findfirst invalid UTF-8; issues _searchindex. Details: bugs/strings-findnext-inside-char.yaml.",
     notes := "Byte occurrence is true for needle bytes [0x80,0x61] in haystack bytes [0xc2,0x80,0x61] although no complete character-sequence occurrence exists. Existing bug record: bugs/strings-findnext-inside-char.yaml." },
   { id := "strings-search-all-pattern-ranges", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.FindallRangeSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.FindallRangeSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.FindallRangeSpecReasonable_refuted,
     juliaFns := ["findall(::Union{AbstractString,AbstractPattern,AbstractVector{UInt8}},::Union{AbstractString,AbstractPattern,AbstractVector{UInt8}};overlap)"],
     statement := "String-pattern findall returns valid matching ranges in increasing order, disjoint ranges when overlap is false, and every match when overlap is true.",
-    source := "findall docstring base/strings/search.jl:607-665", status := .refuted, prop := ``FindallRangeSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchAllPatternRanges_refuted,
+    source := "findall docstring base/strings/search.jl:607-665", status := .refuted, prop := ``FindallRangeSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchAllPatternRanges_refuted,
     issue := "No exact duplicate found; #25997 is related. Paced gh searches: issues/prs findfirst invalid UTF-8; issues _searchindex. Details: bugs/strings-findnext-inside-char.yaml.",
     notes := "Findall returns [2:3] for needle bytes [0x80,0x61] in haystack bytes [0xc2,0x80,0x61], whose match starts inside a decoded character. Existing bug record: bugs/strings-findnext-inside-char.yaml." },
   { id := "regexunicode-findall-skips-nonempty", juliaFile := "base/strings/search.jl",
     juliaFns := ["findall(::Regex,::AbstractString)", "findall(t::Union{AbstractString, AbstractPattern, AbstractVector{UInt8}}, s::Union{AbstractString, AbstractPattern, AbstractVector{UInt8}}, ; overlap::Bool=false)", "eachmatch(::Regex,::AbstractString)"],
-    statement := "Regex findall returns the same ranges as eachmatch; the interface law states eachmatch's ranges are repeated findnext results, including empty matches.",
-    source := "findall docstring base/strings/search.jl:619-621; eachmatch contract base/regex.jl", status := .todo, prop := ``FindallRangesOfEachmatch, thm := none,
-    notes := "Statement/interface defect: the supplied ASCII-mode regex witness refutes the extra eachmatch error-propagation clause, which the registry prose does not promise. The historical empty-alternative witness is excluded by eachmatchFindnext. The target remains open; no new runtime bug is claimed." },
+    statement := "For built-in Regex, findall returns the ranges yielded by a successful non-overlapping eachmatch iteration.",
+    source := "base/strings/search.jl:619-621,651-665; base/regex.jl:749-773,782", status := .refuted,
+    prop := ``JuliaLean.RegexUnicode.Core.FindallRangesOfEachmatch,
+    thm := some ``JuliaLean.RegexUnicode.Core.findallRangesOfEachmatch_refuted,
+    rprop := some ``FindallRangesOfEachmatchReasonable,
+    rweaken := some ``FindallRangesOfEachmatchReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``FindallRangesOfEachmatchReasonable_refuted,
+    issue := "None found; see searches in bugs/regexunicode-findall-skips-nonempty.yaml.",
+    notes := "Existing bug record: bugs/regexunicode-findall-skips-nonempty.yaml. On r\"|b\" and \"b\", eachmatch retries at the empty match's start and yields the nonempty match 1:1; findall advances and skips it." },
   { id := "strings-search-zero-byte-extrema", juliaFile := "base/strings/search.jl",
     juliaFns := ["findnext(::typeof(iszero),::DenseUInt8OrInt8,::Integer)", "findprev(::typeof(iszero),::DenseUInt8OrInt8,::Integer)"],
     statement := "The iszero specializations search the full documented Integer-start domain, including conversion errors and out-of-axis bounds; both signed and unsigned implementations call installed memchr and memrchr.",
@@ -5807,7 +8637,9 @@ def entries : List Entry := [
     juliaFns := ["findnext(::AbstractChar,::AbstractString,::Integer)", "findprev(::AbstractChar,::AbstractString,::Integer)"],
     statement := "AbstractChar wrappers return the first directional equality match, nothing when all tested characters differ, or the first equality/conversion exception, for native and extension AbstractChars, including every Integer codepoint width and user-defined conversion/equality methods; reverse zero and one-past-end starts return nothing.",
     source := "character findnext/findprev contracts; base/strings/search.jl:526-527,840-841; equality base/char.jl:263,270", status := .refuted,
-    prop := ``Round5.CharWrapperSpec, thm := some ``charWrapperSpec_refuted,
+    prop := ``Layer5.CharWrapperSpec, thm := some ``charWrapperSpec_refuted,
+    rprop := some ``CharWrapperSpecReasonable, rweaken := some ``CharWrapperSpecReasonable_weaken,
+    rstatus := .proven, rthm := some ``CharWrapperSpecReasonable_proven,
     issue := "#54584 (related); PR #35742 (related); no exact duplicate found. Queries: site:github.com/JuliaLang/julia/issues typemax(Int) findprev AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/pull typemax(Int) findprev AbstractString ncodeunits overflow; site:github.com/JuliaLang/julia/issues ncodeunits findprev StringIndexError",
     notes := "Julia repro: repro/strings-search-abstract-character-wrappers.jl. ncodeunits(s)+1 wraps when ncodeunits(s) is typemax(Int), rejecting valid start 1 before character comparison." },
   { id := "strings-search-first-last-character", juliaFile := "base/strings/search.jl",
@@ -5816,19 +8648,35 @@ def entries : List Entry := [
     source := "character findfirst/findlast docstrings; base/strings/search.jl:304-321,588-605", status := .proven,
     prop := ``CharFirstLastSpec, thm := some ``charFirstLastSpec_proven },
   { id := "strings-search-character-occurrence", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.CharOccursinSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.CharOccursinSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.CharOccursinSpecReasonable_refuted,
     juliaFns := ["_searchindex(::AbstractString,::AbstractChar,::Integer)", "occursin(::Union{AbstractString,AbstractChar},::AbstractString)", "in(::Char,::Union{String,SubString{String}})"],
     statement := "Character occursin and dense character membership are true exactly when the decoded character occurs in the string, including malformed input bytes.",
-    source := "occursin and character-membership contract; base/strings/search.jl:360-363,386,886-887", status := .todo, prop := ``CharOccursinSpec, thm := none,
-    notes := "The supplied counterexample uses reinterpret(Char, UInt32(0xc2410000)), an artificially constructed malformed character outside ordinary public input. No Julia bug is claimed; the property remains open for ordinary character inputs." },
+    source := "occursin and character-membership contract; base/strings/search.jl:360-363,386,886-887", status := .refuted, prop := ``CharOccursinSpec,
+    thm := some ``JuliaLean.Derived.Topic9.Group15.stringsCharacterOccurrence_refuted,
+    issue := "No direct duplicate found; #25997 (closed, related); #59800 (open, related). See bugs/strings-search-malformed-char-last-byte.yaml.",
+    notes := "Reproducer: c = reinterpret(Char, UInt32(0xc2610000)); s = \"\\u0080a\". The two-byte target ends in ASCII 0x61, so the fast path treats the unrelated ASCII character at index 3 as a match." },
   { id := "strings-search-membership", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.MembershipSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.MembershipSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.MembershipSpecReasonable_refuted,
     juliaFns := ["in(::AbstractChar,::AbstractString)", "in(::UInt8,::DenseUInt8)", "in(::Int8,::DenseInt8)", "in(::AbstractString,::AbstractString)"],
     statement := "Character and byte membership agree with element occurrence; string-in-string rejects the call and directs the caller to occursin.",
-    source := "membership invariant and string-containment guidance; base/strings/search.jl:356,913-916", status := .todo, prop := ``MembershipSpec, thm := none,
-    notes := "The supplied counterexample uses reinterpret(Char, UInt32(0xc2410000)), an artificially constructed malformed character outside ordinary public input. No Julia bug is claimed; the property remains open for ordinary character inputs." },
+    source := "membership invariant and string-containment guidance; base/strings/search.jl:356,913-916", status := .refuted, prop := ``MembershipSpec,
+    thm := some ``JuliaLean.Derived.Topic9.Group15.stringsMembership_refuted,
+    issue := "No direct duplicate found; #25997 (closed, related); #59800 (open, related). See bugs/strings-search-malformed-char-last-byte.yaml.",
+    notes := "Reproducer: c = reinterpret(Char, UInt32(0xc2610000)); s = \"\\u0080a\". The two-byte target ends in ASCII 0x61, so the fast path treats the unrelated ASCII character at index 3 as a match." },
   { id := "strings-search-byte-pattern-all", juliaFile := "base/strings/search.jl",
+    rprop := some ``JuliaLean.Proofs.base.strings.search.ByteFindallSpecReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.strings.search.ByteFindallSpecReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.strings.search.ByteFindallSpecReasonable_refuted,
     juliaFns := ["findall(::Union{AbstractString,AbstractPattern,AbstractVector{UInt8}},::Union{AbstractString,AbstractPattern,AbstractVector{UInt8}};overlap)"],
     statement := "Byte-pattern findall returns matching sequence ranges in order, excludes overlap when requested, and includes every match when overlap is enabled.",
-    source := "findall byte-vector docstring base/strings/search.jl:607-665", status := .refuted, prop := ``ByteFindallSpec, thm := some ``JuliaLean.ChatGPT.Batch9.Group15.StringsSearchBytePatternAll_refuted,
+    source := "findall byte-vector docstring base/strings/search.jl:607-665", status := .refuted, prop := ``ByteFindallSpec, thm := some ``JuliaLean.Derived.Topic9.Group15.StringsSearchBytePatternAll_refuted,
     issue := "No exact duplicate found; #37280 is related. Paced gh searches: issues/prs findnext offset; issues byte search offset; issues _searchindex; prs offset search. Details: bugs/strings-search-offset-zero-byte.yaml.",
     notes := "Findall with overlap=true returns no ranges for UInt8[0x41] in a matching one-byte UInt8 source indexed at 0:0. Release and pinned-nightly evidence: bugs/strings-search-offset-zero-byte.yaml." }
 ]

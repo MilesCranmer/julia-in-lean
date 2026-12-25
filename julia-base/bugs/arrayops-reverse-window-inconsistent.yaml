@@ -56,3 +56,6 @@ duplicates:
 lean:
   property: JuliaLean.ArrayOps.ReverseCopyAgrees
   theorem: JuliaLean.ArrayOps.reverseCopyAgrees_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.ReverseCopyAgreesReasonable_refuted (`JuliaLean/Proofs/base/array/reverse.lean`)

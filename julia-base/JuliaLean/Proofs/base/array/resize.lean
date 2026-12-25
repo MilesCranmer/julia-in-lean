@@ -1,4 +1,6 @@
 import JuliaLean.base.array
+import JuliaLean.Proofs.base.checked
+import JuliaLean.Reasonable
 import JuliaLean.src.genericmemory_c
 import JuliaLean.Proofs.base.dict
 import JuliaLean.base.operators
@@ -183,7 +185,7 @@ open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
 set_option maxHeartbeats 1000000
-namespace round4
+namespace layer4
 open JuliaLean JuliaLean.base.array
 
 set_option maxRecDepth 4096
@@ -192,7 +194,7 @@ set_option maxHeartbeats 1000000
 def elementConversion (already : β → Bool) (asTyped : β → α)
     (convert : β → Except Error α) (x : β) : Except Error α :=
   if already x then .ok (asTyped x) else convert x
-end round4
+end layer4
 end JuliaLean.Proofs.base.array
 
 
@@ -1227,6 +1229,365 @@ end JuliaLean.Proofs.base.array.MemSafetyRetired
 
 open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.src.genericmemory_c (DictLayout)
+
+private def batchReasonableMemory {α : Type} (s : MutableMemory α) : Prop :=
+  ReasonableInt (s.memories.length : Int) ∧
+  ReasonableInt (s.arrays.length : Int) ∧
+  (∀ slots ∈ s.memories, ReasonableInt (slots.length : Int)) ∧
+  (∀ header ∈ s.arrays,
+    ReasonableInt (header.reference.1 : Int) ∧
+    ReasonableJInt header.reference.2 ∧ ReasonableJInt header.size)
+
+private def batchReasonableLayout (layout : DictLayout) : Prop :=
+  ReasonableJInt layout.metadata.memoryLayout.size ∧
+  ReasonableJInt layout.metadata.memoryLayout.firstptr
+
+private def batchReasonableMetadata (layout : MemoryLayoutMetadata) : Prop :=
+  batchReasonableLayout layout.runtime ∧
+  (∀ summary, layout.allocation = some summary → ReasonableInt (summary.size : Int))
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+
+/-- Removing an allocation layout can only introduce the native type error. -/
+private def batchAllocationRefines {α β : Type}
+    (left right : MutationM α β) : Prop :=
+  ∀ before, left.run before = right.run before ∨
+    ∃ after, left.run before = (.error (.typeError "GenericMemory"), after)
+
+private theorem batchAllocationRefines_refl {α β : Type} (action : MutationM α β) :
+    batchAllocationRefines action action := by
+  intro before
+  exact Or.inl rfl
+
+private theorem batchAllocationRefines_bind {α β γ : Type}
+    (left right : MutationM α β)
+    (nextLeft nextRight : β → MutationM α γ)
+    (hfirst : batchAllocationRefines left right)
+    (hnext : ∀ value, batchAllocationRefines (nextLeft value) (nextRight value)) :
+    batchAllocationRefines (left >>= nextLeft) (right >>= nextRight) := by
+  intro before
+  rcases hfirst before with same | ⟨after, failed⟩
+  · rw [stateExcept_bind, stateExcept_bind, same]
+    cases outcome : right.run before with
+    | mk result after =>
+      cases result with
+      | error e => exact Or.inl rfl
+      | ok value => exact hnext value after
+  · right
+    refine ⟨after, ?_⟩
+    rw [stateExcept_bind, failed]
+
+private theorem batchAllocationRefines_memory {α : Type}
+    (layout : MemoryLayoutMetadata) (count : I) :
+    batchAllocationRefines
+      (memoryUndef layout.allocation (mutableFreshMemory (α := α) 0)
+        mutableFreshMemory count)
+      (memoryUndef (some (allocationSummary layout.runtime))
+        (mutableFreshMemory (α := α) 0) mutableFreshMemory count) := by
+  cases h : layout.allocation with
+  | none =>
+    intro before
+    exact Or.inr ⟨before, by
+      simp only [memoryUndef, memorynew, h, allocGenericMemory, stateExcept_throw]⟩
+  | some summary =>
+    have hm := layout.allocation_matches
+    simp only [h] at hm
+    rw [hm]
+    exact batchAllocationRefines_refl _
+
+private theorem batchAllocationRefines_sameBind {α β γ : Type}
+    (action : MutationM α β) {nextLeft nextRight : β → MutationM α γ}
+    (hnext : ∀ value, batchAllocationRefines (nextLeft value) (nextRight value)) :
+    batchAllocationRefines (action >>= nextLeft) (action >>= nextRight) :=
+  batchAllocationRefines_bind _ _ _ _ (batchAllocationRefines_refl _) hnext
+
+private theorem batchAllocationRefines_if {α β : Type} (p : Prop) [Decidable p]
+    {yesLeft yesRight noLeft noRight : MutationM α β}
+    (hy : batchAllocationRefines yesLeft yesRight)
+    (hn : batchAllocationRefines noLeft noRight) :
+    batchAllocationRefines (if p then yesLeft else noLeft)
+      (if p then yesRight else noRight) := by
+  by_cases h : p
+  · simpa only [if_pos h] using hy
+  · simpa only [if_neg h] using hn
+
+private theorem batchAllocationRefines_growbeg {α : Type}
+    (layout : MemoryLayoutMetadata) (handle : Nat) (delta : I) :
+    batchAllocationRefines
+      (growbeg (m := MutationM α) (mutableStorage layout) pure
+        (growbegInternal (mutableStorage layout)) handle delta)
+      (growbeg (mutableStorage (MemoryLayoutMetadata.ofRuntime layout.runtime)) pure
+        (growbegInternal (mutableStorage (MemoryLayoutMetadata.ofRuntime layout.runtime)))
+        handle delta) := by
+  by_cases present : layout.allocation.isSome
+  · cases hmeta : layout.allocation with
+    | none => simp [hmeta] at present
+    | some summary =>
+      have hm := layout.allocation_matches
+      simp only [hmeta] at hm
+      have heq : layout = MemoryLayoutMetadata.ofRuntime layout.runtime := by
+        cases layout
+        simp_all [MemoryLayoutMetadata.ofRuntime]
+      rw [heq]
+      exact batchAllocationRefines_refl _
+  · unfold growbeg growbegInternal
+    dsimp only [mutableStorage, MemoryLayoutMetadata.ofRuntime]
+    repeat' first
+      | (with_reducible exact batchAllocationRefines_refl _)
+      | (with_reducible apply batchAllocationRefines_if)
+      | (with_reducible apply batchAllocationRefines_sameBind)
+      | (with_reducible apply batchAllocationRefines_bind)
+      | (with_reducible exact batchAllocationRefines_memory layout _)
+      | intro
+    all_goals exact Or.inl rfl
+private theorem batchAllocationRefines_growendInternal {α : Type}
+    (layout : MemoryLayoutMetadata) (handle : Nat) (delta len : I) :
+    batchAllocationRefines
+      (growendInternal (m := MutationM α) (mutableStorage layout) handle delta len)
+      (growendInternal (mutableStorage (MemoryLayoutMetadata.ofRuntime layout.runtime))
+        handle delta len) := by
+  unfold growendInternal
+  dsimp only [mutableStorage, MemoryLayoutMetadata.ofRuntime]
+  repeat' first
+    | (with_reducible apply batchAllocationRefines_if)
+    | (with_reducible apply batchAllocationRefines_sameBind)
+    | (with_reducible exact batchAllocationRefines_memory layout _)
+    | (with_reducible exact batchAllocationRefines_refl _)
+    | (with_reducible apply batchAllocationRefines_bind)
+    | (intro; exact Or.inl rfl)
+    | intro
+
+private theorem batchAllocationRefines_growend_outer {α : Type}
+    (storage : Storage (MutationM α) Nat Nat (Nat × I))
+    (left right : Nat → I → I → MutationM α Unit)
+    (h : ∀ a d len, batchAllocationRefines (left a d len) (right a d len))
+    (handle : Nat) (delta : I) :
+    batchAllocationRefines (growend storage pure left handle delta)
+      (growend storage pure right handle delta) := by
+  unfold growend
+  repeat' first
+    | (with_reducible exact h _ _ _)
+    | (with_reducible apply batchAllocationRefines_if)
+    | (with_reducible apply batchAllocationRefines_sameBind)
+    | (with_reducible exact batchAllocationRefines_refl _)
+    | (with_reducible apply batchAllocationRefines_bind)
+    | (intro; exact Or.inl rfl)
+    | intro
+
+private theorem batchAllocationRefines_growend {α : Type}
+    (layout : MemoryLayoutMetadata) (handle : Nat) (delta : I) :
+    batchAllocationRefines
+      (growend (m := MutationM α) (mutableStorage layout) pure
+        (growendInternal (mutableStorage layout)) handle delta)
+      (growend (mutableStorage (MemoryLayoutMetadata.ofRuntime layout.runtime)) pure
+        (growendInternal (mutableStorage (MemoryLayoutMetadata.ofRuntime layout.runtime)))
+        handle delta) := by
+  have houter (inner : Nat → I → I → MutationM α Unit) :
+      growend (mutableStorage layout) pure inner handle delta =
+        growend (mutableStorage (MemoryLayoutMetadata.ofRuntime layout.runtime))
+          pure inner handle delta := rfl
+  rw [← houter]
+  exact batchAllocationRefines_growend_outer _ _ _
+    (batchAllocationRefines_growendInternal layout) handle delta
+private theorem batchGrowbegPlan_no_bounds (layout : MemoryLayout)
+    (geometry : VectorGeometry) (delta : Nat) :
+    growbegPlan layout geometry delta ≠ .error .bounds := by
+  intro h
+  unfold growbegPlan at h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  split at h <;> try cases h
+  unfold growbegInternalPlan allocationPlan at h
+  repeat' split at h <;> cases h
+  dsimp only at h
+  repeat' (split at h <;> try cases h)
+private theorem batchGrowendPlan_no_bounds (layout : MemoryLayout)
+    (geometry : VectorGeometry) (delta : Nat) :
+    growendPlan layout geometry delta ≠ .error .bounds := by
+  intro h
+  unfold growendPlan at h
+  split at h <;> try cases h
+  unfold growendInternalPlan allocationPlan at h
+  dsimp only at h
+  repeat' (split at h <;> try cases h)
+
+private theorem batchGrowthRuntime_safe {α : Type}
+    (runtime : DictLayout) (before : MutableMemory α) (handle : Nat) (delta : I)
+    (hvalid : before.validVector handle) (hdelta : 0 ≤ delta.val) (first : Bool) :
+    let action := (if first then
+      growbeg (mutableStorage (MemoryLayoutMetadata.ofRuntime runtime)) pure
+        (growbegInternal (mutableStorage (MemoryLayoutMetadata.ofRuntime runtime)))
+    else
+      growend (mutableStorage (MemoryLayoutMetadata.ofRuntime runtime)) pure
+        (growendInternal (mutableStorage (MemoryLayoutMetadata.ofRuntime runtime)))) handle delta
+    (∀ after, action.run before ≠ (.error .bounds, after)) ∧
+    (∀ after, action.run before = (.ok (), after) → after.validVector handle) := by
+  obtain ⟨mem, offset, len, slots, window⟩ := validVector_vecAt hvalid
+  have follows := solArray.chosenGrow_follows runtime window delta hdelta first
+  have noBounds :
+      (if first then growbegPlan else growendPlan)
+        (allocationSummary runtime) (geometryOf before handle) delta.val.toNat ≠
+      .error .bounds := by
+    cases first with
+    | false => exact batchGrowendPlan_no_bounds _ _ _
+    | true => exact batchGrowbegPlan_no_bounds _ _ _
+  cases plan : (if first then growbegPlan else growendPlan)
+      (allocationSummary runtime) (geometryOf before handle) delta.val.toNat with
+  | error error =>
+    have run := follows.1 error plan
+    constructor
+    · intro after bad
+      have eqError : error = Error.bounds := by
+        have equal := run.symm.trans bad
+        exact Except.error.inj (congrArg Prod.fst equal)
+      apply noBounds
+      simpa only [eqError] using plan
+    · intro after success
+      have bad := run.symm.trans success
+      cases bad
+  | ok geometry =>
+    obtain ⟨returned, after, run, valid, rest⟩ := follows.2 geometry plan
+    cases returned
+    constructor
+    · intro final bad
+      have contradiction := run.symm.trans bad
+      cases contradiction
+    · intro final success
+      have equal := run.symm.trans success
+      have states : after = final := congrArg Prod.snd equal
+      cases states
+      exact valid
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array.MemSafetyRetired
+
+open JuliaLean JuliaLean.base.array
+open JuliaLean.Proofs.base.array
+
+private theorem batchGrowbegPublicSafety {α : Type}
+    (layout : MemoryLayoutMetadata) (before : MutableMemory α) (handle : Nat) (delta : I)
+    (hvalid : before.validVector handle) (hdelta : 0 ≤ delta.val) :
+    let result := (growbeg (mutableStorage layout) pure
+      (growbegInternal (mutableStorage layout)) handle delta).run before
+    (∀ after, result ≠ (.error .bounds, after)) ∧
+    (∀ after, result = (.ok (), after) → after.validVector handle) := by
+  have safe := batchGrowthRuntime_safe layout.runtime before handle delta hvalid hdelta true
+  dsimp only at safe ⊢
+  rcases batchAllocationRefines_growbeg layout handle delta before with
+    same | ⟨after, failed⟩
+  · simpa only [same, if_true] using safe
+  · constructor
+    · intro final bad
+      rw [failed] at bad
+      cases bad
+    · intro final success
+      rw [failed] at success
+      cases success
+
+private theorem batchGrowendPublicSafety {α : Type}
+    (layout : MemoryLayoutMetadata) (before : MutableMemory α) (handle : Nat) (delta : I)
+    (hvalid : before.validVector handle) (hdelta : 0 ≤ delta.val) :
+    let result := (growend (mutableStorage layout) pure
+      (growendInternal (mutableStorage layout)) handle delta).run before
+    (∀ after, result ≠ (.error .bounds, after)) ∧
+    (∀ after, result = (.ok (), after) → after.validVector handle) := by
+  have safe := batchGrowthRuntime_safe layout.runtime before handle delta hvalid hdelta false
+  dsimp only at safe ⊢
+  rcases batchAllocationRefines_growend layout handle delta before with
+    same | ⟨after, failed⟩
+  · simpa only [same, Bool.false_eq_true, if_false] using safe
+  · constructor
+    · intro final bad
+      rw [failed] at bad
+      cases bad
+    · intro final success
+      rw [failed] at success
+      cases success
+
+end JuliaLean.Proofs.base.array.MemSafetyRetired
+
+namespace JuliaLean.Proofs.base.array.MemSafetyRetired
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+
+def GrowbegPublicSafetyReasonable : Prop :=
+  ∀ (α : Type) (layout : MemoryLayoutMetadata) (before : MutableMemory α)
+    (handle : Nat) (delta : I),
+    batchReasonableMetadata layout → batchReasonableMemory before →
+    ReasonableInt (handle : Int) → ReasonableJInt delta →
+    before.validVector handle → 0 ≤ delta.val →
+    let result := (growbeg (mutableStorage layout) pure
+      (growbegInternal (mutableStorage layout)) handle delta).run before
+    (∀ after, result ≠ (.error .bounds, after)) ∧
+    (∀ after, result = (.ok (), after) → after.validVector handle)
+
+
+theorem GrowbegPublicSafetyReasonable_weaken : GrowbegPublicSafety → GrowbegPublicSafetyReasonable := by
+  intro h α layout before handle delta _ _ _ _ hvalid hdelta
+  apply h α layout before handle delta hvalid hdelta
+
+end JuliaLean.Proofs.base.array.MemSafetyRetired
+
+namespace JuliaLean.Proofs.base.array.MemSafetyRetired
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+
+def GrowendPublicSafetyReasonable : Prop :=
+  ∀ (α : Type) (layout : MemoryLayoutMetadata) (before : MutableMemory α)
+    (handle : Nat) (delta : I),
+    batchReasonableMetadata layout → batchReasonableMemory before →
+    ReasonableInt (handle : Int) → ReasonableJInt delta →
+    before.validVector handle → 0 ≤ delta.val →
+    let result := (growend (mutableStorage layout) pure
+      (growendInternal (mutableStorage layout)) handle delta).run before
+    (∀ after, result ≠ (.error .bounds, after)) ∧
+    (∀ after, result = (.ok (), after) → after.validVector handle)
+
+theorem GrowendPublicSafetyReasonable_weaken : GrowendPublicSafety → GrowendPublicSafetyReasonable := by
+  intro h α layout before handle delta _ _ _ _ hvalid hdelta
+  apply h α layout before handle delta hvalid hdelta
+
+end JuliaLean.Proofs.base.array.MemSafetyRetired
+
+namespace JuliaLean.Proofs.base.array.MemSafetyRetired
+
+open JuliaLean JuliaLean.base.array
+open JuliaLean.Proofs.base.array
+
+theorem GrowbegPublicSafetyReasonable_proven : GrowbegPublicSafetyReasonable := by
+  intro α layout before handle delta _ _ _ _ hvalid hdelta
+  apply batchGrowbegPublicSafety layout before handle delta hvalid hdelta
+
+theorem GrowbegPublicSafety_proven : GrowbegPublicSafety := by
+  intro α layout before handle delta hvalid hdelta
+  apply batchGrowbegPublicSafety layout before handle delta hvalid hdelta
+
+theorem GrowendPublicSafetyReasonable_proven : GrowendPublicSafetyReasonable := by
+  intro α layout before handle delta _ _ _ _ hvalid hdelta
+  apply batchGrowendPublicSafety layout before handle delta hvalid hdelta
+
+theorem GrowendPublicSafety_proven : GrowendPublicSafety := by
+  intro α layout before handle delta hvalid hdelta
+  apply batchGrowendPublicSafety layout before handle delta hvalid hdelta
+
+end JuliaLean.Proofs.base.array.MemSafetyRetired
+
 namespace JuliaLean.Proofs.base.array.MemSafetyRetired
 
 open JuliaLean JuliaLean.base.array
@@ -1237,13 +1598,17 @@ def entriesResize1 : List JuliaLean.Registry.Entry := [
     juliaFns := ["_growbeg!", "_growbeg_internal!"]
     statement := "Every unchecked reference, copy span, and clearing index reached from valid public grow-begin calls is in bounds."
     source := "base/array.jl:1116-1168"
-    status := .todo, prop := ``GrowbegPublicSafety
+    status := .proven, prop := ``GrowbegPublicSafety, thm := some ``GrowbegPublicSafety_proven,
+    rprop := some ``GrowbegPublicSafetyReasonable, rweaken := some ``GrowbegPublicSafetyReasonable_weaken,
+    rstatus := .proven, rthm := some ``GrowbegPublicSafetyReasonable_proven,
     notes := "The installed growbeg/growbegInternal methods use native checked arithmetic and the real mutableStorage model. Excluding bounds failures and preserving the live-window invariant still need proofs; native Core memoryref pointer extents require a further memory-domain connection." },
   { id := "memsafety-array-growend-accesses", juliaFile := "base/array.jl"
     juliaFns := ["_growend!", "_growend_internal!"]
     statement := "Every unchecked reference, copy span, and clearing index reached from valid public grow-end calls is in bounds."
     source := "base/array.jl:1171-1222"
-    status := .todo, prop := ``GrowendPublicSafety
+    status := .proven, prop := ``GrowendPublicSafety, thm := some ``GrowendPublicSafety_proven,
+    rprop := some ``GrowendPublicSafetyReasonable, rweaken := some ``GrowendPublicSafetyReasonable_weaken,
+    rstatus := .proven, rthm := some ``GrowendPublicSafetyReasonable_proven,
     notes := "The installed growend/growendInternal methods use native checked arithmetic and the real mutableStorage model. Excluding bounds failures and preserving the live-window invariant still need proofs; native Core memoryref pointer extents require a further memory-domain connection." }
 ]
 end JuliaLean.Proofs.base.array.MemSafetyRetired
@@ -1367,18 +1732,359 @@ open JuliaLean.src.genericmemory_c (DictLayout unsetCell boxedDictLayout)
 open JuliaLean.Proofs.base.array (unsetClears expectedUnset unsetCell_result int64RuntimeLayout)
 namespace JuliaLean.Proofs.base.array
 
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.base.array.Models1Group13
+
+private def batchReasonableNativeHeader {State T : Type}
+    (before : JuliaLean.base.array.Models1Group13.NativeGrowthWorld State T)
+    (handle : Nat) : Prop :=
+  let header := before.other.headers handle
+  ReasonableJInt header.size ∧ ReasonableJInt header.reference.mem.capacity ∧
+  ReasonableInt (header.reference.mem.identity : Int) ∧
+  ReasonableJInt header.reference.mem.layoutBytes ∧
+  ((header.reference.mem.arrayElement = 2 ∨ header.reference.mem.layoutBytes.val = 0) →
+    ReasonableJInt header.reference.ptr_or_offset)
+
+private theorem batchReasonableInt_bounds (value : Int) (h : ReasonableInt value) :
+    -2147483648 ≤ value ∧ value ≤ 2147483648 := by
+  change value.natAbs ≤ 2 ^ 31 at h
+  by_cases hn : 0 ≤ value
+  · have hc := Int.natAbs_of_nonneg hn
+    omega
+  · have hc := Int.natAbs_of_nonneg (show 0 ≤ -value by omega)
+    rw [Int.natAbs_neg] at hc
+    omega
+
+private theorem batchReasonable_add_no_overflow (left right : I)
+    (hl : ReasonableJInt left) (hr : ReasonableJInt right) :
+    ¬ (left.val + right.val < -(2 : Int) ^ 63 ∨
+      (2 : Int) ^ 63 ≤ left.val + right.val) := by
+  have hleft := batchReasonableInt_bounds left.val hl
+  have hright := batchReasonableInt_bounds right.val hr
+  omega
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+open JuliaLean.Proofs.base.array.Models1Group13
+
+private theorem openBatch_nativeObserve_bind
+    {World A B : Type} (action : NativeCopyM World A)
+    (next : A → NativeCopyM World B) (before : World) :
+    NativeCopyObserve (action >>= next) before =
+      (match NativeCopyObserve action before with
+       | none => none
+       | some (.error failure) => some (.error failure)
+       | some (.ok (value, middle)) => NativeCopyObserve (next value) middle) := by
+  unfold NativeCopyObserve
+  rw [Completion3.nativeCopy_bind_run]
+  cases h : action.run.run before with
+  | none => rfl
+  | some outcome =>
+    cases outcome with
+    | error e => rfl
+    | ok pair =>
+      rcases pair with ⟨result, after⟩
+      cases result with
+      | error e => rfl
+      | ok result => cases result <;> rfl
+
+private theorem openBatch_nativeObserve_bind_success
+    {World A B : Type} (action : NativeCopyM World A)
+    (next : A → NativeCopyM World B) (before after : World) (result : B)
+    (h : NativeCopyObserve (action >>= next) before = some (.ok (result, after))) :
+    ∃ value middle,
+      NativeCopyObserve action before = some (.ok (value, middle)) ∧
+      NativeCopyObserve (next value) middle = some (.ok (result, after)) := by
+  rw [openBatch_nativeObserve_bind] at h
+  cases hfirst : NativeCopyObserve action before with
+  | none => simp only [hfirst] at h; cases h
+  | some outcome =>
+    cases outcome with
+    | error failure => simp only [hfirst] at h; cases h
+    | ok pair =>
+      rcases pair with ⟨value, middle⟩
+      refine ⟨value, middle, rfl, ?_⟩
+      simpa only [hfirst] using h
+
+private theorem openBatch_nativeWriteRef_return
+    {State T : Type} (handle : Nat) (reference returned : NativeGrowthRef T)
+    (before after : NativeGrowthWorld State T)
+    (h : NativeCopyObserve (do nativeGrowthWriteRef handle reference; pure reference) before =
+      some (.ok (returned, after))) :
+    (after.other.headers handle).reference = returned := by
+  let headers := fun key =>
+    if key = handle then { before.other.headers handle with reference := reference }
+    else before.other.headers key
+  have hrun :
+      NativeCopyObserve (do nativeGrowthWriteRef handle reference; pure reference) before =
+        some (.ok (reference,
+          { before with other := { before.other with headers := headers } })) := by
+    rfl
+  rw [hrun] at h
+  cases h
+  simp only [headers, if_pos rfl]
+
+private def batchReturnsWrittenRef {State T : Type} (handle : Nat)
+    (action : NativeGrowthM State T (NativeGrowthRef T)) : Prop :=
+  ∀ before after returned, NativeCopyObserve action before = some (.ok (returned, after)) →
+    (after.other.headers handle).reference = returned
+
+private theorem batchReturnsWrittenRef_bind {State T A : Type} (handle : Nat)
+    (action : NativeGrowthM State T A) (next : A → NativeGrowthM State T (NativeGrowthRef T))
+    (hnext : ∀ a, batchReturnsWrittenRef handle (next a)) :
+    batchReturnsWrittenRef handle (action >>= next) := by
+  intro before after returned h
+  obtain ⟨a, middle, _, hlast⟩ := openBatch_nativeObserve_bind_success _ _ _ _ _ h
+  exact hnext a middle after returned hlast
+
+private theorem batchReturnsWrittenRef_if {State T : Type} (handle : Nat)
+    (p : Prop) [Decidable p] (yes no : NativeGrowthM State T (NativeGrowthRef T))
+    (hy : batchReturnsWrittenRef handle yes) (hn : batchReturnsWrittenRef handle no) :
+    batchReturnsWrittenRef handle (if p then yes else no) := by
+  by_cases hp : p
+  · simpa only [if_pos hp] using hy
+  · simpa only [if_neg hp] using hn
+
+private theorem batchReturnsWrittenRef_write {State T : Type}
+    (handle : Nat) (reference : NativeGrowthRef T) :
+    batchReturnsWrittenRef (State := State) handle
+      (do nativeGrowthWriteRef handle reference; pure reference) :=
+  fun before after returned h =>
+    openBatch_nativeWriteRef_return handle reference returned before after h
+
+
+private theorem openBatch_nativeGrowbeg_return
+    {State T V D N Mod P Sym Ref : Type}
+    (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+    (ccall : NativeMemmove)
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T)
+    (references : NativeGrowthReferenceOps State T) (handle : Nat) (delta len : I)
+    (before after : NativeGrowthWorld State T) (returned : NativeGrowthRef T)
+    (h : NativeCopyObserve
+      (nativeGrowbegInternal layout elementType native ccall allocation access references handle delta len)
+      before = some (.ok (returned, after))) :
+    (after.other.headers handle).reference = returned := by
+  suffices full : batchReturnsWrittenRef handle
+      (nativeGrowbegInternal layout elementType native ccall allocation access references
+        handle delta len) from full before after returned h
+  unfold nativeGrowbegInternal
+  dsimp only [nativeGrowthStorage]
+  repeat' first
+    | (with_reducible apply batchReturnsWrittenRef_if)
+    | (with_reducible exact batchReturnsWrittenRef_write handle _)
+    | (with_reducible apply batchReturnsWrittenRef_bind)
+    | intro
+
+private theorem openBatch_checkedAdd_overflow
+    (len delta : I)
+    (h : len.val + delta.val < -(2 : Int) ^ 63 ∨
+      (2 : Int) ^ 63 ≤ len.val + delta.val) :
+    ∃ message, JuliaLean.base.checked.checkedAddBits len delta =
+      .error (.overflowError message) := by
+  have hbad : ¬ (IntTy.i64.min ≤ len.val + delta.val ∧
+      len.val + delta.val ≤ IntTy.i64.max) := by
+    change ¬ (-9223372036854775808 ≤ len.val + delta.val ∧
+      len.val + delta.val ≤ 9223372036854775807)
+    change len.val + delta.val < -9223372036854775808 ∨
+      9223372036854775808 ≤ len.val + delta.val at h
+    omega
+  have he := JuliaLean.Proofs.base.checked.addExact .i64 len delta
+  unfold JuliaLean.Proofs.base.checked.ExactOrOverflow at he
+  rw [if_neg hbad] at he
+  cases hh : JuliaLean.base.checked.checkedAddBits len delta with
+  | ok z => simp [hh, JuliaLean.Proofs.base.checked.Overflowed] at he
+  | error error =>
+    cases error <;> simp_all [JuliaLean.Proofs.base.checked.Overflowed]
+
+private theorem openBatch_nativePure {World A : Type} (value : A) (before : World) :
+    NativeCopyObserve (pure value) before = some (.ok (value, before)) := rfl
+
+private theorem openBatch_nativeReadRef {State T : Type} (handle : Nat)
+    (before : NativeGrowthWorld State T) :
+    NativeCopyObserve (nativeGrowthReadRef handle) before =
+      some (.ok ((before.other.headers handle).reference, before)) := rfl
+
+private theorem openBatch_nativeLiftError {World A : Type} (error : JlError) (before : World) :
+    NativeCopyObserve (nativeCopyLift (JuliaLean.base.io.liftJl (.error error : Jl A))) before =
+      some (.error (.inr (.inr (.jl error)), before)) := rfl
+
+private theorem openBatch_nativeGrowbeg_overflow
+    {State T V D N Mod P Sym Ref : Type}
+    (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+    (ccall : NativeMemmove)
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T)
+    (references : NativeGrowthReferenceOps State T) (handle : Nat) (delta len : I)
+    (before : NativeGrowthWorld State T)
+    (h : len.val + delta.val < -(2 : Int) ^ 63 ∨
+      (2 : Int) ^ 63 ≤ len.val + delta.val) :
+    ∃ message, NativeCopyObserve
+      (nativeGrowbegInternal layout elementType native ccall allocation access references handle delta len)
+      before = some (.error (.inr (.inr (.jl (.overflowError message))), before)) := by
+  obtain ⟨message, hchecked⟩ := openBatch_checkedAdd_overflow len delta h
+  refine ⟨message, ?_⟩
+  unfold nativeGrowbegInternal
+  dsimp only [nativeGrowthStorage]
+  rw [openBatch_nativeObserve_bind, openBatch_nativeReadRef]
+  simp only [openBatch_nativeObserve_bind, openBatch_nativePure, hchecked, openBatch_nativeLiftError]
+
+private theorem openBatch_nativeGrowend_overflow
+    {State T V D N Mod P Sym Ref : Type}
+    (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+    (ccall : NativeMemmove)
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T)
+    (references : NativeGrowthReferenceOps State T) (handle : Nat) (delta len : I)
+    (before : NativeGrowthWorld State T)
+    (h : len.val + delta.val < -(2 : Int) ^ 63 ∨
+      (2 : Int) ^ 63 ≤ len.val + delta.val) :
+    ∃ message, NativeCopyObserve
+      (nativeGrowendInternal layout elementType native ccall allocation access references handle delta len)
+      before = some (.error (.inr (.inr (.jl (.overflowError message))), before)) := by
+  obtain ⟨message, hchecked⟩ := openBatch_checkedAdd_overflow len delta h
+  refine ⟨message, ?_⟩
+  unfold nativeGrowendInternal growendInternal
+  dsimp only [nativeGrowthStorage]
+  rw [openBatch_nativeObserve_bind, openBatch_nativeReadRef]
+  simp only [openBatch_nativeObserve_bind, openBatch_nativePure, hchecked, openBatch_nativeLiftError]
+
+end JuliaLean.Proofs.base.array
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+
+def GrowbegEarlyOverflowAndReturnInvariantReasonable : Prop :=
+  ∀ (State T V D N Mod P Sym Ref : Type)
+    (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+    (ccall : NativeMemmove)
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T) (references : NativeGrowthReferenceOps State T)
+    (handle : Nat) (delta len : I) (before : NativeGrowthWorld State T),
+    ReasonableInt (handle : Int) → ReasonableJInt delta → ReasonableJInt len →
+    batchReasonableNativeHeader before handle →
+    let result := NativeCopyObserve
+      (nativeGrowbegInternal layout elementType native ccall allocation access references handle delta len) before
+    ((len.val + delta.val < -(2 : Int) ^ 63 ∨ (2 : Int) ^ 63 ≤ len.val + delta.val) →
+      ∃ message, result = some (.error (.inr (.inr (.jl (.overflowError message))), before))) ∧
+    (∀ returned after, result = some (.ok (returned, after)) →
+      (after.other.headers handle).reference = returned)
+
+theorem GrowbegEarlyOverflowAndReturnInvariantReasonable_weaken : GrowbegEarlyOverflowAndReturnInvariant → GrowbegEarlyOverflowAndReturnInvariantReasonable := by
+  intro h State T V D N Mod P Sym Ref layout elementType native ccall allocation access references handle delta len before _ _ _ _
+  apply h State T V D N Mod P Sym Ref layout elementType native ccall allocation access references handle delta len before
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+open JuliaLean.src.genericmemory_c (DictLayout)
+open JuliaLean.base.array.Models1Group13
+
+def GrowendEarlyOverflowInvariantReasonable : Prop :=
+  ∀ (State T V D N Mod P Sym Ref : Type)
+    (layout : LayoutBoundary (NativeGrowthWorld State T) V D N Mod P Sym Ref)
+    (elementType : V) (native : NativeCopyOps (NativeGrowthState State T) T)
+    (ccall : NativeMemmove)
+    (allocation : NativeAllocationBoundary (NativeGrowthState State T) T)
+    (access : NativeGrowthAccess State T) (references : NativeGrowthReferenceOps State T)
+    (handle : Nat) (delta len : I) (before : NativeGrowthWorld State T),
+    ReasonableInt (handle : Int) → ReasonableJInt delta → ReasonableJInt len →
+    batchReasonableNativeHeader before handle →
+    (len.val + delta.val < -(2 : Int) ^ 63 ∨ (2 : Int) ^ 63 ≤ len.val + delta.val) →
+      ∃ message, NativeCopyObserve
+        (nativeGrowendInternal layout elementType native ccall allocation access references handle delta len) before =
+        some (.error (.inr (.inr (.jl (.overflowError message))), before))
+
+theorem GrowendEarlyOverflowInvariantReasonable_weaken : GrowendEarlyOverflowInvariant → GrowendEarlyOverflowInvariantReasonable := by
+  intro h State T V D N Mod P Sym Ref layout elementType native ccall allocation access references handle delta len before _ _ _ _ hoverflow
+  apply h State T V D N Mod P Sym Ref layout elementType native ccall allocation access references handle delta len before hoverflow
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.Reasonable
+open JuliaLean.Proofs.base.array
+
+/-- The reasonable tier cannot reach its overflow premise: each summand has
+magnitude at most 2^31, while the selected checked addition is Int64. -/
+theorem GrowendEarlyOverflowInvariantReasonable_proven :
+    GrowendEarlyOverflowInvariantReasonable := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall allocation
+    access references handle delta len before _ hdelta hlen _ hoverflow
+  exact False.elim (batchReasonable_add_no_overflow len delta hlen hdelta hoverflow)
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array.Models1Group13
+
+open JuliaLean JuliaLean.base.array JuliaLean.base.array.Models1Group13
+open JuliaLean.Proofs.base.array
+
+/-- No reasonable inputs overflow, and every successful tail installs its exact return value. -/
+theorem GrowbegEarlyOverflowAndReturnInvariantReasonable_proven :
+    GrowbegEarlyOverflowAndReturnInvariantReasonable := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall allocation
+    access references handle delta len before _ hdelta hlen _
+  constructor
+  · intro hoverflow
+    exact False.elim (batchReasonable_add_no_overflow len delta hlen hdelta hoverflow)
+  · intro returned after hrun
+    exact openBatch_nativeGrowbeg_return layout elementType native ccall allocation
+      access references handle delta len before after returned hrun
+
+theorem GrowbegEarlyOverflowAndReturnInvariant_proven :
+    GrowbegEarlyOverflowAndReturnInvariant := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall allocation
+    access references handle delta len before
+  constructor
+  · intro hoverflow
+    exact openBatch_nativeGrowbeg_overflow layout elementType native ccall allocation
+      access references handle delta len before hoverflow
+  · intro returned after hrun
+    exact openBatch_nativeGrowbeg_return layout elementType native ccall allocation
+      access references handle delta len before after returned hrun
+
+theorem GrowendEarlyOverflowInvariant_proven : GrowendEarlyOverflowInvariant := by
+  intro State T V D N Mod P Sym Ref layout elementType native ccall allocation
+    access references handle delta len before hoverflow
+  exact openBatch_nativeGrowend_overflow layout elementType native ccall allocation
+    access references handle delta len before hoverflow
+
+end JuliaLean.Proofs.base.array.Models1Group13
+
+namespace JuliaLean.Proofs.base.array
+
 open JuliaLean.Registry
 def entriesResize7 : List JuliaLean.Registry.Entry := [
   { id := "array-growbeg-overflow-return", juliaFile := "base/array.jl",
     juliaFns := ["_growbeg_internal!(a::Vector, delta::Int, len::Int)"],
     statement := "For all native delta and length values, initial checked length overflow raises OverflowError before mutation; every successful beginning growth returns the reference installed in the final header.",
-    source := "base/array.jl:1116-1149", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group13.GrowbegEarlyOverflowAndReturnInvariant, thm := none },
+    source := "base/array.jl:1116-1149", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group13.GrowbegEarlyOverflowAndReturnInvariant, thm := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowbegEarlyOverflowAndReturnInvariant_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowbegEarlyOverflowAndReturnInvariantReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowbegEarlyOverflowAndReturnInvariantReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowbegEarlyOverflowAndReturnInvariantReasonable_proven},
   { id := "array-growend-overflow", juliaFile := "base/array.jl",
     juliaFns := ["_growend_internal!(a::Vector, delta::Int, len::Int)"],
     statement := "For all native delta and length values, initial checked length overflow in ending growth raises OverflowError before any mutation or native effect.",
-    source := "base/array.jl:1171-1210", status := .todo,
-    prop := ``JuliaLean.Proofs.base.array.Models1Group13.GrowendEarlyOverflowInvariant, thm := none }
+    source := "base/array.jl:1171-1210", status := .proven,
+    prop := ``JuliaLean.Proofs.base.array.Models1Group13.GrowendEarlyOverflowInvariant, thm := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowendEarlyOverflowInvariant_proven,
+    rprop := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowendEarlyOverflowInvariantReasonable, rweaken := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowendEarlyOverflowInvariantReasonable_weaken,
+    rstatus := .proven, rthm := some ``JuliaLean.Proofs.base.array.Models1Group13.GrowendEarlyOverflowInvariantReasonable_proven}
 ]
 end JuliaLean.Proofs.base.array
 

@@ -1,6 +1,7 @@
 import JuliaLean.base.tuple
 import JuliaLean.base.reduce
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 import JuliaLean.Proofs.base.tuple.basic
 import JuliaLean.Proofs.base.tuple.compare
 import JuliaLean.Proofs.base.tuple.refutations
@@ -1362,8 +1363,8 @@ theorem integerIndexCorrect : IntegerIndexCorrect := by
   · intro hin
     have hfit : IntTy.i64.min ≤ i.val ∧ i.val ≤ IntTy.i64.max := by omega
     have hconv : convertIndex (.integer ty i) = .ok (JInt.lit .i64 i.val) := by
-      cases ty <;> simp [convertIndex, JInt.convert, JInt.lit, JInt.wrap,
-        wrapInt_of_inRange, liftJ, IntTy.name, hfit]
+      cases ty <;> simp [convertIndex, JuliaLean.base.int.convert, JInt.convert, JInt.lit,
+        JInt.wrap, wrapInt_of_inRange, liftJ, hfit]
     have hk : (i.val - 1).toNat < t.length := by omega
     have hfield : getfield t i.val = .ok t[(i.val - 1).toNat] := by
       unfold getfield
@@ -1376,8 +1377,8 @@ theorem integerIndexCorrect : IntegerIndexCorrect := by
   · intro hout
     by_cases hfit : IntTy.i64.min ≤ i.val ∧ i.val ≤ IntTy.i64.max
     · have hconv : convertIndex (.integer ty i) = .ok (JInt.lit .i64 i.val) := by
-        cases ty <;> simp [convertIndex, JInt.convert, JInt.lit, JInt.wrap,
-          wrapInt_of_inRange, liftJ, IntTy.name, hfit]
+        cases ty <;> simp [convertIndex, JuliaLean.base.int.convert, JInt.convert, JInt.lit,
+          JInt.wrap, wrapInt_of_inRange, liftJ, hfit]
       have hfield : getfield t i.val = bounds := getfieldBounds t i.val hout
       have hval : (JInt.lit .i64 i.val).val = i.val := litI64Value _ hfit
       have hget : getindexInteger t (.integer ty i) = bounds := by
@@ -1386,16 +1387,17 @@ theorem integerIndexCorrect : IntegerIndexCorrect := by
       rw [if_neg hno]
       rw [hget]
       rfl
-    · have hconv : convertIndex (.integer ty i) =
-          .error (.julia (.inexactError "Int64")) := by
+    · let tag := if IntTy.i64.bits = ty.bits then "convert" else "trunc"
+      have hconv : convertIndex (.integer ty i) =
+          .error (.julia (.inexactError tag)) := by
         have hty : ty ≠ .i64 := by
           intro heq
           subst ty
           exact hfit i.property
-        simp [convertIndex, hty, JInt.convert, dif_neg hfit, liftJ, IntTy.name]
+        simp [convertIndex, hty, JuliaLean.base.int.convert, JInt.convert, dif_neg hfit, liftJ, tag]
       have houtside : i.val < IntTy.i64.min ∨ i.val > IntTy.i64.max := by omega
       have hget : getindexInteger t (.integer ty i) =
-          .error (.julia (.inexactError "Int64")) := by
+          .error (.julia (.inexactError tag)) := by
         simp [getindexInteger, hconv, Bind.bind, Except.bind]
       rw [if_pos houtside]
       rw [hget]
@@ -2989,14 +2991,128 @@ theorem circshiftCorrect : CircshiftCorrect := by
 /-! ## Property registry coverage -/
 
 private def entry (id : String) (functions statement source : String) (status : Status)
-    (prop : Lean.Name) (proofName : Option Lean.Name) (issue : String := "") : Entry :=
+    (prop : Lean.Name) (proofName : Option Lean.Name) (issue : String := "")
+    (rprop rweaken rthm : Option Lean.Name := none) (rstatus : Status := .todo) : Entry :=
   { id := id, juliaFile := "base/tuple.jl", juliaFns := functions.splitOn ", "
     statement := statement, source := source, status := status, prop := prop,
-    thm := proofName, issue := issue }
+    thm := proofName, issue := issue, rprop := rprop, rweaken := rweaken,
+    rstatus := rstatus, rthm := rthm }
+
+section ReasonableTier
+open JuliaLean.Reasonable
+
+def SplitRestAgreesReasonable : Prop :=
+  ∀ (α : Type) (typing : TupleConversion α), (∀ E x, typing.convert E x = .ok x) →
+  ∀ (t : List α) (n i : Nat),
+    ReasonableInt (t.length : Int) → ReasonableInt (n : Int) → ReasonableInt (i : Int) →
+    1 ≤ i → i ≤ t.length + 1 → t.length < 2 ^ 62 →
+    let remaining := t.drop (i - 1)
+    SameOutcome
+      (splitRestTupleState typing t (n : Int)
+        (.integer .i64 (JInt.lit .i64 (i : Int))))
+      (if n ≤ remaining.length then
+        .ok (remaining.take (remaining.length - n), remaining.drop (remaining.length - n))
+       else argErr "The remaining iterator has fewer than n elements.")
+
+theorem splitRestAgreesReasonable_weaken : SplitRestAgrees → SplitRestAgreesReasonable := by
+  intro h α typing hconv t n i _ _ _
+  exact h α typing hconv t n i
+
+theorem splitRestAgreesReasonable_refuted : ¬ SplitRestAgreesReasonable := by
+  intro h
+  have hbad : ¬ SameOutcome
+      (splitRestTupleState intTupleConversion [1] 1
+        (.integer .i64 (JInt.lit .i64 2)))
+      (argErr "The remaining iterator has fewer than n elements.") := by decide
+  exact hbad (h Int intTupleConversion (fun _ _ => rfl) [1] 1 2
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+
+def BoolIndexAgreesReasonable : Prop :=
+  ∀ (t : List Int) (b : Bool) (v d : Int)
+    (ntuple : (Nat → Int) → Nat → List Int),
+    ReasonableInt (t.length : Int) → (∀ x ∈ t, ReasonableInt x) →
+    ReasonableInt v → ReasonableInt d →
+    SameOutcome (getindexInteger t (.bool b)) vectorBoolIndexError ∧
+    SameOutcome (setindexTuple ntuple cond t v (.bool b)) vectorBoolIndexError ∧
+    SameOutcome (getDefault t (.bool b) d) vectorBoolIndexError ∧
+    SameOutcome (.ok (isassignedTuple t (.bool b))) vectorBoolIndexError
+
+theorem boolIndexAgreesReasonable_weaken : BoolIndexAgrees → BoolIndexAgreesReasonable := by
+  intro h t b v d ntuple _ _ _ _
+  exact h t b v d ntuple
+
+theorem boolIndexAgreesReasonable_refuted : ¬ BoolIndexAgreesReasonable := by
+  intro h
+  have hbad : ¬ SameOutcome (getindexInteger [10] (.bool true)) vectorBoolIndexError := by decide
+  exact hbad (h [10] true 0 0 ntupleList (by decide) (by decide) (by decide) (by decide)).1
+
+private theorem convertIndex_reasonable {ty : IntTy} (i : JInt ty) (hi : ReasonableJInt i) :
+    ∃ k : JInt .i64, convertIndex (.integer ty i) = .ok k ∧ k.val = i.val := by
+  have hfit : IntTy.min .i64 ≤ i.val ∧ i.val ≤ IntTy.max .i64 := by
+    unfold ReasonableJInt ReasonableInt at hi
+    simp [IntTy.min, IntTy.max, IntTy.signed, IntTy.bits]
+    omega
+  cases ty
+  case i64 => exact ⟨i, rfl, rfl⟩
+  all_goals
+    refine ⟨⟨i.val, hfit⟩, ?_, rfl⟩
+    simp [convertIndex, JuliaLean.base.int.convert, JInt.convert, hfit, liftJ]
+
+def GetindexBoundsErrorReasonable : Prop :=
+  ∀ (t : List Int) (ty : IntTy) (i : JInt ty),
+    ReasonableInt (t.length : Int) → (∀ x ∈ t, ReasonableInt x) → ReasonableJInt i →
+    ¬ (1 ≤ i.val ∧ i.val ≤ t.length) →
+      SameOutcome (getindexInteger t (.integer ty i)) bounds
+
+theorem getindexBoundsErrorReasonable_weaken :
+    GetindexBoundsError → GetindexBoundsErrorReasonable := by
+  intro h t ty i _ _ _
+  exact h t ty i
+
+theorem getindexBoundsErrorReasonable_proven : GetindexBoundsErrorReasonable := by
+  intro t ty i _ _ hi hout
+  obtain ⟨k, hk, hkv⟩ := convertIndex_reasonable i hi
+  have hg : getindexInteger t (.integer ty i) = bounds := by
+    simp only [getindexInteger, convertInt_index, hk, bind, Except.bind]
+    unfold getfield
+    rw [hkv]
+    by_cases h1 : 1 ≤ i.val
+    · rw [if_pos h1]
+      have hge : t.length ≤ (i.val - 1).toNat := by omega
+      rw [List.getElem?_eq_none hge]
+    · rw [if_neg h1]
+  rw [hg]
+  exact rfl
+
+def ProdAgreesReasonable : Prop :=
+  ∀ (multiply : List (JInt .i64) → JInt .i64),
+    (∀ xs, multiply xs = JInt.lit .i64 ((xs.map (fun x => x.val)).prod)) →
+    ∀ (iteratorEltype : {I : Type} → JuliaLean.base.reduce.JIterator I →
+      JuliaLean.base.reduce.EltypeStatus) (t : List (JInt .i64)),
+    ReasonableInt (t.length : Int) → (∀ x ∈ t, ReasonableJInt x) →
+    SameOutcome (prodTupleMethod multiply t)
+      (liftJ (JuliaLean.base.reduce.prod_f iteratorEltype id
+        (JuliaLean.base.reduce.valueReducer
+          (JuliaLean.base.reduce.mul_prod JuliaLean.base.int.mul)
+          (JuliaLean.base.reduce.reduce_first_mul_prod id)
+          (JuliaLean.base.reduce.reduce_empty_union
+            (JuliaLean.base.reduce.mul_prod JuliaLean.base.int.mul) ([] : List Unit)))
+        (.values t) .initial .identity))
+
+theorem prodAgreesReasonable_weaken : ProdAgrees → ProdAgreesReasonable := by
+  intro h multiply hmul iteratorEltype t _ _
+  exact h multiply hmul iteratorEltype t
+
+theorem prodAgreesReasonable_refuted : ¬ ProdAgreesReasonable := by
+  intro h
+  exact h (fun xs => JInt.lit .i64 ((xs.map (fun x => x.val)).prod)) (fun _ => rfl)
+    (fun {_} _ => .hasEltype) [] (by decide) (by decide)
+
+end ReasonableTier
 
 end JuliaLean.Proofs.base.tuple
 
-namespace JuliaLean.Proofs.base.tuple.Archive20261101
+namespace JuliaLean.Proofs.base.tuple.ArchiveSectionA
 
 open JuliaLean JuliaLean.base.tuple JuliaLean.Proofs.base.tuple
 
@@ -3012,7 +3128,7 @@ def FrontRecursivePrefix : Prop :=
   (∀ (α : Type) (t : List α) (h : t.length = 32),
     front32 t h = .ok t.dropLast)
 
-end JuliaLean.Proofs.base.tuple.Archive20261101
+end JuliaLean.Proofs.base.tuple.ArchiveSectionA
 
 namespace JuliaLean.Proofs.base.tuple
 
@@ -3021,18 +3137,18 @@ open JuliaLean.Registry
 end JuliaLean.Proofs.base.tuple
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group21
+namespace JuliaLean.Derived.Topic4.Group21
 open JuliaLean.Proofs.base.tuple
 
 /-- tuples-front-recursive: The recursive Tuple front method returns the prefix excluding the final field, raises the documented ArgumentError on empty input, and the exact-32-field overload returns the same prefix. -/
-theorem TuplesFrontRecursive_proven : JuliaLean.Proofs.base.tuple.Archive20261101.FrontRecursivePrefix := by
+theorem TuplesFrontRecursive_proven : JuliaLean.Proofs.base.tuple.ArchiveSectionA.FrontRecursivePrefix := by
   constructor
   · intro α t
     exact frontArgs_correct t
   · intro α t h
     exact (frontTailCorrect α t).2.1 h
 
-end JuliaLean.ChatGPT.Batch4.Group21
+end JuliaLean.Derived.Topic4.Group21
 
 namespace JuliaLean.Proofs.base.tuple
 
@@ -3043,12 +3159,16 @@ def entries : List Entry := [
     "Base.split_rest promises the tail starting at itr_state, partitioned into all but its last n elements and its last n elements; a short remainder must raise ArgumentError."
     "Base.split_rest docstring, base/tuple.jl:215-246,265-267"
     .refuted ``SplitRestAgrees (some ``splitRestAgrees_refuted)
-    "Existing refutation retained in repro/tuples-split-rest-state.jl",
+    "Existing refutation retained in repro/tuples-split-rest-state.jl"
+    (some ``SplitRestAgreesReasonable) (some ``splitRestAgreesReasonable_weaken)
+    (some ``splitRestAgreesReasonable_refuted) .refuted,
   entry "tuples-getindex-bool" "getindex(t::Tuple, i::Integer), setindex(t::Tuple, v, i::Integer), get(t::Tuple, i::Integer, default), isassigned(v::Tuple, i::Integer)"
     "Scalar-index consistency promise from Base.to_index: Bool is rejected with ArgumentError by indexing and its set, get, and isassigned counterparts. This claim is refuted for tuples."
     "base/indices.jl:259; base/tuple.jl:34,40,55-64,681-684"
     .refuted ``BoolIndexAgrees (some ``boolIndexAgrees_refuted)
-    "Existing refutation retained in repro/tuples-getindex-bool.jl",
+    "Existing refutation retained in repro/tuples-getindex-bool.jl"
+    (some ``BoolIndexAgreesReasonable) (some ``boolIndexAgreesReasonable_weaken)
+    (some ``boolIndexAgreesReasonable_refuted) .refuted,
   entry "tuples-bool-index-accepted" "getindex(t::Tuple,i::Integer), get(t::Tuple,i::Integer,default), setindex(t::Tuple,v,i::Integer), _setindex, isassigned(v::Tuple,i::Integer)"
     "Bool tuple indices use the integer values zero and one; get returns its default outside bounds, isassigned tests bounds, and setindex preserves every unselected field."
     "base/tuple.jl:34,40,55-64,681-684"
@@ -3057,12 +3177,16 @@ def entries : List Entry := [
     "Bounds-error consistency promise: every out-of-bounds Integer index raises BoundsError, as the tuple setindex docstring promises. This includes unrepresentable UInt indices and is refuted for getindex."
     "base/tuple.jl:34,43-54; Julia manual indexing rules"
     .refuted ``GetindexBoundsError (some ``getindexBoundsError_refuted)
-    "Existing refutation retained in repro/tuples-getindex-inexact.jl",
+    "Existing refutation retained in repro/tuples-getindex-inexact.jl"
+    (some ``GetindexBoundsErrorReasonable) (some ``getindexBoundsErrorReasonable_weaken)
+    (some ``getindexBoundsErrorReasonable_proven) .proven,
   entry "tuples-prod-empty" "prod(x::Tuple{}), prod(x::Tuple{Int,Vararg{Int}})"
     "Product-reduction consistency promise: prod(t) agrees with prod(identity,t), including an empty tuple with no reduction identity. The statement calls the source-mirrored generic prod."
     "base/reduce.jl (prod reduction behavior); base/tuple.jl:688,693"
     .refuted ``ProdAgrees (some ``prodAgrees_refuted)
-    "Existing refutation retained in repro/tuples-prod-empty.jl",
+    "Existing refutation retained in repro/tuples-prod-empty.jl"
+    (some ``ProdAgreesReasonable) (some ``prodAgreesReasonable_weaken)
+    (some ``prodAgreesReasonable_refuted) .refuted,
   entry "tuples-product-value" "prod(x::Tuple{}), prod(x::Tuple{Int,Vararg{Int}})"
     "Tuple product is the mathematical product reduced to the signed 64-bit range; the empty product is one."
     "base/tuple.jl:688,693; prod docstring and integer overflow semantics"
@@ -3159,7 +3283,7 @@ def entries : List Entry := [
     juliaFns := ["front(::Tuple)", "front(::NTuple{32, Any})"],
     statement := "The recursive Tuple front method returns the prefix excluding the final field, raises the documented ArgumentError on empty input, and the exact-32-field overload returns the same prefix.",
     source := "base/tuple.jl:344-353,375-378", status := .proven,
-    prop := ``JuliaLean.Proofs.base.tuple.Archive20261101.FrontRecursivePrefix, thm := some ``JuliaLean.ChatGPT.Batch4.Group21.TuplesFrontRecursive_proven }
+    prop := ``JuliaLean.Proofs.base.tuple.ArchiveSectionA.FrontRecursivePrefix, thm := some ``JuliaLean.Derived.Topic4.Group21.TuplesFrontRecursive_proven }
 ]
 
 end JuliaLean.Proofs.base.tuple

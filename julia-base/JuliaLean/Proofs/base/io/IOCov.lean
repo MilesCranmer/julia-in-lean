@@ -1,3 +1,4 @@
+import JuliaLean.Reasonable
 import JuliaLean.Core
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.base.io.IOCovCommon
@@ -22,6 +23,324 @@ import JuliaLean.Proofs.base.path.IOPathFaithful
 namespace JuliaLean.IOCov
 
 open JuliaLean.Registry
+
+namespace Io
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+private theorem ioTier_byte_reasonable (b : UInt8) :
+    ReasonableInt (b.toNat : Int) := by
+  change b.toNat ≤ 2 ^ 31
+  apply Nat.le_trans (Nat.le_of_lt (show b.toNat < 256 from b.toNat_lt))
+  decide
+
+private theorem ioTier_bytes_reasonable (bs : Bytes) :
+    ∀ b ∈ bs, ReasonableInt (b.toNat : Int) := by
+  intro b _hb
+  apply ioTier_byte_reasonable
+
+private theorem ioTier_copyline_witness :
+    copylineLoop [] [120, 13, 13, 10] = ([120, 13, 13], []) := by
+  rw [copylineLoop.eq_def]; simp
+  rw [copylineLoop.eq_def]; simp
+  rw [copylineLoop.eq_def]; simp
+
+private theorem ioTier_readline_witness :
+    readlineRef [120, 13, 13, 10] = [120, 13] := by
+  decide
+
+private theorem ioTier_skipchars_witness :
+    skipchars (fun _ => false) none (fun s => .ok s)
+      (([120] : Bytes).length + 1)
+      ({ pre := [], inp := [120], seekable := false } : St) =
+      argErr "seek failed, IOBuffer is not seekable and is not marked" := by
+  decide
+
+/-- The original byte-list input, with its length and integer elements bounded. -/
+def CopylineConsistentReasonable : Prop :=
+  ∀ inp : Bytes,
+    ReasonableInt (inp.length : Int) →
+    (∀ b ∈ inp, ReasonableInt (b.toNat : Int)) →
+    (copylineLoop [] inp).1 = readlineRef inp
+
+theorem CopylineConsistentReasonable_weaken :
+    CopylineConsistent → CopylineConsistentReasonable := by
+  intro h inp _hlen _hbytes
+  apply h
+
+theorem CopylineConsistentReasonable_refuted :
+    ¬ CopylineConsistentReasonable := by
+  intro h
+  have hc := h [120, 13, 13, 10] (by decide)
+    (ioTier_bytes_reasonable _)
+  rw [ioTier_copyline_witness, ioTier_readline_witness] at hc
+  simp at hc
+
+/-- All five inputs are optional Booleans, so no numerical restriction is added. -/
+def OpenFlagsDocReasonable : Prop := OpenFlagsDoc
+
+theorem OpenFlagsDocReasonable_weaken :
+    OpenFlagsDoc → OpenFlagsDocReasonable := by
+  intro h
+  apply h
+
+theorem OpenFlagsDocReasonable_refuted : ¬ OpenFlagsDocReasonable := by
+  intro h
+  apply openFlagsDoc_refuted
+  apply h
+
+/-- Bound input state fields, list lengths and bytes; leave returned states unrestricted. -/
+def SkipcharsStreamsReasonable : Prop :=
+  ∀ (pred : Nat → Bool) (rl : St → R St) (s : St)
+      (c : UInt8) (rest : Bytes),
+    ReasonableInt s.mark →
+    ReasonableInt (s.pre.length : Int) →
+    ReasonableInt (s.inp.length : Int) →
+    ReasonableInt (s.out.length : Int) →
+    (∀ b ∈ s.pre, ReasonableInt (b.toNat : Int)) →
+    (∀ b ∈ s.inp, ReasonableInt (b.toNat : Int)) →
+    (∀ b ∈ s.out, ReasonableInt (b.toNat : Int)) →
+    ReasonableInt (c.toNat : Int) →
+    ReasonableInt (rest.length : Int) →
+    (∀ b ∈ rest, ReasonableInt (b.toNat : Int)) →
+    s.inp = c :: rest → c.toNat < 0x80 → pred (packChar [c]) = false →
+    ∃ s', skipchars pred none rl (s.inp.length + 1) s = .ok s' ∧
+      s'.inp = s.inp
+
+theorem SkipcharsStreamsReasonable_weaken :
+    SkipcharsStreams → SkipcharsStreamsReasonable := by
+  intro h pred rl s c rest _hmark _hpre _hinp _hout _hprebytes _hinpbytes
+    _houtbytes _hc _hrest _hrestbytes hs ha hp
+  apply h pred rl s c rest hs ha hp
+
+theorem SkipcharsStreamsReasonable_refuted :
+    ¬ SkipcharsStreamsReasonable := by
+  intro h
+  obtain ⟨s', hs, _⟩ :=
+    h (fun _ => false) (fun s => .ok s)
+      { pre := [], inp := [120], seekable := false } 120 []
+      (by decide) (by decide) (by decide) (by decide)
+      (ioTier_bytes_reasonable _) (ioTier_bytes_reasonable _)
+      (ioTier_bytes_reasonable _) (ioTier_byte_reasonable _)
+      (by decide) (ioTier_bytes_reasonable _) rfl (by decide) rfl
+  change skipchars (fun _ => false) none (fun s => .ok s)
+    (([120] : Bytes).length + 1)
+    ({ pre := [], inp := [120], seekable := false } : St) = _ at hs
+  rw [ioTier_skipchars_witness] at hs
+  cases hs
+
+end Io
+
+namespace Libc
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+def DupCheckedReasonable : Prop :=
+  ∀ (cdup : Int → Int) x, ReasonableInt x →
+    cdup x = -1 → dup1 cdup x = .error (.systemError "dup")
+
+theorem DupCheckedReasonable_weaken : DupChecked → DupCheckedReasonable := by
+  intro h cdup x _ hdup
+  exact h cdup x hdup
+
+theorem DupCheckedReasonable_refuted : ¬ DupCheckedReasonable := by
+  intro h
+  have := h (fun _ => -1) 12345 (by decide) rfl
+  simp [dup1] at this
+
+def SystemsleepAnyReasonable : Prop :=
+  ∀ (usleep : Int → Int) (us : Int), ReasonableInt us → 0 ≤ us →
+    ∃ r, systemsleep usleep us = .ok r
+
+theorem SystemsleepAnyReasonable_weaken : SystemsleepAny → SystemsleepAnyReasonable := by
+  intro h usleep us _ h0
+  exact h usleep us h0
+
+theorem SystemsleepAnyReasonable_proven : SystemsleepAnyReasonable := by
+  intro usleep us hr h0
+  have hle : us ≤ 4294967295 := by
+    change us.natAbs ≤ 2147483648 at hr
+    omega
+  exact ⟨usleep us, timeCorrect_1 usleep us h0 hle⟩
+
+def StrftimeFormatsReasonable : Prop :=
+  ∀ format : List Char, ReasonableInt (format.length : Int) →
+    strftimeTm format = format
+
+theorem StrftimeFormatsReasonable_weaken : StrftimeFormats → StrftimeFormatsReasonable := by
+  intro h format _
+  exact h format
+
+theorem StrftimeFormatsReasonable_refuted : ¬ StrftimeFormatsReasonable := by
+  intro h
+  have hlen : ReasonableInt ((List.replicate 128 'x').length : Int) := by
+    simp only [List.length_replicate]
+    decide
+  have := congrArg List.length (h (List.replicate 128 'x') hlen)
+  simp [strftimeTm] at this
+
+end Libc
+
+namespace LibdlFaithful
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+def LazyDlopenNothingReasonable : Prop :=
+  ∀ library : LazyLib,
+    ReasonableInt (library.path.toList.length : Int) →
+    ReasonableInt (library.flags.toNat : Int) →
+    ReasonableInt (library.dependencies.length : Int) →
+    (∀ d ∈ library.dependencies, ReasonableInt (d : Int)) →
+    (∀ cb, library.callback = some cb → ReasonableInt (cb : Int)) →
+    library.handle = none →
+    (dlopenLazy (fun x => .ok x) (fun _ _ => .ok none) 0 library).result = .ok 0
+
+theorem LazyDlopenNothingReasonable_weaken :
+    LazyDlopenNothing → LazyDlopenNothingReasonable := by
+  intro h library _ _ _ _ _ hh
+  exact h library hh
+
+theorem LazyDlopenNothingReasonable_refuted : ¬ LazyDlopenNothingReasonable := by
+  intro h
+  have bad := h (lazyLibrary "missing" 0 [] none)
+    (by decide) (by decide) (by decide)
+    (by intro d hd; cases hd)
+    (by intro cb hcb; cases hcb)
+    rfl
+  change Except.error (Err.methodError "atomic_store!") = Except.ok 0 at bad
+  contradiction
+
+end LibdlFaithful
+
+namespace EnvFaithful
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+def WithenvRestoresReasonable : Prop :=
+  ∀ env kvs,
+    ReasonableInt (env.length : Int) →
+    (∀ e ∈ env, ReasonableInt (e.length : Int)) →
+    ReasonableInt (kvs.length : Int) →
+    (∀ p ∈ kvs, ReasonableInt (p.1.length : Int) ∧
+      ∀ v, p.2 = some v → ReasonableInt (v.length : Int)) →
+    (∀ p, p ∈ kvs → Env.validName p.1 = true ∧ ¬ (p.1.contains 0) ∧
+      ∀ v, p.2 = some v → ¬ (v.contains 0)) →
+    let result := withenvCall env kvs (fun temporary => (.ok (), temporary))
+    ∀ p, p ∈ kvs → Env.cgetenv result.2 p.1 = Env.cgetenv env p.1
+
+theorem WithenvRestoresReasonable_weaken :
+    WithenvRestores → WithenvRestoresReasonable := by
+  intro h env kvs _ _ _ _ hvalid
+  exact h env kvs hvalid
+
+theorem WithenvRestoresReasonable_refuted : ¬ WithenvRestoresReasonable := by
+  intro h
+  have hkvs : ∀ p ∈ ([([88], some [49]), ([88], some [50])] : List (Bytes × Option Bytes)),
+      ReasonableInt (p.1.length : Int) ∧
+        ∀ v, p.2 = some v → ReasonableInt (v.length : Int) := by
+    intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨by decide, fun v hv => by cases hv; decide⟩
+    · exact ⟨by decide, fun v hv => by cases hv; decide⟩
+  have bad := h [] [([88], some [49]), ([88], some [50])]
+    (by decide) (by intro e he; cases he) (by decide) hkvs
+    (by intro p hp; simp at hp; rcases hp with rfl | rfl <;> decide)
+  have atX := bad ([88], some [49]) (by simp)
+  change Env.cgetenv [[88, 61, 49]] [88] = Env.cgetenv [] [88] at atX
+  simp [Env.cgetenv, Env.entryValue] at atX
+  exact atX rfl
+
+end EnvFaithful
+
+namespace Secret
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+def PeekCharReasonable : Prop :=
+  ∀ s : SB,
+    ReasonableInt (s.content.length : Int) →
+    ReasonableInt (s.slack.length : Int) →
+    ReasonableInt (s.ptr : Int) →
+    eof s = false → ∃ c, peekGeneric s = .ok c
+
+theorem PeekCharReasonable_weaken : PeekChar → PeekCharReasonable := by
+  intro h s _ _ _ heof
+  exact h s heof
+
+theorem PeekCharReasonable_refuted : ¬ PeekCharReasonable := by
+  intro h
+  obtain ⟨c, hc⟩ := h (ofString [104]) (by decide) (by decide) (by decide) (by decide)
+  simp [peekGeneric] at hc
+
+end Secret
+
+namespace Util
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+def GetpassBackspaceReasonable : Prop :=
+  ∀ (pre : List Nat) (c : Nat),
+    ReasonableInt (pre.length : Int) →
+    (∀ b ∈ pre, ReasonableInt (b : Int)) →
+    ReasonableInt (c : Int) →
+    pre ≠ [] → (∀ b ∈ pre, 32 ≤ b ∧ b ≤ 126) → 32 ≤ c → c ≤ 126 →
+    getpass (pre ++ [8, c, 13]) = .ok (pre.dropLast ++ [c])
+
+theorem GetpassBackspaceReasonable_weaken :
+    GetpassBackspace → GetpassBackspaceReasonable := by
+  intro h pre c _ _ _ hne hpre hc1 hc2
+  exact h pre c hne hpre hc1 hc2
+
+theorem GetpassBackspaceReasonable_refuted : ¬ GetpassBackspaceReasonable := by
+  intro h
+  have := h [97, 98] 99 (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  revert this
+  decide
+
+def GetpassBytesReasonable : Prop :=
+  ∀ s : List Nat,
+    ReasonableInt (s.length : Int) →
+    (∀ b ∈ s, ReasonableInt (b : Int)) →
+    (∀ b ∈ s, 32 ≤ b ∧ b < 256 ∧ b ≠ 127 ∧ b ≠ 0xff) → s.length ≤ 128 →
+    getpass (s ++ [13]) = .ok s
+
+theorem GetpassBytesReasonable_weaken : GetpassBytes → GetpassBytesReasonable := by
+  intro h s _ _ hs hlen
+  exact h s hs hlen
+
+theorem GetpassBytesReasonable_refuted : ¬ GetpassBytesReasonable := by
+  intro h
+  have := h [0xd1, 0x80] (by decide) (by decide) (by decide) (by decide)
+  revert this
+  decide
+
+end Util
+
+namespace UtilFaithful
+
+open JuliaLean JuliaLean.IOCov JuliaLean.Reasonable
+
+def RuntestsDefaultPropagatesReasonable : Prop :=
+  ∀ j t,
+    ReasonableInt (j.length : Int) →
+    (∀ s ∈ j, ReasonableInt (s.toList.length : Int)) →
+    ReasonableInt (t.length : Int) →
+    (∀ s ∈ t, ReasonableInt (s.toList.length : Int)) →
+    "--project" ∈ (runtests j t 1 false false false none false).command
+
+theorem RuntestsDefaultPropagatesReasonable_weaken :
+    RuntestsDefaultPropagates → RuntestsDefaultPropagatesReasonable := by
+  intro h j t _ _ _ _
+  exact h j t
+
+theorem RuntestsDefaultPropagatesReasonable_refuted : ¬ RuntestsDefaultPropagatesReasonable := by
+  intro h
+  have bad := h [] [] (by decide) (by intro s hs; cases hs) (by decide) (by intro s hs; cases hs)
+  simp [runtests, Util.runtestsArgs] at bad
+
+end UtilFaithful
 
 /-- Registry entries of this area. -/
 def existingEntries : List Entry := [
@@ -316,6 +635,10 @@ def existingEntries : List Entry := [
     source := "base/io.jl:1608-1615 (ismarked docstring)"
     status := .proven, prop := ``Io.IsmarkedCorrect, thm := some ``Io.ismarkedCorrect },
   { id := "iocov-copyline-cr-crlf", juliaFile := "base/io.jl"
+    rprop := some ``JuliaLean.IOCov.Io.CopylineConsistentReasonable,
+    rweaken := some ``JuliaLean.IOCov.Io.CopylineConsistentReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Io.CopylineConsistentReasonable_refuted,
     juliaFns := ["copyline(::IO, ::IO)"]
     statement := "copyline(out, s) copies the same line as readline(s) returns, for any output stream."
     source := "base/io.jl:725-728 (copyline docstring)"
@@ -343,6 +666,10 @@ def existingEntries : List Entry := [
     source := "base/libc.jl:40-46 (dup docstring)"
     status := .proven, prop := ``Libc.RawFDCorrect_3, thm := some ``Libc.rawFDCorrect_3 },
   { id := "iocov-dup-unchecked", juliaFile := "base/libc.jl"
+    rprop := some ``JuliaLean.IOCov.Libc.DupCheckedReasonable,
+    rweaken := some ``JuliaLean.IOCov.Libc.DupCheckedReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Libc.DupCheckedReasonable_refuted,
     juliaFns := ["dup(::RawFD)"]
     statement := "dup(fd) reports failure of the dup system call instead of returning RawFD(-1)."
     source := "base/libc.jl:40-43 (dup docstring)"
@@ -410,6 +737,10 @@ def existingEntries : List Entry := [
     source := "base/libc.jl:162"
     status := .proven, prop := ``Libc.TimeCorrect_1, thm := some ``Libc.timeCorrect_1 },
   { id := "iocov-systemsleep-large", juliaFile := "base/libc.jl"
+    rprop := some ``JuliaLean.IOCov.Libc.SystemsleepAnyReasonable,
+    rweaken := some ``JuliaLean.IOCov.Libc.SystemsleepAnyReasonable_weaken,
+    rstatus := .proven,
+    rthm := some ``JuliaLean.IOCov.Libc.SystemsleepAnyReasonable_proven,
     juliaFns := ["systemsleep(::Real)"]
     statement := "systemsleep(s) sleeps for any nonnegative number of seconds s."
     source := "base/libc.jl:172-174 (sleep docstring)"
@@ -437,6 +768,10 @@ def existingEntries : List Entry := [
     source := "base/libc.jl:220-226"
     status := .proven, prop := ``Libc.TimeCorrect_6, thm := some ``Libc.timeCorrect_6 },
   { id := "iocov-strftime-long", juliaFile := "base/libc.jl"
+    rprop := some ``JuliaLean.IOCov.Libc.StrftimeFormatsReasonable,
+    rweaken := some ``JuliaLean.IOCov.Libc.StrftimeFormatsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Libc.StrftimeFormatsReasonable_refuted,
     juliaFns := ["strftime(::AbstractString, ::TmStruct)"]
     statement := "strftime(fmt, tm) returns the formatted time for every format, including results of 128 characters or more."
     source := "base/libc.jl:229-245 (strftime docstring)"
@@ -729,6 +1064,10 @@ def existingEntries : List Entry := [
     source := "base/libdl.jl:561"
     status := .proven, prop := ``Libdl.LazyLibraryCorrect_11, thm := some ``Libdl.lazyLibraryCorrect_11 },
   { id := "iocov-lazylibrary-throw-error", juliaFile := "base/libdl.jl"
+    rprop := some ``JuliaLean.IOCov.LibdlFaithful.LazyDlopenNothingReasonable,
+    rweaken := some ``JuliaLean.IOCov.LibdlFaithful.LazyDlopenNothingReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.LibdlFaithful.LazyDlopenNothingReasonable_refuted,
     juliaFns := ["dlopen(::LazyLibrary; throw_error=false)"]
     statement := "dlopen(ll::LazyLibrary; throw_error=false) returns nothing when the library cannot be loaded."
     source := "base/libdl.jl:84-127 (dlopen docstring)"
@@ -826,6 +1165,10 @@ def existingEntries : List Entry := [
     source := "base/env.jl:258-262"
     status := .proven, prop := ``Env.EnvIterationCorrect_4, thm := some ``Env.envIterationCorrect_4 },
   { id := "iocov-withenv-duplicate-key", juliaFile := "base/env.jl"
+    rprop := some ``JuliaLean.IOCov.EnvFaithful.WithenvRestoresReasonable,
+    rweaken := some ``JuliaLean.IOCov.EnvFaithful.WithenvRestoresReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.EnvFaithful.WithenvRestoresReasonable_refuted,
     juliaFns := ["withenv(f, keyvals::Pair...)"]
     statement := "When withenv returns, the original environment has been restored, for any list of pairs."
     source := "base/env.jl:265-276 (withenv docstring)"
@@ -943,6 +1286,10 @@ def existingEntries : List Entry := [
     source := "base/secretbuffer.jl:179-188"
     status := .proven, prop := ``Secret.Positioning_9, thm := some ``Secret.positioning_9 },
   { id := "iocov-secretbuffer-peek", juliaFile := "base/secretbuffer.jl"
+    rprop := some ``JuliaLean.IOCov.Secret.PeekCharReasonable,
+    rweaken := some ``JuliaLean.IOCov.Secret.PeekCharReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Secret.PeekCharReasonable_refuted,
     juliaFns := ["peek(::IO, ::Type{T})"]
     statement := "peek(s::SecretBuffer, Char) returns the next character, as for any IOBuffer-like object."
     source := "base/secretbuffer.jl:6"
@@ -1045,6 +1392,10 @@ def existingEntries : List Entry := [
     source := "base/util.jl:294-388 (getpass docstring)"
     status := .proven, prop := ``Util.GetpassAscii_1, thm := some ``Util.getpassAscii_1 },
   { id := "iocov-getpass-backspace", juliaFile := "base/util.jl"
+    rprop := some ``JuliaLean.IOCov.Util.GetpassBackspaceReasonable,
+    rweaken := some ``JuliaLean.IOCov.Util.GetpassBackspaceReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Util.GetpassBackspaceReasonable_refuted,
     juliaFns := ["getpass(::TTY, ::IO, ::AbstractString)"]
     statement := "Backspace in getpass deletes the last typed character."
     source := "base/util.jl:381"
@@ -1052,6 +1403,10 @@ def existingEntries : List Entry := [
     issue := "none found (queries: getpass backspace, getpass)"
     notes := "Raw terminals send DEL (0x7f) for Backspace, which is ignored; only 0x08 deletes. Same on 1.13.2." },
   { id := "iocov-getpass-utf8", juliaFile := "base/util.jl"
+    rprop := some ``JuliaLean.IOCov.Util.GetpassBytesReasonable,
+    rweaken := some ``JuliaLean.IOCov.Util.GetpassBytesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Util.GetpassBytesReasonable_refuted,
     juliaFns := ["getpass(::TTY, ::IO, ::AbstractString)"]
     statement := "getpass returns the typed secret, including non-ASCII characters."
     source := "base/util.jl:294-307 (getpass docstring)"
@@ -1139,6 +1494,10 @@ def existingEntries : List Entry := [
     source := "base/util.jl:686-739 (runtests docstring)"
     status := .proven, prop := ``Util.RuntestsCorrect_2, thm := some ``Util.runtestsCorrect_2 },
   { id := "iocov-runtests-propagate-doc", juliaFile := "base/util.jl"
+    rprop := some ``JuliaLean.IOCov.UtilFaithful.RuntestsDefaultPropagatesReasonable,
+    rweaken := some ``JuliaLean.IOCov.UtilFaithful.RuntestsDefaultPropagatesReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.UtilFaithful.RuntestsDefaultPropagatesReasonable_refuted,
     juliaFns := ["runtests"]
     statement := "runtests propagates the current project by default, as its documented signature states."
     source := "base/util.jl:688-698 (runtests docstring)"
@@ -1146,6 +1505,10 @@ def existingEntries : List Entry := [
     issue := "none found (queries: runtests propagate_project); related #56716"
     notes := "The docstring says propagate_project=true; the default is false. Same on 1.13.2." },
   { id := "iocov-open-flags-append-doc", juliaFile := "base/io.jl"
+    rprop := some ``JuliaLean.IOCov.Io.OpenFlagsDocReasonable,
+    rweaken := some ``JuliaLean.IOCov.Io.OpenFlagsDocReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Io.OpenFlagsDocReasonable_refuted,
     juliaFns := ["open_flags"]
     statement := "open_flags follows the documented open keyword table, including append=true."
     source := "base/iostream.jl:292-300 (open docstring table)"
@@ -1158,6 +1521,10 @@ def existingEntries : List Entry := [
     source := "base/iostream.jl:292-300 (open docstring table)"
     status := .proven, prop := ``Io.OpenFlagsTable, thm := some ``Io.openFlagsTable },
   { id := "iocov-skipchars-nonseekable", juliaFile := "base/io.jl"
+    rprop := some ``JuliaLean.IOCov.Io.SkipcharsStreamsReasonable,
+    rweaken := some ``JuliaLean.IOCov.Io.SkipcharsStreamsReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.IOCov.Io.SkipcharsStreamsReasonable_refuted,
     juliaFns := ["skipchars(predicate, io::IO)"]
     statement := "skipchars works on any IO stream."
     source := "base/io.jl:1625-1626 (skipchars docstring)"

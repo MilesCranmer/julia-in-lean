@@ -58,6 +58,11 @@ duplicates:
   - LinRange equal
   - LinRange precision
   - lerpi
+covers:
+  - gaps-lin-constant-f64
 lean:
   property: JuliaLean.FloatRanges.LinBounded
   theorem: JuliaLean.FloatRanges.linBounded_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.LinRange.Constant64Reasonable_refuted (`JuliaLean/Proofs/base/twiceprecision/gaps/linrange.lean`)

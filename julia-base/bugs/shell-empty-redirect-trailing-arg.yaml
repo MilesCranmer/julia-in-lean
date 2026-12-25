@@ -1,0 +1,76 @@
+id: shell-empty-redirect-trailing-arg
+title: "A trailing argument makes shell_parse accept an empty redirect filename"
+priority: P2
+kind: wrong-result
+area: ShellCmd
+files: [base/shell.jl]
+functions: ["Base.shell_parse", "Base.__repl_entry_shell_parse"]
+summary: |
+  On master, Base.shell_parse("echo > ''") throws "redirect operator without filename",
+  but Base.shell_parse("echo > '' x") accepts an empty stdout filename and treats x as
+  an argument. The empty quoted word is handled differently depending on whether another
+  argument follows it.
+likelihood: |
+  Low: requires an empty quoted redirection filename, often caused by an empty variable
+  or a typo in a command literal.
+maybe_intended: ""
+reproducer: |
+  function parse_only(input)
+      try
+          return Base.shell_parse(input)
+      catch err
+          return err
+      end
+  end
+  for input in ("echo > ''", "echo > '' x")
+      result = parse_only(input)
+      print("Base.shell_parse(", repr(input), ") => ")
+      if result isa Exception
+          println(typeof(result), ": ", sprint(showerror, result))
+      else
+          println(result)
+      end
+  end
+  bare = parse_only("echo > ''")
+  trailing = parse_only("echo > '' x")
+  if bare isa ErrorException && occursin("redirect operator without filename", sprint(showerror, bare)) &&
+          trailing isa Tuple && occursin("cmd_interpolate", sprint(show, trailing[1]))
+      println("REPRODUCED shell-empty-redirect-trailing-arg")
+  end
+output:
+  release: |
+    Base.shell_parse("echo > ''") => (:((("echo",), (">",), ("",))), 8)
+    Base.shell_parse("echo > '' x") => (:((("echo",), (">",), ("",), ("x",))), 11)
+  nightly: |
+    Base.shell_parse("echo > ''") => ErrorException: parsing command `echo > ''`: redirect operator without filename
+    Base.shell_parse("echo > '' x") => (:(Base.pipeline(Base.cmd_gen((("echo",), ("x",))); stdout = Base.cmd_interpolate())), 11)
+    REPRODUCED shell-empty-redirect-trailing-arg
+reproduced: {release: false, nightly: true}
+expected: |
+  Both inputs parse with an empty quoted stdout filename; the second also passes x as an
+  argument. POSIX sh accepts both command forms syntactically, though executing either
+  redirect fails when it tries to open the empty path.
+promised_by: |
+  A quoted empty word is a shell word, and adding a later argument must not change whether
+  the parser recognizes that word as the redirection target. The whitespace branch accepts
+  it, while the end-of-input branch rejects it.
+cause: |
+  In base/shell.jl, the whitespace branch checks `!isempty(arg) || word_has_special`, but
+  the end-of-input branch checks only `isempty(arg)`. The empty quoted word sets
+  word_has_special and is therefore accepted only when followed by whitespace and another
+  argument.
+possible_fix: |
+  Apply the same empty-word test at end of input as at the whitespace boundary.
+duplicates:
+  issues: []
+  queries:
+    - "issues/prs: shell_parse empty redirect filename"
+    - "issues/prs: shell_parse empty quoted redirect trailing argument"
+    - "issues/prs: redirect operator without filename"
+lean:
+  property: JuliaLean.ShellCmd.ExtendedContracts.Parser.EmptyRedirectConsistent
+  theorem: JuliaLean.ShellCmd.ExtendedContracts.Parser.emptyRedirect_refuted
+  notes: |
+    Compiled reasonable-input refutation:
+    - JuliaLean.ShellCmd.ExtendedContracts.Parser.emptyRedirect_reasonable_refuted
+      (JuliaLean/Proofs/base/shell/ExtendedContracts.lean)

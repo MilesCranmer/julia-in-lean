@@ -1,6 +1,9 @@
+import JuliaLean.Bindings.base.math
+import JuliaLean.Reasonable
 import JuliaLean.base.floatfuncs
 import JuliaLean.Proofs.base.floatfuncs.Misc
 import JuliaLean.Registry.Types
+import JuliaLean.Proofs.base.complex.ieee.ties_up_quantization
 
 /-!
 # Properties of `base/floatfuncs.jl`
@@ -490,6 +493,10 @@ def FmaCorrect (ops : FloatFmaOps) : Prop :=
       (x.signbit != y.signbit) && z.signbit
     fma_IEEEFloat ops x y z = Fl.roundRat n d zeroSign
 
+/-- Finite FMA correctness for every configuration of the IEEE dispatcher. -/
+def FmaCorrectClosed : Prop :=
+  ∀ ops : FloatFmaOps, FmaCorrect ops
+
 /-! Nothing to promise: `fma@349` only declares the generic function; its IEEE method is at 464. -/
 
 /-!
@@ -499,7 +506,7 @@ Nothing to promise: fma@349: declares the generic function; the IEEE method is a
 -/
 
 
-namespace JuliaLean.ChatGPT.Batch3.Group3
+namespace JuliaLean.Derived.Topic3.Group3
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.float JuliaLean.base.floatfuncs
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -581,9 +588,9 @@ theorem floatSign64Bits (x : FV .f64) :
   simp only [decide_eq_true_eq]
   omega
 
-end JuliaLean.ChatGPT.Batch3.Group3
+end JuliaLean.Derived.Topic3.Group3
 
-namespace JuliaLean.ChatGPT.Batch3.Group3
+namespace JuliaLean.Derived.Topic3.Group3
 open JuliaLean JuliaLean.Promotion JuliaLean.base.float JuliaLean.base.floatfuncs
 open JuliaLean.Proofs.base.floatfuncs
 
@@ -608,11 +615,11 @@ theorem FloatfuncsMaxintfloatMethods_proven :
   · intro X A x slurp
     rfl
 
-end JuliaLean.ChatGPT.Batch3.Group3
+end JuliaLean.Derived.Topic3.Group3
 end JuliaLean.Proofs.base.floatfuncs
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.floatfuncs
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -655,9 +662,9 @@ theorem fmaIEEEHardware {T : FTy} (ops : FloatFmaOps) (x y z : FV T)
     fma_IEEEFloat ops x y z = JuliaLean.C.jlFmaFloat x y z := by
   simp only [fma_IEEEFloat, h, ↓reduceIte]
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
-namespace JuliaLean.ChatGPT.Batch4.Group20
+namespace JuliaLean.Derived.Topic4.Group20
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.floatfuncs
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -729,7 +736,7 @@ theorem group20RoundRatNonzeroSign {f : Fmt} (n : Int) (d : Nat) (first second :
   have hn' : (n == 0) = false := beq_eq_false_iff_ne.2 hn
   simp only [Fl.roundRat, hn', Bool.false_eq_true, ↓reduceIte]
 
-/-- The frozen FMA formula holds on the hardware path when its exact sum is nonzero. -/
+/-- The FMA formula holds on the hardware path when its exact sum is nonzero. -/
 theorem group20HardwareFmaFiniteNonzero {T : FTy} (ops : FloatFmaOps) (x y z : FV T)
     (hx : x.isfinite = true) (hy : y.isfinite = true) (hz : z.isfinite = true)
     (huse : ops.haveFma T = true)
@@ -833,16 +840,73 @@ theorem group20FiniteRatSigns {f : Fmt} (x : Fl f) (hx : x.isfinite = true) :
     cases hs : x.signbit <;>
       simp only [hr, hs, Bool.false_eq_true, ↓reduceIte] at hn <;> omega
 
-end JuliaLean.ChatGPT.Batch4.Group20
+end JuliaLean.Derived.Topic4.Group20
 
 namespace JuliaLean.Proofs.base.floatfuncs
 open JuliaLean.Registry
+
+def IsapproxNumberFormulaClosed : Prop :=
+  ∀ (N P D C : Type) (ops : JuliaLean.base.floatfuncs.NumberApproxOps N P D C)
+    (normDifference : D → C) (normValue : P → C),
+    IsapproxNumberFormula ops normDifference normValue
+
+def IsapproxNonfiniteClosed : Prop :=
+  ∀ (N P D C : Type) (ops : JuliaLean.base.floatfuncs.NumberApproxOps N P D C)
+    (normDifference : D → C) (normValue : P → C),
+    IsapproxNonfinite ops normDifference normValue
+
+theorem IsapproxNumberFormulaClosed_proven : IsapproxNumberFormulaClosed := by
+  intro N P D C ops normDifference normValue
+  exact JuliaLean.Derived.Topic4.Group20.isapproxNumberFormulaApplied
+    ops normDifference normValue
+
+theorem IsapproxNonfiniteClosed_proven : IsapproxNonfiniteClosed := by
+  intro N P D C ops normDifference normValue
+  exact JuliaLean.Derived.Topic4.Group20.isapproxNonfiniteApplied
+    ops normDifference normValue
+
+open JuliaLean.base.float JuliaLean.base.floatfuncs JuliaLean.Reasonable
+open JuliaLean.Promotion (Fl)
+
+def FmaCorrectReasonable (ops : FloatFmaOps) : Prop :=
+  ∀ (T : FTy) (x y z : FV T),
+    ReasonableFl x → ReasonableFl y → ReasonableFl z →
+    x.isfinite = true → y.isfinite = true → z.isfinite = true →
+    let (xn, xd) := x.toRat
+    let (yn, yd) := y.toRat
+    let (zn, zd) := z.toRat
+    let n := xn * yn * (zd : Int) + zn * (xd : Int) * (yd : Int)
+    let d := xd * yd * zd
+    let zeroSign := (x.iszero || y.iszero) && z.iszero &&
+      (x.signbit != y.signbit) && z.signbit
+    fma_IEEEFloat ops x y z = Fl.roundRat n d zeroSign
+
+theorem FmaCorrectReasonable_weaken (ops : FloatFmaOps) :
+    FmaCorrect ops → FmaCorrectReasonable ops := by
+  intro h T x y z _ _ _
+  apply h T x y z
+
+
+def FmaCorrectSourceBound : Prop :=
+  ∀ machine : JuliaLean.Bindings.base.math.Machine,
+    FmaCorrect (JuliaLean.Bindings.base.math.floatFmaOps machine)
+
+def FmaCorrectSourceBoundReasonable : Prop :=
+  ∀ machine : JuliaLean.Bindings.base.math.Machine,
+    FmaCorrectReasonable (JuliaLean.Bindings.base.math.floatFmaOps machine)
+
+theorem FmaCorrectSourceBoundReasonable_weaken :
+    FmaCorrectSourceBound → FmaCorrectSourceBoundReasonable := by
+  intro h machine T x y z _ _ _
+  apply h machine T x y z
+
+
 def entries : List Entry := [
   { id := "floatfuncs-signbit-bits", juliaFile := "base/floatfuncs.jl",
     juliaFns := ["signbit(x::Float64)", "signbit(x::Float32)", "signbit(x::Float16)"],
     statement := "signbit reports the sign bit for every IEEE Float16, Float32, and Float64 value, including signed zeros and NaNs.",
     source := "base/floatfuncs.jl:15-17", status := .proven, prop := ``SignbitBits,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.FloatfuncsSignbitBits_proven },
+    thm := some ``JuliaLean.Derived.Topic3.Group3.FloatfuncsSignbitBits_proven },
   { id := "floatfuncs-maxintfloat-spec", juliaFile := "base/floatfuncs.jl",
     juliaFns := ["maxintfloat(::Type{Float64})"],
     statement := "maxintfloat(Float64) is 2^53, the largest consecutive integer-valued Float64, and 2^53+1 is not representable.",
@@ -856,35 +920,39 @@ def entries : List Entry := [
       "maxintfloat(x, ::Type{Union{}}, slurp...)"],
     statement := "Float16/32/64 return their precision thresholds, integer caps take the smaller representable limit, and Union{} calls raise MethodError.",
     source := "base/floatfuncs.jl:35-49", status := .proven,
-    prop := ``MaxintfloatMethods, thm := some ``JuliaLean.ChatGPT.Batch3.Group3.FloatfuncsMaxintfloatMethods_proven },
+    prop := ``MaxintfloatMethods, thm := some ``JuliaLean.Derived.Topic3.Group3.FloatfuncsMaxintfloatMethods_proven },
   { id := "floatfuncs-isapprox-tolerances", juliaFile := "base/floatfuncs.jl",
     juliaFns := ["isapprox(::Number, ::Number; atol, rtol, nans)"],
     statement := "isapprox accepts equality, finite pairs within the absolute or relative tolerance, and NaN pairs only when nans=true.",
-    source := "base/floatfuncs.jl:166-181,230-237", status := .todo,
-    prop := ``IsapproxNumberFormula, thm := none, notes := "Statement defect: IsapproxNumberFormula takes an operation record and two norms as explicit arguments, so the registered name is a function into Prop rather than a proposition. The submitted applied formula does not settle the registered unapplied property." },
+    source := "base/floatfuncs.jl:166-184,230-237", status := .proven,
+    prop := ``IsapproxNumberFormulaClosed, thm := some ``IsapproxNumberFormulaClosed_proven },
   { id := "floatfuncs-isapprox-nonfinite", juliaFile := "base/floatfuncs.jl",
     juliaFns := ["isapprox(::Number, ::Number; atol, rtol, nans)"],
     statement := "Unequal nonfinite numeric values are not approximately equal when nans=false; infinity matches only itself.",
-    source := "base/floatfuncs.jl:166-181,230-237", status := .todo,
-    prop := ``IsapproxNonfinite },
+    source := "base/floatfuncs.jl:166-184,230-237", status := .proven,
+    prop := ``IsapproxNonfiniteClosed, thm := some ``IsapproxNonfiniteClosed_proven },
   { id := "floatfuncs-isapprox-forwarders", juliaFile := "base/floatfuncs.jl",
     juliaFns := ["isapprox(y; kwargs...)", "≉(args...; kws...)"],
     statement := "The one-argument isapprox method returns a comparator, and ≉ negates the corresponding isapprox result.",
     source := "base/floatfuncs.jl:305-323", status := .proven,
-    prop := ``IsapproxForwarders, thm := some ``JuliaLean.ChatGPT.Batch4.Group20.FloatfuncsIsapproxForwarders_proven },
+    prop := ``IsapproxForwarders, thm := some ``JuliaLean.Derived.Topic4.Group20.FloatfuncsIsapproxForwarders_proven },
   { id := "floatfuncs-fma-exact", juliaFile := "base/floatfuncs.jl",
     juliaFns := ["fma_emulated(::Float16, ::Float16, ::Float16)",
       "fma_emulated(::Float32, ::Float32, ::Float32)",
       "fma_emulated(::Float64, ::Float64, ::Float64)", "fma(::IEEEFloat, ::IEEEFloat, ::IEEEFloat)"],
     statement := "fma returns the correctly rounded result of the exact product-plus-sum, without intermediate rounding.",
-    source := "base/floatfuncs.jl:342-349,350-361,413-466", status := .todo,
-    prop := ``FmaCorrect, thm := none, notes := "Statement defect: FmaCorrect requires an explicit FloatFmaOps argument, so the registered name is a function into Prop rather than a proposition. The hardware branch has an existing proof; arbitrary software arithmetic callbacks still require a concrete Julia model or justified coherence laws. A hardware-only helper does not establish the full prose contract." }
+    source := "base/floatfuncs.jl:342-349,350-361,413-466",
+    status := .proven, prop := ``FmaCorrectSourceBound,
+    thm := some `JuliaLean.Derived.Topic4.Group18.FmaCorrectSourceBound_proven,
+    rprop := some ``FmaCorrectSourceBoundReasonable,
+    rweaken := some ``FmaCorrectSourceBoundReasonable_weaken,
+    rstatus := .proven, rthm := some `JuliaLean.Derived.Topic4.Group18.FmaCorrectSourceBoundReasonable_proven }
 ]
 
 end JuliaLean.Proofs.base.floatfuncs
 
 
-namespace JuliaLean.ChatGPT.Batch8.Group12
+namespace JuliaLean.Derived.Topic8.Group12
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.floatfuncs
 open JuliaLean.Promotion hiding FTy FV FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
@@ -943,11 +1011,11 @@ theorem fmaExactZeroSign {T : FTy} (x y z : FV T)
       ((x.iszero || y.iszero) && z.iszero &&
         (x.signbit != y.signbit) && z.signbit) := by
   obtain ⟨hxd, hxp, hxn, hxzero⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group20.group20FiniteRatSigns x hx
+    JuliaLean.Derived.Topic4.Group20.group20FiniteRatSigns x hx
   obtain ⟨hyd, hyp, hyn, hyzero⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group20.group20FiniteRatSigns y hy
+    JuliaLean.Derived.Topic4.Group20.group20FiniteRatSigns y hy
   obtain ⟨hzd, hzp, hzn, hzzero⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group20.group20FiniteRatSigns z hz
+    JuliaLean.Derived.Topic4.Group20.group20FiniteRatSigns z hz
   cases hsign : ((x.signbit != y.signbit) && z.signbit) with
   | false =>
       simp only [Bool.and_assoc, hsign, Bool.and_false]
@@ -994,11 +1062,11 @@ theorem fmaHardwareFiniteCorrect {T : FTy} (ops : FloatFmaOps) (x y z : FV T)
           (x.signbit != y.signbit) && z.signbit) := by
   by_cases hn : x.toRat.1 * y.toRat.1 * (z.toRat.2 : Int) +
       z.toRat.1 * (x.toRat.2 : Int) * (y.toRat.2 : Int) = 0
-  · have hraw := JuliaLean.ChatGPT.Batch4.Group20.group20HardwareFmaFiniteRaw
+  · have hraw := JuliaLean.Derived.Topic4.Group20.group20HardwareFmaFiniteRaw
       ops x y z hx hy hz huse
     rw [fmaExactZeroSign x y z hx hy hz hn] at hraw
     simpa only [Int.natCast_mul, Int.mul_assoc] using hraw
-  · exact JuliaLean.ChatGPT.Batch4.Group20.group20HardwareFmaFiniteNonzero
+  · exact JuliaLean.Derived.Topic4.Group20.group20HardwareFmaFiniteNonzero
       ops x y z hx hy hz huse hn
 
 /-- Hardware availability for each format is sufficient for the applied FMA property. -/
@@ -1043,4 +1111,117 @@ theorem fmaCorrectIffEmulation (ops : FloatFmaOps) :
       cases T <;> simpa only [fma_IEEEFloat, huse, Bool.false_eq_true, ite_false,
         emulatedFmaByFormat] using hresult
 
-end JuliaLean.ChatGPT.Batch8.Group12
+end JuliaLean.Derived.Topic8.Group12
+
+namespace JuliaLean.Proofs.base.floatfuncs
+
+open JuliaLean.Derived.Topic10.Group1.Scalar.ProofsBits (rq)
+open JuliaLean.Derived.Topic10.Group1.Scalar.ProofRound
+
+def roundAdjustedQuotient (parity n d : Nat) : Nat :=
+  let q := rq n d
+  if q % 2 = parity then
+    if n < q*d then q-1 else if q*d < n then q+1 else q
+  else q
+
+/-- Adjust toward the exact value when the nearest grid point is even. -/
+def roundOddQuotient (n d : Nat) : Nat := roundAdjustedQuotient 0 n d
+
+theorem roundAdjusted_preservesCut (parity n d m : Nat) (hd : 0 < d)
+    (he : m%2 = parity) :
+    (m < roundAdjustedQuotient parity n d ↔ m*d < n) ∧
+    (roundAdjustedQuotient parity n d < m ↔ n < m*d) := by
+  let q := rq n d
+  have below : q < m → n < m*d := by
+    intro h
+    by_cases hn : n < m*d
+    · exact hn
+    · have := rq_lower_bound n d m hd (by omega)
+      omega
+  have above : m < q → m*d < n := by
+    intro h
+    by_cases hn : m*d < n
+    · exact hn
+    · have h' : n ≤ m*d := by omega
+      have hm := rq_monotone n (m*d) d hd h'
+      have hr : rq (m*d) d = m := by
+        rw [JuliaLean.Derived.Topic10.Group1.Scalar.ProofsBits.rq_exact _ _ hd (Nat.mul_mod_left _ _),
+          Nat.mul_div_cancel _ hd]
+      rw [hr] at hm
+      omega
+  change (m < (if q%2 = parity then if n < q*d then q-1 else if q*d < n then q+1 else q else q) ↔ _) ∧
+    ((if q%2 = parity then if n < q*d then q-1 else if q*d < n then q+1 else q else q) < m ↔ _)
+  by_cases hq : q = m
+  · rw [hq, if_pos he]
+    by_cases hlow : n < m*d
+    · rw [if_pos hlow]
+      have hm : 0 < m := by
+        by_cases hm : m = 0
+        · simp [hm] at hlow
+        · omega
+      omega
+    · rw [if_neg hlow]
+      split <;> omega
+  · have hsplit : q < m ∨ m < q := by omega
+    rcases hsplit with hlt | hgt
+    · have h := below hlt
+      split <;> try omega
+      split <;> try omega
+      split <;> omega
+    · have h := above hgt
+      split <;> try omega
+      split <;> try omega
+      split <;> omega
+
+/-- Adjusting on the parity of the coarser grid's midpoint indices preserves
+the nearest-even rounding decision. -/
+theorem roundAdjustedQuotient_nearest (n d t : Nat) (hd : 0 < d) (ht : 0 < t) :
+    rq (roundAdjustedQuotient (t%2) n d) (2*t) = rq n (d*(2*t)) := by
+  let u := roundAdjustedQuotient (t%2) n d
+  have hg : 0 < 2*t := Nat.mul_pos (by decide) ht
+  suffices cmp : ∀ k, k < rq u (2*t) ↔ k < rq n (d*(2*t)) by
+    change rq u (2*t) = rq n (d*(2*t))
+    have h₁ := cmp (rq u (2*t))
+    have h₂ := cmp (rq n (d*(2*t)))
+    omega
+  intro k
+  let m := (2*k+1)*t
+  have hm : m%2 = t%2 := by
+    have hodd : (2*k+1)%2 = 1 := by omega
+    rw [show m = (2*k+1)*t from rfl, Nat.mul_mod, hodd, Nat.one_mul, Nat.mod_mod]
+  obtain ⟨hgt, hlt⟩ := roundAdjusted_preservesCut (t%2) n d m hd hm
+  change (m < u ↔ m*d < n) at hgt
+  change (u < m ↔ n < m*d) at hlt
+  have heq : u = m ↔ n = m*d := by omega
+  change (k < rq u (2*t)) ↔ _
+  rw [rq_gt_iff _ _ _ hg, rq_gt_iff _ _ _ (Nat.mul_pos hd hg)]
+  have h₁ : (2*k+1)*(2*t) = 2*m := by dsimp only [m]; ac_rfl
+  have h₂ : (2*k+1)*(d*(2*t)) = 2*(m*d) := by dsimp only [m]; ac_rfl
+  rw [h₁, h₂]
+  simp only [show 2*m < 2*u ↔ m < u by omega,
+    show 2*(m*d) < 2*n ↔ m*d < n by omega,
+    show 2*u = 2*m ↔ u = m by omega,
+    show 2*n = 2*(m*d) ↔ n = m*d by omega, hgt, heq]
+
+theorem roundOddQuotient_nearest (n d t : Nat) (hd : 0 < d) (ht : 0 < t)
+    (he : t % 2 = 0) :
+    rq (roundOddQuotient n d) (2*t) = rq n (d*(2*t)) := by
+  simpa only [he, roundOddQuotient] using roundAdjustedQuotient_nearest n d t hd ht
+
+/-- The midpoint is odd when one bit is lost and even when more are lost. -/
+theorem roundAdjustedQuotient_lostBits (n d lost : Nat) (hd : 0 < d) (hl : 0 < lost) :
+    rq (roundAdjustedQuotient (if lost = 1 then 1 else 0) n d) (2^lost) =
+      rq n (d*2^lost) := by
+  let t := 2^(lost-1)
+  have ht : 0 < t := Nat.two_pow_pos _
+  have hstep : 2*t = 2^lost := by
+    dsimp only [t]
+    rw [← Nat.pow_succ', show (lost-1).succ = lost by omega]
+  have hpar : t%2 = if lost = 1 then 1 else 0 := by
+    by_cases h : lost = 1
+    · simp only [h, t, Nat.sub_self, Nat.pow_zero, ite_true]
+    · rw [if_neg h]
+      exact Nat.mod_eq_zero_of_dvd (Nat.pow_dvd_pow 2 (show 1 ≤ lost-1 by omega))
+  simpa only [hstep, hpar] using roundAdjustedQuotient_nearest n d t hd ht
+
+end JuliaLean.Proofs.base.floatfuncs

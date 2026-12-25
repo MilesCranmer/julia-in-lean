@@ -3,6 +3,8 @@ import JuliaLean.Proofs.base.bitset.Refutations
 import JuliaLean.base.bitset
 import JuliaLean.base.int
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
+import JuliaLean.Reasonable.Array
 
 /-!
 # Properties of `base/bitset.jl`
@@ -312,7 +314,7 @@ def BitSetEqSpec : Prop :=
     (eq s1 s2 = true ↔ ∀ n, member s1 n = member s2 n)
 
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean.base.bitset
 open JuliaLean.Proofs.base.bitset
@@ -367,8 +369,8 @@ def BitSetFilterPreserves : Prop :=
       (inInt n s && f n)
 
 
-end Round1
-namespace Round2
+end Layer1
+namespace Layer2
 
 set_option linter.unusedVariables false
 
@@ -391,12 +393,12 @@ def BitSetSubsetPublicSpec : Prop :=
       (∀ n, member a n = true → member b n = true) ∧
       ∃ n, member a n ≠ member b n)
 
-end Round2
-namespace Round3
+end Layer2
+namespace Layer3
 
 open JuliaLean.base.bitset
 open JuliaLean.Proofs.base.bitset
-open JuliaLean.Proofs.base.bitset.Round1
+open JuliaLean.Proofs.base.bitset.Layer1
 
 /-- The initial chunk vector and the complete span touched by successful pushes fit within fewer
 than 2^57 UInt64 chunks. Deletes do not grow the vector. -/
@@ -473,14 +475,14 @@ def BitSetIterSpec : Prop :=
       | some x => .ok (x.val, deleteInteger s x.val)
       | none => .error (.julia (.argumentError "collection must be non-empty")))
 
-end Round3
+end Layer3
 
 
 
 
 
 
-namespace JuliaLean.ChatGPT.Batch3.Group3
+namespace JuliaLean.Derived.Topic3.Group3
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
 open JuliaLean.Proofs.base.bitset
@@ -535,7 +537,7 @@ theorem bs_deleteInt_shape (s : BitSet) (n : I64) :
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, bs_setBit_length s.bits false _ _⟩
 
-/-- The frozen representation invariant is stable under every machine-integer deletion. -/
+/-- The representation invariant is stable under every machine-integer deletion. -/
 theorem bs_deleteInt_WF (s : BitSet) (n : I64) (h : WF s) : WF (deleteInt s n) := by
   obtain ⟨hoff, hlen⟩ := bs_deleteInt_shape s n
   constructor
@@ -586,7 +588,7 @@ theorem bs_filterLoop_WF (f : I64 → Bool) (fuel : Nat) (s : BitSet)
       · exact bs_deleteInt_WF s _ h
       · exact h
 
-/-- Filtering preserves the full frozen representation invariant. -/
+/-- Filtering preserves the full representation invariant. -/
 theorem bs_filter_WF (f : I64 → Bool) (s : BitSet) (h : WF s) :
     WF (filter f s) := bs_filterLoop_WF f _ s _ h
 
@@ -1048,7 +1050,7 @@ theorem bs_eq_chunks (a b : BitSet) :
     rw [hswap, bs_eq_sorted_chunks b a (by omega)]
     constructor <;> intro h chunk <;> exact (h chunk).symm
 
-/-- Frozen target: public BitSet equality is exactly equality of mathematical membership. -/
+/-- Target: public BitSet equality is exactly equality of mathematical membership. -/
 theorem BitsetscovBitsetEquality_proven : JuliaLean.Proofs.base.bitset.BitSetEqSpec := by
   intro a b ha hb
   rw [bs_eq_chunks]
@@ -1260,8 +1262,8 @@ theorem bs_deleteInteger_member (s : BitSet) (n x : Int) :
       simp only [hn, ite_false, Bool.false_and]
     · simp only [ne_eq, he, not_false_eq_true, decide_true, Bool.and_true]
 
-/-- Frozen target: deletion and both keyed-pop APIs satisfy their exact public contracts. -/
-theorem BitsetscovBitsetDeletePop_proven : JuliaLean.Proofs.base.bitset.Round1.BitSetDeleteContract := by
+/-- Target: deletion and both keyed-pop APIs satisfy their exact public contracts. -/
+theorem BitsetscovBitsetDeletePop_proven : JuliaLean.Proofs.base.bitset.Layer1.BitSetDeleteContract := by
   refine ⟨?_, ?_, ?_⟩
   · intro s n h
     exact ⟨bs_deleteInteger_WF s n h, bs_deleteInteger_member s n⟩
@@ -1270,7 +1272,7 @@ theorem BitsetscovBitsetDeletePop_proven : JuliaLean.Proofs.base.bitset.Round1.B
   · intro α s n default
     exact bs_popDefault_eq s n default
 
-/-- The reset representation satisfies both frozen well-formedness clauses. -/
+/-- The reset representation satisfies both well-formedness clauses. -/
 theorem bs_new_WF : WF new := by
   constructor
   · intro _
@@ -1303,8 +1305,8 @@ theorem bs_isempty_chunks (s : BitSet) :
     rw [if_pos hc, hi] at hh
     exact hh
 
-/-- Frozen target: empty! resets membership and isempty detects precisely empty membership. -/
-theorem BitsetscovBitsetEmpty_proven : JuliaLean.Proofs.base.bitset.Round2.BitSetEmptyPublicSpec := by
+/-- Target: empty! resets membership and isempty detects precisely empty membership. -/
+theorem BitsetscovBitsetEmpty_proven : JuliaLean.Proofs.base.bitset.Layer2.BitSetEmptyPublicSpec := by
   intro s hs
   refine ⟨rfl, bs_emptyBang_members s, ?_⟩
   rw [bs_isempty_chunks]
@@ -1489,8 +1491,8 @@ theorem bs_chunks_included_of_members (a b : BitSet) (ha : WF a)
   · simp only [bs_chunkAt, hia, ite_false, bs_zero_bit] at hvalue
     cases hvalue
 
-/-- Frozen target: public subset and strict subset agree with inclusion and proper inclusion. -/
-theorem BitsetscovBitsetSubset_proven : JuliaLean.Proofs.base.bitset.Round2.BitSetSubsetPublicSpec := by
+/-- Target: public subset and strict subset agree with inclusion and proper inclusion. -/
+theorem BitsetscovBitsetSubset_proven : JuliaLean.Proofs.base.bitset.Layer2.BitSetSubsetPublicSpec := by
   classical
   intro a b ha hb
   have hinclusion : issubset a b = true ↔ ∀ n, member a n = true → member b n = true := by
@@ -1664,7 +1666,7 @@ theorem bs_stateValues_scan (s : BitSet) (idx : Nat) (hi : idx < s.bits.length) 
 theorem bs_stateValues_end (s : BitSet) : bs_stateValues s (zero64, s.bits.length) = [] := by
   simp only [bs_stateValues, bs_wordValues_zero, List.drop_length, bs_chunkValues, List.nil_append]
 
-/-- Every valid state fits inside the fuel bound supplied by the frozen public iterator. -/
+/-- Every valid state fits inside the fuel bound supplied by the public iterator. -/
 theorem bs_stateValues_length (s : BitSet) (state : U64 × Nat) (hstate : bs_validState s state) :
     (bs_stateValues s state).length ≤ s.bits.length * 64 := by
   have ht := bs_chunkValues_length (s.offset + state.2) (s.bits.drop state.2)
@@ -1780,7 +1782,7 @@ theorem bs_walk_values (s : BitSet) (hs : WF s) (fuel : Nat) (state : U64 × Nat
       rw [ih next hstep.2.1 (by rw [hstep.1, List.length_cons] at hbudget; omega)]
       exact hstep.1.symm
 
-/-- The frozen complete iterator enumerates exactly the consecutive stored chunk values. -/
+/-- The complete iterator enumerates exactly the consecutive stored chunk values. -/
 theorem bs_iterated_values (s : BitSet) (hs : WF s) :
     (iterated s).map (fun value : I64 => value.val) = bs_chunkValues s.offset s.bits := by
   have hstate : bs_validState s (zero64, 0) := ⟨Nat.zero_le _, fun _ => rfl⟩
@@ -1879,8 +1881,8 @@ theorem bs_member_chunkValues (s : BitSet) (hs : WF s) (n : Int) :
     have hindex : (chunk - s.offset + 1).toNat - 1 = i := by dsimp only [chunk]; omega
     simpa only [bitsGet, hindex] using hvalue
 
-/-- Frozen target: Integer membership is exactly membership in complete public BitSet iteration. -/
-theorem BitsetscovBitsetIn_proven : JuliaLean.Proofs.base.bitset.Round1.BitSetMembershipMatchesIteration := by
+/-- Target: Integer membership is exactly membership in complete public BitSet iteration. -/
+theorem BitsetscovBitsetIn_proven : JuliaLean.Proofs.base.bitset.Layer1.BitSetMembershipMatchesIteration := by
   intro s n hs
   have h := bs_member_chunkValues s hs n
   rw [← bs_iterated_values s hs] at h
@@ -1962,8 +1964,8 @@ theorem bs_member_intval (s : BitSet) (n : I64) : member s n.val = inInt n s := 
   have he : int64 n.val = n := Subtype.ext (bs_int64_val n.val n.property)
   rw [he]
 
-/-- Frozen target: in-place filtering preserves well-formedness and precisely the accepted members. -/
-theorem BitsetscovBitsetFilterInvariant_proven : JuliaLean.Proofs.base.bitset.Round1.BitSetFilterPreserves := by
+/-- Target: in-place filtering preserves well-formedness and precisely the accepted members. -/
+theorem BitsetscovBitsetFilterInvariant_proven : JuliaLean.Proofs.base.bitset.Layer1.BitSetFilterPreserves := by
   intro f s hs
   refine ⟨bs_filter_WF f s hs, ?_⟩
   intro n
@@ -1979,15 +1981,15 @@ theorem BitsetscovBitsetFilterInvariant_proven : JuliaLean.Proofs.base.bitset.Ro
   · have hz : inInt n s = false := Bool.eq_false_iff.mpr hn
     simp only [hz, Bool.false_and]
 
-end JuliaLean.ChatGPT.Batch3.Group3
+end JuliaLean.Derived.Topic3.Group3
 end JuliaLean.Proofs.base.bitset
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 set_option maxRecDepth 8192
 open JuliaLean
 open JuliaLean.Proofs.base.bitset
 open JuliaLean.base.bitset
-open JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Derived.Topic3.Group3
 open JuliaLean.C JuliaLean.base.int
 
 theorem BitsetscovBitsetCopy_proven : JuliaLean.Proofs.base.bitset.BitSetCopySpec := by
@@ -2000,12 +2002,12 @@ theorem BitsetscovBitsetSizehint_proven : JuliaLean.Proofs.base.bitset.BitSetSiz
   unfold sizehint toInt JInt.convert
   split <;> split <;> rename_i h <;> simp only [h, dite_false] <;> rfl
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 
 open JuliaLean JuliaLean.base.bitset JuliaLean.Proofs.base.bitset
-open JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Derived.Topic3.Group3
 
 theorem g16_bitsSet_length (words : List U64) (index : Nat) (word : U64) :
     (bitsSet words index word).length = words.length := by
@@ -2160,9 +2162,9 @@ theorem MemsafetyBitsetIndexing_proven :
     unfold indexWithin
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch4.Group16.PureBitset
+namespace JuliaLean.Derived.Topic4.Group16.PureBitset
 
 theorem ones_bit (k : Nat) :
     (~~~(0 : BitVec 64)).getLsbD k = decide (k < 64) := by
@@ -2206,9 +2208,9 @@ theorem integer_interval (a b n : Int) (hab : a ≤ b) :
   split <;> apply Bool.eq_iff_iff.mpr <;>
     simp only [decide_eq_true_eq] <;> omega
 
-end JuliaLean.ChatGPT.Batch4.Group16.PureBitset
+end JuliaLean.Derived.Topic4.Group16.PureBitset
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 open JuliaLean JuliaLean.Proofs.base.bitset JuliaLean.base.bitset
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
@@ -2238,9 +2240,9 @@ theorem BitarraysBitsetSymdiffDuplicates_refuted :
   change false = true at bad
   cases bad
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch8.Group6
+namespace JuliaLean.Derived.Topic8.Group6
 section
 set_option maxRecDepth 8192
 set_option linter.unusedSimpArgs false
@@ -2249,7 +2251,7 @@ set_option linter.deprecated false
 open JuliaLean
 open JuliaLean.Proofs.base.bitset
 open JuliaLean.base.bitset
-open JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Derived.Topic3.Group3
 open JuliaLean.C JuliaLean.base.int
 
 /-- A range of already-zero chunk writes has no observable effect. -/
@@ -2651,8 +2653,8 @@ theorem bs8_delete_seed (s : BitSet) (key n : Int) :
 
 /-- Sequential push/delete operations preserve the invariant and their exact membership fold. -/
 theorem bs8_pushDelete_sequence (s : BitSet) (ops : List (Bool × Int)) (out : BitSet)
-    (hs : WF s) (run : Round1.applyPushDeleteIntegerOps s ops = .ok out) :
-    WF out ∧ ∀ n, member out n = Round1.idealPushDeleteMember s ops n := by
+    (hs : WF s) (run : Layer1.applyPushDeleteIntegerOps s ops = .ok out) :
+    WF out ∧ ∀ n, member out n = Layer1.idealPushDeleteMember s ops n := by
   induction ops generalizing s out with
   | nil =>
     change (Except.ok s : Result BitSet) = .ok out at run
@@ -2662,14 +2664,14 @@ theorem bs8_pushDelete_sequence (s : BitSet) (ops : List (Bool × Int)) (out : B
     rcases operation with ⟨insert, key⟩
     cases insert with
     | false =>
-      change Round1.applyPushDeleteIntegerOps (deleteInteger s key) rest = .ok out at run
+      change Layer1.applyPushDeleteIntegerOps (deleteInteger s key) rest = .ok out at run
       have tail := ih (deleteInteger s key) out (bs_deleteInteger_WF s key hs) run
       refine ⟨tail.1, ?_⟩
       intro n
-      simpa only [Round1.idealPushDeleteMember, List.foldl_cons, bs8_delete_seed]
+      simpa only [Layer1.idealPushDeleteMember, List.foldl_cons, bs8_delete_seed]
         using tail.2 n
     | true =>
-      simp only [Round1.applyPushDeleteIntegerOps] at run
+      simp only [Layer1.applyPushDeleteIntegerOps] at run
       cases inserted : push s key with
       | error err =>
         rw [inserted] at run
@@ -2677,7 +2679,7 @@ theorem bs8_pushDelete_sequence (s : BitSet) (ops : List (Bool × Int)) (out : B
         cases run
       | ok next =>
         rw [inserted] at run
-        change Round1.applyPushDeleteIntegerOps next rest = .ok out at run
+        change Layer1.applyPushDeleteIntegerOps next rest = .ok out at run
         have step := bs8_push_success s next key hs inserted
         have tail := ih next out step.2.1 run
         refine ⟨tail.1, ?_⟩
@@ -2690,11 +2692,11 @@ theorem bs8_pushDelete_sequence (s : BitSet) (ops : List (Bool × Int)) (out : B
           by_cases same : n = key <;>
             simp only [converted, same, decide_true, decide_false, Bool.true_and,
               ite_true, Bool.false_eq_true, ite_false, Bool.or_true, Bool.or_false]
-        simpa only [Round1.idealPushDeleteMember, List.foldl_cons, seed] using tail.2 n
+        simpa only [Layer1.idealPushDeleteMember, List.foldl_cons, seed] using tail.2 n
 
-/-- The exact frozen push/delete target follows from the stronger sequential invariant. -/
+/-- The exact push/delete target follows from the stronger sequential invariant. -/
 theorem BitarraysBitsetPushDelete_proven :
-    JuliaLean.Proofs.base.bitset.Round3.BitSetPushDeleteAgrees := by
+    JuliaLean.Proofs.base.bitset.Layer3.BitSetPushDeleteAgrees := by
   intro s ops n out wellFormed spanFits run
   exact (bs8_pushDelete_sequence s ops out wellFormed run).2 n
 
@@ -2801,7 +2803,7 @@ theorem bs8_symdiffLoop_success (s : BitSet) (keys : List Int) (out : BitSet)
           true_or, decide_true]
       · simp only [same, decide_false, Bool.xor_false, List.mem_cons, false_or]
 
-/-- The exact frozen AbstractSet symmetric-difference contract. -/
+/-- The exact AbstractSet symmetric-difference contract. -/
 theorem BitsetscovBitsetSymdiffSet_proven : JuliaLean.Proofs.base.bitset.BitSetSymdiffSetSpec := by
   intro s keys n hs distinct valid out run
   exact (bs8_symdiffLoop_success s keys out hs distinct run).2 n.val
@@ -2920,7 +2922,7 @@ set_option linter.deprecated false
 section
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- A small nonnegative Int shift count has its ordinary unsigned value. -/
 theorem bs8_range_shift_count (n : Int) (hn : 0 ≤ n ∧ n < 64) :
@@ -2977,7 +2979,7 @@ theorem bs8_range_firstMask (i k : Nat) (hi : i < 64) (hk : k < 64) :
       decide (i ≤ k) := by
   rw [bs8_range_shl _ _ (by omega), bs8_range_lshr _ _ (by omega), bs8_range_ones_eq]
   change (((~~~(0 : BitVec 64)) >>> i) <<< i).getLsbD k = decide (i ≤ k)
-  exact JuliaLean.ChatGPT.Batch4.Group16.PureBitset.first_mask_bit i k hi hk
+  exact JuliaLean.Derived.Topic4.Group16.PureBitset.first_mask_bit i k hi hk
 
 /-- An upper range endpoint sets every bit at or below its position. -/
 theorem bs8_range_lastMask (j k : Nat) (hj : j < 64) (hk : k < 64) :
@@ -2986,7 +2988,7 @@ theorem bs8_range_lastMask (j k : Nat) (hj : j < 64) (hk : k < 64) :
   rw [bs8_range_lshr _ _ (by omega), bs8_range_shl _ _ (by omega), bs8_range_ones_eq]
   have hshift : (63 - (j : Int)).toNat = 63 - j := by omega
   rw [hshift]
-  exact JuliaLean.ChatGPT.Batch4.Group16.PureBitset.last_mask_bit j k hj hk
+  exact JuliaLean.Derived.Topic4.Group16.PureBitset.last_mask_bit j k hj hk
 
 /-- A range contained in one chunk uses an inclusive interval mask. -/
 theorem bs8_range_singleMask (i j k : Nat) (hi : i < 64) (hj : j < 64)
@@ -3000,14 +3002,14 @@ theorem bs8_range_singleMask (i j k : Nat) (hi : i < 64) (hj : j < 64)
   have hshift : (63 - (j : Int)).toNat = 63 - j := by omega
   have hmiddle : ((i : Int) + 63 - j).toNat = i + 63 - j := by omega
   rw [hshift, hmiddle, Int.toNat_natCast]
-  exact JuliaLean.ChatGPT.Batch4.Group16.PureBitset.single_mask_bit i j k hi hj hij hk
+  exact JuliaLean.Derived.Topic4.Group16.PureBitset.single_mask_bit i j k hi hj hij hk
 
 end
 
 section
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- A chunk write changes exactly the membership queries in that chunk. -/
 theorem bs8_range_write_member (s : BitSet) (chunk : Int) (word : U64) (n : I64)
@@ -3109,7 +3111,7 @@ theorem bs8_rangeStorage_shape (s : BitSet) (a b : I64) :
   unfold bs8_rangeStorage
   dsimp only
   split <;> split <;> split <;>
-    simp only [JuliaLean.ChatGPT.Batch4.Group16.g16_growend0_length, JuliaLean.ChatGPT.Batch4.Group16.g16_growbeg0_length, Nat.zero_add, and_self]
+    simp only [JuliaLean.Derived.Topic4.Group16.g16_growend0_length, JuliaLean.Derived.Topic4.Group16.g16_growbeg0_length, Nat.zero_add, and_self]
 
 theorem bs8_rangeStorage_bounds (s : BitSet) (a b : I64) (hs : WF s)
     (hab : a.val ≤ b.val) :
@@ -3117,12 +3119,12 @@ theorem bs8_rangeStorage_bounds (s : BitSet) (a b : I64) (hs : WF s)
         (div64 a.val - (bs8_rangeStorage s a b).offset + 1) ∧
     indexWithin (bs8_rangeStorage s a b).bits
         (div64 b.val - (bs8_rangeStorage s a b).offset + 1) := by
-  have firstShape := JuliaLean.ChatGPT.Batch4.Group16.g16_unionRangeBits_shape s a b
+  have firstShape := JuliaLean.Derived.Topic4.Group16.g16_unionRangeBits_shape s a b
   have secondShape := bs8_rangeStorage_shape s a b
   dsimp only at firstShape secondShape
   have hoff := secondShape.1.trans firstShape.1.symm
   have hlen := secondShape.2.trans firstShape.2.symm
-  have bounds := JuliaLean.ChatGPT.Batch4.Group16.g16_unionRangeBits_bounds s a b hs hab
+  have bounds := JuliaLean.Derived.Topic4.Group16.g16_unionRangeBits_bounds s a b hs hab
   unfold indexWithin at bounds ⊢
   rw [hoff, hlen]
   exact ⟨bounds.1, bounds.2.1⟩
@@ -3294,7 +3296,7 @@ theorem bs8_rangeUpdate_shape (s : BitSet) (ca cb : Int) (i j : Nat) :
       (bs8_rangeUpdate s ca cb i j).bits.length = s.bits.length := by
   unfold bs8_rangeUpdate
   dsimp only
-  split <;> simp only [JuliaLean.ChatGPT.Batch4.Group16.g16_bitsSetFold_length, JuliaLean.ChatGPT.Batch4.Group16.g16_bitsSet_length, and_self]
+  split <;> simp only [JuliaLean.Derived.Topic4.Group16.g16_bitsSetFold_length, JuliaLean.Derived.Topic4.Group16.g16_bitsSet_length, and_self]
 
 /-- Storage growth stays inside the signed chunk-coordinate interval. -/
 theorem bs8_rangeStorage_WF (s : BitSet) (a b : I64) (hs : WF s) :
@@ -3365,7 +3367,7 @@ end
 section
 set_option maxRecDepth 8192
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- Repeated writes of a fixed word at each chunk are determined by the written index set. -/
 theorem bs8m_overwrite_fold_member (items : List Int) (s : BitSet)
@@ -3677,7 +3679,7 @@ end
 section
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- Inside its stored span, membership reads the selected chunk bit. -/
 theorem bs8m_inInt_at_index (s : BitSet) (n : I64)
@@ -3719,7 +3721,7 @@ theorem bs8m_copyChunks_length (words : List U64) (destinationStart : Nat)
     (source : List U64) (sourceStart count : Nat) :
     (copyChunks words destinationStart source sourceStart count).length = words.length := by
   unfold copyChunks
-  exact JuliaLean.ChatGPT.Batch4.Group16.g16_bitsSetFold_length _ _ _ _
+  exact JuliaLean.Derived.Topic4.Group16.g16_bitsSetFold_length _ _ _ _
 
 /-- Explicit zero writes into a fresh appended region leave its initialized contents unchanged. -/
 theorem bs8m_zero_after_append (words : List U64) (count : Nat) (lo hi : Int)
@@ -3948,7 +3950,7 @@ theorem bs8m_unionNormalized_span (left right : BitSet) :
     simp only [leading, trailing, ↓reduceIte, Int.natCast_add] <;>
     constructor <;> dsimp only [difference] at * <;> omega
 
-/-- The normalized union preserves the frozen representation bounds. -/
+/-- The normalized union preserves the representation bounds. -/
 theorem bs8m_unionNormalized_WF (left right : BitSet) (hl : WF left) (hr : WF right)
     (leftPresent : left.offset ≠ noOffset) (rightPresent : right.offset ≠ noOffset) :
     WF (bs8m_unionNormalized left right) := by
@@ -3970,7 +3972,7 @@ theorem bs8m_unionNormalized_WF (left right : BitSet) (hl : WF left) (hr : WF ri
   · intro _
     exact ⟨low, high⟩
 
-/-- The frozen union specialization equals its normalized three-phase execution. -/
+/-- The union specialization equals its normalized three-phase execution. -/
 theorem bs8m_unionMapBits_normal (left right : BitSet) :
     let result := matchedMapBits or_int left.bits left.offset right.bits right.offset false false
     (⟨result.1, result.2⟩ : BitSet) = bs8m_unionNormalized left right := by
@@ -4054,7 +4056,7 @@ end
 section
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- The overlap transformation, parameterized by its chunk operation. -/
 def bs8m_overlapMap (operation : U64 → U64 → U64) (left right : BitSet) : BitSet :=
@@ -4176,7 +4178,7 @@ end
 section
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- The intrinsic XOR computes Boolean exclusive disjunction at each bit. -/
 theorem bs8m_xor_bitAt (left right : U64) (k : Nat) (hk : k < 64) :
@@ -4353,7 +4355,7 @@ end
 section
 
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- Taking a prefix preserves every read before the chosen cutoff. -/
 theorem bs8m_getD_take (words : List U64) (count index : Nat) (h : index < count) :
@@ -4676,8 +4678,8 @@ theorem bs8m_intersectBang_spec (left right : BitSet) (hl : WF left) (hr : WF ri
 theorem bs8m_intersect_spec (left right : BitSet) (hl : WF left) (hr : WF right) :
     WF (intersect left right) ∧
       ∀ n, inInt n (intersect left right) = (inInt n left && inInt n right) := by
-  have copiedLeft : copy left = left := (JuliaLean.ChatGPT.Batch4.Group16.BitsetscovBitsetCopy_proven left left).2.1
-  have copiedRight : copy right = right := (JuliaLean.ChatGPT.Batch4.Group16.BitsetscovBitsetCopy_proven right right).2.1
+  have copiedLeft : copy left = left := (JuliaLean.Derived.Topic4.Group16.BitsetscovBitsetCopy_proven left left).2.1
+  have copiedRight : copy right = right := (JuliaLean.Derived.Topic4.Group16.BitsetscovBitsetCopy_proven right right).2.1
   unfold intersect
   rw [copiedLeft, copiedRight]
   split
@@ -4687,9 +4689,9 @@ theorem bs8m_intersect_spec (left right : BitSet) (hl : WF left) (hr : WF right)
     intro n
     rw [result.2 n, Bool.and_comm]
 
-/-- The exact frozen matched-map target follows from the five public operation contracts. -/
+/-- The exact matched-map target follows from the five public operation contracts. -/
 theorem BitsetscovBitsetMatchedMap_proven :
-    JuliaLean.Proofs.base.bitset.Round3.BitSetMatchedPreserves := by
+    JuliaLean.Proofs.base.bitset.Layer3.BitSetMatchedPreserves := by
   intro left right n hl hr spanFits
   have unionResult := bs8m_unionBang_spec left right hl hr
   have intersectionResult := bs8m_intersectBang_spec left right hl hr
@@ -4705,7 +4707,7 @@ end
 section
 
 open JuliaLean JuliaLean.base.bitset JuliaLean.Proofs.base.bitset
-open JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Derived.Topic3.Group3
 
 /-- The concrete Int64 unit-range interface either returns unchanged or performs its range update. -/
 theorem bs8m_unionRange_unit (s : BitSet) (first last : I64) :
@@ -4779,10 +4781,10 @@ theorem bs8m_unionArgs_success (s : BitSet) (arguments : List UnionArg) (out : B
       rw [tail.2 n, nextMember n.val]
       simp only [List.any_cons, unionArgMember, List.contains_eq_mem, Bool.or_assoc]
 
-/-- The exact frozen public heterogeneous union contract. -/
+/-- The exact public heterogeneous union contract. -/
 theorem BitsetscovBitsetUnion_proven : JuliaLean.Proofs.base.bitset.BitSetUnionSpec := by
   intro s arguments n hs valid out run
-  have copied : copy s = s := (JuliaLean.ChatGPT.Batch4.Group16.BitsetscovBitsetCopy_proven s s).2.1
+  have copied : copy s = s := (JuliaLean.Derived.Topic4.Group16.BitsetscovBitsetCopy_proven s s).2.1
   unfold union at run
   rw [copied] at run
   exact (bs8m_unionArgs_success s arguments out hs valid run).2 n
@@ -4793,7 +4795,7 @@ end
 
 section
 open JuliaLean JuliaLean.C JuliaLean.base.int JuliaLean.base.bitset
-open JuliaLean.Proofs.base.bitset JuliaLean.ChatGPT.Batch3.Group3
+open JuliaLean.Proofs.base.bitset JuliaLean.Derived.Topic3.Group3
 
 /-- Within a chunk, the iterator's mathematical values are strictly increasing. -/
 theorem bs8i_word_sorted (chunk : Int) (word : U64) :
@@ -4911,7 +4913,7 @@ theorem bs8i_count_fold (words : List U64) (acc : I64)
       bs_wordValues, List.length_map, Int.zero_add, bs8i_chunk_length_offset 1 0 words]
     omega
 
-/-- Under the frozen chunk bound, cardinality is the length of the complete iterator. -/
+/-- Under the chunk bound, cardinality is the length of the complete iterator. -/
 theorem bs8i_length (s : BitSet) (hs : WF s) (hsize : s.bits.length < 2^56) :
     (JuliaLean.base.bitset.length s).val = (iterated s).length := by
   have hbudget : (int64 0).val + (s.bits.length : Int) * 64 ≤ IntTy.i64.max := by
@@ -5063,7 +5065,7 @@ theorem bs8i_findprev (words : List U64) :
   rw [hfind]
   cases (List.find? (fun p => bitAt (bitsGet words (p / 64 + 1)) (p % 64)) (List.range (words.length * 64)).reverse) <;> rfl
 
-/-- A valid flat bit position reconstructs without overflow at the frozen chunk bound. -/
+/-- A valid flat bit position reconstructs without overflow at the chunk bound. -/
 theorem bs8i_position_value (s : BitSet) (hs : WF s)
     (hsize : s.bits.length < 2^56) (p : Nat) (hp : p < s.bits.length * 64) :
     (add_int (int64 (p : Int)) (int64 (s.offset * 64))).val = s.offset * 64 + (p : Int) := by
@@ -5178,7 +5180,7 @@ theorem bs8i_member_of_iterated (s : BitSet) (hs : WF s) (x : I64)
   apply List.any_eq_true.mpr
   exact ⟨x, hx, decide_eq_true rfl⟩
 
-theorem BitsetscovBitsetIteration_proven : JuliaLean.Proofs.base.bitset.Round3.BitSetIterSpec := by
+theorem BitsetscovBitsetIteration_proven : JuliaLean.Proofs.base.bitset.Layer3.BitSetIterSpec := by
   intro s hs hsize
   dsimp only
   have hfirst := bs8i_first s hs hsize
@@ -5208,103 +5210,135 @@ theorem BitsetscovBitsetIteration_proven : JuliaLean.Proofs.base.bitset.Round3.B
 
 end
 
-end JuliaLean.ChatGPT.Batch8.Group6
+end JuliaLean.Derived.Topic8.Group6
 namespace JuliaLean.Proofs.base.bitset
 open JuliaLean.Registry
+
+open JuliaLean JuliaLean.Reasonable JuliaLean.base.bitset
+
+def BitSetSymdiffAgreesReasonable : Prop :=
+  ∀ (s : BitSet) (xs : List Int) (n : I64) (out : BitSet),
+    (s.offset = noOffset ∨ ReasonableInt s.offset) →
+    ReasonableArray [(1, (s.bits.length : Int))] s.bits.length →
+    ReasonableInt (xs.length : Int) → (∀ x ∈ xs, ReasonableInt x) → ReasonableJInt n →
+    symdiffIterator s xs = .ok out →
+    inInt n out = (inInt n s ^^ decide (n.val ∈ xs))
+
+theorem bitSetSymdiffAgreesReasonable_weaken : BitSetSymdiffAgrees → BitSetSymdiffAgreesReasonable :=
+  fun h s xs n out _ _ _ _ _ => h s xs n out
+
+set_option maxRecDepth 8192 in
+theorem bitSetSymdiffAgreesReasonable_refuted : ¬ BitSetSymdiffAgreesReasonable := by
+  intro h
+  have run : symdiffIterator new [1, 1] = .ok ⟨[zero64], 0⟩ := by
+    letI : Decidable (symdiffIterator new [1, 1] = .ok ⟨[zero64], 0⟩) :=
+      JuliaLean.Derived.Topic4.Group16.g16_except_decidable _ _
+    decide
+  have hx : ∀ x ∈ ([1, 1] : List Int), ReasonableInt x := by
+    intro x hx
+    simp at hx
+    subst x
+    decide
+  have bad := h new [1, 1] (int64 1) ⟨[zero64], 0⟩
+    (by decide) (by decide) (by decide) hx (by decide) run
+  change false = true at bad
+  cases bad
 
 def entries : List Entry := [
   { id := "bitarrays-bitset-push-delete", juliaFile := "base/bitset.jl",
     juliaFns := ["push!(::BitSet, ::Integer)", "delete!(::BitSet, ::Integer)"],
     statement := "Starting from a well-formed BitSet, a normal-returning sequence of push! and delete! updates membership by its successfully converted Int keys; out-of-range deletes do nothing.",
     source := "BitSet invariant; base/bitset.jl:5-10,255,279-281,330-331",
-    status := .proven, prop := ``Round3.BitSetPushDeleteAgrees, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitarraysBitsetPushDelete_proven },
+    status := .proven, prop := ``Layer3.BitSetPushDeleteAgrees, thm := some ``JuliaLean.Derived.Topic8.Group6.BitarraysBitsetPushDelete_proven },
   { id := "bitarrays-bitset-symdiff-duplicates", juliaFile := "base/bitset.jl",
     juliaFns := ["symdiff!(::BitSet, itr)", "int_symdiff!", "symdiff(::BitSet, itr)"],
     statement := "symdiff!(s::BitSet, itr) agrees with symdiff!(Set{Int}(s), itr): the result holds exactly the elements in exactly one of s and itr.",
     source := "symdiff! docstring (base/abstractset.jl:282-289) and symdiff!(::AbstractSet, itr) = symdiff!(s, Set(itr)) (base/abstractset.jl:297, #46397)",
-    status := .refuted, prop := ``BitSetSymdiffAgrees, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.BitarraysBitsetSymdiffDuplicates_refuted,
+    status := .refuted, prop := ``BitSetSymdiffAgrees, thm := some ``JuliaLean.Derived.Topic4.Group16.BitarraysBitsetSymdiffDuplicates_refuted,
+    rprop := some ``BitSetSymdiffAgreesReasonable, rweaken := some ``bitSetSymdiffAgreesReasonable_weaken,
+    rstatus := .refuted, rthm := some ``bitSetSymdiffAgreesReasonable_refuted,
     issue := "duplicate JuliaLang/julia#64145 (open); proposed fix #64442 (open); related #46397 (merged), #34686 (closed), #44591 (closed)" },
   { id := "memsafety-bitset-indexing", juliaFile := "base/bitset.jl",
     juliaFns := ["_bits_getindex", "_growend0!", "_growbeg0!", "union!", "_matched_map!", "iterate", "_check0", "==(::BitSet, ::BitSet)", "issubset"],
     statement := "Every chunk index and unsafe copy span computed by BitSet lookup, growth, range union, matched mapping, reachable iteration, equality, emptiness, and subset operations is within the vector length in force at that statement.",
     source := "BitSet representation and iteration invariants; base/bitset.jl:5-10,63-68,87-165,169-253,291-337,368-418",
-    status := .proven, prop := ``BitSetAccessesInBounds, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.MemsafetyBitsetIndexing_proven },
+    status := .proven, prop := ``BitSetAccessesInBounds, thm := some ``JuliaLean.Derived.Topic4.Group16.MemsafetyBitsetIndexing_proven },
   { id := "bitsetscov-bitset-build", juliaFile := "base/bitset.jl",
     juliaFns := ["BitSet()", "BitSet(itr)", "union!(::BitSet, itr)", "empty(::BitSet)", "emptymutable(::BitSet)", "push!(::BitSet, ::Integer...)"],
     statement := "BitSet construction is empty. Iterable construction, union!, and variadic push! add exactly the convertible Int elements and preserve the representation invariant for every valid input BitSet, including an empty insertion list.",
     source := "BitSet docstring and representation invariant, base/bitset.jl:5-41,45-46,255-257",
-    status := .proven, prop := ``BitSetBuildSpec, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitsetscovBitsetBuild_proven },
+    status := .proven, prop := ``BitSetBuildSpec, thm := some ``JuliaLean.Derived.Topic8.Group6.BitsetscovBitsetBuild_proven },
   { id := "bitsetscov-bitset-copy", juliaFile := "base/bitset.jl",
     juliaFns := ["copy!(::BitSet, ::BitSet)", "copy(::BitSet)", "copymutable(::BitSet)"],
     statement := "The three BitSet copy methods preserve every stored chunk and the offset.",
     source := "copy invariant; base/bitset.jl:48-56",
-    status := .proven, prop := ``BitSetCopySpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.BitsetscovBitsetCopy_proven },
+    status := .proven, prop := ``BitSetCopySpec, thm := some ``JuliaLean.Derived.Topic4.Group16.BitsetscovBitsetCopy_proven },
   { id := "bitsetscov-bitset-sizehint", juliaFile := "base/bitset.jl",
     juliaFns := ["sizehint!(::BitSet, ::Integer)"],
     statement := "sizehint! changes capacity only and either preserves the BitSet or reports an Int conversion failure for a 128-bit chunk count.",
     source := "sizehint! invariant; base/bitset.jl:58-61",
-    status := .proven, prop := ``BitSetSizehintSpec, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.BitsetscovBitsetSizehint_proven },
+    status := .proven, prop := ``BitSetSizehintSpec, thm := some ``JuliaLean.Derived.Topic4.Group16.BitsetscovBitsetSizehint_proven },
   { id := "bitsetscov-bitset-in", juliaFile := "base/bitset.jl",
     juliaFns := ["in(::Integer, ::BitSet)"],
     statement := "Integer membership agrees with the values yielded by complete BitSet iteration for well-formed BitSets.",
     source := "BitSet set invariant; base/bitset.jl:279-281,330-340",
-    status := .proven, prop := ``Round1.BitSetMembershipMatchesIteration,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.BitsetscovBitsetIn_proven },
+    status := .proven, prop := ``Layer1.BitSetMembershipMatchesIteration,
+    thm := some ``JuliaLean.Derived.Topic3.Group3.BitsetscovBitsetIn_proven },
   { id := "bitsetscov-bitset-delete-pop", juliaFile := "base/bitset.jl",
     juliaFns := ["delete!(::BitSet, ::Int)", "delete!(::BitSet, ::Integer)", "pop!(::BitSet, ::Integer)", "pop!(::BitSet, ::Integer, default)"],
     statement := "delete! removes exactly its key; keyed pop! removes and returns a present key, throws without a default, and returns the default when absent.",
     source := "AbstractSet delete!/pop! contract; base/bitset.jl:261-281",
-    status := .proven, prop := ``Round1.BitSetDeleteContract,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.BitsetscovBitsetDeletePop_proven },
+    status := .proven, prop := ``Layer1.BitSetDeleteContract,
+    thm := some ``JuliaLean.Derived.Topic3.Group3.BitsetscovBitsetDeletePop_proven },
   { id := "bitsetscov-bitset-empty", juliaFile := "base/bitset.jl",
     juliaFns := ["empty!(::BitSet)", "isempty(::BitSet)"],
     statement := "For every well-formed BitSet, empty! returns the empty BitSet; its membership is false for every Int, and isempty is true exactly when the original set has no members.",
     source := "empty!/isempty contract; BitSet invariant; base/bitset.jl:5-10,285-291",
-    status := .proven, prop := ``Round2.BitSetEmptyPublicSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.BitsetscovBitsetEmpty_proven },
+    status := .proven, prop := ``Layer2.BitSetEmptyPublicSpec,
+    thm := some ``JuliaLean.Derived.Topic3.Group3.BitsetscovBitsetEmpty_proven },
   { id := "bitsetscov-bitset-union-range", juliaFile := "base/bitset.jl",
     juliaFns := ["union!(::BitSet, ::AbstractUnitRange{<:Integer})"],
     statement := "Range union adds exactly every Int in a nonempty range, leaves empty ranges unchanged, and checks conversion of both bounds.",
     source := "union contract; base/bitset.jl:131-167",
-    status := .proven, prop := ``BitSetUnionRangeSpec, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitsetscovBitsetUnionRange_proven },
+    status := .proven, prop := ``BitSetUnionRangeSpec, thm := some ``JuliaLean.Derived.Topic8.Group6.BitsetscovBitsetUnionRange_proven },
   { id := "bitsetscov-bitset-matched-map", juliaFile := "base/bitset.jl",
     juliaFns := ["union!(::BitSet, ::BitSet)", "intersect(::BitSet, ::BitSet)", "intersect!(::BitSet, ::BitSet)", "setdiff!(::BitSet, ::BitSet)", "symdiff!(::BitSet, ::BitSet)"],
     statement := "The BitSet set operations implement memberwise union, intersection, difference, and symmetric difference while preserving the representation invariant.",
     source := "set-operation contracts; base/bitset.jl:169-253,296-326",
-    status := .proven, prop := ``Round3.BitSetMatchedPreserves, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitsetscovBitsetMatchedMap_proven },
+    status := .proven, prop := ``Layer3.BitSetMatchedPreserves, thm := some ``JuliaLean.Derived.Topic8.Group6.BitsetscovBitsetMatchedMap_proven },
   { id := "bitsetscov-bitset-union", juliaFile := "base/bitset.jl",
     juliaFns := ["union(::BitSet, sets...)"],
     statement := "union copies the first BitSet and adds exactly the members of every following argument.",
     source := "union contract; base/bitset.jl:295",
-    status := .proven, prop := ``BitSetUnionSpec, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitsetscovBitsetUnion_proven },
+    status := .proven, prop := ``BitSetUnionSpec, thm := some ``JuliaLean.Derived.Topic8.Group6.BitsetscovBitsetUnion_proven },
   { id := "bitsetscov-bitset-symdiff-set", juliaFile := "base/bitset.jl",
     juliaFns := ["symdiff!(::BitSet, ::AbstractSet)"],
     statement := "Symmetric difference with an AbstractSet toggles each distinct convertible Int member exactly once.",
     source := "symdiff! docstring; base/bitset.jl:312-317",
-    status := .proven, prop := ``BitSetSymdiffSetSpec, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitsetscovBitsetSymdiffSet_proven },
+    status := .proven, prop := ``BitSetSymdiffSetSpec, thm := some ``JuliaLean.Derived.Topic8.Group6.BitsetscovBitsetSymdiffSet_proven },
   { id := "bitsetscov-bitset-filter-invariant", juliaFile := "base/bitset.jl",
     juliaFns := ["filter!(f, ::BitSet)"],
     statement := "In-place filtering preserves the BitSet invariant and keeps exactly members accepted by the predicate.",
     source := "representation invariant; base/bitset.jl:328 and base/abstractset.jl:633-641",
-    status := .proven, prop := ``Round1.BitSetFilterPreserves,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.BitsetscovBitsetFilterInvariant_proven },
+    status := .proven, prop := ``Layer1.BitSetFilterPreserves,
+    thm := some ``JuliaLean.Derived.Topic3.Group3.BitsetscovBitsetFilterInvariant_proven },
   { id := "bitsetscov-bitset-iteration", juliaFile := "base/bitset.jl",
     juliaFns := ["intoffset", "iterate(::BitSet)", "_throw_bitset_notempty_error", "first(::BitSet)", "last(::BitSet)", "length(::BitSet)", "show(::IO, ::BitSet)", "pop!(::BitSet)", "popfirst!(::BitSet)", "minimum(::BitSet)", "maximum(::BitSet)", "extrema(::BitSet)", "issorted(::BitSet)"],
     statement := "BitSet iteration lists every member in increasing order; its extrema, length, pop methods, and printed form agree with that sequence.",
     source := "BitSet sorted-set docstring and iteration invariant; base/bitset.jl:43,259,283,333-366,423-426",
-    status := .proven, prop := ``Round3.BitSetIterSpec, thm := some ``JuliaLean.ChatGPT.Batch8.Group6.BitsetscovBitsetIteration_proven },
+    status := .proven, prop := ``Layer3.BitSetIterSpec, thm := some ``JuliaLean.Derived.Topic8.Group6.BitsetscovBitsetIteration_proven },
   { id := "bitsetscov-bitset-equality", juliaFile := "base/bitset.jl",
     juliaFns := ["==(::BitSet, ::BitSet)"],
     statement := "Two BitSets compare equal exactly when they have the same integer members.",
     source := "AbstractSet equality invariant; base/bitset.jl:375-407",
     status := .proven, prop := ``BitSetEqSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.BitsetscovBitsetEquality_proven },
+    thm := some ``JuliaLean.Derived.Topic3.Group3.BitsetscovBitsetEquality_proven },
   { id := "bitsetscov-bitset-subset", juliaFile := "base/bitset.jl",
     juliaFns := ["issubset(::BitSet, ::BitSet)", "⊊(::BitSet, ::BitSet)"],
     statement := "For every pair of well-formed BitSets, issubset is true exactly when every member of the first belongs to the second, and strict subset is true exactly when that inclusion is proper.",
     source := "issubset/strict-subset contracts; base/abstractset.jl:315-316,406; base/bitset.jl:409-420",
-    status := .proven, prop := ``Round2.BitSetSubsetPublicSpec,
-    thm := some ``JuliaLean.ChatGPT.Batch3.Group3.BitsetscovBitsetSubset_proven },
+    status := .proven, prop := ``Layer2.BitSetSubsetPublicSpec,
+    thm := some ``JuliaLean.Derived.Topic3.Group3.BitsetscovBitsetSubset_proven },
 ]
 
 end JuliaLean.Proofs.base.bitset

@@ -1,0 +1,95 @@
+id: strings-search-malformed-char-last-byte
+covers:
+  - strings-search-forward-character-iterator
+  - strings-search-reverse-character-iterator
+  - strings-search-character-extrema
+  - strings-search-all-character-matches
+  - strings-search-character-occurrence
+  - strings-search-membership
+title: "Character search matches an unrelated ASCII character for a malformed two-byte Char"
+priority: P3
+kind: wrong-result
+area: Strings
+files: [base/strings/search.jl]
+functions: ["findnext(::Fix2, ::UTF8String, ::Integer)", "findprev(::Fix2, ::UTF8String, ::Integer)", "findall(::Fix2, ::UTF8String)", "occursin(::AbstractChar, ::AbstractString)", "in(::Char, ::Union{String,SubString{String}})"]
+summary: |
+  For c = reinterpret(Char, UInt32(0xc2610000)) and s = "\u0080a",
+  iteration confirms that no character in s equals c. Character search nevertheless
+  reports index 3, whose character is 'a', and the findall, occursin, and membership
+  wrappers repeat the false match. The raw Char stores the two bytes c2 61 and can
+  be constructed only through reinterpretation or a similar raw-data operation.
+likelihood: |
+  Low. The target is a malformed two-byte Char whose final byte is ASCII, a
+  representation that ordinary string iteration does not produce.
+maybe_intended: |
+  Open issue #59800 discusses whether reinterpret-only Char representations may
+  be treated as invalid instances. Current search methods do not document that
+  restriction, and their result disagrees with direct Char equality during
+  iteration.
+reproducer: |
+  Stored at repro/strings-search-malformed-char-last-byte.jl.
+output:
+  release: |
+    ncodeunits(c) = 2
+    any(==(c), s) = false
+    findnext/findprev/findall = (3, 3, [3])
+    occursin/c in s = (true, true)
+    REPRODUCED strings-search-malformed-char-last-byte
+  nightly: |
+    ncodeunits(c) = 2
+    any(==(c), s) = false
+    findnext/findprev/findall = (3, 3, [3])
+    occursin/c in s = (true, true)
+    REPRODUCED strings-search-malformed-char-last-byte
+reproduced: {release: true, nightly: true}
+expected: |
+  findnext and findprev return nothing, findall returns an empty vector, and
+  occursin and membership return false because no iterated character equals c.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/strings/search.jl:304-321 documents character search as finding an
+  occurrence of the character. Lines 343-353 define predicate search by applying
+  the predicate to each iterated character. Lines 864-887 define occursin as
+  substring or character containment.
+cause: |
+  base/strings/search.jl:34-37 extracts the target's last stored byte. The
+  forward and reverse iterators at lines 62-92 and 117-135 assume that a
+  standalone final byte implies a one-byte Char. For c's final byte 0x61, their
+  fast branches at lines 68-71 and 119-122 search only for byte 0x61 and return
+  index 3 without comparing the full Char. findall directly selects the same
+  shortcut at lines 272-283. The character findnext/findprev methods and the
+  occursin and membership wrappers route through these paths at lines 143-166,
+  209-230, 356-363, 386, and 886-887.
+possible_fix: |
+  Use the standalone-byte shortcut only when ncodeunits(c) == 1. Otherwise keep
+  the candidate-boundary and full-Char equality checks even when the final
+  stored byte is ASCII.
+duplicates:
+  issues:
+    - {number: 25997, state: closed, relation: related}
+    - {number: 59800, state: open, relation: related}
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "malformed Char findnext"'
+    - 'gh search issues --repo JuliaLang/julia "reinterpret Char search"'
+    - 'gh search issues --repo JuliaLang/julia "character search last byte malformed"'
+    - 'gh search prs --repo JuliaLang/julia "malformed Char findnext"'
+    - 'gh search prs --repo JuliaLang/julia "reinterpret Char search"'
+  notes: |
+    No direct duplicate was found. Issue #25997 concerns search for malformed
+    bytes within strings and established character-iteration semantics. Issue
+    #59800 discusses the validity of reinterpret-only Char representations but
+    does not report this search fast-path inconsistency.
+lean:
+  property: JuliaLean.Proofs.base.strings.search.CharSearchSpec
+  theorem: JuliaLean.Derived.Topic9.Group15.stringsCharacterExtrema_refuted
+  notes: |
+    The same witness also proves stringsForwardIterator_refuted,
+    stringsReverseIterator_refuted, stringsAllCharacterMatches_refuted,
+    stringsCharacterOccurrence_refuted, and stringsMembership_refuted.
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.strings.search.ForwardIteratorSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.ReverseIteratorSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.CharSearchSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.FindallCharSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.CharOccursinSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)
+    - JuliaLean.Proofs.base.strings.search.MembershipSpecReasonable_refuted (`JuliaLean/Proofs/base/strings/search.lean`)

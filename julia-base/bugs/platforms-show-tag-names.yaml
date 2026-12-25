@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.Platforms.ShowKeysAreNames
   theorem: JuliaLean.Platforms.showKeysAreNames_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Platforms.ShowKeysAreNamesReasonable_refuted (`JuliaLean/Proofs/base/binaryplatforms/Registry.lean`)

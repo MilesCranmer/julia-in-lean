@@ -53,3 +53,6 @@ duplicates:
 lean:
   property: JuliaLean.RangesCov.Twice.SrlSumMatches
   theorem: JuliaLean.RangesCov.Twice.srlSumMatches_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.twiceprecision.SrlSumMatchesReasonable_refuted (`JuliaLean/Proofs/base/twiceprecision.lean`)

@@ -1,0 +1,49 @@
+id: search-printf-string-field-width
+title: "Printf under-pads a truncated wide character"
+priority: P2
+kind: wrong-result
+area: Printf
+files: [stdlib/Printf/src/Printf.jl]
+functions: ["Printf.format(::Printf.Format, args...)", "@sprintf"]
+summary: |
+  Formatting the width-two character 界 with width 3 and string precision 1
+  emits two spaces. The character is correctly omitted because it cannot fit
+  within one display column, but the resulting field has width 2 instead of 3.
+likelihood: |
+  Moderate: CJK and emoji characters commonly have display width two, and
+  dynamic string width and precision have been public since Julia 1.10.
+maybe_intended: ""
+reproducer: |
+  using Printf
+  s = @sprintf("%*.*s", 3, 1, "界")
+  println(repr(s), " textwidth=", textwidth(s))
+  textwidth(s) == 2 && println("REPRODUCED search-printf-string-field-width")
+output:
+  release: |
+    actual="  "; expected="   "; textwidth=2
+    REPRODUCED search-printf-string-field-width
+  nightly: |
+    actual="  "; expected="   "; textwidth=2
+    REPRODUCED search-printf-string-field-width
+reproduced: {release: true, nightly: true}
+expected: |
+  Three spaces: the precision-limited body is empty, and the requested minimum
+  field width is three display columns.
+promised_by: |
+  stdlib/Printf/src/Printf.jl:1003-1006 says string widths use textwidth and wide
+  characters have width two. The linked C field-width contract specifies a
+  minimum field width, with padding when the converted value is shorter.
+cause: |
+  The string formatter at Printf.jl:339-365 computes padding from p = min(slen,
+  precision), which is one here. It therefore writes two spaces before learning
+  that the next whole glyph has textwidth two and must be omitted. It never
+  pads the missing column after the glyph is rejected.
+possible_fix: |
+  Determine the display width of the whole-glyph precision-limited body before
+  padding, or add any remaining field padding after rendering.
+duplicates:
+  issues: []
+  queries: ["issues: Printf string precision width unicode", "issues: sprintf CJK precision", "issues: Printf textwidth padding", "prs: Printf string field width"]
+lean:
+  property: JuliaLean.Proofs.Search.printf.stringFieldWidth
+  theorem: JuliaLean.Proofs.Search.printf.stringFieldWidth_refuted

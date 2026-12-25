@@ -42,5 +42,8 @@ duplicates:
     - "gh search issues 'widen overflow precision' --repo JuliaLang/julia"
     - "gh search prs 'widen UInt' --repo JuliaLang/julia"
 lean:
-  property: JuliaLean.Proofs.base.int.Archive20261101.WidenTypeRanges
-  theorem: JuliaLean.ChatGPT.Batch6.Group2.FloatintcovIntWidenV2_refuted
+  property: JuliaLean.Proofs.base.int.ArchiveSectionA.WidenTypeRanges
+  theorem: JuliaLean.Derived.Topic6.Group2.FloatintcovIntWidenV2_refuted
+  notes: |
+    JuliaLean.Proofs.base.int.ArchiveSectionA.WidenTypeRangesReasonable_refuted
+    (`JuliaLean/Proofs/base/int.lean`) compiles with the same witness.

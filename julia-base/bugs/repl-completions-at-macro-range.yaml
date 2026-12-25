@@ -1,0 +1,98 @@
+id: repl-completions-at-macro-range
+title: "REPLCompletions.completions backs up past `@` with `prevind` when `cur` is `@` inside `K\"macro_name\"`, breaking completion for `Base.@`, `1 + @`, and `f(@`"
+priority: P1
+kind: wrong-result
+area: REPL
+files: [stdlib/REPL/src/REPLCompletions.jl]
+functions:
+  - "REPL.REPLCompletions.completions"
+summary: |
+  In `stdlib/REPL/src/REPLCompletions.jl:1261-1267`, `completions(string, pos, ...)` extracts
+  the symbol replacement range `r` and search prefix `s` via:
+  ```julia
+  elseif cur.parent !== nothing && kind(cur.parent) === K"macro_name"
+      # Include the `@`
+      r = intersect(prevind(string, char_first(cur)):char_last(cur), 1:pos)
+      s = string[r]
+  elseif looks_like_ident || kind(cur) in KSet"Bool Identifier @"
+      r = intersect(char_range(cur), 1:pos)
+      s = string[r]
+  ```
+  Although line 1265 expects bare `@` tokens to fall into `kind(cur) in KSet"Bool Identifier @"`,
+  `JuliaSyntax.parseall` always wraps a lone `@` inside a `K"macro_name"` parent node.
+  Consequently, when the cursor is directly on `@` (`kind(cur) === K"@"`), line 1261 matches
+  first and calls `prevind(string, char_first(cur))`, stepping one character *before* `@`!
+  This accidentally produces `r = 1:1` only when `@` is at byte index 1 (`"@"`). For every
+  other position (including `Base.@`, `1 + @`, `f(@`, and `" @"`), `r` swallows the preceding
+  character (`'.'`, `' '`, `'('`), `s` becomes `".@"`, `" @"`, or `"(@"`, and `completions`
+  returns **0 completions** instead of listing available macros.
+likelihood: |
+  Very high in everyday REPL usage: typing `Base.@<TAB>` to discover macros in a module,
+  or `1 + @<TAB>` / `f(@<TAB>` inside any expression, always produces zero completions and a
+  corrupted replacement range starting before `@`.
+maybe_intended: ""
+reproducer: |
+  using REPL
+  REPL.REPLCompletions.completions("Base.@", 6) # => (Completion[], 5:6, true), slice ".@"
+  REPL.REPLCompletions.completions("1 + @", 5)  # => (Completion[], 4:5, true), slice " @"
+  REPL.REPLCompletions.completions("f(@", 3)    # => (Completion[], 2:3, true), slice "(@"
+  # Controls:
+  REPL.REPLCompletions.completions("@", 1)       # => 78 completions, range 1:1
+  REPL.REPLCompletions.completions("Base.@s", 7) # => 9 completions, range 6:7
+output:
+  release: |
+    JULIA 1.13.2 COMMIT 45b6d15e34bbd2003a31acce0b1847b63dad029c
+    completions("Base.@", 6) => count=0 range=5:6 slice=".@"
+    completions("1 + @", 5)  => count=0 range=4:5 slice=" @"
+    completions("f(@", 3)    => count=0 range=2:3 slice="(@"
+    control completions("@", 1)       => count=77 range=1:1
+    control completions("Base.@s", 7) => count=9 range=6:7
+    REPRODUCED repl-completions-at-macro-range
+  nightly: |
+    JULIA 1.15.0-DEV.unknown COMMIT f755f49a9e41380d7da126b3c1db9fe7f83dd027
+    completions("Base.@", 6) => count=0 range=5:6 slice=".@"
+    completions("1 + @", 5)  => count=0 range=4:5 slice=" @"
+    completions("f(@", 3)    => count=0 range=2:3 slice="(@"
+    control completions("@", 1)       => count=78 range=1:1
+    control completions("Base.@s", 7) => count=9 range=6:7
+    REPRODUCED repl-completions-at-macro-range
+reproduced: {release: true, nightly: true}
+expected: |
+  `completions("Base.@", 6)` should have replacement range `6:6` (`s = "@"`), returning all
+  macros in `Base`; `completions("1 + @", 5)` should have range `5:5` (`s = "@"`) and
+  `completions("f(@", 3)` should have range `3:3` (`s = "@"`), returning macros in `Main`.
+promised_by: |
+  `REPL.REPLCompletions.completions` (`stdlib/REPL/src/REPLCompletions.jl:1261-1267`), which
+  explicitly includes `@` in `KSet"Bool Identifier @"` to complete bare `@` at `char_range(cur)`
+  and already returns 78 macro completions for `completions("@", 1)`.
+cause: |
+  In `stdlib/REPL/src/REPLCompletions.jl:1261-1264`:
+  ```julia
+  elseif cur.parent !== nothing && kind(cur.parent) === K"macro_name"
+      # Include the `@`
+      r = intersect(prevind(string, char_first(cur)):char_last(cur), 1:pos)
+      s = string[r]
+  ```
+  The branch does not check `kind(cur) !== K"@"` (or simply use `char_range(cur.parent)`),
+  so when `cur` itself is the `@` token, `prevind(string, char_first(cur))` backs up over the
+  character immediately preceding `@`.
+possible_fix: |
+  Either use `char_range(cur.parent)` (as the `K"var"` branch directly above does at line 1258)
+  or guard the `prevind` step with `kind(cur) !== K"@"` so that bare `@` uses `char_range(cur)`.
+duplicates:
+  issues: []
+  queries:
+    - 'JuliaLang/julia REPLCompletions macro'
+    - 'JuliaLang/julia completions "import" macro OR "Base.@"'
+  notes: |
+    No duplicate issue or PR found in JuliaLang/julia.
+lean:
+  property: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsAtMacroPrefix.AtMacroCompletionStartsAtAtSign
+  theorem: JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsAtMacroPrefix.AtMacroCompletionStartsAtAtSign_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsAtMacroPrefix.AtMacroCompletionStartsAtAtSign_refuted
+    - JuliaLean.Proofs.Bugs.ReplAndMarkdown.ReplCompletionsAtMacroPrefix.AtMacroCompletionStartsAtAtSignReasonable_refuted
+    Also proved `witness_base_dot_at`, `witness_expr_space_at`, and
+    `control_leading_at_and_named_macro` in
+    JuliaLean/Proofs/Bugs/ReplAndMarkdown.lean.

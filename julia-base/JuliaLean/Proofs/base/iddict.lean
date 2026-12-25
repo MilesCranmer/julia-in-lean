@@ -1,5 +1,6 @@
 import JuliaLean.base.iddict
 import JuliaLean.Registry.Types
+import JuliaLean.Reasonable
 
 /-! Native IdDict statements. Remaining Core, allocation, conversion, iterator,
 and Pair-access gaps are recorded per entry; no callee correctness laws are assumed. -/
@@ -97,7 +98,8 @@ def dictInvariant (world : World) (address : Word) : Prop :=
     fields.ht.ptr + 8*fields.ht.length ≤ 2^64 ∧
     (∀ offset < 8*fields.ht.length, world.raw.heap.validByte (fields.ht.ptr+offset) = true) ∧
     0 ≤ fields.count.val ∧ 0 ≤ fields.ndel.val ∧
-    fields.count.val + fields.ndel.val ≤ Int.ofNat (fields.ht.length/2) ∧
+    (∃ peak : Nat, fields.ht.length ≤ peak ∧ peak < 2^61 ∧
+      fields.count.val + fields.ndel.val ≤ Int.ofNat (peak / 2 + (3 * peak) / 4)) ∧
     fields.count.val = Int.ofNat pairs.length ∧ keysDistinct world pairs ∧
     (∀ pair ∈ pairs, validValue world pair.1 ∧ validValue world pair.2) ∧
     tablePlacement world fields.ht
@@ -116,6 +118,13 @@ def storedValueAssertions (calls : D.Callees) (world : World) (address : Word) :
   ∀ fields pairs, succeeds (D.dictionary address) world fields →
     succeeds (contents address) world pairs → ∀ pair ∈ pairs,
       D.assertType calls pair.2 fields.valueType world = some (.ok pair.2, world)
+
+/-- Each occupied cell pair has the declared key and value types. -/
+def storedPairAssertions (calls : D.Callees) (world : World) (address : Word) : Prop :=
+  storedValueAssertions calls world address ∧
+  ∀ fields pairs, succeeds (D.dictionary address) world fields →
+    succeeds (contents address) world pairs → ∀ pair ∈ pairs,
+      D.assertType calls pair.1 fields.keyType world = some (.ok pair.1, world)
 
 def validSecretSymbol (world : World) (token : Word) : Prop :=
   validValue world token ∧ succeeds (JuliaLean.src.identity_runtime.typetag token) world (18 * 16)
@@ -208,8 +217,21 @@ def IdDictOpsAgree : Prop :=
         ∀ key fallback, outcome (D.get calls address key fallback) final =
           outcome (do return (← referenceLookup expected key).getD fallback) final
 
+/-- The installed Pair constructor stores its two arguments directly. A model
+decoder reads those fields without executing a Julia callback. -/
+def BasePairFields (calls : D.Callees) (pairFields : Word → M (Word × Word)) : Prop :=
+  ∀ keyType valueType key value world,
+    D.assertType calls key keyType world = some (.ok key, world) →
+    D.assertType calls value valueType world = some (.ok value, world) →
+    ∃ pair allocated,
+      calls.newPair keyType valueType key value world = some (.ok pair, allocated) ∧
+      pairFields pair allocated = some (.ok (key, value), allocated) ∧
+      ∀ address, outcome (D.dictionary address) allocated = outcome (D.dictionary address) world ∧
+        outcome (contents address) allocated = outcome (contents address) world
+
 def IdDictLengthLive : Prop :=
   ∀ calls pairFields world address operations,
+    BasePairFields calls pairFields →
     dictInvariant world address → loadedToken world → operations.length < 2^62 →
     returns (runOperations calls address operations) world fun _ final =>
       ∃ pairs count, succeeds (collectPairs calls pairFields address) final pairs ∧
@@ -234,11 +256,25 @@ def LookupFindsPresent : Prop :=
     succeeds (D.inKeySet calls address key) world true ∧
     succeeds (D.getindex calls address key) world value
 
+/-- Physical native representation facts omitted by the existing invariant:
+nonempty backing memory has a nonnull data pointer, and the runtime Nothing
+global has the actual readable Nothing tag. These constrain heap/type encoding,
+not any dictionary lookup or comparison result.
+Julia source: src/julia.h:1110-1171,1175-1179; src/iddict.c:99-136
+@ f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+-/
+def NativeRepresentation (world : World) (address : Word) : Prop :=
+  (∃ fields, succeeds (JuliaLean.base.iddict.dictionary address) world fields ∧
+    0 < fields.ht.ptr) ∧
+  succeeds (JuliaLean.src.identity_runtime.typetag world.globals.nothing)
+    world (26 * 16)
+
 /-- Absence is checked in actual table cells using native identity, not assumed
 from the result of jl_eqtable_get. No allocation, conversion or iterator law is needed. -/
 def MissingGetindexKeyError : Prop :=
   ∀ calls world address key,
     dictInvariant world address → loadedToken world → validValue world key →
+    NativeRepresentation world address →
     lookupValue world address key none →
     outcome (D.getindex calls address key) world = some (.error (.keyError key))
 
@@ -271,8 +307,35 @@ def emptyShape (world : World) (address : Word) : Prop :=
     fields.ht.length = 32 ∧ fields.count.val = 0 ∧ fields.ndel.val = 0 ∧
     succeeds (contents address) world []
 
+/-- Register the returned Memory under its owner, as the native bridge does
+after the allocator and object constructor return. -/
+def registerBacking (memory : Memory) (world : World) : World :=
+  { world with memories := fun query =>
+      if query == N.memoryOwner memory then some memory else world.memories query }
+
+/-- Core `new` initializes the IdDict fields and leaves the backing cells intact. -/
+def NativeObjectConstruction (calls : D.Callees) : Prop :=
+  ∀ keyType valueType memory count ndel world address final,
+    calls.newObject keyType valueType memory count ndel world = some (.ok address, final) →
+    let registered := registerBacking memory final
+    D.dictionary address registered =
+      some (.ok ⟨memory, count, ndel, keyType, valueType⟩, registered) ∧
+    ∀ index value, N.plainReadCell memory index world = some (.ok value, world) →
+      N.plainReadCell memory index registered = some (.ok value, registered)
+
+/-- A successful boxed allocation sets the requested length and initializes
+pointer cells to null, even for `Memory{Any}(undef, 32)`. -/
+def NativeEmptyAllocation (calls : D.Callees) : Prop :=
+  ∀ world memory final,
+    calls.gc.allocateBoxedMemory 32 world = some (.ok memory, final) →
+    memory.length = 32 ∧
+    ∀ index < memory.length,
+      let registered := registerBacking memory final
+      N.plainReadCell memory (UInt64.ofNat index) registered = some (.ok 0, registered)
+
 def EmptyConstructors : Prop :=
   ∀ calls world keyType valueType address,
+    NativeEmptyAllocation calls → NativeObjectConstruction calls →
     returns (D.emptyTyped calls keyType valueType) world (fun result final => emptyShape final result) ∧
     returns (D.emptyAny calls) world (fun result final => emptyShape final result) ∧
     returns (D.emptyTuple calls ()) world (fun result final => emptyShape final result) ∧
@@ -336,9 +399,34 @@ def EltypeConstructor : Prop :=
       ∃ fields, succeeds (D.dictionary result) final fields ∧
         fields.keyType = (types (eltype input)).1 ∧ fields.valueType = (types (eltype input)).2
 
+/-- The native copy of boxed Memory preserves each cell, including null cells,
+and reserves independent backing storage. -/
+def NativeMemoryCopy (calls : D.Callees) : Prop :=
+  ∀ (world copied : World) (source destination : Memory),
+    calls.copyMemory source world = some (.ok destination, copied) →
+    destination.length = source.length ∧
+    (0 < source.length → destination.ptr ≠ source.ptr) ∧
+    (∀ address fields, D.dictionary address world = some (.ok fields, world) →
+      D.dictionary address copied = some (.ok fields, copied)) ∧
+    ∀ index value, N.plainReadCell source index world = some (.ok value, world) →
+      N.plainReadCell destination index copied = some (.ok value, copied)
+
+/-- Allocating the copy does not change completed identity comparisons of the
+live objects that the source keeps rooted. -/
+def CopyIdentityFrame (calls : D.Callees) : Prop :=
+  ∀ start middle allocated (source destination : Memory) address keyType valueType count ndel,
+    calls.copyMemory source start = some (.ok destination, middle) →
+    calls.newObject keyType valueType destination count ndel middle = some (.ok address, allocated) →
+    ∀ pairs left right, succeeds (livePairs source) start pairs →
+      left ∈ pairs → right ∈ pairs →
+      succeeds (N.jl_egal_ left.1 right.1) start false →
+      succeeds (N.jl_egal_ left.1 right.1) (registerBacking destination allocated) false
+
 def CopyPreservesContents : Prop :=
   ∀ calls world address before pairs,
+    NativeMemoryCopy calls → NativeObjectConstruction calls → CopyIdentityFrame calls →
     dictInvariant world address → succeeds (D.dictionary address) world before →
+    NativeRepresentation world address →
     succeeds (contents address) world pairs →
     let post := fun result final =>
       matchesReference final result pairs ∧ ∃ after,
@@ -381,6 +469,8 @@ def SetindexTypeAndValue : Prop :=
 def SetindexRejectsInvalidKey : Prop :=
   ∀ calls world address value key before,
     dictInvariant world address → succeeds (D.dictionary address) world before →
+    (∀ word type start result final,
+      calls.isa word type start = some (result, final) → final = start) →
     succeeds (D.isa calls key before.keyType) world false →
     ∃ final, D.setindex! calls address value key world =
       some (.error (.keyTypeError before.keyType key), final) ∧
@@ -392,6 +482,7 @@ def PopAndDeleteCounters : Prop :=
   ∀ calls world address key fallback token before pairs,
     dictInvariant world address → succeeds D.secretToken world token → validValue world key →
     succeeds (D.dictionary address) world before → succeeds (contents address) world pairs →
+    storedPairAssertions calls world address →
     let post := fun final removed =>
       lookupValue final address key none ∧
       (∃ remaining, succeeds (referenceDelete pairs key) world remaining ∧
@@ -420,16 +511,34 @@ def CallableGet : Prop :=
     ∀ value, lookupValue world address key (some value) →
       succeeds (D.getCallable calls fallback address key) world value
 
+/-- The final length is either the original count on the no-insertion path,
+or the current count at publication plus the flag returned by native put. -/
+def CallableCountUpdate (calls : D.Callees) (address key result : Word)
+    (before : JInt .i64) (initial final : World) : Prop :=
+  (succeeds (D.length address) final before ∧
+    outcome (contents address) final = outcome (contents address) initial) ∨
+  ∃ nativeWorld nativeFields stored memory inserted putWorld published beforeCount,
+    D.dictionary address nativeWorld = some (.ok nativeFields, nativeWorld) ∧
+    JuliaLean.src.iddict_c.jl_eqtable_put calls.gc nativeFields.ht key stored true nativeWorld =
+      some (.ok (memory, some inserted), putWorld) ∧
+    JuliaLean.base.iddict.storeHT address memory putWorld = some (.ok (), published) ∧
+    D.dictionary address published = some (.ok beforeCount, published) ∧
+    stored = result ∧
+    succeeds (D.length address) final
+      (beforeCount.count + JInt.wrap .i64 (if inserted then 1 else 0))
+
 def CallableGetBang : Prop :=
   ∀ calls world address key token (fallback : Unit → M Word) before,
     dictInvariant world address → succeeds D.secretToken world token →
+    (∀ start result final, fallback () start = some (.ok result, final) →
+      outcome (D.dictionary address) final = outcome (D.dictionary address) start ∧
+      outcome (contents address) final = outcome (contents address) start) →
     succeeds (D.length address) world before →
     returns (D.getBangCallable calls fallback address key) world fun result final =>
       (lookupValue world address key none →
         succeeds (do convertedValue calls address (← fallback ())) world result) ∧
       lookupValue final address key (some result) ∧
-      succeeds (D.length address) final
-        (before+JInt.wrap .i64 (if lookupValue world address key none then 1 else 0))
+      CallableCountUpdate calls address key result before world final
 
 private def entry (id : String) (juliaFns : List String) (statement source : String)
     (prop : Lean.Name) : Entry :=
@@ -462,22 +571,9 @@ namespace JuliaLean.Proofs.base.iddict
 open JuliaLean JuliaLean.base.iddict JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World)
 
-/-- Physical native representation facts omitted by the existing invariant:
-nonempty backing memory has a nonnull data pointer, and the runtime Nothing
-global has the actual readable Nothing tag. These constrain heap/type encoding,
-not any dictionary lookup or comparison result.
-Julia source: src/julia.h:1110-1171,1175-1179; src/iddict.c:99-136
-@ f755f49a9e41380d7da126b3c1db9fe7f83dd027.
--/
-def NativeRepresentation (world : World) (address : Word) : Prop :=
-  (∃ fields, succeeds (JuliaLean.base.iddict.dictionary address) world fields ∧
-    0 < fields.ht.ptr) ∧
-  succeeds (JuliaLean.src.identity_runtime.typetag world.globals.nothing)
-    world (26 * 16)
-
 end JuliaLean.Proofs.base.iddict
 
-namespace JuliaLean.Proofs.base.iddict.Round1
+namespace JuliaLean.Proofs.base.iddict.Layer1
 
 open JuliaLean JuliaLean.base.iddict JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World)
@@ -506,7 +602,7 @@ def MissingIdentityKeyError : Prop :=
     outcome (JuliaLean.base.iddict.getindex calls address key) world =
       some (.error (.keyError key))
 
-end JuliaLean.Proofs.base.iddict.Round1
+end JuliaLean.Proofs.base.iddict.Layer1
 
 namespace JuliaLean.Proofs.base.iddict
 
@@ -518,7 +614,7 @@ local instance (proposition : Prop) : Decidable proposition := Classical.propDec
 end
 end JuliaLean.Proofs.base.iddict
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 
@@ -546,9 +642,9 @@ theorem iddict_identical_self (world : World) (value : Word) :
   simp only [BEq.rfl, Bool.true_eq, ↓reduceIte]
   rfl
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 
 open JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World M Error)
@@ -666,9 +762,9 @@ theorem iddictConstructor_copyDict_eq
     JuliaLean.base.iddict.copyDict calls address =
       JuliaLean.base.iddict.copyConstruct calls address := rfl
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch4.Group16
+namespace JuliaLean.Derived.Topic4.Group16
 open JuliaLean
 open JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World M)
@@ -750,9 +846,9 @@ theorem iddictLate_callable_getbang_present_run
     JuliaLean.base.iterators.bind, hdict, htoken, hget, heq,
     Bool.false_eq_true, ↓reduceIte, htype]
 
-end JuliaLean.ChatGPT.Batch4.Group16
+end JuliaLean.Derived.Topic4.Group16
 
-namespace JuliaLean.ChatGPT.Batch4.Group16.IdProbeArithmetic
+namespace JuliaLean.Derived.Topic4.Group16.IdProbeArithmetic
 
 theorem masked_le (value mask : UInt64) : (value &&& mask).toNat ≤ mask.toNat := by
   rw [UInt64.toNat_and]
@@ -853,9 +949,9 @@ theorem last_probe_cannot_continue (limit : UInt64)
   rw [add_one_toNat limit hlimit] at hn
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group16.IdProbeArithmetic
+end JuliaLean.Derived.Topic4.Group16.IdProbeArithmetic
 
-namespace JuliaLean.ChatGPT.Batch4.Group16.PureNativeFrames
+namespace JuliaLean.Derived.Topic4.Group16.PureNativeFrames
 
 abbrev Action (State Result : Type) := State → Option (Result × State)
 
@@ -903,13 +999,13 @@ theorem frame_admissible {State Result Events : Type}
     rfl
   exact finish hbelow
 
-end JuliaLean.ChatGPT.Batch4.Group16.PureNativeFrames
+end JuliaLean.Derived.Topic4.Group16.PureNativeFrames
 
 /-! Read-only native field decoding and a conditional completion of the invalid-key
 contract. These helpers expose the one missing state-preservation obligation
-without strengthening or replacing any frozen proposition. -/
+without strengthening or replacing any proposition. -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group5.ReadState
+namespace JuliaLean.Derived.Topic8.Group5.ReadState
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime
 
@@ -1066,7 +1162,7 @@ theorem preserves_assertType (calls : JuliaLean.base.iddict.Callees)
   · exact preserves_fail _
   · exact preserves_pure _
 
-/-- Full frozen invalid-key postcondition for a fixed callback record, under
+/-- Full invalid-key postcondition for a fixed callback record, under
 only the missing read-only type-test contract. The physical table invariant
 is not needed for this early branch. -/
 theorem rejected_key_with_readonly_isa
@@ -1097,7 +1193,7 @@ theorem assertType_success_value (calls : JuliaLean.base.iddict.Callees)
     result = value := by
   unfold JuliaLean.base.iddict.assertType at h
   obtain ⟨accepted, checked, _, htail⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   cases accepted with
   | false =>
     change (some (.error (.typeAssertion type value), checked) : Option (Except Error Word × World)) =
@@ -1109,12 +1205,12 @@ theorem assertType_success_value (calls : JuliaLean.base.iddict.Callees)
     cases htail
     rfl
 
-end JuliaLean.ChatGPT.Batch8.Group5.ReadState
+end JuliaLean.Derived.Topic8.Group5.ReadState
 
 
 /-! Success traces for the first five queued IdDict contracts.  These statements
 retain the actual sequence of worlds, including callback effects. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.Early
+namespace JuliaLean.Derived.Topic8.Group5.Early
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 
@@ -1427,12 +1523,12 @@ theorem sizehint_no_growth_run (calls : D.Callees) (address request doubled requ
     JuliaLean.base.iterators.bind, hd, ht, hf, hc, ↓reduceIte]
   rfl
 
-end JuliaLean.ChatGPT.Batch8.Group5.Early
+end JuliaLean.Derived.Topic8.Group5.Early
 
 
 /-! Exact wrapper laws for callback-sensitive paths. These retain the states
 actually reached by native lookup, defaults, conversion and insertion. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.Late
+namespace JuliaLean.Derived.Topic8.Group5.Late
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 
@@ -1465,6 +1561,46 @@ theorem convertAtType_converted_run (calls : D.Callees) (type value converted : 
     convertAtType calls type value world = some (.ok converted, final) := by
   simp only [convertAtType, Bind.bind, JuliaLean.base.iterators.bind,
     htype, Bool.false_eq_true, ↓reduceIte, hconvert, hassert]
+
+/-- A successful conversion supplies an already-typed result in its own
+final state, even when `convert` allocates or mutates Julia objects. -/
+theorem convertAtType_success_isa (calls : D.Callees)
+    (hisa : ∀ value type, ReadState.PreservesWorld (calls.isa value type))
+    (type value result : Word) (world final : World)
+    (run : convertAtType calls type value world = some (.ok result, final)) :
+    D.isa calls result type final = some (.ok true, final) := by
+  unfold convertAtType at run
+  obtain ⟨typed, checked, ht, run⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+  have he := ReadState.preserves_isa calls hisa value type world (.ok typed) checked ht
+  subst checked
+  cases typed with
+  | true =>
+    simp only [Bool.true_eq, ↓reduceIte] at run
+    obtain ⟨hresult, hfinal⟩ := (Early.pure_success_iff _ _ _ _).mp run
+    subst value
+    subst final
+    exact ht
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at run
+    obtain ⟨candidate, converted, _, run⟩ :=
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+    unfold JuliaLean.base.iddict.assertType at run
+    obtain ⟨accepted, checked, ha, run⟩ :=
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+    have he := ReadState.preserves_isa calls hisa candidate type converted (.ok accepted) checked ha
+    subst checked
+    cases accepted with
+    | false =>
+      change (some (.error (.typeAssertion type candidate), converted) :
+        Option (Except Error Word × World)) = some (.ok result, final) at run
+      cases run
+    | true =>
+      simp only [Bool.true_eq, ↓reduceIte] at run
+      obtain ⟨hresult, hfinal⟩ := (Early.pure_success_iff _ _ _ _).mp run
+      subst candidate
+      subst final
+      exact ha
 
 /-- A defaulted pop that reports no native deletion returns its fallback in the
 native operation's actual final state. It does not call any type assertion. -/
@@ -1504,7 +1640,7 @@ theorem pop_token_run (calls : D.Callees) (address key token : Word)
     D.pop calls address key world = some (.error (.keyError key), removed) := by
   simp only [JuliaLean.base.iddict.pop, Bind.bind,
     JuliaLean.base.iterators.bind, htoken, hpop,
-    JuliaLean.ChatGPT.Batch4.Group16.iddict_identical_self,
+    JuliaLean.Derived.Topic4.Group16.iddict_identical_self,
     Bool.true_eq, ↓reduceIte]
   rfl
 
@@ -1520,7 +1656,7 @@ theorem deleteBang_success_run (calls : D.Callees) (address key token value : Wo
   rfl
 
 /-- The inserting branch runs the default after native lookup and inserts only
-after conversion. This exposes the worlds omitted by the frozen initial-count
+after conversion. This exposes the worlds omitted by the initial-count
 formula without assuming that callbacks retain their input state. -/
 theorem callable_getbang_default_run (calls : D.Callees)
     (fallback : Unit → M Word) (address key token rawValue value insertionResult : Word)
@@ -1539,7 +1675,7 @@ theorem callable_getbang_default_run (calls : D.Callees)
   have hc := hconverted
   unfold convertAtType at hc
   obtain ⟨typed, tested, ht, hc⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ called converted value hc
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ called converted value hc
   cases typed with
   | true =>
     change (some (.ok rawValue, tested) : Option (Except Error Word × World)) =
@@ -1547,26 +1683,26 @@ theorem callable_getbang_default_run (calls : D.Callees)
     cases hc
     simp only [JuliaLean.base.iddict.getBangCallable, Bind.bind,
       JuliaLean.base.iterators.bind, hfields, htoken, hget,
-      JuliaLean.ChatGPT.Batch4.Group16.iddict_identical_self,
+      JuliaLean.Derived.Topic4.Group16.iddict_identical_self,
       Bool.true_eq, ↓reduceIte, hdefault, ht, hinsert,
       Pure.pure, JuliaLean.base.iterators.ret]
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at hc
     obtain ⟨candidate, produced, hproduce, hassert⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ tested converted value hc
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ tested converted value hc
     simp only [JuliaLean.base.iddict.getBangCallable, Bind.bind,
       JuliaLean.base.iterators.bind, hfields, htoken, hget,
-      JuliaLean.ChatGPT.Batch4.Group16.iddict_identical_self,
+      JuliaLean.Derived.Topic4.Group16.iddict_identical_self,
       Bool.true_eq, Bool.false_eq_true, ↓reduceIte, hdefault, ht,
       hproduce, hassert, hinsert, Pure.pure, JuliaLean.base.iterators.ret]
 
-end JuliaLean.ChatGPT.Batch8.Group5.Late
+end JuliaLean.Derived.Topic8.Group5.Late
 
 
 /-! Successful insertion traces. These expose the worlds after the key check,
 conversion, native insertion, and table publication. They do not replace the
-frozen initial-world conversion or counter specification. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.Setindex
+initial-world conversion or counter specification. -/
+namespace JuliaLean.Derived.Topic8.Group5.Setindex
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 
@@ -1611,7 +1747,7 @@ theorem afterConversion_success_reread (calls : D.Callees)
     ∃ current, D.dictionary address world = some (.ok current, world) := by
   unfold afterConversion at h
   obtain ⟨current, reread, hr, _⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   have hrstate := ReadState.preserves_dictionary address world (.ok current) reread hr
   subst reread
   exact ⟨current, hr⟩
@@ -1630,11 +1766,11 @@ theorem success_conversion_prefix (calls : D.Callees)
       afterConversion calls address key stored converted = some (.ok result, final) := by
   unfold JuliaLean.base.iddict.setindex! at h
   obtain ⟨initial, decoded, hd, h⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   have hdstate := ReadState.preserves_dictionary address world (.ok initial) decoded hd
   subst decoded
   obtain ⟨accepted, checked, hk, h⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   cases accepted with
   | false =>
     simp only [Bool.not_false, ↓reduceIte, JuliaLean.src.identity_runtime.fail,
@@ -1643,7 +1779,7 @@ theorem success_conversion_prefix (calls : D.Callees)
   | true =>
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨typed, tested, ht, h⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ checked final result h
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ checked final result h
     cases typed with
     | true =>
       simp only [Bool.true_eq, ↓reduceIte] at h
@@ -1654,9 +1790,9 @@ theorem success_conversion_prefix (calls : D.Callees)
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte] at h
       obtain ⟨convertedWord, convertedWorld, hc, h⟩ :=
-        JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ tested final result h
+        JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ tested final result h
       obtain ⟨stored, asserted, ha, h⟩ :=
-        JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ convertedWorld final result h
+        JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ convertedWorld final result h
       have hstored := ReadState.assertType_success_value calls convertedWord initial.valueType
         convertedWorld asserted stored ha
       subst stored
@@ -1683,11 +1819,11 @@ theorem nativeInsertion_success_count_trace (calls : D.Callees)
           some (.ok (), final) := by
   unfold nativeInsertion at h
   obtain ⟨nativeFields, decoded, hn, h⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   have hnstate := ReadState.preserves_dictionary address world (.ok nativeFields) decoded hn
   subst decoded
   obtain ⟨⟨memory, reported⟩, putWorld, hp, h⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   cases reported with
   | none =>
     change (some (.error (.abort "jl_eqtable_put omitted requested Cint output"), putWorld) :
@@ -1695,13 +1831,13 @@ theorem nativeInsertion_success_count_trace (calls : D.Callees)
     cases h
   | some inserted =>
     obtain ⟨⟨⟩, published, hs, h⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ putWorld final result h
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ putWorld final result h
     obtain ⟨beforeCount, counted, hc, h⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ published final result h
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ published final result h
     have hcstate := ReadState.preserves_dictionary address published (.ok beforeCount) counted hc
     subst counted
     obtain ⟨⟨⟩, written, hw, h⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ published final result h
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ published final result h
     change (some (.ok address, written) : Option (Except Error Word × World)) =
       some (.ok result, final) at h
     cases h
@@ -1732,23 +1868,23 @@ theorem afterConversion_success_count_trace (calls : D.Callees)
       beforeCount, hfields, hput, hstore, hreread, hcount⟩
   unfold afterConversion at h
   obtain ⟨initial, readWorld, _, h⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ world final result h
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ world final result h
   by_cases cleanup : initial.ndel.val ≥
       (JuliaLean.base.int.ashr_int
         (JInt.wrap .i64 3 * JInt.wrap .i64 (Int.ofNat initial.ht.length))
         (JInt.wrap .i64 2)).val
   · simp only [cleanup, ↓reduceIte] at h
     obtain ⟨ignored, rehashed, _, h⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ readWorld final result h
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ readWorld final result h
     obtain ⟨⟨⟩, cleared, _, h⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ rehashed final result h
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ rehashed final result h
     change nativeInsertion calls address key value cleared = some (.ok result, final) at h
     exact ⟨cleared, h⟩
   · simp only [cleanup, ↓reduceIte] at h
     change nativeInsertion calls address key value readWorld = some (.ok result, final) at h
     exact ⟨readWorld, h⟩
 
-/-- The return-address conjunct of the frozen setindex contract holds without
+/-- The return-address conjunct of the setindex contract holds without
 any callback-state or native-table correctness premise. -/
 theorem success_returns_address (calls : D.Callees)
     (address value key result : Word) (world final : World)
@@ -1758,12 +1894,154 @@ theorem success_returns_address (calls : D.Callees)
     success_conversion_prefix calls address value key result world final h
   exact (afterConversion_success_count_trace calls address key stored result converted final hsuffix).1
 
-end JuliaLean.ChatGPT.Batch8.Group5.Setindex
+/-- A successful callable get! either returns the checked stored value or
+runs the default and conversion before the actual native insertion. -/
+theorem callable_success_trace (calls : D.Callees) (fallback : Unit → M Word)
+    (address key result : Word) (initial final : World)
+    (run : D.getBangCallable calls fallback address key initial = some (.ok result, final)) :
+    ∃ fields token found probed compare compared,
+      D.dictionary address initial = some (.ok fields, initial) ∧
+      D.secretToken initial = some (.ok token, initial) ∧
+      JuliaLean.src.iddict_c.jl_eqtable_get fields.ht key token initial =
+        some (.ok found, probed) ∧
+      N.jl_egal_ found token probed = some (.ok compare, compared) ∧
+      if compare then
+        ∃ raw called converted discarded,
+          fallback () compared = some (.ok raw, called) ∧
+          Late.convertAtType calls fields.valueType raw called = some (.ok result, converted) ∧
+          D.setindex! calls address result key converted = some (.ok discarded, final)
+      else D.assertType calls found fields.valueType compared = some (.ok result, final) := by
+  unfold JuliaLean.base.iddict.getBangCallable at run
+  obtain ⟨fields, decoded, hd, run⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+  have hdstate := ReadState.preserves_dictionary address initial (.ok fields) decoded hd
+  subst decoded
+  obtain ⟨token, loaded, ht, run⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+  have htstate' : loaded = initial := by
+    unfold JuliaLean.base.iddict.secretToken at ht
+    cases h : initial.internedSymbols "__c782dbf1cf4d6a2e5e3865d7e95634f2e09b5902__" with
+    | none =>
+      simp only [Bind.bind, JuliaLean.base.iterators.bind, N.getWorld, h,
+        JuliaLean.src.identity_runtime.fail, JuliaLean.base.iterators.fail] at ht
+      cases ht
+    | some sym =>
+      simp only [Bind.bind, JuliaLean.base.iterators.bind, N.getWorld, h,
+        Pure.pure, JuliaLean.base.iterators.ret] at ht
+      exact (congrArg Prod.snd (Option.some.inj ht)).symm
+  subst loaded
+  obtain ⟨found, probed, hp, run⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+  obtain ⟨compare, compared, hc, run⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+  refine ⟨fields, token, found, probed, compare, compared, hd, ht, hp, hc, ?_⟩
+  cases compare with
+  | false =>
+    simpa only [Bool.false_eq_true, ↓reduceIte] using run
+  | true =>
+    simp only [Bool.true_eq, ↓reduceIte] at run ⊢
+    obtain ⟨raw, called, hf, run⟩ :=
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+    obtain ⟨typed, checked, htype, run⟩ :=
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+    cases typed with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at run
+      obtain ⟨candidate, produced, hproduce, run⟩ :=
+        JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+      obtain ⟨value, converted, hav, run⟩ :=
+        JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+      obtain ⟨discarded, completed, hi, run⟩ :=
+        JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+      obtain ⟨hvresult, hfinal⟩ := (Early.pure_success_iff _ _ _ _).mp run
+      have hs := ReadState.assertType_success_value calls candidate fields.valueType
+        produced converted value hav
+      subst value
+      subst completed
+      subst candidate
+      exact ⟨raw, called, converted, discarded, hf,
+        Late.convertAtType_converted_run calls fields.valueType raw result
+          called checked produced converted htype hproduce hav, hi⟩
+    | true =>
+      simp only [Bool.true_eq, ↓reduceIte, Bind.bind, JuliaLean.base.iterators.bind,
+        Pure.pure, JuliaLean.base.iterators.ret] at run
+      cases hi : D.setindex! calls address raw key checked with
+      | none => simp only [hi] at run; cases run
+      | some out =>
+        obtain ⟨out, completed⟩ := out
+        cases out with
+        | error error => simp only [hi] at run; cases run
+        | ok discarded =>
+          simp only [hi] at run
+          cases run
+          exact ⟨result, called, checked, discarded, hf,
+            Late.convertAtType_typed_run calls fields.valueType result called checked htype, hi⟩
+
+/-- `setindex!` hands an already typed value to the native table insertion
+unchanged. The earlier user conversion is not replayed. -/
+theorem already_typed_insertion (calls : D.Callees)
+    (hisa : ∀ value type, ReadState.PreservesWorld (calls.isa value type))
+    (address key value result : Word) (world final : World)
+    (fields : D.DictFields)
+    (hd : D.dictionary address world = some (.ok fields, world))
+    (hv : D.isa calls value fields.valueType world = some (.ok true, world))
+    (run : D.setindex! calls address value key world = some (.ok result, final)) :
+    afterConversion calls address key value world = some (.ok result, final) := by
+  obtain ⟨initial, checked, stored, converted, _, hi, hk, hc, _, hs⟩ :=
+    success_conversion_prefix calls address value key result world final run
+  rw [hd] at hi
+  cases hi
+  have hchecked := ReadState.preserves_isa calls hisa key fields.keyType world (.ok true) checked hk
+  subst checked
+  rw [Late.convertAtType_typed_run calls fields.valueType value world world hv] at hc
+  cases hc
+  exact hs
+
+/-- On the default path, native put receives the value returned to the caller,
+and publication adds the flag to the count read after conversion and put. -/
+theorem callable_publication_trace (calls : D.Callees) (fallback : Unit → M Word)
+    (hisa : ∀ value type, ReadState.PreservesWorld (calls.isa value type))
+    (address key result : Word) (initial final : World)
+    (htypes : ∀ before after fields current,
+      D.dictionary address before = some (.ok fields, before) →
+      D.dictionary address after = some (.ok current, after) →
+      current.valueType = fields.valueType)
+    (run : D.getBangCallable calls fallback address key initial = some (.ok result, final)) :
+    (∃ initialFields found compared,
+      D.dictionary address initial = some (.ok initialFields, initial) ∧
+      D.assertType calls found initialFields.valueType compared = some (.ok result, final)) ∨
+    ∃ nativeWorld nativeFields memory inserted putWorld published beforeCount,
+      D.dictionary address nativeWorld = some (.ok nativeFields, nativeWorld) ∧
+      JuliaLean.src.iddict_c.jl_eqtable_put calls.gc nativeFields.ht key result true nativeWorld =
+        some (.ok (memory, some inserted), putWorld) ∧
+      JuliaLean.base.iddict.storeHT address memory putWorld = some (.ok (), published) ∧
+      D.dictionary address published = some (.ok beforeCount, published) ∧
+      JuliaLean.base.iddict.storeIntField address 8
+        (beforeCount.count + JInt.wrap .i64 (if inserted then 1 else 0)) published =
+          some (.ok (), final) := by
+  obtain ⟨fields, token, found, probed, comparedResult, compared, hd, ht, hp, hc, branch⟩ :=
+    callable_success_trace calls fallback address key result initial final run
+  cases comparedResult with
+  | false =>
+    exact Or.inl ⟨fields, found, compared, hd, by simpa only [Bool.false_eq_true, ↓reduceIte] using branch⟩
+  | true =>
+    simp only [Bool.true_eq, ↓reduceIte] at branch
+    obtain ⟨raw, called, converted, discarded, hf, hv, hi⟩ := branch
+    obtain ⟨current, checked, stored, storedWorld, _, hcurrent, _, _, _, _⟩ :=
+      success_conversion_prefix calls address result key discarded converted final hi
+    have htype := htypes initial converted fields current hd hcurrent
+    have hvalue := Late.convertAtType_success_isa calls hisa fields.valueType raw result called converted hv
+    rw [← htype] at hvalue
+    have hsuffix := already_typed_insertion calls hisa address key result discarded converted final
+      current hcurrent hvalue hi
+    exact Or.inr (afterConversion_success_count_trace calls address key result discarded converted final hsuffix).2
+
+end JuliaLean.Derived.Topic8.Group5.Setindex
 
 
-/-! Counter facts obtained from the frozen physical invariant. These isolate the
+/-! Counter facts obtained from the physical invariant. These isolate the
 bounded-integer part of the deletion contract from native table correspondence. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.Counters
+namespace JuliaLean.Derived.Topic8.Group5.Counters
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World M Error)
 
@@ -1787,10 +2065,10 @@ theorem present_count_positive (world : World) (address key value : Word)
     (hlookup : lookupValue world address key (some value)) :
     0 < before.count.val := by
   obtain ⟨fields, pairs, hf, hp, _, _, _, _, _, _, _, _, _, hc, _, _, _⟩ := hinvariant
-  have hfeq := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hf hfields
+  have hfeq := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hf hfields
   subst fields
   obtain ⟨actual, ha, hr⟩ := hlookup
-  have hpeq := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hp ha
+  have hpeq := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hp ha
   subst actual
   have hn := lookup_some_nonempty pairs key value world hr
   cases pairs with
@@ -1807,17 +2085,18 @@ theorem invariant_counter_bounds (world : World) (address : Word)
     (hinvariant : dictInvariant world address)
     (hfields : succeeds (D.dictionary address) world before) :
     0 ≤ before.count.val ∧ 0 ≤ before.ndel.val ∧
-      before.count.val + before.ndel.val < (2 ^ 61 : Int) := by
+      before.count.val + before.ndel.val < (2 ^ 62 : Int) := by
   obtain ⟨fields, pairs, hf, _, _, hlen, _, _, _, _, hc, hn, hsum, _⟩ := hinvariant
-  have hfeq := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hf hfields
+  have hfeq := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hf hfields
   subst fields
   refine ⟨hc, hn, ?_⟩
-  have hhalf : before.ht.length / 2 ≤ before.ht.length := Nat.div_le_self _ _
-  have hhalfInt : Int.ofNat (before.ht.length / 2) ≤ Int.ofNat before.ht.length :=
-    Int.ofNat_le.mpr hhalf
-  have hlenInt : Int.ofNat before.ht.length < (2 ^ 61 : Int) :=
-    Int.ofNat_lt.mpr hlen
-  exact Int.lt_of_le_of_lt (Int.le_trans hsum hhalfInt) hlenInt
+  obtain ⟨peak, _, hpeak, hsum⟩ := hsum
+  have hcapacity : peak / 2 + (3 * peak) / 4 ≤ 2 * peak := by omega
+  have hcapacityInt : Int.ofNat (peak / 2 + (3 * peak) / 4) ≤
+      Int.ofNat (2 * peak) := Int.ofNat_le.mpr hcapacity
+  have hlenInt : Int.ofNat (2 * peak) < (2 ^ 62 : Int) :=
+    Int.ofNat_lt.mpr (show 2 * peak < (2 ^ 62 : Nat) by omega)
+  exact Int.lt_of_le_of_lt (Int.le_trans hsum hcapacityInt) hlenInt
 
 /-- The model's two machine-integer counter updates agree with mathematical
 subtraction/addition on a valid table from which a present key is removed. -/
@@ -1845,12 +2124,12 @@ theorem present_counter_updates (world : World) (address key value : Word)
       before.ndel.val + 1 ≤ 9223372036854775807
     omega
 
-end JuliaLean.ChatGPT.Batch8.Group5.Counters
+end JuliaLean.Derived.Topic8.Group5.Counters
 
 
 /-! Native one-entry IdDict witness and finite read/scan helpers. -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group5
+namespace JuliaLean.Derived.Topic8.Group5
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 
@@ -2094,11 +2373,11 @@ theorem cell_run (events : List Event) (i : Nat) (hi : i < 32) :
       decide
 
 end IdToken
-end JuliaLean.ChatGPT.Batch8.Group5
+end JuliaLean.Derived.Topic8.Group5
 
 /- The physical cell scan and invariant. -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group5.IdToken
+namespace JuliaLean.Derived.Topic8.Group5.IdToken
 open JuliaLean JuliaLean.Proofs.base.iddict JuliaLean.src.identity_runtime
 open JuliaLean.base.iddict
 
@@ -2177,7 +2456,7 @@ theorem reference_run (events : List Event) :
     referenceLookup [(64, 64)] 64 (withEvents events) =
       some (.ok (some 64), withEvents events) := by
   simp only [referenceLookup, Bind.bind, JuliaLean.base.iterators.bind,
-    JuliaLean.ChatGPT.Batch4.Group16.iddict_identical_self, Bool.true_eq, ↓reduceIte]
+    JuliaLean.Derived.Topic4.Group16.iddict_identical_self, Bool.true_eq, ↓reduceIte]
   all_goals rfl
 
 theorem present : lookupValue world 256 64 (some 64) := by
@@ -2194,9 +2473,9 @@ theorem placement : tablePlacement world memory := by
   change index < 16 at hindex
   by_cases hwhere : index = 11
   · subst index
-    have hk : key = 64 := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hkey
+    have hk : key = 64 := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hkey
       ⟨world, cell_run [] 22 (by decide)⟩
-    have hv : value = 64 := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hvalue
+    have hv : value = 64 := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hvalue
       ⟨world, cell_run [] 23 (by decide)⟩
     subst key
     subst value
@@ -2214,8 +2493,8 @@ theorem placement : tablePlacement world memory := by
     have hvrun := cell_run [] (2 * index + 1) (by omega)
     rw [if_neg hkempty] at hkrun
     rw [if_neg hvempty] at hvrun
-    have hk : key = 0 := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hkey ⟨world, hkrun⟩
-    have hv : value = 0 := JuliaLean.ChatGPT.Batch4.Group16.iddict_succeeds_unique _ _ hvalue ⟨world, hvrun⟩
+    have hk : key = 0 := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hkey ⟨world, hkrun⟩
+    have hv : value = 0 := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hvalue ⟨world, hvrun⟩
     subst key
     subst value
     exact ⟨fun _ => Or.inl rfl, fun h => False.elim (h rfl)⟩
@@ -2223,7 +2502,8 @@ theorem placement : tablePlacement world memory := by
 theorem invariant : dictInvariant world 256 := by
   refine ⟨fields, [(64, 64)], ⟨world, dictionary_run []⟩,
     ⟨world, contents_run []⟩, by decide, by decide, ⟨5, rfl⟩,
-    rfl, by decide, ?_, by decide, by decide, by decide, rfl, ?_, ?_, placement⟩
+    rfl, by decide, ?_, by decide, by decide, ⟨32, by decide, by decide, by decide⟩,
+    rfl, ?_, ?_, placement⟩
   · intro offset hoff
     change offset < 256 at hoff
     change decide (8 ≤ 1024 + offset ∧ 1024 + offset < 8192) = true
@@ -2250,10 +2530,10 @@ theorem native_representation : NativeRepresentation world 256 := by
       load_nothing_tag]
     rfl
 
-end JuliaLean.ChatGPT.Batch8.Group5.IdToken
+end JuliaLean.Derived.Topic8.Group5.IdToken
 
 /- Native first-probe lookup trace. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.IdToken
+namespace JuliaLean.Derived.Topic8.Group5.IdToken
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime
 open JuliaLean.src.iddict_c
@@ -2313,7 +2593,7 @@ theorem peek_loop_run (events : List Event) :
   rw [peekLoop]
   simp only [Bind.bind, JuliaLean.base.iterators.bind, read_key_run, show (22 + 1 : Word) = 23 from rfl,
     show ((64 : Word) == 0) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, JuliaLean.ChatGPT.Batch4.Group16.iddict_identical_self,
+    Bool.false_eq_true, ↓reduceIte, JuliaLean.Derived.Topic4.Group16.iddict_identical_self,
     read_value_run, show ((64 : Word) != 0) = true from rfl,
     Pure.pure, JuliaLean.base.iterators.ret, List.append_assoc]
   rfl
@@ -2340,11 +2620,11 @@ theorem table_get_run (events : List Event) (fallback : Word) :
     ↓reduceIte, atomic_value_run, List.append_assoc]
   rfl
 
-end JuliaLean.ChatGPT.Batch8.Group5.IdToken
+end JuliaLean.Derived.Topic8.Group5.IdToken
 
 
 /-! Empty-table scans and read-only table frames. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.TableScan
+namespace JuliaLean.Derived.Topic8.Group5.TableScan
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M)
 
@@ -2487,11 +2767,11 @@ theorem preserves_contents (address : Word) :
   intro fields
   exact preserves_livePairs fields.ht
 
-end JuliaLean.ChatGPT.Batch8.Group5.TableScan
+end JuliaLean.Derived.Topic8.Group5.TableScan
 
 
 /-! Byte-write frames and zero-fill decoding. No allocator law is used. -/
-namespace JuliaLean.ChatGPT.Batch8.Group5.ByteWrite
+namespace JuliaLean.Derived.Topic8.Group5.ByteWrite
 open JuliaLean JuliaLean.base.pointer
 open JuliaLean.src.identity_runtime (Word World Memory)
 
@@ -2656,7 +2936,7 @@ theorem plainReadCell_zero_of_filled_heap (memory : Memory) (index : Word)
     (JuliaLean.src.identity_runtime.cellAddress memory index)
     hheap hwrite hlower hupper hnonzero hread
 
-end JuliaLean.ChatGPT.Batch8.Group5.ByteWrite
+end JuliaLean.Derived.Topic8.Group5.ByteWrite
 
 section
 
@@ -2669,7 +2949,7 @@ The token is at 64, the throwing default value at 320, and Nothing at 192. -/
 
 /- Source fragment: IddictEarly.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group4
+namespace JuliaLean.Derived.Topic8.Group4
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 
@@ -2863,11 +3143,11 @@ theorem cell_run (events : List Event) (i : Nat) (hi : i < 32) :
       decide
 
 end IdToken
-end JuliaLean.ChatGPT.Batch8.Group4
+end JuliaLean.Derived.Topic8.Group4
 
 /- Source fragment: IddictEarlyNext.lean -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdToken
+namespace JuliaLean.Derived.Topic8.Group4.IdToken
 open JuliaLean JuliaLean.Proofs.base.iddict JuliaLean.src.identity_runtime
 open JuliaLean.base.iddict
 
@@ -2972,7 +3252,8 @@ theorem placement : tablePlacement world memory := by
 theorem invariant : dictInvariant world 256 := by
   refine ⟨fields, [(64, 64)], ⟨world, dictionary_run []⟩,
     ⟨world, contents_run []⟩, by decide, by decide, ⟨5, rfl⟩,
-    rfl, by decide, ?_, by decide, by decide, by decide, rfl, ?_, ?_, placement⟩
+    rfl, by decide, ?_, by decide, by decide, ⟨32, by decide, by decide, by decide⟩,
+    rfl, ?_, ?_, placement⟩
   · intro offset hoff
     change offset < 256 at hoff
     change decide (8 ≤ 1024 + offset ∧ 1024 + offset < 8192) = true
@@ -3004,11 +3285,11 @@ theorem native_representation : NativeRepresentation world 256 := by
       ite_false, Bind.bind, JuliaLean.base.iterators.bind, h184]
     rfl
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdToken
+end JuliaLean.Derived.Topic8.Group4.IdToken
 
 /- Source fragment: IddictPeekFragment.lean -/
 -- Combine after IddictEarly.lean's primitive IdToken lemmas.
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdToken
+namespace JuliaLean.Derived.Topic8.Group4.IdToken
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime
 open JuliaLean.src.iddict_c
@@ -3096,10 +3377,10 @@ theorem table_get_run (events : List Event) (fallback : Word) :
     ↓reduceIte, atomic_value_run, List.append_assoc]
   rfl
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdToken
+end JuliaLean.Derived.Topic8.Group4.IdToken
 
 /- Native pop execution and mutation frame lemmas. -/
-namespace JuliaLean.ChatGPT.Batch8.Group4
+namespace JuliaLean.Derived.Topic8.Group4
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime
 
@@ -3191,9 +3472,9 @@ theorem iddictToken_readable_after_frame {first final : World}
   rw [iddictToken_readableRange_valid_congr final.raw.heap first.raw.heap h.2]
   exact hread
 
-end JuliaLean.ChatGPT.Batch8.Group4
+end JuliaLean.Derived.Topic8.Group4
 
-namespace JuliaLean.ChatGPT.Batch8.Group4
+namespace JuliaLean.Derived.Topic8.Group4
 open JuliaLean JuliaLean.src.identity_runtime
 
 theorem iddictToken_assertType_any (calls : JuliaLean.base.iddict.Callees)
@@ -3204,9 +3485,9 @@ theorem iddictToken_assertType_any (calls : JuliaLean.base.iddict.Callees)
     getWorld, Bind.bind, JuliaLean.base.iterators.bind,
     Pure.pure, JuliaLean.base.iterators.ret]
 
-end JuliaLean.ChatGPT.Batch8.Group4
+end JuliaLean.Derived.Topic8.Group4
 
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdToken
+namespace JuliaLean.Derived.Topic8.Group4.IdToken
 open JuliaLean JuliaLean.Proofs.base.iddict JuliaLean.src.identity_runtime
 open JuliaLean.src.iddict_c
 
@@ -3279,14 +3560,14 @@ theorem default_pop_token :
     JuliaLean.base.iterators.bind, hdictionary,
     show fields.ht = memory from rfl, hp, hc, hd, ha]
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdToken
+end JuliaLean.Derived.Topic8.Group4.IdToken
 
 /-! Reduction of mutation/reference agreement to one public token collision.
 The final observation alone contradicts the reference map, so no correctness law
 for Pair construction or Pair decoding is used. The concrete native-world
 premises are supplied separately. -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdOps
+namespace JuliaLean.Derived.Topic8.Group4.IdOps
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World M)
 
@@ -3329,7 +3610,7 @@ theorem singleton_reference_observation (world : World) (key value fallback : Wo
     Option.getD_some, Option.map_some]
 
 /-- A changed observed value after get! on a present singleton refutes the exact
-frozen operation-agreement property. This reduction works for every Pair decoder. -/
+operation-agreement property. This reduction works for every Pair decoder. -/
 theorem ops_agreement_of_present_value_change
     (calls : D.Callees) (pairFields : Word → M (Word × Word))
     (world final : World) (address key token fallback result queryDefault : Word)
@@ -3355,12 +3636,12 @@ theorem ops_agreement_of_present_value_change
   exact (observations key queryDefault).trans
     (singleton_reference_observation final key token queryDefault)
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdOps
+end JuliaLean.Derived.Topic8.Group4.IdOps
 
 /- Concatenate after IddictNative.lean and IddictOpsReduction.lean.
 This fragment executes a replacement
-of the existing token value through the frozen native insertion path. -/
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdToken.Overwrite
+of the existing token value through the native insertion path. -/
+namespace JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite
 open JuliaLean JuliaLean.Proofs.base.iddict JuliaLean.src.identity_runtime
 open JuliaLean.src.iddict_c JuliaLean.base.iddict
 
@@ -3692,9 +3973,9 @@ theorem ow_final_get (events : List Event) :
     ow_final_table_get, iddictToken_identical_self, Bool.true_eq, ite_true,
     Pure.pure, JuliaLean.base.iterators.ret]
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdToken.Overwrite
+end JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite
 
-namespace JuliaLean.ChatGPT.Batch8.Group4
+namespace JuliaLean.Derived.Topic8.Group4
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Event)
 open IdToken IdToken.Overwrite
@@ -3724,14 +4005,14 @@ theorem IddictsOpsAgree_refuted : ¬ JuliaLean.Proofs.base.iddict.IdDictOpsAgree
   have wrong : (320 : Word) = 64 := Except.ok.inj (Option.some.inj equal)
   exact (by decide : (320 : Word) ≠ 64) wrong
 
-end JuliaLean.ChatGPT.Batch8.Group4
+end JuliaLean.Derived.Topic8.Group4
 end
 
 section
 /-! Additional progress for the IdDict mutation, iteration, and constructor targets.
-All boundary assumptions below are explicit. No frozen target is replaced. -/
+All boundary assumptions below are explicit. No target is replaced. -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdBoundary
+namespace JuliaLean.Derived.Topic8.Group4.IdBoundary
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Memory M Error)
 open JuliaLean.base.iddict (Callees DictFields)
@@ -3835,7 +4116,7 @@ theorem length_live_of_physical_trace {calls : Callees} {pairFields : Word → M
   exact ⟨pairs, count, ⟨final, collect_of_decoded_trace trace⟩, hn, heq, hk⟩
 
 /-- The default conversion is isolated at the exact value-type tag read by get!.
-This definition is a proof boundary, not a replacement for the frozen model. -/
+This definition is a proof boundary, not a replacement for the model. -/
 def defaultConversion (calls : Callees) (valueType fallback : Word) : M Word := do
   if ← D.isa calls fallback valueType then pure fallback
   else D.assertType calls (← calls.convert valueType fallback) valueType
@@ -3856,7 +4137,7 @@ theorem getbang_insert_branch
     D.getBang calls address key fallback world = some (.ok value, final) := by
   unfold defaultConversion at hc
   obtain ⟨accepted, checked, checkRun, conversionRun⟩ :=
-    JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success _ _ _ _ _ hc
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ hc
   simp only [JuliaLean.base.iddict.getBang, Bind.bind, JuliaLean.base.iterators.bind,
     hd, ht, hg, he, ↓reduceIte]
   cases accepted with
@@ -3869,7 +4150,7 @@ theorem getbang_insert_branch
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte] at conversionRun
     obtain ⟨rawValue, afterConversion, convertRun, assertRun⟩ :=
-      JuliaLean.ChatGPT.Batch4.Group16.iddictConstructor_bind_success
+      JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success
         _ _ _ _ _ conversionRun
     simp only [checkRun, Bool.false_eq_true, ↓reduceIte,
       JuliaLean.base.iterators.bind, convertRun, assertRun, hs,
@@ -3915,14 +4196,14 @@ theorem empty_wrappers_of_typed
       JuliaLean.src.identity_runtime.getWorld] using run
   exact ⟨typed world keyType valueType, hany, hany, typed world keyType valueType⟩
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdBoundary
+end JuliaLean.Derived.Topic8.Group4.IdBoundary
 end
 
 section
 /- Optional source fragment: concatenate after the IdToken execution lemmas.
-It uses only the frozen IdDict proof module's existing import capabilities and
+It uses only the IdDict proof module's existing import capabilities and
 helpers already declared in the new group namespace. -/
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdToken
+namespace JuliaLean.Derived.Topic8.Group4.IdToken
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime (Word World Event)
 
@@ -3952,17 +4233,17 @@ theorem in_key_set_false_run (callees : JuliaLean.base.iddict.Callees)
     Pure.pure, JuliaLean.base.iterators.ret]
 
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdToken
+end JuliaLean.Derived.Topic8.Group4.IdToken
 
 /- Optional fragment. Concatenate after IddictNative.lean,
 IddictOpsReduction.lean, and IddictOverwriteFragment.lean.
 Every execution below holds for arbitrary completions of the callback fields.
 No allocation, conversion, Pair construction, or Pair decoding is reached. -/
 
-namespace JuliaLean.ChatGPT.Batch8.Group4.IdToken.OverwriteAny
+namespace JuliaLean.Derived.Topic8.Group4.IdToken.OverwriteAny
 open JuliaLean JuliaLean.Proofs.base.iddict JuliaLean.src.identity_runtime
 open JuliaLean.src.iddict_c JuliaLean.base.iddict
-open JuliaLean.ChatGPT.Batch8.Group4.IdToken.Overwrite
+open JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite
 
 /-- Existing-slot assignment does not depend on the allocation callback. -/
 theorem assign_outer_any (gc : GC) (events : List Event) :
@@ -4075,10 +4356,10 @@ theorem ops_agreement_refuted_for_any_callees (api : Callees)
   have wrong : (320 : Word) = 64 := Except.ok.inj (Option.some.inj equal)
   exact (by decide : (320 : Word) ≠ 64) wrong
 
-end JuliaLean.ChatGPT.Batch8.Group4.IdToken.OverwriteAny
+end JuliaLean.Derived.Topic8.Group4.IdToken.OverwriteAny
 end
 
-namespace JuliaLean.ChatGPT.Batch8.Group6
+namespace JuliaLean.Derived.Topic8.Group6
 set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 set_option linter.constructorNameAsVariable false
@@ -4748,7 +5029,7 @@ def scanStep (memory : Memory) (index : Nat) (pairs : List (Word × Word)) :
   else pure (.yield pairs)
 
 /-- The direct physical pair at one bucket, omitted precisely when its value
-cell is zero. This uses the frozen byte loader and no dictionary lookup. -/
+cell is zero. This uses the byte loader and no dictionary lookup. -/
 def cellPair (world : World) (memory : Memory) (index : Nat) : Option (Word × Word) :=
   let value := rawCell world memory (UInt64.ofNat (2 * index + 1))
   if value != 0 then
@@ -5053,17 +5334,21 @@ theorem same_pointer_run (world : World) (value : Word) :
   simp only [BEq.rfl, Bool.false_eq_true, Bool.true_eq, ↓reduceIte]
   all_goals rfl
 
-/-- A precise reduction of the frozen Round1 target to three properties of the
-installed native readonly code. These are remaining theorem obligations, not
-new hypotheses added to the target or laws about dictionary lookup. No final
-target theorem is declared until these native properties are proved. -/
-theorem missing_index_reduction
+/-- An absent reference key makes the native table lookup return its fallback.
+Only atomic-load events are changed by the probe. -/
+theorem native_absent_reduction
     (identityPreserves : ∀ query stored, PreservesWorld (jl_egal_ query stored))
     (identityEvents : ∀ query stored, EventStable (jl_egal_ query stored))
     (hashPreserves : ∀ query,
       PreservesWorld (JuliaLean.src.builtins_identity_c.jl_object_id query)) :
-    JuliaLean.Proofs.base.iddict.Round1.MissingIdentityKeyError := by
-  intro calls world address query hinvariant hnative hloaded hquery habsent
+    ∀ world address query fallback,
+      dictInvariant world address → NativeRepresentation world address →
+      validValue world query → lookupValue world address query none →
+      ∃ fields events,
+        D.dictionary address world = some (.ok fields, world) ∧
+        jl_eqtable_get fields.ht query fallback world =
+          some (.ok fallback, withEventLog world events) := by
+  intro world address query fallback hinvariant hnative hquery habsent
   obtain ⟨fields, pairs, hd, hcontents, hlower, hupper, hpower, hwordSize,
     hallocation, hbytes, hcountNonneg, hdeletedNonneg, hcapacity, hcount,
     hdistinct, hvalidPairs, hplacement⟩ := hinvariant
@@ -5076,16 +5361,28 @@ theorem missing_index_reduction
     hashPreserves query world (.ok hash) afterHash hhash
   subst afterHash
   have heven := power_length_even fields.ht.length hlower hpower
-  obtain ⟨token, ⟨afterToken, htoken⟩, htokenValid⟩ := hloaded
-  have htokenState : afterToken = world :=
-    preserves_secretToken world (.ok token) afterToken htoken
-  subst afterToken
-  obtain ⟨finalEvents, hget⟩ := table_get_absent world fields.ht query hash token hptr
+  obtain ⟨finalEvents, hget⟩ := table_get_absent world fields.ht query hash fallback hptr
     hlower hupper heven hallocation hbytes hhash hcomparisons
   obtain ⟨afterDictionary, hdict⟩ := hd
   have hdictState : afterDictionary = world :=
     preserves_dictionary address world (.ok fields) afterDictionary hdict
   subst afterDictionary
+  exact ⟨fields, finalEvents, hdict, hget⟩
+
+theorem missing_index_reduction
+    (identityPreserves : ∀ query stored, PreservesWorld (jl_egal_ query stored))
+    (identityEvents : ∀ query stored, EventStable (jl_egal_ query stored))
+    (hashPreserves : ∀ query,
+      PreservesWorld (JuliaLean.src.builtins_identity_c.jl_object_id query)) :
+    JuliaLean.Proofs.base.iddict.Layer1.MissingIdentityKeyError := by
+  intro calls world address query hinvariant hnative hloaded hquery habsent
+  obtain ⟨token, ⟨afterToken, htoken⟩, _⟩ := hloaded
+  have htokenState : afterToken = world :=
+    preserves_secretToken world (.ok token) afterToken htoken
+  subst afterToken
+  obtain ⟨fields, finalEvents, hdict, hget⟩ :=
+    native_absent_reduction identityPreserves identityEvents hashPreserves
+      world address query token hinvariant hnative hquery habsent
   have hsame := same_pointer_run (withEventLog world finalEvents) token
   have hindex : JuliaLean.base.iddict.getindex calls address query world =
       some (.error (.keyError query), withEventLog world finalEvents) := by
@@ -5431,7 +5728,7 @@ open JuliaLean JuliaLean.src.identity_runtime
 member. The proof uses the existing pointwise Option admissibility theorem. -/
 theorem frame_self_admissible {A : Type} :
     Lean.Order.admissible (fun action : M A => FrameApprox action action) := by
-  exact JuliaLean.ChatGPT.Batch4.Group16.PureNativeFrames.frame_admissible replaceEvents
+  exact JuliaLean.Derived.Topic4.Group16.PureNativeFrames.frame_admissible replaceEvents
 
 end IdFrame
 
@@ -5817,11 +6114,11 @@ theorem preserves_object_id_body
 
 end IdMissing
 
-end JuliaLean.ChatGPT.Batch8.Group6
-namespace JuliaLean.ChatGPT.Batch9.Group17
+end JuliaLean.Derived.Topic8.Group6
+namespace JuliaLean.Derived.Topic9.Group17
 open JuliaLean JuliaLean.Proofs.base.iddict
 open JuliaLean.src.identity_runtime JuliaLean.src.builtins_identity_c
-open JuliaLean.ChatGPT.Batch8.Group6.IdFrame
+open JuliaLean.Derived.Topic8.Group6.IdFrame
 
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 4096
@@ -6026,7 +6323,7 @@ theorem iddict_native_identity_frame :
     exact frame_egal_parameters_self_body types parameters htypes hparameters a b length index env names
 
 
-open JuliaLean.ChatGPT.Batch8.Group6.IdMissing
+open JuliaLean.Derived.Topic8.Group6.IdMissing
 
 theorem iddict_preserves_jl_nth_union_component (value : Word) (index : Int32) :
     PreservesWorld (jl_nth_union_component value index) := by
@@ -6164,7 +6461,7 @@ theorem iddict_native_hash_preserves :
   · intro typeId parameters htypeId hparameters value length index hash env
     exact preserves_hash_parameters_body typeId parameters htypeId hparameters value length index hash env
 
-theorem IddictIndexMissingV2_proven : JuliaLean.Proofs.base.iddict.Round1.MissingIdentityKeyError := by
+theorem IddictIndexMissingV2_proven : JuliaLean.Proofs.base.iddict.Layer1.MissingIdentityKeyError := by
   apply missing_index_reduction
   · intro query stored world result final run
     exact (iddict_native_identity_frame query stored world result final run).1
@@ -6172,13 +6469,538 @@ theorem IddictIndexMissingV2_proven : JuliaLean.Proofs.base.iddict.Round1.Missin
     exact (iddict_native_identity_frame query stored world (.ok value) world run).2 events
   · exact iddict_native_hash_preserves
 
-end JuliaLean.ChatGPT.Batch9.Group17
+theorem callableGet_absent (calls : JuliaLean.base.iddict.Callees)
+    (fallback : Unit → M Word) (world : World) (address key token : Word)
+    (hinv : dictInvariant world address) (hnative : NativeRepresentation world address)
+    (hkey : validValue world key) (habsent : lookupValue world address key none)
+    (htoken : JuliaLean.base.iddict.secretToken world = some (.ok token, world))
+    (htrace : ∀ events, returnedValueAndContents address (fallback ()) (withEventLog world events) =
+      returnedValueAndContents address (fallback ()) world) :
+    returnedValueAndContents address (D.getCallable calls fallback address key) world =
+      returnedValueAndContents address (fallback ()) world := by
+  obtain ⟨fields, events, hd, hg⟩ :=
+    native_absent_reduction
+      (fun a b w r f h => (iddict_native_identity_frame a b w r f h).1)
+      (fun a b w r h e => (iddict_native_identity_frame a b w (.ok r) w h).2 e)
+      iddict_native_hash_preserves world address key token hinv hnative hkey habsent
+  have hsame := same_pointer_run (withEventLog world events) token
+  have hrun : D.getCallable calls fallback address key world =
+      fallback () (withEventLog world events) := by
+    simp only [JuliaLean.base.iddict.getCallable, Bind.bind, JuliaLean.base.iterators.bind,
+      hd, htoken, hg, hsame, Bool.true_eq, ↓reduceIte]
+  unfold returnedValueAndContents at *
+  rw [hrun]
+  exact htrace events
+
+end JuliaLean.Derived.Topic9.Group17
 
 namespace JuliaLean.Proofs.base.iddict
 open JuliaLean.Registry
 
 noncomputable section
 local instance (proposition : Prop) : Decidable proposition := Classical.propDecidable proposition
+
+theorem setindexRejectsInvalidKey_proven : SetindexRejectsInvalidKey := by
+  intro calls world address value key before _ hdict hread hcheck
+  exact JuliaLean.Derived.Topic8.Group5.ReadState.rejected_key_with_readonly_isa
+    calls hread world address value key before hdict hcheck
+
+theorem missingGetindexKeyError_proven : MissingGetindexKeyError := by
+  intro calls world address key hinv htoken hkey hrepr habsent
+  exact JuliaLean.Derived.Topic9.Group17.IddictIndexMissingV2_proven
+    calls world address key hinv hrepr htoken hkey habsent
+
+theorem emptyConstructors_proven : EmptyConstructors := by
+  intro calls world keyType valueType address hallocate hconstruct
+  apply JuliaLean.Derived.Topic8.Group4.IdBoundary.empty_wrappers_of_typed calls ?_
+    world keyType valueType address
+  intro start keyTag valueTag result final run
+  unfold JuliaLean.base.iddict.emptyTyped at run
+  obtain ⟨memory, allocated, ha, hc⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ run
+  rw [JuliaLean.Derived.Topic8.Group5.Early.allocMemoryAny32_delegates] at ha
+  obtain ⟨nativeMemory, nativeWorld, hann, ha⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ ha
+  change some (Except.ok nativeMemory, registerBacking nativeMemory nativeWorld) =
+    some (Except.ok memory, allocated) at ha
+  cases ha
+  unfold JuliaLean.base.iddict.construct at hc
+  obtain ⟨nativeAddr, made, hnew, hc⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ hc
+  change some (Except.ok nativeAddr, registerBacking _ made) = some (Except.ok result, final) at hc
+  cases hc
+  obtain ⟨hlen, hzero⟩ := hallocate _ _ _ hann
+  obtain ⟨hfields, hread⟩ := hconstruct _ _ _ _ _ _ _ _ hnew
+  apply JuliaLean.Derived.Topic8.Group5.TableScan.emptyShape_of_zero _ _ _ hfields hlen
+    (by rfl) (by rfl)
+  intro index hi
+  change index < memory.length / 2 at hi
+  exact hread _ 0 (hzero (2 * index + 1) (by omega))
+
+open JuliaLean.src.iddict_c JuliaLean.Derived.Topic8.Group6.IdMissing in
+/-- The C iterator skips consecutive null value cells and stops at the first
+occupied bucket, or returns its minus-one sentinel when none remains. -/
+theorem nextindLoop_physical (world : src.identity_runtime.World)
+    (memory : src.identity_runtime.Memory)
+    (hptr : 0 < memory.ptr) (hsmall : memory.length < 2 ^ 61)
+    (heven : memory.length % 2 = 0)
+    (hallocation : memory.ptr + 8 * memory.length ≤ 2 ^ 64)
+    (hbytes : ∀ offset < 8 * memory.length,
+      world.raw.heap.validByte (memory.ptr + offset) = true)
+    (start count : Nat) (hcount : start + count = memory.length / 2) :
+    nextindLoop memory (UInt64.ofNat (2 * start)) world =
+      some (.ok
+        (Option.getD
+          (((List.range' start count).find? fun bucket =>
+              rawCell world memory (UInt64.ofNat (2 * bucket + 1)) != 0).map
+            (fun bucket => UInt64.ofNat (2 * bucket))) (~~~(0 : UInt64))), world) := by
+  have hlength := UInt64.toNat_ofNat_of_lt' (by omega : memory.length < 2 ^ 64)
+  induction count generalizing start with
+  | zero =>
+    have hout : UInt64.ofNat memory.length ≤ UInt64.ofNat (2 * start) := by
+      apply UInt64.le_iff_toNat_le.mpr
+      rw [hlength, UInt64.toNat_ofNat_of_lt' (by omega : 2 * start < 2 ^ 64)]
+      omega
+    rw [nextindLoop]
+    simp only [hout, ↓reduceIte, List.range'_zero, List.find?_nil, Option.map_none,
+      Option.getD_none, Pure.pure, JuliaLean.base.iterators.ret]
+  | succ count ih =>
+    have hin : ¬ UInt64.ofNat memory.length ≤ UInt64.ofNat (2 * start) := by
+      rw [UInt64.le_iff_toNat_le, hlength,
+        UInt64.toNat_ofNat_of_lt' (by omega : 2 * start < 2 ^ 64)]
+      omega
+    have hstart := UInt64.toNat_ofNat_of_lt' (by omega : 2 * start < 2 ^ 64)
+    have hone : UInt64.ofNat (2 * start) + 1 = UInt64.ofNat (2 * start + 1) := by
+      apply UInt64.toNat_inj.mp
+      rw [add_one_toNat _ (by rw [hstart]; omega), hstart,
+        UInt64.toNat_ofNat_of_lt' (by omega : 2 * start + 1 < 2 ^ 64)]
+    have htwo : UInt64.ofNat (2 * start) + 2 = UInt64.ofNat (2 * (start + 1)) := by
+      apply UInt64.toNat_inj.mp
+      rw [add_two_toNat _ (by rw [hstart]; omega), hstart,
+        UInt64.toNat_ofNat_of_lt' (by omega : 2 * (start + 1) < 2 ^ 64)]
+      omega
+    have hcell := plain_cell_nat world memory (2 * start + 1) hptr
+      (by omega) hallocation hbytes (by omega)
+    rw [nextindLoop, List.range'_succ]
+    by_cases hzero : rawCell world memory (UInt64.ofNat (2 * start + 1)) = 0
+    · have hb : (rawCell world memory (UInt64.ofNat (2 * start + 1)) != 0) = false :=
+        bne_eq_false_iff_eq.mpr hzero
+      simpa only [hin, ↓reduceIte, Bind.bind, JuliaLean.base.iterators.bind, hone,
+        hcell, hzero, BEq.rfl, Bool.true_eq, hb, bne_self_eq_false, List.find?_cons,
+        htwo, Nat.add_comm 1, Nat.mul_one] using (ih (start + 1) (by omega))
+    · have hb : (rawCell world memory (UInt64.ofNat (2 * start + 1)) != 0) = true :=
+        bne_iff_ne.mpr hzero
+      have hne : (rawCell world memory (UInt64.ofNat (2 * start + 1)) == 0) = false :=
+        beq_eq_false_iff_ne.mpr hzero
+      simp only [hin, ↓reduceIte, Bind.bind, JuliaLean.base.iterators.bind, hone,
+        hcell, hne, Bool.false_eq_true, hb, Bool.true_eq, List.find?_cons,
+        Option.map_some, Option.getD_some, Pure.pure, JuliaLean.base.iterators.ret]
+
+open JuliaLean.Derived.Topic8.Group6.IdMissing in
+private theorem copied_scan (world final : src.identity_runtime.World)
+    (source dest : src.identity_runtime.Memory)
+    (hptr : 0 < source.ptr) (hupper : source.length < 2 ^ 64)
+    (hallocation : source.ptr + 8 * source.length ≤ 2 ^ 64)
+    (hbytes : ∀ offset < 8 * source.length,
+      world.raw.heap.validByte (source.ptr + offset) = true)
+    (hlen : dest.length = source.length)
+    (hcell : ∀ index value, N.plainReadCell source index world = some (.ok value, world) →
+      N.plainReadCell dest index final = some (.ok value, final)) :
+    livePairs dest final = some (.ok (physicalPairs world source), final) := by
+  have loop (indices : List Nat) (acc : List (src.identity_runtime.Word × src.identity_runtime.Word))
+      (hb : ∀ index ∈ indices, index < source.length / 2) :
+      forIn indices acc (scanStep dest) final =
+        some (.ok (acc ++ indices.filterMap (cellPair world source)), final) := by
+    induction indices generalizing acc with
+    | nil => simp only [List.forIn_nil, List.filterMap_nil, List.append_nil]; rfl
+    | cons index tail ih =>
+      have hi := hb index (List.mem_cons_self ..)
+      have ht : ∀ k ∈ tail, k < source.length / 2 :=
+        fun k hk => hb k (List.mem_cons_of_mem _ hk)
+      have hv := hcell _ _ (plain_cell_nat world source (2 * index + 1) hptr hupper
+        hallocation hbytes (by omega))
+      have hk := hcell _ _ (plain_cell_nat world source (2 * index) hptr hupper
+        hallocation hbytes (by omega))
+      rw [List.forIn_cons]
+      cases hn : (rawCell world source (UInt64.ofNat (2 * index + 1)) != 0)
+      · simpa only [scanStep, Bind.bind, JuliaLean.base.iterators.bind, hv, hn,
+          Bool.false_eq_true, ↓reduceIte, Pure.pure, JuliaLean.base.iterators.ret,
+          List.filterMap_cons, cellPair] using ih acc ht
+      · simpa only [scanStep, Bind.bind, JuliaLean.base.iterators.bind, hv, hk, hn,
+          Bool.true_eq, ↓reduceIte, Pure.pure, JuliaLean.base.iterators.ret,
+          List.filterMap_cons, cellPair, List.append_assoc, List.cons_append,
+          List.nil_append] using ih
+            (acc ++ [(rawCell world source (UInt64.ofNat (2 * index)),
+              rawCell world source (UInt64.ofNat (2 * index + 1)))]) ht
+  have run := loop (List.range (source.length / 2)) [] (fun _ h => List.mem_range.mp h)
+  change ((forIn (List.range (dest.length / 2)) [] (scanStep dest)) >>=
+    fun pairs => pure pairs) final = _
+  simp only [hlen, Bind.bind, JuliaLean.base.iterators.bind, run,
+    List.nil_append, Pure.pure, JuliaLean.base.iterators.ret, physicalPairs]
+
+private theorem copy_distinct {initial final : src.identity_runtime.World}
+    {pairs : List (src.identity_runtime.Word × src.identity_runtime.Word)}
+    (hdistinct : keysDistinct initial pairs)
+    (hframe : ∀ left ∈ pairs, ∀ right ∈ pairs,
+      succeeds (N.jl_egal_ left.1 right.1) initial false →
+      succeeds (N.jl_egal_ left.1 right.1) final false) :
+    keysDistinct final pairs := by
+  induction pairs with
+  | nil => trivial
+  | cons pair rest ih =>
+    change (∀ p ∈ rest, succeeds (N.jl_egal_ pair.1 p.1) initial false) ∧
+      keysDistinct initial rest at hdistinct
+    constructor
+    · intro p hp
+      exact hframe _ (List.mem_cons_self ..) _ (List.mem_cons_of_mem _ hp) (hdistinct.1 p hp)
+    · exact ih hdistinct.2 (fun l hl r hr => hframe l (List.mem_cons_of_mem _ hl)
+        r (List.mem_cons_of_mem _ hr))
+
+open JuliaLean.Derived.Topic8.Group5 in
+open JuliaLean.Derived.Topic8.Group6.IdMissing in
+theorem copyPreservesContents_proven : CopyPreservesContents := by
+  intro calls world address before pairs hcopy hnew hidentity hinv hd hrepr hcontents
+  suffices copied : ∀ result final,
+      D.copyConstruct calls address world = some (.ok result, final) →
+      matchesReference final result pairs ∧ ∃ after, succeeds (D.dictionary result) final after ∧
+        after.count = before.count ∧ after.ndel = before.ndel ∧ after.ht.ptr ≠ before.ht.ptr by
+    exact ⟨copied, copied⟩
+  intro result final run
+  obtain ⟨fields, live, hfields, hlive, hlower, hupper, _, _, halloc, hbytes, _, _, _, hcount,
+    hdistinct, hvalid, _⟩ := hinv
+  have he := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hfields hd
+  subst fields
+  have he := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hlive hcontents
+  subst live
+  have hptr := native_pointer_positive world address before hd hrepr
+  obtain ⟨decoded, readWorld, memory, middle, after, reread, hdecoded, hm, ha, hmade⟩ :=
+    Early.copyConstruct_success_trace calls address result world final run
+  have he := ReadState.preserves_dictionary _ _ _ _ hdecoded
+  subst readWorld
+  have he := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _
+    (show succeeds (D.dictionary address) world decoded from ⟨world, hdecoded⟩) hd
+  subst decoded
+  obtain ⟨hlen, hfresh, hs, hreads⟩ := hcopy _ _ _ _ hm
+  rw [hs _ _ hdecoded] at ha
+  cases ha
+  unfold JuliaLean.base.iddict.construct at hmade
+  obtain ⟨created, allocated, hn, hmade⟩ :=
+    JuliaLean.Derived.Topic4.Group16.iddictConstructor_bind_success _ _ _ _ _ hmade
+  change some (Except.ok created, registerBacking memory allocated) = some (Except.ok result, final) at hmade
+  cases hmade
+  obtain ⟨hdest, hframe⟩ := hnew _ _ _ _ _ _ _ _ hn
+  have hscan := copied_scan world (registerBacking memory allocated) before.ht memory
+    hptr (by omega) halloc hbytes hlen
+    (fun index value h => hframe index value (hreads index value h))
+  have hphysical := contents_physical_run world address before hd hptr (by omega) halloc hbytes
+  have he := JuliaLean.Derived.Topic4.Group16.iddict_succeeds_unique _ _ hcontents
+    (show succeeds (contents address) world (physicalPairs world before.ht) from ⟨world, hphysical⟩)
+  rw [← he] at hscan
+  have hfinalContents : succeeds (contents result) (registerBacking memory allocated) pairs := by
+    refine ⟨registerBacking memory allocated, ?_⟩
+    simp only [contents, Bind.bind, JuliaLean.base.iterators.bind, hdest]
+    exact hscan
+  have hsource : succeeds (livePairs before.ht) world pairs := by
+    refine ⟨world, ?_⟩
+    rw [he]
+    exact livePairs_physical_run world before.ht hptr (by omega) halloc hbytes
+  have hkeys := copy_distinct hdistinct
+    (fun l hl r hr => hidentity _ _ _ _ _ _ _ _ _ _ hm hn pairs l r hsource hl hr)
+  exact ⟨⟨_, pairs, ⟨_, hdest⟩, hfinalContents, hcount, hkeys, fun _ => rfl⟩,
+    _, ⟨_, hdest⟩, rfl, rfl, hfresh (by omega)⟩
+
+section
+
+open JuliaLean
+open JuliaLean.src.identity_runtime (Word World Memory M Error)
+
+private def ReasonableIdDictFields (fields : D.DictFields) : Prop :=
+  fields.ht.length ≤ 2^31 ∧ fields.count.val.natAbs ≤ 2^31 ∧
+    fields.ndel.val.natAbs ≤ 2^31
+
+private def ReasonableIdDictState (world : World) (address : Word) : Prop :=
+  ∀ fields, succeeds (D.dictionary address) world fields →
+    ReasonableIdDictFields fields
+
+def IdDictGetBangAbsentReasonable : Prop :=
+  ∀ calls world address key fallback (before : JInt .i64),
+    ReasonableIdDictState world address → before.val.natAbs ≤ 2^31 →
+    dictInvariant world address → loadedToken world →
+    succeeds (D.length address) world before → lookupValue world address key none →
+    returns (D.getBang calls address key fallback) world fun value final =>
+      succeeds (convertedValue calls address fallback) world value ∧
+      lookupValue final address key (some value) ∧
+      succeeds (D.length address) final (before+JInt.wrap .i64 1)
+
+theorem IdDictGetBangAbsentReasonable_weaken : IdDictGetBangAbsent → IdDictGetBangAbsentReasonable := by
+  intro h calls world address key fallback before _ _ hinv htoken hbefore habsent
+  apply h calls world address key fallback before hinv htoken hbefore habsent
+
+def LookupFindsPresentReasonable : Prop :=
+  ∀ calls world address key value token,
+    ReasonableIdDictState world address →
+    dictInvariant world address → succeeds D.secretToken world token →
+    excludesSecretToken world address token → storedValueAssertions calls world address →
+    validSecretSymbol world token → typeAssertionWorldIndependent calls →
+    lookupValue world address key (some value) →
+    succeeds (D.inKeySet calls address key) world true ∧
+    succeeds (D.getindex calls address key) world value
+
+theorem LookupFindsPresentReasonable_weaken : LookupFindsPresent → LookupFindsPresentReasonable := by
+  intro h calls world address key value token _ hinv htoken hexclude hstored hvalid hindependent hlookup
+  apply h calls world address key value token hinv htoken hexclude hstored hvalid hindependent hlookup
+
+def PopReturnsPresentReasonable : Prop :=
+  ∀ calls world address key value token (before : JInt .i64),
+    ReasonableIdDictState world address → before.val.natAbs ≤ 2^31 →
+    dictInvariant world address → succeeds D.secretToken world token →
+    excludesSecretToken world address token → storedValueAssertions calls world address →
+    validSecretSymbol world token → typeAssertionWorldIndependent calls →
+    succeeds (D.length address) world before → lookupValue world address key (some value) →
+    ∃ final, D.pop calls address key world =
+      some (.ok value, final) ∧
+      lookupValue final address key none ∧
+      succeeds (D.length address) final (before-JInt.wrap .i64 1)
+
+theorem PopReturnsPresentReasonable_weaken : PopReturnsPresent → PopReturnsPresentReasonable := by
+  intro h calls world address key value token before _ _ hinv htoken hexclude hstored hvalid hindependent hbefore hlookup
+  apply h calls world address key value token before hinv htoken hexclude hstored hvalid hindependent hbefore hlookup
+
+def GetBangKeepsPresentReasonable : Prop :=
+  ∀ calls world address key value token fallback callable (before : JInt .i64),
+    ReasonableIdDictState world address → before.val.natAbs ≤ 2^31 →
+    dictInvariant world address → succeeds D.secretToken world token →
+    excludesSecretToken world address token → storedValueAssertions calls world address →
+    validSecretSymbol world token → typeAssertionWorldIndependent calls →
+    lookupValue world address key (some value) → succeeds (D.length address) world before →
+    succeeds (D.getBang calls address key fallback) world value ∧
+    succeeds (D.getBangCallable calls callable address key) world value ∧
+    (∀ final, D.getBang calls address key fallback world = some (.ok value, final) →
+      outcome (contents address) final = outcome (contents address) world) ∧
+    (∀ final, D.getBangCallable calls callable address key world = some (.ok value, final) →
+      outcome (contents address) final = outcome (contents address) world)
+
+theorem GetBangKeepsPresentReasonable_weaken : GetBangKeepsPresent → GetBangKeepsPresentReasonable := by
+  intro h calls world address key value token fallback callable before _ _ hinv htoken hexclude hstored hvalid hindependent hlookup hbefore
+  apply h calls world address key value token fallback callable before hinv htoken hexclude hstored hvalid hindependent hlookup hbefore
+
+def EmptyBangContentsReasonable : Prop :=
+  ∀ calls world address before,
+    ReasonableIdDictState world address → ReasonableIdDictFields before →
+    dictInvariant world address → succeeds (D.dictionary address) world before →
+    returns (D.emptyBang calls address) world fun result final =>
+      result = address ∧ emptyShape final address ∧
+      ∃ after, succeeds (D.dictionary address) final after ∧ after.ht.ptr ≠ before.ht.ptr
+
+theorem EmptyBangContentsReasonable_weaken : EmptyBangContents → EmptyBangContentsReasonable := by
+  intro h calls world address before _ _ hinv hbefore
+  apply h calls world address before hinv hbefore
+
+def PairConstructorsReasonable : Prop :=
+  ∀ {I S : Type} (calls : D.Callees) (iter : D.IteratorCalls I S)
+    world keyType valueType (input : I) pairs,
+    pairs.length ≤ 2^31 → pairs.length < 2^62 →
+    let post := fun result final =>
+      ∃ expected, succeeds (pairReference calls result pairs) final expected ∧
+        matchesReference final result expected
+    returns (D.fromPairs calls keyType valueType pairs) world post ∧
+    (succeeds (iteratorPairs iter input) world pairs →
+      returns (D.fromPairsKV calls iter keyType valueType input) world post ∧
+      returns (D.fromPairsK calls iter keyType input) world post ∧
+      returns (D.fromPairsV calls iter valueType input) world post ∧
+      returns (D.fromPairsAny calls iter input) world post)
+
+theorem PairConstructorsReasonable_weaken : PairConstructors → PairConstructorsReasonable := by
+  intro h I S calls iter world keyType valueType input pairs _ hlen
+  apply @h I S calls iter world keyType valueType input pairs hlen
+
+def IteratorConstructorReasonable : Prop :=
+  ∀ {I S : Type} calls (iter : D.IteratorCalls I S) world keyType valueType input pairs,
+    pairs.length ≤ 2^31 →
+    succeeds (iteratorPairs iter input) world pairs → pairs.length < 2^62 →
+    returns (D.fromIterator calls iter keyType valueType input) world fun result final =>
+      ∃ expected, succeeds (pairReference calls result pairs) final expected ∧
+        matchesReference final result expected
+
+theorem IteratorConstructorReasonable_weaken : IteratorConstructor → IteratorConstructorReasonable := by
+  intro h I S calls iter world keyType valueType input pairs _ hp hlen
+  apply @h I S calls iter world keyType valueType input pairs hp hlen
+
+def SetindexTypeAndValueReasonable : Prop :=
+  ∀ calls world address value key before,
+    ReasonableIdDictState world address → ReasonableIdDictFields before →
+    dictInvariant world address → succeeds (D.dictionary address) world before →
+    returns (D.setindex! calls address value key) world fun result final =>
+      result = address ∧ ∃ stored,
+        succeeds (convertedValue calls address value) world stored ∧
+        lookupValue final address key (some stored) ∧
+        succeeds (D.length address) final
+          (before.count+JInt.wrap .i64 (if lookupValue world address key none then 1 else 0))
+
+theorem SetindexTypeAndValueReasonable_weaken : SetindexTypeAndValue → SetindexTypeAndValueReasonable := by
+  intro h calls world address value key before _ _ hinv hbefore
+  apply h calls world address value key before hinv hbefore
+
+def PopAndDeleteCountersReasonable : Prop :=
+  ∀ calls world address key fallback token before pairs,
+    ReasonableIdDictState world address → ReasonableIdDictFields before → pairs.length ≤ 2^31 →
+    dictInvariant world address → succeeds D.secretToken world token → validValue world key →
+    succeeds (D.dictionary address) world before → succeeds (contents address) world pairs →
+    storedPairAssertions calls world address →
+    let post := fun final removed =>
+      lookupValue final address key none ∧
+      (∃ remaining, succeeds (referenceDelete pairs key) world remaining ∧
+        matchesReference final address remaining) ∧
+      ∃ after, succeeds (D.dictionary address) final after ∧
+        after.count.val = before.count.val-removed ∧ after.ndel.val = before.ndel.val+removed
+    (lookupValue world address key none →
+      (∃ final, D.popDefault calls address key fallback world = some (.ok fallback, final) ∧ post final 0) ∧
+      (∃ final, D.pop calls address key world = some (.error (.keyError key), final) ∧ post final 0) ∧
+      (∃ final, D.deleteBang calls address key world = some (.ok address, final) ∧ post final 0)) ∧
+    (∀ value, lookupValue world address key (some value) →
+      (∃ final, D.popDefault calls address key fallback world = some (.ok value, final) ∧ post final 1) ∧
+      (∃ final, D.pop calls address key world =
+        some ((if identical world value token then .error (.keyError key) else .ok value), final) ∧
+        post final 1) ∧
+      (∃ final, D.deleteBang calls address key world = some (.ok address, final) ∧ post final 1))
+
+theorem PopAndDeleteCountersReasonable_weaken : PopAndDeleteCounters → PopAndDeleteCountersReasonable := by
+  intro h calls world address key fallback token before pairs _ _ _ hinv htoken hkey hbefore hpairs hstored
+  apply h calls world address key fallback token before pairs hinv htoken hkey hbefore hpairs hstored
+
+def CallableGetReasonable : Prop :=
+  ∀ calls world address key token (fallback : Unit → M Word),
+    ReasonableIdDictState world address →
+    dictInvariant world address → succeeds D.secretToken world token →
+    excludesSecretToken world address token → storedValueAssertions calls world address →
+    validSecretSymbol world token →
+    (lookupValue world address key none →
+      returnedValueAndContents address (D.getCallable calls fallback address key) world =
+        returnedValueAndContents address (fallback ()) world) ∧
+    ∀ value, lookupValue world address key (some value) →
+      succeeds (D.getCallable calls fallback address key) world value
+
+theorem CallableGetReasonable_weaken : CallableGet → CallableGetReasonable := by
+  intro h calls world address key token fallback _ hinv htoken hexclude hstored hvalid
+  apply h calls world address key token fallback hinv htoken hexclude hstored hvalid
+
+def CallableGetBangReasonable : Prop :=
+  ∀ calls world address key token (fallback : Unit → M Word) (before : JInt .i64),
+    ReasonableIdDictState world address → before.val.natAbs ≤ 2^31 →
+    dictInvariant world address → succeeds D.secretToken world token →
+    (∀ start result final, fallback () start = some (.ok result, final) →
+      outcome (D.dictionary address) final = outcome (D.dictionary address) start ∧
+      outcome (contents address) final = outcome (contents address) start) →
+    succeeds (D.length address) world before →
+    returns (D.getBangCallable calls fallback address key) world fun result final =>
+      (lookupValue world address key none →
+        succeeds (do convertedValue calls address (← fallback ())) world result) ∧
+      lookupValue final address key (some result) ∧
+      CallableCountUpdate calls address key result before world final
+
+theorem CallableGetBangReasonable_weaken : CallableGetBang → CallableGetBangReasonable := by
+  intro h calls world address key token fallback before _ _ hinv htoken hframe hbefore
+  apply h calls world address key token fallback before hinv htoken hframe hbefore
+
+def IdDictOpsAgreeReasonable : Prop :=
+  ∀ calls pairFields world address operations initial,
+    ReasonableIdDictState world address →
+    JuliaLean.Reasonable.ReasonableInt (operations.length : Int) →
+    JuliaLean.Reasonable.ReasonableInt (initial.length : Int) →
+    dictInvariant world address → loadedToken world → operations.length < 2^62 →
+    succeeds (contents address) world initial →
+    returns (runOperations calls address operations) world fun _ final =>
+      ∃ expected pairs count,
+        succeeds (runReference calls address operations initial) world expected ∧
+        matchesReference final address expected ∧
+        succeeds (collectPairs calls pairFields address) final pairs ∧
+        succeeds (D.length address) final count ∧ count.val = Int.ofNat pairs.length ∧
+        keysDistinct final pairs ∧ mapsEquivalent final pairs expected ∧
+        ∀ key fallback, outcome (D.get calls address key fallback) final =
+          outcome (do return (← referenceLookup expected key).getD fallback) final
+
+theorem IdDictOpsAgreeReasonable_weaken :
+    IdDictOpsAgree → IdDictOpsAgreeReasonable :=
+  fun h calls pairFields world address operations initial _ _ _ =>
+    h calls pairFields world address operations initial
+
+theorem IdDictOpsAgreeReasonable_refuted : ¬ IdDictOpsAgreeReasonable := by
+  intro agreement
+  let events : List JuliaLean.src.identity_runtime.Event :=
+    [.load 1200 64, .load 1208 64, .load 1208 64] ++
+      JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owPutEvents ++
+      JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owHTEvents
+  let final : World := JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owFinal events
+  have mutation : JuliaLean.base.iddict.getBang
+      JuliaLean.Derived.Topic8.Group4.IdToken.calls 256 64 320
+      JuliaLean.Derived.Topic8.Group4.IdToken.world = some (.ok 320, final) := by
+    change JuliaLean.base.iddict.getBang
+      JuliaLean.Derived.Topic8.Group4.IdToken.calls 256 64 320
+      (JuliaLean.Derived.Topic8.Group4.IdToken.withEvents []) =
+      some (.ok 320, JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owFinal
+        ([.load 1200 64, .load 1208 64, .load 1208 64] ++
+          JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owPutEvents ++
+          JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owHTEvents))
+    simpa only [List.nil_append] using
+      JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.ow_getBang []
+  have observation : outcome (JuliaLean.base.iddict.get
+      JuliaLean.Derived.Topic8.Group4.IdToken.calls 256 64 320) final = some (.ok 320) := by
+    change (JuliaLean.base.iddict.get
+      JuliaLean.Derived.Topic8.Group4.IdToken.calls 256 64 320
+      (JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.owFinal events)).map Prod.fst = _
+    rw [JuliaLean.Derived.Topic8.Group4.IdToken.Overwrite.ow_final_get events]
+    rfl
+  have hstate : ReasonableIdDictState JuliaLean.Derived.Topic8.Group4.IdToken.world 256 := by
+    intro f ⟨w', hf⟩
+    have heq : some (Except.ok f, w') =
+        some (Except.ok JuliaLean.Derived.Topic8.Group4.IdToken.fields,
+          JuliaLean.Derived.Topic8.Group4.IdToken.withEvents []) :=
+      hf.symm.trans (JuliaLean.Derived.Topic8.Group4.IdToken.dictionary_run [])
+    have hfeq : f = JuliaLean.Derived.Topic8.Group4.IdToken.fields :=
+      Except.ok.inj (Prod.mk.inj (Option.some.inj heq)).1
+    subst hfeq
+    have hc : (JInt.wrap .i64 1).val = 1 :=
+      JuliaLean.wrapInt_of_inRange .i64 1
+        (by change (-9223372036854775808 : Int) ≤ 1 ∧ 1 ≤ 9223372036854775807; omega)
+    have hn : (JInt.wrap .i64 0).val = 0 :=
+      JuliaLean.wrapInt_of_inRange .i64 0
+        (by change (-9223372036854775808 : Int) ≤ 0 ∧ 0 ≤ 9223372036854775807; omega)
+    refine ⟨?_, ?_, ?_⟩
+    · change 32 ≤ 2 ^ 31; omega
+    · change (JInt.wrap .i64 1).val.natAbs ≤ 2 ^ 31; rw [hc]; omega
+    · change (JInt.wrap .i64 0).val.natAbs ≤ 2 ^ 31; rw [hn]; omega
+  have hrun := JuliaLean.Derived.Topic8.Group4.IdOps.singleton_getBang_run
+    JuliaLean.Derived.Topic8.Group4.IdToken.calls
+    JuliaLean.Derived.Topic8.Group4.IdToken.world final 256 64 320 320 mutation
+  have promised := agreement
+    JuliaLean.Derived.Topic8.Group4.IdToken.calls (fun _ => pure (64, 320))
+    JuliaLean.Derived.Topic8.Group4.IdToken.world 256 [.getBang 64 320] [(64, 64)]
+    hstate (by show (1 : Int).natAbs ≤ 2 ^ 31; omega) (by show (1 : Int).natAbs ≤ 2 ^ 31; omega)
+    JuliaLean.Derived.Topic8.Group4.IdToken.invariant
+    JuliaLean.Derived.Topic8.Group4.IdToken.token_loaded
+    (by show 1 < 2 ^ 62; omega)
+    ⟨JuliaLean.Derived.Topic8.Group4.IdToken.world,
+      JuliaLean.Derived.Topic8.Group4.IdToken.contents_run []⟩
+  obtain ⟨expected, _, _, reference, _, _, _, _, _, _, observations⟩ := promised () final hrun
+  have expected_eq : expected = [(64, 64)] := by
+    obtain ⟨_, referenceRun⟩ := reference
+    rw [JuliaLean.Derived.Topic8.Group4.IdOps.singleton_reference_getBang] at referenceRun
+    cases referenceRun
+    rfl
+  subst expected
+  have equal := (observations 64 320).trans
+    (JuliaLean.Derived.Topic8.Group4.IdOps.singleton_reference_observation final 64 64 320)
+  rw [observation] at equal
+  have wrong : (320 : Word) = 64 := Except.ok.inj (Option.some.inj equal)
+  have hne : (320 : Word) ≠ 64 := by
+    intro h320
+    have hval := congrArg UInt64.toNat h320
+    change 320 = 64 at hval
+    omega
+  exact hne wrong
+
+end
+
 
 def entries : List Entry := [
   { (entry "iddicts-ops-agree"
@@ -6187,106 +7009,141 @@ def entries : List Entry := [
       "get(::IdDict,k,default)", "length(::IdDict)", "iterate(::IdDict)"]
     "After any sequence of IdDict mutations, get, length, and iteration agree with a reference map keyed by `===`; key and value types follow `K` and `V`."
     "IdDict docstring base/iddict.jl:6-8; setindex! base/iddict.jl:79-92"
-    ``IdDictOpsAgree) with status := .refuted, thm := some ``JuliaLean.ChatGPT.Batch8.Group4.IddictsOpsAgree_refuted, issue := "Related JuliaLang/julia#34821 (open PR) proposes removing secret_table_token; paced issue and PR searches found no exact duplicate.", notes := "" },
+    ``IdDictOpsAgree) with status := .refuted, thm := some ``JuliaLean.Derived.Topic8.Group4.IddictsOpsAgree_refuted, rprop := some ``IdDictOpsAgreeReasonable, rweaken := some ``IdDictOpsAgreeReasonable_weaken, rstatus := .refuted, rthm := some ``IdDictOpsAgreeReasonable_refuted, issue := "Related JuliaLang/julia#34821 (open PR) proposes removing secret_table_token; paced issue and PR searches found no exact duplicate.", notes := "" },
   { (entry "iddicts-length-live"
     ["length(::IdDict)", "iterate(::IdDict)", "get!(::IdDict,k,default)",
       "get!(f,::IdDict,k)", "pop!(::IdDict,k)"]
     "After any IdDict calls, including get! and pop! on stored sentinels, iteration yields exactly length(d) pairs with pairwise non-`===` keys."
     "Invariant; base/iddict.jl:90,111-112,147"
-    ``IdDictLengthLive) with notes := "Statement gap: Pair construction and decoding callbacks need correct, nonmutating iteration contracts. The returned witness uses method piracy and an internal sentinel and is excluded; no Julia bug established." },
+    ``IdDictLengthLive) with notes := "The statement omits declared key and value validity and native primitive state guarantees. The boxed size requests have no numeric decoder for a closed reasonable tier." },
   { (entry "iddicts-getbang-absent"
     ["get!(::IdDict,k,default)"]
     "For an absent key of type `K`, get!(d,k,default) stores and returns `convert(V,default)` and increases length by one."
     "get! docstring base/dict.jl:393-394"
-    ``IdDictGetBangAbsent) with notes := "Statement gap: a deliberately mutating conversion can delete another entry before insertion, invalidating the initial-count formula. Conversion correctness and noninterference laws are missing; the returned internal-token witness is excluded." },
+    ``IdDictGetBangAbsent) with
+    notes := "A conversion may mutate the dictionary before insertion. The count must be read at publication.",
+    rprop := some ``IdDictGetBangAbsentReasonable,
+    rweaken := some ``IdDictGetBangAbsentReasonable_weaken },
   { (entry "iddicts-token-lookup"
     ["haskey(::IdDict,k)", "in(k,::KeySet{<:Any,<:IdDict})", "getindex(::IdDict,k)"]
     "If no stored value is the secret token, stored values pass their type assertions, the token is a valid native Symbol, and type-assertion outcomes depend only on value and type, every identity-key present in iteration is reported present by haskey's KeySet test and indexing returns its stored value."
     "haskey docstring base/dict.jl:537; KeyError docstring base/abstractdict.jl:5-9"
-    ``LookupFindsPresent) with notes := "Restated 2026-11-03 per Miles: the internal secret_table_token sentinel is excluded; a token collision is not a Julia bug. Native identity/hash correspondence and present-key probe correctness remain unproved." },
+    ``LookupFindsPresent) with
+    notes := "The unrestricted-world type-independence premise forces every type assertion to succeed. The claim needs the native type-test and write guarantees.",
+    rprop := some ``LookupFindsPresentReasonable,
+    rweaken := some ``LookupFindsPresentReasonable_weaken },
   { (entry "iddicts-token-pop"
     ["pop!(::IdDict,k)"]
     "If no stored value is the secret token, stored values pass their type assertions, the token is a valid native Symbol, and type-assertion outcomes depend only on value and type, pop!(d,k) returns the stored value of every present key."
     "pop! docstring base/dict.jl:594-595"
-    ``PopReturnsPresent) with notes := "Restated 2026-11-03 per Miles: the internal secret_table_token sentinel is excluded; a token collision is not a Julia bug. Native present-key lookup/deletion correspondence and type-assertion heap preservation remain unproved." },
+    ``PopReturnsPresent) with
+    notes := "The unrestricted-world type-independence premise forces every type assertion to succeed. The claim needs the native type-test and write guarantees.",
+    rprop := some ``PopReturnsPresentReasonable,
+    rweaken := some ``PopReturnsPresentReasonable_weaken },
   { (entry "iddicts-token-getbang"
     ["get!(::IdDict,k,default)", "get!(f,::IdDict,k)"]
     "If no stored value is the secret token, stored values pass their type assertions, the token is a valid native Symbol, and type-assertion outcomes depend only on value and type, get! on a present key returns its stored value and leaves the dictionary contents unchanged without calling a callable default."
     "get! docstring base/dict.jl:393-394"
-    ``GetBangKeepsPresent) with notes := "Restated 2026-11-03 per Miles: the internal secret_table_token sentinel is excluded; a token collision is not a Julia bug. Native present-key lookup correspondence and type-assertion heap preservation remain unproved." },
+    ``GetBangKeepsPresent) with
+    notes := "The unrestricted-world type-independence premise forces every type assertion to succeed. The claim needs the native type-test and write guarantees.",
+    rprop := some ``GetBangKeepsPresentReasonable,
+    rweaken := some ``GetBangKeepsPresentReasonable_weaken },
   { (entry "iddict-empty-constructors"
     ["IdDict{K,V}()@31", "IdDict()@52", "IdDict(::Tuple{})@53",
       "empty(::IdDict,::Type{K},::Type{V})@62"]
     "Each empty IdDict constructor creates a 32-word table with zero live and deleted counts."
     "IdDict constructor and empty invariants; base/iddict.jl:31,52-53,62"
-    ``EmptyConstructors) with notes := "Allocator and newObject callbacks lack the size, zero-initialization, field-correctness and freshness laws needed for the typed constructor; wrapper lemmas alone do not prove the universal claim." },
+    ``EmptyConstructors) with status := .proven, thm := some ``emptyConstructors_proven },
   { (entry "iddict-empty-bang"
     ["empty!(::IdDict)@128"]
     "empty! clears all pairs, replaces the table with 32 words, resets both counts, and returns the dictionary."
     "IdDict table invariant; base/iddict.jl:128-137"
-    ``EmptyBangContents) with status := .todo, thm := none, notes := "The clearing trace needs a correctly sized, fresh, nonoverlapping allocation to establish the empty table and changed storage pointer; the allocator callback has no such contract." },
+    ``EmptyBangContents) with
+    status := .todo, thm := none, notes := "The allocator callback does not guarantee the native allocation size, freshness, or disjoint storage.",
+    rprop := some ``EmptyBangContentsReasonable,
+    rweaken := some ``EmptyBangContentsReasonable_weaken },
   { (entry "iddict-pair-constructors"
     ["IdDict{K,V}(pairs::Pair...)@42", "IdDict(ps::Pair{K,V}...)@55",
       "IdDict(ps::Pair{K}...)@56", "IdDict(ps::(Pair{K,V} where K)...)@57",
       "IdDict(ps::Pair...)@58"]
     "Pair constructors retain the last value for each `===` key, converting each value to the selected `V` type."
     "IdDict constructor docstring base/iddict.jl:6-8; pair constructors base/iddict.jl:42-58"
-    ``PairConstructors) with status := .todo, thm := none, notes := "Statement/prose mismatch: pairReference replays conversion from the final world, so a stateful converter can disagree with its correctly stored earlier result. Record actual conversion outcomes or supply repeatability laws; no constructor bug claimed." },
+    ``PairConstructors) with
+    status := .todo, thm := none, notes := "The reference repeats stateful conversion in the final world. It needs the results of the conversions that actually ran.",
+    rprop := some ``PairConstructorsReasonable,
+    rweaken := some ``PairConstructorsReasonable_weaken },
   { (entry "iddict-iterator-constructor"
     ["IdDict{K,V}(itr)@33"]
     "The iterator constructor optionally size-hints length or shape iterators and inserts every yielded pair in iteration order."
     "IdDict constructor docstring base/iddict.jl:6-8; base/iddict.jl:33-40"
-    ``IteratorConstructor) with status := .todo, thm := none, notes := "Statement/prose mismatch: pairReference replays conversion from the final world rather than recording conversion during insertion. Stateful conversion can change the replay without incorrect Julia storage; no constructor bug claimed." },
+    ``IteratorConstructor) with
+    status := .todo, thm := none, notes := "Replaying iteration in the initial world and conversion in the final world need not recover the actual constructor results.",
+    rprop := some ``IteratorConstructorReasonable,
+    rweaken := some ``IteratorConstructorReasonable_weaken },
   { (entry "iddict-eltype-constructor"
     ["IdDict(kv)@60"]
     "The generic IdDict constructor selects key and value types from `eltype(kv)`."
     "IdDict constructor docstring base/iddict.jl:6-8; base/iddict.jl:60"
-    ``EltypeConstructor) with status := .proven, thm := some ``JuliaLean.ChatGPT.Batch4.Group16.IddictEltypeConstructor_proven },
+    ``EltypeConstructor) with status := .proven, thm := some ``JuliaLean.Derived.Topic4.Group16.IddictEltypeConstructor_proven },
   { (entry "iddict-copy-contents"
     ["IdDict{K,V}(d::IdDict{K,V})@49", "copy(d::IdDict)@149"]
     "Copying preserves every key-value association and both counts while creating independent table memory."
     "Copy invariant; base/iddict.jl:49,149"
-    ``CopyPreservesContents) with status := .todo, thm := none, notes := "The copy callback lacks correctness and noninterference laws. The returned witness pirates copy(::Memory{Any}) to mutate the source; this does not establish a bug in the ordinary Julia copy implementation." },
+    ``CopyPreservesContents) with status := .proven, thm := some ``copyPreservesContents_proven },
   { (entry "iddict-rehash-sizehint-contents"
     ["rehash!(::IdDict,n)@64", "sizehint!(::IdDict,n)@69"]
     "Rehashing preserves all associations and counts at the requested capacity; sizehint keeps the current table below the 25 percent growth threshold and otherwise grows to the computed table size."
     "IdDict table invariants and sizehint comment; base/iddict.jl:64-77"
-    ``RehashSizehintPreservesContents) with status := .todo, thm := none, notes := "Custom Integer arithmetic callbacks lack correctness and noninterference laws. A deliberately mutating multiplication deletes the entry in the returned witness; this does not establish a sizehint! bug." },
+    ``RehashSizehintPreservesContents) with
+    status := .todo, thm := none,
+    notes := "The witness's custom multiplication deletes the entry before Base reads the table size. The claim needs arithmetic callbacks that preserve the dictionary, plus a decoder for the boxed Integer request to state a closed reasonable tier." },
   { (entry "iddict-setindex-types"
     ["setindex!(::IdDict{K,V},v,k)@79"]
     "setindex! converts values to `V`, stores them under identity keys, and increments the live count only for a new key."
     "IdDict docstring base/iddict.jl:6-8; base/iddict.jl:79-92"
-    ``SetindexTypeAndValue) with status := .todo, thm := none, notes := "A deliberately mutating conversion changes the initial dictionary before insertion; the target needs conversion correctness/noninterference and an appropriate state-relative reference. The returned internal-token witness is excluded." },
+    ``SetindexTypeAndValue) with
+    status := .todo, thm := none, notes := "The count is read at publication, after conversion may have changed it.",
+    rprop := some ``SetindexTypeAndValueReasonable,
+    rweaken := some ``SetindexTypeAndValueReasonable_weaken },
   { (entry "iddict-setindex-keytype"
     ["setindex!(::IdDict{K,V},v,k)@79"]
     "setindex! throws KeyTypeError before changing the table when the key is not of type `K`."
     "IdDict key type contract; base/iddict.jl:79-80"
-    ``SetindexRejectsInvalidKey) with status := .todo, thm := none, notes := "The isa callback may change the world while returning false; the target requires unchanged contents without a read-only isa law. Actual builtin isa is not a user-controlled mutation callback." },
+    ``SetindexRejectsInvalidKey) with status := .proven, thm := some ``setindexRejectsInvalidKey_proven },
   { (entry "iddict-pop-counts"
     ["pop!(::IdDict,k,default)@105", "pop!(::IdDict,k)@117", "delete!(::IdDict,k)@123"]
     "Removing a present key decrements length and increments the deleted-slot count; missing pop! throws KeyError, while missing defaulted pop! and delete! leave counts unchanged."
     "pop! docstring base/dict.jl:594-595; table invariant base/iddict.jl:105-126"
-    ``PopAndDeleteCounters) with status := .todo, thm := none, notes := "Physical invariants do not establish stored-value type assertions or read-only isa behavior; native representation and lookup/reference deletion correspondence are also needed. Malformed callbacks are not Julia counterexamples." },
+    ``PopAndDeleteCounters) with
+    status := .todo, thm := none, notes := "The abstract type test may reject after native load events despite passing initially. The builtin test needs a read-only state guarantee.",
+    rprop := some ``PopAndDeleteCountersReasonable,
+    rweaken := some ``PopAndDeleteCountersReasonable_weaken },
   { (entry "iddict-index-missing"
     ["getindex(::IdDict,k)@99"]
     "Indexing a key absent by identity throws KeyError containing that key."
     "KeyError docstring base/abstractdict.jl:5-9; base/iddict.jl:99-103"
-    ``MissingGetindexKeyError) with notes := "The original proposition omits Round1.NativeRepresentation, including the nonnull table pointer and native nothing tag required by physical lookup. The strengthened missing-key-v2 target is settled separately." },
+    ``MissingGetindexKeyError) with status := .proven, thm := some ``missingGetindexKeyError_proven },
   { (entry "iddict-callable-get"
     ["get(default::Callable,::IdDict,k)@162"]
     "If no stored value is the secret token, stored values pass their type assertions, and the token is a valid native Symbol, callable get returns a present value without calling its default; for a missing key, it agrees with the default on the returned value and dictionary contents."
     "get docstring; base/iddict.jl:162-169"
-    ``CallableGet) with notes := "Restated 2026-11-03 per Miles: the internal secret_table_token sentinel is excluded; a token collision is not a Julia bug. The default may inspect native load events and change its returned value; a callback interface that hides internal trace events is missing." },
+    ``CallableGet) with
+    notes := "The default may read model-only load events, so replaying it in the initial world can change the result.",
+    rprop := some ``CallableGetReasonable,
+    rweaken := some ``CallableGetReasonable_weaken },
   { (entry "iddict-callable-getbang"
     ["get!(default::Callable,::IdDict,k)@171"]
-    "For an absent valid key, callable get! invokes its default, converts and stores the result, returns it, and increases length by one."
+    "For an absent valid key, callable get! invokes its default, converts and stores the result, and returns it. Publication increments the current count only if insertion adds a key."
     "get! docstring base/dict.jl:393-394; base/iddict.jl:171-183"
-    ``CallableGetBang) with status := .todo, thm := none, notes := "Statement/prose mismatch: CallableGetBang also quantifies over present keys, while the entry describes absent keys. The returned witness uses the internal secret_table_token sentinel and is excluded; missing callback laws remain." },
+    ``CallableGetBang) with
+    notes := "A default may inspect model-only load events even if it preserves dictionary contents. Use the actual callback and conversion results.",
+    rprop := some ``CallableGetBangReasonable,
+    rweaken := some ``CallableGetBangReasonable_weaken },
   { id := "iddict-index-missing-v2", juliaFile := "base/iddict.jl",
     juliaFns := ["getindex(::IdDict,k)"],
     statement := "Indexing an identity key absent from a physically valid native IdDict throws KeyError containing that key.",
     source := "base/iddict.jl:99-103; base/abstractdict.jl:5-9 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027", status := .proven,
-    prop := ``JuliaLean.Proofs.base.iddict.Round1.MissingIdentityKeyError, thm := some ``JuliaLean.ChatGPT.Batch9.Group17.IddictIndexMissingV2_proven }
+    prop := ``JuliaLean.Proofs.base.iddict.Layer1.MissingIdentityKeyError, thm := some ``JuliaLean.Derived.Topic9.Group17.IddictIndexMissingV2_proven }
 ]
 
 /-! Nothing to promise: `filter!@189` directly forwards to AbstractDict's shared one-pass filter method. -/

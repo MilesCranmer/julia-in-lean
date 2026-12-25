@@ -51,4 +51,9 @@ duplicates:
   queries: ["reinterpret size overflow", "reinterpret range overflow", "reinterpret negative size", "reinterpret large range", "reinterpret lazy"]
 lean:
   property: JuliaLean.Proofs.base.reinterpretarray.ReinterpretSizeOverflow
-  theorem: JuliaLean.ChatGPT.Batch4.Group18.ReinterpretarraysSizeOverflow_refuted
+  theorem: JuliaLean.Derived.Topic4.Group18.ReinterpretarraysSizeOverflow_refuted
+  notes: |
+    Compiled refutations covered by this report:
+    - JuliaLean.Proofs.base.reinterpretarray.ReinterpretSizeOverflowReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Strict.fullConstructorValidation_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Strict.ordinaryConstructorValidation_refuted

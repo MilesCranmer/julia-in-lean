@@ -1,0 +1,69 @@
+id: rational-add-intermediate-overflow
+title: "Rational addition throws OverflowError although the exact result is representable"
+priority: P2
+kind: wrong-exception
+area: Rational
+files: [base/rational.jl, base/checked.jl]
+functions: ["+(::Rational{Int8}, ::Rational{Int8})"]
+summary: |
+  Int8(-20)//Int8(1) + Int8(17)//Int8(7) throws OverflowError while forming
+  -20*7, although the exact reduced result -123//7 fits in Rational{Int8}.
+  Performing the same addition in Rational{Int16} returns -123//7.
+likelihood: |
+  Fixed-width Rational arithmetic is used when storage layout or interoperability
+  requires a narrow integer type. Cancellation between products is common in
+  addition, so a representable sum can have an unrepresentable intermediate.
+maybe_intended: |
+  Rational overflow checks should reject results that cannot be represented.
+  Here both the numerator -123 and denominator 7 fit in Int8, and widening only
+  the computation returns that exact Rational value.
+reproducer: |
+  Stored at repro/rational-add-intermediate-overflow.jl. Run with
+  `julia repro/rational-add-intermediate-overflow.jl`.
+output:
+  release: |
+    x + y = OverflowError("-20 * 7 overflowed for type Int8")
+    expected = -123//7
+    Int16 control = -123//7
+    REPRODUCED rational-add-intermediate-overflow
+  nightly: |
+    x + y = OverflowError("-20 * 7 overflowed for type Int8")
+    expected = -123//7
+    Int16 control = -123//7
+    REPRODUCED rational-add-intermediate-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Return Rational{Int8}(-123, 7), matching the exact arithmetic result and the
+  Rational{Int16} control, because the reduced numerator and denominator fit.
+promised_by: |
+  base/rational.jl:3-8 at f755f49a defines Rational{T} as a rational number
+  with numerator and denominator of type T and states that rationals are checked
+  for overflow. The exact result is representable in those component types.
+cause: |
+  base/rational.jl:415-426 computes each cross-product with checked_mul before
+  adding them. For denominators 1 and 7 their gcd is one, so the first product
+  is Int8(-20)*Int8(7) = -140 and throws before cancellation with 17 can produce
+  the representable numerator -123.
+possible_fix: |
+  Form the cross-product sum in a widened type where available, reduce it, and
+  checked-convert the final numerator and denominator back to T. For types with
+  no wider primitive, use an overflow-avoiding checked multiply-add algorithm
+  that accounts for cancellation before rejecting the result.
+duplicates:
+  issues:
+    - {number: 51731, state: closed, relation: related}
+  prs:
+    - {number: 35492, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia Rational addition intermediate overflow'
+    - 'repo:JuliaLang/julia Rational representable result OverflowError add'
+    - 'repo:JuliaLang/julia Rational Int8 OverflowError'
+  notes: |
+    No exact duplicate was identified. Issue 51731 reports the same broad defect
+    class for Rational division through an overflowing gcd implementation detail;
+    it does not cover addition or cross-product cancellation. PR 35492 established
+    the current checked arithmetic structure but did not address this case.
+lean:
+  property: ""
+  theorem: ""
+  notes: This report has no Lean theorem.

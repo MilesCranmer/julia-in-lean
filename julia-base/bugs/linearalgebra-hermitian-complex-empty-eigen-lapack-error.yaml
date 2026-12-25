@@ -1,0 +1,116 @@
+id: linearalgebra-hermitian-complex-empty-eigen-lapack-error
+title: "Complex Hermitian LAPACK eigensolvers (syevr!, syev!, syevd!) fail with illegal leading-dimension ArgumentError on 0x0 matrices"
+priority: P1
+kind: wrong-exception
+area: LinearAlgebra
+files: [stdlib/LinearAlgebra/src/lapack.jl]
+functions: ["LAPACK.syevr!", "LAPACK._syev!", "LAPACK._syevd!", "eigen(A::Hermitian)", "eigvecs(A::Hermitian)"]
+summary: |
+  All three complex Hermitian LAPACK eigensolver wrappers in `stdlib/LinearAlgebra/src/lapack.jl`
+  pass an illegal leading dimension `0` to LAPACK when given a `0×0` `ComplexF64` or `ComplexF32`
+  matrix:
+  - `LAPACK.syevr!` (`lapack.jl:5726`) sets `ldz = n` (`0`) instead of `max(1, n)` when
+    `jobz == 'V'`, violating `ZHEEVR`/`CHEEVR`'s `LDZ >= max(1, N)` requirement and failing
+    with `ArgumentError: invalid argument #15 to LAPACK call`. This breaks `eigen`, `eigvecs`,
+    `svd`, `schur`, `exp`, `log`, `sqrt`, and `cbrt` on `Hermitian(zeros(ComplexF64, 0, 0))`
+    and `Hermitian(zeros(ComplexF32, 0, 0))` (both `:U` and `:L`).
+  - `LAPACK._syev!` (`lapack.jl:5681`) passes `stride(A, 2)` (`0`) directly instead of
+    `max(1, stride(A, 2))`, failing `ZHEEV`/`CHEEV` with `ArgumentError: invalid argument #5 to LAPACK call`.
+  - `LAPACK._syevd!` (`lapack.jl:5785, 5800`) computes `lda = max(1, stride(A, 2))` on line 5785
+    but ignores `lda` and passes `stride(A, 2)` (`0`) on line 5800, failing `ZHEEVD`/`CHEEVD`
+    with `ArgumentError: invalid argument #5 to LAPACK call`.
+  By contrast, `eigen(zeros(ComplexF64, 0, 0))` and `eigen(Symmetric(zeros(0, 0)))` both succeed.
+likelihood: |
+  Any quantum-mechanics, signal-processing, or matrix-function code computing `eigen`, `eigvecs`,
+  `exp`, `sqrt`, `log`, `svd`, or `schur` on a complex `Hermitian` matrix crashes on the `0×0`
+  empty edge case.
+maybe_intended: ""
+reproducer: |
+  using LinearAlgebra
+  H0 = Hermitian(zeros(ComplexF64, 0, 0))
+  eigen(H0)                                        # ArgumentError: invalid argument #15 to LAPACK call (ZHEEVR)
+  eigvecs(H0)                                      # ArgumentError: invalid argument #15 to LAPACK call
+  exp(H0)                                          # ArgumentError: invalid argument #15 to LAPACK call
+  sqrt(H0)                                         # ArgumentError: invalid argument #15 to LAPACK call
+  LAPACK.syev!('V', 'U', zeros(ComplexF64, 0, 0))  # ArgumentError: invalid argument #5 to LAPACK call (ZHEEV)
+  LAPACK.syevd!('V', 'U', zeros(ComplexF64, 0, 0)) # ArgumentError: invalid argument #5 to LAPACK call (ZHEEVD)
+output:
+  release: |
+    eigen(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    eigvecs(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    exp(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    sqrt(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    eigen(Hermitian(zeros(ComplexF32, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    LAPACK.syev!('V', 'U', zeros(ComplexF64, 0, 0)) = ArgumentError: ArgumentError: invalid argument #5 to LAPACK call
+    LAPACK.syevd!('V', 'U', zeros(ComplexF64, 0, 0)) = ArgumentError: ArgumentError: invalid argument #5 to LAPACK call
+    eigen(zeros(ComplexF64, 0, 0)) = OK (Eigen{ComplexF64, ComplexF64, Matrix{ComplexF64}, Vector{ComplexF64}})
+    eigen(Symmetric(zeros(0, 0))) = OK (Eigen{Float64, Float64, Matrix{Float64}, Vector{Float64}})
+    REPRODUCED linearalgebra-hermitian-complex-empty-eigen-lapack-error
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to CHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEV  parameter number  5 had an illegal value
+     ** On entry to ZHEEVD parameter number  5 had an illegal value
+  nightly: |
+    eigen(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    eigvecs(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    exp(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    sqrt(Hermitian(zeros(ComplexF64, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    eigen(Hermitian(zeros(ComplexF32, 0, 0))) = ArgumentError: ArgumentError: invalid argument #15 to LAPACK call
+    LAPACK.syev!('V', 'U', zeros(ComplexF64, 0, 0)) = ArgumentError: ArgumentError: invalid argument #5 to LAPACK call
+    LAPACK.syevd!('V', 'U', zeros(ComplexF64, 0, 0)) = ArgumentError: ArgumentError: invalid argument #5 to LAPACK call
+    eigen(zeros(ComplexF64, 0, 0)) = OK (Eigen{ComplexF64, ComplexF64, Matrix{ComplexF64}, Vector{ComplexF64}})
+    eigen(Symmetric(zeros(0, 0))) = OK (Eigen{Float64, Float64, Matrix{Float64}, Vector{Float64}})
+    REPRODUCED linearalgebra-hermitian-complex-empty-eigen-lapack-error
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEVR parameter number 15 had an illegal value
+     ** On entry to CHEEVR parameter number 15 had an illegal value
+     ** On entry to ZHEEV  parameter number  5 had an illegal value
+     ** On entry to ZHEEVD parameter number  5 had an illegal value
+reproduced: {release: true, nightly: true}
+expected: |
+  `eigen`, `eigvecs`, `svd`, `schur`, `exp`, `log`, `sqrt`, and `cbrt` on `Hermitian(zeros(ComplexF64, 0, 0))`
+  (and `ComplexF32`), as well as `LAPACK.syevr!`, `LAPACK.syev!`, and `LAPACK.syevd!`, should
+  succeed and return empty `0`-element / `0×0` results just as `Symmetric(zeros(0, 0))` and
+  `zeros(ComplexF64, 0, 0)` do.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  Real `LAPACK.syevr!` (`lapack.jl:5550-5562`) and `Symmetric(zeros(0, 0))` handle `0×0`
+  matrices cleanly, and `LAPACK._syevd!` explicitly computes `lda = max(1, stride(A, 2))`
+  at `lapack.jl:5785` before accidentally passing `stride(A, 2)` at line 5800.
+cause: |
+  In `stdlib/LinearAlgebra/src/lapack.jl`:
+  - `syevr!` (lines 5725-5728) sets `ldz = n` (`0`) instead of `ldz = max(1, n)` (or passing
+    `max(1, ldz)` to `ccall`) while allocating `Z = similar(A, $elty, n, ...)`.
+  - `_syev!` (line 5681) passes `stride(A, 2)` instead of `max(1, stride(A, 2))`.
+  - `_syevd!` (line 5785, 5800) computes `lda = max(1, stride(A, 2))` and then passes
+    `stride(A, 2)` instead of `lda` to `ccall`.
+possible_fix: |
+  In `stdlib/LinearAlgebra/src/lapack.jl`:
+  - In complex `syevr!` (line 5726/5749), pass `max(1, ldz)` (or `max(1, stride(Z, 2))`) as
+    `LDZ` to `ZHEEVR`/`CHEEVR` while keeping `Z` sized `(n, ...)`.
+  - In complex `_syev!` (line 5681), pass `max(1, stride(A, 2))` as `LDA`.
+  - In complex `_syevd!` (line 5800), pass the already-computed `lda` instead of `stride(A, 2)`.
+duplicates:
+  issues: []
+  queries:
+    - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "syevr OR ZHEEVR OR CHEEVR OR syev empty OR syevd empty" --limit 10'
+    - 'gh pr list -R JuliaLang/LinearAlgebra.jl --state all --search "syevr OR ZHEEVR OR syev empty OR syevd" --limit 10'
+  notes: |
+    No matching upstream issue or PR found in JuliaLang/LinearAlgebra.jl or JuliaLang/julia.
+    LinearAlgebra.jl PR #1992 only tests non-Hermitian ignored triangles and does not touch
+    empty leading dimensions.
+lean:
+  property: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraHermitianComplexEmptyEigenLapack.ComplexHermitianLapackValid
+  theorem: JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraHermitianComplexEmptyEigenLapack.complexHermitianLapackValid_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraHermitianComplexEmptyEigenLapack.complexHermitianLapackValid_refuted
+    - JuliaLean.Proofs.Bugs.LinalgEmptyInputs.LinearAlgebraHermitianComplexEmptyEigenLapack.complexHermitianLapackValid_reasonable_refuted
+    Sanity & witness theorems: complexHermLapack_nonempty_ok, complexHermLapack_syevr_empty_arg15,
+    complexHermLapack_syev_empty_arg5, complexHermLapack_syevd_empty_arg5 in
+    JuliaLean/Proofs/Bugs/LinalgEmptyInputs.lean.

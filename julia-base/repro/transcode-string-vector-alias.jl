@@ -1,18 +1,13 @@
-io = IOBuffer()
-write(io, "abc")
-v = take!(io)              # take! result: String(v) may reuse its memory
-b = reshape(v, 1, 3)       # a second array sharing v's data
-s = String(v)
-h = hash(s)
-b[1] = UInt8('A')          # write through the other array
-println("s = ", repr(s), ", hash unchanged: ", hash(s) == h)
-
-io = IOBuffer()
+io = IOBuffer(maxsize=3, sizehint=3)
 write(io, "abc")
 v = take!(io)
-w = vec(reshape(v, 1, 3))  # a second Vector sharing v's data
-s1 = String(v)
-resize!(w, 1)
-s2 = String(w)             # creating another String truncates s1
-println("s1 = ", repr(s1), ", s1 === s2: ", s1 === s2)
-(s != "abc" || s1 != "abc") && println("REPRODUCED transcode-string-vector-alias")
+a = reshape(v, 1, :)
+s = String(v)
+before = collect(codeunits(s))
+a[1] = 0x41
+after = collect(codeunits(s))
+println("before = ", repr(String(copy(before))))
+println("after = ", repr(String(copy(after))))
+@assert before == UInt8[0x61, 0x62, 0x63]
+@assert after == UInt8[0x41, 0x62, 0x63]
+println("REPRODUCED transcode-string-vector-alias")

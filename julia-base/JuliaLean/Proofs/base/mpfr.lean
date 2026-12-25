@@ -1,3 +1,6 @@
+import JuliaLean.Reasonable
+import JuliaLean.Proofs.base.mpfr.big_number_contracts
+import JuliaLean.Proofs.base.mpfr.rational_construction
 import JuliaLean.base.mpfr
 import JuliaLean.Registry.Types
 
@@ -9,7 +12,7 @@ BigFloat conversion, arithmetic, comparison and classification, stated by indepe
 
 namespace JuliaLean.Proofs.base.mpfr
 
-namespace Round1
+namespace Layer1
 
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
 
@@ -709,7 +712,7 @@ def AllIEEEFormatsCorrect : Prop :=
   ToFloat16RawCorrect ∧ ToFloat32RawCorrect ∧ ToFloat64RawCorrect ∧
   ToFloat16PublicCorrect ∧ ToFloat32PublicCorrect ∧ ToFloat64PublicCorrect
 
-end Round1
+end Layer1
 
 /-! ## Registry -/
 end JuliaLean.Proofs.base.mpfr
@@ -721,8 +724,8 @@ set_option maxRecDepth 4096
 set_option linter.unusedSimpArgs false
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
-open JuliaLean JuliaLean.base.mpfr JuliaLean.Proofs.base.mpfr.Round1
+namespace JuliaLean.Derived.Topic4.Group3
+open JuliaLean JuliaLean.base.mpfr JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem cls_pack_sign (p : Clong) (v : FP) :
     (pack p v).sign = JInt.wrap .i32 (if v.signbit then -1 else 1) := by
@@ -734,7 +737,7 @@ theorem cls_signbit (x : BigFloat) (hx : ValidBigFloat x) :
   rw [hx.2.1, cls_pack_sign]
   cases x.value.signbit <;> decide
 
-theorem BignumscovMpfr1033V2_proven : JuliaLean.Proofs.base.mpfr.Round1.SignbitValue := by
+theorem BignumscovMpfr1033V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.SignbitValue := by
   exact cls_signbit
 
 theorem cls_finite_exp_lower (x : BigFloat) (hx : ValidBigFloat x)
@@ -809,7 +812,7 @@ theorem cls_isfinite (x : BigFloat) (hx : ValidBigFloat x) :
     isfinite x = (!x.value.isinf && !x.value.isnan) := by
   simp only [isfinite, cls_isinf x hx, cls_isnan x hx]
 
-theorem BignumscovMpfr1129V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IsInfValue := by
+theorem BignumscovMpfr1129V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsInfValue := by
   intro x hx
   rw [cls_isinf x hx]
   cases x.value with
@@ -818,7 +821,7 @@ theorem BignumscovMpfr1129V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IsInfVal
   | zero s => simp only [FP.isinf, NumericEq, Bool.false_eq_true, false_or]
   | finite m e => simp only [FP.isinf, NumericEq, Bool.false_eq_true, false_or]
 
-theorem BignumscovMpfr1133V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IsNaNValue := by
+theorem BignumscovMpfr1133V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsNaNValue := by
   intro x hx
   rw [cls_isnan x hx]
   cases x.value with
@@ -827,7 +830,7 @@ theorem BignumscovMpfr1133V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IsNaNVal
   | zero s => simp only [FP.isnan, NumericLE, NumericLT, NumericEq, Bool.false_eq_true, eq_self, true_or, false_or, not_true_eq_false, and_self]
   | finite m e => simp only [FP.isnan, NumericLE, NumericLT, NumericEq, Bool.false_eq_true, eq_self, true_or, false_or, not_true_eq_false, and_self]
 
-theorem MpfrIsfiniteValue_proven : JuliaLean.Proofs.base.mpfr.Round1.IsFiniteValue := by
+theorem MpfrIsfiniteValue_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsFiniteValue := by
   intro x hx
   rw [cls_isfinite x hx]
   cases x.value with
@@ -847,7 +850,7 @@ theorem cls_numeric_eq_zero (m e : Int) :
     simp only [Int.mul_eq_zero, hp, or_false]
   · simp only [he, ite_false, Int.natCast_one, Int.mul_one]
 
-theorem BignumscovMpfr1141V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IsZeroValue := by
+theorem BignumscovMpfr1141V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsZeroValue := by
   intro x hx
   rw [cls_iszero x hx]
   cases x.value with
@@ -887,7 +890,7 @@ theorem cls_nonneg_sign (x : BigFloat) :
   · have hp : x.sign.val ≥ 0 := by omega
     simp only [hn, hp, decide_true, decide_false, Bool.not_false]
 
-theorem MpfrIspositiveValue_proven : JuliaLean.Proofs.base.mpfr.Round1.IsPositiveValue := by
+theorem MpfrIspositiveValue_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsPositiveValue := by
   intro x hx
   unfold ispositive
   rw [cls_nonneg_sign, cls_signbit x hx, cls_iszero x hx, cls_isnan x hx]
@@ -902,7 +905,7 @@ theorem MpfrIspositiveValue_proven : JuliaLean.Proofs.base.mpfr.Round1.IsPositiv
       cls_numeric_zero_lt]
     omega
 
-theorem MpfrIsnegativeValue_proven : JuliaLean.Proofs.base.mpfr.Round1.IsNegativeValue := by
+theorem MpfrIsnegativeValue_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsNegativeValue := by
   intro x hx
   change (signbit x && !iszero x && !isnan x) = true ↔ _
   rw [cls_signbit x hx, cls_iszero x hx, cls_isnan x hx]
@@ -925,7 +928,7 @@ theorem cls_isnan_typemin (p : Clong) :
   change (specialInfExp == specialNanExp) = false
   decide
 
-theorem BignumscovMpfr1148V2_proven : JuliaLean.Proofs.base.mpfr.Round1.TypemaxUpperBound := by
+theorem BignumscovMpfr1148V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.TypemaxUpperBound := by
   intro p x hp hx
   constructor
   · change (specialInfExp == specialInfExp) = true
@@ -939,7 +942,7 @@ theorem BignumscovMpfr1148V2_proven : JuliaLean.Proofs.base.mpfr.Round1.TypemaxU
     | zero s => simp only [FP.isnan, JuliaLean.base.mpfr.typemax, pack, compareFP] <;> rfl
     | finite m e => simp only [FP.isnan, JuliaLean.base.mpfr.typemax, pack, compareFP] <;> rfl
 
-theorem BignumscovMpfr1149V2_proven : JuliaLean.Proofs.base.mpfr.Round1.TypeminLowerBound := by
+theorem BignumscovMpfr1149V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.TypeminLowerBound := by
   intro p x hp hx
   constructor
   · change (specialInfExp == specialInfExp) = true
@@ -973,7 +976,7 @@ theorem cls_finite_integer (m e : Int) :
   · simp only [he, ite_false, Int.natCast_one, Int.mul_one]
     exact cls_emod_zero_iff_integer m ((2^(-e).toNat : Nat) : Int)
 
-theorem MpfrIsintegerValue_proven : JuliaLean.Proofs.base.mpfr.Round1.IsIntegerValue := by
+theorem MpfrIsintegerValue_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsIntegerValue := by
   intro x hx
   unfold isinteger
   rw [cls_isfinite x hx]
@@ -1031,7 +1034,7 @@ theorem cls_compare_finite_one (m e : Int) :
     1 * ((FP.toRat (.finite m e)).2 : Int)) = _
   rw [Int.mul_one, Int.one_mul]
 
-theorem BignumscovMpfr1142V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IsOneValue := by
+theorem BignumscovMpfr1142V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IsOneValue := by
   intro x hx
   unfold isone cmpSigned
   rw [cls_isnan x hx]
@@ -1061,7 +1064,7 @@ theorem cls_represents_iff_numeric (v : FP) (k : Int) :
       Int.zero_mul]
     exact eq_comm
   | finite m e =>
-    simp only [FPRepresentsInteger, NumericEq, FP.toRat, JuliaLean.Proofs.base.mpfr.Round1.Dyadic,
+    simp only [FPRepresentsInteger, NumericEq, FP.toRat, JuliaLean.Proofs.base.mpfr.Layer1.Dyadic,
       Int.le_refl, ite_true, Int.toNat_zero, Int.pow_zero, Int.mul_one]
 
 theorem cls_isinteger_represents (x : BigFloat) (hx : ValidBigFloat x) :
@@ -1084,15 +1087,15 @@ theorem cls_toRat_den_pos (v : FP) : 0 < v.toRat.2 := by
     · have hp : 0 < (2 : Nat)^(-e).toNat := Nat.pow_pos (by decide)
       simpa only [FP.toRat, he, ite_false] using hp
 
-theorem cls_dyadic_den_pos (m e : Int) : 0 < (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 := by
+theorem cls_dyadic_den_pos (m e : Int) : 0 < (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 := by
   exact cls_toRat_den_pos (.finite m e)
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 /-- A small standard context; the control counterexamples do not inspect numerical bounds. -/
 def ctl_context : Context :=
@@ -1113,7 +1116,7 @@ theorem ctl_tiesUp_setter_rejected (s : Context) :
   rfl
 
 theorem BignumscovMpfr252V2_refuted :
-    ¬ JuliaLean.Proofs.base.mpfr.Round1.SetRoundingObservableCorrect := by
+    ¬ JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingObservableCorrect := by
   intro h
   obtain ⟨m, after, hr, _⟩ := h .NearestTiesAway ctl_context
   have impossible : (Except.error (JlError.methodError "convert") : Jl Mode) = .ok m :=
@@ -1121,7 +1124,7 @@ theorem BignumscovMpfr252V2_refuted :
   cases impossible
 
 theorem BignumscovMpfr253V2_refuted :
-    ¬ JuliaLean.Proofs.base.mpfr.Round1.SetRoundingUpdateCorrect := by
+    ¬ JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingUpdateCorrect := by
   exact BignumscovMpfr252V2_refuted
 
 /-- This callback uses only the global setter and the public getter. -/
@@ -1138,7 +1141,7 @@ theorem ctl_documented_returns_down :
   rfl
 
 theorem BignumscovMpfr254V2_refuted :
-    ¬ JuliaLean.Proofs.base.mpfr.Round1.ScopedSetRoundingDocumentedCorrect := by
+    ¬ JuliaLean.Proofs.base.mpfr.Layer1.ScopedSetRoundingDocumentedCorrect := by
   intro h
   have hr := h RoundingMode ctl_action .Up ctl_context (by decide)
   have impossible : (Except.ok RoundingMode.Up : Jl RoundingMode) = .ok .Down :=
@@ -1146,19 +1149,19 @@ theorem BignumscovMpfr254V2_refuted :
   cases impossible
 
 theorem BignumscovMpfrSetupRoundingV2_refuted :
-    ¬ JuliaLean.Proofs.base.mpfr.Round1.PublicRoundingControlsCorrect := by
+    ¬ JuliaLean.Proofs.base.mpfr.Layer1.PublicRoundingControlsCorrect := by
   intro h
   exact BignumscovMpfr254V2_refuted h.2.2
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
-theorem ri_dyadic_den_pos (m e : Int) : 0 < (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 := by
-  unfold JuliaLean.Proofs.base.mpfr.Round1.Dyadic
+theorem ri_dyadic_den_pos (m e : Int) : 0 < (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 := by
+  unfold JuliaLean.Proofs.base.mpfr.Layer1.Dyadic
   split
   · exact Nat.zero_lt_one
   · exact Nat.two_pow_pos _
@@ -1378,7 +1381,7 @@ theorem ri_round_zero (r : Mode) : roundIntegerRat r 0 1 = 0 := by
   cases r <;> rfl
 
 theorem BignumscovMpfr458V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.RoundBigIntRawCorrect := by
+    JuliaLean.Proofs.base.mpfr.Layer1.RoundBigIntRawCorrect := by
   intro x r s hx hr hs
   rw [ri_round_result]
   rw [ri_public_effective r s hr]
@@ -1395,15 +1398,15 @@ theorem BignumscovMpfr458V2_proven :
   | finite m e =>
       simp only [FP.isnan, FP.isinf, Bool.false_or, Bool.false_eq_true, ite_false,
         RawBigIntRoundingOutcome, hv, JuliaLean.base.gmp.ofInt]
-      exact ri_round_raw_choice (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 r
+      exact ri_round_raw_choice (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 r
         (ri_dyadic_den_pos m e) hr
 
 theorem BignumscovMpfr477V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.RoundAbstractIntegerRawCorrect :=
+    JuliaLean.Proofs.base.mpfr.Layer1.RoundAbstractIntegerRawCorrect :=
   BignumscovMpfr458V2_proven
 
 theorem BignumscovMpfr472V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.UnsafeTruncBigIntCorrect := by
+    JuliaLean.Proofs.base.mpfr.Layer1.UnsafeTruncBigIntCorrect := by
   intro x s hx
   refine ⟨JuliaLean.base.gmp.ofInt (getZPrimitive s x .toZero).value,
     ri_unchecked_result x .toZero s, ?_⟩
@@ -1415,10 +1418,10 @@ theorem BignumscovMpfr472V2_proven :
       rw [getZPrimitive, hv]
       rfl
   | finite m e =>
-      change IntegerChoice .ToZero (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2
+      change IntegerChoice .ToZero (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2
         (getZPrimitive s x .toZero).value
       rw [getZPrimitive, hv]
-      exact ri_round_toZero_choice (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 (ri_dyadic_den_pos m e)
+      exact ri_round_toZero_choice (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 (ri_dyadic_den_pos m e)
 
 theorem ri_outcome_to_public (x : BigFloat) (m : Mode) (r : RoundingMode)
     (result : Jl BigInt) (hmode : toPublic m = .ok r)
@@ -1435,7 +1438,7 @@ theorem ri_public_mode_exists (r : RoundingMode) (hr : PublicMPFRMode r) :
   · exact ⟨.fromZero, rfl, rfl, Or.inr (Or.inr (Or.inr (Or.inr rfl)))⟩
 
 theorem BignumscovMpfr75V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.ModeConversionCorrect := by
+    JuliaLean.Proofs.base.mpfr.Layer1.ModeConversionCorrect := by
   constructor
   · intro r hr
     obtain ⟨m, hm, hback, hpublic⟩ := ri_public_mode_exists r hr
@@ -1455,19 +1458,19 @@ theorem BignumscovMpfr75V2_proven :
   · exact ⟨"invalid MPFR rounding mode code", rfl⟩
 
 theorem BignumscovMpfr76V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.ToZeroModeConversionCorrect := BignumscovMpfr75V2_proven
+    JuliaLean.Proofs.base.mpfr.Layer1.ToZeroModeConversionCorrect := BignumscovMpfr75V2_proven
 
 theorem BignumscovMpfr77V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.UpModeConversionCorrect := BignumscovMpfr75V2_proven
+    JuliaLean.Proofs.base.mpfr.Layer1.UpModeConversionCorrect := BignumscovMpfr75V2_proven
 
 theorem BignumscovMpfr78V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.DownModeConversionCorrect := BignumscovMpfr75V2_proven
+    JuliaLean.Proofs.base.mpfr.Layer1.DownModeConversionCorrect := BignumscovMpfr75V2_proven
 
 theorem BignumscovMpfr79V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.FromZeroModeConversionCorrect := BignumscovMpfr75V2_proven
+    JuliaLean.Proofs.base.mpfr.Layer1.FromZeroModeConversionCorrect := BignumscovMpfr75V2_proven
 
 theorem BignumscovMpfr81V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.PublicModeConversionCorrect := BignumscovMpfr75V2_proven
+    JuliaLean.Proofs.base.mpfr.Layer1.PublicModeConversionCorrect := BignumscovMpfr75V2_proven
 
 theorem ri_toZero_exact (n : Int) (d : Nat) (h : n % (d : Int) = 0) :
     roundIntegerRat .toZero n d * (d : Int) = n := by
@@ -1515,18 +1518,18 @@ theorem ri_zero64_valid : ValidBigFloat ri_zero64 := by
   · decide
 
 theorem BignumscovMpfr467V2_refuted :
-    ¬ JuliaLean.Proofs.base.mpfr.Round1.RoundBigIntPublicCorrect := by
+    ¬ JuliaLean.Proofs.base.mpfr.Layer1.RoundBigIntPublicCorrect := by
   intro h
   have hc := h ri_zero64 .NearestTiesAway ri_nearestContext ri_zero64_valid rfl
   change False at hc
   exact hc
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem ri_toBool_result (x : BigFloat) (s : Context) :
     ((JuliaLean.base.mpfr.toBool x).run s).1 =
@@ -1551,12 +1554,12 @@ theorem ri_one_test (x : BigFloat) (hx : ValidBigFloat x) :
       change (false = true ↔ (1 : Int) = 0)
       decide
   | finite m e =>
-      change decide ((JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 = ((JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 : Int)) = true ↔
-        RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e) (1, 1)
+      change decide ((JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 = ((JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 : Int)) = true ↔
+        RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e) (1, 1)
       simp only [decide_eq_true_eq, RatEq, Int.natCast_one, Int.mul_one, Int.one_mul]
 
 theorem BignumscovMpfr479V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.BigFloatToBoolCorrect := by
+    JuliaLean.Proofs.base.mpfr.Layer1.BigFloatToBoolCorrect := by
   intro x s hx
   rw [ri_toBool_result]
   by_cases hz : iszero x = true
@@ -1584,7 +1587,7 @@ theorem ri_toBigInt_result (x : BigFloat) (s : Context) :
     simp only [hi, Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_false, ite_true] <;> rfl
 
 theorem BignumscovMpfr484V2_proven :
-    JuliaLean.Proofs.base.mpfr.Round1.BigFloatToBigIntCorrect := by
+    JuliaLean.Proofs.base.mpfr.Layer1.BigFloatToBigIntCorrect := by
   intro x s hx
   rw [ri_toBigInt_result]
   by_cases hi : isinteger x = true
@@ -1605,29 +1608,29 @@ theorem BignumscovMpfr484V2_proven :
           FP.toRat, effectiveMode, ri_round_zero, JuliaLean.base.gmp.ofInt,
           FPRepresentsInteger, hv]
     | finite m e =>
-        have hm : (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 % ((JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 : Int) = 0 := by
+        have hm : (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 % ((JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 : Int) = 0 := by
           obtain ⟨k, hk⟩ := hs
           simp only [hv] at hk
-          change RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e) (k, 1) at hk
+          change RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e) (k, 1) at hk
           simp only [RatEq, Int.natCast_one, Int.mul_one] at hk
           apply Int.emod_eq_zero_of_dvd
           exact ⟨k, by rw [Int.mul_comm]; exact hk⟩
         simp only [FP.isnan, FP.isinf, Bool.false_or, Bool.false_eq_true, ite_false,
           FPRepresentsInteger, hv, JuliaLean.base.gmp.ofInt]
-        change (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 * 1 =
-          roundIntegerRat .toZero (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 * ((JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 : Int)
+        change (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 * 1 =
+          roundIntegerRat .toZero (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 * ((JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 : Int)
         rw [Int.mul_one]
-        exact (ri_toZero_exact (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e).2 hm).symm
+        exact (ri_toZero_exact (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).1 (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e).2 hm).symm
   · simp only [hi, ite_false]
     intro hk
     exact hi ((cls_isinteger_represents x hx).mpr hk)
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem ri_ieee_increment_no_discard (r : RoundingMode) (negative : Bool) (kept lost : Nat) :
     ieeeIncrement r negative kept lost 0 = false := by
@@ -1838,12 +1841,12 @@ theorem ri_ieee_increment_choice (r : RoundingMode) (n : Int) (d kept lost : Nat
   have h := ri_ieee_integer_choice r n d hd
   simpa only [ri_ieee_integer, hq, hm, decide_eq_true_eq] using h
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem ri_raw_ieee_spec {T : FTy} (r : Mode) (x : FP) (z : FV T)
     (hr : PublicRawMode r) :
@@ -1873,13 +1876,13 @@ theorem ri_all_ieee_of_generic_public
   · intro x r hx
     exact h .f64 x r hx
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
  theorem cmp_sgn_sub_eq (a b : Int) :
     JuliaLean.base.gmp.sgn (a - b) = 0 ↔ a = b := by
@@ -2183,7 +2186,7 @@ open JuliaLean.Proofs.base.mpfr.Round1
   · change (0 : Nat) < 2 ^ 62
     exact Nat.two_pow_pos _
 
- theorem BignumscovMpfr994V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Round1.BigFloatBigIntCmpTotalOrder := by
+ theorem BignumscovMpfr994V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Layer1.BigFloatBigIntCmpTotalOrder := by
   intro h
   have hc := h cmp_negative_zero (JuliaLean.base.gmp.ofInt 0)
     cmp_negative_zero_valid cmp_integer_zero_valid
@@ -2193,7 +2196,7 @@ open JuliaLean.Proofs.base.mpfr.Round1
   change (0 : Int) = -1 at hb
   omega
 
- theorem BignumscovMpfr998V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Round1.BigFloatSignedCmpTotalOrder := by
+ theorem BignumscovMpfr998V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Layer1.BigFloatSignedCmpTotalOrder := by
   intro h
   have hc := h .i64 cmp_negative_zero (JInt.wrap .i64 0)
     cmp_negative_zero_valid (by unfold SignedLongFamily; decide)
@@ -2203,7 +2206,7 @@ open JuliaLean.Proofs.base.mpfr.Round1
   change (0 : Int) = -1 at hb
   omega
 
- theorem BignumscovMpfr1002V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Round1.CmpUnsignedTotalOrder := by
+ theorem BignumscovMpfr1002V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Layer1.CmpUnsignedTotalOrder := by
   intro h
   have hc := h .u64 cmp_negative_zero (JInt.wrap .u64 0)
     (by unfold JuliaLean.base.gmp.IsCulongMax; decide) cmp_negative_zero_valid
@@ -2213,7 +2216,7 @@ open JuliaLean.Proofs.base.mpfr.Round1
   change (0 : Int) = -1 at hb
   omega
 
- theorem BignumscovMpfr1009V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Round1.CmpIEEETotalOrder := by
+ theorem BignumscovMpfr1009V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Layer1.CmpIEEETotalOrder := by
   intro h
   have hc := h .f64 cmp_negative_zero (Fl.zero false) cmp_negative_zero_valid
   have hz : TotalLT cmp_negative_zero.value (ieeeValue (Fl.zero false : FV .f64)) :=
@@ -2222,7 +2225,7 @@ open JuliaLean.Proofs.base.mpfr.Round1
   change (0 : Int) = -1 at hb
   omega
 
- theorem BignumscovMpfr1014V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Round1.IEEECmpTotalOrder := by
+ theorem BignumscovMpfr1014V2_refuted : ¬ JuliaLean.Proofs.base.mpfr.Layer1.IEEECmpTotalOrder := by
   intro h
   have hc := h .f64 (Fl.zero false) cmp_negative_zero cmp_negative_zero_valid
   have hz : TotalLT cmp_negative_zero.value (ieeeValue (Fl.zero false : FV .f64)) :=
@@ -2231,23 +2234,23 @@ open JuliaLean.Proofs.base.mpfr.Round1
   change (0 : Int) = 1 at hb
   omega
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
- theorem BignumscovMpfr990V2_proven : JuliaLean.Proofs.base.mpfr.Round1.BigFloatEqualityCorrect := by
+ theorem BignumscovMpfr990V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.BigFloatEqualityCorrect := by
   intro x y hx hy
   simpa only [equal, cls_isnan x hx, cls_isnan y hy] using cmp_eq_semantics x.value y.value
 
- theorem BignumscovMpfr991V2_proven : JuliaLean.Proofs.base.mpfr.Round1.BigFloatLessEqualCorrect := by
+ theorem BignumscovMpfr991V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.BigFloatLessEqualCorrect := by
   intro x y hx hy
   simpa only [lessEqual, cls_isnan x hx, cls_isnan y hy] using cmp_le_semantics x.value y.value
 
- theorem BignumscovMpfr992V2_proven : JuliaLean.Proofs.base.mpfr.Round1.BigFloatLessCorrect := by
+ theorem BignumscovMpfr992V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.BigFloatLessCorrect := by
   intro x y hx hy
   simpa only [less, cls_isnan x hx, cls_isnan y hy] using cmp_lt_semantics x.value y.value
 
@@ -2257,7 +2260,7 @@ open JuliaLean.Proofs.base.mpfr.Round1
   cmp_isless_semantics_core x y (cls_isnan x hx) (cls_isnan y hy)
     (cls_signbit x hx) (cls_signbit y hy) hnx hny
 
- theorem BignumscovMpfr897V2_proven : JuliaLean.Proofs.base.mpfr.Round1.MinmaxCorrect := by
+ theorem BignumscovMpfr897V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.MinmaxCorrect := by
   intro x y hx hy
   cases hnx : x.value.isnan with
   | true =>
@@ -2367,13 +2370,13 @@ open JuliaLean.Proofs.base.mpfr.Round1
     ieeeLessEqual x y = true ↔ NumericLE (ieeeValue x) y.value :=
   cmp_ieeeLessEqual_of_extension x y hy (cmp_extension_f64 x)
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem cmp_rat_le_of_eq (a b : Int × Nat) (h : RatEq a b) : RatLe a b := by
   unfold RatEq at h
@@ -2473,13 +2476,13 @@ theorem cmp_iee_nearest_even_of_metric_eq {T : FTy} (q : Int × Nat) (z : FV T)
   · intro y _ hy hne
     exact False.elim (hne (cmp_iee_nearest_metric_unique q z hq hzden hznan hvalue y hy))
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 open JuliaLean.base.gmp (limbMagnitude limbsOfNat)
 
 theorem cls_ieee_nan_result (T : FTy) (x : BigFloat) (r : RoundingMode)
@@ -2674,8 +2677,8 @@ theorem cls_limb_precision_width (x : BigFloat) (hx : ValidBigFloat x) :
   omega
 
 theorem cls_dyadic_scale (m e : Int) (k : Nat) :
-    RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Round1.Dyadic (m * (2 : Int)^k) (e - (k : Int))) := by
-  unfold RatEq JuliaLean.Proofs.base.mpfr.Round1.Dyadic
+    RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic (m * (2 : Int)^k) (e - (k : Int))) := by
+  unfold RatEq JuliaLean.Proofs.base.mpfr.Layer1.Dyadic
   by_cases he : e ≥ 0
   · by_cases hek : e - (k : Int) ≥ 0
     · simp only [he, hek, ite_true, Int.natCast_one, Int.mul_one]
@@ -2781,11 +2784,11 @@ theorem cls_ieee_rounding_total (T : FTy) (x : BigFloat) (d : Clong)
   dsimp only
   exact if_neg (by have h := cls_ieee_discarded_pos T x d hx; omega)
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
-open JuliaLean JuliaLean.base.mpfr JuliaLean.Proofs.base.mpfr.Round1
+namespace JuliaLean.Derived.Topic4.Group3
+open JuliaLean JuliaLean.base.mpfr JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem cls_storage_rat_trans (a b c : Int × Nat) (hb : 0 < b.2)
     (hab : RatEq a b) (hbc : RatEq b c) : RatEq a c := by
@@ -2802,8 +2805,8 @@ theorem cls_storage_rat_trans (a b c : Int × Nat) (hb : 0 < b.2)
       simp only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm]
 
 theorem cls_storage_dyadic_injective (m n e : Int)
-    (h : RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Round1.Dyadic n e)) : m = n := by
-  unfold RatEq JuliaLean.Proofs.base.mpfr.Round1.Dyadic at h
+    (h : RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic n e)) : m = n := by
+  unfold RatEq JuliaLean.Proofs.base.mpfr.Layer1.Dyadic at h
   by_cases he : e ≥ 0
   · simp only [he, ite_true, Int.natCast_one, Int.mul_one] at h
     exact Int.eq_of_mul_eq_mul_right (Int.ne_of_gt (Int.pow_pos (by decide))) h
@@ -2811,7 +2814,7 @@ theorem cls_storage_dyadic_injective (m n e : Int)
     exact Int.eq_of_mul_eq_mul_right (Int.ne_of_gt (Int.pow_pos (by decide))) h
 
 theorem cls_storage_mantissa_of_le (m e k f : Int) (hef : e ≤ f)
-    (h : RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Round1.Dyadic k f)) :
+    (h : RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic k f)) :
     m = k * (2 : Int)^(f-e).toNat := by
   have hs := cls_dyadic_scale k f (f-e).toNat
   have hd : f - ((f-e).toNat : Int) = e := by omega
@@ -2831,7 +2834,7 @@ theorem cls_storage_log2_mul_pow (n k : Nat) (hn : n ≠ 0) :
     omega
 
 theorem cls_storage_exponent_invariant (m e k f : Int) (hm : m ≠ 0) (hk : k ≠ 0)
-    (h : RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Round1.Dyadic k f)) :
+    (h : RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e) (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic k f)) :
     (m.natAbs.log2 + 1 : Int) + e = (k.natAbs.log2 + 1 : Int) + f := by
   by_cases hef : e ≤ f
   · have hv := cls_storage_mantissa_of_le m e k f hef h
@@ -2899,8 +2902,8 @@ theorem cls_storage_signedMag_div_mul (m : Int) (p : Nat) (hd : p ∣ m.natAbs) 
 
 theorem cls_storage_value_exact (x : BigFloat) (hx : ValidBigFloat x)
     (m e : Int) (hv : x.value = .finite m e) :
-    RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e)
-      (JuliaLean.Proofs.base.mpfr.Round1.Dyadic (cls_storage_signedMag (signbit x) (JuliaLean.base.gmp.limbMagnitude x.d))
+    RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e)
+      (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic (cls_storage_signedMag (signbit x) (JuliaLean.base.gmp.limbMagnitude x.d))
         (x.exp.val - ((x.d.length*64 : Nat) : Int))) := by
   have hf := hx.2.2.2.2
   rw [hv] at hf
@@ -2965,12 +2968,12 @@ theorem cls_storage_payload_range (x : BigFloat) (hx : ValidBigFloat x)
   · have hu := cls_limb_magnitude_lt x.d
     simpa only [← Nat.pow_mul, Nat.mul_comm] using hu
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem cls_exp_format_bounds (T : FTy) :
     -1022 ≤ (exponent_min T).val ∧ (exponent_min T).val ≤ -14 ∧
@@ -3057,12 +3060,12 @@ theorem cls_exp_fieldValue (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
     simp only [hn, decide_true, decide_false, Bool.false_eq_true, ite_true, ite_false] <;>
     omega
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 
 
-namespace JuliaLean.ChatGPT.Batch4.Group3
+namespace JuliaLean.Derived.Topic4.Group3
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 open JuliaLean.base.gmp (limbMagnitude)
 
 theorem cls_quant_precision (T : FTy) :
@@ -3147,7 +3150,7 @@ theorem cls_quant_increment_range (q L : Nat) (increment : Bool) (hq : q < 2^L) 
     q + (if increment then 1 else 0) ≤ 2^L := by
   cases increment <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;> omega
 
-end JuliaLean.ChatGPT.Batch4.Group3
+end JuliaLean.Derived.Topic4.Group3
 end
 
 namespace JuliaLean.Proofs.base.mpfr
@@ -3163,9 +3166,9 @@ set_option maxHeartbeats 2000000
 set_option maxRecDepth 4096
 set_option linter.unusedSimpArgs false
 
-open JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Derived.Topic4.Group3
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
+namespace JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
@@ -3407,25 +3410,25 @@ theorem pattern_shl_Int {t : IntTy} (x : JInt t) (c : JInt .i64) (h : 0 ≤ c.va
   simp only [shl_Int, ifelse, le_zero_eq, decide_eq_true_eq, h, ite_true, shl_BitInteger_BitUnsigned,
     pattern_shl_int, pattern_unsigned_count c h]
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
+end JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen
+namespace JuliaLean.Derived.Topic5.Group4.Widen
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
+open JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
 
 theorem Fmt.width_pow (f : Fmt) : 2 ^ f.width = 2 * 2 ^ (f.eb + f.sb) := by
   rw [Fmt.width, show 1 + f.eb + f.sb = f.eb + f.sb + 1 by omega, Nat.pow_succ, Nat.mul_comm]
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen
+end JuliaLean.Derived.Topic5.Group4.Widen
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen.Fl
+namespace JuliaLean.Derived.Topic5.Group4.Widen.Fl
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
-open JuliaLean.ChatGPT.Batch5.Group4.Widen
+open JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
+open JuliaLean.Derived.Topic5.Group4.Widen
 variable {f g : Fmt}
 
 theorem toBits_ofBits {f : Fmt} (v : Nat) : (Fl.ofBits v : Fl f).toBits = v % 2 ^ f.width := rfl
@@ -3460,13 +3463,13 @@ theorem frac_eq {f : Fmt} (x : Fl f) : x.frac = x.magnitude % 2 ^ f.sb := by
   unfold Fl.frac Fl.magnitude
   rw [Nat.add_comm f.eb f.sb, Nat.pow_add, Nat.mod_mul_right_mod]
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen.Fl
+end JuliaLean.Derived.Topic5.Group4.Widen.Fl
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen
+namespace JuliaLean.Derived.Topic5.Group4.Widen
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
+open JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
 
 theorem two_pow_pos_int (n : Nat) : (0 : Int) < ((2 ^ n : Nat) : Int) := by
   have := Nat.pow_pos (n := n) (by decide : 0 < 2); omega
@@ -3628,14 +3631,14 @@ theorem pow_mul_eq (m a b c d : Nat) (h : a + b = c + d) : m * 2 ^ a * 2 ^ b = m
 def magKey (f : Fmt) (M : Nat) : Nat :=
   (M % 2 ^ f.sb + if M / 2 ^ f.sb = 0 then 0 else 2 ^ f.sb) * 2 ^ (M / 2 ^ f.sb - 1)
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen
+end JuliaLean.Derived.Topic5.Group4.Widen
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen.Fl
+namespace JuliaLean.Derived.Topic5.Group4.Widen.Fl
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
-open JuliaLean.ChatGPT.Batch5.Group4.Widen
+open JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
+open JuliaLean.Derived.Topic5.Group4.Widen
 variable {f g : Fmt}
 
 def pack (neg : Bool) (B r : Nat) : Fl f :=
@@ -4063,13 +4066,13 @@ theorem convert_widen_key (hf : (Fmt.Good f)) (hg : (Fmt.Good g)) (hne : (g == f
       fun h => by rw [hxi] at h; exact Bool.noConfusion h,
       fun h => by rw [hxf] at h; exact Bool.noConfusion h⟩
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen.Fl
+end JuliaLean.Derived.Topic5.Group4.Widen.Fl
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen
+namespace JuliaLean.Derived.Topic5.Group4.Widen
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
+open JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
 
 theorem okOf_eq {ε α : Type} {r : Except ε α} {h : ∀ e, r ≠ .error e} {a : α} (hr : r = .ok a) :
     int.okOf r h = a := by
@@ -4094,13 +4097,13 @@ theorem convertFloat_eq (T : FTy) {S : FTy} (x : FV S) :
     exact okOf_eq rfl
   · simp [convertFloat, Fl.convert, Fl.ofBits_toBits]
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen
+end JuliaLean.Derived.Topic5.Group4.Widen
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen.TruncProofs
+namespace JuliaLean.Derived.Topic5.Group4.Widen.TruncProofs
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.IntSupport
+open JuliaLean.Derived.Topic5.Group4.Widen.IntSupport
 
 def mantissaNat {T : FTy} (x : FV T) : Nat :=
   x.frac + if x.expField = 0 then 0 else 2 ^ T.fmt.sb
@@ -4375,13 +4378,13 @@ theorem isnan_iff_mag {T : FTy} (x : FV T) :
       · omega
     exact ⟨he, by rw [hm, he] at hgt; omega⟩
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen.TruncProofs
+end JuliaLean.Derived.Topic5.Group4.Widen.TruncProofs
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen
+namespace JuliaLean.Derived.Topic5.Group4.Widen
 open JuliaLean JuliaLean.C JuliaLean.base JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 open JuliaLean.Promotion.Fl
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.TruncProofs
+open JuliaLean.Derived.Topic5.Group4.Widen.TruncProofs
 
 theorem nat_or_mul_pow (a b k : Nat) (hr : a < 2 ^ k) :
     a ||| b * 2 ^ k = a + b * 2 ^ k := by
@@ -4705,13 +4708,13 @@ theorem decompose_spec (T : FTy) (x : FV T) :
     generalize x.frac + (if x.expField = 0 then 0 else 2 ^ T.fmt.sb) = m
     cases x.signbit <;> split <;> simp
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen
+end JuliaLean.Derived.Topic5.Group4.Widen
 
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 /-- Widening an IEEE operand to Float64 preserves all relevant exact data. -/
 theorem mix_ws_widen_data {T : FTy} (x : FV T) :
@@ -4820,37 +4823,37 @@ theorem mix_ws_ieee_widen_exact {T : FTy} (x : FV T) (hn : x.isnan = false) :
       simp only [hv, hwv, FP.isnan, FP.isinf] at hfn hfi hwfn hwfi <;>
       simp only [hv, hwv, NumericEq] <;> first | simpa only [hv, hwv] using h13 | contradiction
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
-open JuliaLean.Proofs.base.mpfr.Round1
+namespace JuliaLean.Derived.Topic5.Group4
+open JuliaLean.Proofs.base.mpfr.Layer1
 
- theorem BignumscovMpfr1018V2_proven : JuliaLean.Proofs.base.mpfr.Round1.EqualIEEEValue := by
+ theorem BignumscovMpfr1018V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.EqualIEEEValue := by
   intro T x y hx
   exact cmp_equalIEEE_of_extension x y hx (mix_ws_ieee_widen_exact y)
 
- theorem BignumscovMpfr1019V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IEEEEqualValue := by
+ theorem BignumscovMpfr1019V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IEEEEqualValue := by
   intro T x y hy
   exact cmp_ieeeEqual_of_extension x y hy (mix_ws_ieee_widen_exact x)
 
- theorem BignumscovMpfr1023V2_proven : JuliaLean.Proofs.base.mpfr.Round1.LessIEEEValue := by
+ theorem BignumscovMpfr1023V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.LessIEEEValue := by
   intro T x y hx
   exact cmp_lessIEEE_of_extension x y hx (mix_ws_ieee_widen_exact y)
 
- theorem BignumscovMpfr1024V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IEEELessValue := by
+ theorem BignumscovMpfr1024V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IEEELessValue := by
   intro T x y hy
   exact cmp_ieeeLess_of_extension x y hy (mix_ws_ieee_widen_exact x)
 
- theorem BignumscovMpfr1028V2_proven : JuliaLean.Proofs.base.mpfr.Round1.LessEqualIEEEValue := by
+ theorem BignumscovMpfr1028V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.LessEqualIEEEValue := by
   intro T x y hx
   exact cmp_lessEqualIEEE_of_extension x y hx (mix_ws_ieee_widen_exact y)
 
- theorem BignumscovMpfr1029V2_proven : JuliaLean.Proofs.base.mpfr.Round1.IEEELessEqualValue := by
+ theorem BignumscovMpfr1029V2_proven : JuliaLean.Proofs.base.mpfr.Layer1.IEEELessEqualValue := by
   intro T x y hy
   exact cmp_ieeeLessEqual_of_extension x y hy (mix_ws_ieee_widen_exact x)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -4859,10 +4862,10 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 4096
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 theorem cv_finite_den_pos {T : FTy} (z : FV T) (hz : z.isfinite = true) :
     0 < z.toRat.2 := by
@@ -4944,12 +4947,12 @@ theorem cv_exact_choice_except_tiesUp {T : FTy} (q : Int × Nat) (s : Bool)
     exact cmp_rat_le_of_eq _ _ (cv_distance_eq_right (0, 1) _ _ he)
   | NearestTiesUp => exact False.elim (hr rfl)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 theorem cv_distance_symm (a b : Int × Nat) : RatDistance a b = RatDistance b a := by
   have h : a.1 * (b.2 : Int) - b.1 * (a.2 : Int) =
@@ -5041,12 +5044,12 @@ theorem cv_nearest_congr {T : FTy} (a b : Int × Nat) (z : FV T)
   · intro h y hy
     exact (he y hy).mpr (h y hy)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 theorem cv_choice_congr_forward {T : FTy} (r : RoundingMode)
     (a b : Int × Nat) (s : Bool) (z : FV T)
@@ -5085,7 +5088,7 @@ theorem cv_choice_congr {T : FTy} (r : RoundingMode)
   ⟨cv_choice_congr_forward r a b s z ha hb hab,
    cv_choice_congr_forward r b a s z hb ha hab.symm⟩
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
@@ -5094,7 +5097,7 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 4096
 set_option linter.unusedSimpArgs false
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
 
@@ -5127,13 +5130,13 @@ theorem cv_enc_low_bit (T : FTy) (s : Bool) (B q : Nat) :
     simp only [FTy.fmt, half, single, double, Fmt.width,
       Bool.false_eq_true, ite_false, ite_true] <;> omega
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base JuliaLean.base.mpfr JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.ChatGPT.Batch5.Group4.Widen.TruncProofs
+open JuliaLean.Derived.Topic5.Group4.Widen.TruncProofs
 
 theorem cv_pack_binop_bor {s t : IntTy} (x : JInt s) (y : JInt t) :
     int.binop int.bor x y =
@@ -5176,12 +5179,12 @@ theorem cv_pack_increment_bits (T : FTy) (u : JInt T.uintTy) (increment : Bool)
   rw [hv]
   cases increment <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;> omega
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 def cv_diff (T : FTy) (x : BigFloat) : Clong :=
@@ -5237,12 +5240,12 @@ theorem cv_main_range_flags (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
     rw [cls_exp_diff_plus_precision T x hx m e hv]
     exact decide_eq_false (by omega)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 theorem cv_format_relations (T : FTy) :
     1 ≤ T.fmt.sb ∧ 3 ≤ T.fmt.emax ∧ T.fmt.emax ≤ 2047 ∧
@@ -5340,12 +5343,12 @@ theorem cv_rounded_magnitude_bound (T : FTy) (x : BigFloat) (hx : ValidBigFloat 
     rw [hbase, Nat.zero_mul, Nat.zero_add]
     split <;> omega
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 /-- Every magnitude at or below the infinity code decodes with the chosen sign
     and is not a NaN; the endpoint is exactly infinity. -/
@@ -5396,12 +5399,12 @@ theorem cv_ordered_pack (T : FTy) (s : Bool) (M : Nat)
       rw [h, Nat.mul_div_cancel _ hp, Nat.mul_mod_left]
       exact ⟨rfl, rfl⟩
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 theorem cv_scale_exponent (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
@@ -5421,12 +5424,12 @@ theorem cv_scale_exponent (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
   rw [hp] at hlo
   omega
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen
+namespace JuliaLean.Derived.Topic5.Group4.Widen
 open JuliaLean JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem magKey_zero (f : Fmt) : magKey f 0 = 0 := by simp [magKey]
 
@@ -5754,12 +5757,12 @@ theorem magKey_neighbors_tie (f : Fmt) (M : Nat) (n d : Int)
   have hhiabs := Int.natAbs_eq ((magKey f (M + 1) : Int) * d - n)
   rcases hloabs with hloabs | hloabs <;> rcases hhiabs with hhiabs | hhiabs <;> omega
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen
+end JuliaLean.Derived.Topic5.Group4.Widen
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen.Fl
+namespace JuliaLean.Derived.Topic5.Group4.Widen.Fl
 open JuliaLean JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 open JuliaLean.Promotion.Fl
 variable {f : Fmt}
 
@@ -5845,12 +5848,12 @@ theorem finite_magnitude_lt_inf (hf : Fmt.Good f) (x : Fl f) (hx : x.isfinite = 
   unfold key at hb
   cases hs : x.signbit <;> simp only [hs, Bool.false_eq_true, ite_false, ite_true] at hb <;> omega
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen.Fl
+end JuliaLean.Derived.Topic5.Group4.Widen.Fl
 
-namespace JuliaLean.ChatGPT.Batch5.Group4.Widen
+namespace JuliaLean.Derived.Topic5.Group4.Widen
 open JuliaLean JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1
+open JuliaLean.Proofs.base.mpfr.Layer1
 
 theorem metric_infinity_scale (f : Fmt) (hf : Fmt.Good f) :
     (2 ^ (f.bias + 1) : Nat) * Fmt.den f = 2 ^ f.sb * 2 ^ (f.emax - 1) := by
@@ -5893,19 +5896,19 @@ theorem finite_ratLe_key {T : FTy} (x y : FV T)
   obtain ⟨hdx, hrx⟩ := Fl.toRat_key (good_fty T) x hx
   obtain ⟨hdy, hry⟩ := Fl.toRat_key (good_fty T) y hy
   have hD : 0 < Fmt.den T.fmt := Fmt.den_pos _
-  have hright := JuliaLean.ChatGPT.Batch4.Group3.cmp_rat_le_right
+  have hright := JuliaLean.Derived.Topic4.Group3.cmp_rat_le_right
     x.toRat y.toRat (Fl.key y, Fmt.den T.fmt) hdy hD hry
   rw [hright]
   change x.toRat.1 * (Fmt.den T.fmt : Int) ≤ Fl.key y * (x.toRat.2 : Int) ↔ _
   rw [hrx]
   exact Int.mul_le_mul_right (show (0 : Int) < x.toRat.2 by omega)
 
-end JuliaLean.ChatGPT.Batch5.Group4.Widen
+end JuliaLean.Derived.Topic5.Group4.Widen
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 /-- Increasing a normal significand through its final carry has exactly the
@@ -5968,12 +5971,12 @@ theorem cv_main_magnitude_key (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
     rw [hbase, Nat.zero_mul, Nat.zero_add, Nat.pow_zero, Nat.mul_one]
     exact cv_small_key T.fmt _ hr
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 theorem cv_adjacent_keys (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
@@ -6028,12 +6031,12 @@ theorem cv_quotient_remainder (T : FTy) (x : BigFloat) :
   · exact cls_quant_reconstruct _ _
   · exact cls_quant_remainder_bound _ _
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 theorem cv_metric_equal_keys {T : FTy} (y z : FV T)
     (hy : y.isnan = false) (hz : z.isnan = false)
@@ -6049,20 +6052,20 @@ theorem cv_metric_equal_keys {T : FTy} (y z : FV T)
   have hd := Widen.Fmt.den_pos T.fmt
   exact Int.eq_of_mul_eq_mul_right (a := (Widen.Fmt.den T.fmt : Int)) (by omega) h2
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 /-- All nearest comparisons, including both infinities, reduce to integer
     absolute distances in one common denominator. -/
@@ -6093,12 +6096,12 @@ theorem cv_nearest_key {T : FTy} (z : FV T) (hz : z.isnan = false)
   · intro h y hy
     exact (he y hy).mpr (h y hy)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 def cv_lower_integer (s : Bool) (q : Nat) : Int :=
@@ -6192,12 +6195,12 @@ theorem cv_interval_scale (lo n lower upper : Int) (K step : Nat)
       _ = ((lo+1)*(step : Int))*(K : Int) := by simp only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm]
       _ ≤ upper*(K : Int) := Int.mul_le_mul_of_nonneg_right hright hKi
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
 /-- A common positive grid scale factors out of each integer rounding error. -/
 theorem ch_scaled_error (i n : Int) (K step : Nat) :
@@ -6344,12 +6347,12 @@ theorem ch_fromZero_positive (n i : Int) (K : Nat) (hn : 0 < n)
   · exact ⟨hK, hpos.2⟩
   · omega
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 /-- The two adjacent magnitude encodings can be put in numerical order for
@@ -6387,17 +6390,17 @@ theorem cv_main_ordered_endpoints (T : FTy) (x : BigFloat) (hx : ValidBigFloat x
       rw [he]
       simpa only [cls_storage_signedMag, ite_true] using hp.2.2.1
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
 
 
 set_option Elab.async false
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 set_option maxHeartbeats 500000
@@ -6635,13 +6638,13 @@ theorem ext_low_output_data (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
     have h := ext_min_subnormal_data T (signbit x)
     exact ⟨h.1, h.2.1.trans hs, h.2.2⟩
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 set_option maxHeartbeats 1000000
@@ -6714,13 +6717,13 @@ theorem exc_key_le_finite {T : FTy} (z : FV T) (hz : z.isfinite = true)
   simpa only [Int.natCast_mul, Int.mul_assoc] using
     (Int.mul_le_mul_right (b := n) (c := Widen.Fl.key z*(K : Int)) hD)
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 /-- A valid high-exponent payload lies beyond the infinity metric endpoint
@@ -6751,12 +6754,12 @@ theorem exc_high_scaled_bound (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
           simp only [exc_infKey, Nat.mul_assoc, Nat.mul_comm, Nat.mul_left_comm]
     _ ≤ limbMagnitude x.d * 2^(cv_base T x) := Nat.mul_le_mul hA hpow
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 open JuliaLean.base.gmp (limbMagnitude)
 
 def uf_inc (r : RoundingMode) (s : Bool) : Bool :=
@@ -6822,14 +6825,14 @@ theorem uf_payload_half (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
 theorem uf_scaled_input (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
     (m e : Int) (hv : x.value = .finite m e)
     (hlo : x.exp.val - 1 - (exponent_min T).val + (precision_Type_default T).val < 0) :
-    RatEq (JuliaLean.Proofs.base.mpfr.Round1.Dyadic m e)
+    RatEq (JuliaLean.Proofs.base.mpfr.Layer1.Dyadic m e)
       (cls_storage_signedMag (signbit x) (limbMagnitude x.d),
         2^uf_shift T x*Widen.Fmt.den T.fmt) := by
   have hs := cls_storage_value_exact x hx m e hv
   have hb := uf_shift_bound T x hlo
   rw [hb.2] at hs
   have hneg : ¬ -((uf_shift T x+(T.fmt.bias+T.fmt.sb-1) : Nat) : Int) ≥ 0 := by omega
-  simpa only [JuliaLean.Proofs.base.mpfr.Round1.Dyadic, hneg, ite_false,
+  simpa only [JuliaLean.Proofs.base.mpfr.Layer1.Dyadic, hneg, ite_false,
     Int.neg_neg, Int.toNat_natCast, Nat.pow_add, Widen.Fmt.den] using hs
 
 theorem uf_zero_point (T : FTy) (s : Bool) :
@@ -6855,14 +6858,1493 @@ theorem uf_low_result_point (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
   · simp only [ite_true, uf_selected, h]
     rfl
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
 
-namespace JuliaLean.ChatGPT.Batch5.Group4
+namespace JuliaLean.Derived.Topic5.Group4
 open JuliaLean JuliaLean.base.float JuliaLean.base.mpfr
 open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
-open JuliaLean.Proofs.base.mpfr.Round1 JuliaLean.ChatGPT.Batch4.Group3
+open JuliaLean.Proofs.base.mpfr.Layer1 JuliaLean.Derived.Topic4.Group3
 
-end JuliaLean.ChatGPT.Batch5.Group4
+end JuliaLean.Derived.Topic5.Group4
+
+namespace JuliaLean.Proofs.base.mpfr.AppendSectionE
+
+open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
+open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Proofs.base.mpfr.Layer1
+open JuliaLean.Derived.Topic4.Group3 JuliaLean.Derived.Topic5.Group4
+open JuliaLean.base.gmp (limbMagnitude)
+
+private theorem ordered_le_key {T : FTy} (x y : FV T)
+    (hx : x.isnan = false) (hy : y.isnan = false) :
+    IEELe x y ↔ Widen.Fl.key x ≤ Widen.Fl.key y := by
+  cases hxi : x.isinf with
+  | false =>
+    have hxf := cv_finite_of_ordered x hx hxi
+    cases hyi : y.isinf with
+    | false =>
+      have hyf := cv_finite_of_ordered y hy hyi
+      simpa only [IEELe, hxi, hyi, Bool.false_eq_true, ite_false] using
+        Widen.finite_ratLe_key x y hxf hyf
+    | true =>
+      have hb := Widen.Fl.finite_key_lt_inf (Widen.good_fty T) x hxf
+      rw [Widen.Fl.inf_key_eq (Widen.good_fty T) y hyi]
+      cases hs : y.signbit
+      · simp only [IEELe, hxi, hyi, hs, Bool.false_eq_true, ↓reduceIte, eq_self, true_iff]
+        exact Int.le_of_lt hb.2
+      · simp only [IEELe, hxi, hyi, hs, Bool.false_eq_true, Bool.true_eq_false,
+          ↓reduceIte, false_iff]
+        exact Int.not_le_of_gt hb.1
+  | true =>
+    have hxk := Widen.Fl.inf_key_eq (Widen.good_fty T) x hxi
+    cases hyi : y.isinf with
+    | false =>
+      have hyf := cv_finite_of_ordered y hy hyi
+      have hb := Widen.Fl.finite_key_lt_inf (Widen.good_fty T) y hyf
+      rw [hxk]
+      cases hs : x.signbit
+      · simp only [IEELe, hxi, hyi, hs, Bool.false_eq_true, ↓reduceIte,
+          false_and, or_false, false_iff]
+        exact Int.not_le_of_gt hb.2
+      · simp only [IEELe, hxi, hyi, hs, Bool.false_eq_true, ↓reduceIte, eq_self,
+          false_and, or_false, true_iff]
+        exact Int.le_of_lt hb.1
+    | true =>
+      have hyk := Widen.Fl.inf_key_eq (Widen.good_fty T) y hyi
+      have hp : (0 : Int) < (exc_infKey T : Int) :=
+        Int.ofNat_lt.mpr (exc_infKey_pos T)
+      have h : -(exc_infKey T : Int) < (exc_infKey T : Int) := by omega
+      change Widen.Fl.key x = (if x.signbit then -(exc_infKey T : Int) else ↑(exc_infKey T)) at hxk
+      change Widen.Fl.key y = (if y.signbit then -(exc_infKey T : Int) else ↑(exc_infKey T)) at hyk
+      rw [hxk, hyk]
+      cases hs : x.signbit <;> cases ht : y.signbit <;>
+        simp [IEELe, hxi, hyi, hs, ht, Int.le_of_lt h, Int.not_le_of_gt h]
+
+private theorem dyadic_fraction (m : Int) (a b : Nat) :
+    RatEq (Dyadic m ((a : Int) - (b : Int)))
+      (m * ((2 ^ a : Nat) : Int), 2 ^ b) := by
+  by_cases h : (a : Int) - (b : Int) ≥ 0
+  · have he : ((a : Int) - (b : Int)).toNat + b = a := by omega
+    simp only [Layer1.Dyadic, h, ite_true, RatEq, Int.natCast_pow, Int.natCast_one,
+      Int.mul_one]
+    change m * (2 : Int) ^ ((a : Int) - (b : Int)).toNat * (2 : Int) ^ b =
+      m * (2 : Int) ^ a
+    rw [Int.mul_assoc, ← Int.pow_add, he]
+  · have he : a + (-((a : Int) - (b : Int))).toNat = b := by omega
+    simp only [Layer1.Dyadic, h, ite_false, RatEq, Int.natCast_pow]
+    rw [Int.mul_assoc, ← Int.pow_add, he]
+
+private theorem scaled_input (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
+    (m e : Int) (hv : x.value = .finite m e)
+    (hlo : 0 ≤ x.exp.val - 1 - (exponent_min T).val +
+      (precision_Type_default T).val) :
+    RatEq (Dyadic m e)
+      (cls_storage_signedMag (signbit x) (limbMagnitude x.d) *
+        ((2 ^ cv_base T x : Nat) : Int),
+        2 ^ cv_discard T x * Widen.Fmt.den T.fmt) := by
+  have hs := cls_storage_value_exact x hx m e hv
+  have hscale := cv_scale_exponent T x hx m e hv hlo
+  have hlen := cls_ieee_len_lt_width T x (cv_diff T x) hx
+  change cv_len T x < x.d.length * 64 at hlen
+  have hexp : x.exp.val - ((x.d.length * 64 : Nat) : Int) =
+      (cv_base T x : Int) -
+        ((cv_discard T x + (T.fmt.bias + T.fmt.sb - 1) : Nat) : Int) := by
+    unfold cv_discard
+    omega
+  rw [hexp] at hs
+  have hd := dyadic_fraction
+    (cls_storage_signedMag (signbit x) (limbMagnitude x.d))
+    (cv_base T x) (cv_discard T x + (T.fmt.bias + T.fmt.sb - 1))
+  have h := cmp_rat_eq_trans _ _ _ (ri_dyadic_den_pos _ _) hs hd
+  simpa only [Nat.pow_add, Widen.Fmt.den] using h
+
+private theorem ieee_le_scaled {T : FTy} (z : FV T) (hz : z.isnan = false)
+    (n : Int) (K : Nat)
+    (hlo : -(exc_infKey T : Int) * (K : Int) < n)
+    (hhi : n < (exc_infKey T : Int) * (K : Int)) :
+    IEELeExact z (n, K * Widen.Fmt.den T.fmt) ↔
+      Widen.Fl.key z * (K : Int) ≤ n := by
+  cases hi : z.isinf with
+  | false =>
+    simpa only [IEELeExact, hi, Bool.false_eq_true, ite_false] using
+      exc_finite_le_key z (cv_finite_of_ordered z hz hi) n K
+  | true =>
+    have hk := Widen.Fl.inf_key_eq (Widen.good_fty T) z hi
+    change Widen.Fl.key z =
+      if z.signbit then -(exc_infKey T : Int) else (exc_infKey T : Int) at hk
+    rw [hk]
+    cases hs : z.signbit
+    · simp [IEELeExact, hi, hs, Int.not_le_of_gt hhi]
+    · simp [IEELeExact, hi, hs, Int.le_of_lt hlo]
+
+private theorem scaled_le_ieee {T : FTy} (z : FV T) (hz : z.isnan = false)
+    (n : Int) (K : Nat)
+    (hlo : -(exc_infKey T : Int) * (K : Int) < n)
+    (hhi : n < (exc_infKey T : Int) * (K : Int)) :
+    ExactLeIEE (n, K * Widen.Fmt.den T.fmt) z ↔
+      n ≤ Widen.Fl.key z * (K : Int) := by
+  cases hi : z.isinf with
+  | false =>
+    simpa only [ExactLeIEE, hi, Bool.false_eq_true, ite_false] using
+      exc_key_le_finite z (cv_finite_of_ordered z hz hi) n K
+  | true =>
+    have hk := Widen.Fl.inf_key_eq (Widen.good_fty T) z hi
+    change Widen.Fl.key z =
+      if z.signbit then -(exc_infKey T : Int) else (exc_infKey T : Int) at hk
+    rw [hk]
+    cases hs : z.signbit
+    · simp [ExactLeIEE, hi, hs, Int.le_of_lt hhi]
+    · simp [ExactLeIEE, hi, hs, Int.not_le_of_gt hlo]
+
+private theorem exact_choice {T : FTy} (q : Int × Nat) (s : Bool)
+    (z : FV T) (hq : 0 < q.2) (hzn : z.isnan = false)
+    (hzi : z.isinf = false) (hzs : z.signbit = s)
+    (heq : RatEq z.toRat q) (r : RoundingMode) :
+    IEEFiniteChoice r q s z := by
+  by_cases hr : r = .NearestTiesUp
+  · subst r
+    have hm : RatEq (IEEMetricValue z) q := by
+      simpa only [IEEMetricValue, hzi, Bool.false_eq_true, ite_false] using heq
+    refine ⟨hzn, hzs, hq, cmp_iee_nearest_of_metric_eq q z hm, ?_⟩
+    intro y hy hnear
+    have he := cmp_iee_nearest_metric_unique q z hq
+      (cv_metric_den_pos z hzn) hzn hm y hnear
+    apply (ordered_le_key y z hy hzn).mpr
+    exact Int.le_of_eq (cv_metric_equal_keys y z hy hzn he)
+  · exact cv_exact_choice_except_tiesUp q s z hq hzn hzi hzs heq r hr
+
+private theorem grid_choice {T : FTy} (r : RoundingMode) (s : Bool)
+    (lower upper z : FV T)
+    (hlower : lower.isnan = false) (hupper : upper.isnan = false)
+    (hz : z.isnan = false) (hzs : z.signbit = s)
+    (lo n i : Int) (K step : Nat) (hK : 0 < K) (hstep : 0 < step)
+    (hn0 : n ≠ 0) (hsign : decide (n < 0) = s)
+    (hlo : lo * (K : Int) < n) (hhi : n < (lo + 1) * (K : Int))
+    (hkeyL : Widen.Fl.key lower = lo * (step : Int))
+    (hkeyU : Widen.Fl.key upper = (lo + 1) * (step : Int))
+    (hkeyz : Widen.Fl.key z = i * (step : Int))
+    (hgap : ∀ y : FV T, y.isnan = false →
+      Widen.Fl.key y ≤ lo * (step : Int) ∨
+        (lo + 1) * (step : Int) ≤ Widen.Fl.key y)
+    (hisel : i = lo ∨ i = lo + 1)
+    (hparity : z.toBits % 2 = i.natAbs % 2)
+    (hchoice : IntegerChoice r n K i) :
+    IEEFiniteChoice r (n * (step : Int), K * Widen.Fmt.den T.fmt) s z := by
+  have hKi : (0 : Int) < K := by omega
+  have hsi : (0 : Int) < step := by omega
+  have hL : (lo * (step : Int)) * (K : Int) < n * (step : Int) := by
+    simpa only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm] using
+      Int.mul_lt_mul_of_pos_right hlo hsi
+  have hU : n * (step : Int) < ((lo + 1) * (step : Int)) * (K : Int) := by
+    simpa only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm] using
+      Int.mul_lt_mul_of_pos_right hhi hsi
+  have hLb := (Widen.Fl.notnan_key_bounds (Widen.good_fty T) lower hlower).1
+  have hUb := (Widen.Fl.notnan_key_bounds (Widen.good_fty T) upper hupper).2
+  change -(exc_infKey T : Int) ≤ Widen.Fl.key lower at hLb
+  change Widen.Fl.key upper ≤ (exc_infKey T : Int) at hUb
+  rw [hkeyL] at hLb
+  rw [hkeyU] at hUb
+  have hmin : -(exc_infKey T : Int) * (K : Int) < n * (step : Int) :=
+    Int.lt_of_le_of_lt (Int.mul_le_mul_of_nonneg_right hLb (by omega)) hL
+  have hmax : n * (step : Int) < (exc_infKey T : Int) * (K : Int) :=
+    Int.lt_of_lt_of_le hU (Int.mul_le_mul_of_nonneg_right hUb (by omega))
+  have hdown : IntegerChoice .Down n K i →
+      IEEFloor (n * (step : Int), K * Widen.Fmt.den T.fmt) z := by
+    intro hc
+    have hieq : i = lo := by
+      rcases hisel with hi | hi
+      · exact hi
+      · have hh := hc.2.1
+        rw [hi] at hh
+        omega
+    have hk : Widen.Fl.key z = lo * (step : Int) := by rw [hkeyz, hieq]
+    refine ⟨(ieee_le_scaled z hz _ K hmin hmax).mpr ?_, ?_⟩
+    · rw [hk]
+      exact Int.le_of_lt hL
+    · intro y hy hle
+      apply (ordered_le_key y z hy hz).mpr
+      have hyq := (ieee_le_scaled y hy _ K hmin hmax).mp hle
+      rcases hgap y hy with hyl | hyu
+      · rw [hk]
+        exact hyl
+      · have hm := Int.mul_le_mul_of_nonneg_right hyu (show (0 : Int) ≤ K by omega)
+        omega
+  have hup : IntegerChoice .Up n K i →
+      IEECeil (n * (step : Int), K * Widen.Fmt.den T.fmt) z := by
+    intro hc
+    have hieq : i = lo + 1 := by
+      rcases hisel with hi | hi
+      · have hh := hc.2.2
+        rw [hi] at hh
+        omega
+      · exact hi
+    have hk : Widen.Fl.key z = (lo + 1) * (step : Int) := by rw [hkeyz, hieq]
+    refine ⟨(scaled_le_ieee z hz _ K hmin hmax).mpr ?_, ?_⟩
+    · rw [hk]
+      exact Int.le_of_lt hU
+    · intro y hy hle
+      apply (ordered_le_key z y hz hy).mpr
+      have hyq := (scaled_le_ieee y hy _ K hmin hmax).mp hle
+      rcases hgap y hy with hyl | hyu
+      · have hm := Int.mul_le_mul_of_nonneg_right hyl (show (0 : Int) ≤ K by omega)
+        omega
+      · rw [hk]
+        exact hyu
+  have hnear : IntegerNearest n K i →
+      IEENearest (n * (step : Int), K * Widen.Fmt.den T.fmt) z := by
+    intro hint
+    apply ch_nearest_key z hz (lo * (step : Int)) ((lo + 1) * (step : Int))
+      (n * (step : Int)) K hK (Int.le_of_lt hL) (Int.le_of_lt hU)
+    · rw [hkeyz, ch_scaled_error, ch_scaled_error]
+      exact Nat.mul_le_mul_right step (hint.2 lo)
+    · rw [hkeyz, ch_scaled_error, ch_scaled_error]
+      exact Nat.mul_le_mul_right step (hint.2 (lo + 1))
+    · exact hgap
+  have hrival : ∀ y : FV T, y.isnan = false →
+      IEENearest (n * (step : Int), K * Widen.Fmt.den T.fmt) y →
+      ∃ j : Int, Widen.Fl.key y = j * (step : Int) := by
+    intro y hy hnearY
+    have h := ch_nearest_rival_key lower upper y hlower hupper hy
+      (lo * (step : Int)) ((lo + 1) * (step : Int)) (n * (step : Int))
+      K hK (Int.le_of_lt hL) (Int.le_of_lt hU) hkeyL hkeyU hgap hnearY
+    rcases h with h | h
+    · exact ⟨lo, h⟩
+    · exact ⟨lo + 1, h⟩
+  refine ⟨hz, hzs, Nat.mul_pos hK (Widen.Fmt.den_pos _), ?_⟩
+  cases r with
+  | Down => exact hdown hchoice
+  | Up => exact hup hchoice
+  | ToZero =>
+    cases s with
+    | false =>
+      have hn : 0 < n := by
+        simp only [decide_eq_false_iff_not] at hsign
+        omega
+      exact hdown (ch_toZero_positive n i K hn hchoice)
+    | true =>
+      have hn : n < 0 := decide_eq_true_eq.mp hsign
+      exact hup (ch_toZero_negative n i K hn hchoice)
+  | FromZero =>
+    cases s with
+    | false =>
+      have hn : 0 < n := by
+        simp only [decide_eq_false_iff_not] at hsign
+        omega
+      exact hup (ch_fromZero_positive n i K hn hchoice)
+    | true =>
+      have hn : n < 0 := decide_eq_true_eq.mp hsign
+      exact hdown (ch_fromZero_negative n i K hn hchoice)
+  | Nearest =>
+    refine ⟨hnear hchoice.2.1, ?_⟩
+    intro y hy hynear hne
+    obtain ⟨j, hykey⟩ := hrival y hy hynear
+    have hj := ch_integer_nearest_of_rival z y hz hy n i j K step hstep
+      hkeyz hykey hchoice.2.1 hynear
+    have hji : j ≠ i := by
+      intro he
+      have hk : Widen.Fl.key y = Widen.Fl.key z := by rw [hykey, he, hkeyz]
+      exact hne (ch_metric_eq_of_key y z hy hz hk)
+    have hiEven := hchoice.2.2 j hji hj
+    rw [hparity]
+    have ha := Int.natAbs_eq i
+    rcases ha with ha | ha <;> omega
+  | NearestTiesAway =>
+    refine ⟨hnear hchoice.2.1, ?_⟩
+    intro y hy hynear
+    obtain ⟨j, hykey⟩ := hrival y hy hynear
+    have hj := ch_integer_nearest_of_rival z y hz hy n i j K step hstep
+      hkeyz hykey hchoice.2.1 hynear
+    apply (ch_zero_distance_key y z hy hz).mpr
+    rw [hykey, hkeyz, Int.natAbs_mul, Int.natAbs_mul, Int.natAbs_natCast]
+    exact Nat.mul_le_mul_right step (hchoice.2.2 j hj)
+  | NearestTiesUp =>
+    refine ⟨hnear hchoice.2.1, ?_⟩
+    intro y hy hynear
+    obtain ⟨j, hykey⟩ := hrival y hy hynear
+    have hj := ch_integer_nearest_of_rival z y hz hy n i j K step hstep
+      hkeyz hykey hchoice.2.1 hynear
+    apply (ordered_le_key y z hy hz).mpr
+    rw [hykey, hkeyz]
+    exact Int.mul_le_mul_of_nonneg_right (hchoice.2.2 j hj) (by omega)
+
+private theorem unsigned_nonnegative {T : FTy} (x : JInt T.uintTy) : 0 ≤ x.val := by
+  have h := x.property.1
+  have hm : T.uintTy.min = 0 := by cases T <;> rfl
+  simpa only [hm] using h
+
+private theorem unsigned_pattern {T : FTy} (x : JInt T.uintTy) :
+    Widen.TruncProofs.pattern x = x.val.toNat :=
+  Widen.TruncProofs.pattern_of_nonneg x (unsigned_nonnegative x)
+
+private theorem encoding_range (T : FTy) (z : Int)
+    (h0 : 0 ≤ z) (h1 : z < ((2 ^ T.fmt.width : Nat) : Int)) :
+    T.uintTy.min ≤ z ∧ z ≤ T.uintTy.max := by
+  cases T <;>
+    simp only [FTy.fmt, FTy.uintTy, half, single, double, Fmt.width,
+      IntTy.min, IntTy.max, IntTy.signed, IntTy.bits, Bool.false_eq_true, ite_false]
+      at * <;> omega
+
+private theorem encoding_promote_range (T : FTy) (z : Int)
+    (h0 : 0 ≤ z) (h1 : z < ((2 ^ T.fmt.width : Nat) : Int)) :
+    (T.uintTy.promote .i64).min ≤ z ∧ z ≤ (T.uintTy.promote .i64).max := by
+  cases T
+  · change -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807
+    change z < 65536 at h1
+    omega
+  · change -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807
+    change z < 4294967296 at h1
+    omega
+  · change 0 ≤ z ∧ z ≤ 18446744073709551615
+    change z < 18446744073709551616 at h1
+    omega
+
+private theorem small_mixed_bor (T : FTy) (x : JInt T.uintTy) (y : JInt .i64)
+    (hy0 : 0 ≤ y.val) (v : Nat)
+    (hxw : x.val.toNat < 2 ^ T.fmt.width)
+    (hyw : y.val.toNat < 2 ^ T.fmt.width)
+    (hvw : v < 2 ^ T.fmt.width)
+    (hv : x.val.toNat ||| y.val.toNat = v) :
+    (JuliaLean.base.int.remT T.uintTy
+      (JuliaLean.base.int.binop JuliaLean.base.int.bor x y)).val.toNat = v := by
+  let P := T.uintTy.promote .i64
+  have hx0 := unsigned_nonnegative x
+  have hxP : P.min ≤ x.val ∧ x.val ≤ P.max :=
+    encoding_promote_range T x.val hx0 (by omega)
+  have hyP : P.min ≤ y.val ∧ y.val ≤ P.max :=
+    encoding_promote_range T y.val hy0 (by omega)
+  have hvP : P.min ≤ (v : Int) ∧ (v : Int) ≤ P.max :=
+    encoding_promote_range T (v : Int) (by omega) (by omega)
+  have hvT : T.uintTy.min ≤ (v : Int) ∧ (v : Int) ≤ T.uintTy.max :=
+    encoding_range T (v : Int) (by omega) (by omega)
+  have hp : Widen.TruncProofs.pattern
+      (JuliaLean.base.int.binop JuliaLean.base.int.bor x y) = v := by
+    rw [cv_pack_binop_bor, Widen.TruncProofs.pattern_bor,
+      cv_pack_rem_pattern P x hx0 hxP, cv_pack_rem_pattern P y hy0 hyP]
+    exact hv
+  have hval : (JuliaLean.base.int.binop JuliaLean.base.int.bor x y).val = v := by
+    rw [Widen.TruncProofs.val_eq_wrap_pattern, hp]
+    exact wrapInt_of_inRange P (v : Int) hvP
+  rw [Widen.TruncProofs.remT_val, hval, wrapInt_of_inRange T.uintTy (v : Int) hvT]
+  rfl
+
+private def exponentSignWord (T : FTy) (s : Bool) : JInt T.uintTy :=
+  JuliaLean.base.int.shl_Int (JuliaLean.base.int.ofBool T.uintTy s) (exponent_bits T)
+
+private theorem two_pow_eb_lt_width (T : FTy) :
+    2 ^ T.fmt.eb < (2 : Nat) ^ T.fmt.width := by
+  apply Nat.pow_lt_pow_right (by decide)
+  unfold Fmt.width
+  omega
+
+private theorem exponentSignWord_value (T : FTy) (s : Bool) :
+    (exponentSignWord T s).val.toNat = if s then 2 ^ T.fmt.eb else 0 := by
+  have he : (exponent_bits T).val = (T.fmt.eb : Int) := by cases T <;> decide
+  have hwidth : T.uintTy.bits = T.fmt.width := (cv_format_relations T).2.2.2.2
+  have hsval : (JuliaLean.base.int.ofBool T.uintTy s).val.toNat = if s then 1 else 0 := by
+    cases T <;> cases s <;> decide
+  rw [← unsigned_pattern (exponentSignWord T s), exponentSignWord,
+    Widen.TruncProofs.pattern_shl_Int _ _ (by rw [he]; omega),
+    unsigned_pattern, hsval, he, Int.toNat_natCast, hwidth]
+  cases s
+  · simp only [Bool.false_eq_true, ite_false, Nat.zero_mul, Nat.zero_mod]
+  · simp only [ite_true, Nat.one_mul, Nat.mod_eq_of_lt (two_pow_eb_lt_width T)]
+
+private theorem signed_exponent_value (T : FTy) (s : Bool) (E : JInt .i64)
+    (hE0 : 0 ≤ E.val) (hE : E.val.toNat < 2 ^ T.fmt.eb) :
+    (JuliaLean.base.int.remT T.uintTy (JuliaLean.base.int.binop JuliaLean.base.int.bor
+      (exponentSignWord T s) E)).val.toNat =
+      (if s then 2 ^ T.fmt.eb else 0) + E.val.toNat := by
+  have hpow := two_pow_eb_lt_width T
+  let B : Nat := (if s then 2 ^ T.fmt.eb else 0) + E.val.toNat
+  have hB : B < 2 ^ (T.fmt.eb + 1) := by
+    unfold B
+    rw [Nat.pow_succ]
+    split <;> omega
+  have hBw : B < 2 ^ T.fmt.width := by
+    have hle : T.fmt.eb + 1 ≤ T.fmt.width := by unfold Fmt.width; omega
+    exact Nat.lt_of_lt_of_le hB (Nat.pow_le_pow_right (by decide) hle)
+  apply small_mixed_bor T (exponentSignWord T s) E hE0 B
+  · rw [exponentSignWord_value]
+    split
+    · exact hpow
+    · exact Nat.two_pow_pos _
+  · exact Nat.lt_trans hE hpow
+  · exact hBw
+  · rw [exponentSignWord_value]
+    cases s
+    · simp only [B, Bool.false_eq_true, ite_false, Nat.zero_or, Nat.zero_add]
+    · change 2 ^ T.fmt.eb ||| E.val.toNat = 2 ^ T.fmt.eb + E.val.toNat
+      rw [Nat.or_comm, Widen.TruncProofs.nat_or_pow _ _ hE, Nat.add_comm]
+
+private theorem append_significand (T : FTy) (b q : JInt T.uintTy) (B : Nat)
+    (hb : b.val.toNat = B) (hB : B < 2 ^ (T.fmt.eb + 1))
+    (hq : q.val.toNat < 2 ^ T.fmt.sb) :
+    (JuliaLean.base.int.remT T.uintTy (JuliaLean.base.int.binop JuliaLean.base.int.bor
+      (JuliaLean.base.int.shl_Int b (significand_bits T)) q)).val.toNat =
+      q.val.toNat + B * 2 ^ T.fmt.sb := by
+  let c := JuliaLean.base.int.shl_Int b (significand_bits T)
+  have hwidth : T.uintTy.bits = T.fmt.width := (cv_format_relations T).2.2.2.2
+  have hsbits : (significand_bits T).val = (T.fmt.sb : Int) := by cases T <;> decide
+  have hproduct : B * 2 ^ T.fmt.sb < 2 ^ T.fmt.width := by
+    have h := Nat.mul_lt_mul_of_pos_right hB (Nat.two_pow_pos T.fmt.sb)
+    have he : T.fmt.eb + 1 + T.fmt.sb = T.fmt.width := by unfold Fmt.width; omega
+    rw [← Nat.pow_add, he] at h
+    exact h
+  have hc : c.val.toNat = B * 2 ^ T.fmt.sb := by
+    rw [← unsigned_pattern c]
+    change Widen.TruncProofs.pattern
+      (JuliaLean.base.int.shl_Int b (significand_bits T)) = _
+    rw [Widen.TruncProofs.pattern_shl_Int _ _ (by rw [hsbits]; omega),
+      unsigned_pattern b, hb, hsbits, Int.toNat_natCast, hwidth,
+      Nat.mod_eq_of_lt hproduct]
+  change (JuliaLean.base.int.remT T.uintTy
+    (JuliaLean.base.int.binop JuliaLean.base.int.bor c q)).val.toNat = _
+  rw [cv_pack_bor_same, ← unsigned_pattern, Widen.TruncProofs.pattern_bor,
+    unsigned_pattern c, unsigned_pattern q, hc, Nat.or_comm,
+    Widen.nat_or_mul_pow _ _ _ hq]
+
+private theorem ieee_representation_value (T : FTy) (s : Bool)
+    (E : JInt .i64) (q : JInt T.uintTy)
+    (hE0 : 0 ≤ E.val) (hE : E.val.toNat < 2 ^ T.fmt.eb)
+    (hq : q.val.toNat < 2 ^ T.fmt.sb) :
+    (ieee754_representation T s E q).val.toNat =
+      (if s then 2 ^ (T.fmt.eb + T.fmt.sb) else 0) +
+        E.val.toNat * 2 ^ T.fmt.sb + q.val.toNat := by
+  have hB : (if s then 2 ^ T.fmt.eb else 0) + E.val.toNat < 2 ^ (T.fmt.eb + 1) := by
+    rw [Nat.pow_succ]
+    split <;> omega
+  have h := append_significand T _ q _ (signed_exponent_value T s E hE0 hE) hB hq
+  change (ieee754_representation T s E q).val.toNat = _ at h
+  rw [h, Nat.add_mul, Nat.add_comm q.val.toNat]
+  cases s
+  · simp
+  · simp only [eq_self, ite_true, ← Nat.pow_add]
+
+private theorem main_result_point (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
+    (m e : Int) (hv : x.value = .finite m e) (r : RoundingMode)
+    (hhi : x.exp.val - 1 ≤ (exponent_max T).val)
+    (hlo : 0 ≤ x.exp.val - 1 - (exponent_min T).val +
+      (precision_Type_default T).val) :
+    toIEEE T x r = cv_point T (signbit x)
+      (cv_base T x * 2 ^ T.fmt.sb + cv_rounded T x r) := by
+  let E := JInt.wrap .i64 (max (cv_diff T x).val 0 +
+    if decide ((cv_diff T x).val ≥ 0) then 1 else 0)
+  let q := JInt.wrap T.uintTy ((cv_kept T x % 2 ^ T.fmt.sb : Nat) : Int)
+  let u := ieee754_representation T (signbit x) E q
+  let inc := ieeeIncrement r (signbit x) (cv_kept T x) (cv_lost T x)
+    (2 ^ cv_discard T x)
+  have hE := cv_field_value T x hx m e hv hhi
+  have hq := cv_significand_value T (cv_kept T x)
+  have hu : u.val.toNat =
+      (if signbit x then 2 ^ (T.fmt.eb + T.fmt.sb) else 0) +
+        (cv_base T x * 2 ^ T.fmt.sb + cv_kept T x) := by
+    rw [ieee_representation_value T (signbit x) E q hE.1 hE.2.2
+      (by rw [hq]; exact Nat.mod_lt _ (Nat.two_pow_pos _)), hE.2.1, hq]
+    rw [Nat.add_assoc, cv_masked_base T x hx m e hv]
+  have hb : u.val.toNat + (if inc then 1 else 0) < 2 ^ T.uintTy.bits := by
+    have hm := cv_rounded_magnitude_bound T x hx m e hv r hhi
+    have he : T.fmt.emax < 2 ^ T.fmt.eb := by
+      unfold Fmt.emax
+      have hp := Nat.two_pow_pos T.fmt.eb
+      omega
+    have hpm := Nat.mul_lt_mul_of_pos_right he (Nat.two_pow_pos T.fmt.sb)
+    rw [← Nat.pow_add] at hpm
+    have hw : 2 ^ T.uintTy.bits = 2 * 2 ^ (T.fmt.eb + T.fmt.sb) := by
+      rw [(cv_format_relations T).2.2.2.2]
+      exact Widen.Fmt.width_pow T.fmt
+    rw [hu, hw]
+    change cv_base T x * 2 ^ T.fmt.sb +
+      (cv_kept T x + if inc then 1 else 0) ≤ T.fmt.emax * 2 ^ T.fmt.sb at hm
+    split <;> omega
+  obtain ⟨hz, hi, hn, _⟩ := cv_finite_classification x hx m e hv
+  obtain ⟨hh, hl⟩ := cv_main_range_flags T x hx m e hv hhi hlo
+  unfold cv_diff at hl
+  have ht := cls_ieee_truncated_eq T x (cv_diff T x) hx
+  have htotal := cls_ieee_rounding_total T x (cv_diff T x) hx
+  dsimp only [cv_diff] at ht htotal
+  simp only [toIEEE, hz, hi, hn, hh, hl, Bool.not_false,
+    Bool.true_and, Bool.false_and, Bool.and_true, Bool.and_false,
+    eq_self, Bool.false_eq_true, Bool.false_or, ite_false, ite_true]
+  rw [ht, htotal]
+  change Fl.ofBits ((u + JInt.wrap T.uintTy (if inc then 1 else 0)).val.toNat) = _
+  rw [cv_pack_increment_bits T u inc hb, hu]
+  unfold cv_point
+  change Fl.ofBits
+      (((if signbit x then 2 ^ (T.fmt.eb + T.fmt.sb) else 0) +
+        (cv_base T x * 2 ^ T.fmt.sb + cv_kept T x)) + (if inc then 1 else 0)) =
+    Fl.ofBits ((if signbit x then 2 ^ (T.fmt.eb + T.fmt.sb) else 0) +
+      (cv_base T x * 2 ^ T.fmt.sb + (cv_kept T x + if inc then 1 else 0)))
+  rw [Nat.add_assoc, Nat.add_assoc]
+
+private theorem signed_magnitude_sign (s : Bool) (A : Nat) (hA : 0 < A) :
+    decide (cls_storage_signedMag s A < 0) = s := by
+  cases s <;>
+    simp only [cls_storage_signedMag, Bool.false_eq_true, ite_false, ite_true,
+      decide_eq_false_iff_not, decide_eq_true_eq] <;> omega
+
+private theorem signed_magnitude_nonzero (s : Bool) (A : Nat) (hA : 0 < A) :
+    cls_storage_signedMag s A ≠ 0 := by
+  intro h
+  have hh := cv_signedMag_abs s A
+  rw [h, Int.natAbs_zero] at hh
+  omega
+
+private theorem main_integer_choice (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
+    (m e : Int) (hv : x.value = .finite m e) (r : RoundingMode) :
+    IntegerChoice r (cls_storage_signedMag (signbit x) (limbMagnitude x.d))
+      (2 ^ cv_discard T x) (cls_storage_signedMag (signbit x) (cv_rounded T x r)) := by
+  have hA := (cls_storage_payload_range x hx m e hv).1
+  have hpos : 0 < limbMagnitude x.d := Nat.lt_of_lt_of_le (Nat.two_pow_pos _) hA
+  have hs := signed_magnitude_sign (signbit x) (limbMagnitude x.d) hpos
+  have h := ri_ieee_integer_choice r
+    (cls_storage_signedMag (signbit x) (limbMagnitude x.d))
+    (2 ^ cv_discard T x) (Nat.two_pow_pos _)
+  unfold ri_ieee_integer at h
+  rw [cv_signedMag_abs, hs] at h
+  exact h
+
+private theorem main_correct (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
+    (m e : Int) (hv : x.value = .finite m e) (r : RoundingMode)
+    (hhi : x.exp.val - 1 ≤ (exponent_max T).val)
+    (hlo : 0 ≤ x.exp.val - 1 - (exponent_min T).val +
+      (precision_Type_default T).val) :
+    IEEEConversion r x.value (toIEEE T x r) := by
+  let A := limbMagnitude x.d
+  let K := 2 ^ cv_discard T x
+  let step := 2 ^ cv_base T x
+  let n := cls_storage_signedMag (signbit x) A
+  let i := cls_storage_signedMag (signbit x) (cv_rounded T x r)
+  let M := cv_base T x * 2 ^ T.fmt.sb + cv_kept T x
+  let z := toIEEE T x r
+  have hK : 0 < K := Nat.two_pow_pos _
+  have hstep : 0 < step := Nat.two_pow_pos _
+  have hA : 0 < A := Nat.lt_of_lt_of_le (Nat.two_pow_pos _)
+    (cls_storage_payload_range x hx m e hv).1
+  have hs := (cv_finite_classification x hx m e hv).2.2.2
+  have hresult : z = cv_point T (signbit x)
+      (cv_base T x * 2 ^ T.fmt.sb + cv_rounded T x r) :=
+    main_result_point T x hx m e hv r hhi hlo
+  have hmagbound := cv_rounded_magnitude_bound T x hx m e hv r hhi
+  have hdata := cv_ordered_pack T (signbit x)
+    (cv_base T x * 2 ^ T.fmt.sb + cv_rounded T x r) hmagbound
+  have hzs : z.signbit = signbit x := by rw [hresult]; exact hdata.1
+  have hzm : z.magnitude = cv_base T x * 2 ^ T.fmt.sb + cv_rounded T x r := by
+    rw [hresult]
+    exact hdata.2.1
+  have hzn : z.isnan = false := by rw [hresult]; exact hdata.2.2.1
+  have hzk : Widen.Fl.key z = i * (step : Int) := by
+    change cls_storage_signedMag z.signbit (Widen.magKey T.fmt z.magnitude) = _
+    rw [hzs, hzm, cv_main_magnitude_key T x hx m e hv r]
+    exact cls_storage_signedMag_mul (signbit x) (cv_rounded T x r) step
+  have hscaled := scaled_input T x hx m e hv hlo
+  change RatEq (Dyadic m e) (n * (step : Int), K * Widen.Fmt.den T.fmt) at hscaled
+  have hqpos : 0 < (K * Widen.Fmt.den T.fmt) := Nat.mul_pos hK (Widen.Fmt.den_pos _)
+  have htarget : IEEFiniteChoice r
+      (n * (step : Int), K * Widen.Fmt.den T.fmt) (signbit x) z := by
+    by_cases hlost : cv_lost T x = 0
+    · have hrounded : cv_rounded T x r = cv_kept T x := by
+        have hi := ri_ieee_increment_exact r (signbit x) (cv_kept T x)
+          (2 ^ cv_discard T x) (Nat.two_pow_pos _)
+        simp only [cv_rounded, hlost, hi, Bool.false_eq_true, ite_false, Nat.add_zero]
+      have hindex := cv_left_index_lt_inf T x hx m e hv hhi
+      have hzi : z.isinf = false := by
+        have hi := hdata.2.2.2
+        have hresult0 := hresult
+        rw [hrounded] at hi hresult0
+        have hne : M ≠ T.fmt.emax * 2 ^ T.fmt.sb := Nat.ne_of_lt hindex
+        apply Bool.eq_false_iff.mpr
+        intro hh
+        exact hne (hi.mp ((congrArg (fun w : FV T => w.isinf) hresult0).symm.trans hh))
+      have hzf := cv_finite_of_ordered z hzn hzi
+      have hdecomp := (cv_quotient_remainder T x).1
+      rw [hlost, Nat.add_zero] at hdecomp
+      have hn : n = cls_storage_signedMag (signbit x) (cv_kept T x) * (K : Int) := by
+        change cls_storage_signedMag (signbit x) (limbMagnitude x.d) = _
+        rw [hdecomp]
+        exact cls_storage_signedMag_mul (signbit x) (cv_kept T x) K
+      have hnum : n * (step : Int) = Widen.Fl.key z * (K : Int) := by
+        rw [hn, hzk]
+        change cls_storage_signedMag (signbit x) (cv_kept T x) * (K : Int) * (step : Int) =
+          cls_storage_signedMag (signbit x) (cv_rounded T x r) * (step : Int) * (K : Int)
+        rw [hrounded]
+        simp only [Int.mul_assoc, Int.mul_comm, Int.mul_left_comm]
+      have hrat := Widen.Fl.toRat_key (Widen.good_fty T) z hzf
+      have hscale : RatEq (Widen.Fl.key z, Widen.Fmt.den T.fmt)
+          (n * (step : Int), K * Widen.Fmt.den T.fmt) := by
+        unfold RatEq
+        dsimp only
+        rw [hnum]
+        simp only [Int.natCast_mul, Int.mul_assoc]
+      have heq := cmp_rat_eq_trans z.toRat
+        (Widen.Fl.key z, Widen.Fmt.den T.fmt) _ (Widen.Fmt.den_pos _) hrat.2 hscale
+      exact exact_choice _ _ z hqpos hzn hzi hzs heq r
+    · have hrem := cv_quotient_remainder T x
+      have hinterval := cv_signed_quotient_interval (signbit x) A K
+        (cv_kept T x) (cv_lost T x) hK hrem.1 (by omega) hrem.2
+      obtain ⟨lower, upper, hln, hun, hlk, huk⟩ :=
+        cv_main_ordered_endpoints T x hx m e hv hhi
+      have hadj := cv_adjacent_keys T x hx m e hv
+      have hgap : ∀ y : FV T, y.isnan = false →
+          Widen.Fl.key y ≤ cv_lower_integer (signbit x) (cv_kept T x) * (step : Int) ∨
+            (cv_lower_integer (signbit x) (cv_kept T x) + 1) * (step : Int) ≤ Widen.Fl.key y := by
+        intro y _
+        exact cv_signed_key_gap_scaled T (signbit x) M (cv_kept T x) step hadj.1 hadj.2 y
+      have hisel : i = cv_lower_integer (signbit x) (cv_kept T x) ∨
+          i = cv_lower_integer (signbit x) (cv_kept T x) + 1 := by
+        have selectEndpoint (s b : Bool) (q : Nat) :
+            cls_storage_signedMag s (q + if b then 1 else 0) = cv_lower_integer s q ∨
+            cls_storage_signedMag s (q + if b then 1 else 0) = cv_lower_integer s q + 1 := by
+          cases s <;> cases b
+          · exact Or.inl (by simp [cv_lower_integer, cls_storage_signedMag])
+          · exact Or.inr (by simp [cv_lower_integer, cls_storage_signedMag])
+          · apply Or.inr
+            simp [cv_lower_integer, cls_storage_signedMag, Int.natCast_add] <;> omega
+          · exact Or.inl (by simp [cv_lower_integer, cls_storage_signedMag])
+        exact selectEndpoint (signbit x)
+          (ieeeIncrement r (signbit x) (cv_kept T x) (cv_lost T x) (2 ^ cv_discard T x))
+          (cv_kept T x)
+      have hparity : z.toBits % 2 = i.natAbs % 2 := by
+        change z.toBits % 2 =
+          (cls_storage_signedMag (signbit x) (cv_rounded T x r)).natAbs % 2
+        rw [cv_signedMag_abs, hresult]
+        exact cv_enc_low_bit T (signbit x) (cv_base T x) (cv_rounded T x r)
+      exact grid_choice r (signbit x) lower upper z hln hun hzn hzs
+        (cv_lower_integer (signbit x) (cv_kept T x)) n i K step hK hstep
+        (signed_magnitude_nonzero (signbit x) A hA)
+        (signed_magnitude_sign (signbit x) A hA)
+        hinterval.1 hinterval.2 hlk huk hzk hgap hisel hparity
+        (main_integer_choice T x hx m e hv r)
+  rw [hv]
+  change IEEFiniteChoice r (Dyadic m e) (decide (m < 0)) z
+  rw [← hs]
+  exact cv_choice_congr_forward r _ _ (signbit x) z hqpos
+    (ri_dyadic_den_pos m e) hscaled.symm htarget
+
+private theorem low_point_data (T : FTy) (s : Bool) (k : Nat) (hk : k ≤ 1) :
+    let z := cv_point T s k
+    z.isnan = false ∧ z.signbit = s ∧
+      Widen.Fl.key z = cls_storage_signedMag s k := by
+  have hP := Nat.two_pow_pos T.fmt.sb
+  have hE := (cv_format_relations T).2.1
+  have hM : k ≤ T.fmt.emax * 2 ^ T.fmt.sb := by
+    have hp := Nat.mul_pos (show 0 < T.fmt.emax by omega) hP
+    omega
+  have hd := cv_ordered_pack T s k hM
+  refine ⟨hd.2.2.1, hd.1, ?_⟩
+  change cls_storage_signedMag (cv_point T s k).signbit
+    (Widen.magKey T.fmt (cv_point T s k).magnitude) = _
+  unfold cv_point
+  rw [hd.1, hd.2.1, cv_small_key T.fmt k (by omega)]
+
+private theorem low_correct (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
+    (m e : Int) (hv : x.value = .finite m e) (r : RoundingMode)
+    (hlo : x.exp.val - 1 - (exponent_min T).val +
+      (precision_Type_default T).val < 0) :
+    IEEEConversion r x.value (toIEEE T x r) := by
+  let A := limbMagnitude x.d
+  let K := 2 ^ uf_shift T x
+  let n := cls_storage_signedMag (signbit x) A
+  let i := cls_storage_signedMag (signbit x) (uf_selected r (signbit x))
+  let z := toIEEE T x r
+  have hK : 0 < K := Nat.two_pow_pos _
+  obtain ⟨hA, hhalf⟩ := uf_payload_half T x hx m e hv hlo
+  have hAK : A < K := by omega
+  have hs := (ext_finite_flags x hx m e hv).2.2.2
+  have hresult : z = cv_point T (signbit x) (uf_selected r (signbit x)) :=
+    uf_low_result_point T x hx m e hv r hlo
+  have hselected : uf_selected r (signbit x) ≤ 1 := by unfold uf_selected; split <;> omega
+  have hdata := low_point_data T (signbit x) (uf_selected r (signbit x)) hselected
+  have hzn : z.isnan = false := by rw [hresult]; exact hdata.1
+  have hzs : z.signbit = signbit x := by rw [hresult]; exact hdata.2.1
+  have hzk : Widen.Fl.key z = i := by rw [hresult]; exact hdata.2.2
+  have hzero := low_point_data T (signbit x) 0 (by omega)
+  have hone := low_point_data T (signbit x) 1 (by omega)
+  have hendpoints : ∃ lower upper : FV T,
+      lower.isnan = false ∧ upper.isnan = false ∧
+      Widen.Fl.key lower = cv_lower_integer (signbit x) 0 ∧
+      Widen.Fl.key upper = cv_lower_integer (signbit x) 0 + 1 := by
+    cases hsb : signbit x with
+    | false =>
+      refine ⟨cv_point T false 0, cv_point T false 1, ?_, ?_, ?_, ?_⟩
+      · simpa only [hsb] using hzero.1
+      · simpa only [hsb] using hone.1
+      · simpa [hsb, cv_lower_integer, cls_storage_signedMag] using hzero.2.2
+      · simpa [hsb, cv_lower_integer, cls_storage_signedMag] using hone.2.2
+    | true =>
+      refine ⟨cv_point T true 1, cv_point T true 0, ?_, ?_, ?_, ?_⟩
+      · simpa only [hsb] using hone.1
+      · simpa only [hsb] using hzero.1
+      · simpa [hsb, cv_lower_integer, cls_storage_signedMag] using hone.2.2
+      · simpa [hsb, cv_lower_integer, cls_storage_signedMag] using hzero.2.2
+  obtain ⟨lower, upper, hln, hun, hlk, huk⟩ := hendpoints
+  have hinterval := cv_signed_quotient_interval (signbit x) A K 0 A hK
+    (by simp) hA hAK
+  have hk0 : Widen.magKey T.fmt 0 = 0 * 1 := by
+    simpa only [Nat.zero_mul] using Widen.magKey_zero T.fmt
+  have hk1 : Widen.magKey T.fmt (0 + 1) = (0 + 1) * 1 := by
+    have hP := Nat.two_pow_pos T.fmt.sb
+    simpa only [Nat.zero_add, Nat.one_mul] using cv_small_key T.fmt 1 (by omega)
+  have hgap : ∀ y : FV T, y.isnan = false →
+      Widen.Fl.key y ≤ cv_lower_integer (signbit x) 0 * (1 : Int) ∨
+        (cv_lower_integer (signbit x) 0 + 1) * (1 : Int) ≤ Widen.Fl.key y := by
+    intro y _
+    exact cv_signed_key_gap_scaled T (signbit x) 0 0 1 hk0 hk1 y
+  have hisel : i = cv_lower_integer (signbit x) 0 ∨
+      i = cv_lower_integer (signbit x) 0 + 1 := by
+    unfold i cls_storage_signedMag cv_lower_integer uf_selected
+    cases hsb : signbit x <;>
+      simp only [hsb, Bool.false_eq_true, ite_false, ite_true] <;>
+      split <;> simp
+  have hparity : z.toBits % 2 = i.natAbs % 2 := by
+    change z.toBits % 2 =
+      (cls_storage_signedMag (signbit x) (uf_selected r (signbit x))).natAbs % 2
+    rw [cv_signedMag_abs, hresult]
+    simpa only [cv_point, Nat.zero_mul, Nat.zero_add] using
+      cv_enc_low_bit T (signbit x) 0 (uf_selected r (signbit x))
+  have hg := grid_choice r (signbit x) lower upper z hln hun hzn hzs
+    (cv_lower_integer (signbit x) 0) n i K 1 hK (by decide)
+    (signed_magnitude_nonzero (signbit x) A hA)
+    (signed_magnitude_sign (signbit x) A hA)
+    hinterval.1 hinterval.2
+    (by simpa only [Int.natCast_one, Int.mul_one] using hlk)
+    (by simpa only [Int.natCast_one, Int.mul_one] using huk)
+    (by simpa only [Int.natCast_one, Int.mul_one] using hzk)
+    hgap hisel hparity (uf_integer_choice r (signbit x) A K hA hhalf)
+  have htarget : IEEFiniteChoice r (n, K * Widen.Fmt.den T.fmt) (signbit x) z := by
+    simpa only [Int.natCast_one, Int.mul_one] using hg
+  have hscaled := uf_scaled_input T x hx m e hv hlo
+  rw [hv]
+  change IEEFiniteChoice r (Dyadic m e) (decide (m < 0)) z
+  rw [← hs]
+  exact cv_choice_congr_forward r _ _ (signbit x) z
+    (Nat.mul_pos hK (Widen.Fmt.den_pos _)) (ri_dyadic_den_pos m e)
+    hscaled.symm htarget
+
+private theorem infinity_data (T : FTy) (s : Bool) :
+    (exc_infinity T s).isnan = false ∧
+      (exc_infinity T s).isinf = true ∧
+      (exc_infinity T s).signbit = s ∧
+      Widen.Fl.key (exc_infinity T s) =
+        (if s then -(exc_infKey T : Int) else (exc_infKey T : Int)) := by
+  have hd := ext_inf_data T s
+  have hi := cls_ieee_inf_bits T s
+  refine ⟨hd.1, hi.1, hd.2.1, ?_⟩
+  have h : (exc_infinity T s).isinf = true := hi.1
+  have hs : (exc_infinity T s).signbit = s := hd.2.1
+  simpa only [hs, exc_infKey] using Widen.Fl.inf_key_eq (Widen.good_fty T) _ h
+
+private theorem limit_data (T : FTy) (s : Bool) :
+    (exc_limit T s).isnan = false ∧
+      (exc_limit T s).isfinite = true ∧
+      (exc_limit T s).signbit = s ∧
+      Widen.Fl.key (exc_limit T s) =
+        (if s then -(exc_limitKey T : Int) else (exc_limitKey T : Int)) := by
+  have hd := ext_omega_data T s
+  have hf := ext_omega_bits T s
+  refine ⟨hd.1, hf.1, hd.2.1, ?_⟩
+  unfold Widen.Fl.key exc_limit
+  rw [hd.2.1, hd.2.2]
+  rfl
+
+private theorem high_positive_floor (T : FTy) (n : Int) (K : Nat) (hK : 0 < K)
+    (hn : (exc_infKey T : Int) * (K : Int) ≤ n) :
+    IEEFloor (n, K * Widen.Fmt.den T.fmt) (exc_limit T false) := by
+  have hd := limit_data T false
+  have hzi := Widen.Fl.isinf_of_finite hd.2.1
+  have hk : Widen.Fl.key (exc_limit T false) = (exc_limitKey T : Int) := hd.2.2.2
+  have hL : (exc_limitKey T : Int) * (K : Int) <
+      (exc_infKey T : Int) * (K : Int) :=
+    Int.mul_lt_mul_of_pos_right (by have h := exc_limitKey_lt T; omega) (by omega)
+  refine ⟨?_, ?_⟩
+  · simp only [IEELeExact, hzi, Bool.false_eq_true, ite_false]
+    apply (exc_finite_le_key _ hd.2.1 n K).mpr
+    rw [hk]
+    omega
+  · intro y hy hle
+    cases hi : y.isinf with
+    | false =>
+      have hf := cv_finite_of_ordered y hy hi
+      apply (ordered_le_key y _ hy hd.1).mpr
+      rw [hk]
+      exact (exc_finite_key_bounds y hf).2
+    | true =>
+      have hs : y.signbit = true := by
+        simpa only [IEELeExact, hi, ite_true] using hle
+      simp only [IEELe, hi, hs, ite_true, true_or]
+
+private theorem high_positive_ceil (T : FTy) (n : Int) (K : Nat) (hK : 0 < K)
+    (hn : (exc_infKey T : Int) * (K : Int) ≤ n) :
+    IEECeil (n, K * Widen.Fmt.den T.fmt) (exc_infinity T false) := by
+  have hd := infinity_data T false
+  have hL : (exc_limitKey T : Int) * (K : Int) <
+      (exc_infKey T : Int) * (K : Int) :=
+    Int.mul_lt_mul_of_pos_right (by have h := exc_limitKey_lt T; omega) (by omega)
+  refine ⟨?_, ?_⟩
+  · simp only [ExactLeIEE, hd.2.1, hd.2.2.1, ite_true]
+  · intro y hy hle
+    cases hi : y.isinf with
+    | false =>
+      have hf := cv_finite_of_ordered y hy hi
+      have hb := (exc_finite_key_bounds y hf).2
+      have hmul := Int.mul_le_mul_of_nonneg_right hb (show (0 : Int) ≤ K by omega)
+      have hle' : RatLe (n, K * Widen.Fmt.den T.fmt) y.toRat := by
+        simpa only [ExactLeIEE, hi, Bool.false_eq_true, ite_false] using hle
+      have hn' := (exc_key_le_finite y hf n K).mp hle'
+      omega
+    | true =>
+      have hs : y.signbit = false := by
+        simpa only [ExactLeIEE, hi, ite_true] using hle
+      simp only [IEELe, hd.2.1, hd.2.2.1, hi, hs, ite_true,
+        Bool.false_eq_true, false_or, true_and]
+
+private theorem high_negative_floor (T : FTy) (n : Int) (K : Nat) (hK : 0 < K)
+    (hn : n ≤ -(exc_infKey T : Int) * (K : Int)) :
+    IEEFloor (n, K * Widen.Fmt.den T.fmt) (exc_infinity T true) := by
+  have hd := infinity_data T true
+  have hL : -(exc_infKey T : Int) * (K : Int) <
+      -(exc_limitKey T : Int) * (K : Int) :=
+    Int.mul_lt_mul_of_pos_right (by have h := exc_limitKey_lt T; omega) (by omega)
+  refine ⟨?_, ?_⟩
+  · simp only [IEELeExact, hd.2.1, hd.2.2.1, ite_true]
+  · intro y hy hle
+    cases hi : y.isinf with
+    | false =>
+      have hf := cv_finite_of_ordered y hy hi
+      have hb := (exc_finite_key_bounds y hf).1
+      have hmul := Int.mul_le_mul_of_nonneg_right hb (show (0 : Int) ≤ K by omega)
+      have hle' : RatLe y.toRat (n, K * Widen.Fmt.den T.fmt) := by
+        simpa only [IEELeExact, hi, Bool.false_eq_true, ite_false] using hle
+      have hn' := (exc_finite_le_key y hf n K).mp hle'
+      omega
+    | true =>
+      have hs : y.signbit = true := by
+        simpa only [IEELeExact, hi, ite_true] using hle
+      simp only [IEELe, hi, hs, ite_true, true_or]
+
+private theorem high_negative_ceil (T : FTy) (n : Int) (K : Nat) (hK : 0 < K)
+    (hn : n ≤ -(exc_infKey T : Int) * (K : Int)) :
+    IEECeil (n, K * Widen.Fmt.den T.fmt) (exc_limit T true) := by
+  have hd := limit_data T true
+  have hzi := Widen.Fl.isinf_of_finite hd.2.1
+  have hk : Widen.Fl.key (exc_limit T true) = -(exc_limitKey T : Int) := hd.2.2.2
+  have hL : -(exc_infKey T : Int) * (K : Int) <
+      -(exc_limitKey T : Int) * (K : Int) :=
+    Int.mul_lt_mul_of_pos_right (by have h := exc_limitKey_lt T; omega) (by omega)
+  refine ⟨?_, ?_⟩
+  · simp only [ExactLeIEE, hzi, Bool.false_eq_true, ite_false]
+    apply (exc_key_le_finite _ hd.2.1 n K).mpr
+    rw [hk]
+    omega
+  · intro y hy hle
+    cases hi : y.isinf with
+    | false =>
+      have hf := cv_finite_of_ordered y hy hi
+      apply (ordered_le_key _ y hd.1 hy).mpr
+      rw [hk]
+      exact (exc_finite_key_bounds y hf).1
+    | true =>
+      have hs : y.signbit = false := by
+        simpa only [ExactLeIEE, hi, ite_true] using hle
+      simp only [IEELe, hzi, hi, hs, Bool.false_eq_true, ite_false, ite_true]
+
+private theorem high_nearest (T : FTy) (s : Bool) (n : Int) (K : Nat) (hK : 0 < K)
+    (hn : if s then n ≤ -(exc_infKey T : Int) * (K : Int)
+      else (exc_infKey T : Int) * (K : Int) ≤ n) :
+    IEENearest (n, K * Widen.Fmt.den T.fmt) (exc_infinity T s) ∧
+      ∀ y : FV T, y.isnan = false →
+        IEENearest (n, K * Widen.Fmt.den T.fmt) y →
+        Widen.Fl.key y = Widen.Fl.key (exc_infinity T s) := by
+  have hd := infinity_data T s
+  constructor
+  · apply (cv_nearest_key _ hd.1 n K hK).mpr
+    intro y hy
+    have hb := Widen.Fl.notnan_key_bounds (Widen.good_fty T) y hy
+    change -(exc_infKey T : Int) ≤ Widen.Fl.key y ∧
+      Widen.Fl.key y ≤ (exc_infKey T : Int) at hb
+    rw [hd.2.2.2]
+    cases s with
+    | false =>
+      simp only [Bool.false_eq_true, ite_false] at hn ⊢
+      have hm := Int.mul_le_mul_of_nonneg_right hb.2 (show (0 : Int) ≤ K by omega)
+      have ha := Int.natAbs_eq ((exc_infKey T : Int) * (K : Int) - n)
+      have hay := Int.natAbs_eq (Widen.Fl.key y * (K : Int) - n)
+      rcases ha with ha | ha <;> rcases hay with hay | hay <;> omega
+    | true =>
+      simp only [eq_self, ite_true] at hn ⊢
+      have hm := Int.mul_le_mul_of_nonneg_right hb.1 (show (0 : Int) ≤ K by omega)
+      have ha := Int.natAbs_eq (-(exc_infKey T : Int) * (K : Int) - n)
+      have hay := Int.natAbs_eq (Widen.Fl.key y * (K : Int) - n)
+      rcases ha with ha | ha <;> rcases hay with hay | hay <;> omega
+  · intro y hy hynear
+    have hb := Widen.Fl.notnan_key_bounds (Widen.good_fty T) y hy
+    change -(exc_infKey T : Int) ≤ Widen.Fl.key y ∧
+      Widen.Fl.key y ≤ (exc_infKey T : Int) at hb
+    have hdist := ((cv_nearest_key y hy n K hK).mp hynear) (exc_infinity T s) hd.1
+    rw [hd.2.2.2] at hdist ⊢
+    cases s with
+    | false =>
+      simp only [Bool.false_eq_true, ite_false] at hn hdist ⊢
+      by_cases he : Widen.Fl.key y = (exc_infKey T : Int)
+      · exact he
+      · have hm := Int.mul_lt_mul_of_pos_right (show Widen.Fl.key y < (exc_infKey T : Int) by omega)
+          (show (0 : Int) < K by omega)
+        have ha := Int.natAbs_eq ((exc_infKey T : Int) * (K : Int) - n)
+        have hay := Int.natAbs_eq (Widen.Fl.key y * (K : Int) - n)
+        rcases ha with ha | ha <;> rcases hay with hay | hay <;> omega
+    | true =>
+      simp only [eq_self, ite_true] at hn hdist ⊢
+      by_cases he : Widen.Fl.key y = -(exc_infKey T : Int)
+      · exact he
+      · have hm := Int.mul_lt_mul_of_pos_right (show -(exc_infKey T : Int) < Widen.Fl.key y by omega)
+          (show (0 : Int) < K by omega)
+        have ha := Int.natAbs_eq (-(exc_infKey T : Int) * (K : Int) - n)
+        have hay := Int.natAbs_eq (Widen.Fl.key y * (K : Int) - n)
+        rcases ha with ha | ha <;> rcases hay with hay | hay <;> omega
+
+private theorem high_choice (T : FTy) (s : Bool) (r : RoundingMode)
+    (n : Int) (K : Nat) (hK : 0 < K)
+    (hn : if s then n ≤ -(exc_infKey T : Int) * (K : Int)
+      else (exc_infKey T : Int) * (K : Int) ≤ n) :
+    IEEFiniteChoice r (n, K * Widen.Fmt.den T.fmt) s
+      (if JuliaLean.base.gmp.roundsNearest r || JuliaLean.base.gmp.roundsAway r s
+       then exc_infinity T s else exc_limit T s) := by
+  have hD := Nat.mul_pos hK (Widen.Fmt.den_pos T.fmt)
+  cases r with
+  | Down =>
+    cases s with
+    | false =>
+      exact ⟨(limit_data T false).1, (limit_data T false).2.2.1, hD,
+        high_positive_floor T n K hK hn⟩
+    | true =>
+      exact ⟨(infinity_data T true).1, (infinity_data T true).2.2.1, hD,
+        high_negative_floor T n K hK hn⟩
+  | Up =>
+    cases s with
+    | false =>
+      exact ⟨(infinity_data T false).1, (infinity_data T false).2.2.1, hD,
+        high_positive_ceil T n K hK hn⟩
+    | true =>
+      exact ⟨(limit_data T true).1, (limit_data T true).2.2.1, hD,
+        high_negative_ceil T n K hK hn⟩
+  | ToZero =>
+    cases s with
+    | false =>
+      exact ⟨(limit_data T false).1, (limit_data T false).2.2.1, hD,
+        high_positive_floor T n K hK hn⟩
+    | true =>
+      exact ⟨(limit_data T true).1, (limit_data T true).2.2.1, hD,
+        high_negative_ceil T n K hK hn⟩
+  | FromZero =>
+    cases s with
+    | false =>
+      exact ⟨(infinity_data T false).1, (infinity_data T false).2.2.1, hD,
+        high_positive_ceil T n K hK hn⟩
+    | true =>
+      exact ⟨(infinity_data T true).1, (infinity_data T true).2.2.1, hD,
+        high_negative_floor T n K hK hn⟩
+  | Nearest =>
+    have hd := infinity_data T s
+    have hnear := high_nearest T s n K hK hn
+    change IEEFiniteChoice .Nearest (n, K * Widen.Fmt.den T.fmt) s (exc_infinity T s)
+    refine ⟨hd.1, hd.2.2.1, hD, hnear.1, ?_⟩
+    intro y hy hynear hne
+    exact False.elim (hne (ch_metric_eq_of_key y _ hy hd.1 (hnear.2 y hy hynear)))
+  | NearestTiesAway =>
+    have hd := infinity_data T s
+    have hnear := high_nearest T s n K hK hn
+    change IEEFiniteChoice .NearestTiesAway (n, K * Widen.Fmt.den T.fmt) s (exc_infinity T s)
+    refine ⟨hd.1, hd.2.2.1, hD, hnear.1, ?_⟩
+    intro y hy hynear
+    apply (ch_zero_distance_key y _ hy hd.1).mpr
+    exact Nat.le_of_eq (congrArg Int.natAbs (hnear.2 y hy hynear))
+  | NearestTiesUp =>
+    have hd := infinity_data T s
+    have hnear := high_nearest T s n K hK hn
+    change IEEFiniteChoice .NearestTiesUp (n, K * Widen.Fmt.den T.fmt) s (exc_infinity T s)
+    refine ⟨hd.1, hd.2.2.1, hD, hnear.1, ?_⟩
+    intro y hy hynear
+    exact (ordered_le_key y _ hy hd.1).mpr (Int.le_of_eq (hnear.2 y hy hynear))
+
+private theorem high_correct (T : FTy) (x : BigFloat) (hx : ValidBigFloat x)
+    (m e : Int) (hv : x.value = .finite m e) (r : RoundingMode)
+    (hhi : (exponent_max T).val < x.exp.val - 1) :
+    IEEEConversion r x.value (toIEEE T x r) := by
+  let K := 2 ^ cv_discard T x
+  let step := 2 ^ cv_base T x
+  let n := cls_storage_signedMag (signbit x) (limbMagnitude x.d) * (step : Int)
+  have hK : 0 < K := Nat.two_pow_pos _
+  have hlo : 0 ≤ x.exp.val - 1 - (exponent_min T).val +
+      (precision_Type_default T).val := by
+    have hf := cls_exp_format_bounds T
+    have hp := cls_ieee_precision_bounds T
+    omega
+  have hb := Int.ofNat_le.mpr (exc_high_scaled_bound T x hx m e hv hhi)
+  simp only [Int.natCast_mul] at hb
+  change (exc_infKey T : Int) * (K : Int) ≤
+    (limbMagnitude x.d : Int) * (step : Int) at hb
+  have hn : if signbit x then n ≤ -(exc_infKey T : Int) * (K : Int)
+      else (exc_infKey T : Int) * (K : Int) ≤ n := by
+    unfold n
+    cases hsb : signbit x <;>
+      simp only [hsb, cls_storage_signedMag, Bool.false_eq_true, ite_false, ite_true,
+        Int.neg_mul] <;> omega
+  have htarget := high_choice T (signbit x) r n K hK hn
+  have hresult := ext_high_result T x hx m e hv r hhi
+  change toIEEE T x r =
+    (if JuliaLean.base.gmp.roundsNearest r || JuliaLean.base.gmp.roundsAway r (signbit x)
+     then exc_infinity T (signbit x) else exc_limit T (signbit x)) at hresult
+  rw [← hresult] at htarget
+  have hscaled := scaled_input T x hx m e hv hlo
+  have hs := (ext_finite_flags x hx m e hv).2.2.2
+  rw [hv]
+  change IEEFiniteChoice r (Dyadic m e) (decide (m < 0)) (toIEEE T x r)
+  rw [← hs]
+  exact cv_choice_congr_forward r _ _ (signbit x) (toIEEE T x r)
+    (Nat.mul_pos hK (Widen.Fmt.den_pos _)) (ri_dyadic_den_pos m e)
+    hscaled.symm htarget
+
+private theorem toIEEE_correct (T : FTy) (x : BigFloat) (r : RoundingMode)
+    (hx : ValidBigFloat x) : IEEEConversion r x.value (toIEEE T x r) := by
+  cases hv : x.value with
+  | nan s => simpa only [hv] using cls_ieee_nan_correct T x r hx s hv
+  | inf s => simpa only [hv] using cls_ieee_inf_correct T x r hx s hv
+  | zero s => simpa only [hv] using cls_ieee_zero_correct T x r hx s hv
+  | finite m e =>
+    by_cases hhi : (exponent_max T).val < x.exp.val - 1
+    · simpa only [hv] using high_correct T x hx m e hv r hhi
+    · by_cases hlo : x.exp.val - 1 - (exponent_min T).val +
+          (precision_Type_default T).val < 0
+      · simpa only [hv] using low_correct T x hx m e hv r hlo
+      · simpa only [hv] using main_correct T x hx m e hv r (by omega) (by omega)
+
+theorem MpfrAllIEEEFormats_proven : AllIEEEFormatsCorrect :=
+  ri_all_ieee_of_generic_public toIEEE_correct
+
+theorem MpfrFloat16Raw_proven : ToFloat16RawCorrect :=
+  MpfrAllIEEEFormats_proven.1
+
+theorem MpfrFloat32Raw_proven : ToFloat32RawCorrect :=
+  MpfrAllIEEEFormats_proven.2.1
+
+theorem MpfrFloat64Raw_proven : ToFloat64RawCorrect :=
+  MpfrAllIEEEFormats_proven.2.2.1
+
+theorem MpfrFloat16Public_proven : ToFloat16PublicCorrect :=
+  MpfrAllIEEEFormats_proven.2.2.2.1
+
+theorem MpfrFloat32Public_proven : ToFloat32PublicCorrect :=
+  MpfrAllIEEEFormats_proven.2.2.2.2.1
+
+theorem MpfrFloat64Public_proven : ToFloat64PublicCorrect :=
+  MpfrAllIEEEFormats_proven.2.2.2.2.2
+
+end JuliaLean.Proofs.base.mpfr.AppendSectionE
+
+namespace JuliaLean.Proofs.base.mpfr.ReasonableSupport
+
+open JuliaLean JuliaLean.C JuliaLean.base.mpfr JuliaLean.base.float
+open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Reasonable
+open JuliaLean.Derived.Topic4.Group3
+
+/-- Use the binary64 exponent envelope for finite MPFR inputs at any precision. -/
+private def ReasonableFP : FP → Prop
+  | .nan _ | .inf _ | .zero _ => True
+  | .finite m e => m = 0 ∨ ((m.natAbs.log2 : Int) + e).natAbs ≤ 510
+
+private def ReasonableBigFloat (x : BigFloat) : Prop :=
+  ReasonableJInt x.prec ∧ ReasonableInt (x.d.length : Int) ∧ ReasonableFP x.value
+
+private def ReasonableBF : JuliaLean.BigNums.BF → Prop
+  | .nan | .inf _ | .zero _ => True
+  | .fin m e => m = 0 ∨ ((m.natAbs.log2 : Int) + e).natAbs ≤ 510
+
+private def ReasonableBigInt (x : BigInt) : Prop :=
+  match x with
+  | ⟨v, allocation, used, limbs⟩ =>
+      ReasonableInt v ∧ ReasonableJInt allocation ∧ ReasonableJInt used ∧
+        ReasonableInt (limbs.length : Int)
+
+private def ReasonableContext (s : Context) : Prop :=
+  ReasonableJInt s.defaultPrecision ∧
+  (∀ p, s.scopedPrecision = some p → ReasonableJInt p) ∧
+  ReasonableJInt s.emin ∧ ReasonableJInt s.emax
+
+private theorem reasonable_ctl_context : ReasonableContext ctl_context := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · decide
+  · intro p hp
+    cases hp
+  · decide
+  · decide
+
+private theorem reasonable_ri_zero64 : ReasonableBigFloat ri_zero64 := by
+  refine ⟨?_, ?_, True.intro⟩ <;> decide
+
+private theorem reasonable_cmp_negative_zero :
+    ReasonableBigFloat cmp_negative_zero := by
+  refine ⟨?_, ?_, True.intro⟩ <;> decide
+
+private theorem reasonable_integer_zero :
+    ReasonableBigInt (JuliaLean.base.gmp.ofInt 0) := by
+  rw [cmp_integer_zero_repr]
+  unfold ReasonableBigInt
+  decide
+
+private theorem reasonable_ieee_zero :
+    ReasonableFl (Fl.zero false : FV .f64) := by
+  apply Or.inr
+  apply Or.inl
+  decide
+
+private theorem reasonable_ieee_nan :
+    ReasonableFl (Fl.nan : Fl double) := by
+  apply Or.inl
+  decide
+
+private theorem reasonable_i64_negative_range (n : JInt .i64)
+    (hr : ReasonableJInt n) (hn : n.val < 0) :
+    0 < -n.val ∧ -n.val ≤ (2 : Int)^31 ∧
+      (JInt.wrap .i64 (-n.val)).val = -n.val := by
+  change n.val.natAbs ≤ 2^31 at hr
+  have ha := Int.ofNat_natAbs_of_nonpos (show n.val ≤ 0 by omega)
+  have hb : -(2 : Int)^31 ≤ n.val := by omega
+  refine ⟨by omega, by omega, ?_⟩
+  change wrapInt .i64 (-n.val) = -n.val
+  apply wrapInt_of_inRange
+  change -(2 : Int)^63 ≤ -n.val ∧ -n.val ≤ (2 : Int)^63 - 1
+  omega
+
+
+private theorem reasonable_i64_abs_val (n : JInt .i64)
+    (hr : ReasonableJInt n) (hn : n.val < 0) :
+    (JuliaLean.base.int.abs n).val = -n.val := by
+  change (toJInt .i64 (if (fromJInt n).toInt < 0
+    then -(fromJInt n) else fromJInt n)).val = -n.val
+  rw [JuliaLean.Derived.Topic5.Group4.Widen.IntSupport.fromJInt_toInt n rfl,
+    if_pos hn]
+  change (toJInt .i64 (-(BitVec.ofInt IntTy.i64.bits n.val))).val = -n.val
+  rw [← BitVec.ofInt_neg,
+    JuliaLean.Derived.Topic5.Group4.Widen.IntSupport.toJInt_ofInt_val .i64]
+  exact (reasonable_i64_negative_range n hr hn).2.2
+
+private theorem reasonable_i64_signbit (n : JInt .i64) :
+    JuliaLean.base.int.signbit n = decide (n.val < 0) := by
+  change JuliaLean.base.int.slt_int (JInt.wrap .i64 n.val) (JInt.wrap .i64 0) =
+    decide (n.val < 0)
+  rw [JuliaLean.Derived.Topic5.Group4.Widen.IntSupport.slt_int_eq rfl]
+  change decide (wrapInt .i64 n.val < 0) = decide (n.val < 0)
+  rw [JuliaLean.Derived.Topic5.Group4.Widen.IntSupport.wrapInt_val n]
+
+end JuliaLean.Proofs.base.mpfr.ReasonableSupport
+
+namespace JuliaLean.Proofs.base.mpfr.Layer1
+
+open JuliaLean JuliaLean.base.mpfr JuliaLean.base.float
+open JuliaLean.Promotion hiding FV FTy FTy.fmt FTy.bytes FTy.f16 FTy.f32 FTy.f64
+open JuliaLean.Reasonable
+open JuliaLean.Derived.Topic4.Group3
+open JuliaLean.Proofs.base.mpfr.ReasonableSupport
+
+/-- Internal conjunct needed to restrict every numeric input in the composite contract. -/
+private def ModeConversionCorrectReasonable : Prop :=
+  (∀ r : RoundingMode, PublicMPFRMode r →
+    ∃ m, toMPFR r = .ok m ∧ toPublic m = .ok r ∧
+      ∀ (x : BigFloat) (s : Context),
+        ReasonableBigFloat x → ReasonableContext s → ValidBigFloat x →
+        roundingRaw s = .nearest →
+        BigIntRoundingOutcome x r ((roundBigInt x m).run s).1) ∧
+  (∀ m : Mode, m ≠ .faithful →
+    ∃ r, toPublic m = .ok r ∧ toMPFR r = .ok m) ∧
+  (∃ message, toPublic .faithful = .error (.argumentError message))
+
+private theorem ModeConversionCorrectReasonable_weaken :
+    ModeConversionCorrect → ModeConversionCorrectReasonable := by
+  intro h
+  apply And.intro
+  · intro r hr
+    apply Exists.imp _ (h.1 r hr)
+    intro m hm
+    apply And.intro
+    · apply hm.1
+    · apply And.intro
+      · apply hm.2.1
+      · intro x s _ _ hx hs
+        apply hm.2.2 x s hx hs
+  · apply h.2
+
+
+/-- The setter contract, restricted only on numeric input state. -/
+def SetRoundingObservableCorrectReasonable : Prop :=
+  ∀ (r : RoundingMode) (s : Context), ReasonableContext s →
+    ∃ m after, (setrounding r).run s = (.ok m, after) ∧
+      toPublic after.defaultRounding = .ok r ∧
+      after.scopedRounding = s.scopedRounding ∧
+      (rounding.run after).1 =
+        (if s.scopedRounding.isSome then (rounding.run s).1 else .ok r) ∧
+      after.defaultPrecision = s.defaultPrecision ∧
+      after.scopedPrecision = s.scopedPrecision ∧
+      after.emin = s.emin ∧ after.emax = s.emax
+
+theorem SetRoundingObservableCorrectReasonable_weaken :
+    SetRoundingObservableCorrect → SetRoundingObservableCorrectReasonable := by
+  intro h r s _
+  apply h r s
+
+theorem SetRoundingObservableCorrectReasonable_refuted :
+    ¬ SetRoundingObservableCorrectReasonable := by
+  intro h
+  obtain ⟨m, after, hr, _⟩ := h .NearestTiesAway ctl_context reasonable_ctl_context
+  have impossible : (Except.error (JlError.methodError "convert") : Jl Mode) = .ok m :=
+    congrArg Prod.fst hr
+  cases impossible
+
+def SetRoundingUpdateCorrectReasonable : Prop :=
+  SetRoundingObservableCorrectReasonable
+
+theorem SetRoundingUpdateCorrectReasonable_weaken :
+    SetRoundingUpdateCorrect → SetRoundingUpdateCorrectReasonable := by
+  intro h r s _
+  apply h r s
+
+theorem SetRoundingUpdateCorrectReasonable_refuted :
+    ¬ SetRoundingUpdateCorrectReasonable := by
+  intro h
+  exact SetRoundingObservableCorrectReasonable_refuted h
+
+def ScopedSetRoundingDocumentedCorrectReasonable : Prop :=
+  ∀ (A : Type) (action : M A) (r : RoundingMode) (s : Context),
+    ReasonableContext s → roundingRaw s ≠ .faithful →
+    (withRounding action r).run s = (DocumentedRoundingScope action r).run s
+
+theorem ScopedSetRoundingDocumentedCorrectReasonable_weaken :
+    ScopedSetRoundingDocumentedCorrect → ScopedSetRoundingDocumentedCorrectReasonable := by
+  intro h A action r s _ hs
+  apply h A action r s hs
+
+theorem ScopedSetRoundingDocumentedCorrectReasonable_refuted :
+    ¬ ScopedSetRoundingDocumentedCorrectReasonable := by
+  intro h
+  have hr := h RoundingMode ctl_action .Up ctl_context reasonable_ctl_context (by decide)
+  have impossible : (Except.ok RoundingMode.Up : Jl RoundingMode) = .ok .Down :=
+    congrArg Prod.fst hr
+  cases impossible
+
+def RoundBigIntPublicCorrectReasonable : Prop :=
+  ∀ (x : BigFloat) (r : RoundingMode) (s : Context),
+    ReasonableBigFloat x → ReasonableContext s →
+    ValidBigFloat x → roundingRaw s = .nearest →
+    BigIntRoundingOutcome x r ((roundBigIntPublic x r).run s).1
+
+theorem RoundBigIntPublicCorrectReasonable_weaken :
+    RoundBigIntPublicCorrect → RoundBigIntPublicCorrectReasonable := by
+  intro h x r s _ _ hx hs
+  apply h x r s hx hs
+
+theorem RoundBigIntPublicCorrectReasonable_refuted :
+    ¬ RoundBigIntPublicCorrectReasonable := by
+  intro h
+  have hc := h ri_zero64 .NearestTiesAway ctl_context
+    reasonable_ri_zero64 reasonable_ctl_context ri_zero64_valid rfl
+  change False at hc
+  exact hc
+
+def BigFloatBigIntCmpTotalOrderReasonable : Prop :=
+  ∀ (x : BigFloat) (y : BigInt), ReasonableBigFloat x → ReasonableBigInt y →
+    ValidBigFloat x → ValidArithmeticBigInt y →
+    let c := (cmpBigInt x y).val
+    (c = -1 ∨ c = 0 ∨ c = 1) ∧
+    (c = -1 ↔ TotalLT x.value (IntegerFP y.val)) ∧
+    (c = 1 ↔ TotalLT (IntegerFP y.val) x.value) ∧
+    (c = 0 ↔ ¬ TotalLT x.value (IntegerFP y.val) ∧ ¬ TotalLT (IntegerFP y.val) x.value)
+
+theorem BigFloatBigIntCmpTotalOrderReasonable_weaken :
+    BigFloatBigIntCmpTotalOrder → BigFloatBigIntCmpTotalOrderReasonable := by
+  intro h x y _ _ hx hy
+  apply h x y hx hy
+
+theorem BigFloatBigIntCmpTotalOrderReasonable_refuted :
+    ¬ BigFloatBigIntCmpTotalOrderReasonable := by
+  intro h
+  have hc := h cmp_negative_zero (JuliaLean.base.gmp.ofInt 0)
+    reasonable_cmp_negative_zero reasonable_integer_zero
+    cmp_negative_zero_valid cmp_integer_zero_valid
+  have hz : TotalLT cmp_negative_zero.value (IntegerFP (JuliaLean.base.gmp.ofInt 0).val) :=
+    cmp_zero_total_lt
+  have hb := hc.2.1.mpr hz
+  change (0 : Int) = -1 at hb
+  omega
+
+def BigFloatSignedCmpTotalOrderReasonable : Prop :=
+  ∀ (t : IntTy) (x : BigFloat) (y : JInt t),
+    ReasonableBigFloat x → ReasonableJInt y →
+    ValidBigFloat x → SignedLongFamily t →
+    let c := (cmpSigned x y).val
+    (c = -1 ∨ c = 0 ∨ c = 1) ∧
+    (c = -1 ↔ TotalLT x.value (IntegerFP y.val)) ∧
+    (c = 1 ↔ TotalLT (IntegerFP y.val) x.value) ∧
+    (c = 0 ↔ ¬ TotalLT x.value (IntegerFP y.val) ∧ ¬ TotalLT (IntegerFP y.val) x.value)
+
+theorem BigFloatSignedCmpTotalOrderReasonable_weaken :
+    BigFloatSignedCmpTotalOrder → BigFloatSignedCmpTotalOrderReasonable := by
+  intro h t x y _ _ hx ht
+  apply h t x y hx ht
+
+theorem BigFloatSignedCmpTotalOrderReasonable_refuted :
+    ¬ BigFloatSignedCmpTotalOrderReasonable := by
+  intro h
+  have hc := h .i64 cmp_negative_zero (JInt.wrap .i64 0)
+    reasonable_cmp_negative_zero (by decide)
+    cmp_negative_zero_valid (by unfold SignedLongFamily; decide)
+  have hz : TotalLT cmp_negative_zero.value (IntegerFP (JInt.wrap .i64 0).val) :=
+    cmp_zero_total_lt
+  have hb := hc.2.1.mpr hz
+  change (0 : Int) = -1 at hb
+  omega
+
+def CmpUnsignedTotalOrderReasonable : Prop :=
+  ∀ (t : IntTy) (x : BigFloat) (y : JInt t),
+    ReasonableBigFloat x → ReasonableJInt y →
+    JuliaLean.base.gmp.IsCulongMax t → ValidBigFloat x →
+    StateCmpResult x.value (intValue y.val) (cmpUnsigned x y)
+
+theorem CmpUnsignedTotalOrderReasonable_weaken :
+    CmpUnsignedTotalOrder → CmpUnsignedTotalOrderReasonable := by
+  intro h t x y _ _ ht hx
+  apply h t x y ht hx
+
+theorem CmpUnsignedTotalOrderReasonable_refuted :
+    ¬ CmpUnsignedTotalOrderReasonable := by
+  intro h
+  have hc := h .u64 cmp_negative_zero (JInt.wrap .u64 0)
+    reasonable_cmp_negative_zero (by decide)
+    (by unfold JuliaLean.base.gmp.IsCulongMax; decide) cmp_negative_zero_valid
+  have hz : TotalLT cmp_negative_zero.value (intValue (JInt.wrap .u64 0).val) :=
+    cmp_zero_total_lt
+  have hb := hc.2.1.mpr hz
+  change (0 : Int) = -1 at hb
+  omega
+
+def CmpIEEETotalOrderReasonable : Prop :=
+  ∀ (T : FTy) (x : BigFloat) (y : FV T),
+    ReasonableBigFloat x → ReasonableFl y → ValidBigFloat x →
+    StateCmpResult x.value (ieeeValue y) (cmpIEEE x y)
+
+theorem CmpIEEETotalOrderReasonable_weaken :
+    CmpIEEETotalOrder → CmpIEEETotalOrderReasonable := by
+  intro h T x y _ _ hx
+  apply h T x y hx
+
+theorem CmpIEEETotalOrderReasonable_refuted :
+    ¬ CmpIEEETotalOrderReasonable := by
+  intro h
+  have hc := h .f64 cmp_negative_zero (Fl.zero false)
+    reasonable_cmp_negative_zero reasonable_ieee_zero cmp_negative_zero_valid
+  have hz : TotalLT cmp_negative_zero.value (ieeeValue (Fl.zero false : FV .f64)) :=
+    cmp_zero_total_lt
+  have hb := hc.2.1.mpr hz
+  change (0 : Int) = -1 at hb
+  omega
+
+def IEEECmpTotalOrderReasonable : Prop :=
+  ∀ (T : FTy) (x : FV T) (y : BigFloat),
+    ReasonableFl x → ReasonableBigFloat y → ValidBigFloat y →
+    StateCmpResult (ieeeValue x) y.value (ieeeCmp x y)
+
+theorem IEEECmpTotalOrderReasonable_weaken :
+    IEEECmpTotalOrder → IEEECmpTotalOrderReasonable := by
+  intro h T x y _ _ hy
+  apply h T x y hy
+
+theorem IEEECmpTotalOrderReasonable_refuted :
+    ¬ IEEECmpTotalOrderReasonable := by
+  intro h
+  have hc := h .f64 (Fl.zero false) cmp_negative_zero
+    reasonable_ieee_zero reasonable_cmp_negative_zero cmp_negative_zero_valid
+  have hz : TotalLT cmp_negative_zero.value (ieeeValue (Fl.zero false : FV .f64)) :=
+    cmp_zero_total_lt
+  have hb := hc.2.2.1.mpr hz
+  change (0 : Int) = 1 at hb
+  omega
+
+
+def PublicRoundingControlsCorrectReasonable : Prop :=
+  ModeConversionCorrectReasonable ∧ SetRoundingObservableCorrectReasonable ∧
+    ScopedSetRoundingDocumentedCorrectReasonable
+
+theorem PublicRoundingControlsCorrectReasonable_weaken :
+    PublicRoundingControlsCorrect → PublicRoundingControlsCorrectReasonable := by
+  intro h
+  apply And.intro
+  · apply ModeConversionCorrectReasonable_weaken h.1
+  · apply And.intro
+    · apply SetRoundingObservableCorrectReasonable_weaken h.2.1
+    · apply ScopedSetRoundingDocumentedCorrectReasonable_weaken h.2.2
+
+theorem PublicRoundingControlsCorrectReasonable_refuted :
+    ¬ PublicRoundingControlsCorrectReasonable := by
+  intro h
+  exact ScopedSetRoundingDocumentedCorrectReasonable_refuted h.2.2
+
+end JuliaLean.Proofs.base.mpfr.Layer1
+
+namespace JuliaLean.BigNums
+
+open JuliaLean JuliaLean.Promotion JuliaLean.Reasonable
+open JuliaLean.Proofs.base.mpfr.ReasonableSupport
+
+def CmpBigFloatIslessReasonable : Prop :=
+  ∀ (x : BF) (y : Fl double), ReasonableBF x → ReasonableFl y →
+    cmpF64 x y = (if islessBF x (ofF64 y) then -1 else if islessBF (ofF64 y) x then 1 else 0)
+
+theorem CmpBigFloatIslessReasonable_weaken :
+    CmpBigFloatIsless → CmpBigFloatIslessReasonable := by
+  intro h x y _ _
+  apply h x y
+
+theorem CmpBigFloatIslessReasonable_refuted :
+    ¬ CmpBigFloatIslessReasonable := by
+  intro h
+  have hc := h (.zero true) (Fl.zero false) True.intro reasonable_ieee_zero
+  change (0 : Int) = -1 at hc
+  omega
+
+def BigFloatOfRationalRoundedReasonable : Prop :=
+  ∀ (p : Nat) (r : MPFRMode) (num : Int) (den : Nat),
+    ReasonableInt (p : Int) → ReasonableInt num → ReasonableInt (den : Int) →
+    1 ≤ p → 0 < den → num ≠ 0 → Nat.gcd num.natAbs den = 1 →
+    ofRational p r num den = roundP p r num den
+
+theorem BigFloatOfRationalRoundedReasonable_weaken :
+    BigFloatOfRationalRounded → BigFloatOfRationalRoundedReasonable := by
+  intro h p r num den _ _ _ hp hd hn hg
+  apply h p r num den hp hd hn hg
+
+theorem BigFloatOfRationalRoundedReasonable_refuted :
+    ¬ BigFloatOfRationalRoundedReasonable := by
+  intro h
+  have hc := h 2 .rndN 1 5 (by decide) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide)
+  have hne : ofRational 2 .rndN 1 5 ≠ roundP 2 .rndN 1 5 := by decide
+  exact hne hc
+
+def RationalOfNaNInexactReasonable : Prop :=
+  ∀ x : Fl double, ReasonableFl x → x.isnan = true →
+    ∃ fn, rationalBigOfF64 x = .error (.inexactError fn)
+
+theorem RationalOfNaNInexactReasonable_weaken :
+    RationalOfNaNInexact → RationalOfNaNInexactReasonable := by
+  intro h x _ hx
+  apply h x hx
+
+theorem RationalOfNaNInexactReasonable_refuted :
+    ¬ RationalOfNaNInexactReasonable := by
+  intro h
+  obtain ⟨fn, hfn⟩ := h Fl.nan reasonable_ieee_nan (by decide)
+  simp [rationalBigOfF64, (by decide : (Fl.nan : Fl double).isnan = true)] at hfn
+
+end JuliaLean.BigNums
+
 
 namespace JuliaLean.Proofs.base.mpfr
 
@@ -6904,258 +8386,297 @@ def entries : List JuliaLean.Registry.Entry := [
     juliaFns := ["convert@75", "convert@76", "convert@77", "convert@78", "convert@79", "convert@81"],
     statement := "Each of the five supported public/MPFR mode conversions is reversible and preserves its mathematical integer-rounding direction under the documented ambient nearest-mode precondition for round (base/rounding.jl:349-350); conversion of the internal faithful tag to a public mode rejects it with ArgumentError",
     source := "base/mpfr.jl:75-95; documentation: base/mpfr.jl:58-73; base/rounding.jl:25-110,349-350", status := .proven,
-    prop := ``Round1.ModeConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr75V2_proven },
+    prop := ``Layer1.ModeConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr75V2_proven },
   { id := "bignumscov-mpfr-76-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["convert@75", "convert@76", "convert@77", "convert@78", "convert@79", "convert@81"],
     statement := "Each of the five supported public/MPFR mode conversions is reversible and preserves its mathematical integer-rounding direction under the documented ambient nearest-mode precondition for round (base/rounding.jl:349-350); conversion of the internal faithful tag to a public mode rejects it with ArgumentError",
     source := "base/mpfr.jl:75-95; documentation: base/mpfr.jl:58-73; base/rounding.jl:25-110,349-350", status := .proven,
-    prop := ``Round1.ToZeroModeConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr76V2_proven },
+    prop := ``Layer1.ToZeroModeConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr76V2_proven },
   { id := "bignumscov-mpfr-77-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["convert@75", "convert@76", "convert@77", "convert@78", "convert@79", "convert@81"],
     statement := "Each of the five supported public/MPFR mode conversions is reversible and preserves its mathematical integer-rounding direction under the documented ambient nearest-mode precondition for round (base/rounding.jl:349-350); conversion of the internal faithful tag to a public mode rejects it with ArgumentError",
     source := "base/mpfr.jl:75-95; documentation: base/mpfr.jl:58-73; base/rounding.jl:25-110,349-350", status := .proven,
-    prop := ``Round1.UpModeConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr77V2_proven },
+    prop := ``Layer1.UpModeConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr77V2_proven },
   { id := "bignumscov-mpfr-78-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["convert@75", "convert@76", "convert@77", "convert@78", "convert@79", "convert@81"],
     statement := "Each of the five supported public/MPFR mode conversions is reversible and preserves its mathematical integer-rounding direction under the documented ambient nearest-mode precondition for round (base/rounding.jl:349-350); conversion of the internal faithful tag to a public mode rejects it with ArgumentError",
     source := "base/mpfr.jl:75-95; documentation: base/mpfr.jl:58-73; base/rounding.jl:25-110,349-350", status := .proven,
-    prop := ``Round1.DownModeConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr78V2_proven },
+    prop := ``Layer1.DownModeConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr78V2_proven },
   { id := "bignumscov-mpfr-79-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["convert@75", "convert@76", "convert@77", "convert@78", "convert@79", "convert@81"],
     statement := "Each of the five supported public/MPFR mode conversions is reversible and preserves its mathematical integer-rounding direction under the documented ambient nearest-mode precondition for round (base/rounding.jl:349-350); conversion of the internal faithful tag to a public mode rejects it with ArgumentError",
     source := "base/mpfr.jl:75-95; documentation: base/mpfr.jl:58-73; base/rounding.jl:25-110,349-350", status := .proven,
-    prop := ``Round1.FromZeroModeConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr79V2_proven },
+    prop := ``Layer1.FromZeroModeConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr79V2_proven },
   { id := "bignumscov-mpfr-81-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["convert@75", "convert@76", "convert@77", "convert@78", "convert@79", "convert@81"],
     statement := "Each of the five supported public/MPFR mode conversions is reversible and preserves its mathematical integer-rounding direction under the documented ambient nearest-mode precondition for round (base/rounding.jl:349-350); conversion of the internal faithful tag to a public mode rejects it with ArgumentError",
     source := "base/mpfr.jl:75-95; documentation: base/mpfr.jl:58-73; base/rounding.jl:25-110,349-350", status := .proven,
-    prop := ``Round1.PublicModeConversionCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr81V2_proven },
+    prop := ``Layer1.PublicModeConversionCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr81V2_proven },
   { id := "bignumscov-mpfr-252-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["rounding@252", "setrounding@253"],
     statement := "Public setrounding updates the global default to the requested public mode; a lexical override retains priority in rounding(BigFloat), and precision/exponent limits do not change",
     source := "base/mpfr.jl:252-253; documentation: base/rounding.jl:190-217; doc/src/manual/integers-and-floating-point-numbers.md:632-650", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingObservableCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingObservableCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingObservableCorrectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64178, #26935; see bugs/bignumscov-mpfr-252-v2.yaml",
-    prop := ``Round1.SetRoundingObservableCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr252V2_refuted },
+    prop := ``Layer1.SetRoundingObservableCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr252V2_refuted },
   { id := "bignumscov-mpfr-253-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["rounding@252", "setrounding@253"],
     statement := "Public setrounding updates the global default to the requested public mode; a lexical override retains priority in rounding(BigFloat), and precision/exponent limits do not change",
     source := "base/mpfr.jl:252-253; documentation: base/rounding.jl:190-217; doc/src/manual/integers-and-floating-point-numbers.md:632-650", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingUpdateCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingUpdateCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.SetRoundingUpdateCorrectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64178, #26935; see bugs/bignumscov-mpfr-253-v2.yaml",
-    prop := ``Round1.SetRoundingUpdateCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr253V2_refuted },
+    prop := ``Layer1.SetRoundingUpdateCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr253V2_refuted },
   { id := "bignumscov-mpfr-254-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["setrounding@254"],
     statement := "Scoped setrounding agrees, for arbitrary callbacks and both returns and exceptions from every publicly reachable initial rounding mode, with the documented public old-mode/set/callback/finally-restore program, including the entire final Context so an outer lexical scope cannot hide a changed default",
     source := "base/mpfr.jl:254-255; documentation: base/rounding.jl:226-245; doc/src/manual/integers-and-floating-point-numbers.md:632-650", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.ScopedSetRoundingDocumentedCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.ScopedSetRoundingDocumentedCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.ScopedSetRoundingDocumentedCorrectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #51277, #51362; see bugs/bignumscov-mpfr-254-v2.yaml",
-    prop := ``Round1.ScopedSetRoundingDocumentedCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr254V2_refuted },
+    prop := ``Layer1.ScopedSetRoundingDocumentedCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr254V2_refuted },
   { id := "bignumscov-mpfr-458-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["round@458"],
     statement := "Under the documented ambient nearest-mode precondition (base/rounding.jl:349-350), round(BigInt,x,r) returns the mathematically rounded integer for every finite BigFloat and rejects infinities/NaNs with InexactError, covering every private mode reachable from the public RoundingMode conversion (the internal faithful tag is not public API)",
     source := "base/mpfr.jl:458-463; documentation: base/rounding.jl:331-355,50-110; doc/src/base/numbers.md:171-183", status := .proven,
-    prop := ``Round1.RoundBigIntRawCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr458V2_proven },
+    prop := ``Layer1.RoundBigIntRawCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr458V2_proven },
   { id := "bignumscov-mpfr-467-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["round@458", "round@467"],
     statement := "Under the documented ambient nearest-mode precondition (base/rounding.jl:349-350), the public BigInt rounding overload supports all seven documented explicit RoundingMode tags, returns the correct integral value for every finite input and raises InexactError exactly for nonfinite input",
     source := "base/mpfr.jl:458-468; documentation: base/rounding.jl:25-110,331-355", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.RoundBigIntPublicCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.RoundBigIntPublicCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.RoundBigIntPublicCorrectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64178; see bugs/bignumscov-mpfr-467-v2.yaml",
-    prop := ``Round1.RoundBigIntPublicCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr467V2_refuted },
+    prop := ``Layer1.RoundBigIntPublicCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr467V2_refuted },
   { id := "bignumscov-mpfr-472-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["unsafe_trunc@472"],
     statement := "unsafe_trunc(BigInt,x) truncates every finite value toward zero and returns a BigInt even for nonfinite inputs whose numeric value is unspecified",
     source := "base/mpfr.jl:472; documentation: base/float.jl:389-406", status := .proven,
-    prop := ``Round1.UnsafeTruncBigIntCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr472V2_proven },
+    prop := ``Layer1.UnsafeTruncBigIntCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr472V2_proven },
   { id := "bignumscov-mpfr-477-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["round@477"],
     statement := "Under the documented ambient nearest-mode precondition (base/rounding.jl:349-350), round(Integer,x,r::MPFRRoundingMode) returns the mathematically correct BigInt rounded value on every finite input and raises InexactError for infinities or NaNs for every mode reachable from public RoundingMode conversion",
     source := "base/mpfr.jl:477; documentation: base/rounding.jl:331-355", status := .proven,
-    prop := ``Round1.RoundAbstractIntegerRawCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr477V2_proven },
+    prop := ``Layer1.RoundAbstractIntegerRawCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr477V2_proven },
   { id := "bignumscov-mpfr-479-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Bool@479"],
     statement := "Bool(x) succeeds exactly for numeric zero and one, returns the matching Boolean and raises InexactError for every other BigFloat, including nonfinite values",
     source := "base/mpfr.jl:479-483; documentation: base/docs/basedocs.jl:2394-2407; base/mpfr.jl:479-483; doc/src/base/numbers.md:50-55", status := .proven,
-    prop := ``Round1.BigFloatToBoolCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr479V2_proven },
+    prop := ``Layer1.BigFloatToBoolCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr479V2_proven },
   { id := "bignumscov-mpfr-484-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["BigInt@484"],
     statement := "BigInt(x) preserves every finite integral BigFloat exactly and raises InexactError precisely when no mathematical integer equals x",
     source := "base/mpfr.jl:484-487; documentation: base/gmp.jl:64-88; base/number.jl:7-15; base/mpfr.jl:484-487", status := .proven,
-    prop := ``Round1.BigFloatToBigIntCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr484V2_proven },
+    prop := ``Layer1.BigFloatToBigIntCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr484V2_proven },
   { id := "bignumscov-mpfr-550-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Float16@550"],
     statement := "Float16(x,r) correctly selects the directed or nearest IEEE representable value over the entire BigFloat range, including ties, subnormal/underflow and overflow, preserving signed zeros/infinities and NaN classification; raw mode tags range over the five reachable public conversions at base/mpfr.jl:58-79",
-    source := "base/mpfr.jl:550; documentation: base/mpfr.jl:259-273; base/rounding.jl:25-110,352-355; doc/src/base/numbers.md:26-54", status := .todo,
-    prop := ``Round1.ToFloat16RawCorrect, thm := none },
+    source := "base/mpfr.jl:550; documentation: base/mpfr.jl:259-273; base/rounding.jl:25-110,352-355; doc/src/base/numbers.md:26-54", status := .proven,
+    prop := ``Layer1.ToFloat16RawCorrect, thm := some ``AppendSectionE.MpfrFloat16Raw_proven },
   { id := "bignumscov-mpfr-551-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Float32@551"],
     statement := "Float32(x,r) correctly selects the directed or nearest IEEE representable value over the entire BigFloat range, including ties, subnormal/underflow and overflow, preserving signed zeros/infinities and NaN classification; raw mode tags range over the five reachable public conversions at base/mpfr.jl:58-79",
-    source := "base/mpfr.jl:551; documentation: base/mpfr.jl:259-273; base/rounding.jl:25-110,352-355; doc/src/base/numbers.md:26-54", status := .todo,
-    prop := ``Round1.ToFloat32RawCorrect, thm := none },
+    source := "base/mpfr.jl:551; documentation: base/mpfr.jl:259-273; base/rounding.jl:25-110,352-355; doc/src/base/numbers.md:26-54", status := .proven,
+    prop := ``Layer1.ToFloat32RawCorrect, thm := some ``AppendSectionE.MpfrFloat32Raw_proven },
   { id := "bignumscov-mpfr-552-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Float64@552"],
     statement := "Float64(x,r) correctly selects the directed or nearest IEEE representable value over the entire BigFloat range, including ties, subnormal/underflow and overflow, preserving signed zeros/infinities and NaN classification; raw mode tags range over the five reachable public conversions at base/mpfr.jl:58-79",
-    source := "base/mpfr.jl:552; documentation: base/mpfr.jl:259-273; base/rounding.jl:25-110,352-355; doc/src/base/numbers.md:26-54", status := .todo,
-    prop := ``Round1.ToFloat64RawCorrect, thm := none },
+    source := "base/mpfr.jl:552; documentation: base/mpfr.jl:259-273; base/rounding.jl:25-110,352-355; doc/src/base/numbers.md:26-54", status := .proven,
+    prop := ``Layer1.ToFloat64RawCorrect, thm := some ``AppendSectionE.MpfrFloat64Raw_proven },
   { id := "bignumscov-mpfr-553-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Float16@553"],
     statement := "The public Float16 conversion handles every RoundingMode over every valid BigFloat, selecting its exact ordered neighbour or global nearest IEEE value with the requested tie rule and covering NaN classification, signed zeros/infinities, subnormals, underflow and overflow",
-    source := "base/mpfr.jl:553; documentation: base/rounding.jl:25-110,264-286,352-355; doc/src/base/numbers.md:26-54", status := .todo,
-    prop := ``Round1.ToFloat16PublicCorrect, thm := none },
+    source := "base/mpfr.jl:553; documentation: base/rounding.jl:25-110,264-286,352-355; doc/src/base/numbers.md:26-54", status := .proven,
+    prop := ``Layer1.ToFloat16PublicCorrect, thm := some ``AppendSectionE.MpfrFloat16Public_proven },
   { id := "bignumscov-mpfr-554-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Float32@554"],
     statement := "The public Float32 conversion handles every RoundingMode over every valid BigFloat, selecting its exact ordered neighbour or global nearest IEEE value with the requested tie rule and covering NaN classification, signed zeros/infinities, subnormals, underflow and overflow",
-    source := "base/mpfr.jl:554; documentation: base/rounding.jl:25-110,264-286,352-355; doc/src/base/numbers.md:26-54", status := .todo,
-    prop := ``Round1.ToFloat32PublicCorrect, thm := none },
+    source := "base/mpfr.jl:554; documentation: base/rounding.jl:25-110,264-286,352-355; doc/src/base/numbers.md:26-54", status := .proven,
+    prop := ``Layer1.ToFloat32PublicCorrect, thm := some ``AppendSectionE.MpfrFloat32Public_proven },
   { id := "bignumscov-mpfr-555-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["Float64@555"],
     statement := "The public Float64 conversion handles every RoundingMode over every valid BigFloat, selecting its exact ordered neighbour or global nearest IEEE value with the requested tie rule and covering NaN classification, signed zeros/infinities, subnormals, underflow and overflow",
-    source := "base/mpfr.jl:555; documentation: base/rounding.jl:25-110,264-286,352-355; doc/src/base/numbers.md:26-54", status := .todo,
-    prop := ``Round1.ToFloat64PublicCorrect, thm := none },
+    source := "base/mpfr.jl:555; documentation: base/rounding.jl:25-110,264-286,352-355; doc/src/base/numbers.md:26-54", status := .proven,
+    prop := ``Layer1.ToFloat64PublicCorrect, thm := some ``AppendSectionE.MpfrFloat64Public_proven },
   { id := "bignumscov-mpfr-897-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["minmax@897"],
     statement := "minmax returns the two inputs in numeric total order with negative zero first, while any NaN input propagates to both results.",
     source := "base/mpfr.jl:897-901; documentation: base/operators.jl:576-590; base/math.jl:832-835; doc/src/base/math.md:200-203", status := .proven,
-    prop := ``Round1.MinmaxCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr897V2_proven },
+    prop := ``Layer1.MinmaxCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr897V2_proven },
   { id := "bignumscov-mpfr-990-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["==@990"],
     statement := "BigFloat equality is exact numerical equality with all NaNs unequal and both zero signs equal.",
     source := "base/mpfr.jl:990; documentation: base/operators.jl:109-126; doc/src/base/math.md:36-44", status := .proven,
-    prop := ``Round1.BigFloatEqualityCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr990V2_proven },
+    prop := ``Layer1.BigFloatEqualityCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr990V2_proven },
   { id := "bignumscov-mpfr-991-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["<=@991"],
     statement := "BigFloat <= is exact numerical less-or-equal, unordered for NaNs and equal for opposite signed zeros.",
     source := "base/mpfr.jl:991; documentation: base/operators.jl:447-455; doc/src/base/math.md:36-44", status := .proven,
-    prop := ``Round1.BigFloatLessEqualCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr991V2_proven },
+    prop := ``Layer1.BigFloatLessEqualCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr991V2_proven },
   { id := "bignumscov-mpfr-992-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["<@992"],
     statement := "BigFloat < is exact numerical strict order, with NaNs unordered and opposite signed zeros never strictly ordered.",
     source := "base/mpfr.jl:992; documentation: base/operators.jl:392-404; doc/src/base/math.md:36-44", status := .proven,
-    prop := ``Round1.BigFloatLessCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr992V2_proven },
+    prop := ``Layer1.BigFloatLessCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr992V2_proven },
   { id := "bignumscov-mpfr-994-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["cmp@994"],
     statement := "cmp returns exactly -1,0 or1 according to the documented total order, with NaNs last and negative floating zero below integer zero.",
     source := "base/mpfr.jl:994-997; documentation: base/operators.jl:219-242,507-514; doc/src/base/math.md:44", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.BigFloatBigIntCmpTotalOrderReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.BigFloatBigIntCmpTotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.BigFloatBigIntCmpTotalOrderReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignumscov-mpfr-994-v2.yaml",
-    prop := ``Round1.BigFloatBigIntCmpTotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr994V2_refuted },
+    prop := ``Layer1.BigFloatBigIntCmpTotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr994V2_refuted },
   { id := "bignumscov-mpfr-998-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["cmp@998"],
     statement := "cmp returns exactly -1,0 or1 according to the documented total order, with NaNs last and negative floating zero below integer zero.",
     source := "base/mpfr.jl:998-1001; documentation: base/operators.jl:219-242,507-514; doc/src/base/math.md:44", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.BigFloatSignedCmpTotalOrderReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.BigFloatSignedCmpTotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.BigFloatSignedCmpTotalOrderReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignumscov-mpfr-998-v2.yaml",
-    prop := ``Round1.BigFloatSignedCmpTotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr998V2_refuted },
+    prop := ``Layer1.BigFloatSignedCmpTotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr998V2_refuted },
   { id := "bignumscov-mpfr-1002-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["cmp@1002"],
     statement := "For every BigFloat and every UInt8/16/32/64 operand, cmp returns -1, 0 or 1 according to the documented total order, including NaNs and signed zero against integer zero.",
     source := "base/mpfr.jl:1002-1005; documentation: base/operators.jl:508-511", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.CmpUnsignedTotalOrderReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.CmpUnsignedTotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.CmpUnsignedTotalOrderReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignumscov-mpfr-1002-v2.yaml",
-    prop := ``Round1.CmpUnsignedTotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1002V2_refuted },
+    prop := ``Layer1.CmpUnsignedTotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1002V2_refuted },
   { id := "bignumscov-mpfr-1009-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["cmp@1009"],
     statement := "For every Float16/32/64 partner, cmp follows total order: NaNs last, negative zero before positive zero, exact finite and infinite comparison. RELEASE BUG: cmp(BigFloat(-0.0),0.0)==0 while isless(BigFloat(-0.0),0.0)==true, confirmed Julia 1.13.2 commit 45b6d15e34bbd2003a31acce0b1847b63dad029c; target pinned runtime not tested.",
     source := "base/mpfr.jl:1009-1013; documentation: base/operators.jl:508-511; base/operators.jl:206-218", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.CmpIEEETotalOrderReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.CmpIEEETotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.CmpIEEETotalOrderReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignumscov-mpfr-1009-v2.yaml",
-    prop := ``Round1.CmpIEEETotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1009V2_refuted },
+    prop := ``Layer1.CmpIEEETotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1009V2_refuted },
   { id := "bignumscov-mpfr-1014-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["cmp@1014"],
     statement := "The reverse Float16/32/64 versus BigFloat cmp returns -1/0/1 in the documented total order, including both zero signs and NaNs. The signed-zero defect is the reverse of the confirmed cmp(BigFloat(-0.0),0.0) case.",
     source := "base/mpfr.jl:1014; documentation: base/operators.jl:508-511", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.IEEECmpTotalOrderReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.IEEECmpTotalOrderReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.IEEECmpTotalOrderReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #64167, #64575; see bugs/bignumscov-mpfr-1014-v2.yaml",
-    prop := ``Round1.IEEECmpTotalOrder, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1014V2_refuted },
+    prop := ``Layer1.IEEECmpTotalOrder, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1014V2_refuted },
   { id := "bignumscov-mpfr-1018-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["==@1018"],
     statement := "BigFloat == Float16/32/64 iff their exact numeric values agree; opposite zero signs are equal, NaNs are never equal, infinities compare by sign.",
     source := "base/mpfr.jl:1018; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.EqualIEEEValue, thm := some ``JuliaLean.ChatGPT.Batch5.Group4.BignumscovMpfr1018V2_proven },
+    prop := ``Layer1.EqualIEEEValue, thm := some ``JuliaLean.Derived.Topic5.Group4.BignumscovMpfr1018V2_proven },
   { id := "bignumscov-mpfr-1019-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["==@1019"],
     statement := "Float16/32/64 == BigFloat iff their exact values agree, with all finite/special cases and no preliminary rounding of BigFloat.",
     source := "base/mpfr.jl:1019; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.IEEEEqualValue, thm := some ``JuliaLean.ChatGPT.Batch5.Group4.BignumscovMpfr1019V2_proven },
+    prop := ``Layer1.IEEEEqualValue, thm := some ``JuliaLean.Derived.Topic5.Group4.BignumscovMpfr1019V2_proven },
   { id := "bignumscov-mpfr-1023-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["<@1023"],
     statement := "BigFloat < Float16/32/64 iff strict exact numeric order holds; unordered NaNs and equal signed zeros give false.",
     source := "base/mpfr.jl:1023; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.LessIEEEValue, thm := some ``JuliaLean.ChatGPT.Batch5.Group4.BignumscovMpfr1023V2_proven },
+    prop := ``Layer1.LessIEEEValue, thm := some ``JuliaLean.Derived.Topic5.Group4.BignumscovMpfr1023V2_proven },
   { id := "bignumscov-mpfr-1024-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["<@1024"],
     statement := "Float16/32/64 < BigFloat iff strict exact numeric order holds, including infinities, zeros and NaNs.",
     source := "base/mpfr.jl:1024; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.IEEELessValue, thm := some ``JuliaLean.ChatGPT.Batch5.Group4.BignumscovMpfr1024V2_proven },
+    prop := ``Layer1.IEEELessValue, thm := some ``JuliaLean.Derived.Topic5.Group4.BignumscovMpfr1024V2_proven },
   { id := "bignumscov-mpfr-1028-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["<=@1028"],
     statement := "BigFloat <= Float16/32/64 iff exact less-than or numeric equality holds, and is false for either NaN.",
     source := "base/mpfr.jl:1028; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.LessEqualIEEEValue, thm := some ``JuliaLean.ChatGPT.Batch5.Group4.BignumscovMpfr1028V2_proven },
+    prop := ``Layer1.LessEqualIEEEValue, thm := some ``JuliaLean.Derived.Topic5.Group4.BignumscovMpfr1028V2_proven },
   { id := "bignumscov-mpfr-1029-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["<=@1029"],
     statement := "Float16/32/64 <= BigFloat iff exact less-than or numeric equality holds, and is false for either NaN.",
     source := "base/mpfr.jl:1029; documentation: doc/src/manual/mathematical-operations.md:229-286", status := .proven,
-    prop := ``Round1.IEEELessEqualValue, thm := some ``JuliaLean.ChatGPT.Batch5.Group4.BignumscovMpfr1029V2_proven },
+    prop := ``Layer1.IEEELessEqualValue, thm := some ``JuliaLean.Derived.Topic5.Group4.BignumscovMpfr1029V2_proven },
   { id := "bignumscov-mpfr-1033-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["signbit@1033"],
     statement := "The sign bit agrees with the sign of the independently represented FP value, including signed zeros, infinities and NaNs; coherent storage is the type invariant.",
     source := "base/mpfr.jl:1033; documentation: base/number.jl:122-143; doc/src/manual/integers-and-floating-point-numbers.md:355-371", status := .proven,
-    prop := ``Round1.SignbitValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1033V2_proven },
+    prop := ``Layer1.SignbitValue, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1033V2_proven },
   { id := "mpfr-isinteger-value", juliaFile := "base/mpfr.jl",
     juliaFns := ["isinteger@1111"],
     statement := "Isinteger is true exactly when the finite value equals a mathematical integer; covers both zeros, negative values, infinities and NaNs.",
     source := "base/mpfr.jl:1111-1113; documentation: base/number.jl:10-21", status := .proven,
-    prop := ``Round1.IsIntegerValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.MpfrIsintegerValue_proven },
+    prop := ``Layer1.IsIntegerValue, thm := some ``JuliaLean.Derived.Topic4.Group3.MpfrIsintegerValue_proven },
   { id := "bignumscov-mpfr-1129-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["isinf@1129"],
     statement := "Isinf is true exactly at the two signed infinite numeric values, excluding every finite value and NaN.",
     source := "base/mpfr.jl:1129-1131; documentation: base/float.jl:710-714", status := .proven,
-    prop := ``Round1.IsInfValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1129V2_proven },
+    prop := ``Layer1.IsInfValue, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1129V2_proven },
   { id := "bignumscov-mpfr-1133-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["isnan@1133"],
     statement := "Isnan is true exactly when neither lower nor upper comparison with the extended real endpoints orders the represented value; this states semantic classification, not the exponent-tag test.",
     source := "base/mpfr.jl:1133-1135; documentation: base/float.jl:695-700", status := .proven,
-    prop := ``Round1.IsNaNValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1133V2_proven },
+    prop := ``Layer1.IsNaNValue, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1133V2_proven },
   { id := "mpfr-isfinite-value", juliaFile := "base/mpfr.jl",
     juliaFns := ["isfinite@1139"],
     statement := "Isfinite is true exactly for values strictly between negative and positive infinity in independent numeric order, including both zeros.",
     source := "base/mpfr.jl:1139; documentation: base/number.jl:69-82", status := .proven,
-    prop := ``Round1.IsFiniteValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.MpfrIsfiniteValue_proven },
+    prop := ``Layer1.IsFiniteValue, thm := some ``JuliaLean.Derived.Topic4.Group3.MpfrIsfiniteValue_proven },
   { id := "bignumscov-mpfr-1141-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["iszero@1141"],
     statement := "Iszero is true exactly for numeric zero, irrespective of its sign, and false for nonzero finite values and all nonfinite values.",
     source := "base/mpfr.jl:1141; documentation: base/number.jl:25-44", status := .proven,
-    prop := ``Round1.IsZeroValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1141V2_proven },
+    prop := ``Layer1.IsZeroValue, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1141V2_proven },
   { id := "bignumscov-mpfr-1142-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["isone@1142"],
     statement := "Isone is true exactly for mathematical one at any precision, excluding all special values.",
     source := "base/mpfr.jl:1142; documentation: base/number.jl:47-66", status := .proven,
-    prop := ``Round1.IsOneValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1142V2_proven },
+    prop := ``Layer1.IsOneValue, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1142V2_proven },
   { id := "mpfr-ispositive-value", juliaFile := "base/mpfr.jl",
     juliaFns := ["ispositive@1145"],
     statement := "Ispositive is true exactly for values mathematically greater than zero, including positive infinity and excluding both zeros and NaNs.",
     source := "base/mpfr.jl:1145; documentation: base/number.jl:146-165", status := .proven,
-    prop := ``Round1.IsPositiveValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.MpfrIspositiveValue_proven },
+    prop := ``Layer1.IsPositiveValue, thm := some ``JuliaLean.Derived.Topic4.Group3.MpfrIspositiveValue_proven },
   { id := "mpfr-isnegative-value", juliaFile := "base/mpfr.jl",
     juliaFns := ["isnegative@1146"],
     statement := "Isnegative is true exactly for values mathematically less than zero, including negative infinity and excluding negative zero and NaNs.",
     source := "base/mpfr.jl:1146; documentation: base/number.jl:168-187", status := .proven,
-    prop := ``Round1.IsNegativeValue, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.MpfrIsnegativeValue_proven },
+    prop := ``Layer1.IsNegativeValue, thm := some ``JuliaLean.Derived.Topic4.Group3.MpfrIsnegativeValue_proven },
   { id := "bignumscov-mpfr-1148-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["typemax@1148"],
     statement := "Typemax is an infinite value that is an upper bound under the actual BigFloat <= model for every non-NaN input, at every valid stored precision.",
     source := "base/mpfr.jl:1148; documentation: doc/src/manual/integers-and-floating-point-numbers.md:438-449", status := .proven,
-    prop := ``Round1.TypemaxUpperBound, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1148V2_proven },
+    prop := ``Layer1.TypemaxUpperBound, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1148V2_proven },
   { id := "bignumscov-mpfr-1149-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["typemin@1149"],
     statement := "Typemin is an infinite value that is a lower bound under the actual BigFloat <= model for every non-NaN input, at every valid stored precision.",
     source := "base/mpfr.jl:1149; documentation: doc/src/manual/integers-and-floating-point-numbers.md:438-449", status := .proven,
-    prop := ``Round1.TypeminLowerBound, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfr1149V2_proven },
+    prop := ``Layer1.TypeminLowerBound, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfr1149V2_proven },
   { id := "bignumscov-mpfr-setup-rounding-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["version", "patches", "__init__", "convert rounding modes", "rounds_to_nearest", "rounds_away_from_zero", "tie_breaker_is_to_even"],
     statement := "The publicly reachable rounding-mode conversions preserve numerical direction, with round-based observations respecting its documented ambient-nearest precondition; setting BigFloat rounding is observed by rounding(BigFloat), and scoped setting has the documented save/set/callback/restore behavior, including returned value, exceptions and final state from every publicly reachable initial rounding mode. Internal __init__ and private rounding traits are no longer registry subjects.",
     source := "base/mpfr.jl:75-95,252-255; documentation: base/rounding.jl:25-110,190-245,349-350", status := .refuted,
+    rprop := some ``JuliaLean.Proofs.base.mpfr.Layer1.PublicRoundingControlsCorrectReasonable,
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.Layer1.PublicRoundingControlsCorrectReasonable_weaken,
+    rstatus := .refuted,
+    rthm := some ``JuliaLean.Proofs.base.mpfr.Layer1.PublicRoundingControlsCorrectReasonable_refuted,
     issue := "Searched JuliaLang/julia issues and PRs; matches #51277, #51362; see bugs/bignumscov-mpfr-setup-rounding-v2.yaml",
-    prop := ``Round1.PublicRoundingControlsCorrect, thm := some ``JuliaLean.ChatGPT.Batch4.Group3.BignumscovMpfrSetupRoundingV2_refuted },
+    prop := ``Layer1.PublicRoundingControlsCorrect, thm := some ``JuliaLean.Derived.Topic4.Group3.BignumscovMpfrSetupRoundingV2_refuted },
   { id := "bignumscov-mpfr-ieee-routing-v2", juliaFile := "base/mpfr.jl",
     juliaFns := ["to_ieee754", "Float16", "Float32", "Float64", "promote_rule", "big", "Rational{BigInt}"],
     statement := "Conversion from every valid BigFloat to Float16, Float32 and Float64 selects the mathematical nearest/directed IEEE neighbor, with correct ties, gradual underflow, overflow, signed zero and infinities, and NaN classification; both public RoundingMode and publicly reachable raw-mode overloads are included.",
-    source := "base/mpfr.jl:494-555; documentation: base/rounding.jl:25-110,264-286,352-355", status := .todo,
-    prop := ``Round1.AllIEEEFormatsCorrect, thm := none,
-    notes := "Open proof: connect the central finite normal/subnormal/overflow branch of toIEEE to IEEEConversion, then apply ri_all_ieee_of_generic_public. Existing special-value, storage, underflow-selection and high-exponent-bound lemmas remain available." }
+    source := "base/mpfr.jl:494-555; documentation: base/rounding.jl:25-110,264-286,352-355", status := .proven,
+    prop := ``Layer1.AllIEEEFormatsCorrect, thm := some ``AppendSectionE.MpfrAllIEEEFormats_proven }
 ]
 
 end JuliaLean.Proofs.base.mpfr
@@ -9868,6 +11389,71 @@ theorem scopedPrecisionValidates_refuted : ¬ ScopedPrecisionValidates := by
     Except.error (.domainError "`precision` cannot be less than 1.") at bad
   cases bad
 
+open JuliaLean JuliaLean.base.mpfr JuliaLean.Reasonable
+open JuliaLean.Proofs.base.mpfr.ReasonableSupport
+
+def BigFloatStepTerminatesReasonable : Prop :=
+  ∀ (up : Bool) (n : JInt .i64), ReasonableJInt n → n.val < 0 →
+    0 ≤ (JuliaLean.base.int.abs n).val ∧
+    directionAndCount JuliaLean.base.int.signbit JuliaLean.base.int.abs
+      (fun value : JInt .i64 => value.val) up n =
+    directionAndCount JuliaLean.base.int.signbit JuliaLean.base.int.abs
+      (fun value : JInt .i64 => value.val) (!up) (JuliaLean.base.int.abs n)
+
+theorem BigFloatStepTerminatesReasonable_weaken :
+    BigFloatStepTerminates → BigFloatStepTerminatesReasonable := by
+  intro h up n _ hn
+  apply h up n hn
+
+
+theorem BigFloatStepTerminatesReasonable_proven :
+    BigFloatStepTerminatesReasonable := by
+  intro up n hr hn
+  have hv := reasonable_i64_abs_val n hr hn
+  refine ⟨?_, ?_⟩
+  · rw [hv]
+    omega
+  · have hs : JuliaLean.base.int.signbit n = true := by
+      simp only [reasonable_i64_signbit, hn, decide_true]
+    unfold directionAndCount
+    conv => lhs; rw [JuliaLean.base.reduce.whileLoop]
+    simp only [hs, ↓reduceIte]
+    rfl
+
+def ScopedPrecisionValidatesReasonable : Prop :=
+  ∀ (callback : Clong → Int) (base precision : Int) (converted : Clong) (state : Context),
+    ReasonableInt base → ReasonableInt precision → ReasonableJInt converted →
+    ReasonableJInt state.defaultPrecision →
+    (∀ p, state.scopedPrecision = some p → ReasonableJInt p) →
+    ReasonableJInt state.emin → ReasonableJInt state.emax →
+    ((withPrecision (fun (_ : Int) (_ : Int) => .ok converted)
+      (do let current ← readContext; pure (callback (precisionType current)))
+      precision base).run state).1 =
+    ((do
+      let _ ← setprecision (fun x : Int => x) (fun x : Int => x)
+        (fun (_ : Int) (_ : Int) => .ok converted) precision base
+      pure (callback converted)).run state).1
+
+theorem ScopedPrecisionValidatesReasonable_weaken :
+    ScopedPrecisionValidates → ScopedPrecisionValidatesReasonable :=
+  fun h callback base precision converted state _ _ _ _ _ _ _ =>
+    h callback base precision converted state
+
+theorem ScopedPrecisionValidatesReasonable_refuted :
+    ¬ ScopedPrecisionValidatesReasonable := by
+  intro h
+  let zero : Clong := JInt.wrap .i64 0
+  let state : Context :=
+    { emin := zero, emax := zero,
+      limits := ⟨zero, zero, zero, zero⟩ }
+  have bad := h (fun x => x.val) 2 0 zero state
+    (by decide) (by decide) (by decide) (by decide)
+    (fun _ hp => by cases hp) (by decide) (by decide)
+  change (Except.ok 0 : Jl Int) =
+    Except.error (.domainError "`precision` cannot be less than 1.") at bad
+  cases bad
+
+
 end JuliaLean.Proofs.base.mpfr.LegacyRetired
 
 namespace JuliaLean.Proofs.base.mpfr
@@ -10350,6 +11936,10 @@ def entriesLegacyAggregates : List Entry := [
     statement := "Every negative Int step count becomes nonnegative before nextfloat! or prevfloat! starts the opposite-direction loop."
     source := "nextfloat/prevfloat docstrings base/float.jl:848-869; base/mpfr.jl:1151-1168"
     status := .refuted, prop := ``LegacyRetired.BigFloatStepTerminates, thm := some ``LegacyRetired.bigFloatStepTerminates_refuted
+    rprop := some ``JuliaLean.Proofs.base.mpfr.LegacyRetired.BigFloatStepTerminatesReasonable
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.LegacyRetired.BigFloatStepTerminatesReasonable_weaken
+    rstatus := .proven
+    rthm := some ``JuliaLean.Proofs.base.mpfr.LegacyRetired.BigFloatStepTerminatesReasonable_proven
     issue := "none found (queries: nextfloat typemin BigFloat; prevfloat typemin BigFloat; nextfloat! hang; PR nextfloat typemin BigFloat; PR prevfloat typemin BigFloat)"
     notes := "Both Julia 1.13.2 and master hang: abs(typemin(Int)) wraps, so nextfloat! and prevfloat! call each other forever." },
   { id := "bignumscov-mpfr-neighbor-derived", juliaFile := "base/mpfr.jl"
@@ -10362,6 +11952,10 @@ def entriesLegacyAggregates : List Entry := [
     statement := "Callback-scoped BigFloat setprecision rejects invalid bases and precisions before running the callback, as its documented equivalent global-setter sequence does."
     source := "setprecision callback docstring base/mpfr.jl:1175-1183; validation base/mpfr.jl:1069-1073; scoped implementation base/mpfr.jl:1214-1219"
     status := .refuted, prop := ``LegacyRetired.ScopedPrecisionValidates, thm := some ``LegacyRetired.scopedPrecisionValidates_refuted
+    rprop := some ``JuliaLean.Proofs.base.mpfr.LegacyRetired.ScopedPrecisionValidatesReasonable
+    rweaken := some ``JuliaLean.Proofs.base.mpfr.LegacyRetired.ScopedPrecisionValidatesReasonable_weaken
+    rstatus := .refuted
+    rthm := some ``JuliaLean.Proofs.base.mpfr.LegacyRetired.ScopedPrecisionValidatesReasonable_refuted
     issue := "none found (queries: setprecision BigFloat scoped validation; setprecision BigFloat DomainError; PR setprecision BigFloat scoped validation; PR setprecision BigFloat DomainError)"
     notes := "Both Julia 1.13.2 and master accept precision 0 and base 1 when the callback returns without allocating BigFloat." },
   { id := "bignumscov-mpfr-state-formatting", juliaFile := "base/mpfr.jl"

@@ -1,0 +1,88 @@
+id: gaps-small-short-endpoints-f32
+title: "Zero-length Float32 range loses its supplied stop"
+priority: P2
+kind: wrong-result
+area: Base
+files: [base/twiceprecision.jl]
+functions: ["_linspace1(::Type{Float32}, ...)", "range_start_stop_length"]
+summary: |
+  `range(Float32(2)^60; stop=1f0, length=0)` preserves its start but stores
+  zero as its last value instead of the supplied stop. The same failure occurs
+  for `range(1f0; stop=1f-20, length=0)`. The source comment explicitly
+  requires both endpoints to survive even when the requested length is zero.
+likelihood: |
+  The failure needs both a zero-length range and a start at least about 2^53
+  times its stop, or a stop below Float32 resolution next to the start. Code
+  rarely reads `last` from an empty range, so this remains a contrived edge case.
+maybe_intended: ""
+reproducer: |
+  a, b = 1.0f0, 1.0f-20
+  r = range(a; stop=b, length=0)
+  println("first = ", first(r), ", last = ", last(r), ", supplied stop = ", b)
+  small_stop_bug =
+      length(r) == 0 && first(r) == a && last(r) == 0.0f0 && b != 0.0f0
+
+  reasonable_a = Float32(2)^60
+  reasonable_b = 1.0f0
+  reasonable_r = range(reasonable_a; stop=reasonable_b, length=0)
+  control = range(4.0f0; stop=1.0f0, length=0)
+  println("typeof(r): ", typeof(reasonable_r))
+  println("first(r): ", first(reasonable_r))
+  println("last(r): ", last(reasonable_r))
+  println("first(r) == a: ", first(reasonable_r) == reasonable_a)
+  println("last(r) == b: ", last(reasonable_r) == reasonable_b)
+  println("control range(4f0; stop=1f0, length=0) (first, last): ",
+          (first(control), last(control)))
+  reasonable_bug =
+      length(reasonable_r) == 0 &&
+      first(reasonable_r) == reasonable_a &&
+      last(reasonable_r) == 0.0f0 &&
+      last(reasonable_r) != reasonable_b &&
+      (first(control), last(control)) == (4.0f0, 1.0f0)
+
+  small_stop_bug && reasonable_bug &&
+      println("REPRODUCED gaps-small-short-endpoints-f32")
+output:
+  release: |
+    first = 1.0, last = 0.0, supplied stop = 1.0e-20
+    typeof(r): StepRangeLen{Float32, Float64, Float64, Int64}
+    first(r): 1.1529215e18
+    last(r): 0.0
+    first(r) == a: true
+    last(r) == b: false
+    control range(4f0; stop=1f0, length=0) (first, last): (4.0f0, 1.0f0)
+    REPRODUCED gaps-small-short-endpoints-f32
+  nightly: |
+    first = 1.0, last = 0.0, supplied stop = 1.0e-20
+    typeof(r): StepRangeLen{Float32, Float64, Float64, Int64}
+    first(r): 1.1529215e18
+    last(r): 0.0
+    first(r) == a: true
+    last(r) == b: false
+    control range(4f0; stop=1f0, length=0) (first, last): (4.0f0, 1.0f0)
+    REPRODUCED gaps-small-short-endpoints-f32
+reproduced: {release: true, nightly: true}
+expected: |
+  The stored endpoint metadata preserves the supplied Float32 stop, including
+  for a zero-length range.
+promised_by: |
+  `base/twiceprecision.jl:741` says to ensure `first(r)==start` and
+  `last(r)==stop` even for `len==0`.
+cause: |
+  For Float32 endpoints, base/twiceprecision.jl:743-744 stores the reference
+  and step as Float64 values. At start 2^60, `Float64(start) - 1` rounds back
+  to `Float64(start)`, so reconstructing the zero-length range's last endpoint
+  yields zero. The small-stop witness loses its stop through the same subtraction.
+possible_fix: |
+  Preserve the supplied stop separately when constructing a zero-length range
+  instead of encoding both endpoints through a rounded reference and step.
+duplicates:
+  issues: []
+  queries: ["range endpoint Float16 Float32", "zero length range last stop"]
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.gaps.SmallCases.ShortEndpointsExactF32
+  theorem: JuliaLean.Proofs.base.twiceprecision.gaps.SmallCases.shortEndpointsExactF32_refuted
+  notes: |
+    Compiled reasonable-input refutation, with the Float32(2)^60 witness:
+    - JuliaLean.Proofs.base.twiceprecision.gaps.SmallCases.shortEndpointsExactF32Reasonable_refuted
+covers: []

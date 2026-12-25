@@ -1,0 +1,81 @@
+id: floatfuncs-round-invalid-base
+title: "round with digits silently accepts bases zero and one and returns arbitrary values"
+priority: P2
+kind: missing-error
+area: FloatFuncs
+files: [base/floatfuncs.jl, base/rounding.jl]
+functions: ["round(::Real; digits, base)", "Base._round_digits"]
+summary: |
+  round(1.25; digits=1, base=1) returns 1.0 and the same call with
+  base=0 returns the unchanged 1.25. BigFloat behaves identically. Neither zero
+  nor one defines positional digits, and related Base digit APIs reject bases
+  in [-1, 0, 1].
+likelihood: |
+  A computed or user-supplied base can be invalid. Numeric APIs normally reject
+  this at their boundary; silently returning a plausible number allows bad
+  configuration or input data to propagate unnoticed.
+maybe_intended: |
+  The round docstring defines digits in a numeral base. Base.ndigits and the
+  sigdigits path reject zero and one because they cannot define digit places.
+  The digits path should not assign them accidental meanings through 0^n and
+  1^n arithmetic.
+reproducer: |
+  for x in (1.25, big"1.25")
+      base_one = round(x; digits=1, base=1)
+      base_zero = round(x; digits=1, base=0)
+      control = round(x; digits=1, base=10)
+      println(typeof(x), ": round(1.25; digits=1, base=1) = ", repr(base_one))
+      println(typeof(x), ": round(1.25; digits=1, base=0) = ", repr(base_zero))
+      println(typeof(x), ": round(1.25; digits=1, base=10) = ", repr(control))
+      @assert base_one == 1 && base_zero == x && 1.19 < control < 1.21
+  end
+  println("REPRODUCED floatfuncs-round-invalid-base")
+output:
+  release: |
+    Float64: round(1.25; digits=1, base=1) = 1.0
+    Float64: round(1.25; digits=1, base=0) = 1.25
+    Float64: round(1.25; digits=1, base=10) = 1.2
+    BigFloat: round(1.25; digits=1, base=1) = 1.0
+    BigFloat: round(1.25; digits=1, base=0) = 1.25
+    BigFloat: round(1.25; digits=1, base=10) = 1.200000000000000000000000000000000000000000000000000000000000000000000000000007
+    REPRODUCED floatfuncs-round-invalid-base
+  nightly: |
+    Float64: round(1.25; digits=1, base=1) = 1.0
+    Float64: round(1.25; digits=1, base=0) = 1.25
+    Float64: round(1.25; digits=1, base=10) = 1.2
+    BigFloat: round(1.25; digits=1, base=1) = 1.0
+    BigFloat: round(1.25; digits=1, base=0) = 1.25
+    BigFloat: round(1.25; digits=1, base=10) = 1.200000000000000000000000000000000000000000000000000000000000000000000000000007
+    REPRODUCED floatfuncs-round-invalid-base
+reproduced: {release: true, nightly: true}
+expected: |
+  Throw DomainError for base=0 or base=1 before attempting to round, consistently
+  with Base's other numeral-base operations.
+promised_by: |
+  base/rounding.jl:341-345 at f755f49a defines digits and significant digits in
+  base base. A numeral base cannot be zero or one. Base.ndigits reports these
+  same values as invalid bases.
+cause: |
+  base/floatfuncs.jl:56-78 forwards digits calls directly to _round_digits.
+  Lines 116-129 raise base to the requested power without validating it. Base
+  one therefore creates a unit step, while base zero produces a zero inverse
+  step whose nonfinite intermediate causes _round_invstep to return x unchanged.
+possible_fix: |
+  Validate the base before dispatching to _round_digits or _round_sigdigits and
+  throw DomainError for -1, 0, and 1, reusing the accepted-base rule from the
+  integer digit functions.
+duplicates:
+  issues: []
+  prs:
+    - {number: 63105, state: open, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia round digits base 1 base 0'
+    - 'repo:JuliaLang/julia "round" "invalid base" digits'
+    - 'repo:JuliaLang/julia "round" "base=1"'
+  notes: |
+    No exact duplicate was identified. PR 63105 addresses arithmetic accuracy
+    for valid bases and does not add base validation.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem covers this result.

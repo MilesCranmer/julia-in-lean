@@ -1,0 +1,134 @@
+id: reinterpretarray-composite-offset-overflow
+covers: [reinterpretarrays-ra-getindex-bytes, reinterpretarrays-ra-setindex-bytes, memsafety-reinterpretarray-getindex, memsafety-reinterpretarray-setindex]
+title: "Composite reinterpretation overflows access coordinates on an extreme offset axis"
+priority: P3
+kind: wrong-exception
+area: ReinterpretArrays
+files: [base/reinterpretarray.jl]
+functions: ["_getindex_ra(::NonReshapedReinterpretArray)", "_setindex_ra!(::NonReshapedReinterpretArray)"]
+summary: |
+  Reading or writing the sole valid element of an equal-width composite
+  ReinterpretArray throws BoundsError when its parent axis begins at
+  typemin(Int)+1. The generic byte-copy paths convert the valid view index to a
+  byte offset with wrapping Int multiplication, then address the parent at a
+  large negative index.
+likelihood: |
+  Low. The failure requires equal-width non-primitive isbits element types and
+  an offset axis close enough to typemin(Int) for the byte-coordinate
+  multiplication to overflow. Composite reinterpretation is supported, but
+  axes this far from zero are rare.
+maybe_intended: |
+  reinterpret rejects non-one-based first axes only when source and target
+  element sizes differ. Equal-width reinterpretation preserves the parent's
+  axis, and bounds checking accepts this valid index before the internal
+  coordinate arithmetic fails.
+reproducer: |
+  struct Source3
+      a::UInt8
+      b::UInt8
+      c::UInt8
+  end
+  struct Target3
+      a::UInt8
+      b::UInt8
+      c::UInt8
+  end
+  mutable struct NearMinVector{T} <: AbstractVector{T}
+      value::T
+  end
+  Base.size(::NearMinVector) = (1,)
+  Base.axes(::NearMinVector) = (typemin(Int) + 1:typemin(Int) + 1,)
+  Base.IndexStyle(::Type{<:NearMinVector}) = IndexLinear()
+  Base.getindex(a::NearMinVector, i::Int) =
+      i == typemin(Int) + 1 ? a.value : throw(BoundsError(a, i))
+  Base.setindex!(a::NearMinVector, v, i::Int) =
+      i == typemin(Int) + 1 ? (a.value = v; a) : throw(BoundsError(a, i))
+
+  parent = NearMinVector(Source3(0x01, 0x02, 0x03))
+  view = reinterpret(Target3, parent)
+  i = firstindex(view)
+  @assert i == typemin(Int) + 1
+  read = try view[i] catch err; err end
+  println("read: ", repr(read))
+  written = try view[i] = Target3(0x04, 0x05, 0x06); parent.value catch err; err end
+  println("write: ", repr(written))
+  (read isa Exception || written isa Exception) &&
+      println("REPRODUCED reinterpretarray-composite-offset-overflow")
+output:
+  release: |
+    read: BoundsError(Source3[#undef], -3074457345618258601)
+    write: BoundsError(Source3[#undef], -3074457345618258601)
+    REPRODUCED reinterpretarray-composite-offset-overflow
+  nightly: |
+    read: BoundsError(Source3[#undef], -3074457345618258601)
+    write: BoundsError(Source3[#undef], -3074457345618258601)
+    REPRODUCED reinterpretarray-composite-offset-overflow
+reproduced: {release: true, nightly: true}
+expected: |
+  Reading view[firstindex(view)] returns Target3(0x01, 0x02, 0x03). Assigning
+  Target3(0x04, 0x05, 0x06) at that index succeeds and changes parent.value to
+  Source3(0x04, 0x05, 0x06).
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  base/reinterpretarray.jl:35-41 says reinterpret constructs an array view with
+  the same binary data and works with lazy arrays. Lines 90-99 require a
+  one-based first axis only when source and target sizes differ, while lines
+  387-401 preserve the parent's axis and offset-axis status for equal widths.
+cause: |
+  Source3 and Target3 are distinct three-byte composite types, so the primitive
+  equal-width shortcut at base/reinterpretarray.jl:469-471 does not apply. The
+  read path checks the valid view index at lines 473-480, then line 481 computes
+  divrem((i1-1)*aligned_sizeof(T), aligned_sizeof(S)). With i1 equal to
+  typemin(Int)+1, multiplication of typemin(Int) by 3 wraps. The equal-width
+  branch at lines 483-494 consequently reads parent index
+  -3074457345618258601 at line 490. The write path repeats the same overflowing
+  calculation at line 628 after its valid bounds check at line 627, then writes
+  the invalid parent index at line 638.
+possible_fix: |
+  Handle equal source and target widths without converting the view index to a
+  byte coordinate: copy the composite value bytes to or from parent[i1]
+  directly. Keep the divrem path for unequal widths, whose constructor already
+  requires a one-based first axis. Apply the same change to the read path at
+  base/reinterpretarray.jl:473-527 and the write path at lines 619-645.
+duplicates:
+  issues:
+    - number: 38627
+      state: closed
+      relation: related
+  prs:
+    - number: 38643
+      state: merged
+      relation: related
+  queries:
+    - 'gh search issues --repo JuliaLang/julia "reinterpret offset overflow"'
+    - 'gh search issues --repo JuliaLang/julia "reinterpret typemin index"'
+    - 'gh search issues --repo JuliaLang/julia "ReinterpretArray custom axes overflow"'
+    - 'gh search issues --repo JuliaLang/julia "reinterpret composite offset array"'
+    - 'gh search issues --repo JuliaLang/julia "reinterpret parent index overflow"'
+    - 'gh search issues --repo JuliaLang/julia "reinterpret BoundsError offset"'
+    - 'gh search prs --repo JuliaLang/julia "reinterpret offset overflow"'
+    - 'gh search prs --repo JuliaLang/julia "reinterpret typemin index"'
+    - 'gh search prs --repo JuliaLang/julia "ReinterpretArray custom axes overflow"'
+    - 'gh search prs --repo JuliaLang/julia "reinterpret composite offset array"'
+  notes: |
+    No direct duplicate was found. Issue #38627 and merged PR #38643 concern a
+    different offset-axis overflow in reduce/mapreduce midpoint arithmetic.
+    The report gmp-prod-offset-midpoint-overflow shares the broader root pattern:
+    unchecked Int arithmetic on valid axes near an endpoint wraps before an
+    array access. Its failing operation and arithmetic expression are distinct.
+lean:
+  property: JuliaLean.Proofs.base.reinterpretarray.Statements.CompositeOffsetAccess
+  theorem: JuliaLean.Proofs.base.reinterpretarray.Statements.compositeOffsetAccess_refuted
+  notes: |
+    The compiled refutations are:
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.AllReadsReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.AllWritesReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.CheckedReadsMemorySafeReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.CompositeOffsetAccessReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.ReshapedReadsReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.ReshapedReads_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.ReshapedWritesReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.ReshapedWrites_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.ReshapedReadsWritesReasonable_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.ReshapedReadsWrites_refuted
+    - JuliaLean.Proofs.base.reinterpretarray.Statements.checkedReadsMemorySafe_offset_refuted

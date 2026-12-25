@@ -62,3 +62,6 @@ duplicates:
 lean:
   property: JuliaLean.AbstractArraySpecs.CatSimilarAbsVectorSpec
   theorem: JuliaLean.AbstractArraySpecs.catSimilarAbsVectorSpec_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.abstractarray.CatSimilarAbsVectorSpecReasonable_refuted (`JuliaLean/Proofs/base/abstractarray.lean`)

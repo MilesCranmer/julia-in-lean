@@ -58,5 +58,8 @@ duplicates:
     - {number: 33100, state: closed, relation: related}
   queries: ["findnext BoundsError", "findprev", "findnext out of bounds", "findnext start index", "54584"]
 lean:
-  property: JuliaLean.Proofs.base.array.round4.FindAllStarts
-  theorem: JuliaLean.Proofs.base.array.round4.findAllStarts_refuted
+  property: JuliaLean.Proofs.base.array.layer4.FindAllStarts
+  theorem: JuliaLean.Proofs.base.array.layer4.findAllStarts_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.array.Part2.SearchStarts.FindAllStartsReasonable_refuted (`JuliaLean/Proofs/base/array/findnext.lean`)

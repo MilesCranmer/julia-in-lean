@@ -50,3 +50,6 @@ duplicates:
 lean:
   property: JuliaLean.Logging.RightJustifyUsesDisplayWidth
   theorem: JuliaLean.Logging.rightJustifyUsesDisplayWidth_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Logging.RightJustifyUsesDisplayWidthReasonable_refuted (`JuliaLean/Proofs/base/logging/logging/Registry.lean`)

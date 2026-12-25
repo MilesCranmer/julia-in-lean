@@ -58,4 +58,4 @@ duplicates:
     No exact duplicate issue or PR is known.
 lean:
   property: JuliaLean.Proofs.base.abstractdict.FilterCopyNothrowSpec
-  theorem: JuliaLean.ChatGPT.Batch4.Group15.DictscovImmutableFilterCopy_refuted
+  theorem: JuliaLean.Derived.Topic4.Group15.DictscovImmutableFilterCopy_refuted

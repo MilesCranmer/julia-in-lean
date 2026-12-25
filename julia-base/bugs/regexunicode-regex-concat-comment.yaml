@@ -57,3 +57,6 @@ duplicates:
 lean:
   property: JuliaLean.RegexUnicode.Subst.RegexConcatCompiles
   theorem: JuliaLean.RegexUnicode.Subst.regexConcatCompiles_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.RegexUnicode.Subst.RegexConcatCompilesReasonable_refuted (`JuliaLean/Proofs/base/regex/substitution_entries.lean`)

@@ -90,3 +90,6 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.base.int.UnsignedSignedExactQuotient
   theorem: JuliaLean.Proofs.base.int.unsignedSignedExactQuotient_refuted
+  notes: |
+    JuliaLean.Proofs.base.int.UnsignedSignedExactQuotientReasonable_refuted
+    (`JuliaLean/Proofs/base/int.lean`) compiles with the same witness.

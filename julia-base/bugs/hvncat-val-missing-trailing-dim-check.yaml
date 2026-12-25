@@ -1,0 +1,105 @@
+id: hvncat-val-missing-trailing-dim-check
+title: "hvncat(N, ...) / [A ;;; b] skips trailing dimension checks (d > N), returning arrays with uninitialized memory or crashing with BoundsError"
+priority: P1
+kind: wrong-result
+area: Multidim
+files: [base/abstractarray.jl]
+functions:
+  - "Base._typed_hvncat(::Type{T}, ::Val{N}, as...) where {T, N}"
+  - "hvncat(dim::Int, values...)"
+summary: |
+  `_typed_hvncat(::Type{T}, ::Val{N}, as...)` (`base/abstractarray.jl:2458-2488`), reached by
+  both `hvncat(N, values...)` and `N`-dimensional literal concatenation syntax `[A ;;; b]`,
+  computes `nd = max(N, cat_ndims(as[i]))` and allocates `A` with size
+  `(1, ..., 1, Ndim, 1, ..., 1)` (trailing dimensions `(N+1):nd` all equal to `1`), but its
+  validation loop (`base/abstractarray.jl:2468-2471`) only checks `cat_size(as[i], d) == 1`
+  for `d in 1:N-1` and never for `d in (N+1):nd`.
+  As a result:
+  - When an input has a trailing dimension `d > N` of length `0`, e.g.
+    `[Array{String}(undef, 1, 1, 1, 0) ;;; "hi"]` or `hvncat(1, Array{String}(undef, 1, 0), "hi")`,
+    `Ndim` is `2` while the empty 0-element input copies 0 elements, returning a 2-element array
+    whose second element is uninitialized memory (`#undef` for reference types, causing
+    `UndefRefError` on read, or uninitialized heap garbage for `Int`/`Float64`).
+  - When an input has a trailing dimension `d > N` of length `> 1`, e.g.
+    `[zeros(Int, 1, 1, 1, 2) ;;; 3]` or `hvncat(1, [1 2], 3)`, the copy loop attempts to write
+    more elements than `length(A)` and crashes with an internal `BoundsError` instead of
+    `DimensionMismatch`.
+likelihood: |
+  Triggered directly by ordinary 1-based array concatenation literals (`[A ;;; x]`) or
+  `hvncat(N, A, x)` whenever an argument has higher rank than `N` and a trailing dimension
+  different from `1` (especially an empty trailing dimension `0`, which silently leaks
+  uninitialized heap memory or `#undef` entries without raising any exception).
+maybe_intended: ""
+reproducer: |
+  a1 = [Array{String}(undef, 1, 1, 1, 0) ;;; "hi"]  # size (1, 1, 2, 1), isassigned == [true, false] (#undef!)
+  a2 = hvncat(1, Array{String}(undef, 1, 0), "hi")  # size (2, 1), isassigned == [true, false] (#undef!)
+  [zeros(Int, 1, 1, 1, 2) ;;; 3]                    # BoundsError instead of DimensionMismatch
+  hvncat(1, [1 2], 3)                               # BoundsError instead of DimensionMismatch
+output:
+  release: |
+    1) [Array{String}(undef, 1, 1, 1, 0) ;;; "hi"]: size=(1, 1, 2, 1) isassigned=Bool[1, 0] a1[1]="hi"
+    2) hvncat(1, Array{String}(undef, 1, 0), "hi"): size=(2, 1) isassigned=Bool[1, 0] a2[1]="hi"
+    3) [zeros(Int, 1, 1, 1, 2) ;;; 3] => BoundsError: BoundsError([0;;; 0;;;;], (3,))
+    4) hvncat(1, [1 2], 3) => BoundsError: BoundsError([1; 2;;], (3,))
+    REPRODUCED hvncat-val-missing-trailing-dim-check
+  nightly: |
+    1) [Array{String}(undef, 1, 1, 1, 0) ;;; "hi"]: size=(1, 1, 2, 1) isassigned=Bool[1, 0] a1[1]="hi"
+    2) hvncat(1, Array{String}(undef, 1, 0), "hi"): size=(2, 1) isassigned=Bool[1, 0] a2[1]="hi"
+    3) [zeros(Int, 1, 1, 1, 2) ;;; 3] => BoundsError: BoundsError([0;;; 0;;;;], (3,))
+    4) hvncat(1, [1 2], 3) => BoundsError: BoundsError([1; 2;;], (3,))
+    REPRODUCED hvncat-val-missing-trailing-dim-check
+reproduced: {release: true, nightly: true}
+expected: |
+  All four inputs have a dimension `d != N` whose size is not `1` (either `0` or `2`), so
+  `_typed_hvncat(::Type{T}, ::Val{N}, as...)` should throw `DimensionMismatch` (matching its
+  own error message `"all dimensions of element $i other than $N must be of length 1"`), and
+  must never return an array containing uninitialized/`#undef` slots or fail with `BoundsError`.
+promised_by: |
+  Pinned source f755f49a9e41380d7da126b3c1db9fe7f83dd027.
+  `base/abstractarray.jl:2469-2470` explicitly states the invariant in its own error message:
+  `throw(DimensionMismatch("all dimensions of element $i other than $N must be of length 1"))`.
+  Concatenation of valid initialized inputs must either reject incompatible shapes with
+  `DimensionMismatch` or return a fully initialized array.
+cause: |
+  `base/abstractarray.jl:2465-2475`:
+      for i ∈ eachindex(as)
+          Ndim += cat_size(as[i], N)
+          nd = max(nd, cat_ndims(as[i]))
+          for d ∈ 1:N-1
+              cat_size(as[i], d) == 1 ||
+                  throw(DimensionMismatch("all dimensions of element $i other than $N must be of length 1"))
+          end
+      end
+      A = Array{T, nd}(undef, ntuple(Returns(1), Val(N - 1))..., Ndim, ntuple(Returns(1), nd - N)...)
+  The inner validation loop only iterates `d ∈ 1:N-1` and never checks `d ∈ (N+1):cat_ndims(as[i])`.
+  When `cat_size(as[i], d) == 0` for `d > N`, `cat_size(as[i], N)` still contributes `1` to `Ndim`
+  while `length(as[i]) == 0`, leaving uninitialized slots in `A`. When `cat_size(as[i], d) > 1`,
+  `length(as[i])` exceeds `cat_size(as[i], N)`, causing `copyto!` / `A[k] = a` to throw `BoundsError`.
+possible_fix: |
+  Validate trailing dimensions as well as leading dimensions:
+      for d ∈ 1:cat_ndims(as[i])
+          d == N && continue
+          cat_size(as[i], d) == 1 ||
+              throw(DimensionMismatch("all dimensions of element $i other than $N must be of length 1"))
+      end
+duplicates:
+  issues: []
+  prs:
+    - {number: 65157, state: merged, relation: related}
+  queries:
+    - 'gh issue list -R JuliaLang/julia --state all --limit 15 --search "hvncat Val OR _typed_hvncat OR ;;; BoundsError"'
+    - 'gh pr list -R JuliaLang/julia --state all --limit 15 --search "hvncat"'
+  notes: |
+    No matching upstream issue or PR found. PR #65157 ("hvncat: validate the `dims` form by
+    block count") only modified `_typed_hvncat_dims` (`base/abstractarray.jl:2610+`) and did not
+    touch `_typed_hvncat(::Type{T}, ::Val{N}, as...)` (`base/abstractarray.jl:2458-2488`).
+lean:
+  property: JuliaLean.Proofs.Bugs.RangesAndDims.HvncatValMissingTrailingDimCheck.HvncatValSound
+  theorem: JuliaLean.Proofs.Bugs.RangesAndDims.HvncatValMissingTrailingDimCheck.hvncatValSound_refuted
+  notes: |
+    Compiled refutations:
+    - JuliaLean.Proofs.Bugs.RangesAndDims.HvncatValMissingTrailingDimCheck.hvncatValSound_refuted
+    - JuliaLean.Proofs.Bugs.RangesAndDims.HvncatValMissingTrailingDimCheck.hvncatValSoundReasonable_refuted
+    Witnesses: witness_hvncat_val_4d_zero_uninit, witness_hvncat_val_2d_zero_uninit,
+    witness_hvncat_val_4d_two_boundserror, witness_hvncat_val_2d_two_boundserror;
+    Control: control_hvncat_val_compatible in JuliaLean/Proofs/Bugs/RangesAndDims.lean.

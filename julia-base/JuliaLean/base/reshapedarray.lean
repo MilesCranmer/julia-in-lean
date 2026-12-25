@@ -1841,6 +1841,44 @@ def inReshapedArrayM {m : Type → Type} {T : Type} {N : Nat} {P MI γ : Type}
     m γ :=
   contains value (reshapedParent array)
 
+-- Source: base/reshapedarray.jl:178-180 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- @inline _any_colon() = false
+-- @inline _any_colon(dim::Colon, tail...) = true
+-- @inline _any_colon(dim::Any, tail...) = _any_colon(tail...)
+-- /Source
+def anyColonDispatch {D : Type} : List (ShapeArg D) → Bool
+  | [] => anyColonNone
+  | .colon :: tail => anyColonHeadColon tail
+  | .integer value :: tail =>
+    anyColonHeadAny (fun _ => anyColonDispatch tail) (.integer value) tail
+
+inductive ColonScanError (D : Type) where
+  | methodError (functionName : String) (arguments : List (ShapeArg D))
+
+-- Source: base/reshapedarray.jl:181-182 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- @inline _before_colon(dim::Any, tail...) = (dim, _before_colon(tail...)...)
+-- @inline _before_colon(dim::Colon, tail...) = ()
+-- /Source
+def beforeColonDispatch {D : Type} :
+    List (ShapeArg D) → Except (ColonScanError D) (List (ShapeArg D))
+  | [] => .error (.methodError "_before_colon" [])
+  | .colon :: tail => .ok (beforeColonHeadColon tail)
+  | .integer value :: tail => do
+    let before ← beforeColonDispatch tail
+    pure (beforeColonHeadAny (fun _ => before) (.integer value) tail)
+
+-- Source: base/reshapedarray.jl:183-184 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- @inline _after_colon(dim::Any, tail...) =  _after_colon(tail...)
+-- @inline _after_colon(dim::Colon, tail...) = tail
+-- /Source
+def afterColonDispatch {D : Type} :
+    List (ShapeArg D) → Except (ColonScanError D) (List (ShapeArg D))
+  | [] => .error (.methodError "_after_colon" [])
+  | .colon :: tail => .ok (afterColonHeadColon tail)
+  | .integer value :: tail => do
+    let suffix ← afterColonDispatch tail
+    pure (afterColonHeadAny (fun _ => suffix) (.integer value) tail)
+
 end JuliaLean.base.reshapedarray
 
 namespace JuliaLean.ArrayCov
@@ -2582,3 +2620,62 @@ def ind2subRs (firsts : List JInt64) (mis : List (SignedMI .i64)) (i : JInt64) :
   | _ => ind2subRsAux firsts mis (i - JInt.lit .i64 1)
 
 end JuliaLean.ReinterpretArrays
+
+namespace JuliaLean.base.reshapedarray
+
+/-- Fixed `reshape(::Array, ::Dims)` composition for the dense rank routes. The
+stored length is supplied by the backing allocation; checking the new dimensions
+uses the native `Core.checked_dims` methods. -/
+def reshapeCheckedDense {T Ref : Type} {M N : Nat} (storedLength : I64)
+    (a : ArrayValue T M Ref) (dims : Vector I64 N) : RResult (ArrayValue T N Ref) :=
+  reshapeArray
+    (fun ds => (JuliaLean.ReinterpretArrays.checkedDims ds.toList).mapError fun _ => .argumentError)
+    (fun _ => .ok storedLength) a dims
+
+/-- The rank-one wrapper route at line 232, with a dense vector as parent. -/
+def reshapeUnwrapDenseVector {T Ref : Type} (a : ReshapedArray T 1 (ArrayValue T 1 Ref) Unit)
+    (dims : Vector I64 1) : RResult (ArrayValue T 1 Ref) :=
+  reshapeReshapedVector (fun parent _ => .ok (reshapeVectorArrayIdentity parent dims)) a dims.toList
+
+/-- The general wrapper route at line 233, when its parent is a dense vector and
+the requested rank is one. Internal `_reshape` dispatch then selects line 209
+instead of the checked public `reshape(::Array, ::Dims)` route. -/
+def reshapeNestedDenseVector {T Ref MI : Type} {N : Nat}
+    (a : ReshapedArray T N (ArrayValue T 1 Ref) MI) (dims : Vector I64 1) :
+    RResult (ArrayValue T 1 Ref) :=
+  reshapeReshapedArray (fun parent _ => .ok (reshapeVectorArrayIdentity parent dims)) a dims.toList
+
+def isShapeColon {D : Type} : ShapeArg D → Bool
+  | .colon => true
+  | .integer _ => false
+
+def promoteShapeInt (promote : I64 → RResult I64) : ShapeArg I64 → RResult (ShapeArg I64)
+  | .colon => .ok .colon
+  | .integer d => (promote d).map ShapeArg.integer
+
+def beforeColonNative (dims : List (ShapeArg I64)) : RResult (List (ShapeArg I64)) :=
+  (beforeColonDispatch dims).mapError fun _ => .methodError "_before_colon"
+
+def afterColonNative (dims : List (ShapeArg I64)) : RResult (List (ShapeArg I64)) :=
+  (afterColonDispatch dims).mapError fun _ => .methodError "_after_colon"
+
+/-- Line 136, with native integer dimensions and the fixed colon scanners and
+Int size calculation from lines 143-162. The final reshape dispatch is open. -/
+def reshapeColonNativeTuple {P R : Type} (promote : I64 → RResult I64)
+    (length : P → RResult I64) (reshape : P → List I64 → RResult R)
+    (a : P) (dims : List (ShapeArg I64)) : RResult R := do
+  let dims ← reshapeUncolon isShapeColon (promoteShapeInt promote) beforeColonNative
+    afterColonNative anyColonDispatch length (fun len _ pre post =>
+      let integers := List.filterMap fun
+        | .integer i => some i
+        | .colon => none
+      (JuliaLean.ReinterpretArrays.reshapeUncolon len (integers pre) (integers post)).mapError
+        fun e => if e = JuliaLean.ReinterpretArrays.dimensionMismatch then .dimensionMismatch
+          else match e with
+            | .argumentError _ => .argumentError
+            | .divideError => .divideError
+            | .overflowError _ => .overflowError
+            | _ => .errorException) a dims
+  reshape a dims
+
+end JuliaLean.base.reshapedarray

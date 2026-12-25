@@ -1,0 +1,86 @@
+id: trig-rational-pi-phase-rounding
+title: "sinpi and cospi lose phase on large Rational{Int64} inputs"
+priority: P2
+kind: wrong-result
+area: MathFuncs
+files: [base/math.jl, base/float.jl, base/rational.jl, base/special/trig.jl]
+functions: ["sinpi(::Rational{Int64})", "cospi(::Rational{Int64})"]
+summary: |
+  For p = 2^53, sinpi((p+1)//2) returns 0.0 instead of 1.0, and
+  cospi((p+1)//1) returns 1.0 instead of -1.0. The inputs encode an exact
+  half-integer and an exact odd integer, respectively.
+likelihood: |
+  The demonstrated cases are Rational{Int64} values at Float64 precision
+  boundaries. Ordinary rational inputs such as 1//2 for sinpi and 1//1
+  for cospi agree with their exact values.
+maybe_intended: |
+  Converting generic Real inputs to floating point is an intentional
+  fallback. On these exact rational inputs the conversion erases the
+  phase before reduction, changing the result by 1 or 2 even though
+  the exact outputs are representable.
+reproducer: |
+  # sinpi(2k + 1/2) = 1 and cospi(2k + 1) = -1 for integer k.
+  p = Int64(1) << 53
+  for (f, x, small, expected, rounded, wrong) in (
+      (sinpi, (p + 1)//Int64(2), Int64(1)//Int64(2), 1.0, Float64(p ÷ 2), 0.0),
+      (cospi, (p + 1)//Int64(1), Int64(1)//Int64(1), -1.0, Float64(p), 1.0),
+  )
+      got = f(x)
+      xf = float(x)
+      control = f(small)
+      println("$f($x) = ", got, "; expected = ", expected, "; float($x) = ", xf)
+      println("$f($small) = ", control, "; expected = ", expected)
+      @assert got === wrong && xf === rounded && f(xf) === got
+      @assert control === expected
+  end
+  println("REPRODUCED trig-rational-pi-phase-rounding")
+output:
+  release: |
+    sinpi(9007199254740993//2) = 0.0; expected = 1.0; float(9007199254740993//2) = 4.503599627370496e15
+    sinpi(1//2) = 1.0; expected = 1.0
+    cospi(9007199254740993//1) = 1.0; expected = -1.0; float(9007199254740993//1) = 9.007199254740992e15
+    cospi(1//1) = -1.0; expected = -1.0
+    REPRODUCED trig-rational-pi-phase-rounding
+  nightly: |
+    sinpi(9007199254740993//2) = 0.0; expected = 1.0; float(9007199254740993//2) = 4.503599627370496e15
+    sinpi(1//2) = 1.0; expected = 1.0
+    cospi(9007199254740993//1) = 1.0; expected = -1.0; float(9007199254740993//1) = 9.007199254740992e15
+    cospi(1//1) = -1.0; expected = -1.0
+    REPRODUCED trig-rational-pi-phase-rounding
+reproduced: {release: true, nightly: true}
+expected: |
+  1.0 and -1.0, respectively, by the exact identities sinpi(2k + 1/2) = 1
+  and cospi(2k + 1) = -1 for integer k.
+promised_by: |
+  base/special/trig.jl:925-932 and 959-966 at f755f49a document the
+  sine and cosine of pi*x with improved accuracy for large x.
+cause: |
+  The Real fallback in base/math.jl:1322-1329 calls float(x) before
+  dispatching again. base/float.jl:350 and 367 and base/rational.jl:204
+  make float(::Rational{Int64}) divide Float64 conversions of the two
+  parts: the numerator 2^53 + 1 rounds to 2^53. The Float64 sinpi and
+  cospi paths in base/special/trig.jl:934-956 and 968-990 see the exact
+  even integers 2^52 and 2^53, respectively. The cospi Integer overload
+  at line 1075 checks parity, but a rational with denominator 1 does not
+  dispatch to it.
+possible_fix: |
+  Reduce a Rational input modulo 2 exactly before converting the reduced
+  argument for evaluation. Avoid intermediate integer overflow during
+  reduction and preserve the existing behavior for nonfinite inputs.
+duplicates:
+  issues:
+    - {number: 48735, state: closed, relation: related}
+  prs:
+    - {number: 50850, state: merged, relation: related}
+  queries:
+    - 'repo:JuliaLang/julia "sinpi" "Rational"'
+    - 'repo:JuliaLang/julia "cospi" "Rational"'
+  notes: |
+    No exact duplicate identified. Issue 48735 concerns a Rational{BigInt}
+    MethodError. PR 50850 removed the specialized rational dispatch and
+    introduced the float fallback for the pi functions. Issue 36410
+    concerns an exception on unsigned Rational inputs.
+lean:
+  property: ""
+  theorem: ""
+  notes: No Lean theorem was verified for this native result.

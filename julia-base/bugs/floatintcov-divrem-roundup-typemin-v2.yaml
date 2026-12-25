@@ -56,5 +56,8 @@ duplicates:
     - "issues: RoundUp remainder"
     - "prs: RoundUp remainder"
 lean:
-  property: JuliaLean.Proofs.base.div.Round1.SameTypeDivremMatchesSeparateCalls
-  theorem: JuliaLean.ChatGPT.Batch4.Group17.FloatintcovDivremRoundupTypeminV2_refuted
+  property: JuliaLean.Proofs.base.div.Layer1.SameTypeDivremMatchesSeparateCalls
+  theorem: JuliaLean.Derived.Topic4.Group17.FloatintcovDivremRoundupTypeminV2_refuted
+  notes: |
+    Compiled reasonable-input refutations:
+    - JuliaLean.Proofs.base.div.Layer1.SameTypeDivremMatchesSeparateCallsReasonable_refuted (`JuliaLean/Proofs/base/div.lean`)

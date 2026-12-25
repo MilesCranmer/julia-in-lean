@@ -23,5 +23,17 @@ truncated = IOBuffer(view(zeros(UInt8, 4), 1:4); write=true, maxsize=8)
 truncate_result = try truncate(truncated, 5) catch e; e end
 println("bounded seekable, pipe, roundtrip, truncate = ",
     map(typeof, (seekable_result, pipe_result, roundtrip_result, truncate_result)))
+zero_pipe = PipeBuffer(view(UInt8[0], 1:1); maxsize=1)
+zero_pipe.maxsize = 0
+zero_pipe_result = try
+    Base.unsafe_write(zero_pipe, Ptr{UInt8}(0), UInt(0))
+catch e
+    e
+end
+println("zero-byte pipe write = ",
+    zero_pipe_result isa MethodError && zero_pipe_result.f === Base.get_used_span ?
+        "MethodError(get_used_span)" : typeof(zero_pipe_result))
 all(x -> x isa MethodError, (r, r2, seekable_result, pipe_result,
-    roundtrip_result, truncate_result)) && println("REPRODUCED iobuffers-view-grow")
+    roundtrip_result, truncate_result, zero_pipe_result)) &&
+    zero_pipe_result.f === Base.get_used_span &&
+    println("REPRODUCED iobuffers-view-grow")

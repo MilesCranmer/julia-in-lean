@@ -1,0 +1,86 @@
+id: floatranges-colon-rational-overflow-nonempty
+title: "Rational arithmetic overflow makes a positive-step descending float range nonempty"
+priority: P2
+kind: wrong-result
+area: FloatRanges
+files:
+  - base/twiceprecision.jl
+functions:
+  - (:)(::Float64, ::Float64, ::Float64)
+summary: |
+  For a = 1/16100003, s = 12000001/14000009, and b = 1/16777213,
+  a > b and s > 0, but a:s:b contains a instead of being empty. Integer
+  arithmetic that computes the rational-branch length overflows and produces 1.
+likelihood: |
+  The inputs are finite ordinary Float64 values, but reaching this overflow
+  needs coprime rational denominators near 2^24 and is contrived.
+maybe_intended: ""
+reproducer: |
+  a = 1 / 16_100_003
+  s = 12_000_001 / 14_000_009
+  b = 1 / 16_777_213
+  r = a:s:b
+  control = 2.0:s:1.0
+
+  println("a = ", a, ", s = ", s, ", b = ", b)
+  println("a > b = ", a > b, ", s > 0 = ", s > 0)
+  println("length(r) = ", length(r))
+  println("isempty(r) = ", isempty(r))
+  println("collect(r) = ", collect(r))
+  println("control length(2.0:s:1.0) = ", length(control))
+
+  a > b && s > 0 && length(r) == 1 && !isempty(r) && collect(r) == [a] &&
+      isempty(control) && println("REPRODUCED floatranges-colon-rational-overflow-nonempty")
+output:
+  release: |
+    a = 6.211178966861061e-8, s = 0.8571423775513287, b = 5.960465543353357e-8
+    a > b = true, s > 0 = true
+    length(r) = 1
+    isempty(r) = false
+    collect(r) = [6.211178966861061e-8]
+    control length(2.0:s:1.0) = 0
+    REPRODUCED floatranges-colon-rational-overflow-nonempty
+  nightly: |
+    a = 6.211178966861061e-8, s = 0.8571423775513287, b = 5.960465543353357e-8
+    a > b = true, s > 0 = true
+    length(r) = 1
+    isempty(r) = false
+    collect(r) = [6.211178966861061e-8]
+    control length(2.0:s:1.0) = 0
+    REPRODUCED floatranges-colon-rational-overflow-nonempty
+reproduced: {release: true, nightly: true}
+expected: |
+  The range is empty because its finite start exceeds its finite stop while its
+  step is positive.
+promised_by: |
+  The (:) docstring at base/range.jl:54-55 says that when b < a without a
+  negative step, an empty range is constructed.
+cause: |
+  base/twiceprecision.jl:398-412 finds exact rational approximations and a
+  usable common denominator. At line 412, both den*stop_n - stop_d*start_n +
+  step_n*stop_d and step_n*stop_d overflow Int64, so the computed len is 1.
+  The overflow check at lines 413-418 accepts that wrong length because its
+  floating-point endpoint tests still pass.
+possible_fix: |
+  Compute the candidate length with checked or widened integer arithmetic, and
+  decide obvious emptiness from the endpoint and step ordering before entering
+  the rational length calculation.
+duplicates:
+  issues: []
+  queries:
+    - "float range colon rational overflow"
+    - "floatrange colon overflow"
+    - "twiceprecision colon overflow"
+    - "colon range empty Float64"
+    - "range start greater stop nonempty"
+    - "float range wrong length"
+  notes: |
+    No direct Julia issue or pull request was found. The
+    floatranges-colon-underflow-nonempty report has the same visible failure but
+    a separate fallback-branch underflow mechanism.
+lean:
+  property: JuliaLean.Proofs.base.twiceprecision.ColonEmptyReasonable
+  theorem: JuliaLean.Proofs.base.twiceprecision.colonEmptyReasonable_refuted
+  notes: |
+    The theorem uses this rational-overflow witness.
+covers: [floatranges-colon-underflow-nonempty]

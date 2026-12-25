@@ -59,6 +59,8 @@ duplicates:
     - 'JuliaLang/julia issues "isless invalid string"'
     - 'JuliaLang/julia PRs "isless invalid string"'
 lean:
-  property: JuliaLean.Proofs.base.strings.string.Round1.CmpAgreesOnAllStrings
-  theorem: JuliaLean.ChatGPT.Batch2.Group2.StringsCmpMalformed_refuted
-covers: []
+  property: JuliaLean.Proofs.base.strings.string.Layer1.CmpAgreesOnAllStrings
+  theorem: JuliaLean.Proofs.base.strings.string.JuliaLean.Derived.Topic2.Group2.StringsCmpMalformed_refuted
+  notes: |
+    JuliaLean.Proofs.base.strings.string.Layer1.CmpAgreesOnAllStringsReasonable_refuted
+    (`JuliaLean/Proofs/base/strings/string.lean`) compiles with the same witness.
