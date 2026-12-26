@@ -37,10 +37,10 @@ cause: |
   JuliaLang/julia#54061, when their type is not the type of the value.
 possible_fix: |
   Replace the assertion and the change of used_ssas by kill_current_use!(compact, v). Tested in
-  a local build. Keno Fischer has the same change, not in a PR yet: d6daef9ce6 on his branch
-  fix/sroa-new-ssa-assert.
+  a local build. JuliaLang/julia#66144 makes the same change.
 duplicates:
   issues:
+    - {number: 66144, state: open, relation: duplicate}
     - {number: 54061, state: closed, relation: related}
   queries:
     - "NewSSAValue assertion"

@@ -40,7 +40,7 @@ possible_fix: |
   Keno Fischer has a fix that is not in a PR yet: fd8f06ad40 on his branch
   fix/phi-nest-ifelse-undef. It does not lift the read. Using the value of the other branch is not
   enough: a build with that change crashed on a nested ifelse, for the reason in
-  compiler-passes-sroa-ifelse-phi-undef.
+  compiler-passes-sroa-field-read-unreachable.
 duplicates:
   issues:
     - {number: 50276, state: closed, relation: related}

@@ -1,0 +1,57 @@
+id: compiler-passes-sroa-field-read-unreachable
+title: "A field read through ifelse reaches an unreachable instruction after constant propagation"
+priority: P0
+kind: crash
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["finish_phi_nest!(compact::IncrementalCompact, nest::PhiNest)", "walk_to_defs(compact::IncrementalCompact, defssa, typeconstraint, predecessors, 𝕃ₒ::AbstractLattice)"]
+summary: |
+  For b = ifelse(n > 0, a, S("abc")), SROA replaces b.field by a Core.ifelse of a new φ-node for
+  the field of a. If constant propagation then finds that a is nothing, or that its field is
+  undefined, the φ-node has the type Union{}. The code after the ifelse is deleted, although
+  n > 0 can be false, and the program dies with "Unreachable reached".
+likelihood: |
+  Plain code with an immutable struct and ifelse, called with a constant argument that decides
+  whether there is a value. Everything has to be inlined.
+maybe_intended: ""
+reproducer: |
+  See repro/compiler-passes-sroa-field-read-unreachable.jl.
+output:
+  release: |
+    JULIA 1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    nothing: ok
+    undefined field: ok
+  nightly: |
+    JULIA 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    nothing: exit code 0, signal 4, output ""
+    undefined field: exit code 0, signal 4, output ""
+    REPRODUCED compiler-passes-sroa-field-read-unreachable
+reproduced: {release: false, nightly: true}
+expected: |
+  Both programs print abc, as on 1.10.14, 1.11.9, 1.12.7 and 1.13.4. 1.14.0-beta1, 1.14.0-rc1 and
+  1.15.0-DEV.1477 crash too.
+promised_by: |
+  Language semantics: optimization must not change results.
+cause: |
+  finish_phi_nest! (Compiler/src/ssair/passes.jl:718-731 @ 66a914b83c9) leaves out the φ entry of a
+  value that is excluded, and leaves the entry of an undefined field unassigned. irinterp then
+  removes the other entry, narrows the type of the φ-node to Union{}, and takes the Core.ifelse for a
+  call that never returns. JuliaLang/julia#50403 made the lifting; what changed after 1.13 was not
+  looked for.
+possible_fix: |
+  Keno Fischer has a fix that is not in a PR yet: fd8f06ad40 on his branch
+  fix/phi-nest-ifelse-undef. It does not lift these reads. Both programs are right in a local build
+  with it. His branch fix/ifelse-lifted-bottom fixes the same problem for comparisons only.
+duplicates:
+  issues:
+    - {number: 50403, state: closed, relation: related}
+    - {number: 49882, state: closed, relation: related}
+  queries:
+    - "ifelse getfield segfault sroa"
+    - "ifelse Unreachable reached struct field"
+    - "Core.ifelse undefined phi"
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    The model has no irinterp. compiler-passes-sroa-ifelse-phi-undef is about the same φ-nodes.
