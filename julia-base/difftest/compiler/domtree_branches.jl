@@ -20,6 +20,10 @@
 #   compiler-domtree-on-semi-path-miss.
 #   2026-12-24, pinned 1.15.0-DEV fde6b21ac5: 451511 deletions, none unsound and no tree
 #   differing from a rebuild; 39914 semidominator-path checks, no miss, 1452 true off any path.
+#
+# Runs, 2026-12-26, Julia 1.15.0-DEV.1496 66a914b83c:
+#   451511 deletions, none unsound and no tree differing from a rebuild; 39914 semidominator-path
+#   checks, no miss, 1452 true off any path.
 const CC = Base.Compiler
 using Random
 

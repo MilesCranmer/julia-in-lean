@@ -1,5 +1,5 @@
 # Differential test of the Lean models of src/typemap.c and src/gf.c (JuliaLean/src/typemap_c and
-# gf_c) against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# gf_c) against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/methodmatch.jl --cases 20000 --seed 1
@@ -11,10 +11,14 @@
 # Operations: `gf.match` (jl_matching_methods, with random `lim` and `include_ambiguous`) compares
 # the ambiguity flag and, in order, the type, the method and `fully_covers` of each match.
 # `gf.invoke` (jl_gf_invoke_lookup_worlds) compares the one match. The static parameters and the
-# world range of a match are not compared. TYPECACHE and NOLAYOUT are as in subtype.jl.
+# world range of a match are not compared. TYPECACHE, SWITCH and NOLAYOUT are as in subtype.jl.
 #
 # Runs (2026-12-24, compilerdiff at the fde6b21 model, pinned Julia fde6b21ac58):
 #   seeds 1 to 6, 10000 cases each: AGREE 59999/59999 (TYPECACHE 2; NOLAYOUT 1, not answered)
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seeds 1, 2, 3, 25000 cases each: AGREE 25000/25000, 24999/24999, 25000/25000
+#     (TYPECACHE 0, 2, 0; SWITCH 3, 1, 2; NOLAYOUT 0, 1, 0, not answered)
 
 include(joinpath(@__DIR__, "subtype.jl"))
 
@@ -115,8 +119,12 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
     lim = rand(rng, (-1, -1, -1, 0, 1, 2, 3)); amb = rand(rng, Bool)
     ids = IdDict{Any,Int}(m => i - 1 for (i, m) in enumerate(ms))
     out = String[]
-    push_match!(m) = push!(out, "{\"val\":$(sval(s, m.spec_types))}", "{\"val\":{\"long\":$(ids[m.method])}}",
-                           "{\"bool\":$(m.fully_covers)}")
+    types = Any[]
+    function push_match!(m)
+        push!(types, m.spec_types)
+        push!(out, "{\"val\":$(sval(s, m.spec_types))}", "{\"val\":{\"long\":$(ids[m.method])}}",
+              "{\"bool\":$(m.fully_covers)}")
+    end
     world = ccall(:jl_get_world_counter, UInt, ()) # newer than the fixed world of this task
     lo = Ref(typemin(UInt)); hi = Ref(typemax(UInt))
     exp = try if op == "gf.match"
@@ -124,8 +132,8 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
         r = ccall(:jl_matching_methods, Any, (Any, Any, Cint, Cint, UInt, Ptr{UInt}, Ptr{UInt}, Ptr{Int32}),
                   q, mt, lim, amb, world, lo, hi, flag)
         r === nothing || foreach(push_match!, r)
-        r === nothing ? "{\"nothing\":true}" :
-            "{\"list\":[" * join(["{\"bool\":$(flag[] != 0)}"; out], ",") * "]}"
+        pushfirst!(out, "{\"bool\":$(flag[] != 0)}")
+        r === nothing ? "{\"nothing\":true}" : "{\"list\":[" * join(out, ",") * "]}"
     else
         m = ccall(:jl_gf_invoke_lookup_worlds, Any, (Any, Any, UInt, Ptr{UInt}, Ptr{UInt}), q, mt, world, lo, hi)
         m === nothing || push_match!(m)
@@ -139,7 +147,24 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
     lines = split(String(take!(buf)), '\n'; keepempty=false)
     foreach(l -> println(io, l), lines[1:end-1])
     println(io, "{", extra, ",", SubString(lines[end], 2))
-    return op, (q, Any[m.sig for m in ms], lim, amb), exp
+    return op, (q, Any[m.sig for m in ms], lim, amb), exp, types
+end
+
+# `exp` and the same answer with the types of `merge_copies` for the matches, at most 500.
+function other_answers(s::Ser, op, _, exp, types)
+    val(@nospecialize(t)) = "{\"val\":$(sval(s, t))}"
+    exps = String[exp]
+    for new in Iterators.take(Iterators.product(map(merge_copies, types)...), 500)
+        # Each match has its own place in `exp`: replace from left to right.
+        pos = 1; e = exp
+        for (old, t) in zip(types, new)
+            r = findnext(val(old), e, pos)
+            e = e[1:first(r)-1] * val(t) * e[last(r)+1:end]
+            pos = first(r) + ncodeunits(val(t))
+        end
+        e == exp || push!(exps, e)
+    end
+    return exps
 end
 
 function table_main(args=ARGS)
@@ -171,9 +196,12 @@ function table_main(args=ARGS)
             push!(bad, (parse(Int, m[1]), line))
         end
     end
+    switched = rerun(opts["exe"], casefile, s, first.(bad), id -> other_answers(s, cases[id]...))
+    filter!(x -> !(x[1] in switched), bad)
+    agree += length(switched)
     sort!(bad; by=x -> length(string(cases[x[1]][2])))
     for (id, line) in first(bad, parse(Int, opts["show"]))
-        op, (q, sigs, lim, amb), exp = cases[id]
+        op, (q, sigs, lim, amb), exp, _ = cases[id]
         println("DISAGREE $id $op lim=$lim amb=$amb\n    q = $q")
         foreach(((i, t),) -> println("    m$(i-1) = ", t), enumerate(sigs))
         println("    exp ", first(exp, 600), "\n    ", line)
@@ -181,7 +209,7 @@ function table_main(args=ARGS)
     println("NONEMPTY ", count(c -> occursin("long", c[3]), cases), " NOTHING ",
             count(c -> occursin("nothing", c[3]), cases), " MULTI ",
             count(c -> count("\"long\"", c[3]) > 1, cases))
-    println("SEED $seed CASES $n ANSWERED $seen TYPECACHE $cached NOLAYOUT $nolayout")
+    println("SEED $seed CASES $n ANSWERED $seen TYPECACHE $cached SWITCH $(length(switched)) NOLAYOUT $nolayout")
     println("AGREE $agree/$(n - nolayout)")
     rm(casefile)
     return isempty(bad) && seen == n ? 0 : 1

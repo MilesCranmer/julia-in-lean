@@ -365,6 +365,8 @@ and implicit re-resolution. -/
 structure BindingInvalidationOracle where
   /-- `leaf.partition.kind` for `(_, leaf) = walk_binding_partition(b, bpart, world, false)`. -/
   leafKind : (b : Nat) → (bpart : Partition) → (world : Nat) → Except String Nat
+  /-- The binding of `leaf.binding` for the same call. -/
+  leafBinding : (b : Nat) → (bpart : Partition) → (world : Nat) → Except String Nat
   /-- `binding_access_key(ileaf) !== binding_access_key(nleaf)` for
   `walk_binding_partition(b, invalidated_bpart, new_max_world, false)` and
   `walk_binding_partition(b, new_bpart, new_max_world+1, false)`. -/
@@ -380,14 +382,48 @@ structure BindingInvalidationOracle where
   /-- `jl_maybe_reresolve_implicit(user_binding, new_max_world)`. Its effect on the user
   binding's partitions is part of the answer: the new partition list. -/
   reresolveImplicit : (b : Nat) → (newMaxWorld : Nat) → Except String (Partition × List Partition)
+  /-- `jl_resolve_import_cycle(edge, new_max_world)` (`src/module.c:2079-2097`): the latest
+  partition of the binding and, as above, its new partition list. -/
+  resolveImportCycle : (b : Nat) → (newMaxWorld : Nat) → Except String (Partition × List Partition)
+
+/-- Store the partition list that a runtime call left on binding `b`. -/
+def setPartitions (b : Nat) (partitions : List Partition) : RM W Unit :=
+  modifyHeap fun H => { H with bindings := H.bindings.map fun d =>
+    if d.id == b then { d with partitions } else d }
+
+/-- The `while` loop at the start of `invalidate_code_for_globalref!`: follow explicit imports from
+`(source_binding, source)` in world `new_max_world+1`. The runtime marks cyclic imports with another
+kind, so the loop ends; the model bounds it with fuel. -/
+def importSource (newMaxWorld : Nat) : Nat → Nat → Partition → RM W (Nat × Partition)
+  | 0, _, _ => throw "model: out of fuel in invalidate_code_for_globalref!"
+  | fuel + 1, sourceBinding, source => do
+    if !isSomeExplicitImported (bindingKind source.kind) then return (sourceBinding, source)
+    let some next := source.restriction | jlThrow "TypeError" "partition_restriction(source)"
+    let br ← liftE ((← getHeap).bindingR next)
+    importSource newMaxWorld fuel next (← liftE (lookupBindingPartition (newMaxWorld + 1) br.partitions))
 
 /-- `invalidate_code_for_globalref!(b, invalidated_bpart, new_bpart, new_max_world)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:94-181 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:94-212 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function invalidate_code_for_globalref!(b::Core.Binding, invalidated_bpart::Core.BindingPartition, new_bpart::Core.BindingPartition, new_max_world::UInt,
                                          visited::Union{Nothing, IdSet{Core.BindingPartition}}=nothing)
     gr = b.globalref
+    queued_bindings = Tuple{Core.Binding, Core.BindingPartition, Core.BindingPartition}[]    # defer handling these to keep the logging coherent
+
+    if new_bpart !== invalidated_bpart && is_some_explicit_imported(binding_kind(new_bpart))
+        # The source of a new import may itself have been found in `b` through `using`. Neither
+        # provides a value for the other, so resolve the source again before checking what `b` is now.
+        source_binding, source = b, new_bpart
+        while is_some_explicit_imported(binding_kind(source))
+            source_binding = partition_restriction(source)::Core.Binding
+            source = lookup_binding_partition(new_max_world+1, source_binding)
+        end
+        if is_some_implicit(binding_kind(source)) && source.min_world <= new_max_world
+            new_source = ccall(:jl_maybe_reresolve_implicit, Any, (Any, Csize_t), source_binding, new_max_world)::Core.BindingPartition
+            new_source === source || push!(queued_bindings, (source_binding, source, new_source))
+        end
+    end
 
     (_, ileaf) = walk_binding_partition(b, invalidated_bpart, new_max_world, false)
     (_, nleaf) = walk_binding_partition(b, new_bpart, new_max_world+1, false)
@@ -397,11 +433,17 @@ function invalidate_code_for_globalref!(b::Core.Binding, invalidated_bpart::Core
     # because we know that the result will not change.
     need_to_invalidate_code = binding_access_key(ileaf) !== binding_access_key(nleaf)
 
+    # If `b` was part of a cycle of imports, or imported from one, and now leads somewhere else, then the
+    # import that is marked as cyclic (see `PARTITION_KIND_CYCLIC_IMPORTED`) might not be anymore. It is
+    # among those that get visited below, also if `b` remains undefined.
+    if is_some_cyclic_imported(binding_kind(ileaf.partition)) && ileaf.binding !== nleaf.binding
+        need_to_invalidate_code = true
+    end
+
     need_to_invalidate_export = export_affecting_partition_flags(invalidated_bpart, ileaf) !==
                                 export_affecting_partition_flags(new_bpart, nleaf)
 
     invalidated_any = false
-    queued_bindings = Tuple{Core.Binding, Core.BindingPartition, Core.BindingPartition}[]    # defer handling these to keep the logging coherent
     if need_to_invalidate_code
         scan_pending_images!(b)
         if (b.flags & BINDING_FLAG_ANY_IMPLICIT_EDGES) != 0
@@ -423,9 +465,19 @@ function invalidate_code_for_globalref!(b::Core.Binding, invalidated_bpart::Core
                 latest_bpart = edge.partitions
                 latest_bpart.max_world == typemax(UInt) || continue
                 # Backedges of imports that were replaced since are still there
-                is_some_explicit_imported(binding_kind(latest_bpart)) || continue
+                kind = binding_kind(latest_bpart)
+                (is_some_explicit_imported(kind) || is_some_cyclic_imported(kind)) || continue
                 partition_restriction(latest_bpart) === b || continue
-                push!(queued_bindings, (edge, latest_bpart, latest_bpart))
+                # If this partition was created during this invalidation, it has been handled already (see
+                # below). `edge` can be the binding that was replaced in the first place, or a cyclic import
+                # that got resolved, which may have more than one backedge.
+                latest_bpart.min_world > new_max_world && continue
+                new_bpart = latest_bpart
+                if is_some_cyclic_imported(kind)
+                    new_bpart = ccall(:jl_resolve_import_cycle, Any, (Any, Csize_t), edge, new_max_world)::Core.BindingPartition
+                    new_bpart === latest_bpart && continue # still undefined
+                end
+                push!(queued_bindings, (edge, latest_bpart, new_bpart))
             elseif !need_to_invalidate_code
                 continue
             elseif isa(edge, CodeInstance)
@@ -484,13 +536,26 @@ def invalidateCodeForGlobalref (O : Oracle) (BO : BindingInvalidationOracle) :
   | 0, _, _, _, _, _ => throw "model: out of fuel in invalidate_code_for_globalref!"
   | fuel + 1, b, invalidatedBpart, newBpart, newMaxWorld, visited => do
     let gr := b
+    let mut queued : Array (Nat × Partition × Partition) := #[]
+    if newBpart.pid != invalidatedBpart.pid && isSomeExplicitImported (bindingKind newBpart.kind) then
+      let (sourceBinding, source) ← importSource newMaxWorld (fuel + 1) b newBpart
+      if isSomeImplicit (bindingKind source.kind) && source.minWorld ≤ newMaxWorld then
+        let (newSource, parts) ← liftE (BO.reresolveImplicit sourceBinding newMaxWorld)
+        setPartitions sourceBinding parts
+        if newSource.pid != source.pid then
+          queued := queued.push (sourceBinding, source, newSource)
     let ileafKind ← liftE (BO.leafKind b invalidatedBpart newMaxWorld)
     let nleafKind ← liftE (BO.leafKind b newBpart (newMaxWorld + 1))
-    let needToInvalidateCode ← liftE (BO.accessKeyChanged b invalidatedBpart newBpart newMaxWorld)
+    let accessKeyChanged ← liftE (BO.accessKeyChanged b invalidatedBpart newBpart newMaxWorld)
+    let needToInvalidateCode ←
+      if isSomeCyclicImported (bindingKind ileafKind) then
+        let ileafBinding ← liftE (BO.leafBinding b invalidatedBpart newMaxWorld)
+        let nleafBinding ← liftE (BO.leafBinding b newBpart (newMaxWorld + 1))
+        pure (accessKeyChanged || ileafBinding != nleafBinding)
+      else pure accessKeyChanged
     let needToInvalidateExport := exportAffectingPartitionFlags invalidatedBpart ileafKind !=
       exportAffectingPartitionFlags newBpart nleafKind
     let mut invalidatedAny := false
-    let mut queued : Array (Nat × Partition × Partition) := #[]
     if needToInvalidateCode then
       scanPendingImages O b
       let br ← liftE ((← getHeap).bindingR b)
@@ -504,9 +569,17 @@ def invalidateCodeForGlobalref (O : Oracle) (BO : BindingInvalidationOracle) :
           let eb ← liftE ((← getHeap).bindingR e)
           let some latest := eb.partitions.head? | continue
           if latest.maxWorld != typemaxUInt then continue
-          if !isSomeExplicitImported (bindingKind latest.kind) then continue
+          let kind := bindingKind latest.kind
+          if !(isSomeExplicitImported kind || isSomeCyclicImported kind) then continue
           if latest.restriction != some b then continue
-          queued := queued.push (e, latest, latest)
+          if latest.minWorld > newMaxWorld then continue
+          let mut newB := latest
+          if isSomeCyclicImported kind then
+            let (r, parts) ← liftE (BO.resolveImportCycle e newMaxWorld)
+            setPartitions e parts
+            newB := r
+            if newB.pid == latest.pid then continue
+          queued := queued.push (e, latest, newB)
         else if !needToInvalidateCode then
           continue
         else if let .ci c := edge then
@@ -523,8 +596,7 @@ def invalidateCodeForGlobalref (O : Oracle) (BO : BindingInvalidationOracle) :
           if latest.maxWorld != typemaxUInt then continue
           if !isSomeImplicit (bindingKind latest.kind) then continue
           let (newB, parts) ← liftE (BO.reresolveImplicit ub newMaxWorld)
-          modifyHeap fun H => { H with bindings := H.bindings.map fun d =>
-            if d.id == ub then { d with partitions := parts } else d }
+          setPartitions ub parts
           let mut latest := latest
           if latest.minWorld > newMaxWorld then
             if newB.pid == latest.pid then continue

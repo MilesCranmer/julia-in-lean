@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/ssair/domtree.jl and the CFG edits of
-# Compiler/src/ssair/ir.jl against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# Compiler/src/ssair/ir.jl against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/domtree.jl \
@@ -54,6 +54,11 @@
 #                        kill 1965, rename 1769); INFO snca_vs_naive=0 dynamic_vs_rebuild=0
 #   seed 3, 25000 cases: AGREE 25000/25000 (dom 7662, pdom 5012, seq 6146, naive 2471,
 #                        kill 2052, rename 1657); INFO snca_vs_naive=0 dynamic_vs_rebuild=0
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 25000 cases: AGREE 25000/25000
+#   seed 2, 25000 cases: AGREE 25000/25000
+#   snca_vs_naive=0 dynamic_vs_rebuild=0 for both seeds.
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer

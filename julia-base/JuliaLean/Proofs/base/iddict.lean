@@ -6199,6 +6199,43 @@ theorem iddict_frame_option {A B : Type} (option : Option A)
   · exact hnone
   · exact hsome _
 
+theorem iddict_frame_free_typevars_walk :
+    ∀ value binders, FrameApprox (free_typevars_walk value binders)
+      (free_typevars_walk value binders) := by
+  apply free_typevars_walk.fixpoint_induct
+    (fun f => ∀ value binders, FrameApprox (f value binders) (f value binders))
+    (fun f => ∀ parameters length index binders,
+      FrameApprox (f parameters length index binders) (f parameters length index binders))
+  · exact iddict_frame_admissible_pi _ (iddict_frame_admissible_pi _ frame_self_admissible)
+  · exact iddict_frame_admissible_pi _ (iddict_frame_admissible_pi _
+      (iddict_frame_admissible_pi _ (iddict_frame_admissible_pi _ frame_self_admissible)))
+  · intro walk parameters hwalk hparameters value binders
+    repeat first
+      | assumption
+      | exact frame_return _
+      | exact iddict_frame_datatypeAt _
+      | exact iddict_frame_objectAt _
+      | exact frame_typetag _
+      | exact hwalk _ _
+      | exact hparameters _ _ _ _
+      | apply frame_if
+      | apply frame_bind
+      | intro value
+  · intro walk parameters hwalk hparameters address length index binders
+    repeat first
+      | assumption
+      | exact frame_return _
+      | exact frame_loadWord _
+      | exact hwalk _ _
+      | exact hparameters _ _ _ _
+      | apply frame_if
+      | apply frame_bind
+      | intro value
+
+theorem iddict_frame_jl_has_free_typevars (value : Word) :
+    FrameApprox (jl_has_free_typevars value) (jl_has_free_typevars value) :=
+  iddict_frame_free_typevars_walk value []
+
 
 theorem iddict_native_identity_frame :
     ∀ a b, FrameApprox (jl_egal_ a b) (jl_egal_ a b) := by
@@ -6306,6 +6343,7 @@ theorem iddict_native_identity_frame :
       | exact iddict_frame_datatypeAt _
       | exact iddict_frame_objectAt _
       | exact iddict_frame_toTypeof _
+      | exact iddict_frame_jl_has_free_typevars _
       | exact iddict_frame_jl_nth_union_component _ _
       | exact frame_typetag _
       | exact frame_loadWord _

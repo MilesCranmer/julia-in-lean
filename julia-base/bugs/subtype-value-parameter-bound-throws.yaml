@@ -1,0 +1,66 @@
+id: subtype-value-parameter-bound-throws
+title: "`<:` throws a `TypeError` when a value parameter like `:a` makes an invalid bound"
+priority: P2
+kind: wrong-exception
+area: Types
+files: [src/subtype.c]
+functions: ["substitute_bound", "subtype_unionall"]
+summary: |
+  `A <: B` throws `TypeError: in TypeVar, in lower bound, expected Type, got a
+  value of type Symbol` for two valid types. It happens when the only value of an
+  inner variable is not a type (`:a`, `-1`, `1.0`) and that value is not valid in
+  the bound of an outer variable, for example in `NTuple{N}`. `typeintersect`
+  and the definition of a method with such a signature throw too. When both types
+  are constants in compiled code, codegen prints an internal error.
+  #66109 fixed the same problem for a value that is a type, `Union{}`.
+likelihood: |
+  Low: it needs a union inside an invariant parameter that mixes a fixed value
+  parameter with a variable one. It is a regression in 1.14.0-rc1 and on master.
+maybe_intended: ""
+reproducer: |
+  A = Ref{Tuple{Val{N}, NTuple{N}} where N}
+  B = Ref{Union{Tuple{Val{:a}, T}, Tuple{Val{N}, NTuple{N}} where N}} where T
+  A <: B
+output:
+  release: |
+    true
+    method defined
+  nightly: |
+    TypeError: got :a
+    TypeError: got :a
+    REPRODUCED subtype-value-parameter-bound-throws
+reproduced: {release: false, nightly: true}
+expected: |
+  `true`, as on 1.12.7 and 1.13.4: with `T = Union{}` the first member of the union
+  is empty, and the second member is the parameter of `A`.
+promised_by: |
+  invariant: `A <: B` returns a `Bool` for all types `A` and `B`.
+cause: |
+  At the end of `subtype_unionall` the bounds of the outer variables that mention
+  the inner variable get its value. `substitute_bound` (src/subtype.c:1967-1981)
+  catches the error of an invalid type such as `NTuple{:a}` and makes a new
+  variable with the value as both bounds. `jl_new_typevar` (src/builtins.c:2267)
+  accepts only types and variables as bounds, so this throws again, outside the
+  `JL_TRY`.
+possible_fix: |
+  When the value is not a type, keep the bound in a form that does not need the
+  invalid type, or treat the invalid bound as `Union{}`.
+duplicates:
+  issues:
+    - {number: 66109, state: merged, relation: related}
+    - {number: 21613, state: closed, relation: related}
+    - {number: 33894, state: closed, relation: related}
+  queries: ["TypeError subtype", "TypeError typeintersect", "TypeVar lower bound", "substitute_var", "substitute_bound", "NTuple TypeError", "morespecific TypeError", "66109"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by reading the port of #66109. The model `substituteBound` in
+    JuliaLean/src/subtype_c.lean throws the same exception.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    TypeError: got :a
+    TypeError: got :a
+    REPRODUCED subtype-value-parameter-bound-throws

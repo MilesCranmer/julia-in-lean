@@ -179,7 +179,7 @@ def isconcretetype (E : CEnv) (t : Val) : CM Bool := isConcreteType E.types t
 
 /-- `iskindtype`, `isconcretedispatch`, `isdispatchelem`.
 
-Julia source: base/runtime_internals.jl:1049,1074,1080-1083 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/runtime_internals.jl:1056,1081,1087-1090 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 iskindtype(@nospecialize t) = (t === Core.AnyType || t === DataType || t === UnionAll || t === Union || t === TypeEq || t === Core.TypeEgal || t === typeof(Bottom))
 isconcretedispatch(@nospecialize t) = isconcretetype(t) && !iskindtype(t)
@@ -482,7 +482,7 @@ def tupleTailElem (n : Nat) (E : CEnv) (tmerge : LElt → LElt → CM LElt) (ini
 
 /-! ## Limitation parameters and union-size limits -/
 
-/-- Julia source: Compiler/src/typelimits.jl:7-8 @ fde6b21ac586989298989da029d63d1825c4ae6a
+/-- Julia source: Compiler/src/typelimits.jl:7-8 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const MAX_TYPEUNION_COMPLEXITY = 3
 const MAX_TYPEUNION_LENGTH = 3
@@ -703,8 +703,8 @@ def isDerivedTypeFromAny (n : Nat) (E : CEnv) (t : Val) (sources : List Val) (mi
 /-- The names of the `TypeVar`s that the lowered `Type{<:Type}` (line 128) and `Type{<:Qt}`
 (line 145) of `_limit_type_size` create; lowering fixes them when the pinned `Compiler` is built
 (observed on the pinned binary). -/
-def limitTypeVarNameType : String := "#s961"
-def limitTypeVarName : String := "#s960"
+def limitTypeVarNameType : String := "#s962"
+def limitTypeVarName : String := "#s961"
 
 /-- `Type{<:Q}`: a fresh `TypeVar` with upper bound `Q`, wrapped in `Type{}` and `where`. -/
 def typeLowerWrap (n : Nat) (E : CEnv) (Q : Val) (name : String := limitTypeVarName) : CM Val := do
@@ -1282,8 +1282,8 @@ end
 end
 ```
 `is_relocatable_ptr_field` (`tfuncs.jl:3016`) is false for values that are not `TypeName`s or
-`DataType`s; type-valued and mutable `Const`s and the `JLTypeLattice` method report
-`unmodelled`. -/
+`DataType`s; type-valued `Const`s, mutable ones without a record in `CEnv.mutables`, and
+the other cases of the `JLTypeLattice` method report `unmodelled`. -/
 def getfieldTfuncIdx (n : Nat) (E : CEnv) (L : Lattice) (s00 : LElt) (i : Nat) : CM LElt :=
   match n with
   | 0 => outOfBudget
@@ -1313,8 +1313,13 @@ def getfieldTfuncIdx (n : Nat) (E : CEnv) (L : Lattice) (s00 : LElt) (i : Nat) :
       if let .const sv := s00 then
         if sv.isModule then return .ty .bottom
         if sv.isType || sv.isTypevar then unmodelled "getfield_tfunc on a type-valued Const"
-        if ← ismutable E sv then unmodelled "getfield_tfunc on a mutable Const"
-        if isdefinedField sv i then return .const (← getfieldVal sv i)
+        if ← ismutable E sv then
+          let .datatype name _ := typeOf sv | unmodelled "getfield_tfunc on a mutable Const"
+          if (mutableFields E sv).isNone then unmodelled "getfield_tfunc on a mutable Const"
+          if !((E.constFlags.lookup name).getD []).getD (i - 1) false then
+            -- the `JLTypeLattice` method on a concrete struct type gives the declared field type
+            return .ty (← fieldtypeIdx E (typeOf sv) i)
+        if isdefinedAt E sv i then return .const (← getfieldAt E sv i)
         return .ty .bottom
       getfieldTfuncIdx n E .jlType s00 i
     | .jlType => unmodelled "getfield_tfunc(::JLTypeLattice, ...)"
@@ -1322,11 +1327,18 @@ def getfieldTfuncIdx (n : Nat) (E : CEnv) (L : Lattice) (s00 : LElt) (i : Nat) :
 /-! ## Lattice element constructors -/
 
 /-- `n_initialized(t::Const)` and `n_initialized(pstruct::PartialStruct)`
-(`Compiler/src/typelimits.jl:372-380`), as defined in `typelattice.lean`. -/
-def nInitialized (E : CEnv) : LElt → CM Nat
-  | .const v => nInitializedConst E v
+(`Compiler/src/typelimits.jl:372-381`), as defined in `typelattice.lean`. -/
+def nInitialized (n : Nat) (E : CEnv) : LElt → CM Nat
+  | .const v => nInitializedConst n E v
   | .partialStruct _ us _ _ _ => pure (nInitializedPartialStruct us)
   | _ => jlThrow "MethodError" "n_initialized"
+
+/-- `field_undef(x, i)` (`Compiler/src/typelattice.jl:870-880`), quoted in `typelattice.lean`. -/
+def fieldUndef (n : Nat) (E : CEnv) (x : LElt) (i : Nat) : CM (Option Bool) :=
+  match x with
+  | .const v => fieldUndefConst n E v i
+  | .partialStruct _ us _ _ _ => jlIndex us i
+  | _ => jlThrow "MethodError" "field_undef"
 
 /-- `Core.PartialStruct(𝕃, typ, undefs, fields)` and the validating `Core.PartialStruct(typ,
 undefs, fields)` it calls.
@@ -1479,7 +1491,7 @@ def issimplertype (n : Nat) (E : CEnv) (L : Lattice) (typea typeb : LElt) : CM B
       let aty := atyp
       if !(← issimplertype n E L (.ty aty) (.ty (← widenconst n E typeb))) then return false
       if typeb.isConst || typeb.isPartialStruct then
-        if !(decide ((← nInitialized E typea) ≤ (← nInitialized E typeb))) then
+        if !(decide ((← nInitialized n E typea) ≤ (← nInitialized n E typeb))) then
           jlThrow "AssertionError" "typeb ⊑ typea is assumed"
       else
         return false
@@ -2062,7 +2074,7 @@ def tmergeTypesSlow (n : Nat) (E : CEnv) (typea typeb : Val) : CM Val := do
 
 /-- `tmerge_partial_struct(𝕃, typea, typeb)`; `none` is `nothing`.
 
-Julia source: Compiler/src/typelimits.jl:656-747 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelimits.jl:656-729 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # N.B. This can also be called with both typea::Const and typeb::Const to
 # to recover PartialStruct from `Const`s with overlapping fields.
@@ -2125,27 +2137,9 @@ Julia source: Compiler/src/typelimits.jl:656-747 @ fde6b21ac586989298989da029d63
                 end
             end
             fields[i] = tyi
-            if typea isa PartialStruct
-                aundefᵢ = _getundefs(typea)[i]
-                if typeb isa PartialStruct
-                    if aundefᵢ === _getundefs(typeb)[i]
-                        undefs[i] = aundefᵢ
-                    end
-                else
-                    if aundefᵢ === !isdefined(typeb.val, i)
-                        undefs[i] = aundefᵢ
-                    end
-                end
-            elseif typeb isa PartialStruct
-                bundefᵢ = _getundefs(typeb)[i]
-                if !isdefined(typea.val, i) === bundefᵢ
-                    undefs[i] = bundefᵢ
-                end
-            else
-                aundefᵢ = isdefined(typea.val, i)
-                if aundefᵢ === isdefined(typeb.val, i)
-                    undefs[i] = !aundefᵢ
-                end
+            undefᵢ = field_undef(typea, i)
+            if undefᵢ === field_undef(typeb, i)
+                undefs[i] = undefᵢ
             end
             if !anyrefine
                 anyrefine = has_nontrivial_extended_info(𝕃, tyi) || # extended information
@@ -2174,7 +2168,7 @@ def tmergePartialStruct (n : Nat) (E : CEnv) (L : Lattice) (typea typeb : LElt) 
     let mut undefs : Array (Option Bool) := Array.replicate nflds none
     let mut fields : Array LElt := Array.replicate nflds (.ty .bottom)
     let fldmin ← datatypeMinNinitialized E aty
-    let nInitializedMerged := min (← nInitialized E typea) (← nInitialized E typeb)
+    let nInitializedMerged := min (← nInitialized n E typea) (← nInitialized n E typeb)
     let mut anyrefine := decide (nInitializedMerged > fldmin)
     for i in [1:nflds+1] do
       if i == nflds && aty.unwrapUnionall.isVaTuple then
@@ -2204,20 +2198,8 @@ def tmergePartialStruct (n : Nat) (E : CEnv) (L : Lattice) (typea typeb : LElt) 
             tyi := .ty ft
         | _ => tyi := .ty ft
       fields := fields.set! (i - 1) tyi
-      match typea, typeb with
-      | .partialStruct _ au _ _ _, .partialStruct _ bu _ _ _ =>
-        let aundef ← jlIndex au i
-        if aundef == (← jlIndex bu i) then undefs := undefs.set! (i - 1) aundef
-      | .partialStruct _ au _ _ _, .const bval =>
-        let aundef ← jlIndex au i
-        if aundef == some (!isdefinedField bval i) then undefs := undefs.set! (i - 1) aundef
-      | .const aval, .partialStruct _ bu _ _ _ =>
-        let bundef ← jlIndex bu i
-        if some (!isdefinedField aval i) == bundef then undefs := undefs.set! (i - 1) bundef
-      | .const aval, .const bval =>
-        let adef := isdefinedField aval i
-        if adef == isdefinedField bval i then undefs := undefs.set! (i - 1) (some !adef)
-      | _, _ => jlThrow "ErrorException" "type has no field val"
+      let undefi ← fieldUndef n E typea i
+      if undefi == (← fieldUndef n E typeb i) then undefs := undefs.set! (i - 1) undefi
       if !anyrefine then
         -- extended information, or just a type-level information more precise than `ft`
         anyrefine := (← hasNontrivialExtendedInfo n E L tyi)

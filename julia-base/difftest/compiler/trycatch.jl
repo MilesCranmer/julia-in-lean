@@ -1,5 +1,5 @@
 # Differential test of the Lean model of `ComputeTryCatch` (Compiler/src/inferencestate.jl) against
-# the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a), and of Julia against a path-based
+# the pinned Julia (66a914b83c971861d1ff169732955a965a517586), and of Julia against a path-based
 # definition of the current handler and exception written without looking at the algorithm.
 #
 # Run from julia-base, after `lake build compilerdiff`:
@@ -24,6 +24,10 @@
 #   seed 1  48407 of 48407 agree; oracle checked 43071, bad 0; 11772 program runs, bad 0
 #   seed 2  48343 of 48343 agree; oracle checked 42934, bad 0; 11724 program runs, bad 0
 #   The inputs that the oracle did not check (5336 and 5409) are all mutated and ill-formed.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   --cases 40000 --programs 1500 --base true, seed 1: 48407 of 48407 agree, oracle bad 0
+#   --cases 40000 --programs 1500 --base true, seed 2: 48343 of 48343 agree, oracle bad 0
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer

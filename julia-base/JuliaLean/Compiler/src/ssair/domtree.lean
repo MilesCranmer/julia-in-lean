@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.ir
 
 /-!
 Source-mirrored model of `Compiler/src/ssair/domtree.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a: the DFS numbering, Semi-NCA (`SNCA!`), the
+66a914b83c971861d1ff169732955a965a517586: the DFS numbering, Semi-NCA (`SNCA!`), the
 dominator and post-dominator trees, the dynamic edge insertion and deletion updates (DSNCA),
 `rename_nodes!`, `dominates`, `postdominates`, `dominated`, `nearest_common_dominator` and the
 reference `naive_idoms`.

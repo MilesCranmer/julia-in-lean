@@ -1,6 +1,6 @@
 # Differential test of the Lean model of Compiler/src/ssair/slot2ssa.jl
 # (JuliaLean/Compiler/src/ssair/slot2ssa.lean) against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a).
+# (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/slot2ssa.jl --cases 20000 --seed 1
@@ -95,6 +95,10 @@
 # `verify_ir` failure without `@goto` that was inspected has a `catch` or `finally` body starting
 # with a `while` loop, which makes the catch block a loop header; that is the miscompile
 # `compiler-slot2ssa-catch-loop-header` (repro/compiler-slot2ssa-catch-loop-header.jl).
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 25000 cases: AGREE 25000/25000
+#   seed 2, 25000 cases: AGREE 25000/25000
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer

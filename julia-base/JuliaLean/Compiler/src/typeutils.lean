@@ -83,26 +83,6 @@ def validAsLattice (n : Nat) (E : CEnv) (x : Val) (astag : Bool := false) : CM B
       return true
     return false
 
-/-- `isTypeDataType(t)`
-
-Julia source: Compiler/src/typeutils.jl:23-30 @ fde6b21ac586989298989da029d63d1825c4ae6a
-```julia
-function isTypeDataType(@nospecialize t)
-    isType(t) && return false
-    isa(t, DataType) || return false
-    # Could be Union{} at runtime
-    t === Core.TypeofBottom && return false
-    # Return true if `t` is not covariant
-    return t.name !== Tuple.name
-end
-```
--/
-def isTypeDataType (t : Val) : Bool :=
-  if isType t then false
-  else match t with
-    | .datatype name _ => if t == typeofbottomType then false else name != tupleName
-    | _ => false
-
 /-- `has_extended_info(x)`
 
 Julia source: Compiler/src/typeutils.jl:14-14 @ 66a914b83c971861d1ff169732955a965a517586

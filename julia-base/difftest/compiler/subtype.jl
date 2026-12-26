@@ -1,5 +1,5 @@
 # Differential test of the Lean models of src/subtype.c and src/jltypes.c (JuliaLean/src/subtype_c
-# and jltypes_c) against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# and jltypes_c) against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/subtype.jl --cases 50000 --seed 1 [--corpus 1] [--depth 3]
@@ -11,13 +11,17 @@
 # test/specificity.jl, records every pair of types they compare, and draws half of the cases from
 # those pairs. Prints `AGREE k/n`.
 #
-# Two kinds of answers depend on object identity, which the model does not have. They count as
+# Three kinds of answers depend on object identity, which the model does not have. They count as
 # agreement and are also counted on their own:
 #   TYPECACHE: the type cache returned an older type whose parameter is `==` to the requested one
 #     but not egal, e.g. `Vector{Core.TypeofBottom}` for `Vector{Type{Union{}}}` (`adoptCached`
 #     in CompilerDiff.lean).
 #   COPIES: `ty.obv` found egal parts that are different objects, so C's pointer check failed and
 #     it answered "unknown" where the model answers "true".
+#   SWITCH: `switch_union_tuple` joins the tuples `A where S<:B` and `C where S1<:B`. It uses one
+#     variable for both only if the bounds `B` are the same object. When Julia's result has two
+#     such variables with egal bounds that are different objects, the case runs again, and the
+#     model must agree with Julia's result after S replaces S1 (`merge_copies`).
 #
 # NOLAYOUT cases are not agreement: the model reached a concrete type that is in neither the
 # arguments nor the result, so its layout was not recorded, and it gave no answer.
@@ -33,6 +37,11 @@
 #     (TYPECACHE 34, 47, 32; COPIES 51, 51, 54)
 #   --depth 4, seeds 21, 22, 60000 cases each: AGREE 60000/60000 and 59999/59999
 #     (TYPECACHE 22, 14; COPIES 27, 28; NOLAYOUT 0, 1, not answered)
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   --corpus 1, seeds 1, 2, 3, 100000 cases each: AGREE 100000/100000 each
+#     (TYPECACHE 41, 37, 41; COPIES 36, 55, 53; SWITCH 0, 0, 0)
+#   --depth 4, seed 21, 60000 cases: AGREE 60000/60000 (TYPECACHE 22, COPIES 33)
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer
@@ -151,6 +160,8 @@ const NAMES = (:T, :S, :N, :R, :U)
 function tvar(g::Gen, depth, env)
     rng = g.rng
     name = rand(rng, NAMES)
+    # The only value of such a variable is `Union{}`, which makes a type like `Tuple{T}` invalid.
+    rand(rng) < 0.05 && return TypeVar(name, Union{})
     r = rand(rng)
     return try
         if r < 0.5
@@ -201,7 +212,8 @@ function rt(g::Gen, depth, env=TypeVar[])
         elseif r < 0.47
             return Union{rt(g, depth - 1, env),rt(g, depth - 1, env)}
         elseif r < 0.70
-            v = tvar(g, depth, env)
+            # `fieldtype` can make types that bind one variable in two places
+            v = !isempty(env) && rand(rng) < 0.07 ? rand(rng, env) : tvar(g, depth, env)
             return UnionAll(v, rt(g, depth - (rand(rng) < 0.5), TypeVar[env; v; v]))
         elseif r < 0.78
             return Type{rt(g, depth - 1, env)}
@@ -413,6 +425,63 @@ function has_copies(@nospecialize(a), @nospecialize(b))
     return walk(x -> haskey(parts, x) && parts[x] != address(x), b)
 end
 
+# The types that `t` becomes when one variable replaces another among its leading `where` variables,
+# for every pair with the same name and egal bounds that are different objects.
+function merge_one(@nospecialize(t))
+    vars = TypeVar[]
+    while t isa UnionAll
+        push!(vars, t.var); t = t.body
+    end
+    address(@nospecialize(x)) = ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), x)
+    out = Any[]
+    for i in eachindex(vars), j in i+1:length(vars)
+        v, w = vars[i], vars[j]
+        v.name === w.name && v.lb === w.lb && v.ub === w.ub || continue
+        (address(v.lb), address(v.ub)) == (address(w.lb), address(w.ub)) && continue
+        r = foldr(UnionAll, vars[j+1:end]; init=t)
+        r = UnionAll(w, r){v}
+        push!(out, foldr(UnionAll, vars[1:j-1]; init=r))
+    end
+    return out
+end
+
+# `t` and all types that repeated `merge_one` gives, at most 50.
+function merge_copies(@nospecialize(t))
+    all = Any[t]
+    k = 1
+    while k <= length(all) && length(all) < 50
+        foreach(u -> any(x -> x === u, all) || push!(all, u), merge_one(all[k]))
+        k += 1
+    end
+    return all
+end
+
+# Run the cases `ids` again. `other(id)` gives their other accepted answers (`merge_copies`). Returns
+# the ids for which one of them agrees.
+function rerun(exe, casefile, s::Ser, ids, other)
+    isempty(ids) && return Set{Int}()
+    again = tempname()
+    open(again, "w") do io
+        cases = String[]
+        for line in eachline(casefile)
+            m = match(r"\"id\":(\d+),\"op\"", line)
+            m === nothing && (println(io, line); continue)
+            id = parse(Int, m[1])
+            id in ids || continue
+            exps = other(id)
+            for new in exps[2:end]
+                push!(cases, replace(line, "\"exp\":" * exps[1] => "\"exp\":" * new))
+            end
+        end
+        LatticeSer.flush_universe(io, s)
+        foreach(l -> println(io, l), cases)
+    end
+    out = read(pipeline(`$exe`, stdin=again), String)
+    rm(again)
+    return Set(parse(Int, match(r"\"id\":(\d+)", l)[1]) for l in split(out, '\n'; keepempty=false)
+               if occursin("\"agree\":true", l))
+end
+
 function main(args=ARGS)
     opts = parse_args(args)
     n = parse(Int, opts["cases"]); seed = parse(Int, opts["seed"])
@@ -455,6 +524,13 @@ function main(args=ARGS)
             push!(bad, id); lines[id] = line; st[2] += 1
         end
     end
+    switched = rerun(opts["exe"], casefile, s, filter(id -> cases[id][1] == "ty.isect", bad),
+        id -> String["{\"val\":$(sval(s, t))}" for t in merge_copies(intersection(cases[id][2]...))])
+    filter!(!in(switched), bad)
+    agree += length(switched)
+    for id in switched
+        perop[cases[id][1]] += [1, -1]
+    end
     for (op, st) in sort(collect(perop))
         println(rpad(op, 12), " agree=", st[1], " disagree=", st[2])
     end
@@ -464,7 +540,7 @@ function main(args=ARGS)
         println("DISAGREE ", id, " ", op, "\n    a = ", a, "\n    b = ", b, "\n    ", lines[id])
     end
     println("SEED $seed CASES $n ANSWERED $seen")
-    println("TYPECACHE $cached COPIES $copies NOLAYOUT $nolayout")
+    println("TYPECACHE $cached COPIES $copies SWITCH $(length(switched)) NOLAYOUT $nolayout")
     println("AGREE $agree/$(n - nolayout)")
     rm(dir; recursive=true)
     return isempty(bad) && seen == n ? 0 : 1

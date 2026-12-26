@@ -133,7 +133,7 @@ def entries : List Entry := [
     status := .proven, prop := ``NInitializedPartialStructSpec, thm := some ``nInitializedPartialStructSpec_proven },
   { id := "typelimits-n-initialized-const", juliaFile := F
     juliaFns := ["n_initialized(t::Const)"]
-    statement := "n_initialized of a Const is the number of leading defined fields of its value, at most nfields."
+    statement := "n_initialized of a Const is the number of leading fields for which field_undef answers false, at most nfields; for an immutable value these are its leading defined fields."
     source := "Compiler/src/typelimits.jl:372-375"
     status := .proven, prop := ``NInitializedConstSpec, thm := some ``nInitializedConstSpec_proven },
   { id := "typelimits-limit-type-size-upper", juliaFile := F

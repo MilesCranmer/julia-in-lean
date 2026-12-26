@@ -43,7 +43,7 @@ def atIdx (xs : List LElt) (i : Int) : CM LElt :=
     | none => jlThrow "BoundsError" "argtypes"
 
 /-- `argtype_by_index(argtypes, i)`, which the functions of this file call. It is defined in
-`Compiler/src/abstractinterpretation.jl:2176-2184` (fde6b21ac586989298989da029d63d1825c4ae6a):
+`Compiler/src/abstractinterpretation.jl:2176-2184` (66a914b83c971861d1ff169732955a965a517586):
 ```julia
 function argtype_by_index(argtypes::Vector{Any}, i::Int)
     n = length(argtypes)
@@ -626,7 +626,7 @@ def constpropCacheLookup (n : Nat) (E : CEnv) (L : Lattice) (mi : ObjId) (miVa :
 `i` is overridden when the key's argument type, with a `Vararg` unwrapped, is not `===` to the
 matching cache argument type. The key is `argtypes`, the result of `matching_cache_argtypes` and
 `get_nospecializeinfer_argtypes`. Defined in `Compiler/src/abstractinterpretation.jl:1508-1513`
-(fde6b21ac586989298989da029d63d1825c4ae6a):
+(66a914b83c971861d1ff169732955a965a517586):
 ```julia
     overridden_by_const = falses(length(argtypes))
     for i = 1:length(argtypes)

@@ -249,7 +249,7 @@ def world : World where
     validByte := fun _ => true }, events := [] }
   objects := fun address => if address == 1024 then some { hash := 7 } else none
   datatypes := fun address => if address == 4096 then
-    some ⟨0, 42, 1536, true, false, true, 32, 256, false, true, -1, [], []⟩ else none
+    some ⟨0, 42, 1536, true, false, true, 32, 256, false, true, -1, [], [], false⟩ else none
   typenameHashes := fun _ => none
   smallTypes := fun _ => none
   globals := ⟨8192, 65536, 0, 0, keys⟩
