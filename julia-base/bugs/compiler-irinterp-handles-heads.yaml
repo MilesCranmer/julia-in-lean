@@ -44,6 +44,7 @@ possible_fix: |
   Return false for :invoke_modify, as for :leave, until its type is modelled.
 duplicates:
   issues:
+    - {number: 66146, state: open, relation: duplicate}
     - {number: 66086, state: merged, relation: related}
     - {number: 63137, state: merged, relation: related}
   queries: ["irinterp", "semi-concrete", "semi-concrete hang", "infinite loop inference", "inference hangs", "invoke_modify", "UndefRefError inference", "assume_effects foldable", "foldable try catch", "TwoPhaseDefUseMap", "BBScanner", "noub irinterp", "unhandled expression found", "reprocess_instruction", "ir_abstract_constant_propagation", "irinterp phi", "irinterp backedge"]

@@ -45,6 +45,7 @@ possible_fix: |
   Pass `nothing` for `fargs[1]` together with the environment, or skip argument 1 for opaque closures.
 duplicates:
   issues:
+    - {number: 66141, state: open, relation: duplicate}
     - {number: 65462, state: merged, relation: related}
   queries: ["opaque closure conditional wrong", "OpaqueClosure isa captured ifelse", "from_interconditional opaque", "abstract_call_opaque_closure fargs"]
 lean:

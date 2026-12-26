@@ -84,6 +84,7 @@ possible_fix: |
   in the same way, so that rewrite does not fix it.
 duplicates:
   issues:
+    - {number: 66148, state: open, relation: duplicate}
     - {number: 65992, state: merged, relation: related}
     - {number: 65955, state: merged, relation: related}
     - {number: 65962, state: open, relation: related}
