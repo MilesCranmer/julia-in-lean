@@ -373,6 +373,7 @@ import JuliaLean.Proofs.base.permuteddimsarray.copy_linear_length
 import JuliaLean.Proofs.base.set.replacement_key_swap
 import JuliaLean.Proofs.Compiler.src.abstractlattice
 import JuliaLean.Proofs.Compiler.src.typelattice
+import JuliaLean.Proofs.Compiler.src.abstractinterpretation
 import JuliaLean.Proofs.Compiler.src.typelimits
 import JuliaLean.Proofs.Compiler.src.effects
 import JuliaLean.Proofs.Compiler.src.tfuncs
@@ -1384,6 +1385,7 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.ExtendedRegistryBitAbstract.bitAbstractExtendedEntries
     ++ JuliaLean.Proofs.Compiler.src.abstractlattice.entries
     ++ JuliaLean.Proofs.Compiler.src.typelattice.entries
+    ++ JuliaLean.Proofs.Compiler.src.abstractinterpretation.entries
     ++ JuliaLean.Proofs.Compiler.src.typelimits.entries
     ++ JuliaLean.Proofs.Compiler.src.effects.entries
     ++ JuliaLean.Proofs.Compiler.src.tfuncs.entries
