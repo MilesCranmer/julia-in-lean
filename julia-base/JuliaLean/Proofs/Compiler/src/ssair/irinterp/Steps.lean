@@ -95,7 +95,7 @@ inductive Edit (I : Interp) (M : Int → Prop) (ir : IRCode) (idx : Int) (old : 
   /-- `:throw_undef_if_not` of `false`. -/
   | undef {c} : old.stmt = .throwUndefIfNot c → Edit I M ir idx old { old with ty := .bottom }
   /-- The statement becomes its constant value. -/
-  | const {v} : old.stmt.isTerminator = false → old.ty = .const v →
+  | const {v} : old.stmt.isTerminator = false → old.stmt.isNothing = false → old.ty = .const v →
       hasFlag old.flag IR_FLAGS_REMOVABLE = true → Edit I M ir idx old { old with stmt := .val (.lit v) }
   /-- The statement is dropped. -/
   | drop : old.stmt.isTerminator = false ∨ M idx → Edit I M ir idx old { old with stmt := .nothing }
@@ -367,6 +367,10 @@ theorem refineType_steps {s s' : IRSV} {idx : Int} {rt : Ty} {inst : Inst} {b : 
         rcases he with he | ⟨-, he⟩
         · exact he
         · cases he
+      have hn : inst.stmt.isNothing = false := by
+        cases hn : inst.stmt.isNothing with
+        | false => rfl
+        | true => rw [show inst.stmt = Stmt.nothing by simpa [Stmt.isNothing] using hn] at he; cases he
       simp only [bok] at h
       obtain ⟨m, h2, h3⟩ := h
       obtain ⟨S1, S, h4⟩ := modify_steps hp ho (.type he (.inl ⟨v, rfl⟩)) h2
@@ -376,7 +380,7 @@ theorem refineType_steps {s s' : IRSV} {idx : Int} {rt : Ty} {inst : Inst} {b : 
         obtain ⟨m', h5, h6⟩ := h3
         cases h6
         simp only [Bool.and_eq_true] at hf
-        exact S1.trans (modify_steps (S1.pending hp) h4 (.const (old := { inst with ty := .const v }) ht rfl hf.2) h5).1
+        exact S1.trans (modify_steps (S1.pending hp) h4 (.const (old := { inst with ty := .const v }) ht hn rfl hf.2) h5).1
       · simp only [pok] at h3; cases h3; exact S1
     · split at h
       · rename_i hle

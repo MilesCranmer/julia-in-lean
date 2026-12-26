@@ -267,7 +267,7 @@ theorem Edit.succs {I : Interp} {M : Int → Prop} {ir : IRCode} {idx : Int} {ol
     (∀ t ∈ termSuccs new.stmt bb, t ∈ termSuccs old.stmt bb) ∨ M idx := by
   cases e with
   | effects | visited | type | undef | branch => exact .inl fun _ h => h
-  | const h => left; intro t ht; rw [termSuccs_of_not h]; exact ht
+  | const h _ => left; intro t ht; rw [termSuccs_of_not h]; exact ht
   | drop h =>
     rcases h with h | h
     · left; intro t ht; rw [termSuccs_of_not h]; exact ht
