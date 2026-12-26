@@ -445,6 +445,45 @@ def fromIntermustalias (n : Nat) (E : CEnv) (L : Lattice) (rt : LElt)
 
 /-! ## Conditions of builtin calls -/
 
+/-- The argument types that `abstract_call_unknown(interp, ft::PartialOpaque, arginfo, ...)` passes
+on to the closure's method: the first one is the type of the captured variables. `fargs`, and with
+it the slots of the arguments, stays the same.
+
+Julia source: Compiler/src/abstractinterpretation.jl:3246-3274 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+function abstract_call_unknown(interp::AbstractInterpreter, @nospecialize(ft),
+                               arginfo::ArgInfo, si::StmtInfo, vtypes::Union{VarTable,Nothing},
+                               sv::AbsIntState, max_methods::Int)
+    if isa(ft, PartialOpaque)
+        newargtypes = copy(arginfo.argtypes)
+        newargtypes[1] = ft.env
+        return abstract_call_opaque_closure(interp,
+            ft, ArgInfo(arginfo.fargs, newargtypes), si, vtypes, sv, #=check=#true)
+    end
+    wft = widenconst_split(ft)
+    if hasintersect(wft, Builtin)
+        add_remark!(interp, sv, "Could not identify method table for call")
+        return Future(CallMeta(Any, Any, Effects(), NoCallInfo()))
+    elseif hasintersect(wft, Core.OpaqueClosure)
+        uft = unwrap_unionall(wft)
+        if isa(uft, DataType)
+            return Future(CallMeta(rewrap_unionall(uft.parameters[2], wft), Any, Effects(), NoCallInfo()))
+        end
+        return Future(CallMeta(Any, Any, Effects(), NoCallInfo()))
+    elseif wft !== Union{} && wft <: Core.LazyLibraryCallback && !isconcretetype(wft)
+        # An abstract call of `LazyLibrary` on-load callbacks must be opaque to
+        # inference so that callback code is collected separately in `collectinvokes!`
+        return Future(CallMeta(Any, Any, Effects(), NoCallInfo()))
+    end
+    # non-constant function, but the number of arguments is known and the `f` is not a builtin or intrinsic
+    atype = argtypes_to_type(arginfo.argtypes)
+    atype === Bottom && return Future(CallMeta(Union{}, Union{}, EFFECTS_THROWS, NoCallInfo())) # accidentally unreachable
+    return abstract_call_gf_by_type(interp, nothing, arginfo, si, atype, vtypes, sv, max_methods)::Future
+end
+```
+-/
+def opaqueClosureArgtypes (env : LElt) (argtypes : List LElt) : List LElt := argtypes.set 0 env
+
 /-- `ConditionalTypes` (`Compiler/src/abstractinterpretation.jl:2194-2198`). -/
 structure ConditionalTypes where
   thentype : LElt
