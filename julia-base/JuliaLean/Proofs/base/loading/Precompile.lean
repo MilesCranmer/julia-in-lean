@@ -8,7 +8,7 @@ open JuliaLean JuliaLean.base.loading JuliaLean.base.loading.Models2Group4
 /-- Observe the existing loading effect carrier without altering its
 exception representation or losing the world attached to a failure.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -31,7 +31,7 @@ def observePrecompilable {E W A : Type}
 /-- Distinguish runtime type-construction values, the native C Int32
 result, and an arbitrary custom method result. These are observation tags.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -54,7 +54,7 @@ inductive PrecompilableKind where
 /-- Native C results retain their fixed-width carrier. Type construction
 and arbitrary custom returns preserve their entire runtime value domains.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -78,7 +78,7 @@ def PrecompilableResponse (L : Type) : PrecompilableKind → Type
 function identities. Separate final Base and custom requests make selection
 observable. No request stands for Typeof or the entire wrapper body.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -106,7 +106,7 @@ inductive PrecompilableRequest (L : Type) : PrecompilableKind → Type where
 complete result or exception and both worlds. Witnesses are subsequently
 checked against actual observations, not accepted as correctness premises.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -131,7 +131,7 @@ structure PrecompilableEvent (W L : Type) where
 /-- Read a successful earlier runtime value without manufacturing a
 default for an absent, failed or differently typed observation.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -156,7 +156,7 @@ def precompilableValueAt {W L : Type}
 Base does so only for a type-valued argument; its ordinary typeof branch is
 pure. This is source dispatch metadata, not a selected-callee result law.
 Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -187,7 +187,7 @@ must use the preceding signature and its actual Base/custom selection.
 Every causal reference is strictly earlier than its request slot.
 Julia documentation: base/boot.jl:297-309.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -239,7 +239,7 @@ def PrecompilableRequestAllowed {W L : Type}
 /-- World continuity retains mutations before all errors. An empty
 prefix has the same incoming and outgoing world.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -265,7 +265,7 @@ inductive PrecompilableWorldChain {W L : Type} :
 /-- Each event occupies its unique allowed source slot. No operation
 can appear after the selected unary query or custom method.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -292,7 +292,7 @@ def PrecompilableCallOrder {W L : Type}
 /-- Only a successful event may precede another source operation.
 Its result kind and slot are checked independently by the request protocol.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -317,7 +317,7 @@ nonzero classification of the final signed Int32 C result, or the exact
 arbitrary custom return. A successful type construction cannot terminate
 the wrapper early. No Bool coercion is imposed on a custom result.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -345,7 +345,7 @@ def PrecompilableLastResult {W L : Type} (event : PrecompilableEvent W L)
 source arguments and continuous worlds before its one legal terminal event.
 All invalid tuple fields and native failures remain in the input domain.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -394,7 +394,7 @@ private theorem isprecompilable_type_query {X Y D CI CF Version L : Type}
 This is not an expected-result function for the wrapper or its signature
 helper. It uses the existing Core adapter and typed C interface unchanged.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -429,7 +429,7 @@ def precompilableRequestAction {X Y D CI CF Version L : Type}
 existential trace cannot invent results, turn a failure into success, or
 forge a before/after world; all call implementations are universally quantified.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -458,7 +458,7 @@ def PrecompilableActualEvents {X Y D CI CF Version L : Type}
 A later divergence cannot be reached after an earlier error. The length
 excludes any already-completed final query/custom call.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -491,7 +491,7 @@ def PrecompilableReachedPrefix {X Y D CI CF Version L : Type}
 application, type-application splat, C query or selected custom method.
 Earlier worlds and values satisfy the same independent source protocol.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -524,7 +524,7 @@ The expected side inspects only action world, not another invocation of the
 adapter. This detects changes to any successful value, exact exception
 payload, failure world or divergence and is conjoined in all public properties.
 Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -562,7 +562,7 @@ actual primitive observations; divergence has exactly a reached-call origin.
 This covers the signature helper, the lossless Core adapter and actual reuse
 of installed isprecompilable_type. Obsolete pure adapters are never consulted.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -603,7 +603,7 @@ Actual event observations fix the final target to ops.unary. Every successful
 return, exception and mutation world is preserved, and divergence has a
 reached-call origin. No selected-precompile correctness law is assumed.
 Julia source: base/loading.jl:5576-5578. -/
--- Source: base/loading.jl:5576-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5576-5578 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple))
 --     precompile(Tuple{Core.Typeof(f), argtypes...})
 -- end
@@ -637,7 +637,7 @@ selected-call observation; it does not exclude selection of a Base method.
 The universally quantified witness compiler is unreachable observation
 metadata, not a required law or a callee implementation supplied to the model.
 Julia source: base/loading.jl:5600-5602. -/
--- Source: base/loading.jl:5600-5602 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5600-5602 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple), m::Method)
 --     precompile(Tuple{Core.Typeof(f), argtypes...}, m)
 -- end

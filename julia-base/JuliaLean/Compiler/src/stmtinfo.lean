@@ -65,7 +65,7 @@ def prevIsSig (env : EdgeEnv) (atype : Sig) : Option Edge → Bool
 
 /-- `remove_possibly_ambiguous!(edges, i)` on the items before `i`, last one first.
 
-Julia source: Compiler/src/stmtinfo.jl:363-369 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:363-369 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function remove_possibly_ambiguous!(edges::Vector{Any}, i::Int)
     # upgrade to an edge that is not possibly-ambiguous (stronger)
@@ -108,7 +108,7 @@ def oneNew (edge : Edge) (possiblyAmbiguous : Bool) : List Edge :=
 
 /-- `add_one_edge!(edges, edge::MethodInstance, possibly_ambiguous)`
 
-Julia source: Compiler/src/stmtinfo.jl:371-387 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:371-387 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_one_edge!(edges::Vector{Any}, edge::MethodInstance, possibly_ambiguous::Bool=false)
     i = 1
@@ -146,7 +146,7 @@ def oneHitCI (env : EdgeEnv) (edge : Nat) (possiblyAmbiguous : Bool) (prev : Opt
 
 /-- `add_one_edge!(edges, edge::CodeInstance, possibly_ambiguous)`
 
-Julia source: Compiler/src/stmtinfo.jl:388-415 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:388-415 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_one_edge!(edges::Vector{Any}, edge::CodeInstance, possibly_ambiguous::Bool=false)
     i = 1
@@ -192,7 +192,7 @@ def invokeHitMI (env : EdgeEnv) (atype : Sig) (edge : Edge) (prev : Option Edge)
 
 /-- `add_invoke_edge!(edges, atype, edge::Union{MethodInstance,Method})`
 
-Julia source: Compiler/src/stmtinfo.jl:567-592 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:567-592 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_invoke_edge!(edges::Vector{Any}, @nospecialize(atype), edge::Union{MethodInstance,Method})
     i = 1
@@ -238,7 +238,7 @@ def invokeHitCI (env : EdgeEnv) (atype : Sig) (edge : Nat) (prev : Option Edge) 
 
 /-- `add_invoke_edge!(edges, atype, edge::CodeInstance)`
 
-Julia source: Compiler/src/stmtinfo.jl:593-623 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:593-623 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_invoke_edge!(edges::Vector{Any}, @nospecialize(atype), edge::CodeInstance)
     i = 1
@@ -286,7 +286,7 @@ def inlineHitMI (env : EdgeEnv) (edge : Nat) (_ : Option Edge) (e : Edge) : Opti
 
 /-- `add_inlining_edge!(edges, edge::MethodInstance)`
 
-Julia source: Compiler/src/stmtinfo.jl:625-650 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:625-650 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_inlining_edge!(edges::Vector{Any}, edge::MethodInstance)
     # check if we already have an edge to this code
@@ -330,7 +330,7 @@ def inlineHitCI (env : EdgeEnv) (edge : Nat) (_ : Option Edge) (e : Edge) : Opti
 
 /-- `add_inlining_edge!(edges, edge::CodeInstance)`
 
-Julia source: Compiler/src/stmtinfo.jl:651-684 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:651-684 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_inlining_edge!(edges::Vector{Any}, edge::CodeInstance)
     # check if we already have an edge to this code
@@ -380,7 +380,7 @@ inductive Proof where
 
 /-- `add_inference_proof!(edges, proof, paired_edge)`, both methods.
 
-Julia source: Compiler/src/stmtinfo.jl:203-217 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:203-217 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_inference_proof!(edges::Vector{Any}, proof::CodeInstance,
                               @nospecialize(paired_edge=nothing))
@@ -413,7 +413,7 @@ structure ResultR where
 
 /-- `inference_proof(result)`. A result without an edge has a proof (asserted by its constructor).
 
-Julia source: Compiler/src/stmtinfo.jl:58-60 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:58-60 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 inference_proof(result::ConcreteResult) =
     result.proof === nothing ? result.edge::CodeInstance : result.proof
@@ -428,7 +428,7 @@ def inferenceProof (r : ResultR) : Except String Proof :=
 
 /-- `add_result_proof!(edges, result, paired_edge)`
 
-Julia source: Compiler/src/stmtinfo.jl:219-224 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:219-224 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_result_proof!(edges::Vector{Any}, result::Union{Nothing,InferredCallResult},
                            @nospecialize(paired_edge=nothing))
@@ -454,7 +454,7 @@ structure MatchR where
 /-- `MethodMatchInfo`, with `ambig` of its `MethodLookupResult`. The last three fields have one
 item per match.
 
-Julia source: Compiler/src/stmtinfo.jl:234-249 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:234-249 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct MethodMatchInfo <: CallInfo
     results::MethodLookupResult
@@ -486,7 +486,7 @@ structure MatchInfo where
 
 /-- `method_match_edge(info, i, mi_edge)` for a 0-based `i`.
 
-Julia source: Compiler/src/stmtinfo.jl:252-265 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:252-265 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function method_match_edge(info::MethodMatchInfo, i::Int, mi_edge::Bool)
     edge = info.edges[i]
@@ -519,7 +519,7 @@ def matchEdges (info : MatchInfo) (miEdge : Bool) : List Edge :=
 /-- `find_encoded_lookup(edges, info, encoded_nmatches, mi_edge)`. For the Julia answer `i`, the
 model returns the items before `i`, last one first, and the items from `i` on; `none` is 0.
 
-Julia source: Compiler/src/stmtinfo.jl:267-292 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:267-292 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function find_encoded_lookup(edges::Vector{Any}, info::MethodMatchInfo,
                              encoded_nmatches::Int, mi_edge::Bool)
@@ -568,7 +568,7 @@ decreasing_by all_goals simp_wf; try omega
 
 /-- `add_method_match_proofs!(edges, info, mi_edge)`
 
-Julia source: Compiler/src/stmtinfo.jl:294-300 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:294-300 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_method_match_proofs!(edges::Vector{Any}, info::MethodMatchInfo,
                                   mi_edge::Bool)
@@ -591,7 +591,7 @@ where
 
 /-- `has_missing_edge(edges, atype)`
 
-Julia source: Compiler/src/stmtinfo.jl:302-307 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:302-307 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function has_missing_edge(edges::Vector{Any}, @nospecialize(atype))
     for i in 2:length(edges)
@@ -609,7 +609,7 @@ def hasMissingEdge (env : EdgeEnv) (atype : Sig) : List Edge → Bool
 /-- `_add_edges_impl(edges, info::MethodMatchInfo, mi_edge, seen)`: the new edge list and the new
 `seen` set (`none` is `nothing`).
 
-Julia source: Compiler/src/stmtinfo.jl:309-361 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:309-361 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _add_edges_impl(edges::Vector{Any}, info::MethodMatchInfo, mi_edge::Bool=false,
                          seen::Union{Nothing,IdSet{UInt}}=nothing)
@@ -727,7 +727,7 @@ inductive CallInfo where
 
 /-- `_add_edges_impl(edges, info::UnionSplitInfo, mi_edge)`
 
-Julia source: Compiler/src/stmtinfo.jl:433-436 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:433-436 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::UnionSplitInfo) =
     _add_edges_impl(edges, info)
@@ -743,7 +743,7 @@ def addUnionSplit (env : EdgeEnv) (miEdge : Bool) :
 
 /-- `_add_edges_impl(edges, info::InvokeCallInfo, mi_edge)`
 
-Julia source: Compiler/src/stmtinfo.jl:557-566 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:557-566 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _add_edges_impl(edges::Vector{Any}, info::InvokeCallInfo, mi_edge::Bool=false)
     edge = info.edge
@@ -768,7 +768,7 @@ def addInvoke (env : EdgeEnv) (edges : List Edge) (edge : Option Nat) (m : Match
 
 /-- `add_edges_impl(edges, info::OpaqueClosureCallInfo)`
 
-Julia source: Compiler/src/stmtinfo.jl:708-718 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:708-718 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_edges_impl(edges::Vector{Any}, info::OpaqueClosureCallInfo)
     edge = info.edge
@@ -796,19 +796,19 @@ mutual
 /-- `add_edges!(edges, info)`: every `add_edges_impl` method. The quotes are the methods not quoted
 above; `add_edges_impl(edges, info::MethodMatchInfo)` calls `_add_edges_impl` with the defaults.
 
-Julia source: Compiler/src/stmtinfo.jl:25-25 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:25-25 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(::Vector{Any}, ::NoCallInfo) = nothing
 ```
-Julia source: Compiler/src/stmtinfo.jl:250-250 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:250-250 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::MethodMatchInfo) = _add_edges_impl(edges, info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:473-473 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:473-473 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::MethodResultPure) = add_edges!(edges, info.info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:504-512 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:504-512 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_edges_impl(edges::Vector{Any}, info::ApplyCallInfo)
     add_edges!(edges, info.call)
@@ -820,50 +820,50 @@ function add_edges_impl(edges::Vector{Any}, info::ApplyCallInfo)
     end
 end
 ```
-Julia source: Compiler/src/stmtinfo.jl:523-524 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:523-524 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::UnionSplitApplyCallInfo) =
     for split in info.infos; add_edges!(edges, split); end
 ```
-Julia source: Compiler/src/stmtinfo.jl:534-535 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:534-535 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::InvokeCICallInfo) =
     add_inlining_edge!(edges, info.edge)
 ```
-Julia source: Compiler/src/stmtinfo.jl:555-556 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:555-556 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::InvokeCallInfo) =
     _add_edges_impl(edges, info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:736-738 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:736-738 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # merely creating the object implies edges for OC, unlike normal objects,
 # since calling them doesn't normally have edges in contrast
 add_edges_impl(edges::Vector{Any}, info::OpaqueClosureCreateInfo) = add_edges!(edges, info.unspec.info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:754-754 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:754-754 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::ReturnTypeCallInfo) = add_edges!(edges, info.info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:766-767 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:766-767 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # merely allocating a finalizer does not imply edges (unless it gets inlined later)
 add_edges_impl(::Vector{Any}, ::FinalizerInfo) = nothing
 ```
-Julia source: Compiler/src/stmtinfo.jl:784-784 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:784-784 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::ModifyOpInfo) = add_edges!(edges, info.info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:795-795 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:795-795 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::TaskCallInfo) = add_edges!(edges, info.info)
 ```
-Julia source: Compiler/src/stmtinfo.jl:800-801 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:800-801 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 add_edges_impl(edges::Vector{Any}, info::VirtualMethodMatchInfo) =
     _add_edges_impl(edges, info.info, #=mi_edge=#true)
 ```
-Julia source: Compiler/src/stmtinfo.jl:817-819 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:817-819 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_edges_impl(edges::Vector{Any}, info::GlobalAccessInfo)
     push!(edges, info.b)
@@ -908,7 +908,7 @@ end
 /-- `EdgeCacheIdDict`: the signatures recorded per target, or per signature hash for the targets
 that are the method table. A bare signature and a `Vector{Any}` of them are both a list here.
 
-Julia source: Compiler/src/stmtinfo.jl:66-72 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:66-72 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Deduplicates pairs of a signature and its target, grouping the signatures by target. All
 # missing-method edges have the same target, so group those by signature hash instead.
@@ -933,7 +933,7 @@ def cacheKey (env : EdgeEnv) (signature : Sig) (target : Edge) : Nat ⊕ (Nat ×
 /-- `record_invoke_edge!(cache, signature, target)`: the new cache, and whether the edge was not
 in it yet.
 
-Julia source: Compiler/src/stmtinfo.jl:74-90 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:74-90 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Returns whether the edge was not in the cache yet.
 function record_invoke_edge!(cache::EdgeCacheIdDict, @nospecialize(signature), @nospecialize(target))
@@ -986,7 +986,7 @@ def markTargets : List ((Nat × Nat) × Bool) → List Edge → List ((Nat × Na
 the list from index `i` on, and `prevPA` says that `source[i-1]` is a `PossiblyAmbiguous`. The
 model bounds the walk with `fuel` and fails when it runs out.
 
-Julia source: Compiler/src/stmtinfo.jl:92-153 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:92-153 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # `source` is typed so that the recursion on `edge.edges` does not widen it to `Any`
 function _materialize_inference_edges!(edges::Vector{Any}, source::Union{Vector{Any},SimpleVector},
@@ -1134,7 +1134,7 @@ decreasing_by all_goals simp_wf; try omega
 
 /-- `materialize_inference_edges(source)`
 
-Julia source: Compiler/src/stmtinfo.jl:155-201 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/stmtinfo.jl:155-201 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function materialize_inference_edges(source::Union{Vector{Any},SimpleVector})
     has_local_proof = false

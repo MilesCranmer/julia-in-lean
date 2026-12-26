@@ -92,7 +92,7 @@ const IR_FLAGS_NEEDS_EA = IR_FLAG_EFIIMO | IR_FLAG_INACCESSIBLEMEM_OR_ARGMEM
 ```
 (Comment lines between the constants are left out.) `NUM_IR_FLAGS` is
 `JuliaLean.Compiler.NUM_IR_FLAGS` of the effects model. The C side defines
-`IR_FLAG_INBOUNDS 0x01` and `IR_FLAG_RESET_SAFE (1 << 14)` (src/julia_internal.h:2842-2844)
+`IR_FLAG_INBOUNDS 0x01` and `IR_FLAG_RESET_SAFE (1 << 14)` (src/julia_internal.h:2848-2850)
 and `NUM_IR_FLAGS 3` (src/julia.h:379). -/
 
 def SLOT_ASSIGNEDONCE : UInt8 := 16
@@ -122,7 +122,7 @@ def IR_FLAGS_REMOVABLE : UInt32 := IR_FLAG_EFFECT_FREE ||| IR_FLAG_NOTHROW ||| I
 
 def IR_FLAGS_NEEDS_EA : UInt32 := IR_FLAG_EFIIMO ||| IR_FLAG_INACCESSIBLEMEM_OR_ARGMEM
 
-/-- The C definitions of the two flags the runtime reads (src/julia_internal.h:2842-2844):
+/-- The C definitions of the two flags the runtime reads (src/julia_internal.h:2848-2850):
 ```c
 #define IR_FLAG_INBOUNDS 0x01
 // This statement is proven :reset_safe (sync with Compiler/src/optimize.jl)
@@ -503,7 +503,7 @@ def srcInliningPolicyMI (defIsMethod hasGenerator mayInvokeGenerator : Bool) (sr
 /-- `plus_saturate` and `times_saturate`. `typemax(Int) ÷ x` truncates and cannot fail for
 `x ≠ 0`.
 
-Julia source: Compiler/src/optimize.jl:1836-1838
+Julia source: Compiler/src/optimize.jl:1833-1835
 ```julia
 # saturating sum and product (inputs are non-negative), prevents overflow with typemax(Int)
 plus_saturate(x::Int, y::Int) = max(x, y, x+y)
@@ -601,7 +601,7 @@ inductive Stmt where
   | other
   deriving Repr, Inhabited
 
-/-- `UNKNOWN_CALL_COST = 20` (Compiler/src/optimize.jl:1845). -/
+/-- `UNKNOWN_CALL_COST = 20` (Compiler/src/optimize.jl:1842). -/
 def UNKNOWN_CALL_COST : JI := ji 20
 
 /-- `ex.args[i]`'s facts; `BoundsError` past the end, a model failure if not supplied. -/
@@ -611,7 +611,7 @@ def argAt (c : CallFacts) (i : Nat) : Jl ArgFacts :=
     | some (some a) => pure a
     | _ => throw (.argumentError "fact")
 
-/-- The callee after the recovery step of `statement_cost` (Compiler/src/optimize.jl:1850-1860). -/
+/-- The callee after the recovery step of `statement_cost` (Compiler/src/optimize.jl:1847-1857). -/
 def resolveCallee (c : CallFacts) : Callee :=
   if c.ftypIntrinsic && c.fargSSA && c.defRecoverable then c.c1 else c.c0
 
@@ -624,7 +624,7 @@ def intrinsicConstCount (c : CallFacts) : Nat → Nat → Int → Jl (Option Int
     if !a.dispatchelem then return none
     intrinsicConstCount c k (i + 1) (nconst + (if a.constConcrete then 1 else 0))
 
-/-- Julia source: Compiler/src/optimize.jl:1843-1963
+/-- Julia source: Compiler/src/optimize.jl:1840-1960
 ```julia
 function statement_cost(ex::Expr, line::Int, src::Union{CodeInfo, IRCode}, sptypes::Vector{VarState},
                         params::OptimizationParams)
@@ -799,7 +799,7 @@ def branchDst (isIR : Bool) (blockFirst : List Int) (tgt : Int) : Jl Int :=
     | some d => pure d
     | none => throw .boundsError
 
-/-- Julia source: Compiler/src/optimize.jl:1965-1986
+/-- Julia source: Compiler/src/optimize.jl:1962-1983
 ```julia
 function statement_or_branch_cost(@nospecialize(stmt), line::Int, src::Union{CodeInfo, IRCode}, sptypes::Vector{VarState},
                                   params::OptimizationParams)
@@ -843,7 +843,7 @@ def inlineCostLoop (blockFirst : List Int) (penalty threshold : JI) :
 
 /-- `stmts` are the statements `ir[SSAValue(i)][:stmt]` for `i = 1:length(ir.stmts)`.
 
-Julia source: Compiler/src/optimize.jl:1988-1999
+Julia source: Compiler/src/optimize.jl:1985-1996
 ```julia
 function inline_cost_model(ir::IRCode, params::OptimizationParams, cost_threshold::Int)
     bodycost = 0
@@ -875,7 +875,7 @@ def statementCostsLoop (isIR : Bool) (blockFirst : List Int) (penalty : JI) :
 
 /-- The values written to `cost` and the returned `maxcost`.
 
-Julia source: Compiler/src/optimize.jl:2001-2013
+Julia source: Compiler/src/optimize.jl:1998-2010
 ```julia
 function statement_costs!(cost::Vector{Int}, body::Vector{Any}, src::Union{CodeInfo, IRCode}, sptypes::Vector{VarState}, params::OptimizationParams)
     maxcost = 0

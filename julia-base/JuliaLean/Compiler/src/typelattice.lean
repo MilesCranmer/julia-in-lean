@@ -25,7 +25,7 @@ open JuliaLean.C
 
 /-- `LimitedAccuracy(typ, causes)`
 
-Julia source: Compiler/src/typelattice.jl:195-200 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:195-200 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
     function LimitedAccuracy(@nospecialize(typ), causes::IdSet{InferenceState})
         @assert !isa(typ, LimitedAccuracy) "found nested LimitedAccuracy"
@@ -52,7 +52,7 @@ def idsetUnion (s t : List ObjId) : List ObjId :=
 
 /-- `narrow_limited_typ(x, y)`
 
-Julia source: Compiler/src/typelattice.jl:12-18 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:12-18 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Narrow `x` by the `LimitedAccuracy` of `y`. If `y` is limited, return `x` limited by the
 # causes of `y` (and of `x`, if any). Otherwise return `x` unchanged.
@@ -72,7 +72,7 @@ def narrowLimitedTyp (x y : LElt) : CM LElt := do
 
 /-- `assert_nested_slotwrapper(t)`
 
-Julia source: Compiler/src/typelattice.jl:222-228 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:222-228 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function assert_nested_slotwrapper(@nospecialize t)
     @assert !(t isa Conditional)      "found nested Conditional"
@@ -92,7 +92,7 @@ def assertNestedSlotwrapper (t : LElt) : CM LElt := do
 
 /-- `Conditional(slot, ssadef, thentype, elsetype; isdefined)`
 
-Julia source: Compiler/src/typelattice.jl:49-56 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:49-56 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
     function Conditional(slot::Int, ssadef::Int, @nospecialize(thentype), @nospecialize(elsetype);
                          isdefined::Bool=false)
@@ -114,7 +114,7 @@ def mkConditional (slot ssadef : Int) (thentype elsetype : LElt) (isdefined : Bo
 
 /-- `InterConditional(cnd::Conditional)`
 
-Julia source: Compiler/src/typelattice.jl:62-65 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:62-65 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function InterConditional(cnd::Conditional)
     @assert cnd.ssadef == 0
@@ -130,7 +130,7 @@ def interConditionalOf (cnd : LElt) : CM LElt := do
 
 /-- `MustAlias(slot, ssadef, vartyp, fldidx, fldtyp)`
 
-Julia source: Compiler/src/typelattice.jl:96-104 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:96-104 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
     function MustAlias(slot::Int, ssadef::Int, @nospecialize(vartyp), fldidx::Int, @nospecialize(fldtyp))
         assert_nested_slotwrapper(vartyp)
@@ -152,7 +152,7 @@ def mkMustAlias (slot ssadef : Int) (vartyp : LElt) (fldidx : Int) (fldtyp : LEl
 
 /-- `InterMustAlias(alias::MustAlias)`
 
-Julia source: Compiler/src/typelattice.jl:110-115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:110-115 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function InterMustAlias(alias::MustAlias)
     @assert alias.ssadef == 0
@@ -172,7 +172,7 @@ def interMustAliasOf (alias : LElt) : CM LElt := do
 
 /-- `update_mustalias(alias; vartyp, fldtyp)`
 
-Julia source: Compiler/src/typelattice.jl:117-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:117-124 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return an alias of the same field as `alias`, with `vartyp` and `fldtyp` replaced.
 # Not a constructor method: `InterMustAlias` is a `Core` type shared by all `Compiler`s.
@@ -194,7 +194,7 @@ def updateMustalias (alias : LElt) (vartyp fldtyp : Option LElt := none) : CM LE
 
 /-- `widenconditional(typ)`
 
-Julia source: Compiler/src/typelattice.jl:242-255 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:242-255 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function widenconditional(@nospecialize typ)
     if isa(typ, AnyConditional)
@@ -224,7 +224,7 @@ def widenconditional (typ : LElt) : CM LElt :=
 
 /-- `widenwrappedconditional(typ)`
 
-Julia source: Compiler/src/typelattice.jl:256-261 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:256-261 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function widenwrappedconditional(@nospecialize typ)
     if isa(typ, LimitedAccuracy)
@@ -241,7 +241,7 @@ def widenwrappedconditional (typ : LElt) : CM LElt := do
 
 /-- `widenmustalias(typ)`
 
-Julia source: Compiler/src/typelattice.jl:298-305 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:298-305 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function widenmustalias(@nospecialize typ)
     if isa(typ, AnyMustAlias)
@@ -261,7 +261,7 @@ def widenmustalias (typ : LElt) : CM LElt :=
 
 /-- `widenwrappedmustalias(typ)`
 
-Julia source: Compiler/src/typelattice.jl:306-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:306-311 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function widenwrappedmustalias(@nospecialize typ)
     if isa(typ, LimitedAccuracy)
@@ -278,7 +278,7 @@ def widenwrappedmustalias (typ : LElt) : CM LElt := do
 
 /-- `widenslotwrapper(typ)`
 
-Julia source: Compiler/src/typelattice.jl:230-237 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:230-237 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function widenslotwrapper(@nospecialize typ)
     if isa(typ, AnyConditional)
@@ -297,7 +297,7 @@ def widenslotwrapper (typ : LElt) : CM LElt := do
 
 /-- `is_same_conditionals(a, b)`
 
-Julia source: Compiler/src/typelattice.jl:282-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:282-283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 is_same_conditionals(a::Conditional, b::Conditional) = a.slot == b.slot && a.ssadef == b.ssadef
 is_same_conditionals(a::C, b::C) where C<:AnyConditional = a.slot == b.slot
@@ -311,7 +311,7 @@ def isSameConditionals (a b : LElt) : CM Bool :=
 
 /-- `maybe_extract_const_bool(c)`: `none` is `nothing`.
 
-Julia source: Compiler/src/typelattice.jl:287-293 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:287-293 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 maybe_extract_const_bool(c::Const) = (val = c.val; isa(val, Bool)) ? val : nothing
 function maybe_extract_const_bool(c::AnyConditional)
@@ -334,7 +334,7 @@ def maybeExtractConstBool (c : LElt) : Option Bool :=
 
 /-- `is_same_alias(a, b)`
 
-Julia source: Compiler/src/typelattice.jl:372-375 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:372-375 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 is_same_alias(a::MustAlias, b::MustAlias) =
     a.slot == b.slot && a.ssadef == b.ssadef && a.fldidx == b.fldidx
@@ -350,7 +350,7 @@ def isSameAlias (a b : LElt) : Bool :=
 
 /-- `ignorelimited(typ)`
 
-Julia source: Compiler/src/typelattice.jl:395-396 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:395-396 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ignorelimited(@nospecialize typ) = typ
 ignorelimited(typ::LimitedAccuracy) = typ.typ
@@ -364,7 +364,7 @@ def ignorelimited : LElt → LElt
 
 /-- `widenconst(x)`
 
-Julia source: Compiler/src/typelattice.jl:730-747 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:723-740 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     widenconst(x) -> t::Type
@@ -409,7 +409,7 @@ def widenconst (n : Nat) (E : CEnv) (x : LElt) : CM Val :=
 
 /-- `widenconst_split(x)`
 
-Julia source: Compiler/src/typelattice.jl:756-763 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:749-756 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function widenconst_split(@nospecialize x)
     isa(x, AnyType) && return x
@@ -431,7 +431,7 @@ def widenconstSplit (n : Nat) (E : CEnv) (x : LElt) : CM Val := do
 
 /-- `isalreadyconst(t)`
 
-Julia source: Compiler/src/typelattice.jl:313-317 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:313-317 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function isalreadyconst(@nospecialize t)
     isa(t, Const) && return true
@@ -482,7 +482,7 @@ def jlIndex {α : Type} [Inhabited α] (v : List α) (i : Nat) : CM α :=
 
 /-- `issubconditional(𝕃, a, b)` and `_issubconditional`; `le` is `⊑` one fuel step down.
 
-Julia source: Compiler/src/typelattice.jl:263-280 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:263-280 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # `Conditional` and `InterConditional` are valid in opposite contexts
 # (i.e. local inference and inter-procedural call), as such they will never be compared
@@ -521,7 +521,7 @@ def issubconditional (le : Lattice → LElt → LElt → CM Bool) (L : Lattice) 
 /-- `issubalias(a, b)`; `le` is `⊑` one fuel step down. The comparison uses the global `⊑`,
 whose lattice is `fallback_lattice`, whatever the layer of the caller.
 
-Julia source: Compiler/src/typelattice.jl:367-370 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:367-370 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function issubalias(a::AnyMustAlias, b::AnyMustAlias)
     return is_same_alias(a, b) &&
@@ -555,7 +555,7 @@ def LElt.isAny : LElt → Bool | .ty t => t == anyType | _ => false
 
 /-- `⊑(𝕃, a, b)` for every layer.
 
-Julia source: Compiler/src/typelattice.jl:401-418 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:401-418 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function ⊑(lattice::InferenceLattice, @nospecialize(a), @nospecialize(b))
     ⊑(widenlattice(lattice), ignorelimited(a), ignorelimited(b)) || return false
@@ -577,7 +577,7 @@ Julia source: Compiler/src/typelattice.jl:401-418 @ fde6b21ac586989298989da029d6
 end
 ```
 
-Julia source: Compiler/src/typelattice.jl:420-444 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:420-444 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function ⊑(lattice::AnyConditionalsLattice, @nospecialize(a), @nospecialize(b))
     # Fast paths for common cases
@@ -606,7 +606,7 @@ Julia source: Compiler/src/typelattice.jl:420-444 @ fde6b21ac586989298989da029d6
 end
 ```
 
-Julia source: Compiler/src/typelattice.jl:446-457 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:446-457 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function ⊑(𝕃::AnyMustAliasesLattice, @nospecialize(a), @nospecialize(b))
     MustAliasT = isa(𝕃, MustAliasesLattice) ? MustAlias : InterMustAlias
@@ -712,7 +712,7 @@ Julia source: Compiler/src/typelattice.jl:459-544 @ fde6b21ac586989298989da029d6
 end
 ```
 
-Julia source: Compiler/src/typelattice.jl:546-567 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:539-560 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function ⊑(lattice::ConstsLattice, @nospecialize(a), @nospecialize(b))
     if isa(a, Const)
@@ -878,7 +878,7 @@ def sqsub (n : Nat) (E : CEnv) (L : Lattice) (a b : LElt) : CM Bool :=
 
 /-- `is_lattice_bool(lattice, typ)`
 
-Julia source: Compiler/src/typelattice.jl:285-285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:285-285 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer is_lattice_bool(lattice::AbstractLattice, @nospecialize(typ)) = typ !== Bottom && ⊑(lattice, typ, Bool)
 ```
@@ -889,7 +889,7 @@ def isLatticeBool (n : Nat) (E : CEnv) (L : Lattice) (typ : LElt) : CM Bool := d
 
 /-- `⊏(𝕃, a, b)`
 
-Julia source: Compiler/src/abstractlattice.jl:155-161 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:155-161 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     ⊏(𝕃::AbstractLattice, a, b)::Bool
@@ -906,7 +906,7 @@ def sqsubStrict (n : Nat) (E : CEnv) (L : Lattice) (a b : LElt) : CM Bool := do
 
 /-- `⋤(𝕃, a, b)`
 
-Julia source: Compiler/src/abstractlattice.jl:163-169 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:163-169 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     ⋤(𝕃::AbstractLattice, a, b)::Bool
@@ -925,7 +925,7 @@ def sqsubStrictNe (n : Nat) (E : CEnv) (L : Lattice) (a b : LElt) : CM Bool := d
 /-- `is_lattice_equal(𝕃, a, b)` for every layer. `JLTypeLattice` and the two must-alias layers
 use the generic method.
 
-Julia source: Compiler/src/abstractlattice.jl:171-181 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:171-181 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     is_lattice_equal(𝕃::AbstractLattice, a, b)::Bool
@@ -940,7 +940,7 @@ but (optionally) with extra performance optimizations.
 end
 ```
 
-Julia source: Compiler/src/typelattice.jl:569-639 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:562-632 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function is_lattice_equal(lattice::InferenceLattice, @nospecialize(a), @nospecialize(b))
     if isa(a, LimitedAccuracy)
@@ -1098,7 +1098,7 @@ def tmeetOpsUnmodelled : TmeetOps where
 
 /-- `tmeet(𝕃, v, t::AnyType)` for every layer.
 
-Julia source: Compiler/src/typelattice.jl:644-727 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:637-720 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function tmeet(lattice::PartialsLattice, @nospecialize(v), @nospecialize(t::AnyType))
     if isa(v, PartialStruct)
@@ -1262,7 +1262,7 @@ def tmeet (ops : TmeetOps) (n : Nat) (E : CEnv) (L : Lattice) (v : LElt) (t : Va
 
 /-- `widenlattice(𝕃, t)`
 
-Julia source: Compiler/src/abstractlattice.jl:320-325 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:320-325 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Widenlattice with argument
 widenlattice(::JLTypeLattice, @nospecialize(t)) = widenconst(t)
@@ -1283,7 +1283,7 @@ def widenlatticeElt (n : Nat) (E : CEnv) : Lattice → LElt → CM LElt
 
 /-- `narrow_mustalias(𝕃, x, y)`
 
-Julia source: Compiler/src/typelattice.jl:377-390 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:377-390 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Narrow `x` by the must-alias information of `y`, if possible.
 # Otherwise return x unchanged.
@@ -1322,7 +1322,7 @@ structure VarState where
 
 /-- `smerge(lattice, sa, sb, join_pc)`; `tmerge` is the `tmerge` of `typelimits.jl`.
 
-Julia source: Compiler/src/typelattice.jl:788-793 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:781-786 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function smerge(lattice::AbstractLattice, sa::Union{NotFound,VarState}, sb::Union{NotFound,VarState}, join_pc::Int)
     sa === sb && return sa
@@ -1346,7 +1346,7 @@ def smerge (n : Nat) (E : CEnv) (tmerge : Lattice → LElt → LElt → CM LElt)
 
 /-- `renumber_slotwrapper(typ, from, to, join_pc)`. `VarTable` is `Vector{VarState}`.
 
-Julia source: Compiler/src/typelattice.jl:769-786 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:762-779 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # If the referenced `ssadef` lost dominance, renumber to the effective phi node
 # where sound or otherwise drop the wrapper. This effectively checks the slotwrapper
@@ -1387,7 +1387,7 @@ def renumberSlotwrapper (typ : LElt) (frm to : List VarState) (joinPc : Int) : C
 
 /-- `schanged(lattice, n, o, join_pc)`
 
-Julia source: Compiler/src/typelattice.jl:795-801 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:788-794 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer @inline function schanged(lattice::AbstractLattice, @nospecialize(n), @nospecialize(o), join_pc::Int)
     n === o && return false
@@ -1417,7 +1417,7 @@ def schanged (fuel : Nat) (E : CEnv) (L : Lattice) (n o : Option VarState) (join
 
 /-- `stupdate!(lattice, state, changes, join_pc)`, returning the new state and `changed`.
 
-Julia source: Compiler/src/typelattice.jl:803-831 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:796-824 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function stupdate!(lattice::AbstractLattice, state::VarTable, changes::VarTable, join_pc::Int)
     changed = false
@@ -1476,7 +1476,7 @@ def stupdate (n : Nat) (E : CEnv) (tmerge : Lattice → LElt → LElt → CM LEl
 
 /-- `a ⊑ b`, `a ⊏ b`, `a ⋤ b`, `is_lattice_equal(a, b)` and `tmeet(a, b)` without a lattice.
 
-Julia source: Compiler/src/abstractlattice.jl:313-318 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:313-318 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer @nospecialize(a) ⊑ @nospecialize(b) = ⊑(fallback_lattice, a, b)
 @nospecializeinfer @nospecialize(a) ⊏ @nospecialize(b) = ⊏(fallback_lattice, a, b)

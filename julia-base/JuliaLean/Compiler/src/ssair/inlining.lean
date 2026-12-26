@@ -247,7 +247,7 @@ def linearInlineEligible (nblocks : Nat) (term : Terminator) : Bool :=
 `inline_flags` of enclosing call-site regions, outermost first: `true` for `@inline`
 (`Expr(:inline, true)` pushes 1), `false` for `@noinline` (`Expr(:noinline, true)` pushes 0).
 
-Julia source: src/method.c:524-527 and 665-668
+Julia source: src/method.c:530-533 and 665-668
 ```c
     // isempty(inline_flags): no user callsite inline annotation
     // last(inline_flags) == 1: callsite inline region

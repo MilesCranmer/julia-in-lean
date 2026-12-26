@@ -350,7 +350,7 @@ def ShaOrderBindings {X Y E D CI CF V : Type}
           (fun a b => JuliaLean.base.int.lt_BitUnsigned (ShaByte a) (ShaByte b)) } }
 
 /-- SHA1 and SHA256 equality compares the complete represented digest value.
-Julia source: base/loading.jl:120-149 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:120-149 @ 66a914b83c971861d1ff169732955a965a517586
 Julia documentation: base/operators.jl:109-118 @ fde6b21ac586989298989da029d63d1825c4ae6a
 The length hypotheses are the NTuple{20,UInt8}/NTuple{32,UInt8} field invariants;
 they exclude values the model's unconstrained List field admits but Julia cannot.
@@ -362,7 +362,7 @@ def ShaEqualityCorrect : Prop :=
 
 /-- SHA1 and SHA256 ordering agrees with the strict order of their complete
 big-endian digest values, hence is a strict total order on each digest type.
-Julia source: base/loading.jl:120-147 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:120-147 @ 66a914b83c971861d1ff169732955a965a517586
 Julia documentation: base/operators.jl:205-225; base/tuple.jl:655-668 @ fde6b21ac586989298989da029d63d1825c4ae6a
 Both actual digest widths are included, so the short-tuple and Any32-tuple paths
 are both in scope; no arithmetic on unbounded Julia lengths occurs here.
@@ -4633,7 +4633,7 @@ def entriesModels1Group9 : List Entry := JuliaLean.Proofs.base.loading.NativeReg
     juliaFile := "base/loading.jl"
     juliaFns := ["coverage_cache_options"]
     statement := "Every successful call returns the specified command-line bytes in a fresh mutable String vector and preserves all old array headers/memories; failures preserve every old object."
-    source := "base/loading.jl:2152-2157; base/array.jl:159-166"
+    source := "base/loading.jl:2152-2157; base/array.jl:182-189"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVector
     thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.FreshCommandVector_proven
@@ -4655,7 +4655,7 @@ def entriesModels1Group9 : List Entry := JuliaLean.Proofs.base.loading.NativeReg
     juliaFile := "base/loading.jl"
     juliaFns := ["coverage_cache_options"]
     statement := "Two successful coverage option calls yield distinct mutable vector identities, even when their contents agree, and constructing the second preserves the first result's live cells."
-    source := "base/loading.jl:2152-2157; base/array.jl:159-166"
+    source := "base/loading.jl:2152-2157; base/array.jl:182-189"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentities
     thm := some ``JuliaLean.Proofs.base.loading.Models1Group9.CoverageOptions.SeparateResultIdentities_proven
@@ -6353,7 +6353,7 @@ def NothingOrFirstCorrect : Prop :=
 make mutation continuity and failure-state preservation independently observable;
 open dispatch cannot edit the separate event log.
 Julia source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -6385,7 +6385,7 @@ inductive PackageEvent (E W P U Other Proj CompareOther : Type) where
 /-- Instrument the two independently selected package_get_here callees, retaining
 all original arguments and terminal effects. No result law is imposed.
 Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -6410,7 +6410,7 @@ def tracePackageHere {E W P U Other Proj CompareOther : Type}
 /-- Retain Base versus custom selection while protecting the observations of
 either branch. The Base branch still executes package_get_here itself.
 Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -6434,7 +6434,7 @@ def tracePackageHereDispatch {E W P U Other Proj CompareOther : Type}
 /-- Instrument the identity/comparison guard and the complete selected here path.
 The comparison records the exact concrete PkgId and no Boolean coercion.
 Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -6465,7 +6465,7 @@ constructor or custom observation is passed through, including arbitrary errors.
 These are independent field, identity and continuity constraints; this relation
 does not call the implementation or its installed PkgId constructor.
 Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -6492,7 +6492,7 @@ def PackageHereTrace {E W P U Other Proj CompareOther : Type}
 or, after a returned non-nothing value, its selected constructor. This liveness
 condition assumes no termination or correctness law for either callee.
 Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -6518,7 +6518,7 @@ all other values, worlds and effects are universally quantified without laws.
 Julia documentation: doc/src/manual/control-flow.md:326-335;
 base/pkgid.jl:3-10 (PkgId fields and nothing constructor).
 Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -6543,7 +6543,7 @@ forward that identity result to comparison with the original PkgId, and cannot
 reach the here lookup after a failed or rejecting guard. The relation records
 all intermediate worlds and terminal outcomes independently of executable code.
 Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -6586,7 +6586,7 @@ selection, including the concrete nothing constructor fields.
 Julia documentation: doc/src/manual/control-flow.md:182-193,326-335;
 base/pkgid.jl:3-10 (stored fields and nothing constructor).
 Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -6627,7 +6627,7 @@ def PackageGetCorrect : Prop :=
 /-- Protected observations of selected base-project and manifest resolution.
 Input/output worlds independently expose continuity, including failures.
 Julia source: base/loading.jl:1084-1090. -/
--- Source: base/loading.jl:1084-1090 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1084-1090 @ 66a914b83c971861d1ff169732955a965a517586
 -- function workspace_manifest(project_file)
 --     base = base_project(project_file)
 --     if base !== nothing
@@ -6642,7 +6642,7 @@ inductive WorkspaceEvent (E W P B R : Type) where
 
 /-- Instrument the two open dispatch sites without changing their observations.
 Julia source: base/loading.jl:1084-1090. -/
--- Source: base/loading.jl:1084-1090 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1084-1090 @ 66a914b83c971861d1ff169732955a965a517586
 -- function workspace_manifest(project_file)
 --     base = base_project(project_file)
 --     if base !== nothing
@@ -6663,7 +6663,7 @@ check input/result/state continuity, while the divergence equivalence excludes
 spurious nontermination. All open callees are quantified without result laws.
 Julia source: base/loading.jl:1084-1090.
 Julia documentation: doc/src/manual/control-flow.md (conditional evaluation). -/
--- Source: base/loading.jl:1084-1090 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1084-1090 @ 66a914b83c971861d1ff169732955a965a517586
 -- function workspace_manifest(project_file)
 --     base = base_project(project_file)
 --     if base !== nothing
@@ -6695,7 +6695,7 @@ def WorkspaceManifestCorrect : Prop :=
 its arguments, input world, complete result or exception, and output world.
 Selected callees receive W and cannot edit the separate event log.
 Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
 --     base_path = joinpath(Sys.BINDIR, DATAROOTDIR, "julia", "base", path)
@@ -6916,7 +6916,7 @@ constructor. Raw Core errors retain their values, while dispatch errors retain
 the existing tagged classes; every event includes its input and output worlds.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -6950,7 +6950,7 @@ result, final world or divergence. The separate log is unavailable to that
 action. This is the Core counterpart of recordPackageStep.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -6987,7 +6987,7 @@ the two effectful operations are observed. All unused fields of otherCore remain
 universally quantified and are never called.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7028,7 +7028,7 @@ law is assumed of an arbitrary Core record, and the expected output does not
 call NamedTuple_names or sortBy.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7065,7 +7065,7 @@ one of its reached primitive operations diverges. Errors are terminating
 outcomes, not an artificial lack of progress.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7100,7 +7100,7 @@ fixed-field constructor in order. No native index or result specialization is
 assumed by this observation language.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7145,7 +7145,7 @@ Julia documentation: doc/src/manual/functions.md:377-393 (named tuple fields);
 base/boot.jl:1070-1072 (fixed-name constructor).
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7187,7 +7187,7 @@ events, including the second reads of pkgimage after a true inequality. Their
 values can differ because getters and comparison can mutate the world.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7217,7 +7217,7 @@ caller sees only its own world; result/error and before/after worlds are recorde
 without assuming that property access or comparison is pure.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7248,7 +7248,7 @@ less-than receives those fresh results and its entire terminal observation is
 returned. An earlier getter failure prevents all later calls.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7284,7 +7284,7 @@ two new pkgimage reads, whereas false requires the mtime reads. Final less-than
 results remain arbitrary values rather than becoming another Boolean guard.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7324,7 +7324,7 @@ property reads or its final less-than call diverges; all error outcomes remain
 terminating observations.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7361,7 +7361,7 @@ Julia documentation: doc/src/manual/control-flow.md:182-193 (Boolean conditions)
 doc/src/manual/interfaces.md (custom property access).
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -7402,7 +7402,7 @@ def SortLtCorrect : Prop :=
 /-- Protected observations of both selected operations, retaining all original
 arguments and before/after worlds independently of the executable composition.
 Julia source: base/loading.jl:1563. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 inductive ObjectCacheEvent (E W P Chopped R : Type) where
@@ -7413,7 +7413,7 @@ inductive ObjectCacheEvent (E W P Chopped R : Type) where
 
 /-- The dispatch implementations cannot forge the protected log.
 Julia source: base/loading.jl:1563. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 def traceObjectCache {E W P Chopped R : Type}
@@ -7431,7 +7431,7 @@ changed, and divergence has exactly a reached-callee origin. Literal byte checks
 are independent of the model's literal constructors; no callee laws are assumed.
 Julia source: base/loading.jl:1563.
 Julia documentation: doc/src/manual/functions.md (argument evaluation). -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 def ObjectCachefileCorrect : Prop :=
@@ -7457,7 +7457,7 @@ def ObjectCachefileCorrect : Prop :=
 original carriers, the actual final argument, full exceptions, and before/after
 worlds are retained outside the state available to the selected callee.
 Julia source: base/loading.jl:2085-2086. -/
--- Source: base/loading.jl:2085-2086 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2085-2086 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage) =
 --     CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, nothing)
 -- /Source
@@ -7470,7 +7470,7 @@ inductive FlagSixEvent (E W Use Debug Bounds Inline Opt Coverage Result : Type) 
 /-- Instrument the independently selected seven-argument constructor without
 changing any argument, outcome, mutation, exception, or divergence.
 Julia source: base/loading.jl:2085-2086. -/
--- Source: base/loading.jl:2085-2086 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2085-2086 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage) =
 --     CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, nothing)
 -- /Source
@@ -7493,7 +7493,7 @@ nontermination occurs exactly when that reached callee does not terminate.
 No field-conversion, return-type, effect, or termination law is assumed.
 Julia documentation: doc/src/manual/constructors.md:41-72.
 Julia source: base/loading.jl:2085-2086. -/
--- Source: base/loading.jl:2085-2086 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2085-2086 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage) =
 --     CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, nothing)
 -- /Source
@@ -7518,7 +7518,7 @@ have one, two, two, one, and two bits respectively; the final equation reconstru
 the original byte from those independently specified digits. No installed
 bitwise operation, conversion, or model decoder is used in this relation.
 Julia source: base/loading.jl:2071,1972-1976. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7543,7 +7543,7 @@ the public byte constructor. Every success and entire JlError payload is
 preserved, ArgumentError keeps its class, and no surrounding world is changed.
 This quantifies observations rather than assuming an adapter-correctness law.
 Julia source: base/loading.jl:2087-2094 (native numeric calls). -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7570,7 +7570,7 @@ and Result are arbitrary carriers; no successful conversion or constructor
 result is silently forced into Int or CacheFlags. Both dispatch levels and the
 outer explicit path keyword have separate events.
 Julia source: base/loading.jl:2087-2094,2000-2001. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7597,7 +7597,7 @@ inductive FlagByteEvent (E W C Converted Inner Result : Type) where
 cacheFlagsSix and records its reached seven-argument call; custom dispatch has
 its own event. Argument records are made from the actual received values.
 Julia source: base/loading.jl:2085-2086,1977. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7629,7 +7629,7 @@ def traceFlagSixDispatch {E W C Converted Inner Result : Type}
 /-- Instrument the generic Int call and its selected final constructor while
 leaving native bit decoding concrete and unchanged.
 Julia source: base/loading.jl:2087-2094. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7653,7 +7653,7 @@ def traceFlagByte {E W C Converted Inner Result : Type}
 the unchanged conversion result, nothing for Base forwarding, and full terminal
 outcome/world transparency. It computes no expected returned value.
 Julia source: base/loading.jl:2085-2086,1977. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7679,7 +7679,7 @@ prevents construction; otherwise mathematically correct native digits and the
 exact arbitrary converted object are forwarded. Intermediate worlds are joined
 at the recorded conversion boundary, and terminal outcomes are unchanged.
 Julia source: base/loading.jl:2087-2094. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7705,7 +7705,7 @@ def FlagByteTrace {E W C Converted Inner Result : Type}
 specified arithmetically; no decoder or complete constructor computes an
 expected result here. All callee observations are unrestricted.
 Julia source: base/loading.jl:2087-2094. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7740,7 +7740,7 @@ the representation-only native-error adapter by its narrow invariant.
 Julia documentation: doc/src/manual/methods.md:885-910;
 doc/src/manual/constructors.md:41-72.
 Julia source: base/loading.jl:2087-2094. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -7776,7 +7776,7 @@ def CacheFlagsUInt8Correct : Prop :=
 /-- Retain inner Base/custom selection while protecting the observations of
 the real Base body or the selected custom two-argument method.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -7794,7 +7794,7 @@ def traceFlagByteDispatch {E W C Converted Inner Result : Type}
 /-- Instrument the complete inner dispatch and outer keyword call, preserving
 arbitrary positional return values and the exact explicit path keyword.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -7814,7 +7814,7 @@ its exact exception and world. A successful inner object is the identical outer
 positional argument, and the explicit keyword and terminal observation pass
 through unchanged. No expected constructor result is computed.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -7839,7 +7839,7 @@ successful coverage conversion and a successful selected constructor. These
 are observations of the leaves with independent digit constraints, not a call
 to a complete constructor or an expected-value implementation.
 Julia source: base/loading.jl:2087-2094,2000-2001. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -7861,7 +7861,7 @@ def FlagByteProduces {E W C Converted Inner : Type}
 at the outer keyword call after a successful source-reachable inner result.
 The relation depends only on leaf observations and source dispatch metadata.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -7890,7 +7890,7 @@ assumed; the selected Base inner method remains the actual model body.
 Julia documentation: doc/src/manual/methods.md:912-915;
 doc/src/manual/functions.md:890-896.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -7910,7 +7910,7 @@ def CacheFlagsUInt8PathCorrect : Prop :=
 /-- Protected request metadata preserves call kind and exact grouping.
 This is an observation representation, not a Julia collection.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -7933,7 +7933,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -7959,7 +7959,7 @@ inductive LoadingShowRequest where
 input world, arbitrary result or exception, and output world. The selected
 callee cannot forge these protected observations.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -7982,7 +7982,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8011,7 +8011,7 @@ structure LoadingShowEvent (E W IO R : Type) where
 state laws. The outer protected log records completed failures as well as
 successes; divergence has no completed terminal observation.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8034,7 +8034,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8069,7 +8069,7 @@ def traceLoadingShow {E W IO R : Type}
 stored field values without invoking the executable model's constructors or
 native predicates. These lists are finite specification metadata.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8092,7 +8092,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8119,7 +8119,7 @@ inductive LoadingShowArgumentSpec where
 /-- Expose native String code units, retaining all other argument types
 and values. This is only an observation projection.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8142,7 +8142,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8169,7 +8169,7 @@ def loadingShowArgumentView : LoadingShowArgument → LoadingShowArgumentSpec
 /-- A required observation identifies a whole print argument tuple or
 the separately dispatched show call.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8192,7 +8192,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8217,7 +8217,7 @@ inductive LoadingShowRequestSpec where
 /-- An observation satisfies its slot only with the same call kind,
 arity, argument order, code units and typed scalar values.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8240,7 +8240,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8272,7 +8272,7 @@ with original IO identity and continuous before/after worlds. This is an
 inductive relation on completed observations, not an executable model or a
 correctness law for any selected callee.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8295,7 +8295,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8331,7 +8331,7 @@ success returns the last print value precisely when the source forwards it,
 and otherwise returns actual nothing. This declarative trace language makes
 no assumption about how any printer formats, mutates, fails or returns.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8354,7 +8354,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8397,7 +8397,7 @@ def LoadingShowTerminal {E W IO R : Type} (io : IO)
 /-- Observe exactly one selected operation when defining reachability.
 This does not execute a source method or assume any callee law.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8420,7 +8420,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8450,7 +8450,7 @@ actually succeeded in the preceding worlds. Intermediate arbitrary returns
 are deliberately unrestricted. This is a Prop witness, not an expected-result
 implementation and not a callee-correctness premise.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8473,7 +8473,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8507,7 +8507,7 @@ inductive LoadingShowReachedPrefix {E W IO R : Type}
 successful prefix; an earlier failure prevents later calls from being reached.
 The quantified dispatch implementations remain completely arbitrary.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8530,7 +8530,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8562,7 +8562,7 @@ def LoadingShowDivergence {E W IO R : Type}
 stored fields directly. The path slot is selected mathematically from the
 native coverage value, independently of the model's integer equality call.
 Julia source: base/loading.jl:2221-2241. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8614,7 +8614,7 @@ The bounded String wrapper is the sole native representation invariant.
 Julia source: base/loading.jl:2221-2241.
 Julia documentation: doc/src/manual/functions.md (return values);
 doc/src/manual/control-flow.md (conditional evaluation and exceptions). -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -8655,7 +8655,7 @@ def ShowCacheFlagsCorrect : Prop :=
 and the mathematical native base value, independently of installed isempty
 and integer promotion. Binary and ternary calls remain single observations.
 Julia source: base/loading.jl:2304-2319. -/
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8695,7 +8695,7 @@ returned unchanged. Divergence has exactly a reached-callee origin.
 Julia source: base/loading.jl:2304-2319.
 Julia documentation: doc/src/manual/functions.md (return values);
 doc/src/manual/control-flow.md (if expressions return nothing without a branch). -/
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -8733,7 +8733,7 @@ def ShowImageTargetCorrect : Prop :=
 methods. Both carriers retain exact exception values and before/after worlds.
 The selected action cannot access or forge this separate event list.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
@@ -8752,7 +8752,7 @@ inductive DependencyWrapperEvent (W L Mod Path : Type) where
 changing their behavior. Only getfield and the pure nothing representation are
 used from Core; every unused field of otherCore remains arbitrary.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
@@ -8778,7 +8778,7 @@ Ref, then forward the actual value along with both captures and all original
 arguments. A failed Ref read prevents delegation; any delegated terminal
 observation is returned unchanged.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
@@ -8799,7 +8799,7 @@ def DependencyWrapperTrace {W L Mod Path : Type}
 /-- Divergence must originate in the reached Ref primitive or the selected
 recorder after a successful read. Ordinary errors are terminating outcomes.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
@@ -8821,7 +8821,7 @@ behavior and complete terminal state/result transparency. The default-call
 clause independently checks true/false defaults, and the liveness clause rules
 out spontaneous divergence and skipped divergent actions.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
@@ -8849,7 +8849,7 @@ def IncludeDependencyInternalCorrect : Prop :=
 symbol, native definedness result, exact exceptions, and world continuity.
 The actual installed root traversal is observed independently as a callee.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -8866,7 +8866,7 @@ inductive ModuleQueryEvent (W L : Type) where
 without changing the log. Original errors, successes, worlds and divergence
 are preserved; this permits the real moduleroot loop to run unchanged.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -8884,7 +8884,7 @@ def keepModuleQueryLog {W A Event : Type} (action : JuliaLean.base.io.M W A) :
 payload and failure world. This is a carrier adapter, not a module primitive
 or an implementation of isdefined.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -8908,7 +8908,7 @@ the separately reached definedness/global read. Core typeassert retains its
 original isa, TypeError object and String representations. Unused fields of
 the supplied records are arbitrary and cannot affect this method.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -8949,7 +8949,7 @@ no-read absent branch, exact object identity, and the fields of a failed
 TypeError(:typeassert, "", IncludeMapexprs, value). The relation never calls
 includeMapexprsQuery or Core typeassert to compute an expected result.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -8981,7 +8981,7 @@ def IncludeMapexprsBindingTrace {W L Mod D N P : Type}
 primitive, or reached global read. Typeassert is a terminating native check:
 its failed result is a TypeError, never a fabricated divergence.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -9007,7 +9007,7 @@ wrongly typed bindings, absent bindings, returned identity and divergence are
 included. No module-root or primitive correctness law is assumed.
 Julia documentation: base/loading.jl:2998-3012 (include_mapexprs contract).
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -9038,7 +9038,7 @@ def IncludeMapexprsCorrect : Prop :=
 paths. The Base branch retains its native Ref read; custom code cannot forge
 that protected read event or another method call.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -9060,7 +9060,7 @@ def traceDependencyPublic {W L Mod Path : Type}
 selected internal path runs; all successful values become actual nothing,
 while any exception and its final world are unchanged.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -9086,7 +9086,7 @@ def DependencyPublicTrace {W L Mod Path : Type}
 /-- Only the selected internal execution can diverge. A successful value
 never becomes a second call or a new source of nontermination.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -9105,7 +9105,7 @@ of the implementation, and the omitted track_content argument is checked as
 true. No correctness or termination law is assumed for a selected method.
 Julia documentation: base/loading.jl:3021-3035.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -9130,7 +9130,7 @@ def IncludeDependencyPublicCorrect : Prop :=
 /-- One protected selected-print observation retains the original IO,
 native String argument, arbitrary return/error and complete effect world.
 Julia source: base/loading.jl:3043-3045. -/
--- Source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, ex::PrecompilableError)
 --     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 -- end
@@ -9142,7 +9142,7 @@ inductive PrecompilableShowEvent (E W IO R : Type) where
 /-- Observe the selected two-argument print call without constraining its
 return type, error, IO effects or termination.
 Julia source: base/loading.jl:3043-3045. -/
--- Source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, ex::PrecompilableError)
 --     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 -- end
@@ -9157,7 +9157,7 @@ the original stream and the independently specified literal bytes. Its entire
 result/error/world is show's observation. Arbitrary non-nothing results are
 retained, and the divergence clause does not assume print terminates.
 Julia source: base/loading.jl:3043-3045. -/
--- Source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, ex::PrecompilableError)
 --     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 -- end
@@ -9183,7 +9183,7 @@ def ShowPrecompilableErrorCorrect : Prop :=
 selected custom three-argument dispatch and retain exact objects and outcomes.
 Julia source: base/loading.jl:3750-3751.
 Julia documentation: doc/src/manual/methods.md:885-911. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -9197,7 +9197,7 @@ inductive IncludeIdentityEvent (E Mod Custom R : Type) where
 Selected code cannot forge these observations.
 Julia source: base/loading.jl:3750-3751.
 Julia documentation: doc/src/manual/methods.md:885-911. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -9218,7 +9218,7 @@ custom selection makes one three-argument call. Whole observations retain every
 return, error, world and divergence, with no callee law or subtype restriction.
 Julia source: base/loading.jl:3750-3751.
 Julia documentation: doc/src/manual/methods.md:885-911. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -9253,7 +9253,7 @@ def IncludeStringIdentityCorrect : Prop :=
 /-- Protected observations distinguish both property reads, interpolation
 and the final selected error call, with their complete outcomes and worlds.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -9269,7 +9269,7 @@ inductive PackageLoadedErrorEvent (E W P Name Text R : Type) where
 
 /-- Arbitrary selected implementations cannot forge this protected log.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -9289,7 +9289,7 @@ def tracePackageLoadedError {E W P Name Text R : Type}
 /-- Source-code-unit characterization of the diagnostic segments.
 These are mathematical lists in a property, not unbounded Julia Strings.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -9310,7 +9310,7 @@ error call. Every reached failure, state change and arbitrary final return is
 preserved, and divergence occurs exactly at a reached divergent call. No getter,
 string or error correctness law is assumed.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -9357,7 +9357,7 @@ def PackageLoadedErrorCorrect : Prop :=
 
 /-- Protected terminal observations of both open calls.
 Julia source: base/loading.jl:4712-4712. -/
--- Source: base/loading.jl:4712-4712 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4712-4712 @ 66a914b83c971861d1ff169732955a965a517586
 -- preferences_blob(f::IO, cachefile::AbstractString) = parse_cache_header(f, cachefile)[5]
 -- /Source
 inductive PreferenceBlobStreamEvent (E W IO Path Header R : Type) where
@@ -9368,7 +9368,7 @@ inductive PreferenceBlobStreamEvent (E W IO Path Header R : Type) where
 
 /-- Add an inaccessible event log without changing selected callees.
 Julia source: base/loading.jl:4712-4712. -/
--- Source: base/loading.jl:4712-4712 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4712-4712 @ 66a914b83c971861d1ff169732955a965a517586
 -- preferences_blob(f::IO, cachefile::AbstractString) = parse_cache_header(f, cachefile)[5]
 -- /Source
 def tracePreferenceBlobStream {E W IO Path Header R : Type}
@@ -9383,7 +9383,7 @@ indexing. Every successful parse value is forwarded unchanged, at native index
 five; the selected indexing result, error and final world are returned unchanged.
 Divergence occurs exactly in a reached call; no callee correctness law is used.
 Julia source: base/loading.jl:4712-4712. -/
--- Source: base/loading.jl:4712-4712 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4712-4712 @ 66a914b83c971861d1ff169732955a965a517586
 -- preferences_blob(f::IO, cachefile::AbstractString) = parse_cache_header(f, cachefile)[5]
 -- /Source
 def PreferenceBlobStreamCorrect : Prop :=
@@ -9406,7 +9406,7 @@ def PreferenceBlobStreamCorrect : Prop :=
 /-- The selected lookup receives the exact factory, dictionary and key;
 the event preserves its before/after worlds and unrestricted returned value.
 Julia source: base/loading.jl:4830-4836. -/
--- Source: base/loading.jl:4830-4836 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4830-4836 @ 66a914b83c971861d1ff169732955a965a517586
 -- function filter_preferences(prefs::Dict{String, Any}, pkg_name)
 --     if pkg_name === nothing
 --         return prefs
@@ -9422,7 +9422,7 @@ inductive FilterPreferenceEvent (W L : Type) where
 /-- Copy every reached pure Core primitive and protect the lookup event.
 Unused otherCore fields are universally arbitrary and are never called.
 Julia source: base/loading.jl:4830-4836. -/
--- Source: base/loading.jl:4830-4836 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4830-4836 @ 66a914b83c971861d1ff169732955a965a517586
 -- function filter_preferences(prefs::Dict{String, Any}, pkg_name)
 --     if pkg_name === nothing
 --         return prefs
@@ -9451,7 +9451,7 @@ objects. A lookup failure is propagated; a successful lookup is returned exactly
 when isa holds, and otherwise raises TypeError(:typeassert,"",Dict{String,Any},value)
 with no rollback. No property of get or the Core primitive outcomes is assumed.
 Julia source: base/loading.jl:4830-4836. -/
--- Source: base/loading.jl:4830-4836 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4830-4836 @ 66a914b83c971861d1ff169732955a965a517586
 -- function filter_preferences(prefs::Dict{String, Any}, pkg_name)
 --     if pkg_name === nothing
 --         return prefs
@@ -9486,7 +9486,7 @@ def FilterPreferencesCorrect : Prop :=
 /-- Protected wrapped-classifier observations retain the exact Symbol, object,
 result/error, and before/after worlds. The mutable world cannot forge the log.
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -9502,7 +9502,7 @@ inductive WrappedPrecompileEvent (E W Wrapped Other ReturnOther : Type) where
 /-- Instrument the open property access and custom classification leaves;
 Base recursion and both native terminal methods remain the actual models.
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -9530,7 +9530,7 @@ edges preserve the next object's identity and world; only the documented
 native terminal classes yield their fixed Booleans. All selected custom values,
 exceptions, and terminal worlds are passed through without Bool coercion.
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -9576,7 +9576,7 @@ inductive WrappedPrecompileTrace {E W Wrapped Other ReturnOther : Type}
 worlds may change, so neither acyclicity nor immutable property contents is
 assumed. The witnesses refer only to selected property-call observations.
 Julia source: base/loading.jl:3047. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -9597,7 +9597,7 @@ access throws, returns a native terminal class, or returns an object whose
 selected custom classification terminates. A Base-wrapper edge is not terminal.
 This is a reachability witness, not an executable expected-result classifier.
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -9623,7 +9623,7 @@ observation, ruling out fuel errors, premature success, and spurious divergence.
 Every carrier and selected action is quantified without correctness laws.
 Julia documentation: base/boot.jl:627-641 (abstract wrappers and error fields).
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -9645,7 +9645,7 @@ def WrappedPrecompilableCorrect : Prop :=
 selectors, exceptions, returned values, and worlds retain their full runtime
 representations; the two parent calls cannot be silently merged.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9670,7 +9670,7 @@ inductive HintEvent (W L : Type) where
 the existing liftCoreAction error representation, retaining the complete thrown
 runtime value. The native Core action itself is unchanged.
 Julia source: base/loading.jl:3112,2859. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9699,7 +9699,7 @@ instrument its observations. All unused Core fields are universally supplied
 by otherCore, not filled with stubs or correctness assumptions. Pure Module,
 Bool, String, and tuple primitives remain identical under instrumentation.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9730,7 +9730,7 @@ def traceHint {W L : Type} (ops : HintOps W L)
 /-- Independent exact native tuple shape. The Bool and text occupy their source
 positions; the relation does not call hintTuple or the model literal helpers.
 Julia source: base/loading.jl:3113,2860,2862. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9752,7 +9752,7 @@ only by isdefined. On true, a second parentmodule(into) call supplies the
 getfield object, which may differ. Every reached failure is terminal with its
 exact world; completed checks have the exact native parent/empty tuple shape.
 Julia source: base/loading.jl:3114-3117. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9819,7 +9819,7 @@ its getfield. A true Module field returns immediately and cannot reach parent
 lookup. Otherwise the complete second-condition language follows with the exact
 world left by the first check. Both untyped input objects remain unchanged.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9867,7 +9867,7 @@ inductive HintTrace {W L : Type} (core : JuliaLean.base.boot.CoreOps W L)
 /-- Source call positions distinguish both parent calls and their independent
 returned objects. These labels are observations, not runtime values.
 Julia source: base/loading.jl:3112-3114. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9892,7 +9892,7 @@ inductive HintPoint (L : Type) where
 and selected parentmodule observations. False guards and non-Module fields
 are the only edges to the second condition; errors have no outgoing edge.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9939,7 +9939,7 @@ inductive HintReachable {W L : Type} (ops : HintOps W L)
 with the precise original selector, returned parent object, and current world.
 No complete check_for_hint implementation supplies an expected observation.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -9973,10 +9973,10 @@ reachable-divergence equivalence exclude hidden effect changes or artificial
 termination/nontermination. Runtime primitives and selected callees are all
 universally quantified without laws. This covers the additive IsDefinedOps
 primitive boundary, hintTuple/literals, and the installed Core adapter.
-Julia documentation: base/docs/basedocs.jl:3021-3063;
+Julia documentation: base/docs/basedocs.jl:3026-3068;
 doc/src/manual/control-flow.md:180-205,259-272,326-335.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -10009,7 +10009,7 @@ def CheckForHintCorrect : Prop :=
 explicit scalar indices, both globals, and the whole builtin splat argument
 list. These lists are observation metadata, not extra Julia allocations.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10025,7 +10025,7 @@ inductive CompilerPathCall (L : Type) where
 /-- Selected-call errors and lifted Core errors share the existing
 exception carrier without losing the Core value or its mutation world.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10040,7 +10040,7 @@ structure CompilerPathEvent (W L : Type) where
 Core builtin. Native prefix tuple construction keeps the same installed
 representation. The remaining otherCore fields are never reached.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10078,7 +10078,7 @@ def traceCompilerPath {W L : Type} (ops : ExpandCompilerPathOps W L)
 /-- Read an actual prior successful result without inventing a value
 for an absent or failed observation.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10096,7 +10096,7 @@ and exact function-identity tags. The builtin receives only Core.tuple, the
 actual native pair of earlier first/joined values, and the exact slice result.
 This predicate checks observations rather than running another expansion.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10127,7 +10127,7 @@ def CompilerPathCallAllowed {W L : Type} (ops : ExpandCompilerPathOps W L)
 /-- World continuity is explicit even when a selected call or native
 splat fails. This observation relation performs no Julia operation.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10143,7 +10143,7 @@ inductive CompilerPathWorldChain {W L : Type} :
 /-- Every call has its original slot, operands and literal indices.
 No additional operation can be appended after the builtin splat.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10157,7 +10157,7 @@ def CompilerPathCallOrder {W L : Type} (ops : ExpandCompilerPathOps W L)
 last observation is returned unchanged, including its world. A success
 requires all seven operations, while a failure may stop at any reached slot.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10178,7 +10178,7 @@ def CompilerPathTerminal {W L : Type} (ops : ExpandCompilerPathOps W L)
 case calls the installed Core primitive and existing exception adapter. This
 is not an alternative implementation of expand_compiler_path.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10197,7 +10197,7 @@ def compilerPathCallAction {W L : Type} (ops : ExpandCompilerPathOps W L)
 earlier calls. No output law for indexing, colon, joinpath, iteration or Core
 is imposed; earlier failures prevent a later divergent operation being reached.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10214,7 +10214,7 @@ def CompilerPathReachedPrefix {W L : Type} (ops : ExpandCompilerPathOps W L)
 /-- Divergence has a reached selected-call or native-splat origin,
 with all preceding effects and argument dependencies preserved.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10237,7 +10237,7 @@ The property imposes no callee-correctness law and no fixed tuple shape.
 Julia source: base/loading.jl:5552-5554.
 Julia documentation: doc/src/manual/interfaces.md:150-158;
 doc/src/manual/functions.md:667-714; base/boot.jl:1299-1300. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10264,7 +10264,7 @@ ordered input pair cannot change the fallback result. Constant-true and
 constant-false interpretations establish polarity. This quantifies over all
 heterogeneous values and does not assume an equality law for Core.same.
 Julia source: base/loading.jl:5214-5214. -/
--- Source: base/loading.jl:5214-5214 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5214-5214 @ 66a914b83c971861d1ff169732955a965a517586
 -- toml_egal(@nospecialize(A), @nospecialize(B)) = A === B
 -- /Source
 def TomlEgalIdentityCorrect : Prop :=
@@ -10280,7 +10280,7 @@ def TomlEgalIdentityCorrect : Prop :=
 have the same key set and egal values under every key, whatever the order of the entries. Values
 of different kinds are never egal.
 Julia source: base/loading.jl:5211-5234. -/
--- Source: base/loading.jl:5211-5234 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5211-5234 @ 66a914b83c971861d1ff169732955a965a517586
 -- # This custom equality predicate is analogous to `===`, except that it also
 -- # compares mutable containers structurally. This allows us to differentiate
 -- # `1.0` / `1` / `true` in Preferences, despite these being normally `isequal`
@@ -10328,7 +10328,7 @@ def TomlEgalDictCorrect : Prop :=
 selected custom expansion, and the final selected constructor. Complete
 runtime values and mutation worlds are retained in every observation.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 inductive CompilerChiEvent (W L : Type) where
@@ -10344,10 +10344,10 @@ The pure native tuple representation is unchanged, including input embedding
 and prefix construction; unused Core fields cannot affect the execution.
 Julia source: base/loading.jl:5555 (the expansion call).
 Julia source: base/loading.jl:5552-5554 (the called Base body). -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -10385,7 +10385,7 @@ def traceCompilerChiExpansion {W L : Type} (ops : ExpandCompilerPathOps W L)
 /-- Preserve dispatch metadata and protect both open-call outcomes.
 Selected code can mutate its own world but cannot forge this separate log.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def traceCompilerChi {W L : Type} (ops : CompilerChiOps W L)
@@ -10404,7 +10404,7 @@ construction, while expansion success causes exactly one call with the same
 runtime value. Both constructor success and failure are returned with their
 actual final worlds; no header result type or shape is asserted.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def CompilerChiContinuation {W L : Type}
@@ -10419,7 +10419,7 @@ seven-operation expansion invariant on Base selection. Custom selection has
 one unrestricted expansion observation. Their common continuation preserves
 the exact returned value, call order and failure worlds.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def CompilerChiTerminal {W L : Type} (ops : CompilerChiOps W L)
@@ -10445,7 +10445,7 @@ leaf observations, the independent source-order protocol and native-splat
 terminal result. It does not invoke expandCompilerPath as an oracle and
 does not assume any indexing, joinpath, iteration or constructor law.
 Julia source: base/loading.jl:5555 (the expansion dependency). -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def CompilerChiBaseProduces {W L : Type} (ops : ExpandCompilerPathOps W L)
@@ -10460,7 +10460,7 @@ def CompilerChiBaseProduces {W L : Type} (ops : ExpandCompilerPathOps W L)
 reach the outer constructor. The Base alternative remains grounded in its
 real leaves; the custom alternative retains all arbitrary selected outcomes.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def CompilerChiExpansionProduces {W L : Type} (ops : CompilerChiOps W L)
@@ -10474,7 +10474,7 @@ def CompilerChiExpansionProduces {W L : Type} (ops : CompilerChiOps W L)
 expansion or the selected constructor after an actual successful expansion.
 Earlier errors cannot be mistaken for reaching a later divergent call.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def CompilerChiDivergence {W L : Type} (ops : CompilerChiOps W L)
@@ -10498,7 +10498,7 @@ expandCompilerPath dependency without any callee-correctness assumptions.
 Julia source: base/loading.jl:5555.
 Julia documentation: doc/src/manual/types.md:964-1000;
 doc/src/devdocs/types.md:250-318. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def CompilerChiCorrect : Prop :=
@@ -10523,7 +10523,7 @@ open JuliaLean.base.loading (World LOps LM LErr)
 /-- Protected requests distinguish installed Core field access from
 selected calls and retain the exact function identity and argument list.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10537,7 +10537,7 @@ inductive PrecompileMethodCall (L : Type) where
 /-- Every completed operation retains its result or complete error,
 plus the worlds before and after the operation. No pair/Bool result is imposed.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10555,7 +10555,7 @@ Core field errors are embedded exactly as in the installed adapter. Integer
 representations are retained, and every other Core field is unused. Selected
 code can mutate W but has no access to the separately maintained event list.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10579,7 +10579,7 @@ def tracePrecompileMethod {W L : Type} (ops : PrecompileMethodOps W L)
 /-- Only actual successful prior observations supply later arguments.
 Absent observations and failures never produce fabricated default values.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10600,7 +10600,7 @@ result supplies a state. Specialization has the exact Compiler namespace tag
 and original Method. The last call receives precisely its unrestricted result.
 Julia source: base/loading.jl:5604-5608.
 Julia documentation: doc/src/manual/functions.md:394-432. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10640,7 +10640,7 @@ def PrecompileMethodCallAllowed {W L : Type} (ops : PrecompileMethodOps W L)
 /-- Event worlds connect in execution order even when a selected
 method or a native projection fails. The relation itself performs no call.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10658,7 +10658,7 @@ inductive PrecompileMethodWorldChain {W L : Type} :
 /-- Every observed operation has its own source slot and operands.
 No third iteration, extra state projection or extra precompile call is allowed.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10674,7 +10674,7 @@ def PrecompileMethodCallOrder {W L : Type} (ops : PrecompileMethodOps W L)
 outcome is returned, with its actual final world. Success requires all nine
 operations; any reached error stops at its original projection or call site.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10696,7 +10696,7 @@ def PrecompileMethodTerminal {W L : Type} (ops : PrecompileMethodOps W L)
 /-- Observe one actual primitive/selected leaf for reachability.
 This dispatches a single recorded request, not the enclosing Julia algorithm.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10713,7 +10713,7 @@ def precompileMethodCallAction {W L : Type} (ops : PrecompileMethodOps W L)
 with their original arguments and complete mutation history. No callee law
 or assumption of well-formed intermediate results is used.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10732,7 +10732,7 @@ def PrecompileMethodReachedPrefix {W L : Type} (ops : PrecompileMethodOps W L)
 /-- Divergence has an actually reached selected-call or primitive
 origin. An earlier failure cannot reach a later divergent operation.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -10758,7 +10758,7 @@ missing or repeated calls, coercions and lost failure effects. No correctness
 law for any selected method or runtime primitive is assumed.
 Julia source: base/loading.jl:5604-5608.
 Julia documentation: doc/src/manual/functions.md:394-432. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -20555,7 +20555,7 @@ def entriesModels2Group4 : List Entry := [
   { id := "loading-check-for-hint"
     juliaFile := "base/loading.jl", juliaFns := ["check_for_hint"]
     statement := "Use full-domain Core definedness/getfield/isa and two separate selected parentmodule calls; preserve original selector, short-circuit behavior, exact native hint tuples, errors, worlds and reached-callee divergence."
-    source := "base/loading.jl:3110-3120; base/docs/basedocs.jl:3021-3063"
+    source := "base/loading.jl:3110-3120; base/docs/basedocs.jl:3026-3068"
     status := .proven, prop := ``JuliaLean.Proofs.base.loading.Models2Group4.CheckForHintCorrect, thm := some ``JuliaLean.Proofs.base.loading.checkForHintCorrect_proven },
   { id := "loading-include-string-identity"
     juliaFile := "base/loading.jl", juliaFns := ["include_string(m::Module, txt::AbstractString, fname::AbstractString=\"string\")"]

@@ -56,7 +56,7 @@ def egal (n : Nat) (E : CEnv) (a b : Val) : CM Bool := JuliaLean.C.egal n E.type
 /-- `isa(x, t)` (`jl_isa`). -/
 def isa (n : Nat) (E : CEnv) (x t : Val) : CM Bool := jlIsa n E.types x t
 
-/-- `typeintersect(a, b)` (`base/runtime_internals.jl:1223`, `jl_type_intersection`). -/
+/-- `typeintersect(a, b)` (`base/runtime_internals.jl:1230`, `jl_type_intersection`). -/
 def typeintersect (n : Nat) (E : CEnv) (a b : Val) : CM Val := do
   if !a.isType || !b.isType then jlThrow "TypeError" "typeintersect"
   jlTypeIntersection n E.types a b
@@ -78,12 +78,12 @@ def unwrapva (t : Val) : Val :=
   | .vararg none _ => anyType
   | t => t
 
-/-- `isTypeEq(t)`, `isTypeEgal(t)`, `isType(t)` (`base/runtime_internals.jl:1095-1109`). -/
+/-- `isTypeEq(t)`, `isTypeEgal(t)`, `isType(t)` (`base/runtime_internals.jl:1102-1116`). -/
 def isTypeEq (t : Val) : Bool := t.isTypeeq
 def isTypeEgal (t : Val) : Bool := t.isTypeegal
 def isType (t : Val) : Bool := isTypeEq t || isTypeEgal t
 
-/-- `type_parameter(t)` (`base/runtime_internals.jl:1111-1112`). -/
+/-- `type_parameter(t)` (`base/runtime_internals.jl:1118-1119`). -/
 def typeParameter (t : Val) : CM Val :=
   match t with
   | .typeeq T | .typeegal T => pure T
@@ -99,7 +99,7 @@ def mkTypeEgal (t : Val) : CM Val := do
   if t == .bottom then return typeofbottomType
   return .typeegal t
 
-/-- `issingletontype(t)` (`base/runtime_internals.jl:1212`): a `DataType` with an instance and an
+/-- `issingletontype(t)` (`base/runtime_internals.jl:1219`): a `DataType` with an instance and an
 empty pointer-free layout, which only concrete types have (`jl_is_datatype_singleton`). -/
 def issingletontype (n : Nat) (E : CEnv) (t : Val) : CM Bool := do
   if !t.isDatatype then return false
@@ -113,7 +113,7 @@ def singletonInstance (E : CEnv) (t : Val) : Val :=
     | some (_, v) => v
     | none => .imm t []
 
-/-- `ismutable(x)` (`base/runtime_internals.jl:837`): the type name of `typeof(x)` is mutable. -/
+/-- `ismutable(x)` (`base/runtime_internals.jl:844`): the type name of `typeof(x)` is mutable. -/
 def ismutable (E : CEnv) (x : Val) : CM Bool := do
   match typeOf x with
   | .datatype name _ => return (← E.types.typename name).mutable
@@ -167,7 +167,7 @@ abbrev ObjId := Nat
 
 /-- Lattice elements: the native types (`ty`) and the wrapper structs.
 
-Julia source: base/boot.jl:697-739 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/boot.jl:697-739 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct Const
     val
@@ -326,7 +326,7 @@ def eltEgal (n : Nat) (E : CEnv) (a b : LElt) : CM Bool :=
 
 /-- Lattice layers (`Compiler/src/abstractlattice.jl:10-96`).
 
-Julia source: Compiler/src/abstractlattice.jl:10-96 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:10-96 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ...
 struct JLTypeLattice <: AbstractLattice; end

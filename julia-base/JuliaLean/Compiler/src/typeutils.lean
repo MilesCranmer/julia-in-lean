@@ -13,7 +13,7 @@ open JuliaLean.C
 
 /-- `isconstType(t)`
 
-Julia source: Compiler/src/typeutils.jl:12-12 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:12-12 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 isconstType(@nospecialize t) = isTypeEgal(t) || (isTypeEq(t) && type_parameter(t) === Union{})
 ```
@@ -21,7 +21,7 @@ isconstType(@nospecialize t) = isTypeEgal(t) || (isTypeEq(t) && type_parameter(t
 def isconstType (t : Val) : Bool :=
   isTypeEgal t || (isTypeEq t && t.someTypeT == .bottom)
 
-/-- `isstructtype(t)` (`base/runtime_internals.jl:872-878`): a `DataType` that is neither
+/-- `isstructtype(t)` (`base/runtime_internals.jl:879-885`): a `DataType` that is neither
 primitive nor abstract. -/
 def isstructtype (E : CEnv) (t : Val) : CM Bool := do
   match t.unwrapUnionall with
@@ -32,7 +32,7 @@ def isstructtype (E : CEnv) (t : Val) : CM Bool := do
 
 /-- `valid_as_lattice(x, astag)`
 
-Julia source: Compiler/src/typeutils.jl:72-98 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:54-80 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # determine whether x is a valid lattice element
 # For example, Type{v} is not valid if v is a value
@@ -105,7 +105,7 @@ def isTypeDataType (t : Val) : Bool :=
 
 /-- `has_extended_info(x)`
 
-Julia source: Compiler/src/typeutils.jl:32-32 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:14-14 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 has_extended_info(@nospecialize x) = (!isa(x, Type) && !isvarargtype(x)) || isType(x)
 ```
@@ -117,7 +117,7 @@ def hasExtendedInfo (x : LElt) : Bool :=
 
 /-- `isknownlength(t::DataType)`; another argument is a `MethodError`.
 
-Julia source: Compiler/src/typeutils.jl:64-68 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:46-50 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isknownlength(t::DataType)
     isvatuple(t) || return true
@@ -137,7 +137,7 @@ def isknownlength (t : Val) : CM Bool := do
 
 /-- `has_concrete_subtype(d::DataType)`: the `0x0020` flag, which the C model computes.
 
-Julia source: Compiler/src/typeutils.jl:70-70 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:52-52 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 has_concrete_subtype(d::DataType) = d.flags & 0x0020 == 0x0020 # n.b. often computed only after setting the type and layout fields
 ```
@@ -148,7 +148,7 @@ def hasConcreteSubtypeDT (n : Nat) (E : CEnv) (d : Val) : CM Bool := do
 
 /-- `valid_typeof_tparam(t)`
 
-Julia source: Compiler/src/typeutils.jl:100-115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:82-97 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function valid_typeof_tparam(@nospecialize(t))
     if t === Symbol || t === Module || isbitstype(t)
@@ -190,7 +190,7 @@ def validTypeofTparam (n : Nat) (E : CEnv) (t : Val) : CM Bool :=
 
 /-- `valid_tparam(x)` for a non-type, non-`TypeVar` `x`.
 
-Julia source: Compiler/src/typeutils.jl:117-118 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:99-100 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # test if non-Type, non-TypeVar `x` can be used to parameterize a type
 valid_tparam(@nospecialize(x)) = valid_typeof_tparam(typeof(x))
@@ -200,7 +200,7 @@ def validTparam (n : Nat) (E : CEnv) (x : Val) : CM Bool := validTypeofTparam n 
 
 /-- `compatible_vatuple(a::DataType, b::DataType)`
 
-Julia source: Compiler/src/typeutils.jl:120-129 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:102-111 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compatible_vatuple(a::DataType, b::DataType)
     vaa = a.parameters[end]
@@ -228,7 +228,7 @@ def compatibleVatuple (n : Nat) (E : CEnv) (a b : Val) : CM Bool := do
 
 /-- `unionall_depth(ua)`
 
-Julia source: Compiler/src/typeutils.jl:436-443 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:418-425 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function unionall_depth(@nospecialize ua) # aka subtype_env_size
     depth = 0
@@ -273,7 +273,7 @@ def eltAt (argtypes : List LElt) (i : Nat) : CM LElt :=
 
 /-- `any_alias_candidate(na, fargs, argtypes)`
 
-Julia source: Compiler/src/typeutils.jl:233-261 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:215-243 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Cheap, non-allocating necessary condition for a non-identity grouping: a shared
 # `SlotNumber`/`SSAValue` in `fargs`, or at least two `MustAlias` in `argtypes`.
@@ -325,7 +325,7 @@ def anyAliasCandidate (na : Nat) (fargs : Option (List FArg)) (argtypes : Option
 /-- `merge_fargs_alias_groups!(groups, fargs)`; `groups` holds the 1-based leader of each
 position.
 
-Julia source: Compiler/src/typeutils.jl:263-277 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:245-259 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Detect aliasing from IR identity: same `SlotNumber`/`SSAValue` in `fargs`.
 function merge_fargs_alias_groups!(groups::Vector{Int}, fargs::Vector{Any})
@@ -357,7 +357,7 @@ def mergeFargsAliasGroups (groups : Array Nat) (fargs : List FArg) : CM (Array N
 
 /-- `merge_mustalias_groups!(groups, argtypes)`
 
-Julia source: Compiler/src/typeutils.jl:279-303 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:261-285 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Detect additional aliasing from `MustAlias` lattice elements in `argtypes`:
 # two positions with the same `(slot, ssadef, fldidx)` must refer to the same value.
@@ -405,7 +405,7 @@ def mergeMustaliasGroups (groups : Array Nat) (argtypes : List LElt) : CM (Array
 
 /-- `compute_alias_groups(na, fargs, argtypes)`: `none` for `nothing`.
 
-Julia source: Compiler/src/typeutils.jl:207-231 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeutils.jl:189-213 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Given `fargs` from `ArgInfo` and optionally `argtypes`, compute alias groups
 # for argument positions. Returns `nothing` when no aliasing is possible (both

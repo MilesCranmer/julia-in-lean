@@ -11,7 +11,7 @@ Modelling choices (see also `JuliaLean/Compiler/src/ssair/ir.lean`):
 * `irreducible` starts as `BitVector(undef, n)`. An entry that was never written is `none`, and
   reading it is the model failure `undefRead`, not a Julia outcome.
 * The two callbacks of `kill_edge!` become a log of calls in the order Julia makes them. The
-  callbacks of the only caller (`Compiler/src/ssair/irinterp.jl:149-152`) change statements,
+  callbacks of the only caller (`Compiler/src/ssair/irinterp.jl:150-153`) change statements,
   never the CFG or the reachability state.
 * Loops take fuel. Running out is `outOfBudget`, a model failure.
 -/
@@ -20,7 +20,7 @@ namespace JuliaLean.Compiler.ssair
 
 /-- `struct SCCStackItem`. `Int32` fields are `Int`: they are block numbers and stack indices.
 
-Julia source: Compiler/src/ssair/tarjan.jl:5-17 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:5-17 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct SCCStackItem
     v::Int32
@@ -48,7 +48,7 @@ structure SCCStackItem where
 
 /-- `struct CFGReachability`
 
-Julia source: Compiler/src/ssair/tarjan.jl:31-38 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:31-38 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct CFGReachability
     irreducible::BitVector # BBNumber -> Bool
@@ -73,7 +73,7 @@ def maybeDead : Int := 4611686018427387903
 
 /-- `bb_unreachable(reach, bb)`
 
-Julia source: Compiler/src/ssair/tarjan.jl:56-56 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:56-56 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 bb_unreachable(reach::CFGReachability, bb::Int) = reach.scc[bb] == 0
 ```
@@ -83,7 +83,7 @@ def reachUnreachable (reach : CFGReachability) (bb : Int) : JM Bool :=
 
 /-- `bb_in_irreducible_loop(reach, bb)`
 
-Julia source: Compiler/src/ssair/tarjan.jl:58-58 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:58-58 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 bb_in_irreducible_loop(reach::CFGReachability, bb::Int) = reach.irreducible[bb]
 ```
@@ -127,7 +127,7 @@ where
 and write `scc`, so the model threads `scc` through them. Its worklist is the top of
 `reach._worklist`, which it leaves as it found it, so the model uses a local list.
 
-Julia source: Compiler/src/ssair/tarjan.jl:208-221 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:209-222 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function scan_subgraph!(reach::CFGReachability, cfg::CFG, root::Int, filter, action)
     worklist = reach._worklist
@@ -246,7 +246,7 @@ def filterWorklist (scc : Array Int) : List Int → JM (Array Int × List Int)
 /-- `tarjan!(reach, cfg; root, filter)`. The result is `none` where Julia returns the `scc`
 vector instead of a `Bool` (line 95); no caller reaches that.
 
-Julia source: Compiler/src/ssair/tarjan.jl:91-200 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:92-201 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function tarjan!(reach::CFGReachability, cfg::CFG; root::Int=1,
     filter = (from::Int,to::Int)->true,
@@ -378,7 +378,7 @@ def notBackedge (domtree : GenericDomTree) (frm to : Int) : JM Bool :=
 
 /-- `CFGReachability(cfg, domtree)`
 
-Julia source: Compiler/src/ssair/tarjan.jl:40-54 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:40-54 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function CFGReachability(cfg::CFG, domtree::DomTree)
     n_blocks = length(cfg.blocks)
@@ -404,7 +404,7 @@ def CFGReachability.new (blocks : Blocks) (domtree : GenericDomTree) : JM CFGRea
 
 /-- `enqueue_if_unreachable!(reach, cfg, bb)`
 
-Julia source: Compiler/src/ssair/tarjan.jl:223-259 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:224-260 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function enqueue_if_unreachable!(reach::CFGReachability, cfg::CFG, bb::Int)
     (; domtree, scc) = reach
@@ -475,7 +475,7 @@ where
 
 /-- `kill_cfg_edge!(cfg, from, to)`
 
-Julia source: Compiler/src/ssair/tarjan.jl:261-266 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:262-267 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function kill_cfg_edge!(cfg::CFG, from::Int, to::Int)
     preds, succs = cfg.blocks[to].preds, cfg.blocks[from].succs
@@ -532,7 +532,7 @@ def killLoop! : Nat → KillState → JM KillState
 
 /-- `kill_edge!(reach, cfg, from, to, edge_callback, block_callback)`
 
-Julia source: Compiler/src/ssair/tarjan.jl:277-313 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:278-314 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function kill_edge!(reach::CFGReachability, cfg::CFG, from::Int, to::Int,
                     edge_callback=nothing, block_callback=nothing)

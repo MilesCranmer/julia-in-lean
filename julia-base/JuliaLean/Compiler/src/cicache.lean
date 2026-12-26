@@ -16,7 +16,7 @@ def typemaxUInt : Nat := 2 ^ 64 - 1
 
 /-- `struct WorldRange`
 
-Julia source: Compiler/src/cicache.jl:3-6 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:3-6 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct WorldRange
     min_world::UInt
@@ -31,7 +31,7 @@ structure WorldRange where
 
 /-- `WorldRange()`, `WorldRange(w::UInt)`, `WorldRange(r::UnitRange)`
 
-Julia source: Compiler/src/cicache.jl:7-9 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:7-9 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 WorldRange() = WorldRange(typemin(UInt), typemax(UInt))
 WorldRange(w::UInt) = WorldRange(w, w)
@@ -48,7 +48,7 @@ def WorldRange.ofUnitRange (start stop : Nat) : WorldRange :=
 
 /-- `first`, `last`, `in`, `min_world`, `max_world`
 
-Julia source: Compiler/src/cicache.jl:10-14 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:10-14 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 first(wr::WorldRange) = wr.min_world
 last(wr::WorldRange) = wr.max_world
@@ -68,7 +68,7 @@ def assertionError {α : Type} (msg : String) : Except String α :=
 
 /-- `intersect(a::WorldRange, b::WorldRange)`
 
-Julia source: Compiler/src/cicache.jl:16-20 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:16-20 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @inline function intersect(a::WorldRange, b::WorldRange)
     ret = WorldRange(max(a.min_world, b.min_world), min(a.max_world, b.max_world))
@@ -88,7 +88,7 @@ def uintPred (x : Nat) : Nat := if x = 0 then typemaxUInt else x - 1
 
 /-- `union(a::WorldRange, b::WorldRange)`
 
-Julia source: Compiler/src/cicache.jl:22-28 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:22-28 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @inline function union(a::WorldRange, b::WorldRange)
     if b.min_world < a.min_world
@@ -120,7 +120,7 @@ structure CacheEntry where
 
 /-- `struct InternalCodeCache`
 
-Julia source: Compiler/src/cicache.jl:37-42 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:37-42 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct InternalCodeCache
     owner::Any # `jl_egal` is used for comparison
@@ -173,7 +173,7 @@ def jlRettypeInferred (owner : Nat) (chain : List CacheEntry) (minWorld maxWorld
 
 /-- `haskey(wvc::InternalCodeCache, mi)`
 
-Julia source: Compiler/src/cicache.jl:54-56 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:54-56 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function haskey(wvc::InternalCodeCache, mi::MethodInstance)
     return ccall(:jl_rettype_inferred, Any, (Any, Any, UInt, UInt), wvc.owner, mi, first(wvc.worlds), last(wvc.worlds)) !== nothing
@@ -186,7 +186,7 @@ def InternalCodeCache.haskey (wvc : InternalCodeCache) (chain : List CacheEntry)
 /-- `get(wvc::InternalCodeCache, mi, default)`: the code instance found, or `none` for the
 default.
 
-Julia source: Compiler/src/cicache.jl:58-64 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:58-64 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get(wvc::InternalCodeCache, mi::MethodInstance, default)
     r = ccall(:jl_rettype_inferred, Any, (Any, Any, UInt, UInt), wvc.owner, mi, first(wvc.worlds), last(wvc.worlds))
@@ -202,7 +202,7 @@ def InternalCodeCache.get (wvc : InternalCodeCache) (chain : List CacheEntry) : 
 
 /-- `getindex(wvc::InternalCodeCache, mi)`
 
-Julia source: Compiler/src/cicache.jl:66-70 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:66-70 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function getindex(wvc::InternalCodeCache, mi::MethodInstance)
     r = get(wvc, mi, nothing)
@@ -250,7 +250,7 @@ def jlMiCacheInsert (chain : List CacheEntry) (e : CacheEntry) : List CacheEntry
 `jl_push_newly_inferred` (when `mi.def` is a method) and `jl_mi_cache_insert` on `mi`'s cache
 chain. Returns whether the push happened, and the new chain.
 
-Julia source: Compiler/src/cicache.jl:44-52 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/cicache.jl:44-52 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function setindex!(cache::InternalCodeCache, ci::CodeInstance, mi::MethodInstance)
     @assert ci.owner === cache.owner

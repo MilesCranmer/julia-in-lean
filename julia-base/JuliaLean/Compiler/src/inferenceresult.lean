@@ -66,7 +66,7 @@ def argtypeByIndex (argtypes : List LElt) (i : Int) : CM LElt := do
 
 /-- `elim_free_typevars(t)`
 
-Julia source: Compiler/src/inferenceresult.jl:203-214 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:203-214 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # eliminate free `TypeVar`s in order to make the life much easier down the road:
 # at runtime only `Type{...}::DataType` can contain invalid type parameters, and other
@@ -90,7 +90,7 @@ def elimFreeTypevars (t : Val) : Val :=
 /-- `most_general_argtypes(method, specTypes)`, with `nargs` the method's `nargs` (`none` for
 `method === nothing`).
 
-Julia source: Compiler/src/inferenceresult.jl:162-201 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:162-201 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function most_general_argtypes(method::Union{Method,Nothing}, @nospecialize(specTypes))
     params = (unwrap_unionall(specTypes)::DataType).parameters
@@ -170,7 +170,7 @@ def mostGeneralArgtypes (n : Nat) (E : CEnv) (nargs? : Option Nat) (specTypes : 
 
 /-- `matching_cache_argtypes(𝕃, mi)`
 
-Julia source: Compiler/src/inferenceresult.jl:3-6 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:3-6 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function matching_cache_argtypes(::AbstractLattice, mi::MethodInstance)
     (; def, specTypes) = mi
@@ -184,9 +184,9 @@ def matchingCacheArgtypesMI (n : Nat) (E : CEnv) (nargs? : Option Nat) (specType
 
 /-- `get_nospecializeinfer_argtypes(argtypes, cache_argtypes, method)`, with the method's
 `nospecializeinfer` flag, `nospecialize` bitmask and `nargs`. `is_nospecializeinfer(method)` is
-`method.nospecializeinfer && method.nospecialize ≠ 0` (`base/runtime_internals.jl:2012-2013`).
+`method.nospecializeinfer && method.nospecialize ≠ 0` (`base/runtime_internals.jl:2020-2021`).
 
-Julia source: Compiler/src/inferenceresult.jl:8-25 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:8-25 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # For `@nospecializeinfer` methods, widen the `@nospecialize`'d argument positions back to
 # `cache_argtypes` values to respect the `@nospecializeinfer` semantics.
@@ -223,7 +223,7 @@ def getNospecializeinferArgtypes (nospecializeinfer : Bool) (nospecialize : Nat)
 
 /-- `is_argtype_match(𝕃, given_argtype, cache_argtype, overridden_by_const)`
 
-Julia source: Compiler/src/inferenceresult.jl:100-109 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:100-109 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function is_argtype_match(𝕃::AbstractLattice,
                           @nospecialize(given_argtype),
@@ -247,7 +247,7 @@ def isArgtypeMatch (n : Nat) (E : CEnv) (L : Lattice) (given cache : LElt)
 /-- `pick_const_arg(𝕃, given_argtype, cache_argtype)`; `ops` supplies the `getfield_tfunc` and
 `tuple_tfunc` calls of `tmeet`.
 
-Julia source: Compiler/src/inferenceresult.jl:49-62 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:49-62 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function pick_const_arg(𝕃::AbstractLattice, @nospecialize(given_argtype), @nospecialize(cache_argtype))
     if !is_argtype_match(𝕃, given_argtype, cache_argtype, false)
@@ -293,7 +293,7 @@ def setOpt (a : Array (Option LElt)) (i : Nat) (x : LElt) : CM (Array (Option LE
 
 /-- `pick_const_args!(𝕃, given_argtypes, cache_argtypes)`
 
-Julia source: Compiler/src/inferenceresult.jl:64-98 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:64-98 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function pick_const_args!(𝕃::AbstractLattice, given_argtypes::Vector{Any}, cache_argtypes::Vector{Any})
     ngiven = length(given_argtypes)
@@ -369,7 +369,7 @@ def pickConstArgs (ops : TmeetOps) (n : Nat) (E : CEnv) (L : Lattice)
 /-- `matching_cache_argtypes(𝕃, mi, simple_argtypes::Union{SimpleArgtypes, WidenedArgtypes},
 cache_argtypes)`
 
-Julia source: Compiler/src/inferenceresult.jl:38-47 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:38-47 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function matching_cache_argtypes(𝕃::AbstractLattice, ::MethodInstance,
                                  simple_argtypes::Union{SimpleArgtypes, WidenedArgtypes},
@@ -396,7 +396,7 @@ def sliceIdx (xs : List LElt) (a b : Int) : CM (List LElt) := do
 
 /-- `va_process_argtypes(𝕃, given_argtypes, nargs, isva, mi)`
 
-Julia source: Compiler/src/inferenceresult.jl:111-160 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:111-160 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function va_process_argtypes(𝕃::AbstractLattice, given_argtypes::Vector{Any}, nargs::UInt, isva::Bool, mi::MethodInstance)
     nargs = Int(nargs)
@@ -569,7 +569,7 @@ def constpropLookupLoop (n : Nat) (E : CEnv) (L : Lattice) (mi : ObjId) (miVa : 
 `mi.specTypes`'s last parameter is a `Vararg`. `get_indices(cache, mi)` is the positions of the
 entries indexed under `mi`, in insertion order (`Compiler/src/types.jl:270-297`).
 
-Julia source: Compiler/src/inferenceresult.jl:216-260 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferenceresult.jl:216-260 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function constprop_cache_lookup(𝕃::AbstractLattice, mi::MethodInstance,
                                 given_argtypes::Vector{Any}, cache::InferenceCache,

@@ -166,7 +166,7 @@ structure CaseSensitiveFsOps (E : Type) where
 -- This file is a part of Julia. License is MIT: https://julialang.org/license
 
 /--
-Julia source: base/loading.jl:3-5 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3-5 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Base.require is the implementation for the `import` statement
 const require_lock = ReentrantLock()
@@ -280,7 +280,7 @@ structure World (X D CI CF : Type) where
   /-- `COMPILETIME_PREFERENCES`. -/
   compiletime_preferences : AMap UUID (List Bytes)
 /--
-Julia source: base/loading.jl:1567-1568 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1567-1568 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # use an Int counter so that nested @time_imports calls all remain open
 const TIMING_IMPORTS = Threads.Atomic{Int}(0)
@@ -568,7 +568,7 @@ def startswith (o : LOps X Y E D CI CF V) (a b : Bytes) : LM o Bool :=
   liftPath o (o.str.startswith (P a) (P b))
 
 /--
-Julia source: base/loading.jl:101-109 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:101-109 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isaccessiblefile(file)
     return try
@@ -598,7 +598,7 @@ partial_fixpoint
 
 
 /--
-Julia source: base/loading.jl:6-10 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:6-10 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Cross-platform case-sensitive path canonicalization
 
@@ -611,7 +611,7 @@ if Sys.isunix() && !Sys.isapple()
 def isfile_casesensitive_unix (o : LOps X Y E D CI CF V) (path : Bytes) : LM o Bool :=
   isaccessiblefile o path
 /--
-Julia source: base/loading.jl:11-22 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:11-22 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 elseif Sys.iswindows()
     # Compare against the case-preserved filename in the directory entry.
@@ -636,7 +636,7 @@ def isfile_casesensitive_windows (o : LOps X Y E D CI CF V) (path : Bytes) : LM 
   return nameMatches.val != 0
 
 /--
-Julia source: base/loading.jl:23-80 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:23-80 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 elseif Sys.isapple()
     # HFS+ filesystem is case-preserving. The getattrlist API returns
@@ -708,7 +708,7 @@ def isfile_casesensitive_apple (o : LOps X Y E D CI CF V) (path : Bytes) : LM o 
   return (← liftL o (o.caseSensitive.normalizeNFD pathBasename)) == casePreservedBasename
 
 /--
-Julia source: base/loading.jl:81-88 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:81-88 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 else
     # Generic fallback that performs a slow directory listing.
@@ -734,7 +734,7 @@ def isfile_casesensitive (o : LOps X Y E D CI CF V) (path : Bytes) : LM o Bool :
 
 
 /--
-Julia source: base/loading.jl:90-100 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:90-100 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Check if the file is accessible. If stat fails return `false`
 
@@ -753,7 +753,7 @@ def isaccessibledir (o : LOps X Y E D CI CF V) (dir : Bytes) : LM o Bool :=
   tryCatch (liftL o (o.fs.isdir dir)) (fun err => if err.isIOError then pure false else throwL o err)
 
 /--
-Julia source: base/loading.jl:110-118 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:110-118 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isaccessiblepath(path)
     return try
@@ -770,7 +770,7 @@ def isaccessiblepath (o : LOps X Y E D CI CF V) (path : Bytes) : LM o Bool :=
   tryCatch (liftL o (o.fs.ispath path)) (fun err => if err.isIOError then pure false else throwL o err)
 
 /--
-Julia source: base/loading.jl:119-153 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:119-153 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ## SHA1 and SHA256 ##
 for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
@@ -830,7 +830,7 @@ def hash_SHA (o : LOps X Y E D CI CF V) {n : Nat} (name : Bytes) (a : SHA n) (h 
 def eq_SHA {n : Nat} (a b : SHA n) : Bool := a.bytes == b.bytes
 
 /--
-Julia source: base/loading.jl:154-167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:154-167 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # TODO: delete and use real uuid5 once it's in stdlib
 
@@ -861,7 +861,7 @@ def uuid5 (o : LOps X Y E D CI CF V) (ns : UUID) (key : Bytes) : UUID := Id.run 
   return ⟨u⟩
 
 /--
-Julia source: base/loading.jl:168-169 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:168-169 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const ns_dummy_uuid = UUID("fe0723d6-3a44-4c41-8065-ee0f42c8ceab")
 
@@ -870,7 +870,7 @@ const ns_dummy_uuid = UUID("fe0723d6-3a44-4c41-8065-ee0f42c8ceab")
 def ns_dummy_uuid : UUID := ⟨JInt.lit .u128 0xfe0723d63a444c418065ee0f42c8ceab⟩
 
 /--
-Julia source: base/loading.jl:170-190 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:170-190 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function dummy_uuid(project_file::String)
     @lock require_lock begin
@@ -908,7 +908,7 @@ def dummy_uuid (o : LOps X Y E D CI CF V) (project_file : Bytes) : LM o UUID := 
   return uuid
 
 /--
-Julia source: base/loading.jl:191-194 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:191-194 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ## package path slugs: turning UUID + SHA1 into a pair of 5-byte "slugs" ##
 
@@ -919,7 +919,7 @@ const slug_chars = String(['A':'Z'; 'a':'z'; '0':'9'])
 def slug_chars : Bytes := lit "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 /--
-Julia source: base/loading.jl:195-205 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:195-205 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function slug(x::UInt32, p::Int)
     sprint(sizehint=p) do io
@@ -946,7 +946,7 @@ def slug (x : U32) (p : JInt64) : Bytes := Id.run do
   return out
 
 /--
-Julia source: base/loading.jl:206-210 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:206-210 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function package_slug(uuid::UUID, p::Int=5)
     crc = _crc32c(uuid)
@@ -960,7 +960,7 @@ def package_slug (o : LOps X Y E D CI CF V) (uuid : UUID) (p : JInt64 := i64 5) 
   slug crc p
 
 /--
-Julia source: base/loading.jl:211-216 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:211-216 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function version_slug(uuid::UUID, sha1::SHA1, p::Int=5)
     crc = _crc32c(uuid)
@@ -976,7 +976,7 @@ def version_slug (o : LOps X Y E D CI CF V) (uuid : UUID) (sha1 : SHA 20) (p : J
   slug crc p
 
 /--
-Julia source: base/loading.jl:217-225 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:217-225 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 mutable struct CachedTOMLDict
     path::String
@@ -999,7 +999,7 @@ def tomlParse (o : LOps X Y E D CI CF V) (str path : Bytes) : LM o TOMLDictRef :
 
 /-- Bind native byte-vector CRC dispatch to the installed util model. The pointer
 descriptor carries exactly the buffer whose native length is passed to C. -/
--- Source: base/util.jl:527-529 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:527-529 @ 66a914b83c971861d1ff169732955a965a517586
 def loadingCrc32cBytes (o : LOps X Y E D CI CF V) (bytes : Bytes)
     (seed : U32 := JInt.lit .u32 0) : Except (LErr E) U32 :=
   (JuliaLean.base.util.crc32cDenseVector
@@ -1008,7 +1008,7 @@ def loadingCrc32cBytes (o : LOps X Y E D CI CF V) (bytes : Bytes)
     id (fun buffer => i64 buffer.length) bytes seed).mapError LErr.jl
 
 /--
-Julia source: base/loading.jl:226-241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:226-241 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function CachedTOMLDict(p::TOML.Parser, path::String)
     s = stat(path)
@@ -1028,7 +1028,7 @@ end
 
 ```
 -/
--- Source: base/loading.jl:226-240 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:226-240 @ 66a914b83c971861d1ff169732955a965a517586
 def CachedTOMLDict_new (o : LOps X Y E D CI CF V) (path : Bytes) : LM o CachedTOMLDict := do
   let s ← liftL o (o.fs.stat path)
   let content ← liftL o (o.fs.read path)
@@ -1037,7 +1037,7 @@ def CachedTOMLDict_new (o : LOps X Y E D CI CF V) (path : Bytes) : LM o CachedTO
   return ⟨path, s.inode, s.mtime, s.size, crc32, d⟩
 
 /--
-Julia source: base/loading.jl:242-261 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:242-261 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_updated_dict(p::TOML.Parser, f::CachedTOMLDict)
     s = stat(f.path)
@@ -1062,7 +1062,7 @@ end
 ```
 -/
 -- `f` is the cache entry of `TOML_CACHE.d` under `key`; its mutations update that entry.
--- Source: base/loading.jl:242-260 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:242-260 @ 66a914b83c971861d1ff169732955a965a517586
 def get_updated_dict (o : LOps X Y E D CI CF V) (key : Bytes) (f : CachedTOMLDict) : LM o TOMLDictRef := do
   let s ← liftL o (o.fs.stat f.path)
   -- note, this might miss very rapid in-place updates, such that mtime is
@@ -1081,7 +1081,7 @@ def get_updated_dict (o : LOps X Y E D CI CF V) (key : Bytes) (f : CachedTOMLDic
   return f.d
 
 /--
-Julia source: base/loading.jl:262-277 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:262-277 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     struct PkgLoadSpec
@@ -1109,7 +1109,7 @@ def PkgLoadSpec_new (o : LOps X Y E D CI CF V) (path : Bytes) (julia_edition : J
   return ⟨path, julia_edition⟩
 
 /--
-Julia source: base/loading.jl:278-287 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:278-287 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct LoadingCache
     load_path::Vector{String}
@@ -1127,7 +1127,7 @@ end
 def LoadingCache_fields (c : LoadingCache) : List Bytes := c.load_path
 
 /--
-Julia source: base/loading.jl:288-307 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:288-307 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const LOADING_CACHE = Ref{Union{LoadingCache, Nothing}}(nothing) # n.b.: all access to and through this are protected by require_lock
 LoadingCache() = LoadingCache(
@@ -1157,7 +1157,7 @@ def LoadingCache_new (o : LOps X Y E D CI CF V) : LM o LoadingCache := do
   return ⟨← liftL o (o.load_path (← getW o)), [], [], [], [], [], [], []⟩
 
 /--
-Julia source: base/loading.jl:308-316 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:308-316 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct TOMLCache{Dates}
     p::TOML.Parser{Dates}
@@ -1242,7 +1242,7 @@ structure TOMLKeyOps (o : LOps X Y E D CI CF V) (S Path : Type) where
   pushParsed : TOMLField S LoadingCache → Path → TCM o S Unit
 
 /--
-Julia source: base/loading.jl:323-347 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:323-347 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 parsed_toml(project_file::AbstractString) = parsed_toml(project_file, TOML_CACHE, require_lock)
 function parsed_toml(project_file::AbstractString, toml_cache::TOMLCache, toml_lock::ReentrantLock)
@@ -1271,7 +1271,7 @@ end
 
 ```
 -/
--- Source: base/loading.jl:324-346 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:324-346 @ 66a914b83c971861d1ff169732955a965a517586
 def parsed_toml_explicit {S Path : Type} (o : LOps X Y E D CI CF V) (memory : TOMLMemory o S)
     (keys : TOMLKeyOps o S Path) (project_file : Path) (toml_cache : TOMLCacheRef S X D CI CF)
     (toml_lock : TOMLField S Nat) : TCM o S TOMLDictRef := withTOMLLock o toml_lock do
@@ -1343,7 +1343,7 @@ def parsed_toml (o : LOps X Y E D CI CF V) (project_file : Bytes) : LM o TOMLDic
     project_file globalTOMLCache globalTOMLLock
 
 /--
-Julia source: base/loading.jl:763-773 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:763-773 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ## generic project & manifest API ##
 
@@ -1375,7 +1375,7 @@ def locate_project_file_loop (o : LOps X Y E D CI CF V) (env : Bytes) : List Byt
     locate_project_file_loop o env rest
 
 /--
-Julia source: base/loading.jl:774-783 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:774-783 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function locate_project_file(env::String)
     for proj in project_names
@@ -1393,7 +1393,7 @@ def locate_project_file (o : LOps X Y E D CI CF V) (env : Bytes) : LM o (Bool �
   locate_project_file_loop o env project_names
 
 /--
-Julia source: base/loading.jl:784-808 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:784-808 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # classify the LOAD_PATH entry to be one of:
 #  - `false`: nonexistent / nothing to see here
@@ -1499,7 +1499,7 @@ def base_project_loop (o : LOps X Y E D CI CF V) (home_dir project_dir : Bytes) 
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:809-850 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:809-850 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function base_project(project_file)
     home_dir = abspath(homedir())
@@ -1598,7 +1598,7 @@ def loadingUUIDString (bytes : Bytes) : Except (LErr E) UUID :=
 def UUIDof (o : LOps X Y E D CI CF V) (s : Bytes) : LM o UUID := liftL o (loadingUUIDString s)
 
 /--
-Julia source: base/loading.jl:1190-1210 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1190-1210 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 
 ## explicit project & manifest API ##
@@ -1638,7 +1638,7 @@ def explicit_project_deps_get (o : LOps X Y E D CI CF V) (project_file name : By
   return none
 
 /--
-Julia source: base/loading.jl:851-857 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:851-857 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function package_get_here(project_file, name::String)
     # if `where` matches the project, use [deps] section as manifest, and stop searching
@@ -1657,7 +1657,7 @@ def package_get_here (o : LOps X Y E D CI CF V) (project_file name : Bytes) : LM
   | some u => return JuliaLean.base.pkgid.PkgId_UUID id u name
 
 /--
-Julia source: base/loading.jl:1012-1021 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1012-1021 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 
 # find project file's top-level UUID entry (or nothing)
@@ -1681,7 +1681,7 @@ def project_file_name_uuid (o : LOps X Y E D CI CF V) (project_file name : Bytes
   return JuliaLean.base.pkgid.PkgId_UUID id uuid name
 
 /--
-Julia source: base/loading.jl:858-865 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:858-865 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
     if where !== nothing
@@ -1706,7 +1706,7 @@ inductive ExtsArg where
   | strs (ss : List Bytes)
 
 /--
-Julia source: base/loading.jl:866-868 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:866-868 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ext_may_load_weakdep(exts::String, name::String) = exts == name
 ext_may_load_weakdep(exts::Vector{String}, name::String) = name in exts
@@ -1731,7 +1731,7 @@ def asExtsArg (o : LOps X Y E D CI CF V) : Val X → LM o ExtsArg
     | none => throwL o .typeError
 
 /--
-Julia source: base/loading.jl:869-892 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:869-892 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function package_extension_get(project_file, where::PkgId, name::String)
     d = parsed_toml(project_file)
@@ -1783,7 +1783,7 @@ def package_extension_get (o : LOps X Y E D CI CF V) (project_file : Bytes) (wh 
   return none
 
 /--
-Julia source: base/loading.jl:993-998 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:993-998 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function find_ext_path(project_path::String, extname::String)
     extfiledir = joinpath(project_path, "ext", extname, extname * ".jl")
@@ -1799,7 +1799,7 @@ def find_ext_path (o : LOps X Y E D CI CF V) (project_path extname : Bytes) : LM
   joinpath o [project_path, lit "ext", extname ++ lit ".jl"]
 
 /--
-Julia source: base/loading.jl:1022-1023 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1022-1023 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 supported_edition(v::Union{Tuple{Int, Int}, VersionNumber}) =
     min(normalized_edition(v), LATEST_EDITION)
@@ -1810,7 +1810,7 @@ def supported_edition (o : LOps X Y E D CI CF V) (v : JInt64 × JInt64) : JInt64
   if edition_le ed (LATEST_EDITION o) then ed else LATEST_EDITION o
 
 /--
-Julia source: base/loading.jl:1039-1046 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1039-1046 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
 The inverse of `parse_edition`.  If `ed` is not a supported edition, throw an
@@ -1828,7 +1828,7 @@ def edition_string (o : LOps X Y E D CI CF V) (ed : JInt64 × JInt64) : LM o Byt
   return lit (toString ed.1.val ++ "." ++ toString ed.2.val)
 
 /--
-Julia source: base/loading.jl:1025-1037 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1025-1037 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
 Return the edition corresponding to `s`.  If `s` is not a supported edition in
@@ -1852,7 +1852,7 @@ def parse_edition (o : LOps X Y E D CI CF V) (s : Bytes) : LM o (JInt64 × JInt6
   throwL o (.argumentError "doesn't correspond to a known edition")
 
 /--
-Julia source: base/loading.jl:1048-1058 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1048-1058 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function toml_get_edition(d::Dict)
     dj = get(d, "julia", nothing)::Union{Nothing, Dict{String, Any}}
@@ -1885,7 +1885,7 @@ def toml_get_edition (o : LOps X Y E D CI CF V) (d : TOMLDictRef) :
   | some v => return some (supported_edition o (o.version_major_minor (← liftL o (o.VersionNumber_String v))))
 
 /--
-Julia source: base/loading.jl:1059-1072 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1059-1072 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function project_get_edition(d::Dict)
     ed = toml_get_edition(d)
@@ -1916,7 +1916,7 @@ def project_get_edition (o : LOps X Y E D CI CF V) (d : TOMLDictRef) :
   return none
 
 /--
-Julia source: base/loading.jl:999-1011 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:999-1011 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function project_file_ext_load_spec(project_file::String, ext::PkgId)
     d = parsed_toml(project_file)
@@ -1948,7 +1948,7 @@ def project_file_ext_load_spec (o : LOps X Y E D CI CF V) (project_file : Bytes)
   return none
 
 /--
-Julia source: base/loading.jl:1184-1189 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1184-1189 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # given a path, name, and possibly an entryfile, return the entry point
 function entry_path(path::String, name::String, entryfile::Union{Nothing,String})::String
@@ -1966,7 +1966,7 @@ def entry_path (o : LOps X Y E D CI CF V) (path name : Bytes) (entryfile : Optio
   return ← normpath o (← joinpath o [path, entrypoint])
 
 /--
-Julia source: base/loading.jl:1073-1083 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1073-1083 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function project_file_load_spec(project_file::String, name::String)
     d = parsed_toml(project_file)
@@ -2001,7 +2001,7 @@ def manifest_names_loop (o : LOps X Y E D CI CF V) (dir : Bytes) : List Bytes �
 mutual
 
 /--
-Julia source: base/loading.jl:1104-1142 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1104-1142 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # find project file's corresponding manifest file
 function project_file_manifest_path(project_file::String)::Union{Nothing,String}
@@ -2072,7 +2072,7 @@ def project_file_manifest_path (o : LOps X Y E D CI CF V) (project_file : Bytes)
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:1084-1091 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1084-1091 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function workspace_manifest(project_file)
     base = base_project(project_file)
@@ -2094,7 +2094,7 @@ partial_fixpoint
 end
 
 /--
-Julia source: base/loading.jl:1092-1103 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1092-1103 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function edition_for_active_project(default)
     project = active_project()
@@ -2135,7 +2135,7 @@ def entry_point_inside_loop (o : LOps X Y E D CI CF V) (dir path : Bytes) :
     return (some path, some project_file)
 
 /--
-Julia source: base/loading.jl:1143-1155 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1143-1155 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # given a directory (implicit env from LOAD_PATH) and a name,
 # check if it is an implicit package
@@ -2159,7 +2159,7 @@ def entry_point_and_project_file_inside (o : LOps X Y E D CI CF V) (dir name : B
   entry_point_inside_loop o dir path project_names
 
 /--
-Julia source: base/loading.jl:1156-1170 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1156-1170 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # given a project directory (implicit env from LOAD_PATH) and a name,
 # find an entry point for `name`, and see if it has an associated project file
@@ -2210,7 +2210,7 @@ def readdir_join (o : LOps X Y E D CI CF V) (dir : Bytes) : LM o (List Bytes) :=
   names.mapM fun n => joinpath o [dir, n]
 
 /--
-Julia source: base/loading.jl:1171-1183 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1171-1183 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Find the project file for the extension `ext` in the implicit env `dir``
 function implicit_env_project_file_extension(dir::String, ext::PkgId)
@@ -2232,7 +2232,7 @@ def implicit_env_project_file_extension (o : LOps X Y E D CI CF V) (dir : Bytes)
   implicit_env_ext_loop o ext (← readdir_join o dir)
 
 /--
-Julia source: base/loading.jl:1211-1212 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1211-1212 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 is_v1_format_manifest(raw_manifest::Dict{String}) = !haskey(raw_manifest, "manifest_format")
 
@@ -2242,7 +2242,7 @@ def is_v1_format_manifest (o : LOps X Y E D CI CF V) (raw_manifest : TOMLDictRef
   return !(← thaskey o raw_manifest (lit "manifest_format"))
 
 /--
-Julia source: base/loading.jl:1213-1222 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1213-1222 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # returns a deps list for both old and new manifest formats
 function get_deps(raw_manifest::Dict)
@@ -2275,7 +2275,7 @@ def dep_stanza_dict_loop (o : LOps X Y E D CI CF V) (name : Bytes) : List (Bytes
     dep_stanza_dict_loop o name rest
 
 /--
-Julia source: base/loading.jl:1223-1232 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1223-1232 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function dep_stanza_get(stanza::Dict{String, Any}, name::String)::Union{Nothing, PkgId}
     for (dep, uuid) in stanza
@@ -2293,7 +2293,7 @@ def dep_stanza_get_Dict (o : LOps X Y E D CI CF V) (stanza : TOMLDictRef) (name 
   dep_stanza_dict_loop o name (o.toml.dict.pairs (← tableOf o stanza))
 
 /--
-Julia source: base/loading.jl:1233-1237 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1233-1237 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function dep_stanza_get(stanza::Vector{String}, name::String)::Union{Nothing, PkgId}
     name in stanza && return PkgId(name)
@@ -2306,7 +2306,7 @@ def dep_stanza_get_Vector (stanza : List Bytes) (name : Bytes) : Option PkgId :=
   if stanza.contains name then some (JuliaLean.base.pkgid.PkgId_1 id name) else none
 
 /--
-Julia source: base/loading.jl:1238-1239 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1238-1239 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 dep_stanza_get(stanza::Nothing, name::String) = nothing
 
@@ -2336,7 +2336,7 @@ def asStanza (o : LOps X Y E D CI CF V) : Option (Val X) → LM o Stanza
     | none => throwL o .typeError
 
 /--
-Julia source: base/loading.jl:1240-1242 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1240-1242 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # TOML reads an empty array as `Any[]`, but in a manifest it is an empty list of names
 manifest_dep_names(names) = names isa Vector{Any} && isempty(names) ? String[] : names
@@ -2454,7 +2454,7 @@ def deps_dict_loop (o : LOps X Y E D CI CF V) (d : TOMLDictRef) (wh : PkgId) (na
     | none => deps_dict_loop o d wh name rest
 
 /--
-Julia source: base/loading.jl:1243-1314 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1243-1314 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function explicit_manifest_deps_get(project_file::String, where::PkgId, name::String)::Union{Nothing,PkgId}
     manifest_file = project_file_manifest_path(project_file)
@@ -2542,7 +2542,7 @@ def explicit_manifest_deps_get (o : LOps X Y E D CI CF V) (project_file : Bytes)
     deps_dict_loop o d wh name (o.toml.dict.pairs (← tableOf o d))
 
 /--
-Julia source: base/loading.jl:1402-1413 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1402-1413 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ## implicit project & manifest API ##
 function implicit_manifest_pkgid(dir::String, name::String)::Union{Nothing,PkgId}
@@ -2570,7 +2570,7 @@ def implicit_manifest_pkgid (o : LOps X Y E D CI CF V) (dir name : Bytes) : LM o
     return some proj
 
 /--
-Julia source: base/loading.jl:1414-1425 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1414-1425 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function implicit_manifest_project(dir::String, pkg::PkgId)::Union{Nothing, String}
     @assert pkg.uuid !== nothing
@@ -2599,7 +2599,7 @@ def implicit_manifest_project (o : LOps X Y E D CI CF V) (dir : Bytes) (pkg : Pk
     return some project_file
 
 /--
-Julia source: base/loading.jl:1426-1439 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1426-1439 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # look for an entry-point for `pkg` and return its path if UUID matches
 function implicit_manifest_uuid_load_spec(dir::String, pkg::PkgId)::Union{Nothing, PkgLoadSpec}
@@ -2677,7 +2677,7 @@ def manifest_deps_entry_loop (o : LOps X Y E D CI CF V) (pkg : PkgId) :
       manifest_deps_entry_loop o pkg rest
 
 /--
-Julia source: base/loading.jl:1315-1325 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1315-1325 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function manifest_deps_entry(d::Dict{String, Any}, pkg::PkgId)::Union{Nothing, Dict{String, Any}}
     entries = get(d, pkg.name, nothing)::Union{Nothing, Vector{Any}}
@@ -2697,7 +2697,7 @@ def manifest_deps_entry (o : LOps X Y E D CI CF V) (d : TOMLDictRef) (pkg : PkgI
   manifest_deps_entry_loop o pkg (← asVectorAnyOpt o (← tget o d pkg.name))
 
 /--
-Julia source: base/loading.jl:1326-1331 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1326-1331 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function explicit_manifest_entry(project_file::String, pkg::PkgId)::Union{Nothing, Dict{String, Any}}
     manifest_file = project_file_manifest_path(project_file)
@@ -2729,7 +2729,7 @@ def ext_entry_hit (o : LOps X Y E D CI CF V) (pkg : PkgId) (entry : TOMLDictRef)
 mutual
 
 /--
-Julia source: base/loading.jl:952-992 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:952-992 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function manifest_uuid_load_spec(env::String, pkg::PkgId)::Union{Nothing,PkgLoadSpec,Missing}
     project_file = env_project_file(env)
@@ -2850,7 +2850,7 @@ def ext_dict_loop (o : LOps X Y E D CI CF V) (manifest_file : Bytes) (pkg : PkgI
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:1332-1360 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1332-1360 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # find `uuid` stanza, return the corresponding path
 function explicit_manifest_uuid_load_spec(project_file::String, pkg::PkgId)::Union{Nothing,PkgLoadSpec,Missing}
@@ -2903,7 +2903,7 @@ def explicit_manifest_uuid_load_spec (o : LOps X Y E D CI CF V) (project_file : 
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:1361-1401 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1361-1401 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function explicit_manifest_entry_load_spec(manifest_file::String, pkg::PkgId, entry::Dict{String,Any})::Union{Nothing, Missing, PkgLoadSpec}
     # Newer versions of Pkg will put edition in the manifest, even if absent
@@ -2987,7 +2987,7 @@ partial_fixpoint
 end
 
 /--
-Julia source: base/loading.jl:893-951 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:893-951 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function environment_deps_get(env::String, where::Union{Nothing,PkgId}, name::String)::Union{Nothing,PkgId}
     @assert where === nothing || where.uuid !== nothing
@@ -3113,7 +3113,7 @@ def environment_deps_get (o : LOps X Y E D CI CF V) (env : Bytes) (wh : Option P
 def load_path (o : LOps X Y E D CI CF V) : LM o (List Bytes) := do liftL o (o.load_path (← getW o))
 
 /--
-Julia source: base/loading.jl:360-374 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:360-374 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # is there a better/faster ground truth?
 function is_stdlib(pkgid::PkgId)
@@ -3146,7 +3146,7 @@ def is_stdlib (o : LOps X Y E D CI CF V) (pkgid : PkgId) : LM o Bool := do
   | .inl _ => return false
 
 /--
-Julia source: base/loading.jl:465-486 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:465-486 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function identify_stdlib_project_dep(stdlib::PkgId, depname::String, ext::Bool=false)
     @debug """
@@ -3206,7 +3206,7 @@ def identify_nothing_loop (o : LOps X Y E D CI CF V) (name : Bytes) : List Bytes
     | some pkgid => return some (pkgid, env)
 
 /--
-Julia source: base/loading.jl:437-462 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:437-462 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function identify_package_env(where::Nothing, name::String)
     # Check if we have a cached answer for this
@@ -3271,7 +3271,7 @@ def identify_where_loop (o : LOps X Y E D CI CF V) (wh : PkgId) (name : Bytes) :
       if pkgid.uuid.isSome then return some (pkgid, env) else return none
 
 /--
-Julia source: base/loading.jl:383-436 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:383-436 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function identify_package_env(where::PkgId, name::String)
     # Special cases
@@ -3367,7 +3367,7 @@ def identify_package_env_PkgId (o : LOps X Y E D CI CF V) (wh : PkgId) (name : B
   return pkg_env.map fun (p, e) => (p, some e)
 
 /--
-Julia source: base/loading.jl:375-382 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:375-382 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     Base.identify_package_env(name::String)::Union{Tuple{PkgId, String}, Nothing}
@@ -3385,7 +3385,7 @@ def identify_package_env_Module {Mod : Type} (o : LOps X Y E D CI CF V) (jl_modu
   identify_package_env_PkgId o (JuliaLean.base.pkgid.PkgId_Module jl_module_uuid nameof_moduleroot wh) name
 
 /--
-Julia source: base/loading.jl:463-464 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:463-464 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 identify_package_env(name::String) = identify_package_env(nothing, name)
 
@@ -3436,7 +3436,7 @@ def locate_explicit_loop (o : LOps X Y E D CI CF V) (pkg : PkgId) (stopenv : Opt
       locate_explicit_loop o pkg stopenv rest
 
 /--
-Julia source: base/loading.jl:518-576 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:518-576 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function locate_package_env(pkg::PkgId, stopenv::Union{String, Nothing}=nothing)::Union{Nothing,Tuple{PkgLoadSpec, String}}
     assert_havelock(require_lock)
@@ -3540,7 +3540,7 @@ def locate_package_env (o : LOps X Y E D CI CF V) (pkg : PkgId) (stopenv : Optio
   return specenv
 
 /--
-Julia source: base/loading.jl:577-598 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:577-598 @ 66a914b83c971861d1ff169732955a965a517586
 ````julia
 """
     Base.locate_package(pkg::PkgId)::Union{String, Nothing}
@@ -3576,7 +3576,7 @@ def locate_package (o : LOps X Y E D CI CF V) (pkg : PkgId) (stopenv : Option By
 /-! ## Packages resolved by the parent precompile driver -/
 
 /--
-Julia source: base/loading.jl:2866-2884 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2866-2884 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function PreresolvedTable(entries::Vector{PreresolvedPkg})
     names = Dict{Tuple{PkgId,String},PkgId}()
@@ -3615,7 +3615,7 @@ def PreresolvedTable_new (o : LOps X Y E D CI CF V) (entries : List PreresolvedP
     pinned := if e.build_id == JInt.lit .u128 0 then t.pinned else t.pinned ++ [(e.pkg, e.build_id)] }) table
 
 /--
-Julia source: base/loading.jl:2886-2891 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2886-2891 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function preresolved_table()
     table = PRERESOLVED[]
@@ -3632,7 +3632,7 @@ def preresolved_table (w : World X D CI CF) : Option PreresolvedTable :=
     if w.LOAD_PATH == table.load_path && w.depot_path == table.depot_path then some table else none
 
 /--
-Julia source: base/loading.jl:2893-2900 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2893-2900 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const NO_PINNED_BUILDS = Pair{PkgId,UInt128}[]
 
@@ -3650,7 +3650,7 @@ def pinned_builds (w : World X D CI CF) : List (PkgId × U128) :=
   | some table => table.pinned
 
 /--
-Julia source: base/loading.jl:2902-2910 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2902-2910 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # What a precompile process started from here inherits.
 function preresolved_entries()
@@ -3673,7 +3673,7 @@ def preresolved_entries (o : LOps X Y E D CI CF V) : LM o (List PreresolvedPkg) 
       { pkg, deps := [], spec := none, cachefile := none, build_id, exts := none }
 
 /--
-Julia source: base/loading.jl:599-611 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:599-611 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function locate_package_load_spec(pkg::PkgId, stopenv::Union{String, Nothing}=nothing)::Union{Nothing,PkgLoadSpec}
     @lock require_lock begin
@@ -3702,7 +3702,7 @@ def locate_package_load_spec (o : LOps X Y E D CI CF V) (pkg : PkgId) (stopenv :
   | some specenv => return some specenv.1
 
 /--
-Julia source: base/loading.jl:3293-3298 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3293-3298 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 mutable struct PkgOrigin
     path::Union{String,Nothing}
@@ -3719,7 +3719,7 @@ structure PkgOrigin (Version : Type) where
   revision : Option Bytes
 
 /--
-Julia source: base/loading.jl:3299-3299 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3299-3299 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 PkgOrigin() = PkgOrigin(nothing, nothing, nothing, nothing)
 ```
@@ -3734,7 +3734,7 @@ structure PkgOriginOps (o : LOps X Y E D CI CF V) (Version : Type) where
   set : PkgId → PkgOrigin Version → LM o Unit
 
 /--
-Julia source: base/loading.jl:612-633 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:612-633 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     pathof(m::Module)
@@ -3772,7 +3772,7 @@ def pathof {Mod : Type} (o : LOps X Y E D CI CF V) (jl_module_uuid : Mod → U64
     | some path => return some (fixup_stdlib_path path)
 
 /--
-Julia source: base/loading.jl:634-678 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:634-678 @ 66a914b83c971861d1ff169732955a965a517586
 ````julia
 """
     pkgdir(m::Module[, paths::String...])
@@ -3846,7 +3846,7 @@ def pkgdir {Mod : Type} (o : LOps X Y E D CI CF V) (moduleroot : Mod → Mod) (p
     return some (← joinpath o (path :: paths))
 
 /--
-Julia source: base/loading.jl:679-690 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:679-690 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_pkgversion_from_path(path)
     project_file = locate_project_file(path)
@@ -3874,7 +3874,7 @@ def get_pkgversion_from_path (o : LOps X Y E D CI CF V) (path : Bytes) : LM o (O
   | .inl _ => return none
 
 /--
-Julia source: base/loading.jl:691-721 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:691-721 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     pkgversion(m::Module)
@@ -3928,7 +3928,7 @@ def pkgversion {Mod : Type} (o : LOps X Y E D CI CF V) (moduleroot : Mod → Mod
   return version
 
 /--
-Julia source: base/loading.jl:722-747 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:722-747 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     pkgrevision(m::Module)
@@ -3970,7 +3970,7 @@ def pkgrevision {Mod : Type} (o : LOps X Y E D CI CF V) (moduleroot : Mod → Mo
   | some pkgorigin => return pkgorigin.revision
 
 /--
-Julia source: base/loading.jl:748-761 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:748-761 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_pkgrevision_from_env(pkg::PkgId, path::String)
     pkg.uuid === nothing && return nothing
@@ -4005,7 +4005,7 @@ def get_pkgrevision_from_env (o : LOps X Y E D CI CF V) (pkg : PkgId) (path : By
       | some entry => asStringOpt o (← tget o entry (lit "repo-rev"))
 
 /--
-Julia source: base/loading.jl:348-359 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:348-359 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ## package identification: determine unique identity of package to be loaded ##
 
@@ -4028,7 +4028,7 @@ def find_package (o : LOps X Y E D CI CF V) (arg : Bytes) : LM o (Option Bytes) 
   | some (pkg, env) => locate_package o pkg (some env)
 
 /--
-Julia source: base/loading.jl:487-488 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:487-488 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 _nothing_or_first(x) = x === nothing ? nothing : first(x)
 
@@ -4037,7 +4037,7 @@ _nothing_or_first(x) = x === nothing ? nothing : first(x)
 def _nothing_or_first {A B : Type} (x : Option (A × B)) : Option A := x.map Prod.fst
 
 /--
-Julia source: base/loading.jl:489-517 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:489-517 @ 66a914b83c971861d1ff169732955a965a517586
 ````julia
 """
     Base.identify_package(name::String)::Union{PkgId, Nothing}
@@ -4079,7 +4079,7 @@ def identify_package_String (o : LOps X Y E D CI CF V) (name : Bytes) : LM o (Op
   withLock o do return _nothing_or_first (← identify_package_env_String o name)
 
 /--
-Julia source: base/loading.jl:1440-1447 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1440-1447 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ## other code loading functionality ##
 
@@ -4109,7 +4109,7 @@ def find_source_file_installed (o : LOps X Y E D CI CF V) (path : Bytes) : LM o 
 
 -- UNTRANSLATED
 -- `init_debuginfo_source_paths` passes paths to codegen (`ccall(:jl_set_debuginfo_source_paths, …)`)
--- Source: base/loading.jl:1448-1465 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1448-1465 @ 66a914b83c971861d1ff169732955a965a517586
 -- # Let codegen map the source paths recorded in the system image (see `find_source_file`
 -- # and `fixup_stdlib_path`) onto the installed sources, so that the debug info of
 -- # JIT-compiled code refers to files that exist on this machine.
@@ -4131,7 +4131,7 @@ def find_source_file_installed (o : LOps X Y E D CI CF V) (path : Bytes) : LM o 
 -- /Source
 
 /--
-Julia source: base/loading.jl:1466-1474 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1466-1474 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function cache_file_entry(pkg::PkgId)
     uuid = pkg.uuid
@@ -4156,7 +4156,7 @@ def cache_file_entry (o : LOps X Y E D CI CF V) (pkg : PkgId) : LM o (Bytes × B
 
 
 /--
-Julia source: base/loading.jl:1843-1857 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1843-1857 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ##############
 # Extensions #
@@ -4239,7 +4239,7 @@ def ext_extensions_loop (o : LOps X Y E D CI CF V) (parent : PkgId) (totaldeps :
     ext_extensions_loop o parent totaldeps rest
 
 /--
-Julia source: base/loading.jl:1951-1980 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1951-1980 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _insert_extension_triggers(parent::PkgId, extensions::Dict{String, Any}, totaldeps::Dict{String, Any})
     for (ext, triggers) in extensions
@@ -4394,7 +4394,7 @@ def insert_extension_triggers_step (o : LOps X Y E D CI CF V) (env : Bytes) (pkg
         return r.getD false
 
 /--
-Julia source: base/loading.jl:1874-1950 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1874-1950 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function insert_extension_triggers(env::String, pkg::PkgId)::Union{Nothing,Missing}
     project_file = env_project_file(env)
@@ -4481,7 +4481,7 @@ def insert_extension_triggers_env (o : LOps X Y E D CI CF V) (env : Bytes) (pkg 
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:1858-1873 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1858-1873 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function insert_extension_triggers(pkg::PkgId)
     pkg.uuid === nothing && return
@@ -4515,7 +4515,7 @@ def insert_extension_triggers_PkgId (o : LOps X Y E D CI CF V) (pkg : PkgId) : L
 
 
 /--
-Julia source: base/loading.jl:2070-2084 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2070-2084 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct CacheFlags
     # OOICCDDP - see jl_cache_flags
@@ -4546,7 +4546,7 @@ structure CacheFlags where
 
 
 /--
-Julia source: base/loading.jl:2265-2272 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2265-2272 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct ImageTarget
     name::String
@@ -4569,7 +4569,7 @@ structure ImageTarget where
 
 
 /--
-Julia source: base/loading.jl:4070-4079 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4070-4079 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The `environment_id` Pkg records in the manifest of `project_file`: the project uuid,
 # or a generated one. Empty when there is no manifest or it predates the entry.
@@ -4595,7 +4595,7 @@ def project_environment_id (o : LOps X Y E D CI CF V) (project_file : Bytes) : L
     | _ => return []
 
 /--
-Julia source: base/loading.jl:4080-4084 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4080-4084 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compilecache_dir(pkg::PkgId)
     entrypath, entryfile = cache_file_entry(pkg)
@@ -4627,7 +4627,7 @@ structure CacheCandidateOps (o : LOps X Y E D CI CF V) where
   libdlExtension : Bytes
 
 /--
-Julia source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 ```
@@ -4636,7 +4636,7 @@ def ocachefile_from_cachefile (ops : CacheCandidateOps o) (cachefile : Bytes) : 
   ops.chopSuffix cachefile (lit ".ji") ++ lit "." ++ ops.libdlExtension
 
 /--
-Julia source: base/loading.jl:1564-1564 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1564-1564 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 cachefile_from_ocachefile(cachefile) = string(chopsuffix(cachefile, ".$(Libc.Libdl.dlext)"), ".ji")
 ```
@@ -4648,7 +4648,7 @@ def cacheBytesEndsWith (value suffix : Bytes) : Bool :=
   suffix.length ≤ value.length && value.drop (value.length - suffix.length) == suffix
 
 /--
-Julia source: base/loading.jl:1503-1503 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1503-1503 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
 ```
@@ -4663,7 +4663,7 @@ def sort_by (o : LOps X Y E D CI CF V) (candidates : CacheCandidates)
   return ⟨pkgimage, stat.mtime⟩
 
 /--
-Julia source: base/loading.jl:1504-1509 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1504-1509 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
     function sort_lt(a, b)
         if a.pkgimage != b.pkgimage
@@ -4716,7 +4716,7 @@ def cacheCandidateEntriesLoop (o : LOps X Y E D CI CF V) (ops : CacheCandidateOp
       return (path, hasPkgimage) :: remaining
 
 /--
-Julia source: base/loading.jl:1475-1496 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1475-1496 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return the cache file candidates in `depot` and whether each has a pkgimage
 # next to it, from a single directory listing without opening or stat'ing any
@@ -4752,7 +4752,7 @@ def cachefile_candidates_in_depot (o : LOps X Y E D CI CF V) (ops : CacheCandida
   cacheCandidateEntriesLoop o ops pkg dir entryFile entries usePkgimages entries
 
 /--
-Julia source: base/loading.jl:1498-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1498-1515 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Sort candidates best-first: those with a pkgimage before those without, and
 # most recently modified first within each group, so that `touch`ing a cache
@@ -4783,7 +4783,7 @@ def sort_cachefile_candidates! (o : LOps X Y E D CI CF V) (ops : CacheCandidateO
   return (← cacheCandidatePermute o candidates permutation).map Prod.fst
 
 /--
-Julia source: base/loading.jl:1517-1533 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1517-1533 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Mark a cache file as recently used, for the ordering above and for the eviction
 # in `compilecache`. Only files in the directory `compilecache` writes to are
@@ -4814,7 +4814,7 @@ def touch_cachefile (o : LOps X Y E D CI CF V) (pkg : PkgId) (path : Bytes) : LM
   tryCatch (liftL o (o.fs.touch path)) (fun _ => pure ())
 
 /--
-Julia source: base/loading.jl:1535-1537 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1535-1537 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function sorted_cachefile_candidates_in_depot(pkg::PkgId, depot::String)
     return sort_cachefile_candidates!(cachefile_candidates_in_depot(pkg, depot)...)
@@ -4826,7 +4826,7 @@ def sorted_cachefile_candidates_in_depot (o : LOps X Y E D CI CF V)
   sort_cachefile_candidates! o ops (← cachefile_candidates_in_depot o ops pkg depot)
 
 /--
-Julia source: base/loading.jl:1539-1544 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1539-1544 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Search the depot containing Sys.STDLIB first for bundled stdlibs.
 function cache_search_depots(sourcepath::String, DEPOT_PATH::typeof(DEPOT_PATH)=DEPOT_PATH)
@@ -4873,7 +4873,7 @@ def iterateCachefileCandidates (o : LOps X Y E D CI CF V)
   | [] => cachefileCandidateNextFromDepots o ops generator.iter.pkg generator.iter.depots
 
 /--
-Julia source: base/loading.jl:1546-1550 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1546-1550 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Search one depot at a time and stop enumerating once a candidate is accepted.
 function lazy_cachefile_candidates(pkg::PkgId, sourcepath::String, DEPOT_PATH::typeof(DEPOT_PATH)=DEPOT_PATH)
@@ -4897,7 +4897,7 @@ def cacheCandidatesAllDepotsLoop (o : LOps X Y E D CI CF V)
     cacheCandidatesAllDepotsLoop o ops pkg rest (candidates.reverse ++ reversed)
 
 /--
-Julia source: base/loading.jl:1552-1561 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1552-1561 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function find_all_in_cache_path(pkg::PkgId, DEPOT_PATH::typeof(DEPOT_PATH)=DEPOT_PATH)
     paths = String[]
@@ -4928,7 +4928,7 @@ def uuid_name_loop (o : LOps X Y E D CI CF V) (uuid : UUID) : List (Bytes × Val
     uuid_name_loop o uuid rest
 
 /--
-Julia source: base/loading.jl:4793-4822 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4793-4822 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Test to see if this UUID is mentioned in this `Project.toml`; either as
 # the top-level UUID (e.g. that of the project itself), as a dependency,
@@ -4983,7 +4983,7 @@ def get_uuid_name_Dict (o : LOps X Y E D CI CF V) (project : TOMLDictRef) (uuid 
   return none
 
 /--
-Julia source: base/loading.jl:4823-4827 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4823-4827 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_uuid_name(project_toml::String, uuid::UUID)
     project = parsed_toml(project_toml)
@@ -4997,7 +4997,7 @@ def get_uuid_name_String (o : LOps X Y E D CI CF V) (project_toml : Bytes) (uuid
   get_uuid_name_Dict o project uuid
 
 /--
-Julia source: base/loading.jl:4828-4837 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4828-4837 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # If we've asked for a specific UUID, this function will extract the prefs
 # for that particular UUID.  Otherwise, it returns all preferences.
@@ -5029,7 +5029,7 @@ def local_prefs_loop (o : LOps X Y E D CI CF V) (project_dir : Bytes) (pkg_name 
     local_prefs_loop o project_dir pkg_name rest
 
 /--
-Julia source: base/loading.jl:4838-4874 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4838-4874 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function collect_preferences(project_toml::String, uuid::Union{UUID,Nothing})
     # We'll return a list of dicts to be merged
@@ -5141,7 +5141,7 @@ def prefs_overrides_loop (o : LOps X Y E D CI CF V) (merged : TOMLDictRef) :
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4875-4905 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4875-4905 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     recursive_prefs_merge(base::Dict{String, Any}, overrides::Vector{Dict{String, Any}})
@@ -5195,7 +5195,7 @@ def workspace_to_root_loop (o : LOps X Y E D CI CF V) (projects : List Bytes) (p
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4906-4916 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4906-4916 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_projects_workspace_to_root(project_file)
     projects = String[project_file]
@@ -5228,7 +5228,7 @@ def prefs_env_loop (o : LOps X Y E D CI CF V) (uuid : Option UUID) (merged_prefs
     | .inl _ => prefs_env_loop o uuid merged_prefs rest
 
 /--
-Julia source: base/loading.jl:4917-4938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4917-4938 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_preferences(uuid::Union{UUID,Nothing} = nothing)
     merged_prefs = Dict{String,Any}()
@@ -5266,7 +5266,7 @@ def get_preferences (o : LOps X Y E D CI CF V) (uuid : Option UUID := none) : LM
   prefs_env_loop o uuid merged_prefs projects_to_merge_prefs.reverse
 
 /--
-Julia source: base/loading.jl:4939-4949 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4939-4949 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # This is how we keep track of who is using what preferences at compile-time
 const COMPILETIME_PREFERENCES = Dict{UUID,Set{String}}()
@@ -5283,7 +5283,7 @@ end
 -/
 -- `COMPILETIME_PREFERENCES` is `World.compiletime_preferences`, initially empty; a `Set{String}`
 -- is a duplicate-free list.
--- Source: base/loading.jl:4944-4948 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4944-4948 @ 66a914b83c971861d1ff169732955a965a517586
 def record_compiletime_preference (o : LOps X Y E D CI CF V) (uuid : UUID) (key : Bytes) : LM o Unit :=
   modifyW o fun w =>
     let pref := (w.compiletime_preferences.get uuid).getD []
@@ -5293,7 +5293,7 @@ def record_compiletime_preference (o : LOps X Y E D CI CF V) (uuid : UUID) (key 
 
 -- UNTRANSLATED
 -- `@__FILE__` is a macro whose expansion reads Julia parser source metadata.
--- Source: base/loading.jl:5505-5508 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5505-5508 @ 66a914b83c971861d1ff169732955a965a517586
 -- macro __FILE__()
 --     __source__.file === nothing && return nothing
 --     return String(__source__.file::Symbol)
@@ -5302,7 +5302,7 @@ def record_compiletime_preference (o : LOps X Y E D CI CF V) (uuid : UUID) (key 
 --
 -- UNTRANSLATED
 -- `@__DIR__` is a macro whose expansion reads Julia parser source metadata.
--- Source: base/loading.jl:5540-5544 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5540-5544 @ 66a914b83c971861d1ff169732955a965a517586
 -- macro __DIR__()
 --     __source__.file === nothing && return nothing
 --     _dirname = dirname(String(__source__.file::Symbol))
@@ -5335,7 +5335,7 @@ structure CoverageOps (o : LOps X Y E D CI CF V) where
   isDebugBuild : Bool
 
 /--
-Julia source: base/loading.jl:2119-2124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2119-2124 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The tracked paths if this process collects `@path` coverage with instrumented images.
 function current_coverage_path()
@@ -5353,7 +5353,7 @@ def current_coverage_path (o : LOps X Y E D CI CF V) (ops : CoverageOps o) :
   return some (← ops.trackedPath)
 
 /--
-Julia source: base/loading.jl:2085-2086 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2085-2086 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage) =
     CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, nothing)
@@ -5373,7 +5373,7 @@ def cacheFlagField (flags shift mask : JInt .u8) : JInt .u8 :=
   JuliaLean.base.int.and_int (JuliaLean.base.int.shrU flags shift) mask
 
 /--
-Julia source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function CacheFlags(f::UInt8, coverage::Integer=0)
     use_pkgimages = Bool(f & 1)
@@ -5398,7 +5398,7 @@ def CacheFlags_fromUInt8 (flags : JInt .u8) (coverage : JInt64 := i64 0) : Cache
     coverage_path := none }
 
 /--
-Julia source: base/loading.jl:2095-2095 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2095-2095 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 CacheFlags(f::Int) = CacheFlags(UInt8(f))
 ```
@@ -5422,7 +5422,7 @@ structure CacheFlagsOverrides where
   coverage_path : Option (Option Bytes) := none
 
 /--
-Julia source: base/loading.jl:2096-2115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2096-2115 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function CacheFlags(cf::CacheFlags=CacheFlags(ccall(:jl_cache_flags, UInt8, ()), ccall(:jl_image_coverage_config, UInt8, ()), current_coverage_path());
             use_pkgimages::Union{Nothing,Bool}=nothing,
@@ -5469,7 +5469,7 @@ def CacheFlags_withOptions (o : LOps X Y E D CI CF V) (runtime : CacheFlagsRunti
            coverage_path := coveragePath }
 
 /--
-Julia source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
     CacheFlags(CacheFlags(f, coverage); coverage_path)
@@ -5481,7 +5481,7 @@ def CacheFlags_fromUInt8_path (o : LOps X Y E D CI CF V) (flags : JInt .u8)
   return {cacheFlags with coverage_path := if coverage == i64 0 then none else coveragePath}
 
 /--
-Julia source: base/loading.jl:2126-2126 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2126-2126 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const DefaultCacheFlags = CacheFlags(use_pkgimages=true, debug_level=isdebugbuild() ? 2 : 1, check_bounds=0, inline=true, opt_level=2, coverage=0)
 ```
@@ -5497,7 +5497,7 @@ def defaultCacheFlags (o : LOps X Y E D CI CF V) (ops : CoverageOps o) : CacheFl
 
 
 /--
-Julia source: base/loading.jl:2128-2136 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2128-2136 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _cacheflag_to_uint8(cf::CacheFlags)::UInt8
     f = UInt8(0)
@@ -5524,7 +5524,7 @@ def _cacheflag_to_uint8 (o : LOps X Y E D CI CF V) (ops : CoverageOps o)
   ops.convertUInt8 f
 
 /--
-Julia source: base/loading.jl:2150-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2150-2157 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Image instrumentation is independent of the collecting process's scope, but a
 # tracked path is kept so that workers accept the same plain dependency images.
@@ -5547,7 +5547,7 @@ def coverage_cache_options (_o : LOps X Y E D CI CF V) (cf : CacheFlags) : List 
     [lit "--code-coverage=" ++ scope, lit "--code-coverage-mode=" ++ mode]
 
 /--
-Julia source: base/loading.jl:2159-2162 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2159-2162 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Whether a cache with instrumentation `actual` serves `requested`.
 function match_cache_coverage(requested::CacheFlags, actual::CacheFlags)
@@ -5560,7 +5560,7 @@ def match_cache_coverage (o : LOps X Y E D CI CF V) (ops : CoverageOps o)
   ops.matchCacheCoverage (← ops.convertUInt8 requested.coverage) (← ops.convertUInt8 actual.coverage)
 
 /--
-Julia source: base/loading.jl:2176-2180 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2176-2180 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Whether this process collects coverage for `requested`, so that the runtime may
 # load the plain caches accepted for it.
@@ -5578,7 +5578,7 @@ def is_current_coverage_request (o : LOps X Y E D CI CF V) (ops : CoverageOps o)
     return requested.coverage == JInt.wrap .i64 (← ops.imageCoverageConfig).val
 
 /--
-Julia source: base/loading.jl:2182-2184 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2182-2184 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The runtime only loads plain caches that were accepted for path coverage.
 accept_plain_coverage_cache(build_id::UInt128) =
@@ -5590,7 +5590,7 @@ def accept_plain_coverage_cache (o : LOps X Y E D CI CF V) (ops : CoverageOps o)
   ops.acceptPlainCoverageCache (JInt.wrap .u64 (buildId.val / (2^64))) (JInt.wrap .u64 (buildId.val % (2^64)))
 
 /--
-Julia source: base/loading.jl:2185-2186 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2185-2186 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 plain_coverage_cache_accepted(build_id::UInt128) =
     @ccall(jl_coverage_plain_image_accepted(((build_id >> 64) % UInt64)::UInt64, (build_id % UInt64)::UInt64)::Cint) != 0
@@ -5602,7 +5602,7 @@ def plain_coverage_cache_accepted (o : LOps X Y E D CI CF V) (ops : CoverageOps 
     (JInt.wrap .u64 (buildId.val % (2^64)))
 
 /--
-Julia source: base/loading.jl:2188-2190 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2188-2190 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Whether `path` lies under `tracked`, as coverage selects files.
 path_is_tracked(path::String, tracked::String) =
@@ -5646,7 +5646,7 @@ def tracked_file_loop (o : LOps X Y E D CI CF V) (ops : CoverageOps o) (tracked 
     tracked_file_loop o ops tracked rest
 
 /--
-Julia source: base/loading.jl:2192-2219 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2192-2219 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The sources of the system image, whose code package images can inline: Base and
 # the Compiler name their files relative to the installed sources, other modules as
@@ -5688,7 +5688,7 @@ def tracked_path_overlaps_sysimage (o : LOps X Y E D CI CF V) (ops : CoverageOps
     tracked_file_loop o ops tracked files
 
 /--
-Julia source: base/loading.jl:2164-2174 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2164-2174 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Path coverage can use a plain cache whose own sources, dependencies (pinned by build
 # id and checked the same way), and system image sources are all untracked. Source
@@ -5715,7 +5715,7 @@ def can_use_plain_coverage_cache (o : LOps X Y E D CI CF V) (ops : CoverageOps o
 structure CacheFlagTextOps (o : LOps X Y E D CI CF V) where
   intString : JInt64 → Bytes
 /--
-Julia source: base/loading.jl:2138-2148 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2138-2148 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function translate_cache_flags(cacheflags::CacheFlags, defaultflags::CacheFlags)
     opts = String[]
@@ -5787,20 +5787,20 @@ def cacheReasonDescriptions : AMap Bytes (CacheReasonCategory × Bytes) :=
 def depLoadedIncompatiblePrefix : Bytes := lit "dep_loaded_incompatible:"
 
 /--
-Julia source: base/loading.jl:5032-5034 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5032-5034 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function record_reason(reasons::Dict{Symbol,Int}, reason::Symbol)
     reasons[reason] = get(reasons, reason, 0) + 1
 end
 ```
 -/
--- Source: base/loading.jl:5032-5034 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5032-5034 @ 66a914b83c971861d1ff169732955a965a517586
 def record_reason (reasons : AMap Bytes JInt64) (reason : Bytes) : AMap Bytes JInt64 × JInt64 :=
   let count := JuliaLean.base.int.add_int ((reasons.get reason).getD (i64 0)) (i64 1)
   (reasons.set reason count, count)
 
 /--
-Julia source: base/loading.jl:5035-5035 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5035-5035 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 record_reason(::Nothing, ::Symbol) = nothing
 ```
@@ -5809,7 +5809,7 @@ record_reason(::Nothing, ::Symbol) = nothing
 def record_reason_nothing (_reason : Bytes) : Unit := ()
 
 /--
-Julia source: base/loading.jl:5073-5082 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5073-5082 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function reject_reason(key::Symbol)
     reason = get(CACHE_REJECT_REASONS, key, nothing)
@@ -5841,7 +5841,7 @@ structure ReasonTextOps (o : LOps X Y E D CI CF V) where
   debug : Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:5084-5107 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5084-5107 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function list_reasons(reasons::Dict{Symbol,Int}; full::Bool=false)
     isempty(reasons) && return ""
@@ -5892,7 +5892,7 @@ def list_reasons (o : LOps X Y E D CI CF V) (text : ReasonTextOps o)
   return []
 
 /--
-Julia source: base/loading.jl:5108-5108 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5108-5108 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 list_reasons(::Nothing; full::Bool=false) = ""
 ```
@@ -5901,7 +5901,7 @@ list_reasons(::Nothing; full::Bool=false) = ""
 def list_reasons_nothing (_full : Bool := false) : Bytes := []
 
 /--
-Julia source: base/loading.jl:5132-5132 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5132-5132 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 pkg_log_name(ext::PkgId, parent::PkgId) = "$(pkg_log_name(parent)) → $(ext.name)"
 ```
@@ -5910,7 +5910,7 @@ def pkg_log_name_extension (parentName : Bytes) (ext : PkgId) : Bytes :=
   parentName ++ lit " → " ++ ext.name
 
 /--
-Julia source: base/loading.jl:5134-5140 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5134-5140 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function in_package_store(path::String)
     for depot in DEPOT_PATH
@@ -5928,7 +5928,7 @@ def in_package_store (o : LOps X Y E D CI CF V) (path : Bytes) : LM o Bool := do
   return false
 
 /--
-Julia source: base/loading.jl:5142-5143 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5142-5143 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Check for stdlibs bundled with this Julia build.
 in_stdlib(path::String) = startswith(path, joinpath(Sys.STDLIB, ""))
@@ -5938,21 +5938,21 @@ def in_stdlib (o : LOps X Y E D CI CF V) (path : Bytes) : LM o Bool := do
   startswith o path (← joinpath o [o.STDLIB, []])
 
 /--
-Julia source: base/loading.jl:5207-5209 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5207-5209 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function cache_edition(ver::Tuple{Int, Int})
     UInt8(clamp(ver[2] - 13, 0, 255))
 end
 ```
 -/
--- Source: base/loading.jl:5207-5209 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5207-5209 @ 66a914b83c971861d1ff169732955a965a517586
 def cache_edition (version : JInt64 × JInt64) : JInt .u8 :=
   let difference := JuliaLean.base.int.sub version.2 (i64 13)
   let clamped := if difference.val < 0 then 0 else if difference.val > 255 then 255 else difference.val
   JInt.wrap .u8 clamped
 
 /--
-Julia source: base/loading.jl:5214-5214 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5214-5214 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 toml_egal(@nospecialize(A), @nospecialize(B)) = A === B
 ```
@@ -5960,7 +5960,7 @@ toml_egal(@nospecialize(A), @nospecialize(B)) = A === B
 def toml_egal_identity {A : Type} (egal : A → A → Bool) (a b : A) : Bool := egal a b
 
 /--
-Julia source: base/loading.jl:5216-5225 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5216-5225 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 
 # Restrict these methods to the container types produced by the TOML parser, so that
@@ -5983,7 +5983,7 @@ def toml_egal_array {A B Elem : Type} (o : LOps X Y E D CI CF V)
   return true
 
 /--
-Julia source: base/loading.jl:5227-5234 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5227-5234 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function toml_egal(A::Dict{String,Any}, B::Dict{String,Any})
     length(A) != length(B) && return false
@@ -6021,7 +6021,7 @@ structure ImageIOOps (o : LOps X Y E D CI CF V) (Stream : Type) where
   reflectCloneTargets : LM o Bytes
 
 /--
-Julia source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2274-2287 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function parse_image_target(io::IO)
     flags = read(io, Int32)
@@ -6065,7 +6065,7 @@ def parse_image_targets_loop {Stream : Type} (o : LOps X Y E D CI CF V)
     return target :: rest
 
 /--
-Julia source: base/loading.jl:2289-2297 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2289-2297 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function parse_image_targets(targets::Vector{UInt8})
     io = IOBuffer(targets)
@@ -6086,7 +6086,7 @@ def parse_image_targets {Stream : Type} (o : LOps X Y E D CI CF V)
   parse_image_targets_loop o ops io count.val.toNat
 
 /--
-Julia source: base/loading.jl:2299-2302 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2299-2302 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function current_image_targets()
     targets = @ccall jl_reflect_clone_targets()::Vector{UInt8}
@@ -6107,7 +6107,7 @@ structure LoadingShowOps (o : LOps X Y E D CI CF V) (IO : Type) where
   showOptionString : IO → Option Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function show(io::IO, cf::CacheFlags)
     print(io, "CacheFlags(")
@@ -6153,7 +6153,7 @@ def show_cache_flags {IO : Type} (o : LOps X Y E D CI CF V)
   ops.printText io (lit ")")
 
 /--
-Julia source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function show(io::IO, it::ImageTarget)
     print(io, it.name)
@@ -6252,7 +6252,7 @@ def cacheFlagInteger {Leaf : Type} (o : LOps X Y E D CI CF V) (ops : CacheFlagPa
   | some value => return some (← ops.integerValue value)
 
 /--
-Julia source: base/loading.jl:2243-2263 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2243-2263 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function Base.parse(::Type{CacheFlags}, s::AbstractString)
     e = Meta.parse(s)
@@ -6321,7 +6321,7 @@ structure CachePathOps (o : LOps X Y E D CI CF V) where
   mkpath : Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:4085-4111 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4085-4111 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compilecache_path(pkg::PkgId, prefs_blob::String; flags::CacheFlags=CacheFlags(), project::String=something(Base.active_project(), ""),
                            environment_id::String=project_environment_id(project))::String
@@ -6392,7 +6392,7 @@ def compilecache_path (o : LOps X Y E D CI CF V) (pathOps : CachePathOps o)
     abspath2 o cachePath filename
 
 /--
-Julia source: base/loading.jl:4994-4997 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4994-4997 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The preferences blob is only known after precompilation so just assume no preferences.
 # Also ignore the active project, which means that if all other conditions are equal,
@@ -6415,7 +6415,7 @@ structure CloneTargetOps (o : LOps X Y E D CI CF V) (Reason : Type) where
   checkPkgimageClones : Bytes → LM o (Option Reason)
 
 /--
-Julia source: base/loading.jl:4982-4987 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4982-4987 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function check_clone_targets(clone_targets)
     rejection_reason = ccall(:jl_check_pkgimage_clones, Any, (Ptr{Cchar},), clone_targets)
@@ -6531,7 +6531,7 @@ structure CacheIOOps (o : LOps X Y E D CI CF V) (Stream : Type) where
   logDebug : Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:4314-4365 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4314-4365 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const JI_FLAG_INCREMENTAL::UInt32 = 1 << 0
 const JI_FLAG_SPLIT::UInt32 = 1 << 1
@@ -6602,7 +6602,7 @@ def JIHeader.isSplit (header : JIHeader) : Bool :=
   JuliaLean.base.int.and_int header.flags JI_FLAG_SPLIT != JInt.lit .u32 0
 
 /--
-Julia source: base/loading.jl:4366-4366 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4366-4366 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 isvalid_file_crc(f::IOStream) = (_crc32c(seekstart(f), filesize(f) - 4) == read(f, UInt32))
 ```
@@ -6616,7 +6616,7 @@ def isvalid_file_crc {Stream : Type} (o : LOps X Y E D CI CF V)
   return actual == expected
 
 /--
-Julia source: base/loading.jl:4368-4374 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4368-4374 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isvalid_pkgimage_crc(f::IOStream, ocachefile::String)
     seekstart(f) # TODO necessary
@@ -6636,7 +6636,7 @@ def isvalid_pkgimage_crc {Stream : Type} (o : LOps X Y E D CI CF V)
   return expected == (← ops.crc32cPath ocachefile (JInt.lit .u32 0))
 
 /--
-Julia source: base/loading.jl:4380-4380 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4380-4380 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 file_identity(st::StatStruct) = (Float64(st.device), Float64(st.inode), Float64(st.size), st.mtime, st.ctime)
 ```
@@ -6647,7 +6647,7 @@ def file_identity {Stream : Type} (ops : CacheIOOps o Stream) (st : CacheFileSta
     JuliaLean.base.float.reinterpret_Unsigned_Float64 st.ctime⟩
 
 /--
-Julia source: base/loading.jl:4382-4385 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4382-4385 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function checksum_key(io::IOStream, ocachefile::Union{Nothing, String})
     oid = ocachefile === nothing ? ntuple(_ -> 0.0, 5) : file_identity(stat(ocachefile))
@@ -6670,7 +6670,7 @@ def recordReasonMaybe (reasons : Option (AMap Bytes JInt64)) (reason : Bytes) :
   reasons.map fun dict => (record_reason dict reason).1
 
 /--
-Julia source: base/loading.jl:4389-4402 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4389-4402 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function checksums_invalid(io::IOStream, cachefile::String, ocachefile::Union{Nothing, String}, reasons; split_checksums::Bool=true)
     split_checksums || ocachefile === nothing || return false
@@ -6707,7 +6707,7 @@ structure CacheHeaderIncludeOps (o : LOps X Y E D CI CF V) (Module : Type) where
   pkgIdOfModule : Module → LM o PkgId
 
 /--
-Julia source: base/loading.jl:4468-4470 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4468-4470 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function CacheHeaderIncludes(dep_tuple::Tuple{Module, String, UInt64, UInt32, Float64})
     return CacheHeaderIncludes(PkgId(dep_tuple[1]), dep_tuple[2:end]..., String[], nothing)
@@ -6742,7 +6742,7 @@ def normalizeDepotLoop (o : LOps X Y E D CI CF V) :
     return depot :: (← normalizeDepotLoop o rest)
 
 /--
-Julia source: base/loading.jl:4482-4493 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4482-4493 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function normalize_depots_for_relocation()
     depots = String[]
@@ -6761,7 +6761,7 @@ end
 def normalize_depots_for_relocation (o : LOps X Y E D CI CF V) : LM o (List Bytes) := do
   normalizeDepotLoop o (← getW o).depot_path
 /--
-Julia source: base/loading.jl:4472-4480 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4472-4480 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function replace_depot_path(path::AbstractString, depots::Vector{String}=normalize_depots_for_relocation())
     for depot in depots
@@ -6783,7 +6783,7 @@ def replace_depot_path (o : LOps X Y E D CI CF V) (path : Bytes)
 
 
 /--
-Julia source: base/loading.jl:4495-4497 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4495-4497 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function restore_depot_path(path::AbstractString, depot::AbstractString)
     replace(path, r"^@depot" => depot; count=1)
@@ -6808,7 +6808,7 @@ def resolveDepotLoop {Stream : Type} (o : LOps X Y E D CI CF V) (ops : CacheIOOp
     resolveDepotLoop o ops includePath rest
 
 /--
-Julia source: base/loading.jl:4499-4515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4499-4515 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 resolve_depot(inc::AbstractString, hint::Union{String, Nothing}=nothing) = resolve_depot_stat(inc, hint)[1]
 
@@ -6863,7 +6863,7 @@ def readModuleListLoop {Stream : Type} (o : LOps X Y E D CI CF V)
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4517-4529 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4517-4529 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function read_module_list(f::IO, has_buildid_hi::Bool)
     modules = Vector{Pair{PkgId, UInt128}}()
@@ -6905,7 +6905,7 @@ def sourceTextFilesLoop {Stream : Type} (o : LOps X Y E D CI CF V)
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4779-4791 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4779-4791 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function srctext_files(f::IO, srctextpos::Int64, includes::Vector{CacheHeaderIncludes})
     files = Set{String}()
@@ -6995,7 +6995,7 @@ def readCacheDependenciesLoop {Stream : Type} (o : LOps X Y E D CI CF V)
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4531-4595 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4531-4595 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _parse_cache_header(f::IO, cachefile::AbstractString)
     flags = CacheFlags(read(f, UInt8), read(f, UInt8))
@@ -7212,7 +7212,7 @@ def rebuildCacheIncludes (all sourceIncludes dependencyIncludes : IndexedCacheIn
     resolved :: rebuildCacheIncludes rest sourceIncludes dependencyIncludes
 
 /--
-Julia source: base/loading.jl:4597-4699 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4597-4699 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function parse_cache_header(f::IO, cachefile::AbstractString)
     modules, (includes, srcfiles, requires), required_modules,
@@ -7373,7 +7373,7 @@ def withValidCacheHeader {Stream α : Type} (o : LOps X Y E D CI CF V)
     body stream) (ops.close stream)
 
 /--
-Julia source: base/loading.jl:4701-4710 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4701-4710 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function parse_cache_header(cachefile::String, flags::Ref{UInt32}=Ref{UInt32}())
     io = open(cachefile, "r")
@@ -7401,7 +7401,7 @@ def parse_cache_header_file {Stream : Type} (o : LOps X Y E D CI CF V)
   withValidCacheHeader o ops cachefile (fun stream => parse_cache_header o ops stream cachefile)
 
 /--
-Julia source: base/loading.jl:4712-4712 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4712-4712 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 preferences_blob(f::IO, cachefile::AbstractString) = parse_cache_header(f, cachefile)[5]
 ```
@@ -7411,7 +7411,7 @@ def preferences_blob_stream {Stream : Type} (o : LOps X Y E D CI CF V)
   return (← parse_cache_header o ops stream cachefile).preferencesBlob
 
 /--
-Julia source: base/loading.jl:4713-4723 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4713-4723 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function preferences_blob(cachefile::String)
     io = open(cachefile, "r")
@@ -7431,7 +7431,7 @@ def preferences_blob_file {Stream : Type} (o : LOps X Y E D CI CF V)
   withValidCacheHeader o ops cachefile (fun stream => preferences_blob_stream o ops stream cachefile)
 
 /--
-Julia source: base/loading.jl:4725-4728 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4725-4728 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function cache_dependencies(f::IO, cachefile::AbstractString)
     _, (includes, _, _), modules, _... = parse_cache_header(f, cachefile)
@@ -7446,7 +7446,7 @@ def cache_dependencies_stream {Stream : Type} (o : LOps X Y E D CI CF V)
   return (parsed.requiredModules, parsed.includes.map (·.filename))
 
 /--
-Julia source: base/loading.jl:4730-4738 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4730-4738 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function cache_dependencies(cachefile::String)
     io = open(cachefile, "r")
@@ -7501,7 +7501,7 @@ def readDependencySourceLoop {Stream : Type} (o : LOps X Y E D CI CF V)
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4746-4767 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4746-4767 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _read_dependency_src(io::IO, filename::AbstractString, includes::Vector{CacheHeaderIncludes}=CacheHeaderIncludes[])
     while !eof(io)
@@ -7533,7 +7533,7 @@ def _read_dependency_src {Stream : Type} (o : LOps X Y E D CI CF V)
   readDependencySourceLoop o ops stream filename includes
 
 /--
-Julia source: base/loading.jl:4740-4744 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4740-4744 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function read_dependency_src(io::IO, cachefile::AbstractString, filename::AbstractString)
     _, (includes, _, _), _, srctextpos, _, _, _ = parse_cache_header(io, cachefile)
@@ -7549,7 +7549,7 @@ def read_dependency_src_stream {Stream : Type} (o : LOps X Y E D CI CF V)
   _read_dependency_src o ops stream filename parsed.includes
 
 /--
-Julia source: base/loading.jl:4769-4777 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4769-4777 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function read_dependency_src(cachefile::String, filename::AbstractString)
     io = open(cachefile, "r")
@@ -7582,7 +7582,7 @@ def tryCatchL (o : LOps X Y E D CI CF V) {α : Type}
     | .error err => ExceptT.run (handler err)
 
 /--
-Julia source: base/loading.jl:4405-4435 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4405-4435 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function checksums_invalid(cachefile::String, ocachefile::Union{Nothing, String}, id_build::UInt128, reasons;
                            unverified::Union{Nothing, Set{String}}=nothing, split_checksums::Bool=true)
@@ -7656,7 +7656,7 @@ def checksums_invalid_file {Stream : Type} (o : LOps X Y E D CI CF V)
       return (invalid, reasons, some unverifiedFiles)) (ops.close stream)
 
 /--
-Julia source: base/loading.jl:4438-4455 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4438-4455 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function checksums_valid_now(cachefile::String)
     try
@@ -7704,7 +7704,7 @@ end
 `loaded_precompiles`, and `loaded_modules_order` globals. Module UUIDs, names, root
 identity, `===`, `is_root_module`, output generation, and package identification come
 from their Base/runtime interfaces. `jl_module_uuid` and `jl_module_build_id` are
-defined in `src/module.c:2524-2525`. -/
+defined in `src/module.c:2596-2597`. -/
 structure ModuleRegistryOps (o : LOps X Y E D CI CF V) (Mod : Type) where
   moduleUuid : Mod → U64 × U64
   moduleName : Mod → Bytes
@@ -7728,7 +7728,7 @@ structure ModuleRegistryOps (o : LOps X Y E D CI CF V) (Mod : Type) where
   identifyPackage : Mod → Bytes → LM o (Option PkgId)
 
 /--
-Julia source: base/loading.jl:3306-3306 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3306-3306 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 root_module_key(m::Module) = PkgId(m)
 ```
@@ -7737,14 +7737,14 @@ def root_module_key {Mod : Type} (ops : ModuleRegistryOps o Mod) (m : Mod) : Pkg
   JuliaLean.base.pkgid.PkgId_Module ops.moduleUuid
     (fun module => ops.moduleName (ops.moduleroot module)) m
 /--
-Julia source: base/loading.jl:3318-3321 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3318-3321 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function module_build_id(m::Module)
     hi, lo = ccall(:jl_module_build_id, NTuple{2,UInt64}, (Any,), m)
     return (UInt128(hi) << 64) | lo
 end
 ```
-The C call returns the module's build-ID words (`src/module.c:2524`).
+The C call returns the module's build-ID words (`src/module.c:2596`).
 -/
 def module_build_id {Mod : Type} (o : LOps X Y E D CI CF V)
     (ops : ModuleRegistryOps o Mod) (m : Mod) : LM o U128 := do
@@ -7762,7 +7762,7 @@ def maybeLoadedPrecompileLoop {Mod : Type} (o : LOps X Y E D CI CF V)
       maybeLoadedPrecompileLoop o ops buildid rest
 
 /--
-Julia source: base/loading.jl:3308-3316 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3308-3316 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function maybe_loaded_precompile(key::PkgId, buildid::UInt128)
     @lock require_lock begin
@@ -7784,7 +7784,7 @@ def maybe_loaded_precompile {Mod : Type} (o : LOps X Y E D CI CF V)
 
 
 /--
-Julia source: base/loading.jl:3323-3342 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3323-3342 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @constprop :none function register_root_module(m::Module)
     # n.b. This is called from C after creating a new module in `Base.__toplevel__`,
@@ -7823,7 +7823,7 @@ def register_root_module {Mod : Type} (o : LOps X Y E D CI CF V)
     ops.pushLoadedModulesOrder m
   ops.setLoadedModule key m
 /--
-Julia source: base/loading.jl:3375-3375 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3375-3375 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 maybe_root_module(key::PkgId) = @lock require_lock get(loaded_modules, key, nothing)
 ```
@@ -7833,7 +7833,7 @@ def maybe_root_module {Mod : Type} (o : LOps X Y E D CI CF V)
   return ← ops.loadedModule key
 
 /--
-Julia source: base/loading.jl:3346-3350 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3346-3350 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function register_reused_module(m::Module)
     maybe_root_module(PkgId(m)) === nothing || return false
@@ -7850,7 +7850,7 @@ def register_reused_module {Mod : Type} (o : LOps X Y E D CI CF V)
   return true
 
 /--
-Julia source: base/loading.jl:3352-3354 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3352-3354 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 register_root_module(Core)
 register_root_module(Base)
@@ -7864,7 +7864,7 @@ def register_builtin_modules {Mod : Type} (o : LOps X Y E D CI CF V)
   register_root_module o ops main
 
 /--
-Julia source: base/loading.jl:3356-3364 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3356-3364 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # This is used as the current module when loading top-level modules.
 # It has the special behavior that modules evaluated in it get added
@@ -7887,7 +7887,7 @@ structure TopLevelRuntimeOps (o : LOps X Y E D CI CF V) (Mod : Type) where
   setSyntaxVersion : JInt .u8 → LM o Unit
 
 /--
-Julia source: base/loading.jl:3368-3368 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3368-3368 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 root_module(key::PkgId) = @lock require_lock loaded_modules[key]
 ```
@@ -7904,7 +7904,7 @@ def root_module_by_key {Mod : Type} (o : LOps X Y E D CI CF V)
     | none => throwL o (.keyErrorPkgId key)) key
 
 /--
-Julia source: base/loading.jl:3369-3373 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3369-3373 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function root_module(where::Module, name::Symbol)
     key = identify_package(where, String(name))
@@ -7920,7 +7920,7 @@ def root_module_from_module {Mod : Type} (o : LOps X Y E D CI CF V)
   | none => throwL o (.keyErrorSymbol name)
 
 /--
-Julia source: base/loading.jl:3374-3374 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3374-3374 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 root_module_exists(key::PkgId) = @lock require_lock haskey(loaded_modules, key)
 ```
@@ -7936,7 +7936,7 @@ def root_module_exists {Mod : Type} (o : LOps X Y E D CI CF V)
 
 
 /--
-Julia source: base/loading.jl:3377-3377 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3377-3377 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 loaded_modules_array() = @lock require_lock copy(loaded_modules_order)
 ```
@@ -7946,7 +7946,7 @@ def loaded_modules_array {Mod : Type} (o : LOps X Y E D CI CF V)
   return ← ops.loadedModulesOrder
 
 /--
-Julia source: base/loading.jl:3381-3389 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3381-3389 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function unreference_module(key::PkgId)
     @lock require_lock begin
@@ -7964,7 +7964,7 @@ def unreference_module {Mod : Type} (o : LOps X Y E D CI CF V)
   let _ ← ops.popLoadedModule key
 
 /--
-Julia source: base/loading.jl:3392-3402 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3392-3402 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function set_pkgorigin_version_path(pkg::PkgId, path::String)
     assert_havelock(require_lock)
@@ -8028,7 +8028,7 @@ def findLastPathPartIndex (needle : Bytes) : List Bytes → Option Nat
     | none => if part == needle then some 0 else none
 
 /--
-Julia source: base/loading.jl:1697-1715 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1697-1715 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function extension_parent_name(M::Module)
     rootmodule = moduleroot(M)
@@ -8075,7 +8075,7 @@ def extension_parent_name {Mod : Type} (o : LOps X Y E D CI CF V)
         return ← tget o project (lit "name")
 
 /--
-Julia source: base/loading.jl:1653-1675 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1653-1675 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function print_time_imports_report(
         mod::Module,
@@ -8132,7 +8132,7 @@ def print_time_imports_report {Mod IO Color : Type} (o : LOps X Y E D CI CF V)
   ops.println ops.stdout
 
 /--
-Julia source: base/loading.jl:1676-1694 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1676-1694 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function print_time_imports_report_init(
         mod::Module, i::Int=1,
@@ -8190,7 +8190,7 @@ structure ModuleInitOps (o : LOps X Y E D CI CF V) (Mod Reports : Type) where
 def u64SubWrap (a b : U64) : U64 := JInt.wrap .u64 (a.val - b.val)
 
 /--
-Julia source: base/loading.jl:1750-1773 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1750-1773 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function run_module_init(mod::Module, i::Int=1, init_reports=nothing)
     # `i` informs ordering for the `@time_imports` report formatting.
@@ -8217,7 +8217,7 @@ function run_module_init(mod::Module, i::Int=1, init_reports=nothing)
     end
 end
 ```
-`jl_init_restored_module` runs the module initializer (`src/module.c:2574-2577`).
+`jl_init_restored_module` runs the module initializer (`src/module.c:2646-2649`).
 -/
 def run_module_init {Mod Reports IO Color : Type} (o : LOps X Y E D CI CF V)
     (ops : ModuleInitOps o Mod Reports) (timeOps : TimeImportsOps o Mod IO Color)
@@ -8260,7 +8260,7 @@ def runModuleInitLoop {Mod Reports IO Color : Type} (o : LOps X Y E D CI CF V)
     runModuleInitLoop o ops timeOps rest (index + 1) reports
 
 /--
-Julia source: base/loading.jl:1717-1748 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1717-1748 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function register_restored_modules(sv::SimpleVector, pkg::PkgId, path::String; init_reports=nothing)
     # This function is also used by PkgCacheInspector.jl
@@ -8371,7 +8371,7 @@ structure IncludeSerializedOps (o : LOps X Y E D CI CF V)
   initReportValues : Reports → LM o (List (Mod × JInt64 × U64 × U64 × U64))
 
 /--
-Julia source: base/loading.jl:1575-1648 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1575-1648 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _include_from_serialized(pkg::PkgId, path::String, ocachepath::Union{Nothing, String}, depmods::Vector{Any}; register::Bool=true)
     assert_havelock(require_lock)
@@ -8548,7 +8548,7 @@ structure CacheFetchOps (o : LOps X Y E D CI CF V) (Hook : Type) where
   logDebugFailure : PkgId → LErr E → LM o Unit
 
 /--
-Julia source: base/loading.jl:1825-1840 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1825-1840 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function maybe_fetch_cache(pkg::PkgId, sourcepath::String)
     h = CACHE_FETCH_HOOK[]
@@ -8589,7 +8589,7 @@ def maybe_fetch_cache {Hook : Type} (o : LOps X Y E D CI CF V)
 
 
 /--
-Julia source: base/loading.jl:2061-2065 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2061-2065 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_extension(parentid::PkgId, ext::Symbol)
     parentid.uuid === nothing && return nothing
@@ -8608,7 +8608,7 @@ def get_extension_pkgid {Mod : Type} (o : LOps X Y E D CI CF V)
       (uuid5 o uuid extension) extension
     maybe_root_module o ops extensionId
 /--
-Julia source: base/loading.jl:2060-2060 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2060-2060 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 get_extension(parent::Module, ext::Symbol) = get_extension(PkgId(parent), ext)
 ```
@@ -8631,7 +8631,7 @@ structure PrecompilableErrorPrintOps (o : LOps X Y E D CI CF V) (IO : Type) wher
   printText : IO → Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function show(io::IO, ex::PrecompilableError)
     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
@@ -8643,7 +8643,7 @@ def show_precompilable_error {IO : Type} (o : LOps X Y E D CI CF V)
   ops.printText io (lit "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 
 /--
-Julia source: base/loading.jl:3046-3046 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3046-3046 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 precompilableerror(ex::PrecompilableError) = true
 ```
@@ -8652,7 +8652,7 @@ precompilableerror(ex::PrecompilableError) = true
 def precompilableerror_precompilable (_ex : PrecompilableError) : Bool := true
 
 /--
-Julia source: base/loading.jl:3047-3047 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3047-3047 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 ```
@@ -8662,7 +8662,7 @@ def precompilableerror_wrapped {Exception : Type}
   classify ex.error
 
 /--
-Julia source: base/loading.jl:3048-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3048-3048 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 precompilableerror(@nospecialize ex) = false
 ```
@@ -8671,7 +8671,7 @@ precompilableerror(@nospecialize ex) = false
 def precompilableerror_other {Exception : Type} (_ex : Exception) : Bool := false
 
 /--
-Julia source: base/loading.jl:3050-3063 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3050-3063 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Call __precompile__(false) at the top of a file to prevent it from being precompiled (false)
 """
@@ -8710,7 +8710,7 @@ def joinPkgStrings : List Bytes → Bytes
       if rest.isEmpty then value else value ++ lit "," ++ joinPkgStrings rest
 
 /--
-Julia source: base/loading.jl:3941-3941 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3941-3941 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 _pkg_str(_pkg::PkgId) = (_pkg.uuid === nothing) ? "Base.PkgId($(repr(_pkg.name)))" : "Base.PkgId(Base.UUID(\"$(_pkg.uuid)\"), $(repr(_pkg.name)))"
 ```
@@ -8724,7 +8724,7 @@ def pkg_str_pkgid {Vector Pair Value : Type} (o : LOps X Y E D CI CF V)
       return lit "Base.PkgId(Base.UUID(\"" ++ ops.uuidString uuid ++ lit "\"), " ++ name ++ lit ")"
 
 /--
-Julia source: base/loading.jl:3942-3942 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3942-3942 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 _pkg_str(_pkg::Vector) = sprint(show, eltype(_pkg); context = :module=>nothing) * "[" * join(map(_pkg_str, _pkg), ",") * "]"
 ```
@@ -8739,7 +8739,7 @@ def pkg_str_vector {Vector Pair Value : Type} (o : LOps X Y E D CI CF V)
   return elementType ++ lit "[" ++ joinPkgStrings rendered ++ lit "]"
 
 /--
-Julia source: base/loading.jl:3943-3943 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3943-3943 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 _pkg_str(_pkg::Pair{PkgId}) = _pkg_str(_pkg.first) * " => " * repr(_pkg.second)
 ```
@@ -8750,7 +8750,7 @@ def pkg_str_pair {Vector Pair Value : Type} (o : LOps X Y E D CI CF V)
   return (← pkg_str_pkgid o ops pkg) ++ lit " => " ++ (← ops.renderValue value)
 
 /--
-Julia source: base/loading.jl:3944-3944 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3944-3944 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 _pkg_str(_pkg::Nothing) = "nothing"
 ```
@@ -8759,7 +8759,7 @@ _pkg_str(_pkg::Nothing) = "nothing"
 def pkg_str_nothing (_nothing : Unit := ()) : Bytes := lit "nothing"
 
 /--
-Julia source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function check_package_module_loaded_error(pkg)
     # match compilecache error type for non-125 errors
@@ -8778,7 +8778,7 @@ structure PkgLogOps (o : LOps X Y E D CI CF V) where
   reprPlainPkg : PkgId → LM o Bytes
 
 /--
-Julia source: base/loading.jl:5113-5131 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5113-5131 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function pkg_log_name(pkg::PkgId)
     triggers = get(EXT_PRIMED, pkg, nothing)
@@ -8840,7 +8840,7 @@ structure SourceMacroOps (o : LOps X Y E D CI CF V) where
   pwd : LM o Bytes
 
 /--
-Julia source: base/loading.jl:5497-5508 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5497-5508 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     @__FILE__ -> String
@@ -8856,14 +8856,14 @@ macro __FILE__()
 end
 ```
 -/
--- Source: base/loading.jl:5505-5508 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5505-5508 @ 66a914b83c971861d1ff169732955a965a517586
 def macro_FILE (sourceFile : Option Bytes) : Option Bytes :=
   match sourceFile with
   | none => none
   | some filename => some filename
 
 /--
-Julia source: base/loading.jl:5510-5544 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5510-5544 @ 66a914b83c971861d1ff169732955a965a517586
 ````julia
 """
     @__DIR__ -> String
@@ -8915,13 +8915,13 @@ def macro_DIR (o : LOps X Y E D CI CF V) (ops : SourceMacroOps o)
 structure CompilerStubOps (o : LOps X Y E D CI CF V) (Mod : Type) where
   compiler : Mod
   /-- Calls `jl_add_to_module_init_list`, which appends the module to the C init order
-  (`src/module.c:2562-2582`). -/
+  (`src/module.c:2634-2654`). -/
   addToModuleInitList : Mod → LM o Unit
   loadedModulesOrder : LM o (List Mod)
   setLoadedModulesOrder : List Mod → LM o Unit
 
 /--
-Julia source: base/loading.jl:5546-5550 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5546-5550 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function prepare_compiler_stub_image!()
     ccall(:jl_add_to_module_init_list, Cvoid, (Any,), Compiler)
@@ -8943,7 +8943,7 @@ structure CompilerHeaderTupleOps (Tuple : Type) where
   fromHeader : CacheHeaderIncludes → Tuple
 
 /--
-Julia source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function expand_compiler_path(tup)
     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
@@ -8957,7 +8957,7 @@ def expand_compiler_path {Tuple : Type} (o : LOps X Y E D CI CF V)
   return ops.fromHeader { header with filename := filename }
 
 /--
-Julia source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 ```
@@ -8987,14 +8987,14 @@ structure CompilerMethodOps (o : LOps X Y E D CI CF V)
   specializeMethod : Method → Signature → StaticParams → LM o MethodInstance
 
 /--
-Julia source: base/loading.jl:5567-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5567-5569 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isprecompilable(@nospecialize(argt::Type))
     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 end
 ```
 -/
--- Source: base/loading.jl:5567-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5567-5569 @ 66a914b83c971861d1ff169732955a965a517586
 def isprecompilable_type {Function FunctionType ArgTypes Signature Method StaticParams MethodInstance : Type}
     (o : LOps X Y E D CI CF V)
     (ops : CompilerMethodOps o Function FunctionType ArgTypes Signature Method StaticParams MethodInstance)
@@ -9002,7 +9002,7 @@ def isprecompilable_type {Function FunctionType ArgTypes Signature Method Static
   return (← ops.isCompilable (← ops.hintCallSignature argtype)).val != 0
 
 /--
-Julia source: base/loading.jl:5557-5565 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5557-5565 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
@@ -9022,7 +9022,7 @@ def isprecompilable_function {Function FunctionType ArgTypes Signature Method St
   isprecompilable_type o ops (ops.tupleType (ops.functionType f) argtypes)
 
 /--
-Julia source: base/loading.jl:5580-5587 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5580-5587 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 const ENABLE_PRECOMPILE_WARNINGS = Ref(false)
 function precompile(@nospecialize(argt::Type))
@@ -9043,7 +9043,7 @@ def precompile_type {Function FunctionType ArgTypes Signature Method StaticParam
   return compiled
 
 /--
-Julia source: base/loading.jl:5571-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5571-5578 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     precompile(f, argtypes::Tuple{Vararg{Any}})
@@ -9062,14 +9062,14 @@ def precompile_function {Function FunctionType ArgTypes Signature Method StaticP
   precompile_type o ops (ops.tupleType (ops.functionType f) argtypes)
 
 /--
-Julia source: base/loading.jl:5589-5591 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5589-5591 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Variants that work for `invoke`d calls for which the signature may not be sufficient
 precompile(mi::MethodInstance, world::UInt=get_world_counter()) =
     (ccall(:jl_compile_method_instance, Cvoid, (Any, Ptr{Cvoid}, UInt), mi, C_NULL, world); return true)
 ```
 -/
--- Source: base/loading.jl:5590-5591 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5590-5591 @ 66a914b83c971861d1ff169732955a965a517586
 def precompile_method_instance {Function FunctionType ArgTypes Signature Method StaticParams MethodInstance : Type}
     (o : LOps X Y E D CI CF V)
     (ops : CompilerMethodOps o Function FunctionType ArgTypes Signature Method StaticParams MethodInstance)
@@ -9081,7 +9081,7 @@ def precompile_method_instance {Function FunctionType ArgTypes Signature Method 
   return true
 
 /--
-Julia source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function precompile(@nospecialize(argt::Type), m::Method)
     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
@@ -9099,7 +9099,7 @@ def precompile_type_method {Function FunctionType ArgTypes Signature Method Stat
   precompile_method_instance o ops methodInstance
 
 /--
-Julia source: base/loading.jl:5593-5602 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5593-5602 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 """
     precompile(f, argtypes::Tuple{Vararg{Any}}, m::Method)
@@ -9125,7 +9125,7 @@ structure SourcePathOps (o : LOps X Y E D CI CF V) where
   pwd : LM o Bytes
 
 /--
-Julia source: base/loading.jl:3753-3762 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3753-3762 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function source_path(default::Union{AbstractString,Nothing}="")
     s = current_task().storage
@@ -9144,7 +9144,7 @@ def source_path (o : LOps X Y E D CI CF V) (ops : SourcePathOps o)
   return (← ops.lookupSourcePath).getD default
 
 /--
-Julia source: base/loading.jl:3764-3767 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3764-3767 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function source_dir()
     p = source_path(nothing)
@@ -9175,7 +9175,7 @@ structure IncludeDependencyOps (o : LOps X Y E D CI CF V) (Mod DepList : Type) w
   systemError : Bytes → Bytes → LErr E
 
 /--
-Julia source: base/loading.jl:2937-2964 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2937-2964 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _include_dependency!(dep_list::Vector{Any}, track_dependencies::Bool,
                               mod::Module, _path::AbstractString,
@@ -9238,7 +9238,7 @@ def _include_dependency_record {Mod DepList : Type} (o : LOps X Y E D CI CF V)
   return (path, previous)
 
 /--
-Julia source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
                              path_may_be_dir::Bool=false)
@@ -9254,7 +9254,7 @@ def _include_dependency {Mod DepList : Type} (o : LOps X Y E D CI CF V)
     mod path trackContent pathMayBeDir
 
 /--
-Julia source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function include_dependency(path::AbstractString; track_content::Bool=true)
     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
@@ -9280,7 +9280,7 @@ structure IncludeMapexprOps (o : LOps X Y E D CI CF V) (Mod Mapexpr Table : Type
   setEntry : Table → Mod → Bytes → Mapexpr → LM o Unit
 
 /--
-Julia source: base/loading.jl:2976-2996 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2976-2996 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _record_include_mapexpr!(mod::Module, path::AbstractString, @nospecialize(mapexpr))
     # `identity` includes are reconstructible from the source snapshot alone, so the overwhelmingly
@@ -9320,7 +9320,7 @@ def _record_include_mapexpr! {Mod Mapexpr Table : Type} (o : LOps X Y E D CI CF 
     ops.setEntry table mod path mapexpr
 
 /--
-Julia source: base/loading.jl:3013-3018 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3013-3018 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function include_mapexprs(mod::Module)
     root = moduleroot(mod)
@@ -9352,7 +9352,7 @@ structure TraceEvalOps (o : LOps X Y E D CI CF V) where
   renderSetting : TraceEvalSetting → Bytes
 
 /--
-Julia source: base/loading.jl:3699-3708 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3699-3708 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function current_trace_eval_level()
     if TRACE_EVAL in (:no, :loc, :full)
@@ -9403,7 +9403,7 @@ structure IncludeStringOps (o : LOps X Y E D CI CF V)
   tracePrint : TraceEvalLevel → Loc → Option Expr → LM o Unit
 
 /--
-Julia source: base/loading.jl:3722-3749 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3722-3749 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function include_string(mapexpr::Function, mod::Module, code::AbstractString,
                         filename::AbstractString="string")
@@ -9470,7 +9470,7 @@ def include_string_mapexpr {Mapexpr Mod Code Syntax Child Expr Context Loc Resul
       throwL o (.loadError filename (ops.lineNumber location) error))
 
 /--
-Julia source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
     include_string(identity, m, txt, fname)
@@ -9492,7 +9492,7 @@ structure IncludeRuntimeOps (o : LOps X Y E D CI CF V) (Mod Callback Code : Type
   deleteSourcePath : LM o Unit
 
 /--
-Julia source: base/loading.jl:3790-3810 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3790-3810 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _include(mapexpr::Function, mod::Module, _path::AbstractString)
     @noinline # Workaround for module availability in _simplify_include_frames
@@ -9548,7 +9548,7 @@ structure EvalFileOps (o : LOps X Y E D CI CF V)
   vectorStrings : Vector → LM o (List Bytes)
 
 /--
-Julia source: base/loading.jl:3837-3841 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3837-3841 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function evalfile(path::AbstractString, args::Vector{String}=String[])
     m = Module(:__anon__)
@@ -9569,7 +9569,7 @@ def evalfile {Module Vector Args Expr Result : Type}
   ops.coreEval module (ops.topLevelExpression expressions)
 
 /--
-Julia source: base/loading.jl:3842-3842 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3842-3842 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 evalfile(path::AbstractString, args::Vector) = evalfile(path, String[args...])
 ```
@@ -9601,7 +9601,7 @@ def extensionAtIndex (o : LOps X Y E D CI CF V) (index : Nat) : LM o ExtensionId
   | none => throwL o .boundsError
 
 /--
-Julia source: base/loading.jl:1984-2007 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1984-2007 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function run_extension_callbacks(extid::ExtensionId)
     assert_havelock(require_lock)
@@ -9645,7 +9645,7 @@ def run_extension_callbacks_extid (o : LOps X Y E D CI CF V)
     (modifyW o fun world => {world with loading_extension := false})
 
 /--
-Julia source: base/loading.jl:2009-2031 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2009-2031 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function run_extension_callbacks(pkgid::PkgId)
     assert_havelock(require_lock)
@@ -9700,7 +9700,7 @@ def run_extension_callbacks_pkgid (o : LOps X Y E D CI CF V)
       return ()
 
 /--
-Julia source: base/loading.jl:2041-2053 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2041-2053 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function retry_load_extensions()
     @lock require_lock begin
@@ -9730,7 +9730,7 @@ def retry_load_extensions (o : LOps X Y E D CI CF V)
     {world with ext_dormitory_failed := stillFailed ++ world.ext_dormitory_failed}
 
 /--
-Julia source: base/loading.jl:1775-1791 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1775-1791 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function run_package_callbacks(modkey::PkgId)
     run_extension_callbacks(modkey)
@@ -9811,7 +9811,7 @@ def followLoadingWaits {Mod Task Condition Loaded : Type} (o : LOps X Y E D CI C
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:2742-2810 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2742-2810 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function canstart_loading(modkey::PkgId, build_id::UInt128, stalecheck::Bool)
     assert_havelock(require_lock)
@@ -9949,7 +9949,7 @@ def startLoadingLoop {Mod Task Condition Loaded : Type} (o : LOps X Y E D CI CF 
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:2812-2825 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2812-2825 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function start_loading(modkey::PkgId, build_id::UInt128, stalecheck::Bool)
     # handle recursive and concurrent calls to require
@@ -9974,7 +9974,7 @@ def start_loading {Mod Task Condition Loaded : Type} (o : LOps X Y E D CI CF V)
   startLoadingLoop o registry ops modkey buildId stalecheck
 
 /--
-Julia source: base/loading.jl:2827-2832 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2827-2832 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function end_loading(modkey::PkgId, @nospecialize loaded)
     assert_havelock(require_lock)
@@ -10007,7 +10007,7 @@ structure ManifestVersionOps (o : LOps X Y E D CI CF V) (Raw : Type) where
   showVersion : V → Bytes
 
 /--
-Julia source: base/loading.jl:3183-3212 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3183-3212 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function find_unsuitable_manifests_versions()
     unsuitable_manifests = String[]
@@ -10084,7 +10084,7 @@ def find_unsuitable_manifests_versions {Raw : Type} (o : LOps X Y E D CI CF V)
   return (unsuitable, dev)
 
 /--
-Julia source: base/loading.jl:3214-3234 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3214-3234 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function collect_manifest_warnings()
     unsuitable_manifests, dev_manifests = find_unsuitable_manifests_versions()
@@ -10138,7 +10138,7 @@ structure LoadPathSetupOps (o : LOps X Y E D CI CF V) where
   reprStrings : List Bytes → Bytes
 
 /--
-Julia source: base/loading.jl:3844-3861 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3844-3861 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function load_path_setup_code(load_path::Bool=true)
     code = """
@@ -10186,7 +10186,7 @@ structure NestedPrecompOps (o : LOps X Y E D CI CF V) where
   logDebug : Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:4065-4065 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4065-4065 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
         list() = join(map(p->p.name, precompilation_stack), " > ")
 ```
@@ -10195,7 +10195,7 @@ def nested_precomp_list (ops : NestedPrecompOps o) (stack : List PkgId) : Bytes 
   ops.join (lit " > ") (stack.map PkgId.name)
 
 /--
-Julia source: base/loading.jl:4062-4068 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4062-4068 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function track_nested_precomp(pkgs::Vector{PkgId})
     append!(precompilation_stack, pkgs)
@@ -10222,7 +10222,7 @@ structure PreferenceBlobOps (o : LOps X Y E D CI CF V) (Value : Type) where
   sortStrings : List Bytes → List Bytes
 
 /--
-Julia source: base/loading.jl:4950-4980 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4950-4980 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return a serialized "blob" of all observed (at compile-time) preferences.
 # This is called at pkgimage write time (.ji generation).
@@ -10281,7 +10281,7 @@ structure CacheBuildIdOps (o : LOps X Y E D CI CF V) (Stream : Type) where
   uuidFromWords : CacheU64 × CacheU64 → LM o UUID
 
 /--
-Julia source: base/loading.jl:2489-2506 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2489-2506 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function parse_cache_buildid(cachepath::String)
     f = open(cachepath, "r")
@@ -10331,7 +10331,7 @@ structure ObjectBuildIdOps (o : LOps X Y E D CI CF V) (Object Module : Type) whe
   registry : ModuleRegistryOps o Module
 
 /--
-Julia source: base/loading.jl:4306-4312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4306-4312 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function object_build_id(obj)
     mod = ccall(:jl_object_top_module, Any, (Any,), obj)
@@ -10360,7 +10360,7 @@ structure CachePidFileLockOps (o : LOps X Y E D CI CF V) (Result PidInfo : Type)
   staleAge : JInt64
 
 /--
-Julia source: base/loading.jl:5009-5030 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5009-5030 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function maybe_cachefile_lock(f, pkg::PkgId, srcpath::String; stale_age=compilecache_pidlock_stale_age)
     if @isdefined(mkpidlock_hook) && @isdefined(trymkpidlock_hook) && @isdefined(parse_pidfile_hook)
@@ -10451,7 +10451,7 @@ end MtimeCheck
 
 
 /--
-Julia source: base/loading.jl:5145-5205 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5145-5205 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function any_includes_stale(includes::Vector{CacheHeaderIncludes}, cachefile::String, reasons::Union{Dict{Symbol,Int},Nothing}=nothing)
     for chi in includes
@@ -10580,7 +10580,7 @@ structure PreferenceStalenessOps (o : LOps X Y E D CI CF V) (Value : Type) where
   tomlEqual : Value → Value → LM o Bool
 
 /--
-Julia source: base/loading.jl:5236-5260 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5236-5260 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function stale_prefs(prefs_blob::String)
     # ensure any preferences observed match their precompile-time values
@@ -10628,7 +10628,7 @@ def stale_prefs {Value : Type} (o : LOps X Y E D CI CF V)
   return false
 
 /-!
-Julia source: base/loading.jl:5264-5266 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5264-5266 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @constprop :none function stale_cachefile(modpath::String, cachefile::String; kwargs...)
     return stale_cachefile(PkgLoadSpec(modpath, OLDEST_EDITION), cachefile; kwargs...)
@@ -10637,7 +10637,7 @@ end
 -/
 
 /-!
-Julia source: base/loading.jl:5267-5269 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5267-5269 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @constprop :none function stale_cachefile(modspec::PkgLoadSpec, cachefile::String; ignore_loaded::Bool = false, requested_flags::CacheFlags=CacheFlags(), reasons=nothing, verify_checksums::Bool=true)
     return stale_cachefile(PkgId(""), UInt128(0), modspec, cachefile; ignore_loaded, requested_flags, reasons, verify_checksums)
@@ -10646,7 +10646,7 @@ end
 -/
 
 /-!
-Julia source: base/loading.jl:5270-5495 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:5270-5495 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @constprop :none function stale_cachefile(modkey::PkgId, build_id::UInt128, modspec::PkgLoadSpec, cachefile::String;
                                           ignore_loaded::Bool=false, requested_flags::CacheFlags=CacheFlags(),
@@ -11146,7 +11146,7 @@ structure DebugInfoSourcePathOps (o : LOps X Y E D CI CF V) where
   setSourcePaths : List Bytes → LM o Unit
 
 /--
-Julia source: base/loading.jl:1451-1464 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:1451-1464 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function init_debuginfo_source_paths()
     share = joinpath(abspath(Sys.BINDIR, DATAROOTDIR, "julia"), "")
@@ -11190,7 +11190,7 @@ structure RenameUniqueOcacheOps (o : LOps X Y E D CI CF V)
   intString : JInt64 → Bytes
 
 /--
-Julia source: base/loading.jl:4285-4304 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4285-4304 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function rename_unique_ocachefile(tmppath_so::String, ocachefile_orig::String, ocachefile::String = ocachefile_orig, num = 0)
     try
@@ -11272,7 +11272,7 @@ def cachepaths_to_try {Stream Mod Reason PrefValue : Type} (o : LOps X Y E D CI 
   return paths
 
 /--
-Julia source: base/loading.jl:2331-2400 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2331-2400 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compilecache_freshest_path(pkg::PkgId;
         ignore_loaded::Bool=false,
@@ -11435,7 +11435,7 @@ def compilecache_freshest_path {Stream Mod Reason PrefValue : Type}
     ) (ops.endLoadingCache setCache)
 
 /--
-Julia source: base/loading.jl:2415-2419 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2415-2419 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isprecompiled(pkg::PkgId; ignore_loaded::Bool=false)
     in_sysimage(pkg) && return true
@@ -11452,7 +11452,7 @@ def isprecompiled {Stream Mod Reason PrefValue : Type}
   return (← compilecache_freshest_path o ops pkg ignoreLoaded none none none false none none).isSome
 
 /--
-Julia source: base/loading.jl:2420-2457 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2420-2457 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 
 """
@@ -11524,7 +11524,7 @@ def contentTrackedMtime : JuliaLean.base.float.FV .f64 :=
   JuliaLean.Promotion.Fl.ofBits 0xBFF0000000000000
 
 /--
-Julia source: base/loading.jl:2468-2487 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2468-2487 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isrelocatable(pkg::PkgId)
     path = compilecache_freshest_path(pkg; verify_checksums=false)
@@ -11578,7 +11578,7 @@ structure CheckForHintOps (o : LOps X Y E D CI CF V) (Mod Symbol : Type) where
   parentModule : Mod → Mod
 
 /--
-Julia source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function check_for_hint(into, mod)
     return begin
@@ -11833,7 +11833,7 @@ def requireSearchTryCandidate {Stream Mod Reason PrefValue Task Condition Callba
             | .exception _ => return none
   ) (cleanupRequireSearchAttempt o ops state staleCheck)
 /--
-Julia source: base/loading.jl:2583-2733 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2583-2733 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @constprop :none function _require_search_from_serialized(pkg::PkgId, sourcespec::PkgLoadSpec, build_id::UInt128, stalecheck::Bool; @nospecialize(reasons::Union{Dict{Symbol,Int},Nothing}=nothing), DEPOT_PATH::typeof(DEPOT_PATH)=DEPOT_PATH)
     assert_havelock(require_lock)
@@ -12040,7 +12040,7 @@ structure TryRequireOps (o : LOps X Y E D CI CF V)
   exceptionOfError : LErr E → Exception
 
 /--
-Julia source: base/loading.jl:2508-2533 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2508-2533 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # search for a precompile cache file to load, after some various checks
 function _tryrequire_from_serialized(modkey::PkgId, build_id::UInt128)
@@ -12118,7 +12118,7 @@ def tryrequireFromSerializedByPackage {Stream Mod Reason PrefValue Task Conditio
       lit " failed to load from a cache file."))
 
 /--
-Julia source: base/loading.jl:2535-2579 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2535-2579 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # loads a precompile cache file, ignoring stale_cachefile tests
 # load all dependent modules first
@@ -12229,7 +12229,7 @@ structure RequireWorldOps (o : LOps X Y E D CI CF V) (Mod WorldAge : Type) where
   invokeRequireStdlib : WorldAge → PkgId → Option Bytes → Mod → LM o Mod
 
 /--
-Julia source: base/loading.jl:3102-3108 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3102-3108 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function require(into::Module, mod::Symbol)
     world = _require_world_age[]
@@ -12247,7 +12247,7 @@ def requireModuleSymbol {Mod WorldAge : Type} (o : LOps X Y E D CI CF V)
   ops.invokeRequireSymbol world into mod
 
 /--
-Julia source: base/loading.jl:3236-3242 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3236-3242 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function require(uuidkey::PkgId)
     world = _require_world_age[]
@@ -12269,7 +12269,7 @@ structure RequirePackageOps (o : LOps X Y E D CI CF V) (Mod : Type) where
   requirePrelocked : PkgId → LM o Mod
 
 /--
-Julia source: base/loading.jl:3243-3253 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3243-3253 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function __require(uuidkey::PkgId)
     @lock require_lock begin
@@ -12311,7 +12311,7 @@ structure RequireModuleOps (o : LOps X Y E D CI CF V) (Mod Raw : Type) where
   requirePrelocked : PkgId → Option Bytes → LM o Mod
 
 /--
-Julia source: base/loading.jl:3122-3181 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3122-3181 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function __require(into::Module, mod::Symbol)
     if into === __toplevel__ && generating_output(#=incremental=#true)
@@ -12439,7 +12439,7 @@ structure RequireFromSerializedOps (o : LOps X Y E D CI CF V)
   raiseException : Exception → LM o Mod
 
 /--
-Julia source: base/loading.jl:3574-3586 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3574-3586 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # load a serialized file directly, including dependencies (without checking staleness except for immediate conflicts)
 # this does not call start_loading / end_loading, so can lead to some odd behaviors
@@ -12484,7 +12484,7 @@ structure IncludePackageForOutputOps (o : LOps X Y E D CI CF V)
   setTrackDependencies : Bool → LM o Unit
   setPrecompileTrackDependencyLoad : Bool → LM o Unit
   uuidWords : UUID → LM o (JInt .u64 × JInt .u64)
-  /-- Calls `jl_set_module_uuid` (`src/module.c:2528`). -/
+  /-- Calls `jl_set_module_uuid` (`src/module.c:2600`). -/
   setModuleUuid : Mod → JInt .u64 × JInt .u64 → LM o Unit
   setSourcePath : Bytes → LM o Unit
   inferred : List Inferred
@@ -12509,7 +12509,7 @@ structure IncludePackageForOutputOps (o : LOps X Y E D CI CF V)
   printTiming : JInt .u64 → JInt .u64 → JInt .u64 → Nat → LM o Unit
 
 /--
-Julia source: base/loading.jl:3867-3932 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3867-3932 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function include_package_for_output(pkg::PkgId, input::String, edition::Tuple{Int, Int}, depot_path::Vector{String}, dl_load_path::Vector{String}, load_path::Vector{String},
                                     source::Union{Nothing,String}, preresolved::Vector{PreresolvedPkg}=PreresolvedPkg[])
@@ -12682,7 +12682,7 @@ structure CreateExprCacheOps (o : LOps X Y E D CI CF V)
   renderWorkerScript : PrecompileWorkerScript LoadableExts → LM o Bytes
 
 /--
-Julia source: base/loading.jl:3978-4056 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3978-4056 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function create_expr_cache(pkg::PkgId, input::PkgLoadSpec, output::String, output_o::Union{Nothing, String},
                            flags::Cmd=``, cacheflags::CacheFlags=CacheFlags(),
@@ -12850,7 +12850,7 @@ def create_expr_cache {Cmd IO Process LoadableExts : Type}
   return io
 
 /--
-Julia source: base/loading.jl:2910-2926 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:2910-2926 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 end
 
@@ -12951,7 +12951,7 @@ def compilecacheSignalLoop {Cmd IO Process Stream Mod Task Condition Loaded Call
 partial_fixpoint
 
 /--
-Julia source: base/loading.jl:4130-4283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4130-4283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compilecache(pkg::PkgId, spec::PkgLoadSpec, internal_stderr::Redirectable = stderr, internal_stdout::Redirectable = stdout,
                       keep_loaded_modules::Bool = true; flags::Cmd=``, cacheflags::CacheFlags=CacheFlags(),
@@ -13240,7 +13240,7 @@ def compilecache_spec {Cmd IO Process Stream Mod Task Condition Loaded Callback 
          lit " to " ++ temporary ++ lit " (" ++ (← ops.processStatus process) ++ lit ")."))
 
 /--
-Julia source: base/loading.jl:4121-4126 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:4121-4126 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compilecache(pkg::PkgId, internal_stderr::Redirectable = stderr, internal_stdout::Redirectable = stdout; flags::Cmd=``, cacheflags::CacheFlags=CacheFlags(), loadable_exts::Union{Vector{PkgId},Nothing}=nothing, signal_channel::Union{Channel{Int32},Nothing}=nothing, report_timing::Bool=false)
     @nospecialize internal_stderr internal_stdout
@@ -13274,7 +13274,7 @@ structure RequireLoadingOps (o : LOps X Y E D CI CF V) (Mod Task Condition Callb
   timeNs : LM o U64
 
 /--
-Julia source: base/loading.jl:3260-3291 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3260-3291 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _require_prelocked(uuidkey::PkgId, env=nothing)
     assert_havelock(require_lock)
@@ -13417,7 +13417,7 @@ def triggerSubset (left right : List PkgId) : Bool :=
   left.all (fun item => right.any (fun other => decide (item = other)))
 
 /--
-Julia source: base/loading.jl:3407-3572 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3407-3572 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function __require_prelocked(pkg::PkgId, env)
     assert_havelock(require_lock)
@@ -13757,7 +13757,7 @@ structure RequireStdlibOps (o : LOps X Y E D CI CF V)
   requirePrelocked : PkgId → LM o Mod
 
 /--
-Julia source: base/loading.jl:3639-3696 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3639-3696 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function require_stdlib(package_uuidkey::PkgId, ext::Union{Nothing, String}, from::Module)
     world = _require_world_age[]
@@ -13886,7 +13886,7 @@ def require_stdlib {Mod WorldAge : Type} (o : LOps X Y E D CI CF V)
   ops.invokeRequireStdlib world pkg extension fromModule
 
 /--
-Julia source: base/loading.jl:3638-3638 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3638-3638 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 require_stdlib(package_uuidkey::PkgId) = require_stdlib(package_uuidkey, nothing, Base)
 ```
@@ -13904,7 +13904,7 @@ open JuliaLean.base.show
 open JuliaLean.base.strings.io
 
 /-- Generated digest type selector, base/loading.jl:120-124. -/
--- Source: base/loading.jl:120-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-124 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -13917,7 +13917,7 @@ inductive Kind where
   deriving DecidableEq, Repr
 
 /-- The NTuple width fixed by the generator, base/loading.jl:120-124. -/
--- Source: base/loading.jl:120-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-124 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -13931,7 +13931,7 @@ def Kind.width : Kind → Nat
 /-- Content metadata for the generated constructor prefix, base/loading.jl:120,139.
 The repaired show body constructs its prefix through actual String concatenation
 and does not use this value to elide allocation. -/
--- Source: base/loading.jl:120-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-124 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -13947,7 +13947,7 @@ Only one-based indices 1 through 16 are produced by `bytes2hexIO`'s byte shifts
 and masks. The modulo supplies a total Fin index and is inactive at every call
 from either digest printer. It does not substitute a value for a Julia error:
 the source access is `@inbounds` and these calls are always in bounds. -/
--- Source: base/char.jl:308-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/char.jl:308-311 @ 66a914b83c971861d1ff169732955a965a517586
 -- const hex_chars = UInt8['0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 --                         'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i',
 --                         'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r',
@@ -13963,7 +13963,7 @@ def hexDigit (index : JuliaLean.base.strings.basic.Index) : UInt8 :=
 base/strings/util.jl:1334 and base/tuple.jl:69-73. The recursive Nat is a termination measure, while
 Julia's iterator state is explicitly an Int64. The installed tuple iterator
 is reused; the finite NTuple{20/32} field invariants make overflow impossible. -/
--- Source: base/strings/util.jl:1332-1337 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/util.jl:1332-1337 @ 66a914b83c971861d1ff169732955a965a517586
 -- function bytes2hex(io::IO, itr)
 --     eltype(itr) === UInt8 || throw(ArgumentError("eltype of iterator not UInt8"))
 --     for x in itr
@@ -13982,7 +13982,7 @@ def tupleSteps (bytes : Bytes) (index : JInt64) :
 
 /-- Bind the UInt8-to-Char constructor to the existing character model,
 base/strings/util.jl:1335 and base/char.jl:229-231. -/
--- Source: base/strings/util.jl:1332-1337 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/util.jl:1332-1337 @ 66a914b83c971861d1ff169732955a965a517586
 -- function bytes2hex(io::IO, itr)
 --     eltype(itr) === UInt8 || throw(ArgumentError("eltype of iterator not UInt8"))
 --     for x in itr
@@ -14002,7 +14002,7 @@ individual Char writes. The adapter represents each fixed ASCII Char by its
 UInt8 codepoint until `toChar` materializes the installed Char representation
 immediately before that byte pair's locked print call. Arbitrary stream state and errors remain in `m` at the
 pre-existing CharIO/IOPrims boundary. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14064,7 +14064,7 @@ open JuliaLean.base.pointer (ByteHeap ByteCodec Ptr Byte)
 /-- The fresh string and its construction-time byte heap, base/strings/util.jl:1321-1329.
 The private heap uses address 1 as the fresh allocation's logical origin. This
 coordinate choice has no observable address/identity comparison in the method. -/
--- Source: base/strings/util.jl:1319-1330 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/util.jl:1319-1330 @ 66a914b83c971861d1ff169732955a965a517586
 -- function bytes2hex(itr)
 --     eltype(itr) === UInt8 || throw(ArgumentError("eltype of iterator not UInt8"))
 --     str = Base._string_n(2*length(itr))
@@ -14085,7 +14085,7 @@ structure Storage where
 /-- One-byte Julia UInt8 representation used by the installed pointer store,
 base/pointer.jl:178. Decode is the total extension of the single-byte codec;
 encoding invokes stores only and never calls this decoder. -/
--- Source: base/pointer.jl:178-178 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/pointer.jl:178-178 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_store!(p::Ptr{T}, x, i::Integer=1) where {T} = pointerset(p, convert(T,x), Int(i), 1)
 -- /Source
 def byteCodec : ByteCodec Byte where
@@ -14100,7 +14100,7 @@ def byteCodec : ByteCodec Byte where
 same heap the installed pointer writes mutate, base/strings/util.jl:1321-1329.
 This is not an additional Julia operation; it maintains the identity between
 the modeled String and its own backing storage after each primitive write. -/
--- Source: base/strings/util.jl:1321-1329 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/util.jl:1321-1329 @ 66a914b83c971861d1ff169732955a965a517586
 --     str = Base._string_n(2*length(itr))
 --     GC.@preserve str begin
 --         p = pointer(str)
@@ -14123,7 +14123,7 @@ The `size < 2^62` guard enforces the installed JString representation invariant;
 this private adapter is used only for source-valid 40/64-byte digest allocations,
 so that guard is unreachable on every modeled SHA1/SHA256 call. It is not a
 claim about the general `_string_n` method at unrepresentable string sizes. -/
--- Source: base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:166-167 @ 66a914b83c971861d1ff169732955a965a517586
 -- @eval _string_n(n::Integer) = $(Expr(:foreigncall, QuoteNode(:jl_alloc_string), Ref{String},
 --     :(Core.svec(Csize_t)), 0, QuoteNode((:ccall, _string_n_override, false)), :(convert(Csize_t, n))))
 -- /Source
@@ -14148,7 +14148,7 @@ def allocateStorage (allocation : Nat → StringAllocationOutcome)
 
 /-- Installed `pointer(::String)` at the allocated object's logical origin,
 base/strings/string.jl:188. Every string view and store shares this same object. -/
--- Source: base/strings/string.jl:188-188 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:188-188 @ 66a914b83c971861d1ff169732955a965a517586
 -- pointer(s::String) = unsafe_convert(Ptr{UInt8}, s)
 -- /Source
 def storagePointer (storage : Storage) : Ptr Byte :=
@@ -14159,7 +14159,7 @@ base/pointer.jl:178, called by base/strings/util.jl:1325-1326.
 Both source conversions are identities (UInt8 to UInt8 and Int64 to Int64).
 The error branch is eliminated by unfolding those concrete conversions;
 no error is replaced with a value. -/
--- Source: base/pointer.jl:178-178 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/pointer.jl:178-178 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_store!(p::Ptr{T}, x, i::Integer=1) where {T} = pointerset(p, convert(T,x), Int(i), 1)
 -- /Source
 def storeDigit (storage : Storage) (pointer : Ptr Byte) (byte : UInt8)
@@ -14175,7 +14175,7 @@ def storeDigit (storage : Storage) (pointer : Ptr Byte) (byte : UInt8)
 The Julia state remains Int64; the old tuple model uses Int as its representation,
 and the adapter restores the machine type at its boundary. Source SHA widths
 20/32 make every state between 1 and 33, so no iteration increment can overflow. -/
--- Source: base/tuple.jl:69-73 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/tuple.jl:69-73 @ 66a914b83c971861d1ff169732955a965a517586
 -- function iterate(@nospecialize(t::Tuple), i::Int=1)
 --     @inline
 --     @_nothrow_meta
@@ -14190,7 +14190,7 @@ def tupleIterate (bytes : Bytes) (state : Option JInt64) : Jl (Option (UInt8 × 
 /-- Bind the existing Enumerate constructor and iterator to the fixed byte tuple,
 base/iterators.jl:213-222. The Nat is solely a structural recursion measure;
 both Julia counters in the carried state use Int64 wrapping operations. -/
--- Source: base/iterators.jl:211-220 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/iterators.jl:211-220 @ 66a914b83c971861d1ff169732955a965a517586
 -- enumerate(iter) = Enumerate(iter)
 --
 -- length(e::Enumerate) = length(e.itr)
@@ -14217,7 +14217,7 @@ def enumeratedSteps (bytes : Bytes) (state : Option (JInt64 × JInt64)) :
 /-- Concrete installed bytes2hex callees for SHA's UInt8 tuple,
 base/strings/util.jl:1319-1330. String allocation, tuple enumeration, the initialized
 hex table and typed pointer writes are all bound to existing models. -/
--- Source: base/strings/util.jl:1319-1330 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/util.jl:1319-1330 @ 66a914b83c971861d1ff169732955a965a517586
 -- function bytes2hex(itr)
 --     eltype(itr) === UInt8 || throw(ArgumentError("eltype of iterator not UInt8"))
 --     str = Base._string_n(2*length(itr))
@@ -14247,7 +14247,7 @@ def encodingOps (allocation : Nat → StringAllocationOutcome) (initial : Nat �
 Both generator widths use the same installed bytes2hex body and the concrete
 bindings above. The result's String bytes are the contents of that same fresh
 allocation after both ordered pointer stores for every tuple byte. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14301,14 +14301,14 @@ open JuliaLean.base.pointer (Byte ByteHeap Ptr)
 /-- The two ordinary String literals in the generated show prefix,
 base/loading.jl:120,139. This descriptor retains the actual selected String
 type and does not precompute or elide the concatenation allocation. -/
--- Source: base/loading.jl:120-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-124 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
 --             bytes::NTuple{$numbytes, UInt8}
 --         end
 -- /Source
--- Source: base/loading.jl:145-145 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:145-145 @ 66a914b83c971861d1ff169732955a965a517586
 --         show(io::IO, hash::$name) = print(io, $namestr * "(\"", hash, "\")")
 -- /Source
 inductive PrefixLiteral where
@@ -14318,14 +14318,14 @@ inductive PrefixLiteral where
 /-- Concrete immutable bytes of the source literals, base/loading.jl:120,139.
 Each representation proof is only the required String size bound. The name
 and punctuation remain separate arguments to the actual concatenation body. -/
--- Source: base/loading.jl:120-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-124 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
 --             bytes::NTuple{$numbytes, UInt8}
 --         end
 -- /Source
--- Source: base/loading.jl:145-145 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:145-145 @ 66a914b83c971861d1ff169732955a965a517586
 --         show(io::IO, hash::$name) = print(io, $namestr * "(\"", hash, "\")")
 -- /Source
 def prefixLiteral (kind : Kind) : PrefixLiteral → JuliaLean.base.strings.string.JString
@@ -14338,7 +14338,7 @@ def prefixLiteral (kind : Kind) : PrefixLiteral → JuliaLean.base.strings.strin
 base/strings/substring.jl:235. Fresh prefix storage occupies addresses1..8;
 its literal sources occupy disjoint regions16..22 and32..34. No native address
 or mutable alias escapes, so this logical coordinate choice is unobservable. -/
--- Source: base/strings/substring.jl:233-237 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:233-237 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :nothrow @inline function __unsafe_string!(out, s::String, offs::Integer)
 --     n = sizeof(s)
 --     GC.@preserve s out unsafe_copyto!(pointer(out, offs), pointer(s), n)
@@ -14353,7 +14353,7 @@ def prefixLiteralOrigin : PrefixLiteral → Int
 base/strings/substring.jl:235. All fresh output bytes remain arbitrary; only
 the two disjoint immutable literal regions are fixed. This is storage layout,
 not an additional Julia read, write or allocation. -/
--- Source: base/strings/substring.jl:233-237 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:233-237 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :nothrow @inline function __unsafe_string!(out, s::String, offs::Integer)
 --     n = sizeof(s)
 --     GC.@preserve s out unsafe_copyto!(pointer(out, offs), pointer(s), n)
@@ -14373,7 +14373,7 @@ Its checked Csize_t conversion and jlAllocString raw outcome are retained.
 Only lengths6/8 are reached, so its documented JStr representation guard is
 unreachable. The heap additionally records the already-existing readable
 literal regions; no extra allocation occurs for either constant. -/
--- Source: base/strings/substring.jl:256-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:256-283 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _string(a::Union{Char, String, SubString{String}, Symbol}...)
 --     n = 0
 --     for v in a
@@ -14403,7 +14403,7 @@ literal regions; no extra allocation occurs for either constant. -/
 --     return out
 -- end
 -- /Source
--- Source: base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:166-167 @ 66a914b83c971861d1ff169732955a965a517586
 -- @eval _string_n(n::Integer) = $(Expr(:foreigncall, QuoteNode(:jl_alloc_string), Ref{String},
 --     :(Core.svec(Csize_t)), 0, QuoteNode((:ccall, _string_n_override, false)), :(convert(Csize_t, n))))
 -- /Source
@@ -14424,7 +14424,7 @@ installed concrete memmove body, not a newly supplied copy implementation.
 The final String view reads the same mutated heap and introduces no Julia IO.
 Only zero sourceOffset is reached by the two String literals; the offset
 parameter also concretely binds the unused SubString interface slot. -/
--- Source: base/strings/substring.jl:233-243 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:233-243 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :nothrow @inline function __unsafe_string!(out, s::String, offs::Integer)
 --     n = sizeof(s)
 --     GC.@preserve s out unsafe_copyto!(pointer(out, offs), pointer(s), n)
@@ -14437,11 +14437,11 @@ parameter also concretely binds the unused SubString interface slot. -/
 --     return n
 -- end
 -- /Source
--- Source: base/strings/string.jl:188-189 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:188-189 @ 66a914b83c971861d1ff169732955a965a517586
 -- pointer(s::String) = unsafe_convert(Ptr{UInt8}, s)
 -- pointer(s::String, i::Integer) = pointer(s) + Int(i)::Int - 1
 -- /Source
--- Source: base/array.jl:257-262 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/array.jl:280-285 @ 66a914b83c971861d1ff169732955a965a517586
 -- function unsafe_copyto!(dest::Ptr{T}, src::Ptr{T}, n) where T
 --     # Do not use this to copy data between pointer arrays.
 --     # It can't be made safe no matter how carefully you checked.
@@ -14449,7 +14449,7 @@ parameter also concretely binds the unused SubString interface slot. -/
 --     return dest
 -- end
 -- /Source
--- Source: base/cmem.jl:26-29 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/cmem.jl:26-29 @ 66a914b83c971861d1ff169732955a965a517586
 -- function memmove(dst::Ptr, src::Ptr, n::Integer)
 --     @_terminates_globally_meta
 --     ccall(:memmove, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t), dst, src, n)
@@ -14483,7 +14483,7 @@ sizeof, allocation and byte-copy models. Char and Symbol are Empty because the
 selected arguments are String literals; SubString fields are unused here and
 are bound to the corresponding parent-offset copy representation. The observer
 fields outputBytes/argumentBytes are pure representation projections. -/
--- Source: base/strings/substring.jl:256-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:256-283 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _string(a::Union{Char, String, SubString{String}, Symbol}...)
 --     n = 0
 --     for v in a
@@ -14550,17 +14550,17 @@ _string builder therefore select its ordinary String branch. The unused
 annotated interface slot is bound to the same closed builder; no annotated
 input or generic annotated-string implementation is claimed. Allocation takes
 place before either copied argument and before the caller invokes print. -/
--- Source: base/loading.jl:120-124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-124 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
 --             bytes::NTuple{$numbytes, UInt8}
 --         end
 -- /Source
--- Source: base/loading.jl:145-145 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:145-145 @ 66a914b83c971861d1ff169732955a965a517586
 --         show(io::IO, hash::$name) = print(io, $namestr * "(\"", hash, "\")")
 -- /Source
--- Source: base/strings/basic.jl:257-263 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/basic.jl:257-263 @ 66a914b83c971861d1ff169732955a965a517586
 -- function (*)(s1::Union{AbstractChar, AbstractString}, ss::Union{AbstractChar, AbstractString}...)
 --     if _isannotated(s1) || any(_isannotated, ss)
 --         annotatedstring(s1, ss...)
@@ -14569,7 +14569,7 @@ place before either copied argument and before the caller invokes print. -/
 --     end
 -- end
 -- /Source
--- Source: base/strings/substring.jl:252-252 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:252-252 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :foldable :nothrow string(a::Union{Char, String, Symbol}...) = _string(a...)
 -- /Source
 def buildPrefix (allocation : Nat → StringAllocationOutcome) (initial : Nat → Byte)
@@ -14589,7 +14589,7 @@ construction the installed variadic print encloses the prefix, unchanged digest
 printer and suffix in one outer lock/finally/unlock. The constructed prefix uses
 the existing byte-String print dispatch; IOContext forwarding is preserved.
 No JIT constant-folding assumption elides the source allocation. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14643,7 +14643,7 @@ open JuliaLean
 
 /-- Representation adapter for the UInt8 elements of SHA1/SHA256 tuples at
 `base/loading.jl:149`. This is a byte-type bridge, not a separate Julia method. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14685,7 +14685,7 @@ model to the installed UInt8 equality at `base/loading.jl:149`.
 All other record fields are retained from an arbitrary existing tuple interface;
 none is reached along the equal-length digest paths through `eqTuple`,
 `eqBody`, `eqRec`, and `eqLong`. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14728,7 +14728,7 @@ def shaTupleBindings (ops : JuliaLean.base.tuple.Ops UInt8) :
 short/long tuple equality dispatch and UInt8 equality. The legacy `eq_SHA`
 remains unchanged. Values representing the two Julia types have n=20 or n=32
 and their field length equals n. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14775,7 +14775,7 @@ open JuliaLean.base.hashing (Word)
 /-- The two generated type identities for the `jl_type_hash` primitive used by
 base/loading.jl:148. These are descriptors for the existing runtime call;
 no whole SHA, tuple, or UInt8 hash is left as a callback. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14815,7 +14815,7 @@ inductive Kind where
   deriving DecidableEq, Repr
 
 /-- Generated NTuple width, base/loading.jl:120-123. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14858,7 +14858,7 @@ def Kind.width : Kind → Nat
 base/hashing.jl:77. The tuple model's Nat word representation is converted to
 UInt64 at each call, and the returned UInt64 is exposed as its bounded natural
 representation. Other Ops fields are unused by tuple hashing. -/
--- Source: base/hashing.jl:77-77 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:77-77 @ 66a914b83c971861d1ff169732955a965a517586
 -- hash(x::Union{Bool, Int8, UInt8, Int16, UInt16, Int32, UInt32}, h::UInt) = hash(Int64(x), h)
 -- /Source
 def byteBindings (ops : JuliaLean.base.tuple.Ops UInt8) :
@@ -14872,7 +14872,7 @@ def byteBindings (ops : JuliaLean.base.tuple.Ops UInt8) :
 base/tuple.jl:609-617. Only the existing tuple word representation uses Nat;
 its only word operation outside the concretely bound element hash is xor of
 two UInt64-sized values, which is also UInt64-sized. -/
--- Source: base/tuple.jl:609-617 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/tuple.jl:609-617 @ 66a914b83c971861d1ff169732955a965a517586
 -- hash(::Tuple{}, h::UInt) = h ⊻ tuplehash_seed
 -- hash(t::Tuple, h::UInt) = hash(t[1], hash(tail(t), h))
 -- function hash(t::Any32, h::UInt)
@@ -14892,7 +14892,7 @@ def hashBytes (ops : JuliaLean.base.tuple.Ops UInt8) (bytes : Bytes)
 tuple hash, base/loading.jl:148 and base/hashing.jl:44-45. `runtimeTypeHash` is
 exactly the existing total `jl_type_hash` C-call input. It is not a supplied
 implementation or correctness law for any Julia-level hash method. -/
--- Source: base/hashing.jl:44-45 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:44-45 @ 66a914b83c971861d1ff169732955a965a517586
 -- @noinline _jl_type_hash(T::Type) = @assume_effects :total ccall(:jl_type_hash, UInt, (Any,), T)
 -- hash(T::Type, h::UInt) = hash(_jl_type_hash(T), h)
 -- /Source
@@ -14911,7 +14911,7 @@ def pairBindings (runtimeTypeHash : Kind → Word)
 existing outer tuple hash with type and byte-tuple elements, each concretely
 bound above. The Julia arguments and result retain UInt64, and n=20/32 plus
 the field-length invariant describe the generated Julia types. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -14968,7 +14968,7 @@ open JuliaLean.base.strings.string (JString)
 Offsets retain the target's machine Int64. The actual Julia String domain is
 bounded by JString.small; all hash_bytes reads are within those bytes.
 The non-byte memory beyond this object is never observed on that domain. -/
--- Source: base/hashing.jl:310-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:310-311 @ 66a914b83c971861d1ff169732955a965a517586
 -- load_le(::Type{T}, ptr::Ptr{UInt8}, i, align::Int=1) where {T <: Union{UInt32, UInt64}} =
 --     pointerref(convert(Ptr{T}, ptr + i - 1), 1, align)
 -- /Source
@@ -14980,7 +14980,7 @@ structure StringPointer where
 base/hashing.jl:310-311, and the UInt8 loads in hash_bytes at :328-329.
 The installed stringUnsafeLoad's fallback is a total extension for unspecified memory outside the String;
 no valid hashString path reaches it, and it does not catch a Julia exception. -/
--- Source: base/hashing.jl:310-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:310-311 @ 66a914b83c971861d1ff169732955a965a517586
 -- load_le(::Type{T}, ptr::Ptr{UInt8}, i, align::Int=1) where {T <: Union{UInt32, UInt64}} =
 --     pointerref(convert(Ptr{T}, ptr + i - 1), 1, align)
 -- /Source
@@ -14994,7 +14994,7 @@ def readByte (pointer : StringPointer) (index : Nat) : UInt8 :=
 This binds the existing raw pointerref primitive to a fixed native layout.
 Every actual word operation is the installed UInt64 shift/or; the Nat index
 only enumerates the fixed four or eight byte positions of a primitive load. -/
--- Source: base/hashing.jl:310-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:310-311 @ 66a914b83c971861d1ff169732955a965a517586
 -- load_le(::Type{T}, ptr::Ptr{UInt8}, i, align::Int=1) where {T <: Union{UInt32, UInt64}} =
 --     pointerref(convert(Ptr{T}, ptr + i - 1), 1, align)
 -- /Source
@@ -15008,7 +15008,7 @@ def readWord (pointer : StringPointer) (index width : Nat) : Word :=
 /-- Byte-offset pointer addition for the installed load_le helper,
 base/hashing.jl:310-311. Its existing Int index interface is restored to a
 machine-sized offset before the actual addition. -/
--- Source: base/hashing.jl:310-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:310-311 @ 66a914b83c971861d1ff169732955a965a517586
 -- load_le(::Type{T}, ptr::Ptr{UInt8}, i, align::Int=1) where {T <: Union{UInt32, UInt64}} =
 --     pointerref(convert(Ptr{T}, ptr + i - 1), 1, align)
 -- /Source
@@ -15019,7 +15019,7 @@ def addPointer (pointer : StringPointer) (offset : Int) : StringPointer :=
 /-- Concrete binding of the existing pointer-load boundary in hash_bytes,
 base/hashing.jl:310-311,301-376, on the supplied little-endian 64-bit target.
 Pointer conversions preserve the address; no String hash callback is supplied. -/
--- Source: base/hashing.jl:310-311 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:310-311 @ 66a914b83c971861d1ff169732955a965a517586
 -- load_le(::Type{T}, ptr::Ptr{UInt8}, i, align::Int=1) where {T <: Union{UInt32, UInt64}} =
 --     pointerref(convert(Ptr{T}, ptr + i - 1), 1, align)
 -- /Source
@@ -15040,7 +15040,7 @@ logical origin, sizeof supplies the String's code-unit count, and GC preserve
 keeps the same read-only object live without changing its value.
 The corresponding repository Bindings.base.hashing module has no supplied
 olean, so this small group-local binding avoids rebuilding that module. -/
--- Source: base/hashing.jl:666-668 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:666-668 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :total hash(data::String, h::UInt) =
 --     GC.@preserve data hash_bytes(
 --         pointer(data), sizeof(data), UInt64(h), HASH_SECRET, Val(sizeof(Int))) % UInt
@@ -15056,7 +15056,7 @@ def hashString (key : JString) (seed : Word) : Word :=
 /-- Concrete UInt64 element hash for UUID's two-word tuple,
 base/uuid.jl:36 and base/hashing.jl:75. The installed tuple model exposes Nat
 words; every called word hash and its result is nevertheless native UInt64. -/
--- Source: base/hashing.jl:75-75 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/hashing.jl:75-75 @ 66a914b83c971861d1ff169732955a965a517586
 -- hash(x::UInt64, h::UInt) = hash_uint64(hash_mix_linear(x, h))
 -- /Source
 def wordBindings (ops : JuliaLean.base.tuple.Ops Word) :
@@ -15067,7 +15067,7 @@ def wordBindings (ops : JuliaLean.base.tuple.Ops Word) :
 
 /-- UUID hashing binds the selected UInt64 and two-word tuple methods to the
 installed UUID body, base/uuid.jl:34-37. -/
--- Source: base/uuid.jl:34-37 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/uuid.jl:34-37 @ 66a914b83c971861d1ff169732955a965a517586
 -- let
 --     uuid_hash_seed = UInt === UInt64 ? 0xd06fa04f86f11b53 : 0x96a1f36d
 --     Base.hash(uuid::UUID, h::UInt) = hash(uuid_hash_seed, hash(convert(NTuple{2, UInt64}, uuid), h))
@@ -15084,7 +15084,7 @@ String hashing bound. The source sizeof/division/range operations are retained
 rather than an assumed iteration count. Arithmetic/colon exceptions, although
 unreachable for these sizes, propagate through their installed error types.
 All String byte sequences are accepted, including malformed UTF-8. -/
--- Source: base/loading.jl:156-166 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:156-166 @ 66a914b83c971861d1ff169732955a965a517586
 -- function uuid5(namespace::UUID, key::String)
 --     u::UInt128 = 0
 --     h = hash(namespace)
@@ -15126,7 +15126,7 @@ open JuliaLean
 
 /-- Error carriers for the selected arithmetic, string, and range callees of
 `base/loading.jl:195-204`; no exception is changed into a default value. -/
--- Source: base/loading.jl:195-204 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:195-204 @ 66a914b83c971861d1ff169732955a965a517586
 -- function slug(x::UInt32, p::Int)
 --     sprint(sizehint=p) do io
 --         y = x
@@ -15145,7 +15145,7 @@ inductive OpError where
 
 /-- The fixed `slug_chars` value as a Julia-sized string. This is the fixed
 constant at `base/loading.jl:193`; its length bound is a representation invariant. -/
--- Source: base/loading.jl:191-193 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:191-193 @ 66a914b83c971861d1ff169732955a965a517586
 -- ## package path slugs: turning UUID + SHA1 into a pair of 5-byte "slugs" ##
 -- 
 -- const slug_chars = String(['A':'Z'; 'a':'z'; '0':'9'])
@@ -15155,7 +15155,7 @@ def alphabet : JuliaLean.base.strings.string.JString :=
 
 /-- Preserve selected integer-callee failures at `base/loading.jl:198,194`.
 This is an exception-carrier adapter, not an implementation parameter. -/
--- Source: base/loading.jl:197-202 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:197-202 @ 66a914b83c971861d1ff169732955a965a517586
 --         y = x
 --         n = UInt32(length(slug_chars))
 --         for i = 1:p
@@ -15171,7 +15171,7 @@ def liftArithmetic {α : Type} (result : Jl α) :
 
 /-- Preserve the selected string-indexing failure at `base/loading.jl:201`.
 This adapter leaves the IOBuffer state, including earlier writes, intact. -/
--- Source: base/loading.jl:199-202 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:199-202 @ 66a914b83c971861d1ff169732955a965a517586
 --         for i = 1:p
 --             y, d = divrem(y, n)
 --             write(io, slug_chars[1+d])
@@ -15185,7 +15185,7 @@ def liftString {α : Type} (result : JuliaLean.Strings.SJl α) :
 
 /-- Preserve the `1:p` constructor's failure at `base/loading.jl:199`.
 The constructor is the installed `range.colon_T_T_Real` with its Int instances. -/
--- Source: base/loading.jl:199-202 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:199-202 @ 66a914b83c971861d1ff169732955a965a517586
 --         for i = 1:p
 --             y, d = divrem(y, n)
 --             write(io, slug_chars[1+d])
@@ -15202,14 +15202,14 @@ base/strings/string.jl:166-167,195 and base/iobuffer.jl:96-107. The first is
 jl_alloc_string's existing GC allocator outcome. The second is the nonempty
 String-to-Memory header allocation. The third is the mutable IOBuffer object.
 No high-level constructor or string encoder is supplied as a callback. -/
--- Source: base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:166-167 @ 66a914b83c971861d1ff169732955a965a517586
 -- @eval _string_n(n::Integer) = $(Expr(:foreigncall, QuoteNode(:jl_alloc_string), Ref{String},
 --     :(Core.svec(Csize_t)), 0, QuoteNode((:ccall, _string_n_override, false)), :(convert(Csize_t, n))))
 -- /Source
--- Source: base/strings/string.jl:177-177 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:177-177 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_wrap(::Type{Memory{UInt8}}, s::String) = ccall(:jl_string_to_genericmemory, Ref{Memory{UInt8}}, (Any,), s)
 -- /Source
--- Source: base/iobuffer.jl:96-107 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/iobuffer.jl:96-107 @ 66a914b83c971861d1ff169732955a965a517586
 --     global function _new_generic_iobuffer(
 --             ::Type{T},
 --             data::T,
@@ -15231,7 +15231,7 @@ structure Allocation where
 /-- Preserve IOBuffer's own exceptions in the existing outer error carrier.
 The handler catches exactly IOErr and leaves all other classes untouched.
 Source: base/iobuffer.jl:248-272. -/
--- Source: base/iobuffer.jl:248-272 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/iobuffer.jl:248-272 @ 66a914b83c971861d1ff169732955a965a517586
 -- function IOBuffer(;
 --         read::Union{Bool,Nothing}=true,
 --         write::Union{Bool,Nothing}=true,
@@ -15270,7 +15270,7 @@ instance bufferErrors : MonadExceptOf JuliaLean.base.iobuffer.IOErr
 base/strings/string.jl:166-167. Bytes in fresh uninitialized storage are arbitrary.
 This directly repairs the always-successful allocator in the old installed
 strings.io.newBufferState without changing that declaration. -/
--- Source: base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:166-167 @ 66a914b83c971861d1ff169732955a965a517586
 -- @eval _string_n(n::Integer) = $(Expr(:foreigncall, QuoteNode(:jl_alloc_string), Ref{String},
 --     :(Core.svec(Csize_t)), 0, QuoteNode((:ccall, _string_n_override, false)), :(convert(Csize_t, n))))
 -- /Source
@@ -15289,7 +15289,7 @@ boundary, base/strings/string.jl:177. The embedded pinned C source at
 src/genericmemory.c:104-116 returns the shared empty memory at length zero;
 otherwise it allocates one Memory header and retains the String as data owner.
 The private byte-list representation keeps the same backing contents. -/
--- Source: base/strings/string.jl:177-177 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:177-177 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_wrap(::Type{Memory{UInt8}}, s::String) = ccall(:jl_string_to_genericmemory, Ref{Memory{UInt8}}, (Any,), s)
 -- /Source
 def stringToMemory (allocation : Allocation) (bytes : List UInt8) :
@@ -15304,7 +15304,7 @@ def stringToMemory (allocation : Allocation) (bytes : List UInt8) :
 base/iobuffer.jl:96-107. All field reads, writes and initialization use the
 installed access model. In particular, an allocation failure occurs before
 its fields are installed, including for nonpositive sizehint. -/
--- Source: base/iobuffer.jl:96-107 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/iobuffer.jl:96-107 @ 66a914b83c971861d1ff169732955a965a517586
 --     global function _new_generic_iobuffer(
 --             ::Type{T},
 --             data::T,
@@ -15337,7 +15337,7 @@ def access (allocation : Allocation) :
 base/iobuffer.jl:248-272. This helper accepts every Int64 sizehint. Negative
 hints become zero capacity before allocation, exactly as the source requires.
 String allocation, StringMemory and buffer allocation occur in source order. -/
--- Source: base/iobuffer.jl:248-272 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/iobuffer.jl:248-272 @ 66a914b83c971861d1ff169732955a965a517586
 -- function IOBuffer(;
 --         read::Union{Bool,Nothing}=true,
 --         write::Union{Bool,Nothing}=true,
@@ -15388,7 +15388,7 @@ ASCII writes, no growth occurs and takestring's used span is the complete
 owned StringMemory. The C jl_genericmemory_to_string then returns the same
 owner without allocation (src/genericmemory.c:189-215, equal old/new lengths).
 This helper is only used for that exact-capacity path, not arbitrary printers. -/
--- Source: base/strings/io.jl:104-114 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/io.jl:104-114 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sprint(f::Function, args...; context=nothing, sizehint::Integer=0)
 --     s = IOBuffer(sizehint=sizehint)
 --     if context isa Tuple
@@ -15428,7 +15428,7 @@ The source uses `context=nothing` and never queries display attributes, so neith
 parameter is read on this path; no law about them is assumed. The range list is
 only the installed finite encoding of the loop, and its elements retain Julia Int.
 For `1 + d`, promotion selects Int64 since d is UInt32 on this target. -/
--- Source: base/loading.jl:195-204 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:195-204 @ 66a914b83c971861d1ff169732955a965a517586
 -- function slug(x::UInt32, p::Int)
 --     sprint(sizehint=p) do io
 --         y = x
@@ -15475,7 +15475,7 @@ open JuliaLean.base.uuid (UUID)
 /-- The initialized private RefValue used only as the read-only CRC argument,
 base/refvalue.jl:5-10. Its field has the exact tuple value. No alias to this
 fresh temporary escapes, and the existing CRC primitive does not mutate it. -/
--- Source: base/refvalue.jl:5-10 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/refvalue.jl:5-10 @ 66a914b83c971861d1ff169732955a965a517586
 -- mutable struct RefValue{T} <: Ref{T}
 --     x::T
 --     RefValue{T}() where {T} = new()
@@ -15491,7 +15491,7 @@ base/refpointer.jl:145 and base/refvalue.jl:8,10. Same-type field conversion is
 identity. The refpointer/refvalue modules have no supplied oleans; this local
 initialized specialization supplies just the needed callee composition. The raw
 RefValue object-allocation outcome precedes construction of the reference. -/
--- Source: base/refpointer.jl:143-147 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/refpointer.jl:143-147 @ 66a914b83c971861d1ff169732955a965a517586
 -- ###
 -- if is_primary_base_module
 --     Ref(x::Any) = RefValue(x)
@@ -15508,7 +15508,7 @@ def refTuple (allocation : JuliaLean.base.strings.string.StringAllocationOutcome
 The UInt128 reference is made by ccall conversion; the tuple reference is
 constructed explicitly in `_crc32c(::NTuple)`. These are allocation outcomes,
 not implementations of either Julia-level callee or of the CRC algorithm. -/
--- Source: base/refvalue.jl:5-10 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/refvalue.jl:5-10 @ 66a914b83c971861d1ff169732955a965a517586
 -- mutable struct RefValue{T} <: Ref{T}
 --     x::T
 --     RefValue{T}() where {T} = new()
@@ -15524,13 +15524,13 @@ structure ReferenceAllocation where
 C-call boundary, base/util.jl:522,542-543. The first is a native UInt128 Ref
 with its platform layout; the second points to the stored UInt8 tuple bytes.
 No Julia-level CRC implementation is supplied as a callback. -/
--- Source: base/util.jl:522-525 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:522-525 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_crc32c(a, n, crc) = ccall(:jl_crc32c, UInt32, (UInt32, Ptr{UInt8}, Csize_t), crc, a, n)
 --
 -- _crc32c(a::NTuple{<:Any, UInt8}, crc::UInt32=0x00000000) =
 --     unsafe_crc32c(Ref(a), length(a) % Csize_t, crc)
 -- /Source
--- Source: base/util.jl:548-549 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:548-549 @ 66a914b83c971861d1ff169732955a965a517586
 -- _crc32c(x::UInt128, crc::UInt32=0x00000000) =
 --     ccall(:jl_crc32c, UInt32, (UInt32, Ref{UInt128}, Csize_t), crc, x, 16)
 -- /Source
@@ -15542,7 +15542,7 @@ inductive Pointer where
 UInt32 accumulator, native reference pointer, Csize_t count, UInt32 result.
 The C CRC algorithm and address-level implementation remain a runtime boundary;
 no correctness law about them is assumed. Source: base/util.jl:522. -/
--- Source: base/util.jl:522-522 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:522-522 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_crc32c(a, n, crc) = ccall(:jl_crc32c, UInt32, (UInt32, Ptr{UInt8}, Csize_t), crc, a, n)
 -- /Source
 structure Runtime where
@@ -15551,7 +15551,7 @@ structure Runtime where
 /-- Missing-import local dependency unsafe_crc32c, base/util.jl:522.
 util.lean exists but its olean is not supplied. This exact C-call wrapper avoids
 rebuilding it and stops only at its existing raw runtime boundary. -/
--- Source: base/util.jl:522-522 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:522-522 @ 66a914b83c971861d1ff169732955a965a517586
 -- unsafe_crc32c(a, n, crc) = ccall(:jl_crc32c, UInt32, (UInt32, Ptr{UInt8}, Csize_t), crc, a, n)
 -- /Source
 def unsafeCrc32c (runtime : Runtime) (pointer : Pointer) (count : JInt .u64)
@@ -15563,11 +15563,11 @@ argument and byte count 16. The selected automatic ccall conversion allocates
 RefValue{UInt128} (base/refpointer.jl:113; base/refvalue.jl:8) before the C call.
 Same-type field conversion is identity; the native payload descriptor is
 created only after the raw header allocation succeeds. -/
--- Source: base/util.jl:548-549 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:548-549 @ 66a914b83c971861d1ff169732955a965a517586
 -- _crc32c(x::UInt128, crc::UInt32=0x00000000) =
 --     ccall(:jl_crc32c, UInt32, (UInt32, Ref{UInt128}, Csize_t), crc, x, 16)
 -- /Source
--- Source: base/refpointer.jl:113-113 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/refpointer.jl:113-113 @ 66a914b83c971861d1ff169732955a965a517586
 -- convert(::Type{Ref{T}}, x) where {T} = RefValue{T}(x)::RefValue{T}
 -- /Source
 def crcUInt128 (runtime : Runtime)
@@ -15582,7 +15582,7 @@ def crcUInt128 (runtime : Runtime)
 callee to a pure UInt32 result and cannot carry the required RefValue allocation
 failure. This necessary local specialization retains its exact field access,
 UInt32 default and dispatch while preserving that exception. -/
--- Source: base/uuid.jl:39-39 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/uuid.jl:39-39 @ 66a914b83c971861d1ff169732955a965a517586
 -- _crc32c(uuid::UUID, crc::UInt32=0x00000000) = _crc32c(uuid.value, crc)
 -- /Source
 def crcUUID (runtime : Runtime)
@@ -15596,7 +15596,7 @@ before evaluating length and the installed remainder-to-Csize_t conversion,
 then calls the exact unsafe CRC wrapper. This local dependency is used only
 for a generated SHA1 field of length 20; the generic list extension does not
 claim constructibility of an unbounded Julia tuple. -/
--- Source: base/util.jl:524-525 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/util.jl:524-525 @ 66a914b83c971861d1ff169732955a965a517586
 -- _crc32c(a::NTuple{<:Any, UInt8}, crc::UInt32=0x00000000) =
 --     unsafe_crc32c(Ref(a), length(a) % Csize_t, crc)
 -- /Source
@@ -15610,7 +15610,7 @@ def crcTuple (runtime : Runtime)
 
 /-- Preserve reference-allocation failures in the slug caller's common error
 carrier, base/loading.jl:207. This adapter changes no exception payload. -/
--- Source: base/loading.jl:206-209 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:206-209 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_slug(uuid::UUID, p::Int=5)
 --     crc = _crc32c(uuid)
 --     return slug(crc, p)
@@ -15626,7 +15626,7 @@ def liftReference {α : Type} (result : JuliaLean.Strings.SJl α) :
 UInt128 C-call wrapper, then the result goes through the concrete slug body.
 Raw RefValue allocation precedes the CRC call; String, Memory and IOBuffer
 allocations follow in slug. The CRC algorithm remains at jl_crc32c. -/
--- Source: base/loading.jl:206-209 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:206-209 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_slug(uuid::UUID, p::Int=5)
 --     crc = _crc32c(uuid)
 --     return slug(crc, p)
@@ -15646,7 +15646,7 @@ def packageSlug {V Ty : Type} (runtime : Runtime)
 the first UInt32 result as its accumulator and the fixed SHA1 tuple reference.
 Default precision is the source Int64 value 5; all precisions are handled by
 the concrete slug method, including negative values and its allocation errors. -/
--- Source: base/loading.jl:211-215 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:211-215 @ 66a914b83c971861d1ff169732955a965a517586
 -- function version_slug(uuid::UUID, sha1::SHA1, p::Int=5)
 --     crc = _crc32c(uuid)
 --     crc = _crc32c(sha1.bytes, crc)
@@ -15673,7 +15673,7 @@ open JuliaLean.base.strings.string (JString)
 /-- Logical object identity for the mutable Parser field, base/loading.jl:309.
 The Nat is a heap identifier, not a Julia numeric value or array length.
 Different cache records can retain the same reference to one parser object. -/
--- Source: base/loading.jl:308-312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:308-312 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct TOMLCache{Dates}
 --     p::TOML.Parser{Dates}
 --     d::Dict{String, CachedTOMLDict}
@@ -15687,7 +15687,7 @@ structure ParserRef (X D CI CF : Type) where
 /-- Identity of a mutable CachedTOMLDict stored as a dictionary value,
 base/loading.jl:310. This prevents a future value insertion from accidentally
 turning two references to one mutable file object into copied file records. -/
--- Source: base/loading.jl:308-312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:308-312 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct TOMLCache{Dates}
 --     p::TOML.Parser{Dates}
 --     d::Dict{String, CachedTOMLDict}
@@ -15700,7 +15700,7 @@ structure FileRef where
 
 /-- Logical identity of the mutable cache dictionary, base/loading.jl:310.
 It is independent of both dictionary contents and parser identity. -/
--- Source: base/loading.jl:308-312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:308-312 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct TOMLCache{Dates}
 --     p::TOML.Parser{Dates}
 --     d::Dict{String, CachedTOMLDict}
@@ -15713,7 +15713,7 @@ structure DictRef where
 
 /-- TOMLCache's immutable record of mutable-object references,
 base/loading.jl:308-311. Both fields remain references when the record is copied. -/
--- Source: base/loading.jl:308-312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:308-312 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct TOMLCache{Dates}
 --     p::TOML.Parser{Dates}
 --     d::Dict{String, CachedTOMLDict}
@@ -15729,7 +15729,7 @@ The lists are meta-level heaps indexed by logical identities, not Julia arrays.
 Parser and file objects reuse the installed payload models; the new dictionary
 uses the installed DictState with actual bounded Julia String keys and file
 references. Construction never clones or reads the input parser object. -/
--- Source: base/loading.jl:308-312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:308-312 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct TOMLCache{Dates}
 --     p::TOML.Parser{Dates}
 --     d::Dict{String, CachedTOMLDict}
@@ -15749,10 +15749,10 @@ On OutOfMemoryError the old heap is unchanged. On success the fresh dictionary
 reference and original Parser reference form the immutable cache record.
 This is an additive constructor-only model; existing callers and World are
 unchanged. No constructor-correctness callback is supplied. -/
--- Source: base/loading.jl:312-312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:312-312 @ 66a914b83c971861d1ff169732955a965a517586
 -- TOMLCache(p::TOML.Parser) = TOMLCache(p, Dict{String, CachedTOMLDict}())
 -- /Source
--- Source: base/dict.jl:77-82 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/dict.jl:77-82 @ 66a914b83c971861d1ff169732955a965a517586
 --     function Dict{K,V}() where V where K
 --         n = 0
 --         slots = Memory{UInt8}(undef,n)
@@ -15783,7 +15783,7 @@ open JuliaLean.base.operators (Truth)
 /-- Shared String-reference memory for base/loading.jl:867,1142. Logical Nat
 handles identify objects; live array indices remain native Int64. Unassigned
 reference slots are retained, including Vector{String}(undef,n) inputs. -/
--- Source: base/loading.jl:866-867 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:866-867 @ 66a914b83c971861d1ff169732955a965a517586
 -- ext_may_load_weakdep(exts::String, name::String) = exts == name
 -- ext_may_load_weakdep(exts::Vector{String}, name::String) = name in exts
 -- /Source
@@ -15791,7 +15791,7 @@ abbrev Heap := JuliaLean.base.array.MutableMemory JString
 
 /-- Existing array and abstract-array exceptions remain distinct.
 Source: base/abstractarray.jl:457,1250-1259. -/
--- Source: base/abstractarray.jl:1259-1268 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/abstractarray.jl:1259-1268 @ 66a914b83c971861d1ff169732955a965a517586
 -- @inline iterate(A::AbstractArray, state = iterate_starting_state(A)) = _iterate_abstractarray(A, state)
 -- @inline function _iterate_abstractarray(A::AbstractArray, state::Tuple)
 --     y = iterate(state...)::Union{Nothing,Tuple}
@@ -15809,7 +15809,7 @@ abbrev Error := JuliaLean.base.array.Error ⊕ JuliaLean.base.abstractarray.Arra
 The outer Option is the installed anyIterate termination carrier, not a default
 return value. The concrete String-vector iterator always terminates on a valid
 machine-sized input unless an earlier cell raises UndefRefError. -/
--- Source: base/abstractarray.jl:1259-1268 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/abstractarray.jl:1259-1268 @ 66a914b83c971861d1ff169732955a965a517586
 -- @inline iterate(A::AbstractArray, state = iterate_starting_state(A)) = _iterate_abstractarray(A, state)
 -- @inline function _iterate_abstractarray(A::AbstractArray, state::Tuple)
 --     y = iterate(state...)::Union{Nothing,Tuple}
@@ -15826,7 +15826,7 @@ abbrev ReadM := ExceptT Error Option
 /-- Observe the installed read-only array primitives without copying or changing
 the shared heap, base/essentials.jl:1105-1109. Only mutableLength, mutableInBounds and mutableGet are
 passed by this binding; neither mutates a memory, array header or alias. -/
--- Source: base/essentials.jl:1105-1109 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/essentials.jl:1105-1109 @ 66a914b83c971861d1ff169732955a965a517586
 -- function getindex(A::Array, i::Int)
 --     @_noub_if_noinbounds_meta
 --     @boundscheck checkbounds(A, i)
@@ -15840,10 +15840,10 @@ def readArray (heap : Heap) (action : JuliaLean.base.array.MutationM JString A) 
 base/abstractarray.jl:399,452. The memory header supplies the native length;
 its canonical axis is OneTo(length). All called method bodies are installed,
 and the native OneTo binding is fixed by Array representation. -/
--- Source: base/abstractarray.jl:399-399 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/abstractarray.jl:399-399 @ 66a914b83c971861d1ff169732955a965a517586
 -- eachindex(::IndexLinear, A::Union{Array, Memory}) = unchecked_oneto(length(A))
 -- /Source
--- Source: base/abstractarray.jl:457-457 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/abstractarray.jl:457-457 @ 66a914b83c971861d1ff169732955a965a517586
 -- firstindex(a::AbstractArray) = (@inline; first(eachindex(IndexLinear(), a)))
 -- /Source
 def firstIndex (heap : Heap) (vector : Nat) : ReadM (JInt .i64) := do
@@ -15861,7 +15861,7 @@ the installed bounds predicate before the installed cell read; the read may
 raise UndefRefError. Iterator advancement uses actual wrapping Int64 addition.
 The shared heap is immutable during String comparison, so all aliases observe
 the same cells and no writes are discarded by this specialization. -/
--- Source: base/abstractarray.jl:1254-1268 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/abstractarray.jl:1254-1268 @ 66a914b83c971861d1ff169732955a965a517586
 -- iterate_starting_state(A) = iterate_starting_state(A, IndexStyle(A))
 -- iterate_starting_state(A, ::IndexLinear) = firstindex(A)
 -- iterate_starting_state(A, ::IndexStyle) = (eachindex(A),)
@@ -15894,7 +15894,7 @@ def iterate (heap : Heap) (vector : Nat) (state : Option (JInt .i64)) :
 /-- Native String equality at its installed egal primitive boundary,
 base/strings/string.jl:220. String egal compares byte values, including invalid
 UTF-8 and embedded NUL; it has no user callback, allocation or mutation. -/
--- Source: base/strings/string.jl:220-220 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:220-220 @ 66a914b83c971861d1ff169732955a965a517586
 -- ==(a::String, b::String) = a===b
 -- /Source
 def equal (left right : JString) : Truth :=
@@ -15906,10 +15906,10 @@ base/reducedim.jl:1009. The supplied reducedim olean is unavailable, so this
 one-line dispatch binds the actual Colon-selected generic any loop already
 present in anyall.anyIterate. It reads cells lazily and never materializes a
 List of elements before testing the predicate. -/
--- Source: base/reducedim.jl:1009-1009 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/reducedim.jl:1009-1009 @ 66a914b83c971861d1ff169732955a965a517586
 -- any(f, a::AbstractArray; dims::D=:) where D = _any(f, a, dims)
 -- /Source
--- Source: base/anyall.jl:117-134 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/anyall.jl:117-134 @ 66a914b83c971861d1ff169732955a965a517586
 -- for ItrT = (Tuple,Any)
 --     # define a generic method and a specialized version for `Tuple`,
 --     # whose method bodies are identical, while giving better effects to the later
@@ -15936,7 +15936,7 @@ def anyArray (heap : Heap) (predicate : JString → ReadM Truth) (vector : Nat) 
 base/operators.jl:1456. The only predicate is the installed native String
 equality binding; no membership, predicate-correctness or iteration callback
 is supplied by the caller. -/
--- Source: base/operators.jl:1456-1456 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/operators.jl:1456-1456 @ 66a914b83c971861d1ff169732955a965a517586
 -- in(x, itr::Any) = any(==(x), itr)
 -- /Source
 def member (heap : Heap) (name : JString) (vector : Nat) : ReadM Truth :=
@@ -15949,7 +15949,7 @@ def member (heap : Heap) (name : JString) (vector : Nat) : ReadM Truth :=
 all unassigned slots, first-match short-circuiting and UndefRefError are retained.
 The Truth carrier includes missing for the installed generic loop, but this
 native String equality specialization can return only true or false. -/
--- Source: base/loading.jl:867-867 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:867-867 @ 66a914b83c971861d1ff169732955a965a517586
 -- ext_may_load_weakdep(exts::Vector{String}, name::String) = name in exts
 -- /Source
 def extMayLoadWeakdep (heap : Heap) (extensions : Nat) (name : JString) : ReadM Truth :=
@@ -15961,13 +15961,13 @@ The input is already a String, so its field conversion is the identity on the
 existing String bytes; no mutable String is copied. The generic-loop missing
 case raises the source Boolean-context TypeError; it is unreachable on these
 fully bound native String inputs. -/
--- Source: base/loading.jl:1233-1236 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1233-1236 @ 66a914b83c971861d1ff169732955a965a517586
 -- function dep_stanza_get(stanza::Vector{String}, name::String)::Union{Nothing, PkgId}
 --     name in stanza && return PkgId(name)
 --     return nothing
 -- end
 -- /Source
--- Source: base/pkgid.jl:3-10 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/pkgid.jl:3-10 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct PkgId
 --     uuid::Union{UUID,Nothing}
 --     name::String
@@ -15996,7 +15996,7 @@ operations promote to Int64; its shifts retain UInt8 until that promotion.
 Each Boolean conversion calls the installed Bool(::Real) model with concrete
 installed integer equality. The final coverage conversion is checked.
 This helper does not claim to cover BigInt or arbitrary Integer subtypes. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -16039,7 +16039,7 @@ def fromUInt8BitInteger {S : IntTy} (flags : JInt .u8)
 /-- Checked Int-to-byte forwarding constructor, including every Int64 input.
 Julia source: base/loading.jl:2095. The UInt8 conversion is the installed
 machine-integer conversion, and the default coverage is the Julia Int zero. -/
--- Source: base/loading.jl:2095-2095 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2095-2095 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::Int) = CacheFlags(UInt8(f))
 -- /Source
 def fromInt (flags : JInt .i64) : Jl CacheFlags := do
@@ -16051,7 +16051,7 @@ conversion only at the annotated return. Julia source: base/loading.jl:2128-2136
 For the source's constant nonnegative Bool shift counts (0 and 5), the generic
 signed-count dispatch in base/operators.jl:748 selects unsigned counts and then
 calls base/bool.jl:124. The installed Bool shift model is used here. -/
--- Source: base/loading.jl:2128-2136 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2128-2136 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _cacheflag_to_uint8(cf::CacheFlags)::UInt8
 --     f = UInt8(0)
 --     f |= cf.use_pkgimages << 0
@@ -16093,7 +16093,7 @@ All 73 declared fields and padding are retained, including fields this method
 never projects. The only selected fields are Int8 bytes 101/103 and the native
 UInt8 pointer at 104; these offsets follow the complete source field layout.
 This is a runtime byte representation, not a callback producing JLOptions. -/
--- Source: base/options.jl:3-79 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/options.jl:3-79 @ 66a914b83c971861d1ff169732955a965a517586
 -- # NOTE: This type needs to be kept in sync with jl_options in src/jloptions.h
 -- struct JLOptions
 --     quiet::Int8
@@ -16176,7 +16176,7 @@ abbrev Image := Fin 272 → Byte
 /-- Fixed byte codec for the complete options snapshot, base/options.jl:86.
 The source's unsafe_load reads all 272 bytes once. Codec proofs establish only
 representation round-trip and size, not a new method property. -/
--- Source: base/options.jl:86-86 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/options.jl:86-86 @ 66a914b83c971861d1ff169732955a965a517586
 -- JLOptions() = unsafe_load(cglobal(:jl_options, JLOptions))
 -- /Source
 def imageCodec : ByteCodec Image where
@@ -16199,7 +16199,7 @@ exactly the cglobal(:jl_options,JLOptions) primitive input, and ByteHeap is its
 memory snapshot. The existing unsafe_load method performs the typed load and
 checked Int conversion of the default index 1; no field callback is supplied.
 The containing runtime requires the actual global object to be readable. -/
--- Source: base/options.jl:86-86 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/options.jl:86-86 @ 66a914b83c971861d1ff169732955a965a517586
 -- JLOptions() = unsafe_load(cglobal(:jl_options, JLOptions))
 -- /Source
 def loadOptions (optionsAddress : Ptr Image) (memory : ByteHeap) : PtrResult Image :=
@@ -16210,7 +16210,7 @@ def loadOptions (optionsAddress : Ptr Image) (memory : ByteHeap) : PtrResult Ima
 
 /-- The source Int8 field is interpreted with its signed byte type,
 base/options.jl:26,28. Byte offset selection is fixed ABI metadata. -/
--- Source: base/options.jl:4-78 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/options.jl:4-78 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct JLOptions
 --     quiet::Int8
 --     banner::Int8
@@ -16294,7 +16294,7 @@ def signedByte (image : Image) (offset : Fin 272) : JInt .i8 :=
 are interpreted with installed UInt64 shifts/or on the supplied little-endian
 ABI. The finite Nat enumeration describes the fixed representation's eight
 byte positions; it does not replace Julia arithmetic. -/
--- Source: base/options.jl:4-78 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/options.jl:4-78 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct JLOptions
 --     quiet::Int8
 --     banner::Int8
@@ -16384,7 +16384,7 @@ byte heap; tracked_path may point into any readable C-string region, including
 an alias of another region. The readable global object is a representation
 invariant. strlen and allocation retain their installed C primitive interface;
 no whole options loader or unsafe_string implementation is an input. -/
--- Source: base/options.jl:86-86 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/options.jl:86-86 @ 66a914b83c971861d1ff169732955a965a517586
 -- JLOptions() = unsafe_load(cglobal(:jl_options, JLOptions))
 -- /Source
 structure Runtime where
@@ -16399,7 +16399,7 @@ conversion when coverage is not path mode or malloc logging is active.
 The selected branch uses installed unsafe_string, jl_cstr_to_string,
 strlen/byte-copy and checked allocation; null errors, OutOfMemoryError and
 invalid-memory behavior remain distinct in the supplied error/outcome carriers. -/
--- Source: base/loading.jl:2119-2124 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2119-2124 @ 66a914b83c971861d1ff169732955a965a517586
 -- # The tracked paths if this process collects `@path` coverage with instrumented images.
 -- function current_coverage_path()
 --     opts = JLOptions()
@@ -16434,7 +16434,7 @@ open JuliaLean.base.pointer (PtrResult)
 /-- An explicit complete CacheFlags argument, base/loading.jl:2070-2084.
 The only additional fact is the installed String representation bound on its
 optional path. All six other fields retain their complete source types. -/
--- Source: base/loading.jl:2070-2084 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2070-2084 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct CacheFlags
 --     # OOICCDDP - see jl_cache_flags
 --     use_pkgimages::Bool
@@ -16459,7 +16459,7 @@ structure Input where
 For coverage_path, outer none denotes an omitted keyword; some none explicitly
 sets nothing; some (some s) supplies a String. This preserves the distinction
 between an omitted path and the legal explicit nothing value. -/
--- Source: base/loading.jl:2096-2115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2096-2115 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(cf::CacheFlags=CacheFlags(ccall(:jl_cache_flags, UInt8, ()), ccall(:jl_image_coverage_config, UInt8, ()), current_coverage_path());
 --             use_pkgimages::Union{Nothing,Bool}=nothing,
 --             debug_level::Union{Nothing,Int}=nothing,
@@ -16493,7 +16493,7 @@ structure Overrides where
 /-- Erase only String-bound proofs at the existing CacheFlagsOverrides
 representation, base/loading.jl:2097-2103. No value, optional-keyword distinction,
 validation or exception is changed. This is a representation adapter. -/
--- Source: base/loading.jl:2096-2115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2096-2115 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(cf::CacheFlags=CacheFlags(ccall(:jl_cache_flags, UInt8, ()), ccall(:jl_image_coverage_config, UInt8, ()), current_coverage_path());
 --             use_pkgimages::Union{Nothing,Bool}=nothing,
 --             debug_level::Union{Nothing,Int}=nothing,
@@ -16530,7 +16530,7 @@ coverage is selected first, and exact Int64 equality with zero decides whether
 the already-selected path is cleared. The raw carrier is shared with installed
 CacheFlags; public explicit inputs and keywords are bounded above, while the
 only internal raw path comes from installed unsafe_string's Csize_t prefix. -/
--- Source: base/loading.jl:2096-2115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2096-2115 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(cf::CacheFlags=CacheFlags(ccall(:jl_cache_flags, UInt8, ()), ccall(:jl_image_coverage_config, UInt8, ()), current_coverage_path());
 --             use_pkgimages::Union{Nothing,Bool}=nothing,
 --             debug_level::Union{Nothing,Int}=nothing,
@@ -16571,7 +16571,7 @@ bit-field constructor and then executes the concrete keyword body with an
 explicit path keyword, exactly as the source forwards. In particular coverage0
 clears the path here, before the caller applies any outer coverage override.
 This helper does not claim the whole Integer overload at source2000. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -16588,7 +16588,7 @@ finally does this method apply the caller's overrides. Both explicit C actions
 retain loader state, exceptions and divergence. The options load and String
 conversion retain all native pointer/null/allocation/undefined-memory outcomes.
 No callback supplies a Julia constructor or current_coverage_path. -/
--- Source: base/loading.jl:2096-2115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2096-2115 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(cf::CacheFlags=CacheFlags(ccall(:jl_cache_flags, UInt8, ()), ccall(:jl_image_coverage_config, UInt8, ()), current_coverage_path());
 --             use_pkgimages::Union{Nothing,Bool}=nothing,
 --             debug_level::Union{Nothing,Int}=nothing,
@@ -16648,7 +16648,7 @@ world on termination, and the existing Option representation of divergence.
 Thus neither a conversion failure nor a runtime failure is given a fallback
 Boolean value. CoverageOps.matchCacheCoverage is the existing C-call boundary;
 its C behavior, including the Cint-to-Bool observation, is not assumed here. -/
--- Source: base/loading.jl:2160-2162 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2160-2162 @ 66a914b83c971861d1ff169732955a965a517586
 -- function match_cache_coverage(requested::CacheFlags, actual::CacheFlags)
 --     return @ccall(jl_match_cache_coverage(UInt8(requested.coverage)::UInt8, UInt8(actual.coverage)::UInt8)::Cint) != 0
 -- end
@@ -16675,7 +16675,7 @@ open JuliaLean.base.pointer (ByteHeap Byte Ptr)
 /-- Primitive allocation sites of coverage_cache_options, base/loading.jl:2152-2157.
 String literals already exist; only concatenations and the returned mutable
 vector allocate on these source paths. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -16691,7 +16691,7 @@ inductive AllocationSite where
 `size` counts bytes for String storage, boxed cells for Memory, and is zero for
 the fixed one-dimensional Array header. It is a meta-level observation, not
 Julia arithmetic. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -16706,7 +16706,7 @@ structure AllocationEvent where
 
 /-- Existing raw GC outcome data at each reached allocation site,
 base/loading.jl:2152-2157. This does not supply a String or vector implementation. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -16721,7 +16721,7 @@ The byte carrier deliberately has no JStr length guard: a valid input path near
 that representation bound may produce a longer String when a prefix is added.
 The actual allocation size remains native Int64, and every returned byte is
 projected from the same heap that the concrete copy operations mutate. -/
--- Source: base/strings/substring.jl:256-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:256-283 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _string(a::Union{Char, String, SubString{String}, Symbol}...)
 --     n = 0
 --     for v in a
@@ -16758,7 +16758,7 @@ structure StringStorage where
 
 /-- A failed private String construction retains its reached raw requests,
 base/strings/substring.jl:272-283. Private garbage has no escaping alias. -/
--- Source: base/strings/substring.jl:272-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:272-283 @ 66a914b83c971861d1ff169732955a965a517586
 --     offs = 1
 --     for v in a
 --         if v isa Char
@@ -16779,7 +16779,7 @@ structure StringFailure where
 /-- Read the resulting raw String bytes, base/strings/substring.jl:282.
 This is a representation projection of the allocation, not a replacement
 concatenation algorithm. It observes all actual pointer copies. -/
--- Source: base/strings/substring.jl:272-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:272-283 @ 66a914b83c971861d1ff169732955a965a517586
 --     offs = 1
 --     for v in a
 --         if v isa Char
@@ -16802,7 +16802,7 @@ No artificial JStr bound or allocation-success premise is introduced. The raw
 allocator and arbitrary fresh bytes are the existing native boundary inputs.
 The zero-length singleton and C overflow guard are handled by jlAllocString;
 the observation records only calls that reach its raw allocator. -/
--- Source: base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:166-167 @ 66a914b83c971861d1ff169732955a965a517586
 -- @eval _string_n(n::Integer) = $(Expr(:foreigncall, QuoteNode(:jl_alloc_string), Ref{String},
 --     :(Core.svec(Csize_t)), 0, QuoteNode((:ccall, _string_n_override, false)), :(convert(Csize_t, n))))
 -- /Source
@@ -16833,7 +16833,7 @@ For every reached source call both regions are disjoint, non-null and native-
 address-bounded: the largest string is less than2^62 plus the fixed prefixes.
 The source's terminator is represented but not copied. Outside-region defaults
 are never read on the complete public input domain. -/
--- Source: base/strings/substring.jl:233-237 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:233-237 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :nothrow @inline function __unsafe_string!(out, s::String, offs::Integer)
 --     n = sizeof(s)
 --     GC.@preserve s out unsafe_copyto!(pointer(out, offs), pointer(s), n)
@@ -16854,7 +16854,7 @@ def withSource (storage : StringStorage) (source : Bytes) : ByteHeap :=
 /-- Necessary raw-String pointer specialization of base/strings/string.jl:188-189.
 The private object origin and all offset operations use installed native pointer
 arithmetic. No JStr conversion is attempted for the longer output carrier. -/
--- Source: base/strings/string.jl:188-189 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:188-189 @ 66a914b83c971861d1ff169732955a965a517586
 -- pointer(s::String) = unsafe_convert(Ptr{UInt8}, s)
 -- pointer(s::String, i::Integer) = pointer(s) + Int(i)::Int - 1
 -- /Source
@@ -16869,7 +16869,7 @@ size multiplication, checked Csize_t conversion and the supplied concrete C
 memmove implementation on one shared heap. Only String copies are reached by
 this public method; substring support binds the same primitive with its actual
 parent offset, without a high-level copy callback. -/
--- Source: base/strings/substring.jl:233-243 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:233-243 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :nothrow @inline function __unsafe_string!(out, s::String, offs::Integer)
 --     n = sizeof(s)
 --     GC.@preserve s out unsafe_copyto!(pointer(out, offs), pointer(s), n)
@@ -16882,7 +16882,7 @@ parent offset, without a high-level copy callback. -/
 --     return n
 -- end
 -- /Source
--- Source: base/array.jl:257-262 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/array.jl:280-285 @ 66a914b83c971861d1ff169732955a965a517586
 -- function unsafe_copyto!(dest::Ptr{T}, src::Ptr{T}, n) where T
 --     # Do not use this to copy data between pointer arrays.
 --     # It can't be made safe no matter how carefully you checked.
@@ -16890,7 +16890,7 @@ parent offset, without a high-level copy callback. -/
 --     return dest
 -- end
 -- /Source
--- Source: base/cmem.jl:26-29 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/cmem.jl:26-29 @ 66a914b83c971861d1ff169732955a965a517586
 -- function memmove(dst::Ptr, src::Ptr, n::Integer)
 --     @_terminates_globally_meta
 --     ccall(:memmove, Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t), dst, src, n)
@@ -16918,7 +16918,7 @@ base/strings/substring.jl:233-283. Char and Symbol inputs have the empty type,
 so their conversion operations cannot be selected. All String and substring
 size/copy fields are concretely bound; no output or correctness callback is an
 input. The remaining byte-store field is the actual installed pointer primitive. -/
--- Source: base/strings/substring.jl:233-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:233-283 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :nothrow @inline function __unsafe_string!(out, s::String, offs::Integer)
 --     n = sizeof(s)
 --     GC.@preserve s out unsafe_copyto!(pointer(out, offs), pointer(s), n)
@@ -17006,7 +17006,7 @@ base/strings/basic.jl:257-263, followed by installed stringRestricted/buildStrin
 Both runtime type tags are the native nonannotated String tag; the annotated
 handler is consequently unread. Supplying the same concrete builder there
 introduces no callback input and makes no claim about AnnotatedString methods. -/
--- Source: base/strings/basic.jl:257-263 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/basic.jl:257-263 @ 66a914b83c971861d1ff169732955a965a517586
 -- function (*)(s1::Union{AbstractChar, AbstractString}, ss::Union{AbstractChar, AbstractString}...)
 --     if _isannotated(s1) || any(_isannotated, ss)
 --         annotatedstring(s1, ss...)
@@ -17015,7 +17015,7 @@ introduces no callback input and makes no claim about AnnotatedString methods. -
 --     end
 -- end
 -- /Source
--- Source: base/strings/substring.jl:252-252 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/substring.jl:252-252 @ 66a914b83c971861d1ff169732955a965a517586
 -- @assume_effects :foldable :nothrow string(a::Union{Char, String, Symbol}...) = _string(a...)
 -- /Source
 def concatenate (allocation : Allocation) (initial : AllocationSite → Nat → Byte)
@@ -17029,7 +17029,7 @@ def concatenate (allocation : Allocation) (initial : AllocationSite → Nat → 
 /-- Distinct source String and Array exception classes,
 base/loading.jl:2152-2157. Raw Memory/Array allocation refusal is represented by
 its actual OutOfMemoryError, never by a successful default. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -17045,7 +17045,7 @@ inductive Error where
 base/loading.jl:2152-2157. Raw String bytes permit all source concatenation
 outputs beyond the narrower JStr input carrier without an artificial guard.
 Nat heap handles are object identities, not native Julia integer indices. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -17059,7 +17059,7 @@ structure State where
 
 /-- Preserve post-error shared-array state and allocation attempts,
 base/loading.jl:2152-2157. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -17071,7 +17071,7 @@ abbrev M (A : Type) := EStateM Error State A
 
 /-- Observe a completed or failed private concatenation, retaining all previous
 raw attempts, base/loading.jl:2155-2156. No private String escapes on failure. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -17090,9 +17090,9 @@ def concatenateM (allocation : Allocation) (initial : AllocationSite → Nat →
     pure (stringBytes storage)
 
 /-- Adapt the actual shared-array operations without rollback,
-base/array.jl:159-166. All native bounds/index and reference errors retain their
+base/array.jl:182-189. All native bounds/index and reference errors retain their
 installed class and the exact preceding array effects. -/
--- Source: base/array.jl:159-166 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/array.jl:182-189 @ 66a914b83c971861d1ff169732955a965a517586
 -- function vect(X::T...) where T
 --     @_terminates_locally_meta
 --     vec = Vector{T}(undef, length(X))
@@ -17113,7 +17113,7 @@ def liftArray (action : JuliaLean.base.array.MutationM Bytes A) : M A := do
 /-- A reached raw Memory or Array-header allocation,
 base/boot.jl:867-870. Zero-size Memory singleton handling remains in the installed
 memoryUndef path, before this raw operation is called. -/
--- Source: base/boot.jl:867-870 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/boot.jl:867-870 @ 66a914b83c971861d1ff169732955a965a517586
 -- eval(Core, :(function (self::Type{Array{T,1}})(::UndefInitializer, m::Int) where {T}
 --     mem = fieldtype(fieldtype(self, :ref), :mem)(undef, m)
 --     return $(Expr(:new, :self, :(memoryref(mem)), :((m,))))
@@ -17130,7 +17130,7 @@ base/boot.jl:867-870. Memory dimension/byte checks precede its raw allocation;
 the mutable Array header is allocated separately after Memory. A failed header
 leaves the preceding unreachable Memory in the heap, preserving allocation order.
 Only the one/two-element literals of the public source method reach this helper. -/
--- Source: base/boot.jl:867-870 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/boot.jl:867-870 @ 66a914b83c971861d1ff169732955a965a517586
 -- eval(Core, :(function (self::Type{Array{T,1}})(::UndefInitializer, m::Int) where {T}
 --     mem = fieldtype(fieldtype(self, :ref), :mem)(undef, m)
 --     return $(Expr(:new, :self, :(memoryref(mem)), :((m,))))
@@ -17158,9 +17158,9 @@ def allocateVector (allocation : Allocation) (size : JInt64) : M Nat := do
   | .ok vector => pure vector
 
 /-- Bind the installed homogeneous String literal constructor,
-base/array.jl:159-166. Allocation precedes all writes; each write goes through
+base/array.jl:182-189. Allocation precedes all writes; each write goes through
 installed typed mutableSet, preserving the new vector's shared identity. -/
--- Source: base/array.jl:159-166 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/array.jl:182-189 @ 66a914b83c971861d1ff169732955a965a517586
 -- function vect(X::T...) where T
 --     @_terminates_locally_meta
 --     vec = Vector{T}(undef, length(X))
@@ -17185,7 +17185,7 @@ in exact source order. Native String sums fit Int64 on this entire input domain;
 raw output bytes deliberately allow the prefix to exceed the JStr input bound.
 Every raw outcome is covered, and the returned handle identifies a fresh mutable
 Vector{String} in the shared heap. -/
--- Source: base/loading.jl:2152-2157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2152-2157 @ 66a914b83c971861d1ff169732955a965a517586
 -- function coverage_cache_options(cf::CacheFlags)
 --     cf.coverage == 0 && return ["--code-coverage=none"]
 --     mode = cf.coverage == 2 ? "count" : "hit"
@@ -17220,7 +17220,7 @@ open JuliaLean.base.pointer (PtrResult)
 base/loading.jl:2070-2084. Every original flag is retained, and coverage ranges
 over all Int64 values. The proof is precisely the installed JStr representation
 invariant; it supplies neither a callee implementation nor a correctness law. -/
--- Source: base/loading.jl:2070-2084 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2070-2084 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct CacheFlags
 --     # OOICCDDP - see jl_cache_flags
 --     use_pkgimages::Bool
@@ -17245,12 +17245,12 @@ structure Request where
 base/strings/string.jl:220. The installed eqString has the narrower JStr input
 carrier, whereas installed unsafe_string returns raw, Csize_t-sized bytes.
 Its body is the same String `===` primitive: content identity, concretely
-byte equality (the String case of jl_egal, src/builtins.c:351-356 in the
+byte equality (the String case of jl_egal, src/builtins.c:353-358 in the
 installed builtins_identity_c source comments). No supplied equality callback
 or artificial error/default for oversized raw results is introduced.
 The requested operand is a constructed Julia String; the runtime operand is
 the complete installed unsafe_string result, retaining every native outcome. -/
--- Source: base/strings/string.jl:220-220 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/strings/string.jl:220-220 @ 66a914b83c971861d1ff169732955a965a517586
 -- ==(a::String, b::String) = a===b
 -- /Source
 def eqRuntimeString (requested : JString) (runtimeBytes : Bytes) : Bool :=
@@ -17265,7 +17265,7 @@ Only after equal paths does the existing jl_image_coverage_config C action run;
 the final Int64/UInt8 equality uses the installed promoted integer comparison.
 Native pointer/string failures retain their existing carriers, and the C action
 retains every loader exception, final state and divergent execution. -/
--- Source: base/loading.jl:2176-2180 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2176-2180 @ 66a914b83c971861d1ff169732955a965a517586
 -- # Whether this process collects coverage for `requested`, so that the runtime may
 -- # load the plain caches accepted for it.
 -- is_current_coverage_request(requested::CacheFlags) =
@@ -17305,7 +17305,7 @@ generated BitInteger type-remainder methods. The high argument is evaluated
 before the low argument. No Julia integer operation uses an unbounded Int.
 The accepted-image set and all C effects remain the explicit existing
 CoverageOps.acceptPlainCoverageCache boundary, src/coverage.c:277-296. -/
--- Source: base/loading.jl:2183-2184 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2183-2184 @ 66a914b83c971861d1ff169732955a965a517586
 -- accept_plain_coverage_cache(build_id::UInt128) =
 --     @ccall jl_coverage_accept_plain_image(((build_id >> 64) % UInt64)::UInt64, (build_id % UInt64)::UInt64)::Cvoid
 -- /Source
@@ -17323,7 +17323,7 @@ are UInt128, then UInt64, using the installed integer dispatch. The existing
 CoverageOps.plainCoverageCacheAccepted boundary includes the normalized
 `Cint != 0` observation; its C implementation is not claimed here. Every
 runtime result, error, final world and divergence is propagated unchanged. -/
--- Source: base/loading.jl:2185-2186 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2185-2186 @ 66a914b83c971861d1ff169732955a965a517586
 -- plain_coverage_cache_accepted(build_id::UInt128) =
 --     @ccall(jl_coverage_plain_image_accepted(((build_id >> 64) % UInt64)::UInt64, (build_id % UInt64)::UInt64)::Cint) != 0
 -- /Source
@@ -17363,7 +17363,7 @@ lock protocol, signed offset conversion, status checks and exception classes.
 IOStream model's explicit runtime boundary; no equation about them is assumed.
 The existing `CacheIOOps` boundary supplies opening, header verification,
 primitive reads and cleanup. The existing model remains unchanged. -/
--- Source: base/loading.jl:2489-2506 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2489-2506 @ 66a914b83c971861d1ff169732955a965a517586
 -- function parse_cache_buildid(cachepath::String)
 --     f = open(cachepath, "r")
 --     try
@@ -17429,7 +17429,7 @@ Calls the installed generating_output wrapper with its actual default `nothing`.
 The two input actions are the existing runtime_internals.generatingOutput
 boundary: the C query and the JLOptions observation. The latter is never
 consulted in default mode. The Bool argument retains its documented default. -/
--- Source: base/loading.jl:3058-3063 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3058-3063 @ 66a914b83c971861d1ff169732955a965a517586
 -- @noinline function __precompile__(isprecompilable::Bool=true)
 --     if !isprecompilable && generating_output()
 --         throw(PrecompilableError())
@@ -17510,7 +17510,7 @@ additive constructor gives each allocation its own cell and returns that
 identity, preserving Julia mutable-struct semantics from
 manual/types.md:470-498. It does not insert into pkgorigins; get! performs
 that separate source operation later. -/
--- Source: base/loading.jl:3299-3299 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3299-3299 @ 66a914b83c971861d1ff169732955a965a517586
 -- PkgOrigin() = PkgOrigin(nothing, nothing, nothing, nothing)
 -- /Source
 def PkgOrigin_new {X Y E D CI CF V : Type}
@@ -17534,7 +17534,7 @@ separately; a failed indexed read raises KeyError. The Julia-level
 `generating_output(true)` call is bound to the installed runtime_internals
 body using the same raw C and options observations as Models1Group10.__precompile__.
 ModuleRegistryOps.generatingOutput is not used. -/
--- Source: base/loading.jl:3323-3342 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3323-3342 @ 66a914b83c971861d1ff169732955a965a517586
 -- @constprop :none function register_root_module(m::Module)
 --     # n.b. This is called from C after creating a new module in `Base.__toplevel__`,
 --     # instead of adding them to the binding table there.
@@ -17586,7 +17586,7 @@ The installed key constructor and locked lookup are reused. The registration
 call is the group-specific implementation with a concrete generating_output
 callee; an already-present module returns false without observing either
 output-generation primitive. -/
--- Source: base/loading.jl:3346-3350 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3346-3350 @ 66a914b83c971861d1ff169732955a965a517586
 -- function register_reused_module(m::Module)
 --     maybe_root_module(PkgId(m)) === nothing || return false
 --     register_root_module(m)
@@ -17617,7 +17617,7 @@ The outer lock contains the membership check and conditional pop. An existing
 entry returns the popped module, because the final assignment is the value of
 Julia's if expression; an absent entry returns nothing. No operation touches
 loaded_modules_order. Storage access is the existing ModuleRegistryOps boundary. -/
--- Source: base/loading.jl:3381-3389 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3381-3389 @ 66a914b83c971861d1ff169732955a965a517586
 -- function unreference_module(key::PkgId)
 --     @lock require_lock begin
 --     if haskey(loaded_modules, key)
@@ -17666,7 +17666,7 @@ yet again for interpolation. Cross-width comparisons of the Int8 option with
 Int literals use the installed integer comparison/promotion model. These global
 and JLOptions observations remain the existing explicit runtime boundary; this
 is a complete source-level body there, not an implementation of that boundary. -/
--- Source: base/loading.jl:3699-3708 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3699-3708 @ 66a914b83c971861d1ff169732955a965a517586
 -- function current_trace_eval_level()
 --     if TRACE_EVAL in (:no, :loc, :full)
 --         TRACE_EVAL
@@ -17716,7 +17716,7 @@ Julia source: base/loading.jl:4065, within base/loading.jl:4062-4068
 The existing `NestedPrecompOps.stack` is the global-ref read boundary.
 Names are joined by the installed concrete `joinWithBytes`; the unrelated
 `NestedPrecompOps.join` interface is not used. -/
--- Source: base/loading.jl:4062-4068 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4062-4068 @ 66a914b83c971861d1ff169732955a965a517586
 -- function track_nested_precomp(pkgs::Vector{PkgId})
 --     append!(precompilation_stack, pkgs)
 --     if length(precompilation_stack) > 1
@@ -17741,7 +17741,7 @@ abbrev FileIdentity :=
 Julia source: base/loading.jl:4380 @ fde6b21ac586989298989da029d63d1825c4ae6a.
 Unsigned device/inode conversion and signed file-size conversion call the
 installed floating-point constructors, including their rounding behavior. -/
--- Source: base/loading.jl:4380-4380 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4380-4380 @ 66a914b83c971861d1ff169732955a965a517586
 -- file_identity(st::StatStruct) = (Float64(st.device), Float64(st.inode), Float64(st.size), st.mtime, st.ctime)
 -- /Source
 def file_identity (st : CacheFileStat) : FileIdentity :=
@@ -17755,7 +17755,7 @@ Julia source: base/loading.jl:4382-4385 @ fde6b21ac586989298989da029d63d1825c4ae
 The missing-object identity is the source's five positive Float64 zero literals.
 Both `stat` operations retain the existing `CacheIOOps` filesystem boundary;
 no new callback is introduced for field conversion or identity construction. -/
--- Source: base/loading.jl:4382-4385 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4382-4385 @ 66a914b83c971861d1ff169732955a965a517586
 -- function checksum_key(io::IOStream, ocachefile::Union{Nothing, String})
 --     oid = ocachefile === nothing ? ntuple(_ -> 0.0, 5) : file_identity(stat(ocachefile))
 --     return (file_identity(stat(io)), oid)
@@ -17858,7 +17858,7 @@ full state, so the logger may mutate the same reason dictionary or global
 verified-key Set before the increment or fail while preserving its mutation. The Bool result is separate
 from mutable dictionary state; aliases and mutations remain observable on all
 later terminating outcomes, including an exception from caller cleanup. -/
--- Source: base/loading.jl:4389-4402 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4389-4402 @ 66a914b83c971861d1ff169732955a965a517586
 -- function checksums_invalid(io::IOStream, cachefile::String, ocachefile::Union{Nothing, String}, reasons; split_checksums::Bool=true)
 --     split_checksums || ocachefile === nothing || return false
 --     if !isvalid_file_crc(io)
@@ -18065,7 +18065,7 @@ base/loading.jl:4120. The only chopSuffix call receives exactly cachefile.bytes
 and ".ji"; its value is computed above by the installed String methods. The
 temporary binding cannot escape. Carrier sortperm/usePkgimages are not read;
 libdlExtension is the existing platform-library constant boundary. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 def checksumObjectCachePath {X Y E D CI CF V : Type}
@@ -18154,7 +18154,7 @@ logger sees the same global Set and reason heap. Close always follows a
 terminating opened body, and recognized IO/System errors inside the try return
 false with their actual final state. The existing CacheIOOps primitives and
 platform extension remain explicit runtime boundaries. -/
--- Source: base/loading.jl:4438-4455 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4438-4455 @ 66a914b83c971861d1ff169732955a965a517586
 -- function checksums_valid_now(cachefile::String)
 --     try
 --         open(cachefile, "r") do io
@@ -18215,7 +18215,7 @@ The existing `CompilerMethodOps` fields are the established C compiler,
 global warning-ref, and logging boundaries. Explicit nested conditionals
 preserve Julia's short-circuit order: a successful hint never reads the
 warning flag. This wrapper does not assert correctness of the C compiler. -/
--- Source: base/loading.jl:5581-5587 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5581-5587 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type))
 --     ret = ccall(:jl_compile_hint, Int32, (Any,), hint_call_signature(argt)) != 0
 --     if !ret && ENABLE_PRECOMPILE_WARNINGS[]
@@ -18257,7 +18257,7 @@ The runtime-generated Boolean-condition TypeError has its own class constructor.
 This local carrier uses the existing MonadExceptOf interface; opaque external
 payloads are not assumed incapable of representing IOErrors.
 Julia source: base/loading.jl:92-117; base/loading.jl:14. -/
--- Source: base/loading.jl:92-117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:92-117 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessibledir(dir)
 --     return try
 --         isdir(dir)
@@ -18294,7 +18294,7 @@ inductive DispatchError (Payload : Type) where
 /-- A Julia value observed by the loading wrappers. `other` retains every
 non-Bool result, including its identity; the source has no return annotation.
 Julia source: base/loading.jl:92-117. -/
--- Source: base/loading.jl:92-117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:92-117 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessibledir(dir)
 --     return try
 --         isdir(dir)
@@ -18331,7 +18331,7 @@ inductive DispatchValue (Other : Type) where
 values, StatStructs and user values. Each field is the dispatch-selected callee
 on that argument, not a callback for a loading wrapper. No output law is imposed.
 Julia source: base/loading.jl:92-117. -/
--- Source: base/loading.jl:92-117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:92-117 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessibledir(dir)
 --     return try
 --         isdir(dir)
@@ -18370,7 +18370,7 @@ Julia exception rather than only a message string.
 With ExceptT outside StateT, both caught and rethrown errors retain prior effects.
 This is a necessary callee of the first queued Unix method.
 Julia source: base/loading.jl:101-108. -/
--- Source: base/loading.jl:101-108 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:101-108 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessiblefile(file)
 --     return try
 --         isfile(file)
@@ -18392,7 +18392,7 @@ def isAccessibleFile {m : Type → Type} [Monad m] {E P Other : Type}
 `path` untyped, so a more-specific user method may replace the Base fallback.
 Selection itself is dispatch metadata, not an extra Julia function call.
 Julia source: base/loading.jl:10-22. -/
--- Source: base/loading.jl:10-22 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:10-22 @ 66a914b83c971861d1ff169732955a965a517586
 --     isfile_casesensitive(path) = isaccessiblefile(path)
 -- elseif Sys.iswindows()
 --     # Compare against the case-preserved filename in the directory entry.
@@ -18414,7 +18414,7 @@ inductive AccessibleFileSelection where
 /-- The Base body and a genuinely selected custom method are separate. An error
 from a custom `isaccessiblefile` is not caught by the Base body's handler.
 Julia source: base/loading.jl:10-22; base/loading.jl:101-108. -/
--- Source: base/loading.jl:101-108 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:101-108 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessiblefile(file)
 --     return try
 --         isfile(file)
@@ -18432,7 +18432,7 @@ structure AccessibleFileOps (m : Type → Type) (P Other : Type) where
 /-- Resolve the source call without replacing the Base catch with a callback.
 Covered as a dependency of the registered Unix and Windows invariants.
 Julia source: base/loading.jl:10; base/loading.jl:101-108. -/
--- Source: base/loading.jl:10-10 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:10-10 @ 66a914b83c971861d1ff169732955a965a517586
 --     isfile_casesensitive(path) = isaccessiblefile(path)
 -- /Source
 def selectedAccessibleFile {m : Type → Type} [Monad m] {E P Other : Type}
@@ -18445,7 +18445,7 @@ def selectedAccessibleFile {m : Type → Type} [Monad m] {E P Other : Type}
 /-- Unix/non-Apple definition. Return the selected accessibility call without
 coercion, another condition, or a new exception handler.
 Julia source: base/loading.jl:10. -/
--- Source: base/loading.jl:8-10 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:8-10 @ 66a914b83c971861d1ff169732955a965a517586
 -- if Sys.isunix() && !Sys.isapple()
 --     # assume case-sensitive filesystems, don't have to do anything
 --     isfile_casesensitive(path) = isaccessiblefile(path)
@@ -18460,7 +18460,7 @@ def isFileCaseSensitiveUnix {m : Type → Type} [Monad m] {E P Other : Type}
 String stand-ins. Distinct fields retain both basename calls and their order.
 No complete native longpath implementation is claimed by these generic leaves.
 Julia source: base/loading.jl:13-22. -/
--- Source: base/loading.jl:11-22 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:11-22 @ 66a914b83c971861d1ff169732955a965a517586
 -- elseif Sys.iswindows()
 --     # Compare against the case-preserved filename in the directory entry.
 --     function isfile_casesensitive(path)
@@ -18485,7 +18485,7 @@ structure WindowsCaseOps (m : Type → Type) (P Other Long Left Right : Type) wh
 final equality value. The accessibility handler has already finished when the
 condition is checked; later errors therefore escape. All effects remain ordered.
 Julia source: base/loading.jl:13-22. -/
--- Source: base/loading.jl:13-22 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:13-22 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false  # Fail fast
 --         name = basename(path)
@@ -18514,7 +18514,7 @@ def isFileCaseSensitiveWindows {m : Type → Type} [Monad m]
 /-- The Base directory fallback preserves arbitrary successful return values,
 filters only IOErrors, and rethrows all other exceptions at the original point.
 Julia source: base/loading.jl:92-99. -/
--- Source: base/loading.jl:92-99 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:92-99 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessibledir(dir)
 --     return try
 --         isdir(dir)
@@ -18535,7 +18535,7 @@ def isAccessibleDir {m : Type → Type} [Monad m] {E P Other : Type}
 /-- The Base path fallback preserves arbitrary successful return values,
 filters only IOErrors, and rethrows all other exceptions at the original point.
 Julia source: base/loading.jl:110-117. -/
--- Source: base/loading.jl:110-117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:110-117 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isaccessiblepath(path)
 --     return try
 --         ispath(path)
@@ -18561,7 +18561,7 @@ open JuliaLean
 /-- Use the installed runtime's universal values for arbitrary destructuring
 results. The loading error wrapper retains thrown runtime values in `.other`.
 Julia source: base/loading.jl:83-87. -/
--- Source: base/loading.jl:83-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:83-87 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false
 --         dir, filename = splitdir(path)
@@ -18573,7 +18573,7 @@ abbrev GenericValue (L : Type) := JuliaLean.base.expr.Value L
 /-- Existing loading effect order, with the entire runtime value as the external
 exception payload. No failure discards its world.
 Julia source: base/loading.jl:83-87. -/
--- Source: base/loading.jl:83-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:83-87 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false
 --         dir, filename = splitdir(path)
@@ -18587,7 +18587,7 @@ abbrev GenericM (W L A : Type) :=
 identity, world and divergence. This does not implement or replace getfield.
 Julia source: base/loading.jl:85 (lowered destructuring); base/tuple.jl:161-172.
 The source call's indexed iteration uses the existing Core getfield boundary. -/
--- Source: base/loading.jl:83-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:83-87 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false
 --         dir, filename = splitdir(path)
@@ -18604,7 +18604,7 @@ def liftCoreAction {W L A : Type} (action : JuliaLean.base.boot.CoreM W L A) :
 /-- The function argument in `.==` is fixed to Julia's equality function, not an
 arbitrary comparison supplied to the loading method.
 Julia source: base/loading.jl:86. -/
--- Source: base/loading.jl:83-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:83-87 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false
 --         dir, filename = splitdir(path)
@@ -18621,7 +18621,7 @@ materialization are distinct, effectful calls, with no result-shape laws.
 The Core record is the installed primitive interface; only `int` and `getfield`
 are used. All other calls dispatch on types this source method does not fix.
 Julia source: base/loading.jl:83-87. -/
--- Source: base/loading.jl:83-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:83-87 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false
 --         dir, filename = splitdir(path)
@@ -18647,7 +18647,7 @@ and the second value projection only. No third iteration or extra state read is
 introduced. The eager broadcast is materialized before `any`; an arbitrary final
 result is returned unchanged. Native String/BitVector bindings are not supplied.
 Julia source: base/loading.jl:83-87. -/
--- Source: base/loading.jl:83-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:83-87 @ 66a914b83c971861d1ff169732955a965a517586
 --     function isfile_casesensitive(path)
 --         isaccessiblefile(path) || return false
 --         dir, filename = splitdir(path)
@@ -18683,7 +18683,7 @@ open JuliaLean
 /-- The two concrete constructor identities in the source generator. This tag is
 passed unchanged through every constructor/parse dispatch.
 Julia source: base/loading.jl:120-152. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18725,7 +18725,7 @@ inductive DigestKind where
 /-- Julia `nothing` is distinguished from every other possible return value.
 A user constructor/parse method can return any value, not necessarily a digest.
 Julia source: base/loading.jl:130-141. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18768,7 +18768,7 @@ inductive DigestValue (Other : Type) where
 retains both domains without assuming that hex2bytes returns a vector. Selection
 of the next string constructor is separate and depends on the digest kind.
 Julia source: base/loading.jl:130. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18809,7 +18809,7 @@ inductive DigestDecoded (S Decoded : Type) where
 
 /-- Existing loading effect order, supporting genuine fuel-free recursion.
 Julia source: base/loading.jl:130-141. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18849,7 +18849,7 @@ abbrev DigestM (E W A : Type) := ExceptT (DispatchError E) (StateT W Option) A
 /-- A more-specific string constructor or parse method can be selected by Julia
 on a custom subtype; the generic Base body remains explicit in the base case.
 Julia source: base/loading.jl:130-141. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18893,7 +18893,7 @@ AbstractString domain, including String and custom strings. The type of the
 hex2bytes result is not fixed by this caller; its selected constructor remains
 open dispatch. No assumed Vector{UInt8} result law hides concrete callees.
 Julia source: base/loading.jl:130. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18938,7 +18938,7 @@ structure DigestStringOps (m : Type → Type) (S Decoded Other : Type) where
 the same SHA type's constructor on its result. Both calls retain all effects,
 errors and custom result types.
 Julia source: base/loading.jl:130. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -18992,7 +18992,7 @@ nonrecursive selected constructor remains open on its unfixed argument type.
 The least fixed point represents infinite self-decoding as divergence, without
 fuel exhaustion or an artificial exception.
 Julia source: base/loading.jl:130. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19035,7 +19035,7 @@ def digestFromAbstractString {E W S Decoded Other : Type}
 /-- Dispatch for `$name(s)` in parse. The selected Base AbstractString body is
 implemented above; only a genuinely selected custom constructor is a leaf.
 Julia source: base/loading.jl:131. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19077,7 +19077,7 @@ structure DigestConstructorOps (m : Type → Type) (S Decoded Other : Type) wher
 
 /-- A necessary dispatch helper, covered by the parse and tryparse registrations.
 Julia source: base/loading.jl:131. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19121,7 +19121,7 @@ def selectedDigestConstructor {E W S Decoded Other : Type}
 
 /-- Generated parse method; return the selected constructor's result unchanged.
 Julia source: base/loading.jl:131. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19164,7 +19164,7 @@ def parseDigest {E W S Decoded Other : Type}
 /-- Dispatch for `parse($name, s)` inside tryparse. Base parse executes its real
 body, while a more-specific user parse method remains an explicit selected leaf.
 Julia source: base/loading.jl:132-141. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19206,7 +19206,7 @@ structure DigestParseOps (m : Type → Type) (S Decoded Other : Type) where
 
 /-- Necessary dispatch helper retaining the actual generated parse body.
 Julia source: base/loading.jl:134. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19252,7 +19252,7 @@ def selectedDigestParse {E W S Decoded Other : Type}
 its state effects remain. Successful values (including custom nothing), all
 other thrown values and divergence pass through without coercion.
 Julia source: base/loading.jl:132-141. -/
--- Source: base/loading.jl:120-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-152 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -19305,7 +19305,7 @@ carriers, retaining identity rather than copying mutable contents. The first
 argument remains the entire AbstractString domain. Dispatch can select a custom
 method on that argument; no correctness law or native String binding is assumed.
 Julia source: base/loading.jl:323. -/
--- Source: base/loading.jl:323-323 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:323-323 @ 66a914b83c971861d1ff169732955a965a517586
 -- parsed_toml(project_file::AbstractString) = parsed_toml(project_file, TOML_CACHE, require_lock)
 -- /Source
 structure ParsedTomlDefaultOps (m : Type → Type) (S Cache Lock Result : Type) where
@@ -19317,7 +19317,7 @@ structure ParsedTomlDefaultOps (m : Type → Type) (S Cache Lock Result : Type) 
 constant references, in order, and returns the selected result without coercion.
 This is separate from the concrete three-argument cache/parser implementation.
 Julia source: base/loading.jl:323. -/
--- Source: base/loading.jl:323-323 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:323-323 @ 66a914b83c971861d1ff169732955a965a517586
 -- parsed_toml(project_file::AbstractString) = parsed_toml(project_file, TOML_CACHE, require_lock)
 -- /Source
 def parsedTomlDefault {m : Type → Type} {S Cache Lock Result : Type}
@@ -19332,7 +19332,7 @@ namespace JuliaLean.base.loading.Models2Group4
 representations erase to Julia values; `some` does not allocate a Julia Some.
 In particular the source argument is not restricted to pairs or even iterables.
 Julia source: base/loading.jl:487. -/
--- Source: base/loading.jl:487-487 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:487-487 @ 66a914b83c971861d1ff169732955a965a517586
 -- _nothing_or_first(x) = x === nothing ? nothing : first(x)
 -- /Source
 structure FirstDispatchOps (m : Type → Type) (A B : Type) where
@@ -19342,7 +19342,7 @@ structure FirstDispatchOps (m : Type → Type) (A B : Type) where
 reaches its selected first method once, preserving arbitrary return values,
 state, exceptions and divergence.
 Julia source: base/loading.jl:487. -/
--- Source: base/loading.jl:487-487 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:487-487 @ 66a914b83c971861d1ff169732955a965a517586
 -- _nothing_or_first(x) = x === nothing ? nothing : first(x)
 -- /Source
 def nothingOrFirst {m : Type → Type} [Monad m] {A B : Type}
@@ -19358,7 +19358,7 @@ namespace JuliaLean.base.loading.Models2Group4
 bound on its stored name. The wrapper is representation metadata, not a Julia
 allocation; value is the existing PkgId model.
 Julia source: base/loading.jl:858-864. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -19374,7 +19374,7 @@ structure NativePackageId where
 /-- The result of an unannotated package lookup: nothing, a native PkgId, or
 any other selected-method result. Other may include arbitrary object identities.
 Julia source: base/loading.jl:851-856. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -19392,7 +19392,7 @@ return nothing or any other Julia value U; a non-nothing value then selects its
 PkgId method. No UUID result restriction or callee-correctness law is assumed.
 String arguments use the existing bounded native String representation.
 Julia source: base/loading.jl:851-856. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -19409,7 +19409,7 @@ PkgId(name::AbstractString) constructor with native String identity conversion;
 the other branch retains selected construction on the unfixed dependency type.
 The Option tag represents Julia nothing, without allocating a Julia Some.
 Julia source: base/loading.jl:851-856. -/
--- Source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)
@@ -19429,7 +19429,7 @@ def packageGetHere {m : Type → Type} [Monad m] {P U Other : Type}
 The Base case always reaches its actual body; only a genuinely selected custom
 method is represented by custom.
 Julia source: base/loading.jl:858-864. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -19445,7 +19445,7 @@ inductive PackageSelection where
 /-- The selected package_get_here call keeps the Base body and custom method
 distinct, allowing their effects, exceptions and arbitrary results.
 Julia source: base/loading.jl:858-864. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -19462,7 +19462,7 @@ structure PackageHereDispatchOps (m : Type → Type) (P U Other : Type) where
 /-- Known Base dispatch uses the real package_get_here composition. Selection
 is static dispatch metadata, not an extra observable Julia call.
 Julia source: base/loading.jl:858-864. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -19482,7 +19482,7 @@ def selectedPackageGetHere {m : Type → Type} [Monad m] {P U Other : Type}
 return any Proj; its comparison is not assumed Bool. The where argument remains
 a concrete native PkgId and its name is the actual stored bounded String.
 Julia source: base/loading.jl:858-864. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -19501,7 +19501,7 @@ comparison returns nothing without dependency lookup; a non-Bool raises at &&.
 A false comparison or nothing context reaches the selected here call exactly
 once. No catch is introduced around any selected callee.
 Julia source: base/loading.jl:858-864. -/
--- Source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
 --         proj = project_file_name_uuid(project_file, where.name)
@@ -19533,7 +19533,7 @@ represents actual nothing versus any other value; no String result law is assume
 P and B can be full tagged Julia-value domains, including identity-bearing values.
 This interface does not assert a native String base_project implementation.
 Julia source: base/loading.jl:1084-1090. -/
--- Source: base/loading.jl:1084-1090 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1084-1090 @ 66a914b83c971861d1ff169732955a965a517586
 -- function workspace_manifest(project_file)
 --     base = base_project(project_file)
 --     if base !== nothing
@@ -19550,7 +19550,7 @@ structure WorkspaceManifestOps (m : Type → Type) (P B R : Type) where
 selected manifest resolver only when that value is not nothing. No exception
 handler, String assertion or extra result restriction is introduced.
 Julia source: base/loading.jl:1084-1090. -/
--- Source: base/loading.jl:1084-1090 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1084-1090 @ 66a914b83c971861d1ff169732955a965a517586
 -- function workspace_manifest(project_file)
 --     base = base_project(project_file)
 --     if base !== nothing
@@ -19574,7 +19574,7 @@ namespace JuliaLean.base.loading.Models2Group4
 value (including the identical original object), or another selected normpath
 result. The tags are representation metadata, not Julia allocations.
 Julia source: base/loading.jl:1442-1446. -/
--- Source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
 --     base_path = joinpath(Sys.BINDIR, DATAROOTDIR, "julia", "base", path)
@@ -19589,7 +19589,7 @@ inductive FindSourceValue (S Other : Type) where
 /-- The source's native String literal "julia", using the installed bounded
 String representation. This is a literal value, not a runtime concatenation.
 Julia source: base/loading.jl:1444. -/
--- Source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
 --     base_path = joinpath(Sys.BINDIR, DATAROOTDIR, "julia", "base", path)
@@ -19602,7 +19602,7 @@ def findSourceJuliaLiteral : JuliaLean.Strings.JStr :=
 /-- The source's native String literal "base", retaining its exact code units
 and the installed String size invariant.
 Julia source: base/loading.jl:1444. -/
--- Source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
 --     base_path = joinpath(Sys.BINDIR, DATAROOTDIR, "julia", "base", path)
@@ -19619,7 +19619,7 @@ separate and ordered. No successful-value, Bool-result, or native-String-result
 law is assumed for selected callees. S may contain every AbstractString subtype
 and its object identity; Joined and the other carriers may be tagged universes.
 Julia source: base/loading.jl:1442-1446. -/
--- Source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
 --     base_path = joinpath(Sys.BINDIR, DATAROOTDIR, "julia", "base", path)
@@ -19643,7 +19643,7 @@ isfile result reaches normpath. Every condition rejects non-Bool values at its
 source position. No exception handler is introduced; prior effects, errors and
 divergence stay in the caller's monad, and the final normpath result is uncoerced.
 Julia source: base/loading.jl:1442-1446. -/
--- Source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
 --     base_path = joinpath(Sys.BINDIR, DATAROOTDIR, "julia", "base", path)
@@ -19683,7 +19683,7 @@ selects each getindex method; neither result is restricted to the vector element
 type. mtime likewise dispatches on the actual returned value. The fixed named
 tuple is constructed by the installed Core implementation, not a callback.
 Julia source: base/loading.jl:1503-1509 (captured context 1401-1415). -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -19712,7 +19712,7 @@ Core tuple/type representations and the existing NamedTuple_names constructor
 provide the fixed (:pkgimage, :mtime) result, preserving constructor effects and
 errors through liftCoreAction. No native-Int specialization is imposed.
 Julia source: base/loading.jl:1503-1509 (captured context 1401-1415). -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -19729,7 +19729,7 @@ Julia source: base/loading.jl:1503-1509 (captured context 1401-1415). -/
 --     return paths
 -- end
 -- /Source
--- Source: base/boot.jl:1070-1072 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/boot.jl:1070-1072 @ 66a914b83c971861d1ff169732955a965a517586
 -- eval(Core, :(NamedTuple{names}(args::Tuple) where {names} =
 --              $(Expr(:splatnew, :(NamedTuple{names,typeof(args)}), :args))))
 -- 
@@ -19747,7 +19747,7 @@ def sortBy {W L I : Type} (ops : SortByOps W L I) (paths pkgimages : Nat)
 representation metadata for getproperty arguments, not user dispatch or a
 comparison result.
 Julia source: base/loading.jl:1503-1509 (captured context 1401-1415). -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -19773,7 +19773,7 @@ getproperty, != and < call therefore retains selected dispatch, effects and
 errors. Only != is consumed as a Boolean condition; the final < result is
 returned without any Boolean assertion. V may be a full tagged value universe.
 Julia source: base/loading.jl:1503-1509 (captured context 1401-1415). -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -19800,7 +19800,7 @@ properties are read again, preserving mutations and getter side effects. A false
 test reads both mtime properties instead. A non-Bool test raises TypeError at the
 if condition, while arbitrary less-than results and all callee errors escape.
 Julia source: base/loading.jl:1503-1509 (captured context 1401-1415). -/
--- Source: base/loading.jl:1501-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
 --     sort_by(i) = (; pkgimage=pkgimages[i], mtime=mtime(paths[i]))
@@ -19841,14 +19841,14 @@ namespace JuliaLean.base.loading.Models2Group4
 /-- Native suffix literal used by the generic cachefile wrapper. The proof is
 only the installed String representation's size bound.
 Julia source: base/loading.jl:1563. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 def cacheJiLiteral : JuliaLean.Strings.JStr := ⟨[46, 106, 105], by decide⟩
 
 /-- Native separator literal used by string(..., ".", dlext).
 Julia source: base/loading.jl:1563. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 def cacheDotLiteral : JuliaLean.Strings.JStr := ⟨[46], by decide⟩
@@ -19858,7 +19858,7 @@ cachefile argument and chopsuffix return are not restricted to native String;
 string may likewise return arbitrary custom values. The extension is the actual
 native String runtime constant, retained as data rather than a callback.
 Julia source: base/loading.jl:1563. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 structure ObjectCachefileOps (m : Type → Type) (P Chopped R : Type) where
@@ -19870,7 +19870,7 @@ structure ObjectCachefileOps (m : Type → Type) (P Chopped R : Type) where
 No custom return is coerced, and no errors, effects or divergence are discarded.
 A concrete native String instantiation is not asserted here.
 Julia source: base/loading.jl:1563. -/
--- Source: base/loading.jl:1563-1563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1563-1563 @ 66a914b83c971861d1ff169732955a965a517586
 -- ocachefile_from_cachefile(cachefile) = string(chopsuffix(cachefile, ".ji"), ".", Libc.Libdl.dlext)
 -- /Source
 def ocachefileFromCachefile {m : Type → Type} [Monad m] {P Chopped R : Type}
@@ -19890,7 +19890,7 @@ a bounded native String; the six-argument wrapper supplies nothing. Return
 values and effects are unconstrained, including conversion errors in the
 selected constructor. This interface does not perform those conversions early.
 Julia source: base/loading.jl:2085-2086. -/
--- Source: base/loading.jl:2085-2086 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2085-2086 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage) =
 --     CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, nothing)
 -- /Source
@@ -19903,7 +19903,7 @@ structure FlagSevenOps (m : Type → Type)
 is passed to the selected seven-argument constructor, followed by actual
 nothing. The selected result is returned without a CacheFlags type assertion.
 Julia source: base/loading.jl:2085-2086. -/
--- Source: base/loading.jl:2085-2086 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2085-2086 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage) =
 --     CacheFlags(use_pkgimages, debug_level, check_bounds, inline, opt_level, coverage, nothing)
 -- /Source
@@ -19917,7 +19917,7 @@ def cacheFlagsSix {m : Type → Type} [Monad m]
 /-- The five fixed native locals decoded before the generic Integer conversion.
 This record is model metadata, not an additional Julia allocation.
 Julia source: base/loading.jl:2088-2092. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -19939,7 +19939,7 @@ mixed bitwise promotion to Int64; Bool(::Real), native integer equality, and
 Int conversions are the installed concrete models. No host-integer arithmetic
 or Boolean coercion replaces these Julia calls.
 Julia source: base/loading.jl:2087-2094; base/bool.jl:170. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -19982,7 +19982,7 @@ JlError is retained in the left payload, and ArgumentError retains its class.
 Other native exception classes remain distinguishable in the retained payload.
 The right payload is available for arbitrary selected-callee exceptions.
 Julia source: base/loading.jl:2087-2094 (the concrete numeric calls). -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20001,7 +20001,7 @@ def flagNativeError {E : Type} (error : JlError) : DispatchError (Sum JlError E)
 callback, replacing an error, or changing the surrounding state. The generic
 monad carries arbitrary selected-call effects and divergence elsewhere.
 Julia source: base/loading.jl:2087-2094 (the concrete numeric calls). -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20020,7 +20020,7 @@ def liftFlagNative {m : Type → Type} [Monad m] {E A : Type}
 /-- Dispatch metadata distinguishes the source's Base constructor from a
 selected more-specific method on a type that the caller leaves unfixed.
 Julia source: base/loading.jl:2093,2001. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20039,7 +20039,7 @@ The five other arguments are concrete, but Converted may be any selected
 conversion result. Base selection executes the real six-argument wrapper;
 custom selection executes the independently selected six-argument method.
 Julia source: base/loading.jl:2085-2086,1977. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20057,7 +20057,7 @@ structure FlagSixDispatchOps (m : Type → Type) (Converted Result : Type) where
 /-- Execute the selected final constructor without hiding the known Base
 six-to-seven forwarding body. No assertion restricts its returned value.
 Julia source: base/loading.jl:2085-2086,1977. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20081,7 +20081,7 @@ Integer subtypes. Int(coverage) is the selected effectful call on that unfixed
 type. Converted and Result retain arbitrary successful values; no Int or
 CacheFlags result law is imposed. C may be a tagged full Integer universe.
 Julia source: base/loading.jl:2087-2094. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20100,7 +20100,7 @@ computed first, then the original coverage value is converted once, and the
 selected six-argument constructor receives that exact result. Native errors
 and arbitrary selected-call errors, mutations, and divergence are preserved.
 Julia source: base/loading.jl:2087-2094. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20123,7 +20123,7 @@ That call has fixed UInt8/Int argument types, so all conversions and the typed
 six-argument constructor are concrete installed models. The installed
 CacheFlags_fields faithfully supplies nothing for these already typed fields.
 Julia source: base/loading.jl:2087-2094; doc/src/manual/methods.md:885-910. -/
--- Source: base/loading.jl:2087-2094 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2087-2094 @ 66a914b83c971861d1ff169732955a965a517586
 -- function CacheFlags(f::UInt8, coverage::Integer=0)
 --     use_pkgimages = Bool(f & 1)
 --     debug_level = Int((f >> 1) & 3)
@@ -20146,7 +20146,7 @@ def cacheFlagsFromUInt8Default {m : Type → Type} [Monad m] {E : Type}
 method. Base selection executes the complete UInt8/Integer body above;
 custom selection preserves a method selected by the unfixed Integer subtype.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -20158,7 +20158,7 @@ structure FlagByteDispatchOps (m : Type → Type) (C Converted Result : Type) wh
 /-- Execute the actual selected inner constructor; the Base body remains
 visible and is never replaced with a callback.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -20175,7 +20175,7 @@ return type. It receives the exact bounded String-or-nothing keyword, including
 explicit nothing. Neither its positional argument nor result is narrowed to
 CacheFlags. No keyword-constructor behavior is assumed.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -20189,7 +20189,7 @@ explicit keyword retains both native String identity and nothing. Failures or
 divergence of the inner call prevent the keyword call; outer outcomes pass
 through unchanged.
 Julia source: base/loading.jl:2116-2117. -/
--- Source: base/loading.jl:2116-2117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2116-2117 @ 66a914b83c971861d1ff169732955a965a517586
 -- CacheFlags(f::UInt8, coverage::Integer, coverage_path::Union{Nothing,String}) =
 --     CacheFlags(CacheFlags(f, coverage); coverage_path)
 -- /Source
@@ -20211,7 +20211,7 @@ view of coverage_path. The equality is a representation invariant, not a
 precondition on any selected printer. Every native CacheFlags is included;
 there is no formatting or allocation operation in this wrapper.
 Julia source: base/loading.jl:2070-2084,2104-2124. -/
--- Source: base/loading.jl:2070-2084 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2070-2084 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct CacheFlags
 --     # OOICCDDP - see jl_cache_flags
 --     use_pkgimages::Bool
@@ -20237,7 +20237,7 @@ structure ShowCacheFlagsNative where
 invariants restored. These proof fields introduce no Julia computation or
 allocation and impose no semantic restriction beyond the native representation.
 Julia source: base/loading.jl:2265-2272,2186-2201. -/
--- Source: base/loading.jl:2265-2272 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2265-2272 @ 66a914b83c971861d1ff169732955a965a517586
 -- struct ImageTarget
 --     name::String
 --     flags::Int32
@@ -20258,7 +20258,7 @@ structure ShowImageTargetNative where
 values below describe argument tuples, not Julia Array allocations. Native
 Strings, Bool, Int64 and Int32 retain their original types and values.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -20281,7 +20281,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -20311,7 +20311,7 @@ dispatch. None denotes Julia nothing and some preserves any other custom
 return. The interface imposes no printer correctness law and retains errors,
 state changes and nontermination through m.
 Julia source: base/loading.jl:2221-2241,2186-2201. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -20334,7 +20334,7 @@ Julia source: base/loading.jl:2221-2241,2186-2201. -/
 --     print(io, ")")
 -- end
 -- /Source
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -20361,7 +20361,7 @@ intermediate custom return is ignored; the closing print result is returned
 unchanged. Native field access and equality use the installed representations
 and concrete integer model. No native rendering behavior is assumed.
 Julia source: base/loading.jl:2221-2241. -/
--- Source: base/loading.jl:2221-2241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2221-2241 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, cf::CacheFlags)
 --     print(io, "CacheFlags(")
 --     print(io, "; use_pkgimages=")
@@ -20412,7 +20412,7 @@ to native String; none of rt's allocation/copy fields is reached here. The
 last if returns actual nothing when disabled features are empty, otherwise
 the arbitrary result of its final three-argument print call.
 Julia source: base/loading.jl:2304-2319. -/
--- Source: base/loading.jl:2304-2319 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2304-2319 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, it::ImageTarget)
 --     print(io, it.name)
 --     if !isempty(it.ext_features)
@@ -20469,7 +20469,7 @@ open JuliaLean
 restricted to non-null or valid memory; those cases remain with the foreign
 primitive and are not silently replaced by an empty buffer.
 Julia source: base/loading.jl:2284-2285; base/pointer.jl:3-9. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2284-2285 @ 66a914b83c971861d1ff169732955a965a517586
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -20480,7 +20480,7 @@ for the installed native assertion model. Selected Julia and C calls retain
 their arbitrary exception values; the generated ABI TypeError has its native
 class tag. No shared exception declaration is changed.
 Julia source: base/loading.jl:2284-2285. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2284-2285 @ 66a914b83c971861d1ff169732955a965a517586
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -20495,7 +20495,7 @@ remain ordinary live locals; this pair does not replace ambient GC roots.
 Julia source: base/loading.jl:2284-2285.
 Julia documentation: doc/src/manual/calling-c-and-fortran-code.md:246-276;
 doc/src/devdocs/ast.md:497-506,530-564; doc/src/devdocs/llvm.md:389-408. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2284-2285 @ 66a914b83c971861d1ff169732955a965a517586
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -20526,7 +20526,7 @@ is assumed beyond its declared typed result; errors and effects stay in m.
 Julia source: base/loading.jl:2274-2287.
 Julia documentation: base/c.jl:426-440;
 doc/src/manual/calling-c-and-fortran-code.md:246-276,710-727. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2274-2287 @ 66a914b83c971861d1ff169732955a965a517586
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -20562,7 +20562,7 @@ structure ParseImageTargetOps (m : Type → Type) (IO V R : Type) where
 Other native errors, although unreachable from assertType, retain their
 complete payload rather than being replaced with a fabricated default.
 Julia source: base/loading.jl:2284-2285 (automatic ABI assertions). -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2284-2285 @ 66a914b83c971861d1ff169732955a965a517586
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -20580,7 +20580,7 @@ conversion or foreign call, without undoing earlier effects.
 Julia source: base/loading.jl:2284-2285.
 Julia documentation: doc/src/manual/calling-c-and-fortran-code.md:253-265.
 Installed dependency: abstractarray.Models1Group1.assertType. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2284-2285 @ 66a914b83c971861d1ff169732955a965a517586
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -20602,7 +20602,7 @@ enabled and disabled features, including the nwords conversion each time.
 Julia source: base/loading.jl:2284-2285.
 Julia documentation: doc/src/manual/calling-c-and-fortran-code.md:246-276;
 doc/src/devdocs/ast.md:530-564. -/
--- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2284-2285 @ 66a914b83c971861d1ff169732955a965a517586
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -20626,7 +20626,7 @@ Int32 or Vector result is assumed. Both foreign calls execute their full
 conversion helpers, and the selected final six-argument constructor result
 is returned unchanged. The source has no return annotation.
 Julia source: base/loading.jl:2274-2287. -/
--- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2274-2287 @ 66a914b83c971861d1ff169732955a965a517586
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -20672,13 +20672,13 @@ so selectedRecord is the actual selected _include_dependency! call, retaining
 the original runtime Bool value read from the Ref and every argument. Core
 getfield is the installed primitive, not a replacement read callback.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
 -- end
 -- /Source
--- Source: base/loading.jl:2929-2930 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2929-2930 @ 66a914b83c971861d1ff169732955a965a517586
 -- const _require_dependencies = Any[] # a list of (mod::Module, abspath::String, fsize::UInt64, hash::UInt32, mtime::Float64) tuples that are the file dependencies of the module currently being precompiled
 -- const _track_dependencies = Ref(false) # set this to true to track the list of file dependencies
 -- /Source
@@ -20695,13 +20695,13 @@ representation supplies a Bool field; the selected call still receives its
 actual runtime value. Core failures, callee failures and their worlds escape
 unchanged. The two keyword defaults remain true and false.
 Julia source: base/loading.jl:2932-2935. -/
--- Source: base/loading.jl:2932-2935 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2932-2935 @ 66a914b83c971861d1ff169732955a965a517586
 -- function _include_dependency(mod::Module, _path::AbstractString; track_content::Bool=true,
 --                              path_may_be_dir::Bool=false)
 --     _include_dependency!(_require_dependencies, _track_dependencies[], mod, _path, track_content, path_may_be_dir)
 -- end
 -- /Source
--- Source: base/refvalue.jl:59-59 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/refvalue.jl:59-59 @ 66a914b83c971861d1ff169732955a965a517586
 -- getindex(b::RefValue) = b.x
 -- /Source
 def includeDependencyInternal {W L Mod Path : Type}
@@ -20715,7 +20715,7 @@ def includeDependencyInternal {W L Mod Path : Type}
 Core exception value. The sum tags only identify the existing carrier; neither
 error payload nor exception class is discarded.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -20728,7 +20728,7 @@ abbrev ModuleQueryPayload (L : Type) :=
 /-- Effects for the native module query. ExceptT outside StateT preserves
 mutations even when a reached installed primitive throws; none is divergence.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -20742,7 +20742,7 @@ abbrev ModuleQueryM (W L A : Type) :=
 is (error, world), so the adapter preserves the complete failure world rather
 than rolling it back. Success and divergence likewise pass through.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -20760,7 +20760,7 @@ def liftModuleQueryRuntime {W L A : Type} (action : JuliaLean.base.io.M W A) :
 thrown runtime value and its final world. The inr tag distinguishes the Core
 carrier from io.M without converting or normalizing the exception.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
@@ -20780,14 +20780,14 @@ moduleValue is the representation of a module identity, and tableType is the
 fixed IncludeMapexprs = Dict{Tuple{Module,String},Any} type value, not a table
 constructor or a lookup callback. Unused TypeOps fields have no role.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
 --     return getglobal(root, _include_mapexprs_name)::IncludeMapexprs
 -- end
 -- /Source
--- Source: base/loading.jl:2966-2974 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2966-2974 @ 66a914b83c971861d1ff169732955a965a517586
 -- # Hidden binding, written into a package's own root module, holding the non-identity `mapexpr`
 -- # functions passed to `include(mapexpr, mod, path)` while the package loaded. Stored inside the
 -- # module so it is serialized into the package image during precompilation and is therefore
@@ -20811,14 +20811,14 @@ An existing binding is read once and passed to installed Core typeassert; a
 wrong value raises its actual TypeError, and a valid table retains identity.
 No dictionary is allocated, copied or updated by this query.
 Julia source: base/loading.jl:3013-3017. -/
--- Source: base/loading.jl:3013-3017 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3013-3017 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_mapexprs(mod::Module)
 --     root = moduleroot(mod)
 --     isdefined(root, _include_mapexprs_name) || return nothing
 --     return getglobal(root, _include_mapexprs_name)::IncludeMapexprs
 -- end
 -- /Source
--- Source: base/runtime_internals.jl:32-41 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/runtime_internals.jl:32-41 @ 66a914b83c971861d1ff169732955a965a517586
 -- function moduleroot(m::Module)
 --     @_total_meta
 --     while true
@@ -20846,7 +20846,7 @@ def includeMapexprsQuery {W L Mod D N P : Type}
 _include_dependency call. The known Base branch executes the complete wrapper
 above; only a selected custom method uses the custom leaf.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -20860,7 +20860,7 @@ inductive DependencyWrapperSelection where
 custom _include_dependency methods may have arbitrary values, effects and
 exceptions. Their success result is discarded only by include_dependency.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -20876,7 +20876,7 @@ structure DependencyPublicOps (W L Mod Path : Type) where
 selection retains the native Ref read and full wrapper; custom selection
 forwards both keyword arguments at once, preserving arbitrary outcomes.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -20893,7 +20893,7 @@ def selectedDependencyInternal {W L Mod Path : Type}
 retaining track_content and its true default. All failures and divergence pass
 through; every successful result is discarded in favor of actual native nothing.
 Julia source: base/loading.jl:3036-3039. -/
--- Source: base/loading.jl:3036-3039 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3036-3039 @ 66a914b83c971861d1ff169732955a965a517586
 -- function include_dependency(path::AbstractString; track_content::Bool=true)
 --     _include_dependency(Main, path, track_content=track_content, path_may_be_dir=true)
 --     return nothing
@@ -20909,7 +20909,7 @@ def includeDependencyPublic {W L Mod Path : Type}
 proof component certifies only the installed String representation bound; it
 is not a method-correctness proof.
 Julia source: base/loading.jl:3043-3045. -/
--- Source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, ex::PrecompilableError)
 --     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 -- end
@@ -20921,7 +20921,7 @@ def precompilableErrorMessage : JuliaLean.Strings.JStr :=
 method. Its return is arbitrary R, and the enclosing method adds no Unit or
 Bool restriction. The literal remains one native String argument.
 Julia source: base/loading.jl:3043-3045. -/
--- Source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, ex::PrecompilableError)
 --     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 -- end
@@ -20933,7 +20933,7 @@ structure PrecompilableShowOps (m : Type → Type) (IO R : Type) where
 Because the source body ends with that call, its arbitrary success value,
 exception, state changes and divergence are all the result of show itself.
 Julia source: base/loading.jl:3043-3045. -/
--- Source: base/loading.jl:3043-3045 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3043-3045 @ 66a914b83c971861d1ff169732955a965a517586
 -- function show(io::IO, ex::PrecompilableError)
 --     print(io, "Error when precompiling module, potentially caused by a __precompile__(false) declaration in the module.")
 -- end
@@ -20954,7 +20954,7 @@ PrecompilableError, and every remaining Julia value. Wrapped is an arbitrary
 identity/heap carrier, not an inductive exception tree: self references and
 mutable cycles remain representable. The tags are type/dispatch metadata.
 Julia source: base/loading.jl:3046-3048; base/boot.jl:627-641. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -20967,7 +20967,7 @@ inductive WrappedPrecompileValue (Wrapped Other : Type) where
 /-- Base versus a more-specific selected method on an unfixed argument type.
 Base wrapped selection recurses; Base other selection uses the actual fallback.
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -20979,7 +20979,7 @@ inductive WrappedPrecompileSelection where
 /-- Exceptions retain effects and none denotes divergence, including a mutable
 wrapper cycle. No depth bound or fuel-exhaustion exception is introduced.
 Julia source: base/loading.jl:3047. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -20992,7 +20992,7 @@ throw for an absent error field, mutate the heap, return any value, or diverge.
 The literal Symbol argument stays explicit. Custom classifications likewise
 retain arbitrary return values, including non-Bools, without result laws.
 Julia source: base/loading.jl:3046-3048; base/boot.jl:627-641. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -21010,7 +21010,7 @@ method calls this same runner with its exact object and updated world; the two
 known terminal Base methods use their installed bodies. Only selected custom
 methods are open leaves. Errors and arbitrary custom values pass through.
 Julia source: base/loading.jl:3046-3048. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -21040,7 +21040,7 @@ infinite property/dispatch chains as divergence and permits mutable cycles to
 break through effects of later getproperty calls. It does not force a finite
 wrapper datatype or abstract away its own recursion.
 Julia source: base/loading.jl:3047. -/
--- Source: base/loading.jl:3046-3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046-3048 @ 66a914b83c971861d1ff169732955a965a517586
 -- precompilableerror(ex::PrecompilableError) = true
 -- precompilableerror(ex::WrappedException) = precompilableerror(ex.error)
 -- precompilableerror(@nospecialize ex) = false
@@ -21078,7 +21078,7 @@ theorem hintLiteralBytesLength (s : String) : s.toUTF8.toList.length = s.utf8Byt
 representation metadata for the three ASCII constants, not an allocation or
 conversion in the Julia caller. Core.str supplies the existing native value.
 Julia source: base/loading.jl:3113,3115,3117. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21097,7 +21097,7 @@ structure HintLiteral where
 
 /-- The bounded source literal for an existing binding in into.
 Julia source: base/loading.jl:3113. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21114,7 +21114,7 @@ def hintDot : HintLiteral := ⟨".", by rw [hintLiteralBytesLength]; decide⟩
 
 /-- The bounded source literal for an existing binding in the second parent
 lookup's returned object. Julia source: base/loading.jl:3115. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21131,7 +21131,7 @@ def hintParentDots : HintLiteral := ⟨"..", by rw [hintLiteralBytesLength]; dec
 
 /-- The bounded empty source literal when neither check finds a Module.
 Julia source: base/loading.jl:3117. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21150,7 +21150,7 @@ def hintEmpty : HintLiteral := ⟨"", by rw [hintLiteralBytesLength]; decide⟩
 Core tuple, Bool and String value constructors. The tuple is not replaced by
 an arbitrary value, a host pair, or a selected constructor callback.
 Julia source: base/loading.jl:3113,3115,3117. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21174,7 +21174,7 @@ is the two-argument Core.isdefined boundary.
 parentmodule dispatches on the unfixed into type and is independently effectful
 at each reached occurrence. The native Module test remains Core.isa.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21199,7 +21199,7 @@ result feeds getfield. No parent is cached. Errors, effects, and divergence
 retain their source order, and every successful branch builds the exact native
 tuple containing the bounded source literal.
 Julia source: base/loading.jl:3110-3120. -/
--- Source: base/loading.jl:3110-3120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3110-3120 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_for_hint(into, mod)
 --     return begin
 --         if isdefined(into, mod) && getfield(into, mod) isa Module
@@ -21234,7 +21234,7 @@ namespace JuliaLean.base.loading.Models2Group4
 from any custom subtype and preserving the custom object identity. Tags are
 representation metadata and do not allocate Julia objects.
 Julia source: base/loading.jl:3750-3751. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21246,7 +21246,7 @@ inductive IncludeStringValue (Custom : Type) where
 wrapper. The single tag fixes its identity; it is not an arbitrary transform
 callback or another invocation performed by the wrapper.
 Julia source: base/loading.jl:3750-3751. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21255,7 +21255,7 @@ inductive IncludeIdentityFunction where
 
 /-- Native default filename literal, including the installed size bound.
 Julia source: base/loading.jl:3750-3751. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21267,7 +21267,7 @@ dispatch after inserting the literal. Its unfixed text subtype may select
 the actual Base body or a more-specific custom method.
 Julia source: base/loading.jl:3750-3751.
 Julia documentation: doc/src/manual/methods.md:885-911. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21279,7 +21279,7 @@ the two AbstractString subtypes are not fixed by the wrapper. Mod is the complet
 Module reference carrier; the wrapper neither converts nor inspects it. All
 returns, effects, exceptions and divergence remain in the supplied monad.
 Julia source: base/loading.jl:3750-3751. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21292,7 +21292,7 @@ structure IncludeIdentityOps (m : Type → Type) (Mod Custom R : Type) where
 /-- Forward the exact identity function, Module, source object and filename
 object once. This does not claim a concrete native String parser/evaluator binding.
 Julia source: base/loading.jl:3750-3751. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21307,7 +21307,7 @@ actual forwarding body; the custom branch preserves arbitrary returned values,
 errors, mutation and divergence.
 Julia source: base/loading.jl:3750-3751.
 Julia documentation: doc/src/manual/methods.md:885-911. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21321,7 +21321,7 @@ def selectedIncludeStringIdentity {m : Type → Type} [Monad m] {Mod Custom R : 
 and performs selected three-argument dispatch, including more-specific custom
 AbstractString methods. The Base selection executes the real forwarding body.
 Julia source: base/loading.jl:3750-3751. -/
--- Source: base/loading.jl:3750-3751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3750-3751 @ 66a914b83c971861d1ff169732955a965a517586
 -- include_string(m::Module, txt::AbstractString, fname::AbstractString="string") =
 --     include_string(identity, m, txt, fname)
 -- /Source
@@ -21338,7 +21338,7 @@ namespace JuliaLean.base.loading.Models2Group4
 backslash-newline continuation removes the newline and following indentation
 (doc/src/manual/strings.md:169-177). The proof establishes only String size.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -21351,7 +21351,7 @@ def loadedErrorPrefix : JuliaLean.Strings.JStr := ⟨[112, 97, 99, 107, 97, 103,
 backslash-newline continuation removes the newline and following indentation
 (doc/src/manual/strings.md:169-177). The proof establishes only String size.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -21364,7 +21364,7 @@ def loadedErrorMiddle : JuliaLean.Strings.JStr := ⟨[96, 32, 100, 105, 100, 32,
 backslash-newline continuation removes the newline and following indentation
 (doc/src/manual/strings.md:169-177). The proof establishes only String size.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -21378,7 +21378,7 @@ have unfixed types. Each getproperty, string interpolation call and final error
 call is selected dispatch on those types. No name/result String restriction or
 assumption that a selected error method throws is imposed.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -21396,7 +21396,7 @@ string call formats either value. Preserve the two possibly different getter
 results and every earlier error/effect. The final selected error call receives
 the actual interpolation result; its unannotated return is not discarded.
 Julia source: base/loading.jl:3934-3938. -/
--- Source: base/loading.jl:3934-3938 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3934-3938 @ 66a914b83c971861d1ff169732955a965a517586
 -- function check_package_module_loaded_error(pkg)
 --     # match compilecache error type for non-125 errors
 --     error("package `$(pkg.name)` did not define the expected \
@@ -21418,7 +21418,7 @@ namespace JuliaLean.base.loading.Models2Group4
 selected parser return type. Keep both selected dispatch leaves open, including
 arbitrary successful returns, exceptions, state changes and divergence.
 Julia source: base/loading.jl:4712-4712. -/
--- Source: base/loading.jl:4712-4712 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4712-4712 @ 66a914b83c971861d1ff169732955a965a517586
 -- preferences_blob(f::IO, cachefile::AbstractString) = parse_cache_header(f, cachefile)[5]
 -- /Source
 structure PreferenceBlobStreamOps (m : Type → Type) (IO Path Header R : Type) where
@@ -21429,7 +21429,7 @@ structure PreferenceBlobStreamOps (m : Type → Type) (IO Path Header R : Type) 
 its actual return at the native Int literal five. No tuple, Bytes or String
 restriction is imposed on the unannotated intermediate or final return.
 Julia source: base/loading.jl:4712-4712. -/
--- Source: base/loading.jl:4712-4712 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4712-4712 @ 66a914b83c971861d1ff169732955a965a517586
 -- preferences_blob(f::IO, cachefile::AbstractString) = parse_cache_header(f, cachefile)[5]
 -- /Source
 def preferencesBlobStream {m : Type → Type} [Monad m] {IO Path Header R : Type}
@@ -21444,7 +21444,7 @@ does not fix the key type; its factory argument and result remain explicit.
 The Core fields are the installed primitive representation, identity and isa
 operations, not high-level dictionary callbacks.
 Julia source: base/loading.jl:4830-4836. -/
--- Source: base/loading.jl:4830-4836 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4830-4836 @ 66a914b83c971861d1ff169732955a965a517586
 -- function filter_preferences(prefs::Dict{String, Any}, pkg_name)
 --     if pkg_name === nothing
 --         return prefs
@@ -21465,7 +21465,7 @@ key to selected get, then execute installed Core typeassert on its arbitrary
 result. Wrong result types throw the actual TypeError object at that point;
 prior mutation, exact exception payloads and arbitrary object identities remain.
 Julia source: base/loading.jl:4830-4836. -/
--- Source: base/loading.jl:4830-4836 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4830-4836 @ 66a914b83c971861d1ff169732955a965a517586
 -- function filter_preferences(prefs::Dict{String, Any}, pkg_name)
 --     if pkg_name === nothing
 --         return prefs
@@ -21492,10 +21492,10 @@ Core === primitive on a universal value universe. Heterogeneous values and
 mutable object identities can be retained as leaves in L; they are not restricted to homogeneous scalar equality or
 reconstructed from mutable object contents.
 Julia source: base/loading.jl:5214-5214. -/
--- Source: base/loading.jl:5214-5214 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5214-5214 @ 66a914b83c971861d1ff169732955a965a517586
 -- toml_egal(@nospecialize(A), @nospecialize(B)) = A === B
 -- /Source
--- Source: base/loading.jl:5211-5213 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5211-5213 @ 66a914b83c971861d1ff169732955a965a517586
 -- # This custom equality predicate is analogous to `===`, except that it also
 -- # compares mutable containers structurally. This allows us to differentiate
 -- # `1.0` / `1` / `true` in Preferences, despite these being normally `isequal`
@@ -21522,11 +21522,11 @@ mutual
 /-- `toml_egal(A, B)`. `same` is `===` on leaves. Two values of different kinds are never egal.
 Vectors are compared elementwise and dictionaries by key.
 Julia source: base/loading.jl:5214-5234. -/
--- Source: base/loading.jl:5214-5215 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5214-5215 @ 66a914b83c971861d1ff169732955a965a517586
 -- toml_egal(@nospecialize(A), @nospecialize(B)) = A === B
 -- toml_egal(A::BigInt, B::BigInt) = A == B # a large integer is parsed to a new object each time
 -- /Source
--- Source: base/loading.jl:5217-5234 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5217-5234 @ 66a914b83c971861d1ff169732955a965a517586
 -- # Restrict these methods to the container types produced by the TOML parser, so that
 -- # methods added by packages cannot invalidate the loading code through them.
 -- function toml_egal(A::Vector, B::Vector)
@@ -21578,7 +21578,7 @@ closed tags denote Base.iterate and Core.tuple, not caller-selected functions
 or callbacks. They are distinguished from all other runtime leaves.
 Julia source: base/loading.jl:5553; base/boot.jl:1299-1300.
 Julia documentation: doc/src/devdocs/functions.md (builtins). -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -21591,7 +21591,7 @@ inductive CompilerPathBuiltin where
 function identities. Arbitrary objects, tuples, iterables and malformed values
 remain representable through the other leaf payload; no input shape is fixed.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -21600,7 +21600,7 @@ abbrev CompilerPathLeaf (L : Type) := Sum CompilerPathBuiltin L
 
 /-- Runtime values preserve arbitrary types and reference identities.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -21610,7 +21610,7 @@ abbrev CompilerPathValue (L : Type) := GenericValue (CompilerPathLeaf L)
 /-- The already installed loading effect carrier keeps complete thrown
 runtime values and their failure worlds.
 Julia source: base/loading.jl:5552-5554. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -21625,7 +21625,7 @@ The latter retains all native splat/iteration outcomes, failures and divergence.
 Julia source: base/loading.jl:5552-5554.
 Julia documentation: doc/src/manual/interfaces.md:150-158;
 doc/src/manual/functions.md:667-714; base/boot.jl:1299-1300. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -21656,7 +21656,7 @@ Julia source: base/loading.jl:5552-5554.
 Julia documentation: doc/src/devdocs/ast.md:28,81;
 doc/src/manual/interfaces.md:150-158; doc/src/manual/functions.md:667-714;
 base/boot.jl:1299-1300. -/
--- Source: base/loading.jl:5552-5554 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5552-5554 @ 66a914b83c971861d1ff169732955a965a517586
 -- function expand_compiler_path(tup)
 --     (tup[1], joinpath(Sys.BINDIR, DATAROOTDIR, tup[2]), tup[3:end]...)
 -- end
@@ -21687,7 +21687,7 @@ is Tuple{Vararg{Any}}, so it does not fix a concrete tuple parameterization.
 Julia source: base/loading.jl:5555.
 Julia documentation: doc/src/manual/types.md:964-1000;
 doc/src/devdocs/types.md:250-318. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 abbrev CompilerChiTuple (L : Type) :=
@@ -21697,7 +21697,7 @@ abbrev CompilerChiTuple (L : Type) :=
 The Base branch executes the actual source expansion; a more-specific selected
 method may instead return any runtime value, throw or diverge.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 inductive CompilerChiSelection where
@@ -21711,7 +21711,7 @@ value, with no total toHeader conversion or CacheHeaderIncludes return law.
 All calls share the complete runtime value and failure-world carriers.
 Julia source: base/loading.jl:5555.
 Julia documentation: doc/src/devdocs/types.md:250-318. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 structure CompilerChiOps (W L : Type) where
@@ -21723,7 +21723,7 @@ structure CompilerChiOps (W L : Type) where
 /-- Dispatch the inner call without replacing the known Base body.
 The selected result remains unasserted, exactly as in the Julia caller.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def selectedCompilerChiExpansion {W L : Type} (ops : CompilerChiOps W L)
@@ -21739,7 +21739,7 @@ the outer call. Every successful expansion value is forwarded unchanged to the
 selected CacheHeaderIncludes constructor, whose full outcome is returned.
 Empty, short, long and heterogeneous tuples remain in the input domain.
 Julia source: base/loading.jl:5555. -/
--- Source: base/loading.jl:5555-5555 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5555-5555 @ 66a914b83c971861d1ff169732955a965a517586
 -- compiler_chi(tup::Tuple) = CacheHeaderIncludes(expand_compiler_path(tup))
 -- /Source
 def compilerChi {W L : Type} (ops : CompilerChiOps W L)
@@ -21758,7 +21758,7 @@ These tags denote Base.iterate and Core.apply_type. The installed native
 _apply_iterate primitive retains argument limits, tuple handling, allocation
 failures and type-construction errors.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21780,7 +21780,7 @@ inductive PrecompilableBuiltin where
 /-- Extend the installed runtime leaf carrier with the exact builtin
 identities. All other runtime objects and type values remain representable.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21800,7 +21800,7 @@ abbrev PrecompilableLeaf (L : Type) := Sum PrecompilableBuiltin L
 /-- The complete runtime value carrier retains function objects, type
 objects, invalid type parameters and exact exception values.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21822,7 +21822,7 @@ arbitrary Julia values: there is no type-only or Vararg-position premise.
 The bound describes native tuple arity. Re-embedding immutable tuple fields
 uses installed Core tuple representation, not selected Julia conversion.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21844,7 +21844,7 @@ abbrev PrecompilableArguments (L : Type) :=
 more-specific method on the constructed Tuple type parameterization. This
 metadata is pure dispatch selection, not a caller-supplied body law.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21868,7 +21868,7 @@ carrier. Only typed jl_is_compilable is reached by installed isprecompilable_typ
 The old pure functionType and tupleType fields and the other compiler fields
 remain arbitrary and are never used here.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21893,7 +21893,7 @@ abbrev PrecompilableCompilerOps {X Y D CI CF Version L : Type}
 C query body; the custom branch can return Bool or any other runtime value,
 throw with mutation, or diverge. No successful-result law is imposed.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21918,7 +21918,7 @@ structure PrecompilableDispatch {X Y D CI CF Version L : Type}
 fixed by these callers. Keep actual Base body selection and unrestricted
 custom return, effects, errors and divergence separate.
 Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21942,7 +21942,7 @@ structure PrecompilableTypeofOps {X Y D CI CF Version L : Type}
 loading monad. Every Core exception value is retained in LErr.ext; mutations
 on success and failure and outer Option divergence survive unchanged.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -21974,7 +21974,7 @@ precondition or normalization of invalid parameters is introduced.
 Julia documentation: base/boot.jl:297-309,1256-1257;
 doc/src/manual/functions.md:667-714; doc/src/devdocs/functions.md (builtins).
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -22010,7 +22010,7 @@ its native Int32 nonzero test; a custom selection returns its arbitrary value
 unchanged. The source caller has no Bool return annotation. All earlier
 errors and mutation worlds survive and prevent the final query.
 Julia source: base/loading.jl:5563-5569. -/
--- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5557-5569 @ 66a914b83c971861d1ff169732955a965a517586
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -22047,7 +22047,7 @@ the caller bodies or a callback for type construction. No concrete Base
 precompile binding is claimed; in particular the eager-warning model
 is not reused as a purported faithful instantiation.
 Julia source: base/loading.jl:5576-5602. -/
--- Source: base/loading.jl:5576-5602 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5576-5602 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple))
 --     precompile(Tuple{Core.Typeof(f), argtypes...})
 -- end
@@ -22086,7 +22086,7 @@ then call selected unary precompile on its exact constructed signature.
 More-specific Type{Tuple{...}} methods are permitted; no Bool return
 restriction or warning-flag read is introduced by this forwarding caller.
 Julia source: base/loading.jl:5576-5578. -/
--- Source: base/loading.jl:5576-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5576-5578 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple))
 --     precompile(Tuple{Core.Typeof(f), argtypes...})
 -- end
@@ -22106,7 +22106,7 @@ _apply_iterate body, then pass that exact signature and the original Method
 reference to the selected two-argument precompile method. The source does
 not fix the signature parameterization or annotate the returned value.
 Julia source: base/loading.jl:5600-5602. -/
--- Source: base/loading.jl:5600-5602 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5600-5602 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple), m::Method)
 --     precompile(Tuple{Core.Typeof(f), argtypes...}, m)
 -- end
@@ -22134,7 +22134,7 @@ In particular compilerSpecializeMethod does not denote Base.specialize_method
 or a similarly named runtime_internals declaration. The tag is call-site
 identity metadata, not an extra Julia argument.
 Julia source: base/loading.jl:5604-5608. -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -22157,7 +22157,7 @@ It handles malformed indexed_iterate results at their real projection points.
 Julia source: base/loading.jl:5604-5608.
 Julia documentation: doc/src/manual/functions.md:394-432;
 base/tuple.jl:161-172 (indexed_iterate dispatch). -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -22180,7 +22180,7 @@ installed adapter, and a failed operation prevents all later operations.
 Julia source: base/loading.jl:5604-5608.
 Julia documentation: doc/src/manual/functions.md:394-432;
 base/tuple.jl:161-172 (destructuring's selected calls). -/
--- Source: base/loading.jl:5604-5608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5604-5608 @ 66a914b83c971861d1ff169732955a965a517586
 -- function precompile(@nospecialize(argt::Type), m::Method)
 --     atype, sparams = typeintersect_env(hint_call_signature(argt), m.sig)
 --     mi = Base.Compiler.specialize_method(m, atype, sparams)
@@ -22250,7 +22250,7 @@ variable (tupleOps : JuliaLean.base.tuple.Ops Word) (nothingObjectId : Word)
 variable (store : Store W RL Mod)
 
 /--
-Julia source: base/loading.jl:3368-3368 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3368-3368 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 root_module(key::PkgId) = @lock require_lock loaded_modules[key]
 ```
@@ -22263,7 +22263,7 @@ def rootModule (key : Key) : JuliaLean.base.locks_mt.M (Error E) W Mod :=
       | .error error => some (.error (dictionaryError key error, world))) key
 
 /--
-Julia source: base/loading.jl:3374-3374 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: base/loading.jl:3374-3374 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 root_module_exists(key::PkgId) = @lock require_lock haskey(loaded_modules, key)
 ```
@@ -23966,7 +23966,7 @@ namespace JuliaLean.base.loading
 /-- The typed two-argument TOMLCache constructor retains the supplied parser
 and installs the dictionary returned by checked conversion. The conversion
 may invoke user-defined methods and has its own exception and state effects. -/
--- Source: base/loading.jl:313-313 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:313-313 @ 66a914b83c971861d1ff169732955a965a517586
 -- TOMLCache(p::TOML.Parser, d::Dict{String, Dict{String, Any}}) = TOMLCache(p, convert(Dict{String, CachedTOMLDict}, d))
 -- /Source
 def TOMLCache_fromDict {X Y E D CI CF V S Input : Type}
@@ -23979,7 +23979,7 @@ def TOMLCache_fromDict {X Y E D CI CF V S Input : Type}
 
 /-- The two generated digest constructors share the vector length check.
 The digest stores an immutable copy of the UInt8 elements in index order. -/
--- Source: base/loading.jl:120-129 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:120-129 @ 66a914b83c971861d1ff169732955a965a517586
 -- for (name, namestr, numbytes) in [(:SHA1, "SHA1", 20), (:SHA256, "SHA256", 32)]
 --     @eval begin
 --         struct $name
@@ -24005,7 +24005,7 @@ def shaFromNativeVector {E : Type} (kind : Models1Group9.SHAHash.Kind) (bytes : 
 the method acquires `require_lock`. An explicit `sourcespec=nothing` skips
 lookup. `cachepaths_to_try` stores the paths found on a miss only if
 `remember_cachepaths` is set. -/
--- Source: base/loading.jl:2331-2348 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2331-2348 @ 66a914b83c971861d1ff169732955a965a517586
 -- remember_cachepaths::Bool=false,
 -- cachepaths::Vector{String}=cachepaths_to_try(pkg, cachepath_cache, remember_cachepaths),
 -- sourcespec::Union{PkgLoadSpec,Nothing}=Base.locate_package_load_spec(pkg),
@@ -24088,7 +24088,7 @@ def compilecacheFreshestPathSource {Stream Mod Reason PrefValue : Type}
       return none
     ) (ops.endLoadingCache setCache)
 
--- Source: base/loading.jl:2415-2419 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2415-2419 @ 66a914b83c971861d1ff169732955a965a517586
 -- function isprecompiled(pkg::PkgId; ignore_loaded::Bool=false)
 --     in_sysimage(pkg) && return true
 --     path = compilecache_freshest_path(pkg; ignore_loaded, verify_checksums=false)
@@ -24102,7 +24102,7 @@ def isPrecompiledSource {Stream Mod Reason PrefValue : Type}
   return (← compilecacheFreshestPathSource o ops pkg ignoreLoaded (verifyChecksums := false)).isSome
 
 /-- Test the stored include names before performing any depot relocation. -/
--- Source: base/loading.jl:2468-2487 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2468-2487 @ 66a914b83c971861d1ff169732955a965a517586
 -- _, (includes, includes_srcfiles, _), _... = _parse_cache_header(io, path)
 -- for inc in includes
 --     !startswith(inc.filename, "@depot") && return false
@@ -24127,7 +24127,7 @@ def isRelocatableSource {Stream Mod Reason PrefValue : Type}
   withValidCacheHeader o ops.staleness.io path fun stream => do
     return cacheHeaderRelocatable (← _parse_cache_header o ops.staleness.io stream path)
 
--- Source: base/loading.jl:5264-5269 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5264-5269 @ 66a914b83c971861d1ff169732955a965a517586
 -- @constprop :none function stale_cachefile(modpath::String, cachefile::String; kwargs...)
 --     return stale_cachefile(PkgLoadSpec(modpath, OLDEST_EDITION), cachefile; kwargs...)
 -- end
@@ -24154,7 +24154,7 @@ def staleCachefilePathSource {Stream Mod Reason PrefValue : Type}
   staleCachefileSpecSource o ops (← PkgLoadSpec_new o modpath OLDEST_EDITION) cachefile
     ignoreLoaded flags reasons verifyChecksums
 
--- Source: base/loading.jl:3236-3242 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3236-3242 @ 66a914b83c971861d1ff169732955a965a517586
 -- function require(uuidkey::PkgId)
 --     world = _require_world_age[]
 --     if world == typemax(UInt)
@@ -24171,7 +24171,7 @@ def requirePkgIdSource {Mod : Type} (o : LOps X Y E D CI CF V)
   let age ← if age.val == IntTy.max .u64 then counter else pure age
   invoke age pkg
 
--- Source: base/loading.jl:3186-3211 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3186-3211 @ 66a914b83c971861d1ff169732955a965a517586
 -- for env in load_path()
 --     project_file = env_project_file(env)
 --     project_file isa String || continue # no project file
@@ -24224,7 +24224,7 @@ def findUnsuitableManifestVersionsSource {Raw : Type} (o : LOps X Y E D CI CF V)
     unsuitable := (manifest ++ lit " (" ++ shown ++ lit ")") :: unsuitable
   return (unsuitable.reverse, dev.reverse)
 
--- Source: base/loading.jl:3214-3234 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3214-3234 @ 66a914b83c971861d1ff169732955a965a517586
 -- function collect_manifest_warnings()
 --     unsuitable_manifests, dev_manifests = find_unsuitable_manifests_versions()
 --     msg = ""
@@ -24269,7 +24269,7 @@ private def liftOriginLoading {A : Type} (o : LOps X Y E D CI CF V) (action : LM
   ExceptT.mk fun state =>
     (action.run state.loading).map fun (reply, loading) => (reply, { state with loading })
 
--- Source: base/loading.jl:3392-3402 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3392-3402 @ 66a914b83c971861d1ff169732955a965a517586
 -- function set_pkgorigin_version_path(pkg::PkgId, path::String)
 --     assert_havelock(require_lock)
 --     pkgorigin = get!(PkgOrigin, pkgorigins, pkg)
@@ -24313,7 +24313,7 @@ def setPkgOriginVersionPathSource
 
 /-- Copy the module-order vector while holding the lock. The allocation and
 memory callbacks are the runtime operations of the installed Array copy. -/
--- Source: base/loading.jl:3377-3377 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3377-3377 @ 66a914b83c971861d1ff169732955a965a517586
 -- loaded_modules_array() = @lock require_lock copy(loaded_modules_order)
 -- /Source
 def loadedModulesArraySource {Array Ref Mem : Type} (o : LOps X Y E D CI CF V)
@@ -24329,7 +24329,7 @@ def loadedModulesArraySource {Array Ref Mem : Type} (o : LOps X Y E D CI CF V)
 section
 open JuliaLean.base.toml.parser (TOMLDictRef Val)
 
--- Source: base/loading.jl:1920-1933 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1920-1933 @ 66a914b83c971861d1ff169732955a965a517586
 -- This local closure captures the manifest dictionary and its project file.
 def expandDepsSourceLoop (o : LOps X Y E D CI CF V)
     (reprString : Bytes → LM o Bytes) (projectFile : Bytes)
@@ -24368,7 +24368,7 @@ structure CacheHeaderIncludeWithPath (PathVector : Type) where
   modpath : PathVector
   stat : Option CacheFileStat
 
--- Source: base/loading.jl:4468-4470 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4468-4470 @ 66a914b83c971861d1ff169732955a965a517586
 -- PkgId(dep_tuple[1]) is computed before allocating the empty String vector.
 def cacheHeaderIncludeSource {Mod PathVector : Type} (o : LOps X Y E D CI CF V)
     (modules : ModuleRegistryOps o Mod) (allocateStrings : JInt64 → LM o PathVector)
@@ -24378,7 +24378,7 @@ def cacheHeaderIncludeSource {Mod PathVector : Type} (o : LOps X Y E D CI CF V)
   let paths ← allocateStrings (i64 0)
   return ⟨pkg, filename, fsize, hash, mtime, paths, none⟩
 
--- Source: base/loading.jl:3102-3108 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3102-3108 @ 66a914b83c971861d1ff169732955a965a517586
 -- Compiler/src/timing.jl:19-34,41-44 installs one of two macro expansions.
 def requireModuleSymbolSource {Mod Block : Type} (o : LOps X Y E D CI CF V)
     (readWorld counter : LM o (JInt .u64))
@@ -24409,7 +24409,7 @@ structure CachePidFileLockSourceOps (o : LOps X Y E D CI CF V) (Result Pid : Typ
   nothingValue : Result
   staleAge : JInt64
 
--- Source: base/loading.jl:5009-5030 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5009-5030 @ 66a914b83c971861d1ff169732955a965a517586
 -- `tryLatest` reports the literal `false` result as none; all other hook
 -- returns pass through unchanged. `logMessage` evaluates its argument only
 -- if the installed logger requests the message.
@@ -24454,7 +24454,7 @@ structure LoadingCacheRefs (Paths : Type) (Dict : Type → Type → Type) where
   identified : Dict Bytes (Option (PkgId × Bytes))
   located : Dict (PkgId × Option Bytes) (Option (PkgLoadSpec × Bytes))
 
--- Source: base/loading.jl:289-298 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:289-298 @ 66a914b83c971861d1ff169732955a965a517586
 -- The Set field holds the freshly allocated backing Dict{String,Nothing}.
 def loadingCacheSource {Paths : Type} {Dict : Type → Type → Type} (o : LOps X Y E D CI CF V)
     (loadPath : LM o Paths)
@@ -24472,7 +24472,7 @@ def loadingCacheSource {Paths : Type} {Dict : Type → Type → Type} (o : LOps 
 
 end
 
--- Source: base/loading.jl:5546-5550 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5546-5550 @ 66a914b83c971861d1ff169732955a965a517586
 -- Keep the module-order vector and compact it in place as filter! does.
 def prepareCompilerStubImageSource {Mod Vector : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V) [ForIn (LM o) Vector Mod]
@@ -24496,7 +24496,7 @@ def prepareCompilerStubImageSource {Mod Vector : Type}
     sizehint modules n
   return modules
 
--- Source: base/loading.jl:3243-3253 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3243-3253 @ 66a914b83c971861d1ff169732955a965a517586
 -- `readCache` is `loading_cache()`, which falls back to the cache of the session.
 def requirePackageIdSource {Paths Mod Task Condition Callback : Type}
     {Dict : Type → Type → Type} (o : LOps X Y E D CI CF V)
@@ -24559,7 +24559,7 @@ def insertExtensionTriggersStepSource (o : LOps X Y E D CI CF V)
         return false
   return false
 
--- Source: base/loading.jl:1874-1949 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1874-1949 @ 66a914b83c971861d1ff169732955a965a517586
 def insertExtensionTriggersSource (o : LOps X Y E D CI CF V)
     (reprString : Bytes → LM o Bytes) (env : Bytes) (pkg : PkgId) : LM o Unit := do
   if ← insertExtensionTriggersStepSource o reprString env pkg then
@@ -24582,7 +24582,7 @@ private def cacheFlagPairsSource {Leaf : Type} (o : LOps X Y E D CI CF V)
     let key ← convertKey key
     cacheFlagPairsSource o propertyArgs convertKey (params.set key value) rest
 
--- Source: base/loading.jl:2243-2263 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2243-2263 @ 66a914b83c971861d1ff169732955a965a517586
 -- Validate coverage_path before calling the typed CacheFlags keyword constructor.
 def parseCacheFlagsSource {Leaf : Type} (o : LOps X Y E D CI CF V)
     (parseOps : CacheFlagParseOps o Leaf)
@@ -24614,7 +24614,7 @@ def parseCacheFlagsSource {Leaf : Type} (o : LOps X Y E D CI CF V)
       inline := inlineFlag, opt_level := optimization, coverage := coverageFlag,
       coverage_path := some path }
 
--- Source: base/loading.jl:1717-1748 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1717-1748 @ 66a914b83c971861d1ff169732955a965a517586
 def registerRestoredModulesSource {Mod Vector Value InitVector Init Reports IO Color SV : Type}
     (o : LOps X Y E D CI CF V) [ForIn (LM o) Vector Value] [ForIn (LM o) InitVector Init]
     (modules : ModuleRegistryOps o Mod)
@@ -24659,7 +24659,7 @@ section
 open JuliaLean.base.toml.parser (TOMLDictRef Val)
 open JuliaLean.base.uuid (UUID)
 
--- Source: base/loading.jl:4952-4980 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:4952-4980 @ 66a914b83c971861d1ff169732955a965a517586
 def getPreferencesBlobSource {KeySet Buffer : Type} (o : LOps X Y E D CI CF V)
     (emptyKeySet : LM o KeySet) (pushKey : KeySet → Bytes → LM o Unit)
     (collectSorted : KeySet → LM o (Val X)) (uuidText : UUID → LM o Bytes)
@@ -24700,7 +24700,7 @@ def getPreferencesBlobSource {KeySet Buffer : Type} (o : LOps X Y E D CI CF V)
 
 end
 
--- Source: base/loading.jl:3260-3291 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3260-3291 @ 66a914b83c971861d1ff169732955a965a517586
 -- A non-module result is still passed to end_loading after validation throws.
 def requirePrelockedSource {Mod Other Task Condition Callback : Type}
     (o : LOps X Y E D CI CF V) (registry : ModuleRegistryOps o Mod)
@@ -24756,7 +24756,7 @@ private def insertExtensionTriggersPkgSource (o : LOps X Y E D CI CF V)
   let some (_, env) ← locate_package_env o pkg | return ()
   insertExtensionTriggersSource o reprString env pkg
 
--- Source: base/loading.jl:3576-3586 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3576-3586 @ 66a914b83c971861d1ff169732955a965a517586
 def requireFromSerializedSource
     {Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -24774,7 +24774,7 @@ def requireFromSerializedSource
       run_package_callbacks o ops.tryRequire.search.callbacks pkg
       pure module)
 
--- Source: base/loading.jl:2509-2533 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2509-2533 @ 66a914b83c971861d1ff169732955a965a517586
 def tryRequireSerializedPackageSource
     {Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -24823,7 +24823,7 @@ def tryRequireSerializedPackageSource
     return .exception (ops.search.«include».exceptionFromMessage
       (lit "Required dependency " ++ text ++ lit " failed to load from a cache file.")))
 
--- Source: base/loading.jl:3646-3696 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3646-3696 @ 66a914b83c971861d1ff169732955a965a517586
 def requireStdlibSource
     {Mod Task Condition Callback Stream Reason PrefValue Attempt SV Reports IO Color InternalMethod Exception : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -24887,7 +24887,7 @@ def requireStdlibSource
         pure module
       | none => ops.requirePrelocked target)
 
--- Source: base/loading.jl:2537-2579 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2537-2579 @ 66a914b83c971861d1ff169732955a965a517586
 def tryRequireSerializedPathSource
     {Stream Mod Reason PrefValue Task Condition Callback Attempt SV Reports IO Color InternalMethod Exception Vector : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -24938,7 +24938,7 @@ def tryRequireSerializedPathSource
         index := JuliaLean.base.int.add index (i64 1)
     includeVector pkg path objectPath dependencies true
 
--- Source: base/loading.jl:3942-3942 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3942-3942 @ 66a914b83c971861d1ff169732955a965a517586
 def pkgStringVectorSource {Vector Element ElementType Rendered Output : Type}
     (o : LOps X Y E D CI CF V)
     (eltype : Vector → LM o ElementType)
@@ -24952,7 +24952,7 @@ def pkgStringVectorSource {Vector Element ElementType Rendered Output : Type}
   let content ← join rendered (lit ",")
   return shown ++ lit "[" ++ content ++ lit "]"
 
--- Source: base/loading.jl:3122-3181 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3122-3181 @ 66a914b83c971861d1ff169732955a965a517586
 def requireIntoModuleSource {Mod Raw Paths : Type} {Dict : Type → Type → Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V) (ops : RequireModuleOps o Mod Raw)
     (generating : JuliaLean.base.io.M (World X D CI CF) (JInt .i32))
@@ -25018,7 +25018,7 @@ structure StaleCacheFlagDecision where
   currentRequest : Bool
   reject : Bool
 
--- Source: base/loading.jl:5297-5300 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5297-5300 @ 66a914b83c971861d1ff169732955a965a517586
 def staleCacheFlagDecisionSource {Stream Mod Reason PrefValue : Type}
     (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
     (requested actual : CacheFlags) : LM o StaleCacheFlagDecision := do
@@ -25034,7 +25034,7 @@ def staleCacheFlagDecisionSource {Stream Mod Reason PrefValue : Type}
     else pure false
   return ⟨mismatch, current, reject⟩
 
--- Source: base/loading.jl:5396-5398 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5396-5398 @ 66a914b83c971861d1ff169732955a965a517586
 def cacheLoadedDependencyMatchesSource {Stream Mod Reason PrefValue : Type}
     (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
     (module : Mod) (key : JuliaLean.base.pkgid.PkgId) (buildId : CacheU128)
@@ -25067,7 +25067,7 @@ inductive StaleCacheDebug (Reason : Type) where
       (resolved : Option JuliaLean.base.pkgid.PkgId)
   | preferencesChanged
 
--- Source: base/loading.jl:5270-5495 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5270-5495 @ 66a914b83c971861d1ff169732955a965a517586
 def staleCachefileSource {Stream Mod Reason PrefValue Dependencies ModuleIds : Type}
     (o : LOps X Y E D CI CF V) (ops : CacheStalenessOps o Stream Mod Reason PrefValue)
     (allocateDependencies : JInt64 → LM o Dependencies)
@@ -25358,7 +25358,7 @@ private def trySearchCandidateSource {Mod Task Condition Callback Vector NewDeps
       return none)
     (fun started => liftOriginLoading o (finishSearchCandidate o ops reprString deps newDeps started register))
 
--- Source: base/loading.jl:2583-2733 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:2583-2733 @ 66a914b83c971861d1ff169732955a965a517586
 def requireSearchFromSerializedSource {Mod Task Condition Callback Vector NewDeps Exception : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
     (ops : SearchCandidateSourceOps o Mod Task Condition Callback Vector NewDeps Exception)
@@ -25416,7 +25416,7 @@ private def finallyOriginLoading {A : Type} (o : LOps X Y E D CI CF V)
     let (cleaned, final) ← (liftOriginLoading o cleanup).run after
     pure ((match cleaned with | .ok _ => result | .error error => .error error), final)
 
--- Source: base/loading.jl:3407-3572 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3407-3572 @ 66a914b83c971861d1ff169732955a965a517586
 def loadPrelockedSource
     {Mod Task Condition Stream Reason PrefValue Callback Attempt SV Reports IO Color InternalMethod Exception Hook PidInfo Reasons Flag : Type}
     (o : LOps X Y JuliaLean.base.io.Error D CI CF V)

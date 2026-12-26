@@ -34,14 +34,14 @@ structure Method where
   interferences : List Nat := []
   deriving Repr, BEq, Inhabited
 
-/-- `jl_methtable_t` (`src/julia.h:1087-1096`) together with the global world counter. -/
+/-- `jl_methtable_t` (`src/julia.h:1098-1107`) together with the global world counter. -/
 structure MethodTable where
   defs : Typemap := .entries []
   methods : Array Method := #[]
   worldCounter : Nat := 1
   deriving Repr, Inhabited
 
-/-- `jl_method_match_t` (`src/julia.h:1104-1112`). -/
+/-- `jl_method_match_t` (`src/julia.h:1115-1123`). -/
 structure MethodMatch where
   specTypes : Val
   sparams : List Val
@@ -64,7 +64,7 @@ instance : ToString LookupResult where
 
 /-- `jl_cachearg_offset`
 
-Julia source: src/gf.c:138-141 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:138-141 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int8_t jl_cachearg_offset(void)
 {
@@ -76,7 +76,7 @@ def jlCacheargOffset : Nat := 0
 
 /-- `jl_methtable_lookup`
 
-Julia source: src/gf.c:361-371 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:361-371 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_methtable_lookup(jl_value_t *type, size_t world)
 {
@@ -101,7 +101,7 @@ def jlMethtableLookup (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (ty
 
 /-- `very_general_type`
 
-Julia source: src/gf.c:1165-1168 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:1165-1168 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int very_general_type(jl_value_t *t) JL_CANSAFEPOINT
 {
@@ -116,7 +116,7 @@ def veryGeneralType (ops : GfOps) (t : Val) : CM Bool := do
 
 /-- `jl_nth_slot_type`
 
-Julia source: src/gf.c:1391-1401 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:1391-1401 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_nth_slot_type(jl_value_t *sig, size_t i) JL_NOTSAFEPOINT
 {
@@ -149,7 +149,7 @@ structure MatchesEnv where
 
 /-- `get_intersect_visitor`
 
-Julia source: src/gf.c:2144-2164 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2144-2164 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int get_intersect_visitor(jl_typemap_entry_t *oldentry, struct typemap_intersection_env *closure0) JL_CANSAFEPOINT
 {
@@ -194,7 +194,7 @@ def getIntersectVisitor (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
 
 /-- `sig_vararg_type`: the element type of the `Vararg` tail of the signature `type`, or `none`.
 
-Julia source: src/gf.c:2170-2176 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2170-2176 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *sig_vararg_type(jl_value_t *type JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
 {
@@ -213,7 +213,7 @@ def sigVarargType (type : Val) : Option Val :=
 /-- `get_intersect_matches`: the methods intersecting `newentry` in `world`, with the method of
 equal signature it replaces in the second component.
 
-Julia source: src/gf.c:2209-2213 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2209-2213 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *get_intersect_matches(jl_typemap_t *defs, jl_typemap_entry_t *newentry, jl_typemap_entry_t **replaced, size_t world, size_t image, jl_value_t *shadowed) JL_CANSAFEPOINT
 {
@@ -224,7 +224,7 @@ static jl_value_t *get_intersect_matches(jl_typemap_t *defs, jl_typemap_entry_t 
 
 The work is in `intersect_matches`:
 
-Julia source: src/gf.c:2185-2204 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2185-2204 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_matches(jl_typemap_t *defs, jl_typemap_intersection_visitor_fptr visitor, jl_typemap_entry_t *entry,
         jl_typemap_entry_t **replaced, size_t world, size_t image, jl_value_t *shadowed) JL_CANSAFEPOINT
@@ -275,7 +275,7 @@ def getIntersectMatches (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
 
 /-- `jl_type_intersection2`: returns `(nonempty, isect, isect2?)`.
 
-Julia source: src/gf.c:2407-2431 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2407-2431 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int jl_type_intersection2(jl_value_t *t1, jl_value_t *t2, jl_value_t **isect JL_REQUIRE_ROOTED_SLOT, jl_value_t **isect2 JL_REQUIRE_ROOTED_SLOT) JL_CANSAFEPOINT
 {
@@ -325,7 +325,7 @@ def jlTypeIntersection2 (n : Nat) (T : Types) (ops : GfOps) (t1 t2 : Val) :
 
 /-- `is_replacing`: check if `type` is replacing `m` with an ambiguity here, given other methods in `d` that already match it.
 
-Julia source: src/gf.c:2435-2457 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2435-2457 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_replacing(char ambig, jl_value_t *type, jl_method_t *m, jl_method_t *const *d, size_t n, jl_value_t *isect, jl_value_t *isect2, char *morespec) JL_CANSAFEPOINT
 {
@@ -373,7 +373,7 @@ def isReplacing (ops : GfOps) (ambig : Bool) (m : Method) (d : Array Method)
 
 /-- `typemap_search`
 
-Julia source: src/gf.c:2994-3001 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:2994-3001 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typemap_search(jl_typemap_entry_t *entry, void *closure)
 {
@@ -393,7 +393,7 @@ def typemapSearch (targetUid : Nat) (entry : TypemapEntry) (found : Option Typem
 
 /-- `do_typemap_search`
 
-Julia source: src/gf.c:3003-3009 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3003-3009 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_typemap_entry_t *do_typemap_search(jl_methtable_t *mt JL_PROPAGATES_ROOT, jl_method_t *method) JL_CANSAFEPOINT
 {
@@ -434,7 +434,7 @@ def updateTypemapEntryWorlds (n : Nat) (map : Typemap) (targetUid : Nat) (minW m
       return .memory pairs'
 /-- `jl_method_table_disable`
 
-Julia source: src/gf.c:3116-3143 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3116-3143 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT void jl_method_table_disable(jl_method_t *method) JL_CANSAFEPOINT
 {
@@ -479,7 +479,7 @@ def jlMethodTableDisable (n : Nat) (mt : MethodTable) (method : Method) : CM Met
 
 /-- `has_key`
 
-Julia source: src/gf.c:3145-3155 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3145-3155 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int has_key(jl_genericmemory_t *keys, jl_value_t *key)
 {
@@ -501,7 +501,7 @@ def hasKey (keys : List Nat) (key : Nat) : Bool :=
 `!morespecific(m1, m2)` for two methods that were at any point live in the same table at the same
 time over some type-intersection.
 
-Julia source: src/gf.c:3160-3163 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3160-3163 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int method_in_interferences(jl_method_t *m2, jl_method_t *m1)
 {
@@ -514,7 +514,7 @@ def methodInInterferences (m2 m1 : Method) : Bool :=
 
 /-- `find_method_in_matches`: find the index of a method (by `uid`) in the method match array.
 
-Julia source: src/gf.c:3166-3175 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3166-3175 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int find_method_in_matches(jl_array_t *t, jl_method_t *method)
 {
@@ -537,7 +537,7 @@ def findMethodInMatches (t : Array MethodMatch) (methodUid : Nat) : Option Nat :
 /-- `method_morespecific_recorded`: whether `targetMethod` is morespecific than `startMethod`,
 and has a type-intersection.
 
-Julia source: src/gf.c:3178-3191 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3178-3191 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int method_morespecific_recorded(jl_method_t *target_method, jl_method_t *start_method) JL_CANSAFEPOINT
 {
@@ -565,7 +565,7 @@ def methodMorespecificRecorded (targetMethod startMethod : Method) : Bool :=
 /-- `admissible_cover`: whether `m2id` is admissible as a cover of `m`: reported in the match list,
 strictly morespecific than `m` (a one-directional recorded edge), and already finalized by the sort.
 
-Julia source: src/gf.c:3197-3211 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3197-3211 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int admissible_cover(jl_method_t *m, jl_method_t *m2, jl_array_t *t, arraylist_t *visited)
 {
@@ -601,7 +601,7 @@ def admissibleCover (m : Method) (m2id : Nat) (t : Array MethodMatch) (visited :
 
 /-- `union_of_sigs_covers`: whether `ti` is contained in the union of the signatures of the methods in `ms`.
 
-Julia source: src/gf.c:3215-3230 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3215-3230 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int union_of_sigs_covers(jl_value_t *ti, jl_method_t **ms, size_t n) JL_CANSAFEPOINT
 {
@@ -632,7 +632,7 @@ def unionOfSigsCovers (n : Nat) (T : Types) (ops : GfOps) (ti : Val) (ms : List 
 
 /-- `check_blocker_transfer`
 
-Julia source: src/gf.c:3252-3283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3252-3283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int check_blocker_transfer(jl_value_t *ti, jl_value_t *ti_S, jl_method_t *S, jl_method_t **covers, size_t ncovers) JL_CANSAFEPOINT
 {
@@ -682,7 +682,7 @@ def checkBlockerTransfer (n : Nat) (T : Types) (ops : GfOps) (ti tiS : Val) (S :
 
 /-- `check_dominance_transfer`
 
-Julia source: src/gf.c:3295-3348 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3295-3348 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int check_dominance_transfer(jl_method_t *D, jl_value_t *ti, jl_method_t **covers, size_t ncovers, jl_array_t *t) JL_CANSAFEPOINT
 {
@@ -777,7 +777,7 @@ inductive CoverStatus where
 /-- `check_interferences_covers`: check if some morespecific method (or a union of them) covers
 the given type intersection; returns `(dropMatch, hasAmbiguity)`.
 
-Julia source: src/gf.c:3360-3437 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3360-3437 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int check_interferences_covers(jl_method_t *m, jl_value_t *ti, jl_array_t *t, arraylist_t *visited, jl_method_t *minmaxm, int include_ambiguous, int *has_ambiguity) JL_CANSAFEPOINT
 {
@@ -907,7 +907,7 @@ def checkInterferencesCovers (n : Nat) (T : Types) (ops : GfOps) (m : Method) (t
 
 /-- `check_fully_ambiguous`: returns `(result, hasAmbiguity)`.
 
-Julia source: src/gf.c:3439-3489 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3439-3489 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int check_fully_ambiguous(jl_method_t *m, jl_value_t *ti, jl_array_t *t, int include_ambiguous, int *has_ambiguity) JL_CANSAFEPOINT
 {
@@ -995,7 +995,7 @@ def checkFullyAmbiguous (ops : GfOps) (m : Method) (ti : Val) (t : Array MethodM
 /-- `activate_against_methods`: settle the specificity of each pair between `method` and `d`
 (the methods intersecting it), update both interference sets and the `NO_LOSERS` bits.
 
-Julia source: src/gf.c:3597-3670 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3597-3670 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_genericmemory_t *activate_against_methods(struct activate_env *env, jl_method_t *method, jl_value_t *type,
                                                      jl_method_t *const *d, size_t n, char *morespec, char *ambigs, size_t nknown,
@@ -1116,7 +1116,7 @@ def activateAgainstMethods (ops : GfOps) (methods : Array Method) (method : Meth
 
 /-- `jl_method_table_activate_with_record`
 
-Julia source: src/gf.c:3715-3927 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3715-3927 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 void jl_method_table_activate_with_record(jl_method_t *method, jl_array_t *record, size_t image, jl_array_t *deferred) JL_CANSAFEPOINT
 {
@@ -1386,7 +1386,7 @@ def jlMethodTableActivateWithRecord (n : Nat) (T : Types) (ops : GfOps) (mt : Me
 
 /-- `jl_method_table_activate`
 
-Julia source: src/gf.c:3705-3708 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3705-3708 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 void jl_method_table_activate(jl_method_t *method)
 {
@@ -1400,7 +1400,7 @@ def jlMethodTableActivate (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
 
 /-- `jl_method_table_insert`
 
-Julia source: src/gf.c:3929-3941 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:3929-3941 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT void jl_method_table_insert(jl_methtable_t *mt, jl_method_t *method)
 {
@@ -1429,7 +1429,7 @@ def jlMethodTableInsert (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (
 
 /-- `make_method_match`
 
-Julia source: src/gf.c:5570-5579 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5570-5579 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_method_match_t *make_method_match(jl_tupletype_t *spec_types, jl_svec_t *sparams, jl_method_t *method, int fully_covers) JL_CANSAFEPOINT
 {
@@ -1459,7 +1459,7 @@ structure MlMatchesEnv where
 
 /-- `ml_matches_visitor`
 
-Julia source: src/gf.c:5587-5649 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5587-5649 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int ml_matches_visitor(jl_typemap_entry_t *ml, struct typemap_intersection_env *closure0) JL_CANSAFEPOINT
 {
@@ -1587,7 +1587,7 @@ structure SortStackFrame where
 /-- `sort_mlmatches`: Tarjan's SCC specificity sort over candidate matches `t`.
 Returns `(finalResult, visited, stack, result, hasAmbiguity)`.
 
-Julia source: src/gf.c:5691-5894 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5691-5894 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int sort_mlmatches(jl_array_t *t, size_t idx, arraylist_t *visited, arraylist_t *stack, arraylist_t *result, int lim, int include_ambiguous, jl_method_t *minmaxm, int *has_ambiguity) JL_CANSAFEPOINT
 {
@@ -1943,7 +1943,7 @@ def sortMlmatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMatch) (i
 every match that can never be the dispatch target over its intersection with the query.
 Returns `(sorted?, hasAmbiguity)`, where `sorted?` is `none` if `lim` was exceeded (`-1` in C).
 
-Julia source: src/gf.c:5916-6095 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5916-6095 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static ssize_t sort_method_matches(jl_array_t *t, int lim, int include_ambiguous, int approximate_ambig, int *has_ambiguity_out) JL_CANSAFEPOINT
 {
@@ -2207,7 +2207,7 @@ def sortMethodMatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMatch
 
 /-- `jl_sort_method_matches`
 
-Julia source: src/gf.c:6103-6110 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:6103-6110 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_sort_method_matches(jl_array_t *t, int include_ambiguous) JL_CANSAFEPOINT
 {
@@ -2227,7 +2227,7 @@ def jlSortMethodMatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMat
 /-- `ml_matches`: collect form of calling `jl_typemap_intersection_visitor` with optimizations
 to skip fully shadowed methods. Returns `(matches?, minValid, maxValid, hasAmbiguity)`.
 
-Julia source: src/gf.c:6121-6261 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:6121-6261 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *ml_matches(jl_methtable_t *mt, jl_methcache_t *mc,
                               jl_tupletype_t *type, int lim, int include_ambiguous,
@@ -2414,7 +2414,7 @@ def mlMatches (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (type : Val
 
 /-- `jl_matching_methods`
 
-Julia source: src/gf.c:4027-4041 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:4027-4041 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_matching_methods(jl_tupletype_t *types, jl_value_t *mt, int lim, int include_ambiguous,
                                              size_t world, size_t *min_valid, size_t *max_valid, int *ambig)
@@ -2445,7 +2445,7 @@ def jlMatchingMethods (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt : Me
 
 /-- `jl_argtype_with_function_type`
 
-Julia source: src/gf.c:4913-4927 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:4913-4927 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_argtype_with_function_type(jl_value_t *ft JL_MAYBE_UNROOTED, jl_value_t *types0)
 {
@@ -2473,7 +2473,7 @@ def jlArgtypeWithFunctionType (n : Nat) (T : Types) (ops : GfOps) (ft types0 : V
 
 /-- `jl_argtype_with_function`
 
-Julia source: src/gf.c:4908-4911 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:4908-4911 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_argtype_with_function(jl_value_t *f, jl_value_t *types0)
 {
@@ -2488,7 +2488,7 @@ def jlArgtypeWithFunction (n : Nat) (T : Types) (ops : GfOps) (f types0 : Val) :
 
 /-- `jl_argtype_without_function`
 
-Julia source: src/gf.c:4930-4944 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:4930-4944 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_argtype_without_function(jl_value_t *ftypes)
 {
@@ -2519,7 +2519,7 @@ def jlArgtypeWithoutFunction (n : Nat) (T : Types) (ops : GfOps) (ftypes : Val) 
 
 /-- `_gf_invoke_lookup`
 
-Julia source: src/gf.c:5405-5418 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5405-5418 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_method_match_t *_gf_invoke_lookup(jl_value_t *types JL_PROPAGATES_ROOT, jl_methtable_t *mt, size_t world, int cache_result_recursion, size_t *min_valid, size_t *max_valid)
 {
@@ -2551,7 +2551,7 @@ def gfInvokeLookupInternal (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt
 
 /-- `jl_gf_invoke_lookup`
 
-Julia source: src/gf.c:5420-5431 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5420-5431 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_gf_invoke_lookup(jl_value_t *types, jl_value_t *mt, size_t world)
 {
@@ -2574,7 +2574,7 @@ def jlGfInvokeLookup (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt : Met
 
 /-- `jl_gf_invoke_lookup_worlds`
 
-Julia source: src/gf.c:5434-5442 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:5434-5442 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_gf_invoke_lookup_worlds(jl_value_t *types, jl_value_t *mt, size_t world, size_t *min_world, size_t *max_world)
 {
@@ -2593,7 +2593,7 @@ def jlGfInvokeLookupWorlds (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt
 
 /-- `jl_has_concrete_subtype`
 
-Julia source: src/gf.c:6266-6276 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/gf.c:6266-6276 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_has_concrete_subtype(jl_value_t *typ)
 {

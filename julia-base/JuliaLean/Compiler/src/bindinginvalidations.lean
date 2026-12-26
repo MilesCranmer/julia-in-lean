@@ -19,7 +19,7 @@ variable {W : Type}
 
 /-- `foreachgr(visit, src)`: the `GlobalRef`s visited, in order.
 
-Julia source: Compiler/src/bindinginvalidations.jl:10-20 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:10-20 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function foreachgr(visit, src::CodeInfo)
     stmts = src.code
@@ -50,7 +50,7 @@ where
 
 /-- `anygr(visit, src)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:22-36 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:22-36 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function anygr(visit, src::CodeInfo)
     stmts = src.code
@@ -85,7 +85,7 @@ where
 
 /-- `should_invalidate_code_for_globalref(gr, src)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:38-42 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:38-42 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function should_invalidate_code_for_globalref(gr::GlobalRef, src::CodeInfo)
     isgr(g::GlobalRef) = gr.mod == g.mod && gr.name === g.name
@@ -99,7 +99,7 @@ def shouldInvalidateCodeForGlobalref (gr : Nat) (src : List Stmt) : Bool :=
 
 /-- `scan_edge_list(ci, binding)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:44-55 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:44-55 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function scan_edge_list(ci::Core.CodeInstance, binding::Core.Binding)
     isdefined(ci, :edges) || return false
@@ -131,7 +131,7 @@ def jlInvalidateCodeInstance (ci : Nat) (maxWorld : Nat) : RM W Unit := do
 
 /-- `invalidate_method_for_globalref!(gr, method, invalidated_bpart, new_max_world)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:57-84 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:57-84 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function invalidate_method_for_globalref!(gr::GlobalRef, method::Method, invalidated_bpart::Core.BindingPartition, new_max_world::UInt)
     invalidate_all = false
@@ -188,7 +188,7 @@ def invalidateMethodForGlobalref (gr : Nat) (method : Nat) (newMaxWorld : Nat) :
 
 /-- `export_affecting_partition_flags(bpart)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:86-92 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:86-92 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # What matters to the resolution of this name in modules that are `using` this one. They ignore it if it is
 # undefined, but if it is ambiguous here, it is also ambiguous there. `leaf` is what `bpart` resolves to.
@@ -207,7 +207,7 @@ def exportAffectingPartitionFlags (p : Partition) (leafKind : Nat) : Bool × Boo
    (p.kind &&& partitionFlagDeprecated) != 0)
 
 /-- `maybe_add_binding_backedge!(b, edge)` (`Compiler/src/typeinfer.jl:985-989`) with
-`jl_maybe_add_binding_backedge(b, edge, meth)` (`src/module.c:1987-2002`), where `meth` is the
+`jl_maybe_add_binding_backedge(b, edge, meth)` (`src/module.c:2029-2044`), where `meth` is the
 method of `edge`: when `b` belongs to `meth`'s module, no backedge is stored; `b` gets
 `BINDING_FLAG_ANY_IMPLICIT_EDGES` and `meth` gets `did_scan_source` bit `0x2` (and is added to
 the module's scanned-methods list, an event here). Otherwise the backedge is stored on `b`
@@ -227,7 +227,7 @@ def maybeAddBindingBackedge (b method : Nat) : RM W Unit := do
 the source, so a method without a compressed source is a model failure here: every caller has
 checked for one.
 
-Julia source: Compiler/src/bindinginvalidations.jl:311-324 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:342-355 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _scan_method_source!(method::Method, world::UInt, image_backedges_only::Bool)
     src = _uncompressed_ir(method)
@@ -260,7 +260,7 @@ def scanMethodSource (O : Oracle) (method : Nat) (world : Nat) (imageBackedgesOn
 
 /-- `image_depends_on(image, blob)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:213-214 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:244-245 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 image_depends_on(image::UInt, blob::UInt) =
     ccall(:jl_linkage_blob_dep_world, Csize_t, (Csize_t, Csize_t), image, blob) != 0
@@ -272,7 +272,7 @@ def imageDependsOn (O : Oracle) (image blob : Nat) : Except String Bool := do
 /-- `push_pending_image_scan!(pending)`: no other thread pushes in the model, so the
 compare-and-swap succeeds at once.
 
-Julia source: Compiler/src/bindinginvalidations.jl:269-277 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:300-308 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function push_pending_image_scan!(pending::PendingImageScan)
     old = @atomic PENDING_IMAGE_SCANS.head
@@ -290,7 +290,7 @@ def pushPendingImageScan (pending : PendingImageScan) : RM W Unit :=
 
 /-- `scan_pending_images!(b)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:279-309 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:310-340 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Install backedges for images that depend on the image containing `b`.
 # Called only by `invalidate_code_for_globalref!` under `world_counter_lock`.
@@ -344,7 +344,7 @@ def scanPendingImages (O : Oracle) (b : Nat) : RM W Unit := do
   for p in unrelated do
     pushPendingImageScan p
 
-/-- `lookup_binding_partition(world, b)` (`base/runtime_internals.jl:283-285`) on the partitions of
+/-- `lookup_binding_partition(world, b)` (`base/runtime_internals.jl:290-292`) on the partitions of
 `b`. The C function adds a partition when none covers `world`; the model fails there. -/
 def lookupBindingPartition (world : Nat) (partitions : List Partition) : Except String Partition :=
   match partitions.find? fun p => p.minWorld ≤ world && world ≤ p.maxWorld with
@@ -360,7 +360,7 @@ inductive BindingBackedge where
 
 /-- The runtime queries `invalidate_code_for_globalref!` makes besides the heap: the leaf
 partitions and their access keys (`walk_binding_partition` and `binding_access_key`,
-`Compiler/src/abstractinterpretation.jl:4192-4298`), the binding and module backedge lists,
+`Compiler/src/abstractinterpretation.jl:4193-4299`), the binding and module backedge lists,
 and implicit re-resolution. -/
 structure BindingInvalidationOracle where
   /-- `leaf.partition.kind` for `(_, leaf) = walk_binding_partition(b, bpart, world, false)`. -/
@@ -547,7 +547,7 @@ structure GlobalRefR where
   binding : Option Nat := none
   deriving Inhabited, BEq, Repr
 
-/-- `convert(Core.Binding, gr)` is `gr.binding` (`base/runtime_internals.jl:293`). -/
+/-- `convert(Core.Binding, gr)` is `gr.binding` (`base/runtime_internals.jl:300`). -/
 def convertBinding (gr : GlobalRefR) : Except String Nat :=
   match gr.binding with
   | some b => pure b
@@ -555,7 +555,7 @@ def convertBinding (gr : GlobalRefR) : Except String Nat :=
 
 /-- `invalidate_code_for_globalref!(gr::GlobalRef, invalidated_bpart, new_bpart, new_max_world)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:182-183 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:213-214 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 invalidate_code_for_globalref!(gr::GlobalRef, invalidated_bpart::Core.BindingPartition, new_bpart::Core.BindingPartition, new_max_world::UInt) =
     invalidate_code_for_globalref!(convert(Core.Binding, gr), invalidated_bpart, new_bpart, new_max_world)
@@ -569,7 +569,7 @@ def invalidateCodeForGlobalrefGR (O : Oracle) (BO : BindingInvalidationOracle) (
 
 /-- `scan_new_method!(method, world, image_backedges_only)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:185-197 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:216-228 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Reconstruct, for a method whose source this process has not scanned yet, the invalidation
 # that a binding change would have triggered had this code been present when it happened.
@@ -602,7 +602,7 @@ inductive InternalItem where
 
 /-- `scan_new_methods!(internal_methods, world, image_backedges_only)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:326-336 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:357-367 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function scan_new_methods!(internal_methods::Vector{Any}, world::UInt, image_backedges_only::Bool)
     if image_backedges_only && generating_output(true)
@@ -632,7 +632,7 @@ where
 
 /-- `names_main(method)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:216-219 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:247-250 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # All images depend on `Main`. Scan methods that reference it at load time,
 # since changes to its bindings do not trigger image scans.
@@ -644,7 +644,7 @@ def namesMain (m : MethodR) : Bool := m.moduleIsMain || !m.sourceIsString || m.h
 
 /-- `defers_image_scan(method, world)`
 
-Julia source: Compiler/src/bindinginvalidations.jl:221-229 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:252-260 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return whether the scan can be deferred, scanning methods that reference `Main` now.
 function defers_image_scan(method::Method, world::UInt)
@@ -668,7 +668,7 @@ def defersImageScan (O : Oracle) (method : Nat) (world : Nat) : RM W Bool := do
 /-- `defer_image_scans!(internal_methods, image, world)`. The world counter does not move between
 the two reads in the model (no other thread runs).
 
-Julia source: Compiler/src/bindinginvalidations.jl:231-267 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/bindinginvalidations.jl:262-298 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Defer scans for this image's methods and methods from earlier images with code in this image.
 # Publish the pending scans before validating code or marking methods as scanned,
