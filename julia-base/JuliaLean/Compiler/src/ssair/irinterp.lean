@@ -729,6 +729,39 @@ def countUses1 (s : IRSV) : List Opnd → TPDUM → Bool → JM (TPDUM × Bool)
   | .ssa d :: vs, t, r => do countUses1 s vs (← t.count! d) (r || s.ssaRefined.contains d)
   | _ :: vs, t, r => countUses1 s vs t r
 
+/-- The first half of the callback of the first scan: take `IR_FLAG_REFINED` off, count the uses,
+and see whether an operand or the statement itself is refined. -/
+def fastEnter (I : Interp) (idx : Int) (inst : Inst) (s : IRSV) : JM (Bool × IRSV) := do
+  let (s, anyRefined) ← if hasFlag inst.flag IR_FLAG_REFINED then
+      pure (← s.modify idx (Inst.subFlag · IR_FLAG_REFINED), true)
+    else pure (s, ← isAllConstCall I s.ir inst.stmt)
+  let (tpdum, anyRefined) ← countUses1 s inst.stmt.ops s.tpdum anyRefined
+  if inst.stmt.isPhi && s.ssaRefined.contains idx then
+    return (true, { s with tpdum, ssaRefined := s.ssaRefined.erase idx })
+  return (anyRefined, { s with tpdum })
+
+/-- The end of the callback of the first scan, for a statement that does not return: the rest of the
+block is not reached. -/
+def IRSV.stopBlock (s : IRSV) (idx lstmt bb : Int) : JM IRSV := do
+  let s ← s.killTerminatorEdges lstmt bb
+  if idx == lstmt then return s
+  let s ← (irange (idx + 1) (lstmt - 1)).foldlM (fun (s : IRSV) idx2 =>
+    s.modify idx2 fun inst => { inst with stmt := .nothing }) s
+  s.modify lstmt fun inst => { inst with stmt := .ret none }
+
+/-- `isa(stmt, PhiNode) || stmt === nothing || isterminator(stmt)` -/
+def isTerminatorOrPhi (stmt : Stmt) : Bool := stmt.isPhi || stmt.isNothing || stmt.isTerminator
+
+/-- The part of the callback of the first scan after `reprocess_instruction!`, which returned `r`.
+The result says whether the scan of the block goes on. -/
+def fastLeave (ext : Option (List Int)) (idx lstmt bb : Int) (inst : Inst) (r : Bool) (s : IRSV) :
+    JM (Bool × IRSV) := do
+  let (typ, s) ← if r || (ext.getD []).contains idx then
+      pure ((← s.ir.get idx).ty, { s with ssaRefined := bitsetInsert idx s.ssaRefined })
+    else pure (inst.ty, s)
+  if typ == .bottom && !isTerminatorOrPhi inst.stmt then return (false, ← s.stopBlock idx lstmt bb)
+  return (true, s)
+
 /-- The callback of the first scan ("Fast path").
 
 Julia source: Compiler/src/ssair/irinterp.jl:383-432 @ 66a914b83c971861d1ff169732955a965a517586
@@ -790,31 +823,13 @@ def fastStep (I : Interp) (ext : Option (List Int)) (idx lstmt bb : Int) (st : S
   let s := st.sv
   let inst ← s.ir.get idx
   let stmt := inst.stmt
-  let (s, anyRefined) ← if hasFlag inst.flag IR_FLAG_REFINED then
-      pure (← s.modify idx (Inst.subFlag · IR_FLAG_REFINED), true)
-    else pure (s, ← isAllConstCall I s.ir stmt)
-  let (tpdum, anyRefined) ← countUses1 s stmt.ops s.tpdum anyRefined
-  let s := { s with tpdum }
-  let (s, anyRefined) := if stmt.isPhi && s.ssaRefined.contains idx then
-      ({ s with ssaRefined := s.ssaRefined.erase idx }, true)
-    else (s, anyRefined)
+  let (anyRefined, s) ← fastEnter I idx inst s
   let rets := checkRet stmt idx st.rets
-  let isTerminatorOrPhi := stmt.isPhi || stmt.isNothing || stmt.isTerminator
-  if inst.ty == .bottom && !(idx == lstmt && isTerminatorOrPhi) then
+  if inst.ty == .bottom && !(idx == lstmt && isTerminatorOrPhi stmt) then
     return (some true, { st with sv := s, rets })
   let (r, s) ← if anyRefined then s.reprocess I idx (some bb) else pure (false, s)
-  let refined := r || (match ext with | some l => l.contains idx | none => false)
-  let typ ← if refined then Inst.ty <$> s.ir.get idx else pure inst.ty
-  let s := if refined then { s with ssaRefined := bitsetInsert idx s.ssaRefined } else s
-  if typ == .bottom && !isTerminatorOrPhi then
-    let s ← s.killTerminatorEdges lstmt bb
-    let s ← if idx != lstmt then do
-        let s ← (irange (idx + 1) (lstmt - 1)).foldlM (fun (s : IRSV) idx2 =>
-          s.modify idx2 fun inst => { inst with stmt := .nothing }) s
-        s.modify lstmt fun inst => { inst with stmt := .ret none }
-      else pure s
-    return (some false, { st with sv := s, rets })
-  return (some true, { st with sv := s, rets })
+  let (go, s) ← fastLeave ext idx lstmt bb inst r s
+  return (some go, { st with sv := s, rets })
 
 /-- The loop over `userefs(stmt)` in the second scan. -/
 def countUses2 (s : IRSV) (idx : Int) : List Opnd → TPDUM → BSBMP → JM (TPDUM × BSBMP)
