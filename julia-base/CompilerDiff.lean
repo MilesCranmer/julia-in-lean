@@ -2675,7 +2675,7 @@ def decTy : Json → Except String Ty
 
 def encTy : Ty → Json
   | .any => "any" | .bottom => "bot" | .nothing => "not" | .bool => "bool" | .int => "int"
-  | .big => "big"
+  | .big => "big" | .intBool => "ib"
   | .const v => .arr #["c", encLit v]
 
 def decList (f : Json → Except String α) (j : Json) : Except String (List α) := do

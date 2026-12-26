@@ -55,6 +55,7 @@ possible_fix: |
   parent is known to be non-null.
 duplicates:
   issues:
+    - {number: 66027, state: open, relation: duplicate}
     - {number: 65995, state: open, relation: related}
     - {number: 62737, state: merged, relation: related}
     - {number: 59547, state: closed, relation: related}
