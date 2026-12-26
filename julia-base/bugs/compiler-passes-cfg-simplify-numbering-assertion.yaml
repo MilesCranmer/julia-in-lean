@@ -1,0 +1,65 @@
+id: compiler-passes-cfg-simplify-numbering-assertion
+title: "Internal compiler error: bb_rename_succ[curr] == 0 fails in cfg_simplify!"
+priority: P2
+kind: wrong-exception
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["cfg_simplify!(ir::IRCode)"]
+summary: |
+  The loop that gives the blocks new numbers goes from a block to the one it falls through to.
+  That block can already have a number, because a jump reached it first. Then an assertion fails
+  and the compiler prints an internal error. The program goes on, and its result is right.
+likelihood: |
+  Low. In random IR with the usual block order it is about 1 case in 1000. The reproducer needs
+  @goto, inlining and constant propagation.
+maybe_intended: |
+  No. The input is valid IR, and the compiler reports the error as unexpected.
+reproducer: |
+  @noinline ask(x) = Base.inferencebarrier(x)::Bool
+  @noinline obs(x) = (push!(LOG, x); nothing)
+  const LOG = Any[]
+  Base.@constprop :aggressive @inline function f(a, b, c, n)
+      ask(a) && @goto five
+      @goto six
+      @label four
+      obs(4)
+      @label five
+      obs(5)
+      ask(c) && @goto four
+      ask(b) && return n + 1
+      @label six
+      obs(6)
+      @goto four
+  end
+  g(a, b, c) = f(a, b, c, 3)
+  g(false, true, false)
+output:
+  release: |                          # Julia 1.13.4, which also fails to print the assertion
+    result: 4
+    Internal error: during type inference of
+    MethodError(f=Base.string, args=(Expr(:call, :var"==", Expr(:ref, :bb_rename_succ, :curr), 0),), world=0x0000000000002cb0)
+    REPRODUCED compiler-passes-cfg-simplify-numbering-assertion
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    result: 4
+    Internal error: during type inference of
+    AssertionError(msg="bb_rename_succ[curr] == 0")
+    REPRODUCED compiler-passes-cfg-simplify-numbering-assertion
+reproduced: {release: true, nightly: true}
+expected: |
+  The call compiles without an internal error.
+promised_by: |
+  The assertion itself, @assert bb_rename_succ[curr] == 0.
+cause: |
+  Compiler/src/ssair/passes.jl:2529-2577: the inner loop numbers a chain of blocks and takes
+  the next one without a check that it is still free. Lean: noAssertionPinned_refuted.
+possible_fix: |
+  Number a block and the blocks before it that fall through to it together. JuliaLang/julia#66136
+  does not change this.
+duplicates:
+  issues: []
+  prs:
+    - {number: 66136, state: open, relation: related}
+  queries: ["cfg_simplify", "cfg_simplify assertion", "bb_rename_succ", "AssertionError bb_rename_succ curr"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.NoAssertionPinned
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.noAssertionPinned_refuted

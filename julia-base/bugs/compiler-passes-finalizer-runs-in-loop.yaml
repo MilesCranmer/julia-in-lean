@@ -1,0 +1,60 @@
+id: compiler-passes-finalizer-runs-in-loop
+title: "An inlined finalizer runs once per loop turn"
+priority: P1
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["try_resolve_finalizer!", "_update_finalizer_insert!"]
+summary: |
+  The optimizer can call a finalizer right after the last use of an object that does not escape. If
+  the last use is in a loop and the object is created before the loop, the call goes into the body of
+  the loop. The finalizer then runs in every turn, and the object is used after it. The fix in
+  JuliaLang/julia#66088 has an example that frees a pointer twice.
+likelihood: |
+  Low to moderate. The finalizer must be known not to throw and not to switch tasks, and the loop
+  body must run at least once. P1 because most finalizers call C code without such effects.
+maybe_intended: |
+  No. A finalizer must run once.
+reproducer: |
+  const COUNT = Ref(0)
+  mutable struct Object
+      x::Int
+      Object(x) = finalizer(_ -> (COUNT[] += 1; nothing), new(x))
+  end
+  @noinline function f(n)
+      m = Object(1)
+      s = 0; i = 0
+      @label top
+      s += m.x + i
+      i += 1
+      i < n && @goto top
+      return s
+  end
+  f(5)
+  COUNT[]
+output:
+  release: |                          # Julia 1.13.4
+    the finalizer ran 5 times for one object
+    REPRODUCED compiler-passes-finalizer-runs-in-loop
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    the finalizer ran 5 times for one object
+    REPRODUCED compiler-passes-finalizer-runs-in-loop
+reproduced: {release: true, nightly: true}
+expected: |
+  COUNT[] is 1.
+promised_by: |
+  The docstring of finalizer: f(x) is called when there are no program-accessible references to x.
+cause: |
+  Compiler/src/ssair/passes.jl:1767-1777: the place is the nearest common post-dominator of the
+  uses. This says nothing about how often the block runs. Lean: finalizerRunsOnce_refuted.
+possible_fix: |
+  JuliaLang/julia#66088 asks that the block can't be reached again without a new allocation.
+duplicates:
+  issues:
+    - {number: 65809, state: open, relation: related}
+  prs:
+    - {number: 66088, state: open, relation: duplicate}
+  queries: ["finalizer inlining", "finalizer loop", "try_resolve_finalizer", "finalizer SROA"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.Mutable.FinalizerRunsOnce
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.Mutable.finalizerRunsOnce_refuted
