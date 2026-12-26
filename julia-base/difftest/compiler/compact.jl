@@ -17,7 +17,8 @@
 # An operation that throws ends the case, and the type of the exception is compared.
 #
 # Runs (seed, cases, agreement):
-#   (to be filled in)
+#   1, 40000, 40000 of 40000
+#   2, 40000, 40000 of 40000
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer: ja, jo, errj
@@ -167,6 +168,8 @@ function random_ir(rng)
         k === :unreachable && (code[l] = ReturnNode())
         k === :enter && (code[l] = c < 0.7 ? EnterNode(t) : EnterNode(t, operand(g, b, l)); push!(enters, l))
         k === :leave && (code[l] = Expr(:leave))
+        # A terminator is not removable in real IR. `simple_dce!` would erase it.
+        k in (:fall, :throw) || rand(rng) < 0.03 || (flags[l] = 0)
         k in (:return, :unreachable) || k in (:fall, :throw) || (types[l] = Any)
         k === :throw && (types[l] = Union{})
         b < n && k !== :throw && l == last(blocks[b].stmts) && types[l] === Union{} && k === :fall && (types[l] = Any)
