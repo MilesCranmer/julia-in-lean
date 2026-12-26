@@ -16,6 +16,7 @@ import JuliaLean.Compiler.src.typeinfer
 import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
+import JuliaLean.JuliaLowering.src.binding_analysis
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -2330,6 +2331,124 @@ def run (j : Json) : Except String Json := do
 
 end InfState
 
+/-! ### Scope analysis of JuliaLowering (`difftest/compiler/scope_analysis.jl`) -/
+
+namespace ScopeDiff
+open JuliaLean.JuliaLowering.scope
+
+def heads : List (String × H) := [
+  ("identifier", .identifier), ("placeholder", .placeholder), ("bindingid", .bindingid),
+  ("lambdabindings", .lambdabindings), ("tombstone", .tombstone), ("nothing", .nothing),
+  ("value", .value), ("symboliclabel", .symboliclabel), ("symbolicgoto", .symbolicgoto),
+  ("label", .label), ("symbol", .symbol), ("quote", .quote), ("top", .top), ("core", .core),
+  ("globalref", .globalref), ("inert", .inert), ("syntaxinert", .syntaxinert), ("meta", .meta_),
+  ("inbounds", .inbounds), ("inline", .inline), ("noinline", .noinline), ("loopinfo", .loopinfo),
+  ("toplevel", .toplevel), ("module", .module_), ("softscope", .softscope),
+  ("scope_block", .scopeBlock), ("neutral_scope", .neutralScope), ("hard_scope", .hardScope),
+  ("lambda", .lambda), ("toplevel_lambda", .toplevelLambda), ("generated_lambda", .generatedLambda),
+  ("method_defs", .methodDefs), ("no_method_defs", .noMethodDefs), ("function_decl", .functionDecl),
+  ("function_type", .functionType), ("method", .method), ("_opaque_closure", .opaqueClosure),
+  ("local", .local_), ("global", .global), ("decl", .decl), ("always_defined", .alwaysDefined),
+  ("constdecl", .constdecl), ("=", .assign),
+  ("assign_or_constdecl_if_global", .assignOrConstdeclIfGlobal),
+  ("global_if_global", .globalIfGlobal), ("relayered_global", .relayeredGlobal),
+  ("islocal", .islocal), ("isglobal", .isglobal), ("locals", .locals),
+  ("thisfunction", .thisfunction), ("assert", .assert), ("static_eval", .staticEval),
+  ("foreignsymbol", .foreignsymbol), ("call", .call), ("block", .block), ("if", .if_),
+  ("elseif", .elseif), ("&&", .and), ("||", .or), ("trycatchelse", .trycatchelse),
+  ("tryfinally", .tryfinally), ("_while", .while_), ("_do_while", .doWhile),
+  ("symbolicblock", .symbolicblock), ("break", .break_), ("return", .return_),
+  ("isdefined", .isdefined)]
+def headName (h : H) : String := match h with
+  | .other s => s
+  | h => ((heads.find? (·.2 == h)).map (·.1)).getD "?"
+def headOf (s : String) : H := (heads.lookup s).getD (.other s)
+
+def optNat : Json → Except String (Option Nat)
+  | .null => pure none
+  | j => some <$> j.getNat?
+
+partial def tree (j : Json) : Except String Syn := do
+  let a ← j.getArr?
+  let fl := (← a[6]!.getStr?).toList
+  let layer := (a[4]!.getNat?).toOption.getD 0
+  let leaf := a[7]!.isNull
+  let cs ← if leaf then pure #[] else a[7]!.getArr?
+  return .mk (headOf (← a[0]!.getStr?)) {
+      str := (← a[1]!.getStr?), id := (← a[2]!.getNat?), self := (← a[3]!.getNat?), layer,
+      mod := (← optNat a[5]!), leaf, internal := fl.contains 'i', isDestructuredArg := fl.contains 'd',
+      isCalled := fl.contains 'c', nospecialize := fl.contains 'n', specialize := fl.contains 's',
+      isKwcallSelf := fl.contains 'k', thisfunctionOriginal := fl.contains 't' }
+    (← cs.toList.mapM tree)
+
+partial def outTree (e : Syn) : Json :=
+  let h := headName e.head
+  if e.head == .lambdabindings then Json.arr #[h, e.attr.id, e.attr.self]
+  else if e.head == .bindingid then Json.arr #[h, e.attr.id]
+  else if e.attr.leaf then Json.arr #[h, e.attr.str]
+  else Json.arr #[h, Json.arr (e.children.map outTree).toArray]
+
+def kindName : Kind → String
+  | .local_ => "local" | .global => "global" | .argument => "argument"
+  | .staticParameter => "static_parameter" | .typevar => "typevar" | .destructuredArg => "?"
+
+def oNat : Option Nat → Json | some n => n | none => .null
+
+def binding (b : BindingInfo) : Json :=
+  let bits := [b.isConst, b.isSsa, b.isInternal, b.isAmbiguousLocal, b.unboxed, b.isNospecialize,
+    b.isSpecialize, b.isRead, b.isCalled, b.isAssigned, b.isAssignedOnce, b.isCaptured, b.isAlwaysDefined]
+  Json.arr #[b.name, kindName b.kind, oNat b.mod, b.lambdaId,
+    String.ofList (bits.map fun x => if x then '1' else '0'),
+    match b.type with | none => .null | some t => outTree t]
+
+def initBinding (id : Nat) (j : Json) : Except String BindingInfo := do
+  let a ← j.getArr?
+  let bits := (← a[4]!.getStr?).toList.map (· == '1')
+  let g (i : Nat) := bits.getD i false
+  let k ← match ← a[1]!.getStr? with
+    | "local" => pure Kind.local_ | "global" => pure .global | "argument" => pure .argument
+    | s => throw s!"kind {s}"
+  unless a[5]!.isNull do throw "initial binding with a type"
+  return {
+    id, name := (← a[0]!.getStr?), kind := k, mod := (← optNat a[2]!), lambdaId := (← a[3]!.getNat?),
+    isConst := g 0, isSsa := g 1, isInternal := g 2, isAmbiguousLocal := g 3, unboxed := g 4,
+    isNospecialize := g 5, isSpecialize := g 6, isRead := g 7, isCalled := g 8, isAssigned := g 9,
+    isAssignedOnce := g 10, isCaptured := g 11, isAlwaysDefined := g 12 }
+
+def pairs (l : List Json) : Json := Json.arr l.toArray
+
+def state (nl : Nat) (s : St) (out : Syn) : Json :=
+  let ly (l : Nat) : Int := if l < nl then l else -1
+  let varLt (a b : NameKey × Nat) : Bool :=
+    a.1.name < b.1.name || (a.1.name == b.1.name &&
+      (ly a.1.layer < ly b.1.layer || (ly a.1.layer == ly b.1.layer && a.2 < b.2)))
+  let scopes := s.scopes.map fun c => Json.arr #[c.parentId, c.lambdaId, c.isPermeable, c.isLifted,
+    pairs ((sortBy varLt c.vars).map fun (k, v) => Json.arr #[k.name, Lean.toJson (ly k.layer), v]),
+    match c.localsCapt with
+    | none => .null
+    | some l => pairs ((sortBy (fun a b => decide (a.1 < b.1)) l).map fun (k, v) => Json.arr #[k, v])]
+  let ckLt (a b : ClosureKey) : Bool := a.binding < b.binding || (a.binding == b.binding && a.lam < b.lam)
+  let clos := (sortBy (fun a b => ckLt a.1 b.1) s.closureBindings).map fun (k, v) => Json.arr #[k.binding,
+    k.lam, Lean.toJson v.nameStack, Lean.toJson v.lambdas,
+    Lean.toJson (sortBy (fun a b => decide (a < b)) v.captSp)]
+  Json.arr #[pairs (s.bindings.map binding), pairs scopes, pairs clos, outTree out]
+
+def run (j : Json) : Except String Json := do
+  let layers ← (← (← getK j "layers").getArr?).toList.mapM fun p => do
+    let a ← p.getArr?; return (← a[0]!.getNat?, ← a[1]!.getBool?)
+  let defined ← (← (← getK j "defined").getArr?).toList.mapM fun p => do
+    let a ← p.getArr?; return (← a[0]!.getNat?, ← a[1]!.getStr?)
+  let init ← (← (← getK j "init").getArr?).toList.zipIdx.mapM fun (b, i) => initBinding (i + 1) b
+  let env : Env := { ctxLayer := (← getNat j "ctx"), enableSoftScopes := (← getBool j "soft"), defined }
+  let t ← tree (← getK j "tree")
+  match (resolveScopes env t).run { bindings := init, layers } with
+  | .ok (out, s) => return state layers.length s out
+  | .error (.lowering c) => return Json.arr #["err", c]
+  | .error .internal => return Json.arr #["err", "internal"]
+  | .error .fuel => throw "out of fuel"
+
+end ScopeDiff
+
 end CompilerDiff
 
 open CompilerDiff in
@@ -2346,10 +2465,11 @@ def main : IO UInt32 := do
     match Json.parse line with
     | .error e => stdout.putStrLn (Json.mkObj [("error", s!"parse: {e}")]).compress
     | .ok j =>
-      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" then
+      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "sc" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         match (if hasK j "ea" then Escape.run j else if hasK j "s2s" then S2S.run j
             else if hasK j "is" then InfState.run j
+            else if hasK j "sc" then ScopeDiff.run j
             else Domtree.run j), getK j "exp" with
         | .ok got, .ok exp =>
           if got == exp then
