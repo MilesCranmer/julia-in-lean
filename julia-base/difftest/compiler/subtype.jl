@@ -151,6 +151,8 @@ const NAMES = (:T, :S, :N, :R, :U)
 function tvar(g::Gen, depth, env)
     rng = g.rng
     name = rand(rng, NAMES)
+    # The only value of such a variable is `Union{}`, which makes a type like `Tuple{T}` invalid.
+    rand(rng) < 0.05 && return TypeVar(name, Union{})
     r = rand(rng)
     return try
         if r < 0.5
@@ -201,7 +203,8 @@ function rt(g::Gen, depth, env=TypeVar[])
         elseif r < 0.47
             return Union{rt(g, depth - 1, env),rt(g, depth - 1, env)}
         elseif r < 0.70
-            v = tvar(g, depth, env)
+            # `fieldtype` can make types that bind one variable in two places
+            v = !isempty(env) && rand(rng) < 0.07 ? rand(rng, env) : tvar(g, depth, env)
             return UnionAll(v, rt(g, depth - (rand(rng) < 0.5), TypeVar[env; v; v]))
         elseif r < 0.78
             return Type{rt(g, depth - 1, env)}

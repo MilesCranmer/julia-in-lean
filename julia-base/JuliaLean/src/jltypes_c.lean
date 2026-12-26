@@ -459,11 +459,11 @@ mutual
 /-- `egal_types(a, b, env, tvar_names)`; `env` maps a variable of `a` (by id) to the
 corresponding variable object of `b`.
 
-Julia source: src/builtins.c:195-266 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/builtins.c:195-268 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int egal_types(const jl_value_t *a, const jl_value_t *b, jl_typeenv_t *env, int tvar_names) JL_NOTSAFEPOINT
 {
-    if (a == b)
+    if (a == b && (env == NULL || !jl_has_free_typevars((jl_value_t*)a)))
         return 1;
     uintptr_t dtag = jl_typetagof(a);
     if (dtag != jl_typetagof(b))
@@ -485,11 +485,11 @@ static int egal_types(const jl_value_t *a, const jl_value_t *b, jl_typeenv_t *en
     if (dtag == jl_tvar_tag << 4) {
         jl_typeenv_t *pe = env;
         while (pe != NULL) {
-            if (pe->var == (jl_tvar_t*)a)
-                return pe->val == b;
+            if (pe->var == (jl_tvar_t*)a || pe->val == b)
+                return pe->var == (jl_tvar_t*)a && pe->val == b;
             pe = pe->prev;
         }
-        return 0;
+        return a == b;
     }
     if (dtag == jl_unionall_tag << 4) {
         jl_unionall_t *ua = (jl_unionall_t*)a;
@@ -498,6 +498,8 @@ static int egal_types(const jl_value_t *a, const jl_value_t *b, jl_typeenv_t *en
             return 0;
         if (!(egal_types(ua->var->lb, ub->var->lb, env, tvar_names) && egal_types(ua->var->ub, ub->var->ub, env, tvar_names)))
             return 0;
+        if (env == NULL && ua->var == ub->var)
+            return egal_types(ua->body, ub->body, NULL, tvar_names);
         jl_typeenv_t e = { ua->var, (jl_value_t*)ub->var, env };
         return egal_types(ua->body, ub->body, &e, tvar_names);
     }
@@ -540,17 +542,20 @@ def egalTypes (n : Nat) (T : Types) (a b : Val) (env : List (Nat × Val)) (names
   match n with
   | 0 => outOfBudget
   | n + 1 =>
-    if a == b then pure true else
+    if a == b && (env.isEmpty || !a.hasFreeTypevars) then pure true else
     match a, b with
     | .datatype na pa, .datatype nb pb =>
       if na != nb || pa.length != pb.length then pure false
       else (pa.zip pb).allM fun (x, y) => egalTypes n T x y env names
-    | .typevar id _ _ _, _ =>
-      pure (match env.lookup id with | some v => v == b | none => false)
+    | .typevar id _ _ _, .typevar .. =>
+      pure (match env.find? fun (var, val) => var == id || val == b with
+        | some (var, val) => var == id && val == b
+        | none => a == b)
     | .unionall ida na lba uba ba, .unionall idb nb lbb ubb bb => do
       if names && na != nb then return false
       if !(← egalTypes n T lba lbb env names) then return false
       if !(← egalTypes n T uba ubb env names) then return false
+      if env.isEmpty && ida == idb then return ← egalTypes n T ba bb [] names
       egalTypes n T ba bb ((ida, .typevar idb nb lbb ubb) :: env) names
     | .union a1 a2, .union b1 b2 => do
       if !(← egalTypes n T a1 b1 env names) then return false
