@@ -10,6 +10,21 @@
 #
 # Checked: when the first two differ, `exec` lists a path on which the pass is wrong about a
 # variable. The other direction does not have to hold, since a wrong claim can stay invisible.
+#
+# Runs, Julia 1.15.0-DEV.1496 (66a914b83c). "boxed" counts the programs that behave differently with
+# all boxes; `exec` explains all of them. Default features unless noted.
+#   seed 11  2283 ran, boxed 1, flisp 0
+#   seed 12  2261 ran, boxed 2, flisp 0
+#   seed 13  2172 ran, boxed 2, flisp 1 (with assign,breakvalue)
+# With an older `exec`, which did not know the value of `a && b` as a `while` condition:
+#   seed 1   9556 ran, boxed 0, flisp 0 (nested,local,try,ret,assign)
+#   seed 2   9012 ran, boxed 8, flisp 3
+#   seed 3   8896 ran, boxed 1, flisp 0 (nested,local,block,breakvalue,ret)
+# Two of the flisp differences look like bugs/lowering-flisp-loop-label.yaml. In the other two, both
+# lowerings throw UndefVarError but name different variables; the cause was not looked into.
+#
+# Some programs without jumps have a wrong path too. These come from the :always_defined that a
+# `let` claims, when local functions of the same name share a closure. The proofs leave that out.
 
 include("scope_analysis.jl")
 const FE = Symbol.(split(opt("--features", "nested,local,loop,try,ret,block,goto"), ","))
