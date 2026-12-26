@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/typelimits.jl against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a).
+# (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA \
@@ -29,6 +29,10 @@
 #   1.15.0-DEV.1444 fde6b21ac5:
 #   seed 1, 30000 cases: AGREE 29997/29997, 3 unmodelled
 #   seed 2, 30000 cases: AGREE 29996/29996, 4 unmodelled
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 60000 cases: AGREE 59993/59993, 7 unmodelled
+#   seed 2, 60000 cases: AGREE 59994/59994, 6 unmodelled
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

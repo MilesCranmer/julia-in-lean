@@ -1,5 +1,5 @@
 # Differential test of the Lean models of Compiler/src/reinfer.jl, bindinginvalidations.jl and
-# cicache.jl against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# cicache.jl against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/reinfer.jl \
@@ -73,6 +73,10 @@
 #   pinned Julia on the same runs, seeds 1/2/3: fastpath:agree 1138/1113/1180 with no
 #   disagreement; leafpromise:holds 887/844/891, none broken; range:bounded 3978/4062/3991, none
 #   violated; cycle:consistent 578/578/696, no split; no GlobalRef statement with userefs.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 30000 cases: AGREE 30000/30000, 0 unmodelled
+#   seed 2, 30000 cases: AGREE 30000/30000, 0 unmodelled
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

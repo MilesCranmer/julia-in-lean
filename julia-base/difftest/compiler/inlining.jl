@@ -1,7 +1,7 @@
 # Differential test of the Lean models of the inlining cost model and statement flags
 # (JuliaLean/Compiler/src/optimize.lean) and of the inlining decision helpers
 # (JuliaLean/Compiler/src/ssair/inlining.lean) against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a).
+# (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/inlining.jl --cases 50000 --seed 1
@@ -58,6 +58,10 @@
 # @noinline callee; a call-site @noinline keeps a call to an @inline callee; the innermost of
 # nested @noinline/@inline regions wins in both orders (one call left each); a callee with
 # try/catch is not inlined by cost but is with a call-site @inline.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 30000 cases: AGREE 30000/30000
+#   seed 2, 30000 cases: AGREE 30000/30000
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

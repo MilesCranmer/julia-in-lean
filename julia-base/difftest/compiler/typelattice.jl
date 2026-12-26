@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/abstractlattice.jl and typelattice.jl
-# against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/typelattice.jl \
@@ -31,6 +31,10 @@
 #   seed 1, 30000 cases: AGREE 29930/29930, 70 unmodelled
 #   seed 2, 30000 cases: AGREE 29914/29914, 86 unmodelled
 #   All unmodelled cases are `tmeet` cases.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 60000 cases: AGREE 59856/59856, 144 unmodelled
+#   seed 2, 60000 cases: AGREE 59839/59839, 161 unmodelled
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

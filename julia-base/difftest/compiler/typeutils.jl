@@ -1,6 +1,6 @@
 # Differential test of the Lean model of Compiler/src/typeutils.jl (JuliaLean/Compiler/src/typeutils.lean
 # and typeutils/lattice.lean) and of `is_union_split_eligible` (Compiler/src/abstractinterpretation.jl)
-# against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA \
@@ -35,6 +35,12 @@
 #   1.15.0-DEV.1444 fde6b21ac5:
 #   seed 1, 30000 cases: AGREE 30000/30000, 0 unmodelled
 #   seed 2, 30000 cases: AGREE 30000/30000, 0 unmodelled
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 30000 cases: AGREE 30000/30000, 0 unmodelled
+#   seed 2, 30000 cases: AGREE 30000/30000, 0 unmodelled
+#   seed 3, 30000 cases: AGREE 30000/30000, 0 unmodelled
+#   seed 4, 30000 cases: AGREE 30000/30000, 0 unmodelled
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

@@ -13,6 +13,10 @@
 #   julia +nightly 1.15.0-DEV.304 290d5bb5f5, seed 7, 5000 rounds: no violation; `⊏ₑ` threw in 20.
 #   2026-12-24, pinned 1.15.0-DEV fde6b21ac5, seed 5, 20000 rounds: no violation (18427 upper-bound
 #   checks); `⊏ₑ` threw in 103 rounds.
+#
+# Runs, 2026-12-26, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 5, 20000 rounds: no violation, and `⊏ₑ` no longer throws (compiler-escape-join-upper-bound
+#   is fixed).
 
 include(joinpath(@__DIR__, "escape.jl"))
 

@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/tfuncs.jl (JuliaLean/Compiler/src/tfuncs.lean)
-# against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a), plus a soundness smoke test
+# against the pinned Julia (66a914b83c971861d1ff169732955a965a517586), plus a soundness smoke test
 # that calls the builtins on sampled values.
 #
 # Run from julia-base, after `lake build compilerdiff`:
@@ -57,6 +57,10 @@
 #   seed 1, 30000 cases: AGREE 29915/29915, 85 unmodelled; SOUND checked=16437 violations=0
 #   seed 2, 30000 cases: AGREE 29899/29899, 101 unmodelled; SOUND checked=16536 violations=0
 #   The three bugs above are fixed on master. Unmodelled: getfield, isdefined, current_scope.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 60000 cases: AGREE 59648/59648, 352 unmodelled; SOUND checked=33786 violations=0
+#   seed 2, 60000 cases: AGREE 59651/59651, 349 unmodelled; SOUND checked=34269 violations=0
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

@@ -1,5 +1,5 @@
 # Differential test of the Lean models of src/subtype.c and src/jltypes.c (JuliaLean/src/subtype_c
-# and jltypes_c) against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a).
+# and jltypes_c) against the pinned Julia (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/subtype.jl --cases 50000 --seed 1 [--corpus 1] [--depth 3]
@@ -21,7 +21,7 @@
 #   SWITCH: `switch_union_tuple` joins the tuples `A where S<:B` and `C where S1<:B`. It uses one
 #     variable for both only if the bounds `B` are the same object. When Julia's result has two
 #     such variables with egal bounds that are different objects, the case runs again, and the
-#     model must agree with Julia's result after S1 is replaced by S (`merge_copies`).
+#     model must agree with Julia's result after S replaces S1 (`merge_copies`).
 #
 # NOLAYOUT cases are not agreement: the model reached a concrete type that is in neither the
 # arguments nor the result, so its layout was not recorded, and it gave no answer.
@@ -37,6 +37,11 @@
 #     (TYPECACHE 34, 47, 32; COPIES 51, 51, 54)
 #   --depth 4, seeds 21, 22, 60000 cases each: AGREE 60000/60000 and 59999/59999
 #     (TYPECACHE 22, 14; COPIES 27, 28; NOLAYOUT 0, 1, not answered)
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   --corpus 1, seeds 1, 2, 3, 100000 cases each: AGREE 100000/100000 each
+#     (TYPECACHE 41, 37, 41; COPIES 36, 55, 53; SWITCH 0, 0, 0)
+#   --depth 4, seed 21, 60000 cases: AGREE 60000/60000 (TYPECACHE 22, COPIES 33)
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer
@@ -395,10 +400,8 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
         sum(length, args) > 6000 && continue
         op == "ty.inst" && register_instances(s, a.var, a.body, b)
         kind, f = RESULTS[op]
-        exp = expected(s, kind, Call(f, a, b))
-        write_case(io, s, id, op, "typeinf", args, exp)
-        op == "ty.isect" || return op, (a, b), exp, exp
-        return op, (a, b), exp, expected(s, kind, () -> merge_copies(f(a, b)))
+        write_case(io, s, id, op, "typeinf", args, expected(s, kind, Call(f, a, b)))
+        return op, (a, b)
     end
 end
 
@@ -422,39 +425,41 @@ function has_copies(@nospecialize(a), @nospecialize(b))
     return walk(x -> haskey(parts, x) && parts[x] != address(x), b)
 end
 
-# `t` with one variable for all leading `where` variables that have the same name and egal bounds, if
-# the bounds are different objects.
-function merge_copies(@nospecialize(t))
+# The types that `t` becomes when one variable replaces another among its leading `where` variables,
+# for every pair with the same name and egal bounds that are different objects.
+function merge_one(@nospecialize(t))
     vars = TypeVar[]
     while t isa UnionAll
         push!(vars, t.var); t = t.body
     end
     address(@nospecialize(x)) = ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), x)
-    i = 1
-    while i < length(vars)
-        v = vars[i]
-        j = findnext(w -> w.name === v.name && w.lb === v.lb && w.ub === v.ub &&
-            (address(w.lb), address(w.ub)) != (address(v.lb), address(v.ub)), vars, i + 1)
-        if j === nothing
-            i += 1; continue
-        end
-        t = UnionAll(vars[j], t){v}
-        for k in j+1:length(vars)
-            w = vars[k]
-            Base.has_typevar(w.lb, vars[j]) || Base.has_typevar(w.ub, vars[j]) || continue
-            lb, ub = UnionAll(vars[j], w.lb){v}, UnionAll(vars[j], w.ub){v}
-            vars[k] = TypeVar(w.name, lb, ub)
-            t = UnionAll(w, t){vars[k]}
-        end
-        deleteat!(vars, j)
+    out = Any[]
+    for i in eachindex(vars), j in i+1:length(vars)
+        v, w = vars[i], vars[j]
+        v.name === w.name && v.lb === w.lb && v.ub === w.ub || continue
+        (address(v.lb), address(v.ub)) == (address(w.lb), address(w.ub)) && continue
+        r = foldr(UnionAll, vars[j+1:end]; init=t)
+        r = UnionAll(w, r){v}
+        push!(out, foldr(UnionAll, vars[1:j-1]; init=r))
     end
-    return foldr(UnionAll, vars; init=t)
+    return out
 end
 
-# Run the cases `ids` again with `alt[id] = (exp, new)`: the expected answer `new` instead of `exp`.
-# Returns the ids that agree now.
-function rerun(exe, casefile, alt)
-    isempty(alt) && return Set{Int}()
+# `t` and all types that repeated `merge_one` gives, at most 50.
+function merge_copies(@nospecialize(t))
+    all = Any[t]
+    k = 1
+    while k <= length(all) && length(all) < 50
+        foreach(u -> any(x -> x === u, all) || push!(all, u), merge_one(all[k]))
+        k += 1
+    end
+    return all
+end
+
+# Run the cases `ids` again. `other(id)` gives their other accepted answers (`merge_copies`). Returns
+# the ids for which one of them agrees.
+function rerun(exe, casefile, s::Ser, ids, other)
+    isempty(ids) && return Set{Int}()
     again = tempname()
     open(again, "w") do io
         cases = String[]
@@ -462,10 +467,13 @@ function rerun(exe, casefile, alt)
             m = match(r"\"id\":(\d+),\"op\"", line)
             m === nothing && (println(io, line); continue)
             id = parse(Int, m[1])
-            haskey(alt, id) || continue
-            exp, new = alt[id]
-            push!(cases, replace(line, "\"exp\":" * exp => "\"exp\":" * new))
+            id in ids || continue
+            exps = other(id)
+            for new in exps[2:end]
+                push!(cases, replace(line, "\"exp\":" * exps[1] => "\"exp\":" * new))
+            end
         end
+        LatticeSer.flush_universe(io, s)
         foreach(l -> println(io, l), cases)
     end
     out = read(pipeline(`$exe`, stdin=again), String)
@@ -516,8 +524,8 @@ function main(args=ARGS)
             push!(bad, id); lines[id] = line; st[2] += 1
         end
     end
-    alt = Dict(id => cases[id][3:4] for id in bad if cases[id][3] != cases[id][4])
-    switched = rerun(opts["exe"], casefile, alt)
+    switched = rerun(opts["exe"], casefile, s, filter(id -> cases[id][1] == "ty.isect", bad),
+        id -> String["{\"val\":$(sval(s, t))}" for t in merge_copies(intersection(cases[id][2]...))])
     filter!(!in(switched), bad)
     agree += length(switched)
     for id in switched

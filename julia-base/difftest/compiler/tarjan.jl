@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/ssair/tarjan.jl against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a), and of Julia against plain graph searches.
+# (66a914b83c971861d1ff169732955a965a517586), and of Julia against plain graph searches.
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/tarjan.jl --cases 30000 --seed 1 [--base 2000]
@@ -22,6 +22,12 @@
 #   seed 2  49012 of 49012 agree; 101686 kills, 137300 blocks killed, oracle bad 0
 #   The BoundsError of compiler-tarjan-catch-in-irreducible-loop, fixed in 66a914b83c, came up
 #   6631 and 6643 times.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   --cases 40000 --base 10000, seed 1: 70000 of 70000 agree; 185030 kills, 337241 blocks killed,
+#     oracle bad 0
+#   --cases 40000 --base 10000, seed 2: 70000 of 70000 agree; 184733 kills, 334092 blocks killed,
+#     oracle bad 0. No case throws.
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer

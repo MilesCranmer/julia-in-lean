@@ -6,6 +6,9 @@
 # The later groups add fargs, MustAlias and Const arguments on typeinf_lattice (alias groups and
 # widening) and Vararg/Const arguments for argtypes_to_type. Rerun with them 2026-11-09 on the same
 # build: seeds 1, 2 x 5000 cases per group, 0 failures.
+#
+# Runs, 2026-12-26, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 5000 cases per group: 0 failures.
 using Random
 const CC = Base.Compiler
 cases = 5000; seed = 1
