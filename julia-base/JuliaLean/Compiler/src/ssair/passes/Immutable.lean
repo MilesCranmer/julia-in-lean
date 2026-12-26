@@ -42,6 +42,7 @@ def Ty.bits : Ty → Nat
   | .str => 32
   | .any => 127
   | .union m => m
+  | .intBool => 6
   | .const v => match v.typeof with
     | .nothing => 1 | .bool => 2 | .int => 4 | .big => 8 | _ => 32
 
@@ -78,7 +79,7 @@ def Ty.merge (a b : Ty) : Ty :=
 
 /-- `isa(t, Union)` -/
 def Ty.isUnion : Ty → Bool
-  | .union _ => true
+  | .union _ | .intBool => true
   | _ => false
 
 /-- `Const(v) → v` for a `Bool`. -/

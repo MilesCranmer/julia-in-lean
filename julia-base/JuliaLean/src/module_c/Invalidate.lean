@@ -42,7 +42,8 @@ structure LeafAccess where
   depwarn : Bool
   deriving DecidableEq, Repr, Inhabited
 
-/-- The loop of `walk_binding_partition`. -/
+/-- The loop of `walk_binding_partition`. The `@assert` is the one of `intersect(::WorldRange, ::WorldRange)`
+(`Compiler/src/cicache.jl:16-20`). -/
 def walkBindingPartitionLoop (b : BId) (p : Part) (world minW maxW : Nat) (passed depwarn : Bool) :
     Nat → M ((Nat × Nat) × LeafAccess)
   | 0 => throw .outOfBudget
@@ -52,11 +53,13 @@ def walkBindingPartitionLoop (b : BId) (p : Part) (world minW maxW : Nat) (passe
       | .binding b' => do
         let passed := passed || p.kind.isExplicitImport
         let p' ← getPartition (fuel + 1) b' world
+        jlAssert (max minW p'.minW ≤ min maxW p'.maxW) "ret.min_world <= ret.max_world"
         walkBindingPartitionLoop b' p' world (max minW p'.minW) (min maxW p'.maxW) passed
           (depwarn || (!passed && p'.flags.depwarn)) fuel
       | _ => throw (.badAccess "restriction")
 
-/-- `walk_binding_partition(b, partition, world, write)`
+/-- `walk_binding_partition(b, partition, world, write)`. `intersect` throws an `AssertionError` if the
+worlds have no common part.
 
 Julia source: Compiler/src/abstractinterpretation.jl:4193-4207 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
@@ -84,7 +87,8 @@ def walkBindingPartition (fuel : Nat) (b : BId) (p : Part) (world : Nat) (write 
 
 /-- What inference knows about a load. A guard, a backdated constant and a constant without a value
 all give `Any` and may throw. The flag tells whether the load is `effect_free`, which it is not if it
-warns and for a weakly declared global.
+warns and for a weakly declared global. A global of type `Any` (`.type 0`) also gives `Any`, so a deprecated
+one has the same load as a weakly declared one.
 
 Julia source: Compiler/src/abstractinterpretation.jl:4228-4277 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
@@ -154,7 +158,8 @@ def partitionLoad (leaf : LeafAccess) : Load :=
   | .implicitGlobal | .explicit | .imported => .unknown (!leaf.depwarn)
   | .const | .constImport | .implicitConst => .const leaf.part.restr (!leaf.depwarn)
   | .declared => .unknown false
-  | .global => .global leaf.part.restr (!leaf.depwarn)
+  | .global => if leaf.part.restr = .type 0 then .unknown (!leaf.depwarn)
+    else .global leaf.part.restr (!leaf.depwarn)
 
 /-- `binding_access_key(leaf)`
 
@@ -193,6 +198,7 @@ def bindingAccessRangeLoop (b : BId) (wwrMin this : Nat) (write : Bool) :
     let part ← if lookup < part.minW then getPartitionWithHint (fuel + 1) b part lookup
       else pure part
     let ((lo, hi), leaf) ← walkBindingPartition (fuel + 1) b part lookup write
+    jlAssert (lo ≤ lookup ∧ lookup ≤ hi) "lookup_world in this_partition_validity"
     if bindingAccessKey leaf = bindingAccessKey s.leaf then
       bindingAccessRangeLoop b wwrMin this write fuel
         { s with minW := min s.minW lo, maxW := max s.maxW hi, part }
@@ -200,7 +206,8 @@ def bindingAccessRangeLoop (b : BId) (wwrMin this : Nat) (write : Bool) :
     else bindingAccessRangeLoop b wwrMin this write fuel { minW := lo, maxW := hi, leaf, part }
 
 /-- `binding_access_range(binding, wwr, write)`: the worlds around `this` in which an access behaves the
-same, looking back at most to `wwrMin`.
+same, looking back at most to `wwrMin`. The assertion in `union(::WorldRange, ::WorldRange)`, that the two
+ranges touch, is not modelled.
 
 Julia source: Compiler/src/abstractinterpretation.jl:4306-4349 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
@@ -254,6 +261,7 @@ def bindingAccessRange (fuel : Nat) (b : BId) (this wwrMin wwrMax : Nat) (write 
     M ((Nat × Nat) × LeafAccess) := do
   let p ← getPartition fuel b wwrMax
   let ((lo, hi), leaf) ← walkBindingPartition fuel b p wwrMax write
+  jlAssert (lo ≤ wwrMax ∧ wwrMax ≤ hi) "lookup_world in partition_validity"
   if lo ≤ wwrMin then return ((lo, hi), leaf)
   let s ← bindingAccessRangeLoop b wwrMin this write fuel { minW := lo, maxW := hi, leaf, part := p }
   return ((s.minW, s.maxW), s.leaf)
@@ -584,6 +592,9 @@ function invalidate_code_for_globalref!(b::Core.Binding, invalidated_bpart::Core
 ```
 -/
 def invalidateStep (fuel : Nat) (b : BId) (old new : Part) (newMax : Nat) : M (List Change) := do
+  -- in Julia these are mutable objects, whose worlds can have changed since
+  let old ← live b old
+  let new ← live b new
   let queued ←
     if new.id ≠ old.id ∧ new.kind.isExplicitImport then do
       let (sb, sp) ← importSource b new (newMax + 1) fuel

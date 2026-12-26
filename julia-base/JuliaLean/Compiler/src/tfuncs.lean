@@ -674,7 +674,7 @@ def nfieldsTfunc (n : Nat) (T : TEnv) (L : Lattice) (x : LElt) : CM LElt :=
     return .ty longType
 
 /-- The variable name `<:` in `Type{<:t}` gets from lowering in the pinned system image. -/
-def typeofTypevarName : String := "#s961"
+def typeofTypevarName : String := "#s962"
 
 /-- `typeof_concrete_vararg(t)`
 
@@ -1004,36 +1004,6 @@ def getfieldFieldindex (T : TEnv) (s : Val) (nv : Val) : CM (Option Int) := do
   | .long k => return some k
   | _ => return none
 
-/-- `isTypeDataType(t)`
-
-Julia source: Compiler/src/typeutils.jl:14-31 @ fde6b21ac586989298989da029d63d1825c4ae6a
-```julia
-"""
-    isTypeDataType(@nospecialize t)::Bool
-
-For a type `t` test whether ∀S s.t. `isa(S, rewrap_unionall(Core.TypeEgal{t}, ...))`,
-we have `isa(S, DataType)`. In particular, if a statement is typed as `Core.TypeEgal{t}`
-(potentially wrapped in some `UnionAll`), then we are guaranteed that this statement
-will be a `DataType` at runtime. Note that this does not hold for a statement typed as
-`Type{t}`, which may also be a `Union` or `UnionAll` rep that is `==` to `t` (#61323).
-"""
-function isTypeDataType(@nospecialize t)
-    isType(t) && return false
-    isa(t, DataType) || return false
-    # Could be Union{} at runtime
-    t === Core.TypeofBottom && return false
-    # Return true if `t` is not covariant
-    return t.name !== Tuple.name
-end
-
-```
--/
-def isTypeDataTypeTf (t : Val) : Bool :=
-  if isType t then false
-  else match t with
-    | .datatype name _ => t != typeofbottomType && name != tupleName
-    | _ => false
-
 /-- `_getfield_tfunc_const(sv, name::Const)`; `none` is `nothing`.
 
 Julia source: Compiler/src/tfuncs.jl:1220-1237 @ 66a914b83c971861d1ff169732955a965a517586
@@ -1077,7 +1047,7 @@ def getfieldTfuncConst (n : Nat) (T : TEnv) (sv nv : Val) : CM (Option LElt) := 
 
 /-- `_getfield_tfunc(::JLTypeLattice, s00, name, setfield)`
 
-Julia source: Compiler/src/tfuncs.jl:1291-1418 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/tfuncs.jl:1311-1450 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecs function _getfield_tfunc(𝕃::JLTypeLattice, s00, name, setfield::Bool)
     s = unwrap_unionall(s00)
@@ -1102,33 +1072,45 @@ Julia source: Compiler/src/tfuncs.jl:1291-1418 @ fde6b21ac586989298989da029d63d1
             end
             s = typeof(sv)
         else
+            # the value may be any type that is `==` to `sv`, which includes types of other
+            # kinds (#61323), so merge the fields of all kinds that are possible
+            # (cf. `typeeq_kind_mask`), except for `Bottom === Union{}`, which has no fields
             sv = type_parameter(s)
-            if isa(sv, DataType) && isa(name, Const) && name.val === :super &&
-               # read without forcing: on a deferred instantiation whose slot
-               # is still unset the modeled `getfield` throws, so no precision
-               # is lost by falling through (see issue #61347)
-               isdefined(sv, :super) &&
-               (svsuper = getfield(sv, :super); !has_free_typevars(svsuper))
-                # only `DataType` reps reach `.super` without throwing, and the
-                # `.super`s of `==`-equal `DataType`s are `==`-equal (if not egal)
-                return Type{svsuper}
+            nv = isa(sv, DataType) && isa(name, Const) ? _getfield_fieldindex(DataType, name) : nothing
+            if nv === DATATYPE_NAME_FIELDINDEX
+                # `DataType`s that are `==` have the same name.
+                # N.B. This only works for fields that do not depend on type
+                # parameters (which we do not know here).
+                rt = Const((sv::DataType).name)
+            elseif nv === DATATYPE_SUPER_FIELDINDEX &&
+                   # read without forcing: on a deferred instantiation whose slot
+                   # is still unset the modeled `getfield` throws, so no precision
+                   # is lost by falling through (see issue #61347)
+                   isdefined(sv, :super) &&
+                   (svsuper = getfield(sv::DataType, :super); !has_free_typevars(svsuper))
+                # the `.super`s of `==`-equal `DataType`s are `==`-equal (if not egal)
+                rt = Type{svsuper}
+            else
+                rt = _getfield_tfunc(𝕃, DataType, name, setfield)
             end
-            if isTypeDataType(sv) && isa(name, Const)
-                nv = _getfield_fieldindex(DataType, name)
-                # neither a `Symbol` nor an `Int`, so the access throws for any rep
-                nv === nothing && return Bottom
-                if nv == DATATYPE_NAME_FIELDINDEX
-                    # N.B. This only works for fields that do not depend on type
-                    # parameters (which we do not know here).
-                    rt = Const(sv.name)
-                else
-                    rt = _getfield_tfunc(𝕃, DataType, name, setfield)
-                end
-                # the value may also be a `UnionAll` or `Union` rep that is `==` to `sv`
-                # (#61323), which reaches the fields of its own type instead
-                rt = tmerge(rt, _getfield_tfunc(𝕃, UnionAll, name, setfield))
-                return tmerge(rt, _getfield_tfunc(𝕃, Union, name, setfield))
+            rt = tmerge(rt, _getfield_tfunc(𝕃, UnionAll, name, setfield))
+            if !isa(sv, DataType)
+                # conservatively assume that all kinds are possible
+                rt = tmerge(rt, _getfield_tfunc(𝕃, Union, name, setfield))
+                rt = tmerge(rt, _getfield_tfunc(𝕃, TypeEq, name, setfield))
+                rt = tmerge(rt, _getfield_tfunc(𝕃, Core.TypeEgal, name, setfield))
+            elseif sv.name === Tuple.name
+                # of all `DataType`s, only tuples may be `==` to a `Union`, since they are
+                # covariant
+                rt = tmerge(rt, _getfield_tfunc(𝕃, Union, name, setfield))
+            elseif sv === Core.TypeofBottom
+                # `Type{TypeofBottom} == Type{Type{Union{}}}` (and the latter is normalized
+                # to the former), so the value may also be the `TypeEq` `Type{Union{}}`.
+                # (N.B. this is one more layer than the `Type{Union{}}` that `isconstType`
+                # handles above.)
+                rt = tmerge(rt, _getfield_tfunc(𝕃, Core.TypeEgal{Type{Union{}}}, name, setfield))
             end
+            return rt
         end
     end
     isa(s, DataType) || return Any
@@ -1231,19 +1213,31 @@ def getfieldTfuncJL (n : Nat) (T : TEnv) (s00 name : LElt) (setfield : Bool) : C
         s := typeOf sv
       else
         let sv ← typeParameter s
-        if sv.isDatatype then
-          if let .const (.symbol "super") := name then
-            let svsuper ← supertypeDT n E sv
-            if !hasFreeTypevars svsuper then
-              return .ty (← mkTypeEq n E svsuper)
-        if isTypeDataTypeTf sv then
-          if let .const nv := name then
-            let some nv ← getfieldFieldindex T datatypeType nv | return .ty .bottom
-            let rt ← if nv == Int.ofNat (← fieldindexDT T datatypeType "name") then
-                unmodelled "Const(sv.name): a TypeName"
-              else getfieldTfuncJL n T (.ty datatypeType) name setfield
-            let rt ← tmergeFallback n E rt (← getfieldTfuncJL n T (.ty unionallType) name setfield)
-            return ← tmergeFallback n E rt (← getfieldTfuncJL n T (.ty uniontypeType) name setfield)
+        let nv ← match sv, name with
+          | .datatype .., .const nv => getfieldFieldindex T datatypeType nv
+          | _, _ => pure none
+        let ofKind (kind : Val) : CM LElt := getfieldTfuncJL n T (.ty kind) name setfield
+        let isField (f : String) : CM Bool := do
+          return nv == some (Int.ofNat (← fieldindexDT T datatypeType f))
+        let mut rt : LElt := .ty .bottom
+        if ← andM (pure nv.isSome) (isField "name") then
+          unmodelled "Const(sv.name): a TypeName"
+        else
+          let svsuper? ← if ← andM (pure nv.isSome) (isField "super") then some <$> supertypeDT n E sv
+            else pure none
+          match svsuper?.filter (!hasFreeTypevars ·) with
+          | some svsuper => rt := .ty (← mkTypeEq n E svsuper)
+          | none => rt ← ofKind datatypeType
+        rt ← tmergeFallback n E rt (← ofKind unionallType)
+        if !sv.isDatatype then
+          rt ← tmergeFallback n E rt (← ofKind uniontypeType)
+          rt ← tmergeFallback n E rt (← ofKind typeeqType)
+          rt ← tmergeFallback n E rt (← ofKind typeegalType)
+        else if sv.isTupleType then
+          rt ← tmergeFallback n E rt (← ofKind uniontypeType)
+        else if sv == typeofbottomType then
+          rt ← tmergeFallback n E rt (← ofKind (.typeegal (.typeeq .bottom)))
+        return rt
     let .datatype sname sparams := s | return .ty anyType
     if ← isabstracttype E s then return .ty anyType
     if ← issub n E s anytupleType then
@@ -1557,7 +1551,7 @@ def tryComputeFieldidx (n : Nat) (T : TEnv) (typ field : Val) : CM (Option Int) 
 
 /-- `getfield_nothrow(𝕃, s00, name, boundscheck::Bool)`
 
-Julia source: Compiler/src/tfuncs.jl:1094-1169 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/tfuncs.jl:1115-1189 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecs function getfield_nothrow(𝕃::AbstractLattice, s00, name, boundscheck::Bool)
     # If we don't have boundscheck off and don't know the field, don't even bother
@@ -1611,8 +1605,8 @@ Julia source: Compiler/src/tfuncs.jl:1094-1169 @ fde6b21ac586989298989da029d63d1
     if isa(s, Union)
         return getfield_nothrow(𝕃, rewrap_unionall(s.a, s00), name, boundscheck) &&
                getfield_nothrow(𝕃, rewrap_unionall(s.b, s00), name, boundscheck)
-    elseif isa(s, Core.TypeEgal) && isTypeDataType(type_parameter(s))
-        s = s0 = DataType
+    elseif isa(s, Core.TypeEgal)
+        s = s0 = typeof(type_parameter(s)) # the only instance is the parameter
     end
     if isa(s, DataType)
         # Can't say anything about abstract types
@@ -1627,7 +1621,6 @@ Julia source: Compiler/src/tfuncs.jl:1094-1169 @ fde6b21ac586989298989da029d63d1
         isa(name, Const) || return false
         field = try_compute_fieldidx(s, name.val)
         field === nothing && return false
-        isfieldatomic(s, field) && return false # TODO: currently we're only testing for ordering === :not_atomic
         field <= datatype_min_ninitialized(s) && return true
         # `try_compute_fieldidx` already check for field index bound.
         !isvatuple(s) && isbitstype(fieldtype(s0, field)) && return true
@@ -1681,9 +1674,9 @@ def getfieldNothrow4 (n : Nat) (T : TEnv) (L : Lattice) (s00 name : LElt) (bound
       let rb ← rewrapUnionallJ n E b s00t
       if !(← getfieldNothrow4 n T L (.ty ra) name boundscheck) then return false
       return ← getfieldNothrow4 n T L (.ty rb) name boundscheck
-    else if isTypeEgal s && isTypeDataTypeTf s.someTypeT then
-      s := datatypeType
-      s0 := datatypeType
+    else if isTypeEgal s then
+      s := typeOf s.someTypeT
+      s0 := s
     if let .datatype sname _ := s then
       if ← isabstracttype E s then return false
       if !boundscheck then
@@ -1693,27 +1686,72 @@ def getfieldNothrow4 (n : Nat) (T : TEnv) (L : Lattice) (s00 name : LElt) (bound
           return true
       let .const nv := name | return false
       let some field ← tryComputeFieldidx n T s nv | return false
-      if ← isfieldatomicIdx T s field then return false
       if field ≤ (← datatypeMinNinitialized E s) then return true
       if !isvatuple s then
         if !s0.isDatatype then unmodelled "fieldtype on a UnionAll"
         if ← isbitstype n E (← fieldtypeIdx E s0 field.toNat) then return true
     return false
 
+/-- `getfield_may_be_atomic(s00, name)`
+
+Julia source: Compiler/src/tfuncs.jl:1073-1087 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+# whether the field of `s00` named by `name` may be `@atomic`
+@nospecs function getfield_may_be_atomic(s00, name)
+    s = unwrap_unionall(widenconst(s00))
+    if isa(s, Union)
+        return getfield_may_be_atomic(rewrap_unionall(s.a, s00), name) ||
+               getfield_may_be_atomic(rewrap_unionall(s.b, s00), name)
+    elseif isa(s, Core.TypeEgal)
+        s = typeof(type_parameter(s)) # the only instance is the parameter
+    end
+    isa(s, DataType) && !isabstracttype(s) || return true
+    s.name.atomicfields === C_NULL && return false
+    isa(name, Const) || return true
+    field = try_compute_fieldidx(s, name.val)
+    return field !== nothing && isfieldatomic(s, field)
+end
+```
+-/
+def getfieldMayBeAtomic (n : Nat) (T : TEnv) (s00 name : LElt) : CM Bool :=
+  let E := T.E
+  match n with
+  | 0 => outOfBudget
+  | n + 1 => do
+    let s00t ← widenconst n E s00
+    let mut s := unwrapUnionall s00t
+    if let .union a b := s then
+      let rewrap (t : Val) : CM Val := match s00 with
+        | .ty s00t => rewrapUnionallJ n E t s00t
+        | _ => pure t
+      if ← getfieldMayBeAtomic n T (.ty (← rewrap a)) name then return true
+      return ← getfieldMayBeAtomic n T (.ty (← rewrap b)) name
+    else if isTypeEgal s then
+      s := typeOf s.someTypeT
+    let .datatype sname _ := s | return true
+    if ← isabstracttype E s then return true
+    if (← T.tn sname).atomic.isEmpty then return false
+    let .const nv := name | return true
+    let some field ← tryComputeFieldidx n T s nv | return false
+    isfieldatomicIdx T s field
+
 /-- `getfield_nothrow(𝕃, argtypes, boundscheck)`
 
-Julia source: Compiler/src/tfuncs.jl:1073-1093 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/tfuncs.jl:1089-1114 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function getfield_nothrow(𝕃::AbstractLattice, argtypes::Vector{Any}, boundscheck::Symbol=getfield_boundscheck(argtypes))
     boundscheck === :unsafe && return false
     ordering = Const(:not_atomic)
+    explicit_ordering = false
     if length(argtypes) == 3
         isvarargtype(argtypes[3]) && return false
         if widenconst(argtypes[3]) !== Bool
             ordering = argtypes[3]
+            explicit_ordering = true
         end
     elseif length(argtypes) == 4
         ordering = argtypes[3]
+        explicit_ordering = true
     elseif length(argtypes) ≠ 2
         return false
     end
@@ -1723,6 +1761,8 @@ function getfield_nothrow(𝕃::AbstractLattice, argtypes::Vector{Any}, boundsch
     if ordering !== :not_atomic # TODO: this is assuming not atomic
         return false
     end
+    # an explicit `:not_atomic` order throws for an `@atomic` field
+    explicit_ordering && getfield_may_be_atomic(argtypes[1], argtypes[2]) && return false
     return getfield_nothrow(𝕃, argtypes[1], argtypes[2], !(boundscheck === :off))
 end
 ```
@@ -1732,16 +1772,23 @@ def getfieldNothrow (n : Nat) (T : TEnv) (L : Lattice) (argtypes : List LElt) : 
   let boundscheck ← getfieldBoundscheck n E argtypes
   if boundscheck == "unsafe" then return false
   let mut ordering : LElt := .const (.symbol "not_atomic")
+  let mut explicitOrdering := false
   match argtypes with
   | [_, _, a3] =>
     if a3.isVarargElt then return false
-    if (← widenconst n E a3) != boolTy then ordering := a3
-  | [_, _, a3, _] => ordering := a3
+    if (← widenconst n E a3) != boolTy then
+      ordering := a3
+      explicitOrdering := true
+  | [_, _, a3, _] =>
+    ordering := a3
+    explicitOrdering := true
   | [_, _] => pure ()
   | _ => return false
   let .const ov := ordering | return false
   let .symbol o := ov | return false
   if o != "not_atomic" then return false
+  if explicitOrdering then
+    if ← getfieldMayBeAtomic n T argtypes[0]! argtypes[1]! then return false
   getfieldNothrow4 n T L argtypes[0]! argtypes[1]! (boundscheck != "off")
 
 /-! ## `tuple` -/

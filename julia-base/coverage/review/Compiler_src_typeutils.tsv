@@ -1,6 +1,5 @@
 line	name	verdict	mirror	property	settled	reason
 12	isconstType	HOLLOW	yes	no	yes	Nothing states isconstType(Type{Union{}}) = true (the first clause only allows it), so a version that is just isTypeEgal(t) also satisfies the proposition.
-23	isTypeDataType	FAITHFUL	yes	yes	yes	The proposition is an iff over every Val: true exactly for a DataType that is not Tuple and not TypeofBottom (Type{T}/TypeEgal{T} are separate constructors), which pins every branch.
 32	has_extended_info	FAITHFUL	yes	yes	yes	The proposition fixes the result for every native type (false exactly for a non-Type{T} type or a Vararg) and true for every other lattice element.
 38	isnotbrokensubtype	FAITHFUL	yes	yes	yes	The proposition fixes true when b is not a kind or a is not Type{T}, and exact delegation to the checked b <: a otherwise.
 40	argtypes_to_type	HOLLOW	yes	no	yes	Only native non-Vararg arguments are covered, so a version without the filter! that drops Varargs with an invalid element type, or one that skips widenconst_split on Const/PartialStruct arguments, also satisfies the proposition.

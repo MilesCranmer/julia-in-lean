@@ -13,7 +13,7 @@
 # object always has the same id; the table keeps the objects alive, so ids are never reused.
 module LatticeSer
 
-export Ser, sval, selt, expected, write_case, CC, jstr
+export Ser, sval, selt, expected, write_case, regmutable!, CC, jstr
 
 const CC = Base.Compiler
 
@@ -28,11 +28,12 @@ mutable struct Ser
     instances::Vector{String}
     constfields::Vector{String}
     primitives::Vector{String}
+    mutables::Vector{NTuple{3,String}}   # rows of `constflags`, `mutables` and `structs`
 end
 
 function Ser()
     s = Ser(IdDict{Any,Int}(), 1, Set{String}(), Core.TypeName[], IdDict{Any,Nothing}(),
-            String[], String[], String[], String[], String[])
+            String[], String[], String[], String[], String[], NTuple{3,String}[])
     # `jl_type_type` (`Type`) is `TypeEq{T} where T`; the model gives its variable id 0.
     s.ids[Type.var] = 0
     for T in (Any, Core.AnyType, Core.TypeofBottom, Core.TypeEq, Core.TypeEgal, DataType, Union,
@@ -74,6 +75,23 @@ function regname!(s::Ser, tn::Core.TypeName)
     push!(s.seen_names, name)
     push!(s.pending_names, tn)
     return name
+end
+
+"""
+    regmutable!(s, x)
+
+Record the field values of the mutable struct object `x`, which `Const(x)` can read, with the field
+types and the `const` flags of its type. Do not change `x` after this.
+"""
+function regmutable!(s::Ser, @nospecialize(x))
+    T = typeof(x)
+    is = 1:nfields(x)
+    vals = [isdefined(x, i) ? sval(s, getfield(x, i)) : "null" for i in is]
+    push!(s.mutables, (arr([jstr(tnname(T.name)), arr([jbool(isconst(T, i)) for i in is])]),
+                       arr([string(objid!(s, x)), arr(vals)]),
+                       arr([sval(s, T), arr([sval(s, fieldtype(T, i)) for i in is]),
+                            string(Base.datatype_min_ninitialized(T))])))
+    return x
 end
 
 function reglayout!(s::Ser, dt::DataType)
@@ -222,6 +240,13 @@ function flush_universe(io::IO, s::Ser)
             "nfields" => arr(s.nfields), "instances" => arr(s.instances), "constfields" => arr(s.constfields),
             "primitives" => arr(s.primitives))))
         empty!(s.pending); empty!(s.nfields); empty!(s.instances); empty!(s.constfields); empty!(s.primitives)
+    end
+    if !isempty(s.mutables)
+        flags, objs, structs = (arr(unique(getindex.(s.mutables, i))) for i in 1:3)
+        println(io, obj("U" => obj("names" => "[]", "layouts" => "[]", "nfields" => "[]",
+            "instances" => "[]", "constfields" => "[]", "primitives" => "[]",
+            "constflags" => flags, "mutables" => objs, "structs" => structs)))
+        empty!(s.mutables)
     end
 end
 

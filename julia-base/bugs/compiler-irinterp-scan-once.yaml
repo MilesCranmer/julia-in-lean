@@ -1,0 +1,67 @@
+id: compiler-irinterp-scan-once
+title: "scan! of irinterp visits a block twice after a forward jump to a lower block number"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/irinterp.jl]
+functions: ["scan!(callback, scanner::BBScanner, forwards_only::Bool)", "populate_def_use_map!(tpdum, scanner)"]
+summary: |
+  scan! can visit a block twice when an edge that is not a back edge goes to a lower block
+  number. scan!(..., true) then reports a back edge in a CFG that has no cycle. In
+  populate_def_use_map! the second visit writes more uses than were counted, which can throw a
+  BoundsError or hide uses.
+likelihood: |
+  Very low. None of 24737 optimized IRs of Base and Compiler has a double visit, because
+  optimized IR normally numbers the blocks in a topological order. The IR below is made by hand.
+maybe_intended: |
+  No, but the callers may rely on the order of the blocks.
+reproducer: |
+  const CC = Base.Compiler
+  code = Any[Core.GotoNode(3), Core.ReturnNode(1), Core.GotoIfNot(Core.Argument(1), 5), Core.GotoNode(5), Core.GotoNode(2)]
+  succs = [[3], Int[], [5, 4], [5], [2]]
+  preds = [[0], [5], [1], [3], [3, 4]]
+  cfg = CC.CFG([CC.BasicBlock(CC.StmtRange(b, b), preds[b], succs[b]) for b in 1:5], collect(2:5))
+  stmts = CC.InstructionStream(code, Any[Any for _ in 1:5], CC.CallInfo[CC.NoCallInfo() for _ in 1:5],
+                               zeros(Int32, 15), zeros(UInt32, 5))
+  ir = CC.IRCode(stmts, cfg, CC.DebugInfoStream(stmts.line), Any[Any], Expr[], CC.VarState[])
+  visited = Int[]
+  acyclic = try
+      CC.scan!((inst, lstmt, bb) -> (push!(visited, bb); true), CC.BBScanner(ir), true)
+  catch e
+      e       # Julia versions with another scanner
+  end
+  println("visited ", visited, ", scan! returned ", acyclic)
+output:
+  release: |                          # Julia 1.13.4
+    visited [1, 3, 4, 5, 2, 5], scan! returned false
+    REPRODUCED compiler-irinterp-scan-once
+  nightly: |                          # 1.15.0-DEV.1477 b32474cc0ae3757a1eed828f54ad0ce2fcb5657e
+    visited [1, 3, 4, 5, 2, 5], scan! returned false
+    REPRODUCED compiler-irinterp-scan-once
+reproduced: {release: true, nightly: true}
+expected: |
+  scan! visits [1, 3, 4, 5, 2] and returns true.
+promised_by: |
+  populate_def_use_map! needs one visit for each count (Compiler/src/ssair/irinterp.jl:344-354).
+cause: |
+  Compiler/src/inferencestate.jl:48-59: push! of a lower number moves the old exact minimum to
+  the BitSet, and a push! of the minimum itself can leave the element in both places. After
+  popfirst! the copy in the BitSet is found again. This is the same worklist behaviour as in
+  compiler-inferencestate-bsbmp-pop-stale.
+possible_fix: |
+  In scan!, skip a block that is already in `scanned`, or delete the element from the BitSet in
+  popfirst!.
+duplicates:
+  issues:
+    - {number: 66086, state: merged, relation: related}
+    - {number: 63137, state: merged, relation: related}
+  queries: ["irinterp", "semi-concrete", "semi-concrete hang", "infinite loop inference", "inference hangs", "invoke_modify", "UndefRefError inference", "assume_effects foldable", "foldable try catch", "TwoPhaseDefUseMap", "BBScanner", "noub irinterp", "unhandled expression found", "reprocess_instruction", "ir_abstract_constant_propagation", "irinterp phi", "irinterp backedge"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.irinterp.ScanOnce
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.irinterp.scanOnce_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    visited [1, 3, 4, 5, 2, 5], scan! returned false
+    REPRODUCED compiler-irinterp-scan-once

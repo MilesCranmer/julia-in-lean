@@ -137,6 +137,81 @@ abbrev TypeEnv := List (Word × Word)
 abbrev VarIndices := List Word
 
 mutual
+-- Source: src/jltypes.c:302-331 @ 66a914b83c971861d1ff169732955a965a517586
+-- static int free_typevar_visit(jl_value_t *v, int pos, jl_typeenv_t *binders, void *ctx) JL_NOTSAFEPOINT
+-- {
+--     if (jl_is_typevar(v))
+--         return !typeenv_has(binders, (jl_tvar_t*)v);
+--     if (jl_is_typeapp(v))
+--         return 1;
+--     // a datatype's flag, and a UnionAll's memo, are authoritative unless an
+--     // enclosing binder may bind one of the free typevars; outside every
+--     // binder, a UnionAll's memo is computed (once) instead of walking it here
+--     if (jl_is_datatype(v)) {
+--         if (!((jl_datatype_t*)v)->hasfreetypevars)
+--             return -1;
+--         if (binders == NULL)
+--             return 1;
+--     }
+--     else if (jl_is_unionall(v)) {
+--         if (binders == NULL)
+--             return unionall_has_free_typevars((jl_unionall_t*)v) ? 1 : -1;
+--         if (jl_is_known_closed(v))
+--             return -1;
+--     }
+--     return 0;
+-- }
+-- 
+-- JL_TYPE_WALKER(free_typevars_walk, free_typevar_visit)
+-- 
+-- JL_DLLEXPORT int jl_has_free_typevars(jl_value_t *v) JL_NOTSAFEPOINT
+-- {
+--     return free_typevars_walk(v, 0, NULL, NULL);
+-- }
+-- /Source
+  /-- `JL_TYPE_WALKER` calls the visitor on a type and then on its parts. The memo of a closed
+  UnionAll gives the same answer as the walk, so it is not read here. -/
+  def free_typevars_walk (value : Word) (binders : VarIndices) : M Bool := do
+    let kind := tagKind (← typetag value)
+    if kind == .tvar then return !binders.contains value
+    if kind == .datatype then
+      let dt ← datatypeAt value
+      if !dt.hasFreeTypevars then return false
+      if binders.isEmpty then return true
+      return ← free_typevars_parameters dt.parameters (← objectAt dt.parameters).length 0 binders
+    if kind == .unionall then
+      let ua ← objectAt value
+      let var ← objectAt ua.variable
+      if ← free_typevars_walk var.lower binders then return true
+      if ← free_typevars_walk var.upper binders then return true
+      return ← free_typevars_walk ua.body (ua.variable :: binders)
+    if kind == .uniontype then
+      let u ← objectAt value
+      if ← free_typevars_walk u.left binders then return true
+      return ← free_typevars_walk u.right binders
+    if kind == .typeegal || kind == .typeeq then
+      return ← free_typevars_walk (← objectAt value).typeArgument binders
+    if kind == .vararg then
+      let vm ← objectAt value
+      if vm.typeArgument == 0 then return false
+      if ← free_typevars_walk vm.typeArgument binders then return true
+      if vm.countArgument == 0 then return false
+      return ← free_typevars_walk vm.countArgument binders
+    return false
+  partial_fixpoint
+
+  def free_typevars_parameters (parameters : Word) (length index : Nat) (binders : VarIndices) :
+      M Bool := do
+    if index ≥ length then return false
+    let x ← loadWord (parameters + 8 + UInt64.ofNat (8*index))
+    if ← free_typevars_walk x binders then pure true
+    else free_typevars_parameters parameters length (index+1) binders
+  partial_fixpoint
+end
+
+def jl_has_free_typevars (value : Word) : M Bool := free_typevars_walk value []
+
+mutual
 -- Source: src/builtins.c:89-99 @ 66a914b83c971861d1ff169732955a965a517586
 -- static int NOINLINE compare_svec(jl_svec_t *a, jl_svec_t *b) JL_NOTSAFEPOINT
 -- {
@@ -275,10 +350,10 @@ mutual
     return true
   partial_fixpoint
 
--- Source: src/builtins.c:195-266 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:195-268 @ 66a914b83c971861d1ff169732955a965a517586
 -- static int egal_types(const jl_value_t *a, const jl_value_t *b, jl_typeenv_t *env, int tvar_names) JL_NOTSAFEPOINT
 -- {
---     if (a == b)
+--     if (a == b && (env == NULL || !jl_has_free_typevars((jl_value_t*)a)))
 --         return 1;
 --     uintptr_t dtag = jl_typetagof(a);
 --     if (dtag != jl_typetagof(b))
@@ -300,11 +375,11 @@ mutual
 --     if (dtag == jl_tvar_tag << 4) {
 --         jl_typeenv_t *pe = env;
 --         while (pe != NULL) {
---             if (pe->var == (jl_tvar_t*)a)
---                 return pe->val == b;
+--             if (pe->var == (jl_tvar_t*)a || pe->val == b)
+--                 return pe->var == (jl_tvar_t*)a && pe->val == b;
 --             pe = pe->prev;
 --         }
---         return 0;
+--         return a == b;
 --     }
 --     if (dtag == jl_unionall_tag << 4) {
 --         jl_unionall_t *ua = (jl_unionall_t*)a;
@@ -313,6 +388,8 @@ mutual
 --             return 0;
 --         if (!(egal_types(ua->var->lb, ub->var->lb, env, tvar_names) && egal_types(ua->var->ub, ub->var->ub, env, tvar_names)))
 --             return 0;
+--         if (env == NULL && ua->var == ub->var)
+--             return egal_types(ua->body, ub->body, NULL, tvar_names);
 --         jl_typeenv_t e = { ua->var, (jl_value_t*)ub->var, env };
 --         return egal_types(ua->body, ub->body, &e, tvar_names);
 --     }
@@ -350,7 +427,9 @@ mutual
 -- }
 -- /Source
   def egal_types (a b : Word) (env : TypeEnv) (tvarNames : Bool) : M Bool := do
-    if a == b then return true
+    if a == b then
+      if env.isEmpty then return true
+      if !(← jl_has_free_typevars a) then return true
     let tag ← typetag a
     if tag != (← typetag b) then return false
     let kind := tagKind tag
@@ -364,8 +443,8 @@ mutual
       return ← egal_parameters da.parameters db.parameters pa.length 0 env tvarNames
     if kind == .tvar then
       for (typeVar, value) in env do
-        if typeVar == a then return value == b
-      return false
+        if typeVar == a || value == b then return typeVar == a && value == b
+      return a == b
     if kind == .unionall then
       let ua ← objectAt a
       let ub ← objectAt b
@@ -374,6 +453,8 @@ mutual
       if tvarNames && va.name != vb.name then return false
       if !(← egal_types va.lower vb.lower env tvarNames) then return false
       if !(← egal_types va.upper vb.upper env tvarNames) then return false
+      if env.isEmpty && ua.variable == ub.variable then
+        return ← egal_types ua.body ub.body [] tvarNames
       return ← egal_types ua.body ub.body ((ua.variable,ub.variable)::env) tvarNames
     if kind == .uniontype then
       let ua ← objectAt a

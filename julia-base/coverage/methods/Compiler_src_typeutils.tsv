@@ -1,6 +1,5 @@
 file	line	endline	name	signature	status	entry	note
 Compiler/src/typeutils.jl	12	12	isconstType	isconstType(@nospecialize t)	modelled	compiler-unionsplit-isconsttype	
-Compiler/src/typeutils.jl	23	30	isTypeDataType	isTypeDataType(@nospecialize t)	modelled	compiler-unionsplit-istypedatatype	
 Compiler/src/typeutils.jl	32	32	has_extended_info	has_extended_info(@nospecialize x)	modelled	compiler-unionsplit-has-extended-info	
 Compiler/src/typeutils.jl	38	38	isnotbrokensubtype	isnotbrokensubtype(@nospecialize(a), @nospecialize(b))	modelled	compiler-unionsplit-isnotbrokensubtype	
 Compiler/src/typeutils.jl	40	45	argtypes_to_type	argtypes_to_type(argtypes::Vector{Any})	modelled	compiler-unionsplit-argtypes-to-type	

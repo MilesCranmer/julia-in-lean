@@ -38,6 +38,7 @@
 # quarter of the stale cases have pinned builds, so dep_buildid_mismatch is covered. Seen in only
 # one or two seeds: julia_version, unresolved_depot, ocachefile_missing. Never seen: cpu_target,
 # pkgimages_disabled, ocache_checksum_invalid.
+# Runs (Julia 1.15.0-DEV.1496, 66a914b83c, 2026-12-26): seeds 1 to 4: 17000 / 17000 agree each.
 # The earlier runs at f755f49a9e41 (2026-11-10) agreed on 17000 cases for each of seeds 1 to 3.
 
 using Random

@@ -3,7 +3,7 @@ import JuliaLean.Proofs.base.loading.cachewalk2
 import JuliaLean.Proofs.base.loading.cachewalk3
 
 /-!
-Properties of the cache-file validation in `base/loading.jl` (master fde6b21ac586):
+Properties of the cache-file validation in `base/loading.jl` (master 66a914b83c97):
 `stale_cachefile`, `any_includes_stale`, the `CacheFlags` byte encoding, and the small
 helpers they call.
 

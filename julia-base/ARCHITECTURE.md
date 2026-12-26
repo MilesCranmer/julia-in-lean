@@ -12,7 +12,7 @@ minimal pure-Julia reproducer run against the pinned release and master.
 | release | Julia 1.13.2 | `45b6d15e34b` |
 | previous nightly | Julia 1.15.0-DEV.126 (master) | `bbfa0ce4150ea33f2532198cabcf319a49399360` |
 | target master | Julia 1.15.0-DEV (master) | `f755f49a9e41380d7da126b3c1db9fe7f83dd027` |
-| compiler master | Julia 1.15.0-DEV.1444 (master) | `fde6b21ac586989298989da029d63d1825c4ae6a` |
+| compiler master | Julia 1.15.0-DEV.1496 (master) | `66a914b83c971861d1ff169732955a965a517586` |
 
 The Lean model is being migrated from the previous nightly to the target master
 (`git -C <julia-source-root> show f755f49a9e41380d7da126b3c1db9fe7f83dd027:base/<file>`).

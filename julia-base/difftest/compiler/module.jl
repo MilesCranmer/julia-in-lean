@@ -10,7 +10,8 @@
 # methods that read a binding. Compared are the outcome of each step with the world counter after it, and
 # at the end, for each binding, the whole chain of partitions (kind, flags, restriction, first and last
 # world), the public flag, the value and the importing bindings, and for each method whether its code is
-# still valid.
+# still valid. An exception in a step is part of the outcome, with the name of its type unless it is an
+# ErrorException, and the script goes on.
 #
 # `--methods p` is the share of the scripts that define methods. A script that hangs Julia is the last
 # line of the file given with `--file`.
@@ -18,6 +19,11 @@
 # Runs (seed, cases, agreement), Julia 1.15.0-DEV.1496 (66a914b83c):
 #   seeds 1 and 2, --methods 0.2:  30000 of 30000 agree, each
 #   seeds 3, 4 and 5, --methods 1: 30000 of 30000 agree, each
+#   seeds 77, 101, 102, 104, 106, --methods 0.2: 30000 of 30000 agree, each
+#   seeds 103 and 105, --methods 1: 30000 of 30000 agree, each
+#   seed 107, --methods 0.5: 8000 of 8000 agree
+# In two scripts of seed 77 an `export` of two names throws an AssertionError, in Julia and in the model
+# (bugs/module-export-several-names-throws.yaml).
 
 const SYMS = (:x, :y, :z)
 const VALS = (:v1, :v2, :v3)
@@ -196,8 +202,8 @@ function run_case(io, id, n, k, ops)
         r = try
             string(step!(c, op))
         catch e
-            e isa ErrorException || rethrow()
-            "\"error\""
+            e isa InterruptException && rethrow()
+            e isa ErrorException ? "\"error\"" : js(string(nameof(typeof(e))))
         end
         push!(out, "[$r,$(Base.get_world_counter())]")
     end

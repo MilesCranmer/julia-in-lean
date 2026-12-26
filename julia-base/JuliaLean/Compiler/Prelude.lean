@@ -34,6 +34,10 @@ structure CEnv where
   /-- For concrete struct types (not tuples): the field types and
   `datatype_min_ninitialized(T)`, which `typelimits.jl` reads. -/
   structs : List (Val × List Val × Nat) := []
+  /-- For names of mutable types with `const` fields: whether each field is `const`. -/
+  constFlags : List (String × List Bool) := []
+  /-- The current field values of mutable objects, by address. `none` is an undefined field. -/
+  mutables : List (UInt64 × List (Option Val)) := []
   deriving Inhabited
 
 /-- Throw the Julia exception `exc` (e.g. `MethodError`, `ErrorException`, `AssertionError`). -/
@@ -125,6 +129,12 @@ def hasConstfields (E : CEnv) (x : Val) : Bool :=
   | .datatype name _ => E.constfields.contains name
   | _ => false
 
+/-- The recorded field values of a mutable object. -/
+def mutableFields (E : CEnv) (x : Val) : Option (List (Option Val)) :=
+  match x with
+  | .mutableRef _ a => (E.mutables.find? (·.1 == a)).map (·.2)
+  | _ => none
+
 /-- `nfields(x)` for a `Const` payload. -/
 def nfieldsOf (E : CEnv) (x : Val) : CM Nat :=
   match x with
@@ -134,7 +144,9 @@ def nfieldsOf (E : CEnv) (x : Val) : CM Nat :=
       | some (_, k) => pure k
       | none => unmodelled s!"nfields of {repr ty}"
   | .long _ | .bits .. | .symbol _ | .module _ => pure 0
-  | _ => unmodelled s!"nfields of {repr x}"
+  | _ => match mutableFields E x with
+    | some fs => pure fs.length
+    | none => unmodelled s!"nfields of {repr x}"
 
 /-- `isdefined(x, i)` for a `Const` payload (1-based `i`). -/
 def isdefinedField (x : Val) (i : Nat) : Bool :=
@@ -149,6 +161,19 @@ def getfieldVal (x : Val) (i : Nat) : CM Val :=
     | some v => pure v
     | none => jlThrow "UndefRefError"
   | _ => unmodelled "getfield"
+
+/-- `isdefined(x, i)` and `getfield(x, i)` as above, also for a recorded mutable object. -/
+def isdefinedAt (E : CEnv) (x : Val) (i : Nat) : Bool :=
+  match mutableFields E x with
+  | some fs => 1 ≤ i && (fs[i - 1]?).join.isSome
+  | none => isdefinedField x i
+
+def getfieldAt (E : CEnv) (x : Val) (i : Nat) : CM Val :=
+  match mutableFields E x with
+  | some fs => match (fs[i - 1]?).join with
+    | some v => pure v
+    | none => jlThrow "UndefRefError"
+  | none => getfieldVal x i
 
 /-- `Tuple.name`, `Task`, `TypeVar`, `Bool`. -/
 def taskType : Val := .datatype "Core.Task" []
@@ -210,7 +235,7 @@ struct PartialTask
 end
 ```
 
-Julia source: Compiler/src/typelattice.jl:40-57,90-105,126-133,192-199 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:40-57,90-105,126-133,192-199 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct Conditional
     slot::Int

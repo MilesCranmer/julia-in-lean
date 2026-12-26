@@ -2,6 +2,7 @@
 #
 #     $JULIA difftest/compiler/cfg_simplify_props.jl --cases 20000 --seed 1 [--source passes.jl]
 #         [--sorted true|false] [--enter true|false] [--fold 0.5] [--show 1]
+#         [--throwing 0.3] [--domsort slot2ssa.jl]
 #
 # `--source` takes a path to a `passes.jl`. The script then checks the functions from `is_bb_empty`
 # to the end of `cfg_simplify!` of that file, with everything else from the running Julia. By
@@ -16,6 +17,9 @@
 # `--sorted true` puts the blocks in the order that `domsort_ssa!` gives, as in real IR, and then
 # compacts. In a part of these cases (`--fold 0.5`) some branches are then made constant, and
 # `compact!(ir, true)` removes the dead edges, as in `adce_pass!`. `--sorted false` keeps the random order. By default both run, with and without `:enter`.
+# `--throwing p` gives a block that falls through, with probability `p`, a last call of type
+# `Union{}`. The block keeps its successor. `irinterp` leaves such blocks behind.
+# `--domsort` loads `domsort_ssa!` from a `slot2ssa.jl`, for a pass that calls it.
 # Not covered: `:leave`, `UpsilonNode` and `PhiCNode`, and pending new nodes.
 # Run it under a memory cap. The exit code is 1 when a check fails.
 
@@ -27,6 +31,12 @@ const CASES = parse(Int, get(OPTS, "cases", "20000"))
 const SEED = parse(Int, get(OPTS, "seed", "1"))
 const SHOW = parse(Int, get(OPTS, "show", "1"))
 const FOLD = parse(Float64, get(OPTS, "fold", "0.5"))
+const THROWING = parse(Float64, get(OPTS, "throwing", "0"))
+if haskey(OPTS, "domsort")
+    let s = read(OPTS["domsort"], String)
+        Core.eval(CC, Meta.parse(s, first(findfirst("function domsort_ssa!(", s)))[1])
+    end
+end
 const SOURCE = get(OPTS, "source",
     joinpath(Sys.BINDIR, Base.DATAROOTDIR, "julia", "Compiler", "src", "ssair", "passes.jl"))
 
@@ -149,6 +159,8 @@ function random_ir(rng, enter)
         elseif k === :return
             add(Core.ReturnNode(length(code) + 1), Union{})
         elseif k === :throws
+            add(:obs, Union{})
+        elseif THROWING > 0 && rand(rng) < THROWING
             add(:obs, Union{})
         elseif length(code) < start || rand(rng) < 0.1
             add(nothing, Nothing)

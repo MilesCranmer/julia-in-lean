@@ -178,7 +178,7 @@ structure VarBinding where
 
 /-- `jl_stenv_t` for `envout == NULL`; bindings are oldest first, pointers are indices.
 
-Julia source: src/subtype.c:174-225 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:174-224 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     // N.B.: varbindings are created on the stack and rooted there
@@ -217,7 +217,6 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
                               // canonical (type-tag-derived) spelling of the same
                               // binding (see `jl_varbinding_t.lb_spell`)
     int intersection;         // true iff subtype is being called from intersection
-    int emptiness_only;       // true iff intersection only needs to test for emptiness
     int triangular;           // when intersecting Ref{X} with Ref{<:Y}
     int ignore_lb_required;   // true while checking a variable's declared bound
     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
@@ -244,7 +243,6 @@ structure StEnv where
   valueDescent : Bool := false
   spellChannel : BoundCertainty := .egal
   intersection : Bool := false
-  emptinessOnly : Bool := false
   triangular : Nat := 0
   ignoreLbRequired : Bool := false
   closedInputs : Option Bool := some false
@@ -1672,7 +1670,7 @@ def isExistentialTypevar (x : Val) : STM Bool := do
 
 /-- `init_stenv` for NULL envout.
 
-Julia source: src/subtype.c:3644-3672 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3659-3686 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
 {
@@ -1689,7 +1687,6 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->spell_channel = BOUND_EGAL;
     e->value_descent = 0;
     e->intersection = 0;
-    e->emptiness_only = 0;
     e->triangular = 0;
     e->ignore_lb_required = 0;
     e->closed_inputs = 0;
@@ -1801,69 +1798,29 @@ def concreteMin (n : Nat) (T : Types) (t : Val) : CM Nat := do
       return c + (← concreteMin n T b)
     | _ => return 1
 
-/-- `find_var_body`.
+/-- `find_var_unionall`.
 
-Julia source: src/subtype.c:3728-3763 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3742-3751 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static jl_value_t *find_var_body(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
+// the innermost leading `where` of `t` that binds `v`, or NULL
+static jl_unionall_t *find_var_unionall(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
-    if (jl_is_unionall(t)) {
+    jl_unionall_t *ua = NULL;
+    for (; jl_is_unionall(t); t = ((jl_unionall_t*)t)->body) {
         if (((jl_unionall_t*)t)->var == v)
-            return ((jl_unionall_t*)t)->body;
-        jl_value_t *b = find_var_body(((jl_unionall_t*)t)->var->lb, v);
-        if (b) return b;
-        b = find_var_body(((jl_unionall_t*)t)->var->ub, v);
-        if (b) return b;
-        return find_var_body(((jl_unionall_t*)t)->body, v);
+            ua = (jl_unionall_t*)t;
     }
-    else if (jl_is_uniontype(t)) {
-        jl_value_t *b = find_var_body(((jl_uniontype_t*)t)->a, v);
-        if (b) return b;
-        return find_var_body(((jl_uniontype_t*)t)->b, v);
-    }
-    else if (jl_is_vararg(t)) {
-        jl_vararg_t *vm = (jl_vararg_t *)t;
-        if (vm->T) {
-            jl_value_t *b = find_var_body(vm->T, v);
-            if (b) return b;
-            if (vm->N) {
-                return find_var_body(vm->N, v);
-            }
-        }
-    }
-    else if (jl_is_datatype(t)) {
-        size_t i;
-        for (i=0; i < jl_nparams(t); i++) {
-            jl_value_t *b = find_var_body(jl_tparam(t, i), v);
-            if (b)
-                return b;
-        }
-    }
-    return NULL;
+    return ua;
 }
 ```
 -/
-def findVarBody (n : Nat) (t v : Val) : CM (Option Val) := do
-  match n with
-  | 0 => outOfBudget
-  | n + 1 =>
-    match t with
-    | .unionall id _ lb ub body =>
-      if some id == v.tvId then return some body
-      if let some b ← findVarBody n lb v then return some b
-      if let some b ← findVarBody n ub v then return some b
-      findVarBody n body v
-    | .union a b =>
-      if let some r ← findVarBody n a v then return some r
-      findVarBody n b v
-    | .vararg (some t) N =>
-      if let some b ← findVarBody n t v then return some b
-      match N with | some N => findVarBody n N v | none => return none
-    | .datatype _ ps =>
-      for p in ps do
-        if let some b ← findVarBody n p v then return some b
-      return none
-    | _ => return none
+def findVarUnionall (t v : Val) : Option Val :=
+  match t with
+  | .unionall id _ _ _ body =>
+    match findVarUnionall body v with
+    | some ua => some ua
+    | none => if some id == v.tvId then some t else none
+  | _ => none
 
 /-- `typeeq_splittable`.
 
@@ -3784,6 +3741,45 @@ def mightIntersectConcrete (n : Nat) (a : Val) : CM Bool :=
           if ← mightIntersectConcrete n p then
             return true
     return false
+
+/-- Is the error `e` a limit of the model, and not a Julia exception? -/
+def isModelFailure (e : String) : Bool :=
+  e == "recursion budget exhausted" || e.startsWith "no recorded layout for concrete type " ||
+    e.startsWith "unknown type name " || e.startsWith "unrepresentable: " ||
+    e.startsWith "unreachable"
+
+/-- `substitute_bound`. The second result is the new `*val`.
+
+A failure of the model itself is not a Julia exception, so it is thrown again.
+
+Julia source: src/subtype.c:1967-1981 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+// Replace `var` in the bound `t` by `*val`. If that makes an invalid type, `*val` becomes a new variable.
+static jl_value_t *substitute_bound(jl_value_t *t, jl_tvar_t *var, jl_value_t **val JL_REQUIRE_ROOTED_SLOT,
+                                    jl_varbinding_t *outermost) JL_CANSAFEPOINT
+{
+    jl_value_t *res = NULL;
+    JL_TRY {
+        res = jl_substitute_var(t, var, *val);
+    }
+    JL_CATCH {
+        *val = (jl_value_t*)jl_new_typevar(var->name, *val, *val);
+        push_innervar(outermost, *val);
+        res = jl_substitute_var(t, var, *val);
+    }
+    return res;
+}
+```
+-/
+def substituteBound (n : Nat) (T : Types) (ops : Ops) (t var val : Val) (outermost : Nat) :
+    STM (Val × Val) := do
+  let res? ← (try return some (← substituteVar n T ops t var val)
+    catch e => if isModelFailure e then throw e else return none : CM (Option Val))
+  if let some res := res? then return (res, val)
+  let .typevar _ nm _ _ := var | throw "substitute_bound: not a TypeVar"
+  let nv ← newTypevar nm val val
+  pushInnervar outermost nv
+  return (← substituteVar n T ops t var nv, nv)
 
 mutual
 /-- `obviously_unequal`.
@@ -6124,7 +6120,7 @@ termination_by structural n
 
 /-- `subtype_unionall` including `e.intersection` branches (`src/subtype.c:1983-2203`).
 
-Julia source: src/subtype.c:1968-2188 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1983-2203 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -6258,9 +6254,9 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                     push_innervar(outermost, new_tvar);
             }
             if (ub_has_var)
-                btemp->ub = jl_substitute_var(btemp->ub, old_tvar, (jl_value_t*)new_tvar);
+                btemp->ub = substitute_bound(btemp->ub, old_tvar, &new_tvar, outermost);
             if (lb_has_var)
-                btemp->lb = jl_substitute_var(btemp->lb, old_tvar, (jl_value_t*)new_tvar);
+                btemp->lb = substitute_bound(btemp->lb, old_tvar, &new_tvar, outermost);
         }
 
         if (new_tvar && btemp->innervars != NULL) {
@@ -6273,12 +6269,12 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                 JL_GC_PUSH2(&lb, &ub);
                 if (jl_has_typevar(ivar->lb, old_tvar)) {
                     lb = ivar->lb;
-                    lb = jl_substitute_var(lb, old_tvar, (jl_value_t*)new_tvar);
+                    lb = substitute_bound(lb, old_tvar, &new_tvar, outermost);
                     jl_gc_write((jl_value_t*)ivar, ivar->lb, jl_value_t, lb);
                 }
                 if (jl_has_typevar(ivar->ub, old_tvar)) {
                     ub = ivar->ub;
-                    ub = jl_substitute_var(ub, old_tvar, (jl_value_t*)new_tvar);
+                    ub = substitute_bound(ub, old_tvar, &new_tvar, outermost);
                     jl_gc_write((jl_value_t*)ivar, ivar->ub, jl_value_t, ub);
                 }
                 JL_GC_POP();
@@ -6404,22 +6400,32 @@ def subtypeUnionall (n : Nat) (T : Types) (t u : Val) (R : Bool) (param : ParamP
           let nv ← newTypevar nm vb.lb vb.ub
           newTvar := some nv
           if i > 0 then pushInnervar 0 nv
-        let some nv := newTvar | throw "unreachable: new_tvar is NULL"
+        let some nv0 := newTvar | throw "unreachable: new_tvar is NULL"
+        let mut nv := nv0
         if ubHasVar then
           let ub0 ← resolveVal n (← getBinding j).ub
-          let ub ← substituteVar n T (subOps n T) ub0 vb.var nv
+          let (ub, nv') ← substituteBound n T (subOps n T) ub0 vb.var nv 0
+          nv := nv'
           changeBinding j fun b => { b with ub := ub }
         if lbHasVar then
           let lb0 ← resolveVal n (← getBinding j).lb
-          let lb ← substituteVar n T (subOps n T) lb0 vb.var nv
+          let (lb, nv') ← substituteBound n T (subOps n T) lb0 vb.var nv 0
+          nv := nv'
           changeBinding j fun b => { b with lb := lb }
-      if let some nv := newTvar then
+        newTvar := some nv
+      if let some nv0 := newTvar then
+        let mut nv := nv0
         let inners ← innerVars (← getBinding j)
         for ivar in inners do
           let ivar ← resolveVal n ivar
           let .typevar id nm ilb iub := ivar | throw "innervars: not a TypeVar"
-          let lb ← if ilb.hasTypevar vb.var then substituteVar n T (subOps n T) ilb vb.var nv else pure ilb
-          let ub ← if iub.hasTypevar vb.var then substituteVar n T (subOps n T) iub vb.var nv else pure iub
+          let mut lb := ilb
+          let mut ub := iub
+          if ilb.hasTypevar vb.var then
+            (lb, nv) ← substituteBound n T (subOps n T) ilb vb.var nv 0
+          if iub.hasTypevar vb.var then
+            (ub, nv) ← substituteBound n T (subOps n T) iub vb.var nv 0
+          newTvar := some nv
           if lb != ilb || ub != iub then
             modify fun e => { e with typevars := (id, .typevar id nm lb ub) :: e.typevars }
     return ans
@@ -7965,7 +7971,7 @@ termination_by structural n
 
 /-- `intersect_aside`: intersect in nested union environment, similar to `subtype_ccheck`.
 
-Julia source: src/subtype.c:4416-4462 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4403-4449 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_aside(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int depth)
 {
@@ -8005,7 +8011,7 @@ static jl_value_t *intersect_aside(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, 
     jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
     int savedepth = e->invdepth;
     e->invdepth = depth;
-    jl_value_t *res = intersect_all(x, y, e);
+    jl_value_t *res = intersect_all(x, y, e, 0);
     e->invdepth = savedepth;
     pop_unionstate(&e->Runions, &oldRunions);
     if (bbprev) e->vars->prev = bbprev;
@@ -8057,7 +8063,7 @@ def intersectAside (n : Nat) (T : Types) (x0 y0 : Val) (depth : Nat)
     let oldR := pushUnionstate (← get).Runions
     let savedepth := (← get).invdepth
     modify fun e => { e with invdepth := depth }
-    let res ← intersectAll n T x y intersecting
+    let res ← intersectAll n T x y false intersecting
     modify fun e => { e with invdepth := savedepth, Runions := popUnionstate e.Runions oldR }
     if let some keepOpt := truncIdx? then
       match keepOpt with
@@ -8071,7 +8077,7 @@ termination_by structural n
 
 /-- `intersect_union`
 
-Julia source: src/subtype.c:4464-4508 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4451-4495 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_union(jl_value_t *x, jl_uniontype_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -8085,8 +8091,8 @@ static jl_value_t *intersect_union(jl_value_t *x, jl_uniontype_t *u, jl_stenv_t 
             e->vars = NULL;
         }
         jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
-        a = R ? intersect_all(x, u->a, e) : intersect_all(u->a, x, e);
-        b = R ? intersect_all(x, u->b, e) : intersect_all(u->b, x, e);
+        a = R ? intersect_all(x, u->a, e, 0) : intersect_all(u->a, x, e, 0);
+        b = R ? intersect_all(x, u->b, e, 0) : intersect_all(u->b, x, e, 0);
         pop_unionstate(&e->Runions, &oldRunions);
         if (vars) e->vars = vars;
         jl_value_t *i = simple_join(a,b);
@@ -8132,8 +8138,10 @@ def intersectUnion (n : Nat) (T : Types) (x u : Val) (R : Bool) (param : ParamPo
       if noFree then
         modify fun e => { e with vars := #[] }
       let oldR := pushUnionstate (← get).Runions
-      let a ← if R then intersectAll n T x ua intersecting else intersectAll n T ua x intersecting
-      let b ← if R then intersectAll n T x ub intersecting else intersectAll n T ub x intersecting
+      let a ← if R then intersectAll n T x ua false intersecting
+        else intersectAll n T ua x false intersecting
+      let b ← if R then intersectAll n T x ub false intersecting
+        else intersectAll n T ub x false intersecting
       modify fun e => { e with Runions := popUnionstate e.Runions oldR }
       if noFree then
         modify fun e => { e with vars := savedVars }
@@ -10230,9 +10238,9 @@ termination_by structural n
 
 /-- `intersect_all`
 
-Julia source: src/subtype.c:6563-6626 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6550-6613 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
+static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int emptiness_only)
 {
     e->Runions.depth = 0;
     e->Runions.more = 0;
@@ -10248,12 +10256,12 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
     if (is[0] == jl_bottom_type) {
         restore_env(e, &se, 1);
     }
-    else if (!e->emptiness_only && has_next_union_state(e, 1)) {
+    else if (!emptiness_only && has_next_union_state(e, 1)) {
         niter = merge_env(e, &me, &se, niter);
         restore_env(e, &se, 1);
     }
     while (next_union_state(e, 1)) {
-        if (e->emptiness_only && is[0] != jl_bottom_type)
+        if (emptiness_only && is[0] != jl_bottom_type)
             break;
         e->Runions.depth = 0;
         e->Runions.more = 0;
@@ -10262,7 +10270,7 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
         if (is[1] == jl_bottom_type) {
             restore_env(e, &se, 1);
         }
-        else if (niter > 0 || (!e->emptiness_only && has_next_union_state(e, 1))) {
+        else if (niter > 0 || (!emptiness_only && has_next_union_state(e, 1))) {
             niter = merge_env(e, &me, &se, niter);
             restore_env(e, &se, 1);
         }
@@ -10298,7 +10306,7 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
 }
 ```
 -/
-def intersectAll (n : Nat) (T : Types) (x y : Val)
+def intersectAll (n : Nat) (T : Types) (x y : Val) (emptinessOnly : Bool)
     (intersecting : List (Val × Val) := []) : STM Val :=
   match n with
   | 0 => outOfBudget
@@ -10313,7 +10321,7 @@ def intersectAll (n : Nat) (T : Types) (x y : Val)
     let mut is0 ← intersect n T x y .none intersecting
     if is0 == .bottom then
       restoreEnv se true
-    else if !(← get).emptinessOnly then
+    else if !emptinessOnly then
       if ← hasNextUnionState true then
         let (ni, me') ← mergeEnv n T me se niter
         niter := ni
@@ -10323,7 +10331,7 @@ def intersectAll (n : Nat) (T : Types) (x y : Val)
     while ← nextUnionState true do
       if steps == 0 then outOfBudget
       steps := steps - 1
-      if (← get).emptinessOnly && is0 != .bottom then
+      if emptinessOnly && is0 != .bottom then
         break
       modify fun e => { e with Runions := { e.Runions with depth := 0, more := 0 } }
       let is1 ← intersect n T x y .none intersecting
@@ -10332,7 +10340,7 @@ def intersectAll (n : Nat) (T : Types) (x y : Val)
       else do
         let doMerge ←
           if niter > 0 then pure true
-          else if !(← get).emptinessOnly then hasNextUnionState true
+          else if !emptinessOnly then hasNextUnionState true
           else pure false
         if doMerge then
           let (ni, me') ← mergeEnv n T me se niter
@@ -10357,7 +10365,7 @@ termination_by structural n
 
 /-- `intersect_types`
 
-Julia source: src/subtype.c:6630-6652 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6617-6638 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_types(jl_value_t *x, jl_value_t *y, int emptiness_only) JL_CANSAFEPOINT
 {
@@ -10374,11 +10382,10 @@ static jl_value_t *intersect_types(jl_value_t *x, jl_value_t *y, int emptiness_o
     }
     init_stenv(&e, NULL, 0);
     e.intersection = 1;
-    e.emptiness_only = emptiness_only;
     e.closed_inputs = -1;
     e.inputs[0] = x;
     e.inputs[1] = y;
-    jl_value_t *ans = intersect_all(x, y, &e);
+    jl_value_t *ans = intersect_all(x, y, &e, emptiness_only);
     free_stenv(&e);
     return ans;
 }
@@ -10401,11 +10408,10 @@ def intersectTypes (n : Nat) (T : Types) (x y : Val) (emptinessOnly : Bool) : CM
         return .bottom
     let e : StEnv := { initStenv with
       intersection := true
-      emptinessOnly := emptinessOnly
       closedInputs := none
       inputs := (x, y)
     }
-    return (← (intersectAll n T x y []).run e).1
+    return (← (intersectAll n T x y emptinessOnly []).run e).1
 termination_by structural n
 
 /-- `jl_has_empty_intersection`
@@ -10444,17 +10450,18 @@ termination_by structural n
 
 /-- `obvious_subtype`; `none` is the C return value 0 (undecided).
 
-Julia source: src/subtype.c:3770-4112 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3758-4099 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *subtype) JL_CANSAFEPOINT
+static int obvious_subtype(jl_value_t *x, jl_value_t *y, int *subtype) JL_CANSAFEPOINT
 {
+    jl_value_t *y0 = y;
     if (x == y || y == (jl_value_t*)jl_any_type) {
         *subtype = 1;
         return 1;
     }
     while (jl_is_unionall(x)) {
         if (!jl_is_unionall(y)) {
-            if (obvious_subtype(jl_unwrap_unionall(x), y, y0, subtype) && !*subtype)
+            if (obvious_subtype(jl_unwrap_unionall(x), y, subtype) && !*subtype)
                 return 1;
             return 0;
         }
@@ -10497,12 +10504,12 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
     if (jl_is_intersecttype(y)) {
         jl_intersecttype_t *iy = (jl_intersecttype_t*)y;
         int sub_a, sub_b;
-        int known_a = obvious_subtype(x, iy->a, y0, &sub_a);
+        int known_a = obvious_subtype(x, iy->a, &sub_a);
         if (known_a && !sub_a) {
             *subtype = 0;
             return 1;
         }
-        int known_b = obvious_subtype(x, iy->b, y0, &sub_b);
+        int known_b = obvious_subtype(x, iy->b, &sub_b);
         if (known_b && !sub_b) {
             *subtype = 0;
             return 1;
@@ -10527,7 +10534,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
         }
         // `Type{B}` (equality) and unions are left for the full subtype check
         if (jl_is_datatype(y))
-            return obvious_subtype(jl_typeof(A), y, y0, subtype);
+            return obvious_subtype(jl_typeof(A), y, subtype);
         return 0;
     }
     if (jl_is_typeegal(y)) {
@@ -10539,17 +10546,17 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
         // TODO: consider handling more LHS unions, being wary of covariance
         jl_value_t *xa = ((jl_uniontype_t*)x)->a;
         jl_value_t *xb = ((jl_uniontype_t*)x)->b;
-        if (obvious_subtype(xa, y, y0, subtype) && *subtype) {
-            if (obvious_subtype(xb, y, y0, subtype) && *subtype)
+        if (obvious_subtype(xa, y, subtype) && *subtype) {
+            if (obvious_subtype(xb, y, subtype) && *subtype)
                 return 1;
         }
-        //if (obvious_subtype(((jl_uniontype_t*)x)->a, y, y0, subtype)) {
+        //if (obvious_subtype(((jl_uniontype_t*)x)->a, y, subtype)) {
         //    if (!*subtype)
         //        return 1;
-        //    if (obvious_subtype(((jl_uniontype_t*)x)->b, y, y0, subtype))
+        //    if (obvious_subtype(((jl_uniontype_t*)x)->b, y, subtype))
         //        return 1;
         //}
-        //else if (obvious_subtype(((jl_uniontype_t*)x)->b, y, y0, subtype)) {
+        //else if (obvious_subtype(((jl_uniontype_t*)x)->b, y, subtype)) {
         //    if (!*subtype)
         //        return 1;
         //}
@@ -10558,13 +10565,13 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
     if (jl_is_uniontype(y)) {
         jl_value_t *ya = ((jl_uniontype_t*)y)->a;
         jl_value_t *yb = ((jl_uniontype_t*)y)->b;
-        if (obvious_subtype(x, ya, y0, subtype)) {
+        if (obvious_subtype(x, ya, subtype)) {
             if (*subtype)
                 return 1;
-            if (obvious_subtype(x, yb, y0, subtype))
+            if (obvious_subtype(x, yb, subtype))
                 return 1;
         }
-        else if (obvious_subtype(x, yb, y0, subtype)) {
+        else if (obvious_subtype(x, yb, subtype)) {
             if (*subtype)
                 return 1;
         }
@@ -10620,7 +10627,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                         return 1;
                     }
                 }
-                if (obvious_subtype((jl_value_t*)temp, y, y0, subtype) && *subtype)
+                if (obvious_subtype((jl_value_t*)temp, y, subtype) && *subtype)
                     return 1;
                 return 0;
             }
@@ -10629,7 +10636,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 jl_value_t *wrapper = ((jl_datatype_t*)x)->name->wrapper;
                 int wrapper_sub = 0;
                 JL_GC_PUSH1(&wrapper);
-                wrapper_sub = obvious_subtype(wrapper, y, y0, subtype);
+                wrapper_sub = obvious_subtype(wrapper, y, subtype);
                 JL_GC_POP();
                 if (wrapper_sub && *subtype)
                     return 1;
@@ -10694,7 +10701,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 }
                 jl_value_t *b = jl_tparam(y, i);
                 if (iscov || jl_is_typevar(b)) {
-                    if (obvious_subtype(a, b, y0, subtype)) {
+                    if (obvious_subtype(a, b, subtype)) {
                         if (!*subtype)
                             return 1;
                         if (jl_has_free_typevars(b)) // b is actually more constrained that this
@@ -10706,7 +10713,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 }
                 else {
                     if (!obviously_egal(a, b)) {
-                        if (obvious_subtype(a, b, y0, subtype)) {
+                        if (obvious_subtype(a, b, subtype)) {
                             if (!*subtype)
                                 return 1;
                             if (jl_has_free_typevars(b)) // b is actually more constrained that this
@@ -10715,7 +10722,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                         else {
                             uncertain = 1;
                         }
-                        if (!jl_has_free_typevars(b) && obvious_subtype(b, a, y0, subtype)) {
+                        if (!jl_has_free_typevars(b) && obvious_subtype(b, a, subtype)) {
                             if (!*subtype)
                                 return 1;
                             if (jl_has_free_typevars(a)) // a is actually more constrained that this
@@ -10733,10 +10740,8 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 jl_value_t *a1 = (vx != JL_VARARG_NONE && i >= npx - 1) ? vxt : jl_tparam(x, i);
                 jl_value_t *b = jl_unwrap_vararg(jl_tparam(y, i));
                 if (jl_is_typevar(b)) {
-                    jl_value_t *body = find_var_body(y0, (jl_tvar_t*)b);
-                    if (body == NULL)
-                        body = y0;
-                    if (var_occurs_invariant(body, (jl_tvar_t*)b))
+                    jl_unionall_t *ub = find_var_unionall(y0, (jl_tvar_t*)b);
+                    if (ub == NULL || unionall_body_occurs_inv(ub))
                         return 0;
                 }
                 if (nparams_expanded_x > npy && jl_is_typevar(b) && is_leaf_typevar((jl_tvar_t *)b) && concrete_min(a1) > 1) {
@@ -10764,13 +10769,13 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                             a2 = jl_typeof(jl_some_Type_T(au));
                         }
                         if (!obviously_egal(a1, a2)) {
-                            if ((jl_is_concrete_type(a1) && obvious_subtype(a2, a1, y0, subtype) && !*subtype) ||
-                                (jl_is_concrete_type(a2) && obvious_subtype(a1, a2, y0, subtype) && !*subtype))
+                            if ((jl_is_concrete_type(a1) && obvious_subtype(a2, a1, subtype) && !*subtype) ||
+                                (jl_is_concrete_type(a2) && obvious_subtype(a1, a2, subtype) && !*subtype))
                                 return 1;
                             uncertain = 1;
                         }
                     }
-                    if (obvious_subtype(a, b, y0, subtype)) {
+                    if (obvious_subtype(a, b, subtype)) {
                         if (!*subtype)
                             return 1;
                         if (jl_has_free_typevars(b)) // b is actually more constrained that this
@@ -10791,7 +10796,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
 }
 ```
 -/
-def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) := do
+def obviousSubtype (n : Nat) (T : Types) (x0 y0 : Val) : CM (Option Bool) := do
   match n with
   | 0 => outOfBudget
   | n + 1 =>
@@ -10802,7 +10807,7 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
     for _ in [0:n] do
       if !x.isUnionall then finished := true; break
       if !y.isUnionall then
-        if (← obviousSubtype n T x.unwrapUnionall y yorig) == some false then return some false
+        if (← obviousSubtype n T x.unwrapUnionall y) == some false then return some false
         return none
       x := x.uaBody
       y := y.uaBody
@@ -10816,9 +10821,9 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
     if y == .bottom then return some false
     if x.isVararg then return if y.isVararg then none else some false
     if let .intersect a b := y then
-      let ka ← obviousSubtype n T x a yorig
+      let ka ← obviousSubtype n T x a
       if ka == some false then return some false
-      let kb ← obviousSubtype n T x b yorig
+      let kb ← obviousSubtype n T x b
       if kb == some false then return some false
       if ka == some true && kb == some true then return some true
       return none
@@ -10827,19 +10832,19 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
     if x.isTypeegal then
       let a := x.someTypeT
       if y.isTypeegal then return some (← egal n T a y.someTypeT)
-      if y.isDatatype then return ← obviousSubtype n T (typeOf a) y yorig
+      if y.isDatatype then return ← obviousSubtype n T (typeOf a) y
       return none
     if y.isTypeegal then return some false
     if let .union a b := x then
-      if (← obviousSubtype n T a y yorig) == some true then
-        if (← obviousSubtype n T b y yorig) == some true then return some true
+      if (← obviousSubtype n T a y) == some true then
+        if (← obviousSubtype n T b y) == some true then return some true
       return none
     if let .union a b := y then
-      match ← obviousSubtype n T x a yorig with
+      match ← obviousSubtype n T x a with
       | some true => return some true
-      | some false => return ← obviousSubtype n T x b yorig
+      | some false => return ← obviousSubtype n T x b
       | none =>
-        if (← obviousSubtype n T x b yorig) == some true then return some true
+        if (← obviousSubtype n T x b) == some true then return some true
         return none
     if x == anyType then return some false
     if y.isTypeeq && !x.isTypeeq && x.isDatatype && x != typeofbottomType then
@@ -10859,11 +10864,11 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
           temp ← superOf n T (subOps n T) temp
           if temp == anyType then return some false
         if !reachedName then outOfBudget
-        if (← obviousSubtype n T temp y yorig) == some true then return some true
+        if (← obviousSubtype n T temp y) == some true then return some true
         return none
       if !istuple && !x.dtHasFreeTypevars then
         let wrapper := (← T.typename (x.name?.getD "")).wrapper
-        if (← obviousSubtype n T wrapper y yorig) == some true then return some true
+        if (← obviousSubtype n T wrapper y) == some true then return some true
       let npx := x.nparams
       let npy := y.nparams
       let mut vx := VarargKind.none
@@ -10901,17 +10906,17 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
         let a := if i ≥ fixedX then vxt else x.params[i]!
         let b := y.params[i]!
         if istuple || b.isTypevar then
-          match ← obviousSubtype n T a b yorig with
+          match ← obviousSubtype n T a b with
           | some false => return some false
           | some true => if b.hasFreeTypevars then uncertain := true
           | none => uncertain := true
         else if !(← obviouslyEgal n T a b) then
-          match ← obviousSubtype n T a b yorig with
+          match ← obviousSubtype n T a b with
           | some false => return some false
           | some true => if b.hasFreeTypevars then uncertain := true
           | none => uncertain := true
           if !b.hasFreeTypevars then
-            match ← obviousSubtype n T b a yorig with
+            match ← obviousSubtype n T b a with
             | some false => return some false
             | some true => if a.hasFreeTypevars then uncertain := true
             | none => uncertain := true
@@ -10921,8 +10926,8 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
         let mut a1 := if vx != .none && fixedY ≥ npx - 1 then vxt else x.params[fixedY]!
         let b := y.params[fixedY]!.unwrapVararg
         if b.isTypevar then
-          let body := (← findVarBody n yorig b).getD yorig
-          if varOccursInvariant body b then return none
+          let some ub := findVarUnionall y0 b | return none
+          if unionallBodyOccursInv ub.uaBody ub.uaVar then return none
         if nx > (npy : Int) && b.isTypevar then
           if ← isLeafTypevar n T b then
             if (← concreteMin n T a1) > 1 then return some false
@@ -10938,11 +10943,11 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
                 -- diagonal rule: a concrete element is the type of the var, so all
                 -- others are subtypes of it
                 if ← isConcreteType T a1 then
-                  if (← obviousSubtype n T a2 a1 yorig) == some false then return some false
+                  if (← obviousSubtype n T a2 a1) == some false then return some false
                 if ← isConcreteType T a2 then
-                  if (← obviousSubtype n T a1 a2 yorig) == some false then return some false
+                  if (← obviousSubtype n T a1 a2) == some false then return some false
                 uncertain := true
-          match ← obviousSubtype n T a b yorig with
+          match ← obviousSubtype n T a b with
           | some false => return some false
           | some true => if b.hasFreeTypevars then uncertain := true
           | none => uncertain := true
@@ -11013,7 +11018,7 @@ def jlSubtypeEnv (n : Nat) (T : Types) (x y : Val) : CM Bool := do
     if typeOf x == typeOf y && (y.isUnionall || y.isUnion || y.isSomeType) then
       if ← typesStructEquiv n T x y then return true
     if x.isTypeapp || y.isTypeapp then throw "internal error: TypeApp in subtyping"
-    if let some answer ← obviousSubtype n T x y y then return answer
+    if let some answer ← obviousSubtype n T x y then return answer
     let e := { initStenv with closedInputs := none, inputs := (x, y) }
     return (← (forallExistsSubtype n T x y .none).run e).1
 termination_by structural n
@@ -11137,9 +11142,9 @@ def jlTypesEqual (n : Nat) (T : Types) (a0 b0 : Val) : CM Bool := do
     let swap ← if a0.isDatatype then pure (!(← isConcreteType T b0)) else pure false
     let a := if swap then b0 else a0
     let b := if swap then a0 else b0
-    let ab ← if b == anyType || a == .bottom then pure (some true) else obviousSubtype n T a b b
+    let ab ← if b == anyType || a == .bottom then pure (some true) else obviousSubtype n T a b
     if ab == some false then return false
-    let ba ← if a == anyType || b == .bottom then pure (some true) else obviousSubtype n T b a a
+    let ba ← if a == anyType || b == .bottom then pure (some true) else obviousSubtype n T b a
     if ba == some false then return false
     if ab != some true then
       let (ans, _) ← (forallExistsSubtype n T a b .none).run initStenv
@@ -11165,15 +11170,15 @@ def jlObviouslyUnequal (n : Nat) (T : Types) (a b : Val) : CM Bool := obviouslyU
 
 /-- `jl_obvious_subtype`.
 
-Julia source: src/subtype.c:4114-4117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4101-4104 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_obvious_subtype(jl_value_t *x, jl_value_t *y, int *subtype) JL_CANSAFEPOINT
 {
-    return obvious_subtype(x, y, y, subtype);
+    return obvious_subtype(x, y, subtype);
 }
 ```
 -/
-def jlObviousSubtype (n : Nat) (T : Types) (x y : Val) : CM (Option Bool) := obviousSubtype n T x y y
+def jlObviousSubtype (n : Nat) (T : Types) (x y : Val) : CM (Option Bool) := obviousSubtype n T x y
 
 
 /-- `jl_isa`
@@ -11508,7 +11513,7 @@ def switchUnionTuple (n : Nat) (T : Types) (a b : Val) : CM (Option Val) :=
 
 /-- `jl_type_intersection_env_s(a, b, penv, &issubty)`: returns `(ans, env, issubty)`.
 
-Julia source: src/subtype.c:6789-6899 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6775-6885 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_type_intersection_env_s(jl_value_t *a, jl_value_t *b, jl_svec_t **penv, int *issubty)
 {
@@ -11558,7 +11563,7 @@ jl_value_t *jl_type_intersection_env_s(jl_value_t *a, jl_value_t *b, jl_svec_t *
         if (szb)
             memset(env, 0, szb*sizeof(void*));
         e.envsz = szb;
-        *ans = intersect_all(a, b, &e);
+        *ans = intersect_all(a, b, &e, 0);
         free_stenv(&e);
         if (*ans == jl_bottom_type) goto bot;
         // TODO: code dealing with method signatures is not able to handle unions, so if
@@ -11658,7 +11663,7 @@ def jlTypeIntersectionEnvS (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
         closedInputs := none
         inputs := (a, b)
       }
-      ans := (← (intersectAll n T a b []).run e).1
+      ans := (← (intersectAll n T a b false []).run e).1
       if ans == .bottom then
         return (.bottom, [], false)
       if a.unwrapUnionall.isTupleType && b.unwrapUnionall.isTupleType &&
@@ -12277,7 +12282,7 @@ abbrev MspEnv := List MspEnvEntry
 
 /-- `count_missing_wrap`
 
-Julia source: src/subtype.c:7198-7224 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7184-7206 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int count_missing_wrap(jl_value_t *x, jl_typeenv_t *env)
 {
@@ -12288,14 +12293,10 @@ static int count_missing_wrap(jl_value_t *x, jl_typeenv_t *env)
     for (jl_typeenv_t *env2 = env; env2 != NULL; env2 = env2->prev) {
         int need_wrap = 0;
         for (jl_typeenv_t *env3 = wrapped; env3 != NULL && need_wrap == 0; env3 = env3->prev) {
-            if (env3->var == env2->var)
-                need_wrap = -1;
-            else if (jl_has_typevar(env3->var->lb, env2->var) || jl_has_typevar(env3->var->ub, env2->var))
+            if (jl_has_typevar(env3->var->lb, env2->var) || jl_has_typevar(env3->var->ub, env2->var))
                 need_wrap = 1;
         }
-        need_wrap = need_wrap == 0 ? jl_has_typevar(x, env2->var) :
-                    need_wrap == -1 ? 0 : 1;
-        if (need_wrap) {
+        if (need_wrap || jl_has_typevar(x, env2->var)) {
             count++;
             jl_typeenv_t *newenv = (jl_typeenv_t*)alloca(sizeof(jl_typeenv_t));
             newenv->var = env2->var;
@@ -12314,27 +12315,18 @@ def countMissingWrap (x : Val) (env : MspEnv) : Nat := Id.run do
   let mut wrapped : List Val := []
   let mut count : Nat := 0
   for env2 in env do
-    let mut needWrap : Int := 0
-    for v3 in wrapped do
-      if needWrap != 0 then break
-      if v3.tvId == env2.var.tvId then
-        needWrap := -1
-      else if v3.tvLb.hasTypevar env2.var || v3.tvUb.hasTypevar env2.var then
-        needWrap := 1
-    let doWrap : Bool :=
-      if needWrap == 0 then x.hasTypevar env2.var
-      else if needWrap == -1 then false
-      else true
-    if doWrap then
+    let needWrap := wrapped.any fun v3 =>
+      v3.tvLb.hasTypevar env2.var || v3.tvUb.hasTypevar env2.var
+    if needWrap || x.hasTypevar env2.var then
       count := count + 1
       wrapped := env2.var :: wrapped
   return count
 
 /-- `obvious_subtype_msp`; `none` is the C return value `0` (undecided).
 
-Julia source: src/subtype.c:7226-7247 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7208-7229 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *subtype, int wrapx, int wrapy) JL_CANSAFEPOINT
+static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, int *subtype, int wrapx, int wrapy) JL_CANSAFEPOINT
 {
     if (wrapx != 0 || wrapy != 0) {
         int wrap_count = wrapx - wrapy;
@@ -12349,16 +12341,16 @@ static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int
             wrap_count++;
         }
         if (wrap_count > 0) {
-            if (obvious_subtype(jl_unwrap_unionall(x), y, y0, subtype) && !*subtype)
+            if (obvious_subtype(jl_unwrap_unionall(x), y, subtype) && !*subtype)
                 return 1;
             return 0;
         }
     }
-    return obvious_subtype(x, y, y0, subtype);
+    return obvious_subtype(x, y, subtype);
 }
 ```
 -/
-def obviousSubtypeMsp (n : Nat) (T : Types) (x y y0 : Val) (wrapx wrapy : Nat) : CM (Option Bool) := do
+def obviousSubtypeMsp (n : Nat) (T : Types) (x y : Val) (wrapx wrapy : Nat) : CM (Option Bool) := do
   let mut x := x
   let mut y := y
   if wrapx != 0 || wrapy != 0 then
@@ -12370,16 +12362,16 @@ def obviousSubtypeMsp (n : Nat) (T : Types) (x y y0 : Val) (wrapx wrapy : Nat) :
       x := x.uaBody
       wrapCount := wrapCount + 1
     if wrapCount > 0 then
-      if (← obviousSubtype n T x.unwrapUnionall y y0) == some false then
+      if (← obviousSubtype n T x.unwrapUnionall y) == some false then
         return some false
       return none
-  obviousSubtype n T x y y0
+  obviousSubtype n T x y
 
 /-- `eq_msp`
 
-Julia source: src/subtype.c:7249-7348 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7231-7330 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int eq_msp(jl_value_t *a, jl_value_t *b, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     if (!(jl_is_type(a) || jl_is_typevar(a)) ||
         !(jl_is_type(b) || jl_is_typevar(b)))
@@ -12407,7 +12399,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
     if (b == (jl_value_t*)jl_any_type || a == jl_bottom_type) {
         subtype_ab = 1;
     }
-    else if (obvious_subtype_msp(a, b, b0, &subtype_ab, wrapa, wrapb)) {
+    else if (obvious_subtype_msp(a, b, &subtype_ab, wrapa, wrapb)) {
 #ifdef NDEBUG
         if (subtype_ab == 0)
             return 0;
@@ -12421,7 +12413,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
     if (a == (jl_value_t*)jl_any_type || b == jl_bottom_type) {
         subtype_ba = 1;
     }
-    else if (obvious_subtype_msp(b, a, a0, &subtype_ba, wrapb, wrapa)) {
+    else if (obvious_subtype_msp(b, a, &subtype_ba, wrapb, wrapa)) {
 #ifdef NDEBUG
         if (subtype_ba == 0)
             return 0;
@@ -12481,7 +12473,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
 }
 ```
 -/
-def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
+def eqMsp (n : Nat) (T : Types) (a b : Val) (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
@@ -12506,7 +12498,7 @@ def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
       if b == anyType || a == .bottom then
         pure (some true)
       else
-        obviousSubtypeMsp n T a b b0 wrapa wrapb
+        obviousSubtypeMsp n T a b wrapa wrapb
     if subtypeAb == some false then
       return false
     -- next check if b <: a has an obvious answer
@@ -12514,7 +12506,7 @@ def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
       if a == anyType || b == .bottom then
         pure (some true)
       else
-        obviousSubtypeMsp n T b a a0 wrapb wrapa
+        obviousSubtypeMsp n T b a wrapb wrapa
     if subtypeBa == some false then
       return false
     -- finally, do full subtyping for any inconclusive test
@@ -12535,9 +12527,9 @@ def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
 
 /-- `sub_msp`
 
-Julia source: src/subtype.c:7350-7392 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7332-7374 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int sub_msp(jl_value_t *x, jl_value_t *y, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     jl_stenv_t e;
     if (y == (jl_value_t*)jl_any_type || x == jl_bottom_type)
@@ -12551,7 +12543,7 @@ static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *e
     int obvious_sub = 2;
     int wrapx = count_missing_wrap(x, env);
     int wrapy = count_missing_wrap(y, env);
-    if (obvious_subtype_msp(x, y, y0, &obvious_sub, wrapx, wrapy)) {
+    if (obvious_subtype_msp(x, y, &obvious_sub, wrapx, wrapy)) {
 #ifdef NDEBUG
         return obvious_sub;
 #endif
@@ -12582,7 +12574,7 @@ static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *e
 }
 ```
 -/
-def subMsp (n : Nat) (T : Types) (x y y0 : Val) (env : MspEnv) : CM Bool :=
+def subMsp (n : Nat) (T : Types) (x y : Val) (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
@@ -12595,7 +12587,7 @@ def subMsp (n : Nat) (T : Types) (x y y0 : Val) (env : MspEnv) : CM Bool :=
         return true
     let wrapx := countMissingWrap x env
     let wrapy := countMissingWrap y env
-    if let some ans ← obviousSubtypeMsp n T x y y0 wrapx wrapy then
+    if let some ans ← obviousSubtypeMsp n T x y wrapx wrapy then
       return ans
     let mut x := x
     let mut y := y
@@ -12775,12 +12767,46 @@ def tupleCmpTypeofbottom (n : Nat) (a b : Val) : CM Int := do
       return xa - xb
   return 0
 
+/-- `HANDLE_UNIONALL_A` and `HANDLE_UNIONALL_B`, up to the recursive call: the body of `u` and the
+new environment. A variable of `env` always counts as bound, because its value is a number.
+
+Julia source: src/subtype.c:7599-7619 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+#define HANDLE_UNIONALL_A                                               \
+    jl_unionall_t *ua = (jl_unionall_t*)a;                              \
+    JL_GC_PUSH1(&ua);                                                   \
+    if (jl_has_bound_typevars((jl_value_t*)ua->var, env))               \
+        ua = jl_rename_unionall(ua);                                    \
+    jl_typeenv_t newenv = { ua->var, 0x0, env };                        \
+    newenv.val = (jl_value_t*)(intptr_t)count_occurs(ua->body, ua->var); \
+    int ans = type_morespecific_(ua->body, b, invariant, &newenv);      \
+    JL_GC_POP();                                                        \
+    return ans
+
+#define HANDLE_UNIONALL_B                                               \
+    jl_unionall_t *ub = (jl_unionall_t*)b;                              \
+    JL_GC_PUSH1(&ub);                                                   \
+    if (jl_has_bound_typevars((jl_value_t*)ub->var, env))               \
+        ub = jl_rename_unionall(ub);                                    \
+    jl_typeenv_t newenv = { ub->var, 0x0, env };                        \
+    newenv.val = (jl_value_t*)(intptr_t)count_occurs(ub->body, ub->var); \
+    int ans = type_morespecific_(a, ub->body, invariant, &newenv);      \
+    JL_GC_POP();                                                        \
+    return ans
+```
+-/
+def handleUnionall (n : Nat) (T : Types) (ops : Ops) (u : Val) (env : MspEnv) :
+    CM (Val × MspEnv) := do
+  let u ← if env.any (·.var.tvId == u.uaVar.tvId) then renameUnionall n T ops u else pure u
+  let occ ← countOccurs n u.uaBody u.uaVar
+  return (u.uaBody, { var := u.uaVar, numOccurs := occ } :: env)
+
 mutual
 /-- `tuple_morespecific`
 
-Julia source: src/subtype.c:7417-7488 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7399-7470 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t *c0, jl_value_t *p0, int invariant, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, int invariant, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     size_t plen = jl_nparams(pdt);
     if (plen == 0) return 0;
@@ -12810,8 +12836,8 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
             break;
         }
 
-        if (type_morespecific_(pe, ce, p0, c0, invariant, env)) {
-            assert(!type_morespecific_(ce, pe, c0, p0, invariant, env));
+        if (type_morespecific_(pe, ce, invariant, env)) {
+            assert(!type_morespecific_(ce, pe, invariant, env));
             return 0;
         }
 
@@ -12824,9 +12850,9 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
         if (cva && pva && i >= clen-1 && i >= plen-1 && (some_morespecific || (cdiag && !pdiag)))
             return 1;
 
-        int cms = type_morespecific_(ce, pe, c0, p0, invariant, env);
+        int cms = type_morespecific_(ce, pe, invariant, env);
 
-        if (!cms && !sub_msp(ce, pe, p0, env)) {
+        if (!cms && !sub_msp(ce, pe, env)) {
             /*
               A bound vararg tuple can be more specific despite disjoint elements in order to
               preserve transitivity. For example in
@@ -12839,7 +12865,7 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
         }
 
         // Tuple{..., T} not more specific than Tuple{..., Vararg{S}} if S is diagonal
-        if (!cms && i == clen-1 && clen == plen && !cva && pva && eq_msp(ce, pe, c0, p0, env) &&
+        if (!cms && i == clen-1 && clen == plen && !cva && pva && eq_msp(ce, pe, env) &&
             jl_is_typevar(ce) && jl_is_typevar(pe) && !cdiag && pdiag)
             return 0;
 
@@ -12854,7 +12880,7 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
 }
 ```
 -/
-def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
+def tupleMorespecific (n : Nat) (T : Types) (cdt pdt : Val)
     (invariant : Bool) (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
@@ -12886,7 +12912,7 @@ def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
         if !cva && !someMorespecific then
           return false
         break
-      if ← typeMorespecific_ n T pe ce p0 c0 invariant env then
+      if ← typeMorespecific_ n T pe ce invariant env then
         return false
       if !cdiag && ce.isTypevar && numOccurs ce env > 1 then
         cdiag := true
@@ -12895,16 +12921,16 @@ def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
       -- in Tuple{a,b...} and Tuple{c,d...} allow b and d to be disjoint
       if cva && pva && i ≥ clen - 1 && i ≥ plen - 1 && (someMorespecific || (cdiag && !pdiag)) then
         return true
-      let cms ← typeMorespecific_ n T ce pe c0 p0 invariant env
+      let cms ← typeMorespecific_ n T ce pe invariant env
       if !cms then
-        if !(← subMsp n T ce pe p0 env) then
+        if !(← subMsp n T ce pe env) then
           let nocc := match clast.varargN? with
             | some nv => numOccurs nv env
             | none => 0
           return someMorespecific && cva && ckind == .bound && nocc > 1
       -- Tuple{..., T} not more specific than Tuple{..., Vararg{S}} if S is diagonal
       if !cms && i == clen - 1 && clen == plen && !cva && pva then
-        if ← eqMsp n T ce pe c0 p0 env then
+        if ← eqMsp n T ce pe env then
           if ce.isTypevar && pe.isTypevar && !cdiag && pdiag then
             return false
       if cms then
@@ -12919,9 +12945,9 @@ def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
 /-- `args_morespecific_fix1`: called when `a` is a bound-vararg and `b` is not a vararg.
 Sets the vararg length in `a` to match `b`, as long as this makes some earlier argument more specific.
 
-Julia source: src/subtype.c:7505-7534 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7487-7516 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int swap, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, int swap, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     size_t n = jl_nparams(a);
     int taillen = tuple_full_length(b)-n+1;
@@ -12941,19 +12967,19 @@ static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, jl_value_t *a0, 
     }
     int ret = -1;
     if (changed) {
-        if (eq_msp(b, (jl_value_t*)new_a, b0, a0, env))
+        if (eq_msp(b, (jl_value_t*)new_a, env))
             ret = swap;
         else if (swap)
-            ret = type_morespecific_(b, (jl_value_t*)new_a, b0, a0, 0, env);
+            ret = type_morespecific_(b, (jl_value_t*)new_a, 0, env);
         else
-            ret = type_morespecific_((jl_value_t*)new_a, b, a0, b0, 0, env);
+            ret = type_morespecific_((jl_value_t*)new_a, b, 0, env);
     }
     JL_GC_POP();
     return ret;
 }
 ```
 -/
-def argsMorespecificFix1 (n : Nat) (T : Types) (a b a0 b0 : Val) (swap : Bool)
+def argsMorespecificFix1 (n : Nat) (T : Types) (a b : Val) (swap : Bool)
     (env : MspEnv) : CM (Option Bool) :=
   match n with
   | 0 => outOfBudget
@@ -12976,18 +13002,18 @@ def argsMorespecificFix1 (n : Nat) (T : Types) (a b a0 b0 : Val) (swap : Bool)
         break
     if !changed then
       return none
-    if ← eqMsp n T b newA b0 a0 env then
+    if ← eqMsp n T b newA env then
       return some swap
     else if swap then
-      return some (← typeMorespecific_ n T b newA b0 a0 false env)
+      return some (← typeMorespecific_ n T b newA false env)
     else
-      return some (← typeMorespecific_ n T newA b a0 b0 false env)
+      return some (← typeMorespecific_ n T newA b false env)
 
 /-- `type_morespecific_`
 
-Julia source: src/subtype.c:7629-7862 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7621-7854 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int invariant, jl_typeenv_t *env)
+static int type_morespecific_(jl_value_t *a, jl_value_t *b, int invariant, jl_typeenv_t *env)
 {
     if (a == b)
         return 0;
@@ -13006,14 +13032,14 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         jl_vararg_kind_t bkind = jl_va_tuple_kind((jl_datatype_t*)b);
         int ans = -1;
         if (akind == JL_VARARG_BOUND && bkind < JL_VARARG_BOUND) {
-            ans = args_morespecific_fix1(a, b, a0, b0, 0, env);
+            ans = args_morespecific_fix1(a, b, 0, env);
             if (ans == 1) return 1;
         }
         if (bkind == JL_VARARG_BOUND && akind < JL_VARARG_BOUND) {
-            ans = args_morespecific_fix1(b, a, b0, a0, 1, env);
+            ans = args_morespecific_fix1(b, a, 1, env);
             if (ans == 0) return 0;
         }
-        return tuple_morespecific((jl_datatype_t*)a, (jl_datatype_t*)b, a0, b0, invariant, env);
+        return tuple_morespecific((jl_datatype_t*)a, (jl_datatype_t*)b, invariant, env);
     }
 
     if (!invariant) {
@@ -13027,13 +13053,13 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         }
         // Union a is more specific than b if some element of a is more specific than b, but
         // not vice-versa.
-        if (sub_msp(b, a, a0, env))
+        if (sub_msp(b, a, env))
             return 0;
         jl_uniontype_t *u = (jl_uniontype_t*)a;
-        if (type_morespecific_(u->a, b, a0, b0, invariant, env) || type_morespecific_(u->b, b, a0, b0, invariant, env)) {
+        if (type_morespecific_(u->a, b, invariant, env) || type_morespecific_(u->b, b, invariant, env)) {
             if (jl_is_uniontype(b)) {
                 jl_uniontype_t *v = (jl_uniontype_t*)b;
-                if (type_morespecific_(v->a, a, b0, a0, invariant, env) || type_morespecific_(v->b, a, b0, a0, invariant, env))
+                if (type_morespecific_(v->a, a, invariant, env) || type_morespecific_(v->b, a, invariant, env))
                     return 0;
             }
             return 1;
@@ -13047,11 +13073,11 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         jl_value_t *tp0a = jl_some_Type_T(a);
         if (jl_is_typevar(tp0a)) {
             jl_value_t *ub = ((jl_tvar_t*)tp0a)->ub;
-            if (jl_is_kind(b) && !sub_msp((jl_value_t*)jl_any_type, ub, b0, env))
+            if (jl_is_kind(b) && !sub_msp((jl_value_t*)jl_any_type, ub, env))
                 return 1;
         }
         else if (tp0a == jl_bottom_type) {
-            if (sub_msp(b, (jl_value_t*)jl_type_type, (jl_value_t*)jl_type_type, env))
+            if (sub_msp(b, (jl_value_t*)jl_type_type, env))
                 return 1;
         }
         else if (jl_is_kind(b)) {
@@ -13064,8 +13090,8 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
             HANDLE_UNIONALL_A;
         }
         jl_uniontype_t *u = (jl_uniontype_t*)b;
-        if (type_morespecific_(a, u->a, a0, b0, invariant, env) || type_morespecific_(a, u->b, a0, b0, invariant, env))
-            return !type_morespecific_(b, a, b0, a0, invariant, env);
+        if (type_morespecific_(a, u->a, invariant, env) || type_morespecific_(a, u->b, invariant, env))
+            return !type_morespecific_(b, a, invariant, env);
         return 0;
     }
 
@@ -13076,11 +13102,11 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         int bfree = jl_has_free_typevars(bpara);
         if (!afree && !bfree && !jl_types_equal(apara, bpara))
             return 0;
-        if (type_morespecific_(apara, bpara, a0, b0, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
+        if (type_morespecific_(apara, bpara, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
             return 1;
-        if (type_morespecific_(bpara, apara, b0, a0, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
+        if (type_morespecific_(bpara, apara, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
             return 0;
-        if (eq_msp(apara, bpara, a0, b0, env))
+        if (eq_msp(apara, bpara, env))
             return !afree && bfree;
         return 0;
     }
@@ -13088,7 +13114,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
     if (jl_is_kind(a) && jl_is_typeeq(b) && !invariant) {
         // a kind (e.g. `DataType`) is more specific than an unbounded `Type{T}`
         jl_value_t *tp0b = jl_typeeq_T(b);
-        if (jl_is_typevar(tp0b) && sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0b)->ub, b0, env))
+        if (jl_is_typevar(tp0b) && sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0b)->ub, env))
             return 1;
     }
 
@@ -13104,7 +13130,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                     if (!jl_is_typeeq(b)) return 1;
                     jl_value_t *tp0 = jl_typeeq_T(b);
                     if (jl_is_typevar(tp0)) {
-                        if (sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0)->ub, b0, env))
+                        if (sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0)->ub, env))
                             return 1;
                     }
                 }
@@ -13117,11 +13143,11 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                     int bfree = jl_has_free_typevars(bpara);
                     if (!afree && !bfree && !jl_types_equal(apara, bpara))
                         return 0;
-                    if (type_morespecific_(apara, bpara, a0, b0, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
+                    if (type_morespecific_(apara, bpara, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
                         ascore += 1;
-                    else if (type_morespecific_(bpara, apara, b0, a0, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
+                    else if (type_morespecific_(bpara, apara, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
                         bscore += 1;
-                    else if (eq_msp(apara, bpara, a0, b0, env)) {
+                    else if (eq_msp(apara, bpara, env)) {
                         if (!afree && bfree)
                             ascore += 1;
                         else if (afree && !bfree)
@@ -13162,13 +13188,13 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
     if (jl_is_typevar(a)) {
         if (jl_is_typevar(b)) {
             return (( type_morespecific_((jl_value_t*)((jl_tvar_t*)a)->ub,
-                                         (jl_value_t*)((jl_tvar_t*)b)->ub, a0, b0, 0, env) &&
+                                         (jl_value_t*)((jl_tvar_t*)b)->ub, 0, env) &&
                      !type_morespecific_((jl_value_t*)((jl_tvar_t*)a)->lb,
-                                         (jl_value_t*)((jl_tvar_t*)b)->lb, a0, b0, 0, env)) ||
+                                         (jl_value_t*)((jl_tvar_t*)b)->lb, 0, env)) ||
                     ( type_morespecific_((jl_value_t*)((jl_tvar_t*)b)->lb,
-                                         (jl_value_t*)((jl_tvar_t*)a)->lb, b0, a0, 0, env) &&
+                                         (jl_value_t*)((jl_tvar_t*)a)->lb, 0, env) &&
                      !type_morespecific_((jl_value_t*)((jl_tvar_t*)b)->ub,
-                                         (jl_value_t*)((jl_tvar_t*)a)->ub, b0, a0, 0, env)));
+                                         (jl_value_t*)((jl_tvar_t*)a)->ub, 0, env)));
         }
         if (!jl_is_type(b))
             return 0;
@@ -13177,7 +13203,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                 return 1;
             if (!jl_has_free_typevars(b))
                 return 0;
-            if (eq_msp(((jl_tvar_t*)a)->ub, b, a0, b0, env))
+            if (eq_msp(((jl_tvar_t*)a)->ub, b, env))
                 return num_occurs((jl_tvar_t*)a, env) >= 2;
         }
         else {
@@ -13186,7 +13212,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                 num_occurs((jl_tvar_t*)a, env) >= 2)
                 return 1;
         }
-        return type_morespecific_(((jl_tvar_t*)a)->ub, b, a0, b0, 0, env);
+        return type_morespecific_(((jl_tvar_t*)a)->ub, b, 0, env);
     }
     if (jl_is_typevar(b)) {
         if (!jl_is_type(a))
@@ -13195,21 +13221,21 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
             if (((jl_tvar_t*)b)->ub == jl_bottom_type)
                 return 0;
             if (jl_has_free_typevars(a)) {
-                if (type_morespecific_(a, ((jl_tvar_t*)b)->ub, a0, b0, 0, env))
+                if (type_morespecific_(a, ((jl_tvar_t*)b)->ub, 0, env))
                     return 1;
-                if (eq_msp(a, ((jl_tvar_t*)b)->ub, a0, b0, env))
+                if (eq_msp(a, ((jl_tvar_t*)b)->ub, env))
                     return num_occurs((jl_tvar_t*)b, env) < 2;
                 return 0;
             }
             else {
                 if (obviously_disjoint(a, ((jl_tvar_t*)b)->ub, 1))
                     return 0;
-                if (type_morespecific_(((jl_tvar_t*)b)->ub, a, b0, a0, 0, env))
+                if (type_morespecific_(((jl_tvar_t*)b)->ub, a, 0, env))
                     return 0;
                 return 1;
             }
         }
-        return type_morespecific_(a, ((jl_tvar_t*)b)->ub, a0, b0, 0, env);
+        return type_morespecific_(a, ((jl_tvar_t*)b)->ub, 0, env);
     }
 
     if (jl_is_unionall(a)) {
@@ -13223,7 +13249,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
 }
 ```
 -/
-def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
+def typeMorespecific_ (n : Nat) (T : Types) (a b : Val) (invariant : Bool)
     (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
@@ -13237,30 +13263,29 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       let akind := vaTupleKind a
       let bkind := vaTupleKind b
       if akind == .bound && bkind.rank < VarargKind.bound.rank then
-        let ans ← argsMorespecificFix1 n T a b a0 b0 false env
+        let ans ← argsMorespecificFix1 n T a b false env
         if ans == some true then
           return true
       if bkind == .bound && akind.rank < VarargKind.bound.rank then
-        let ans ← argsMorespecificFix1 n T b a b0 a0 true env
+        let ans ← argsMorespecificFix1 n T b a true env
         if ans == some false then
           return false
-      return ← tupleMorespecific n T a b a0 b0 invariant env
+      return ← tupleMorespecific n T a b invariant env
     if !invariant then
       if a == anyType then return false
       if b == anyType && !a.isTypevar then return true
     if let .union ua ub := a then
-      if let .unionall id nm lb ubVar body := b then
-        let var := Val.typevar id nm lb ubVar
-        let occ ← countOccurs n body var
-        return ← typeMorespecific_ n T a body a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
-      if ← subMsp n T b a a0 env then
+      if b.isUnionall then
+        let (body, env) ← handleUnionall n T (subOps n T) b env
+        return ← typeMorespecific_ n T a body invariant env
+      if ← subMsp n T b a env then
         return false
-      let mspUa ← typeMorespecific_ n T ua b a0 b0 invariant env
-      let mspUb ← if mspUa then pure true else typeMorespecific_ n T ub b a0 b0 invariant env
+      let mspUa ← typeMorespecific_ n T ua b invariant env
+      let mspUb ← if mspUa then pure true else typeMorespecific_ n T ub b invariant env
       if mspUb then
         if let .union va vb := b then
-          let mspVa ← typeMorespecific_ n T va a b0 a0 invariant env
-          let mspVb ← if mspVa then pure true else typeMorespecific_ n T vb a b0 a0 invariant env
+          let mspVa ← typeMorespecific_ n T va a invariant env
+          let mspVb ← if mspVa then pure true else typeMorespecific_ n T vb a invariant env
           if mspVb then
             return false
         return true
@@ -13272,22 +13297,21 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       if tp0a.isTypevar then
         let ub := tp0a.tvUb
         if isKind b then
-          if !(← subMsp n T anyType ub b0 env) then
+          if !(← subMsp n T anyType ub env) then
             return true
       else if tp0a == .bottom then
-        if ← subMsp n T b typeType typeType env then
+        if ← subMsp n T b typeType env then
           return true
       else if isKind b then
         return true
     if let .union ua ub := b then
-      if let .unionall id nm lb ubVar body := a then
-        let var := Val.typevar id nm lb ubVar
-        let occ ← countOccurs n body var
-        return ← typeMorespecific_ n T body b a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
-      let mspUa ← typeMorespecific_ n T a ua a0 b0 invariant env
-      let mspUb ← if mspUa then pure true else typeMorespecific_ n T a ub a0 b0 invariant env
+      if a.isUnionall then
+        let (body, env) ← handleUnionall n T (subOps n T) a env
+        return ← typeMorespecific_ n T body b invariant env
+      let mspUa ← typeMorespecific_ n T a ua invariant env
+      let mspUb ← if mspUa then pure true else typeMorespecific_ n T a ub invariant env
       if mspUb then
-        return !(← typeMorespecific_ n T b a b0 a0 invariant env)
+        return !(← typeMorespecific_ n T b a invariant env)
       return false
     if a.isSomeType && b.isSomeType then
       let apara := a.someTypeT
@@ -13297,19 +13321,19 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       if !afree && !bfree then
         if !(← jlTypesEqual n T apara bpara) then
           return false
-      if ← typeMorespecific_ n T apara bpara a0 b0 true env then
+      if ← typeMorespecific_ n T apara bpara true env then
         if apara.isTypevar || !afree || bfree then
           return true
-      if ← typeMorespecific_ n T bpara apara b0 a0 true env then
+      if ← typeMorespecific_ n T bpara apara true env then
         if bpara.isTypevar || !bfree || afree then
           return false
-      if ← eqMsp n T apara bpara a0 b0 env then
+      if ← eqMsp n T apara bpara env then
         return !afree && bfree
       return false
     if isKind a && b.isTypeeq && !invariant then
       let tp0b := b.someTypeT
       if tp0b.isTypevar then
-        if ← subMsp n T anyType tp0b.tvUb b0 env then
+        if ← subMsp n T anyType tp0b.tvUb env then
           return true
     if a.isDatatype && b.isDatatype then
       if a == typeofbottomType && (isKindOrAnytype b || b.isTypeeq) then
@@ -13327,7 +13351,7 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
               return true
             let tp0 := b.someTypeT
             if tp0.isTypevar then
-              if ← subMsp n T anyType tp0.tvUb b0 env then
+              if ← subMsp n T anyType tp0.tvUb env then
                 return true
           let np := tta.nparams
           let mut ascore : Nat := 0
@@ -13344,14 +13368,14 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
             if !afree && !bfree then
               if !(← jlTypesEqual n T apara bpara) then
                 return false
-            let mspAB ← typeMorespecific_ n T apara bpara a0 b0 true env
+            let mspAB ← typeMorespecific_ n T apara bpara true env
             if mspAB && (apara.isTypevar || !afree || bfree) then
               ascore := ascore + 1
             else
-              let mspBA ← typeMorespecific_ n T bpara apara b0 a0 true env
+              let mspBA ← typeMorespecific_ n T bpara apara true env
               if mspBA && (bpara.isTypevar || !bfree || afree) then
                 bscore := bscore + 1
-              else if ← eqMsp n T apara bpara a0 b0 env then
+              else if ← eqMsp n T apara bpara env then
                 if !afree && bfree then
                   ascore := ascore + 1
                 else if afree && !bfree then
@@ -13380,17 +13404,17 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       return false
     if a.isTypevar then
       if b.isTypevar then
-        let ubAB ← typeMorespecific_ n T a.tvUb b.tvUb a0 b0 false env
+        let ubAB ← typeMorespecific_ n T a.tvUb b.tvUb false env
         let branch1 ←
           if ubAB then
-            pure (!(← typeMorespecific_ n T a.tvLb b.tvLb a0 b0 false env))
+            pure (!(← typeMorespecific_ n T a.tvLb b.tvLb false env))
           else
             pure false
         if branch1 then
           return true
-        let lbBA ← typeMorespecific_ n T b.tvLb a.tvLb b0 a0 false env
+        let lbBA ← typeMorespecific_ n T b.tvLb a.tvLb false env
         if lbBA then
-          return !(← typeMorespecific_ n T b.tvUb a.tvUb b0 a0 false env)
+          return !(← typeMorespecific_ n T b.tvUb a.tvUb false env)
         return false
       if !b.isType then
         return false
@@ -13399,13 +13423,13 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
           return true
         if !b.hasFreeTypevars then
           return false
-        if ← eqMsp n T a.tvUb b a0 b0 env then
+        if ← eqMsp n T a.tvUb b env then
           return numOccurs a env ≥ 2
       else
         -- need `{T,T} where T` more specific than `{Any, Any}`
         if b == anyType && a.tvUb == anyType && numOccurs a env ≥ 2 then
           return true
-      return ← typeMorespecific_ n T a.tvUb b a0 b0 false env
+      return ← typeMorespecific_ n T a.tvUb b false env
     if b.isTypevar then
       if !a.isType then
         return true
@@ -13413,32 +13437,30 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
         if b.tvUb == .bottom then
           return false
         if a.hasFreeTypevars then
-          if ← typeMorespecific_ n T a b.tvUb a0 b0 false env then
+          if ← typeMorespecific_ n T a b.tvUb false env then
             return true
-          if ← eqMsp n T a b.tvUb a0 b0 env then
+          if ← eqMsp n T a b.tvUb env then
             return numOccurs b env < 2
           return false
         else
           if ← obviouslyDisjoint n T a b.tvUb true then
             return false
-          if ← typeMorespecific_ n T b.tvUb a b0 a0 false env then
+          if ← typeMorespecific_ n T b.tvUb a false env then
             return false
           return true
-      return ← typeMorespecific_ n T a b.tvUb a0 b0 false env
-    if let .unionall id nm lb ubVar body := a then
-      let var := Val.typevar id nm lb ubVar
-      let occ ← countOccurs n body var
-      return ← typeMorespecific_ n T body b a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
-    if let .unionall id nm lb ubVar body := b then
-      let var := Val.typevar id nm lb ubVar
-      let occ ← countOccurs n body var
-      return ← typeMorespecific_ n T a body a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
+      return ← typeMorespecific_ n T a b.tvUb false env
+    if a.isUnionall then
+      let (body, env) ← handleUnionall n T (subOps n T) a env
+      return ← typeMorespecific_ n T body b invariant env
+    if b.isUnionall then
+      let (body, env) ← handleUnionall n T (subOps n T) b env
+      return ← typeMorespecific_ n T a body invariant env
     return false
 end
 
 /-- `jl_type_morespecific`
 
-Julia source: src/subtype.c:7864-7875 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7856-7867 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_type_morespecific(jl_value_t *a, jl_value_t *b)
 {
@@ -13450,7 +13472,7 @@ JL_DLLEXPORT int jl_type_morespecific(jl_value_t *a, jl_value_t *b)
         return 0;
     if (jl_subtype(a, b))
         return 1;
-    return type_morespecific_(a, b, a, b, 0, NULL);
+    return type_morespecific_(a, b, 0, NULL);
 }
 ```
 -/
@@ -13463,26 +13485,26 @@ def jlTypeMorespecific (n : Nat) (T : Types) (a b : Val) : CM Bool := do
     return false
   if ← jlSubtype n T a b then
     return true
-  typeMorespecific_ n T a b a b false []
+  typeMorespecific_ n T a b false []
 
 /-- `jl_type_morespecific_no_subtype`
 
-Julia source: src/subtype.c:7877-7880 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7869-7872 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_type_morespecific_no_subtype(jl_value_t *a, jl_value_t *b)
 {
-    return type_morespecific_(a, b, a, b, 0, NULL);
+    return type_morespecific_(a, b, 0, NULL);
 }
 ```
 -/
 def jlTypeMorespecificNoSubtype (n : Nat) (T : Types) (a b : Val) : CM Bool :=
-  typeMorespecific_ n T a b a b false []
+  typeMorespecific_ n T a b false []
 
 /-- `jl_method_morespecific`: equivalent to `jl_type_morespecific` of the signatures, except that
 more recent methods (`maPrimaryWorld > mbPrimaryWorld`) are more specific iff the method signatures
 are type-equal.
 
-Julia source: src/subtype.c:7884-7900 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7876-7892 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_method_morespecific(jl_method_t *ma, jl_method_t *mb)
 {
@@ -13499,7 +13521,7 @@ JL_DLLEXPORT int jl_method_morespecific(jl_method_t *ma, jl_method_t *mb)
     }
     if (jl_subtype(a, b))
         return 1;
-    return type_morespecific_(a, b, a, b, 0, NULL);
+    return type_morespecific_(a, b, 0, NULL);
 }
 ```
 -/
@@ -13517,6 +13539,6 @@ def jlMethodMorespecific (n : Nat) (T : Types) (maSig : Val) (maPrimaryWorld : N
     return false
   if ← jlSubtype n T a b then
     return true
-  typeMorespecific_ n T a b a b false []
+  typeMorespecific_ n T a b false []
 
 end JuliaLean.C

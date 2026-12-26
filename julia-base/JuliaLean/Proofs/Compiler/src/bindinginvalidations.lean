@@ -45,7 +45,8 @@ def GlobalrefScan : Prop :=
   (∀ (c : CIR) (b : Nat), scanEdgeList c b = true ↔
     ∃ es, c.edges = some es ∧ ∃ e ∈ es.toList, (match e with | .binding b' => b' = b | _ => False)) ∧
   (∀ (p : Partition) (leafKind : Nat), exportAffectingPartitionFlags p leafKind =
-    (leafKind % 16 == 7, leafKind % 16 == 9 || leafKind % 16 == 7 || leafKind % 16 == 10,
+    (leafKind % 16 == 7, leafKind % 16 == 9 || leafKind % 16 == 7 || leafKind % 16 == 10 ||
+       (leafKind % 16 == 12 || leafKind % 16 == 13),
      p.kind &&& 0x10 != 0, p.kind &&& 0x20 != 0))
 
 theorem foreachUse_eq {m : Type → Type} [Monad m] [LawfulMonad m] (visit : Nat → m Unit) :
@@ -123,7 +124,8 @@ theorem gr_spec : GlobalrefScan := by
   · intro p leafKind
     simp only [exportAffectingPartitionFlags, isSomeGuard, bindingKind, partitionMaskKind,
       partitionKindGuard, partitionKindFailed, partitionKindUndefConst, partitionFlagExported,
-      partitionFlagDeprecated]
+      partitionFlagDeprecated, isSomeCyclicImported, partitionKindCyclicExplicit,
+      partitionKindCyclicImported]
     rw [show (0x0f : Nat) = 2 ^ 4 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod]
 
 /-- `invalidate_code_for_globalref!(gr::GlobalRef, ...)` is the `Binding` method on
@@ -140,21 +142,65 @@ theorem gr_forwards : GlobalRefForwards := by
   unfold invalidateCodeForGlobalrefGR
   simp only [liftE, StateT.run, bind, StateT.bind, StateT.lift, Except.bind, pure, Except.pure, hc]
 
-/-- When a binding change leaves `binding_access_key` of the leaf partition and the export-affecting flags unchanged, `invalidate_code_for_globalref!` invalidates nothing, changes nothing and visits no other binding (precision: no needless invalidation). -/
+/-- The start of `invalidate_code_for_globalref!` has nothing to resolve again: the new partition is
+the old one, or is not an explicit import, or its source is not an implicit partition of the old
+world. -/
+def NoSourceToReresolve (b nmw fuel : Nat) (ib nb : Partition) (s : RS Workspace) : Prop :=
+  nb.pid = ib.pid ∨ isSomeExplicitImported (bindingKind nb.kind) = false ∨
+  ∃ sb src, (importSource (W := Workspace) nmw fuel b nb).run s = .ok ((sb, src), s) ∧
+    (isSomeImplicit (bindingKind src.kind) && decide (src.minWorld ≤ nmw)) = false
+
+/-- When a binding change leaves `binding_access_key` of the leaf partition and the export-affecting
+flags unchanged, `invalidate_code_for_globalref!` invalidates nothing, changes nothing and visits no
+other binding (precision: no needless invalidation). Two cases are excluded because Julia does more
+there on purpose (JuliaLang/julia#65955): a new import whose source must be resolved again, and an
+old leaf that was a cyclic import and is now another binding. -/
 def InvalidateCodeForGlobalrefNoChange : Prop :=
   ∀ (O : Oracle) (BO : BindingInvalidationOracle) (fuel b nmw : Nat) (ib nb : Partition)
     (visited : Option (List Nat)) (s : RS Workspace) (ik nk : Nat),
     BO.leafKind b ib nmw = .ok ik → BO.leafKind b nb (nmw + 1) = .ok nk →
     BO.accessKeyChanged b ib nb nmw = .ok false →
     exportAffectingPartitionFlags ib ik = exportAffectingPartitionFlags nb nk →
+    NoSourceToReresolve b nmw (fuel + 1) ib nb s →
+    (isSomeCyclicImported (bindingKind ik) = true →
+      ∃ l, BO.leafBinding b ib nmw = .ok l ∧ BO.leafBinding b nb (nmw + 1) = .ok l) →
     (invalidateCodeForGlobalref O BO (fuel + 1) b ib nb nmw visited).run s = .ok (visited, s)
 
 theorem icg_noop : InvalidateCodeForGlobalrefNoChange := by
-  intro O BO fuel b nmw ib nb visited s ik nk h1 h2 hk he
+  intro O BO fuel b nmw ib nb visited s ik nk h1 h2 hk he hsrc hcyc
   have step : ∀ {α β : Type} (a : α) (f : α → RM Workspace β),
       (StateT.lift (Except.ok a) >>= f).run s = (f a).run s := fun _ _ => rfl
-  simp only [invalidateCodeForGlobalref, liftE, h1, h2, hk, step, he, bne_self_eq_false]
-  rfl
+  have tail : ∀ {α β : Type} (x : RM Workspace α) (a : α) (f : α → RM Workspace β),
+      x.run s = .ok (a, s) → (x >>= f).run s = (f a).run s := by
+    intro α β x a f hx
+    simp only [StateT.run] at hx
+    simp only [StateT.run, bind, StateT.bind, Except.bind, hx]
+  unfold invalidateCodeForGlobalref
+  by_cases hg : (nb.pid != ib.pid && isSomeExplicitImported (bindingKind nb.kind)) = true
+  · obtain ⟨sb, src, hrun, hno⟩ : ∃ sb src,
+        (importSource (W := Workspace) nmw (fuel + 1) b nb).run s = .ok ((sb, src), s) ∧
+        (isSomeImplicit (bindingKind src.kind) && decide (src.minWorld ≤ nmw)) = false := by
+      rcases hsrc with h | h | h
+      · simp [h] at hg
+      · simp [h] at hg
+      · exact h
+    simp only [hg, if_true, bind_assoc]
+    rw [tail _ _ _ hrun]
+    simp only [hno, Bool.false_eq_true, if_false, liftE, h1, h2, hk, step, he, bne_self_eq_false]
+    cases hc : isSomeCyclicImported (bindingKind ik) with
+    | false => rfl
+    | true =>
+      obtain ⟨l, hl1, hl2⟩ := hcyc hc
+      simp only [if_true, hl1, hl2, bind_assoc, step, bne_self_eq_false]
+      rfl
+  · rw [Bool.not_eq_true] at hg
+    simp only [hg, Bool.false_eq_true, if_false, liftE, h1, h2, hk, step, he, bne_self_eq_false]
+    cases hc : isSomeCyclicImported (bindingKind ik) with
+    | false => rfl
+    | true =>
+      obtain ⟨l, hl1, hl2⟩ := hcyc hc
+      simp only [if_true, hl1, hl2, bind_assoc, step, bne_self_eq_false]
+      rfl
 
 def NoChangeAndForwards : Prop := InvalidateCodeForGlobalrefNoChange ∧ GlobalRefForwards
 theorem noChangeAndForwards : NoChangeAndForwards := ⟨icg_noop, gr_forwards⟩
@@ -494,7 +540,7 @@ def entries : List Entry := [
     notes := "The model takes each statement of the CodeInfo with what the scans read: its own binding when it is a GlobalRef, and the values its userefs yield. The difftest builds them with the pinned userefs and tallies any GlobalRef statement with uses (stmt:globalref-with-uses, expected 0)." },
   { id := "compiler-bi-no-change-no-invalidation", juliaFile := "Compiler/src/bindinginvalidations.jl",
     juliaFns := ["invalidate_code_for_globalref!(gr::GlobalRef, invalidated_bpart::Core.BindingPartition, new_bpart::Core.BindingPartition, new_max_world::UInt)"],
-    statement := "When a binding change leaves binding_access_key of the leaf partition and the export-affecting flags unchanged, invalidate_code_for_globalref! invalidates nothing, changes nothing and visits no other binding; the GlobalRef method is the Binding method on convert(Core.Binding, gr), which is gr.binding.",
+    statement := "When a binding change leaves binding_access_key of the leaf partition and the export-affecting flags unchanged, invalidate_code_for_globalref! invalidates nothing, changes nothing and visits no other binding, unless the new partition is an import whose source must be resolved again or the old leaf was a cyclic import and is now another binding (Julia does more in these two cases on purpose, JuliaLang/julia#65955); the GlobalRef method is the Binding method on convert(Core.Binding, gr), which is gr.binding.",
     source := "comment Compiler/src/bindinginvalidations.jl:101-103 (if this information does not change, we do not need to invalidate any code), :182-183 and base/runtime_internals.jl:293",
     status := .proven, prop := ``NoChangeAndForwards, thm := some ``noChangeAndForwards,
     notes := "The runtime queries (walk_binding_partition with binding_access_key, the backedge lists, jl_maybe_reresolve_implicit) are an oracle and are not difftested. What the Binding method does when the key changes has no proven statement (its row is todo)." },

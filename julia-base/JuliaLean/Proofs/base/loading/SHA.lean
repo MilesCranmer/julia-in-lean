@@ -151,7 +151,7 @@ propagates the primitive error, preserves the requested prefix and performs
 all applicable unlock attempts; IOContext forwarding preserves stream identity.
 The sole input condition is the source NTuple field invariant.
 Julia source: base/loading.jl:120-144; base/strings/util.jl:1289-1294,1329-1334;
-base/strings/io.jl:42-54 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+base/strings/io.jl:42-54 @ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrintCorrect : Prop :=
   ∀ (kind : Kind) (hash : SHA kind.width) (io : JIO Nat Unit) (failures : List Nat),
     hash.bytes.length = kind.width →
@@ -215,7 +215,7 @@ assumed allocator correctness law. The only hypotheses restore the generated
 NTuple{20/32,UInt8} field invariant. Runtime allocation decisions at all sizes
 are quantified freely; the expected 40/64-byte request is mathematical.
 Julia source: base/loading.jl:120-143; base/strings/util.jl:1292-1297,1319-1330;
-base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+base/strings/string.jl:166-167 @ 66a914b83c971861d1ff169732955a965a517586. -/
 def StringCorrect : Prop :=
   ∀ (allocation : Nat → StringAllocationOutcome) (initial : Nat → JuliaLean.base.pointer.Byte)
       (n : Nat) (hash : SHA n),

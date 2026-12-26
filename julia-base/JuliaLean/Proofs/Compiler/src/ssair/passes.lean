@@ -2,7 +2,7 @@ import JuliaLean.Registry.Types
 import JuliaLean.Proofs.Compiler.src.ssair.passes.Refuted
 import JuliaLean.Proofs.Compiler.src.ssair.passes.Number
 import JuliaLean.Proofs.Compiler.src.ssair.passes.Mutable
-import JuliaLean.Proofs.Compiler.src.ssair.passes.LiftingBounded
+import JuliaLean.Proofs.Compiler.src.ssair.passes.AdceBounded
 import JuliaLean.Proofs.Compiler.src.ssair.passes.Types
 
 /-! The properties of `cfg_simplify!`, for the pinned code and for the fix of JuliaLang/julia#66136, of

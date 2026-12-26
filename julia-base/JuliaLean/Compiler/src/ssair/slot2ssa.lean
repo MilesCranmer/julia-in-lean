@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.domtree
 
 /-!
 Source-mirrored model of `Compiler/src/ssair/slot2ssa.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a: the slot def/use scan, `compute_live_ins`,
+66a914b83c971861d1ff169732955a965a517586: the slot def/use scan, `compute_live_ins`,
 `iterated_dominance_frontier` (with the binary heap of `Compiler/src/ssair/heap.jl`),
 `construct_ssa!` (phi and `PhiC` placement, the renaming walk, upsilon and `π` insertion, the
 deletion of unreachable code and the conversion to `IRCode` form), the slot fixup helpers, and
@@ -463,7 +463,7 @@ def searchsortedfirstLe (v : Array Int) (x : Int) : JM Int :=
 
 /-- `block_for_inst(cfg, inst)`
 
-Julia source: Compiler/src/ssair/ir.jl:36-38, 44 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/ir.jl:36-38, 44 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function block_for_inst(index::Vector{Int}, inst::Int)
     return searchsortedfirst(index, inst, lt=(<=))

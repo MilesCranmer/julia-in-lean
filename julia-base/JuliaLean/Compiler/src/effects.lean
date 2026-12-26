@@ -22,7 +22,7 @@ modulo `2^n`, and `x % UInt32` of a `UInt8` is `x.toUInt32` (zero extension). Ev
 here is by a constant below the width, where Lean's `<<<`/`>>>` (shift modulo the width) and
 Julia's `<<`/`>>` agree. `Bool % UInt32` is `0` or `1`.
 
-All sources are at master `fde6b21ac586989298989da029d63d1825c4ae6a`.
+All sources are at master `66a914b83c971861d1ff169732955a965a517586`.
 -/
 
 namespace JuliaLean.Compiler

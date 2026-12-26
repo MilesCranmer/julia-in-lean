@@ -20,11 +20,6 @@ open JuliaLean.Registry
 
 /-- Registry entries of `Compiler/src/typeutils.jl`. -/
 def entries : List Entry := [
-  { id := "compiler-unionsplit-istypedatatype", juliaFile := "Compiler/src/typeutils.jl",
-    juliaFns := ["isTypeDataType(@nospecialize t)"],
-    statement := "isTypeDataType(t) holds exactly for DataTypes that are not Type{T}/TypeEgal{T}, not typeof(Union{}) and not Tuples.",
-    source := "comments Compiler/src/typeutils.jl:23-30",
-    status := .proven, prop := ``IsTypeDataTypeSpec, thm := some ``isTypeDataTypeSpec_proven },
   { id := "compiler-unionsplit-has-extended-info", juliaFile := "Compiler/src/typeutils.jl",
     juliaFns := ["has_extended_info(@nospecialize x)"],
     statement := "has_extended_info(x) is false exactly for a native type other than Type{T} and for a Vararg, and true for every other lattice element.",

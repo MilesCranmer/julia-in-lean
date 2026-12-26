@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/stmtinfo.jl (JuliaLean/Compiler/src/
-# stmtinfo.lean) against Julia fde6b21ac586989298989da029d63d1825c4ae6a.
+# stmtinfo.lean) against Julia 66a914b83c971861d1ff169732955a965a517586.
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/edges.jl --cases 30000 --seed 1
@@ -24,6 +24,10 @@
 #   seed 2, 30000 cases: AGREE 30000/30000
 #   seed 3, 30000 cases: AGREE 30000/30000
 # Run again on the same day with the final model, same seeds: the same result.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 30000 cases: AGREE 30000/30000
+#   seed 2, 30000 cases: AGREE 30000/30000
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

@@ -6,7 +6,7 @@ Properties of `Compiler/src/ssair/EscapeAnalysis.jl` (the `EscapeInfo` lattice, 
 queries, the `ignore_*` constructors and the interprocedural summaries). The model is
 `JuliaLean/Compiler/src/ssair/EscapeAnalysis.lean`.
 
-What the optimizer reads at fde6b21ac586: `has_no_escape` and `getaliases` on the result of
+What the optimizer reads at 66a914b83c97: `has_no_escape` and `getaliases` on the result of
 `analyze_escapes` for finalizer inlining (`Compiler/src/ssair/passes.jl:1873-1878`), and
 `has_no_escape(ignore_argescape(x))` for the `:effect_free` refinement
 (`Compiler/src/optimize.jl:853-874`); the `ArgEscapeCache` summaries feed `escape_invoke!` in
@@ -17,13 +17,12 @@ reports less escape than either argument) and along `⊑ₑ`. Those are proven b
 every constructor, by an exact join law where one holds, and, for the `Liveness` queries, by
 the effect of an in-place `push!`. `⊔ₑ` is described field by field (`compiler-escape-join-exact`)
 and `==` exactly (`compiler-escape-eq-sets`); from these the join is commutative, idempotent and
-absorbing up to `==`, and an upper bound in `⊑ₑ` apart from the zero-field case. The order `⊑ₑ`
-is reflexive and respects `==`, but it is not transitive, it disagrees with `⊔ₑ` and it is not an
-upper-bound order for `⊔ₑ`; `⊑ₑ` is reached in the analysis only through `has_all_escape`
-(`⊤ ⊑ₑ x`), which stops at the fast path, so these have no effect on the optimizer.
+absorbing up to `==`, and an upper bound in `⊑ₑ`. The order `⊑ₑ` is reflexive and transitive,
+respects `==` and agrees with `⊔ₑ`. `⊑ₑ` is reached in the analysis only through
+`has_all_escape` (`⊤ ⊑ₑ x`), which stops at the fast path.
 
 Sections: helper lemmas on the set and heap encodings; `⊑ₑ` and `⊔ₑ` case lemmas; the query
-lemmas; constructors and summaries; refutations; the registry entries.
+lemmas; constructors and summaries; the laws of `⊑ₑ`; the registry entries.
 -/
 
 namespace JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis
@@ -1028,11 +1027,11 @@ theorem eqE_of (h : Heap) (x y : EscapeInfo) (ha : x.analyzed = y.analyzed) (hr 
 section
 open JuliaLean.Compiler.ssair
 
-/-- What the `AliasInfo` part of `⊑ₑ` accepts (sufficient form). -/
+/-- What the `AliasInfo` part of `⊑ₑ` accepts. -/
 def AliasLe : AliasInfo → AliasInfo → Prop
   | .bool b, ya => b = true → ya = .bool true
   | .indexable xs, .indexable ys => xs.length ≤ ys.length ∧ ∀ i k, k ∈ xs.getD i [] → k ∈ ys.getD i []
-  | .indexable xs, .unindexable y => xs ≠ [] ∧ ∀ i k, k ∈ xs.getD i [] → k ∈ y
+  | .indexable xs, .unindexable y => ∀ i k, k ∈ xs.getD i [] → k ∈ y
   | .indexable _, .bool b => b = true
   | .unindexable x, .unindexable y => ∀ k, k ∈ x → k ∈ y
   | .unindexable _, .bool b => b = true
@@ -1054,17 +1053,37 @@ theorem zip_all_subset (xs ys : List AInfo) (hl : xs.length ≤ ys.length)
       exact ⟨ainfo_subset_of a b (fun k m => by simpa using H 0 k (by simpa using m)),
         ih bs (by simp at hl; omega) (fun i k m => by simpa using H (i + 1) k (by simpa using m))⟩
 
-theorem aget_last (xs : List AInfo) (hne : xs ≠ []) :
-    aget xs.toArray (xs.length : Int) = .ok (xs.getD (xs.length - 1) []) := by
-  have hpos : 0 < xs.length := List.length_pos_iff.mpr hne
-  unfold aget
-  have hc : 1 ≤ (xs.length : Int) ∧ ((xs.length : Int) - 1).toNat < xs.toArray.size := by
-    simp; omega
-  split
-  case isFalse hn => exact absurd hc hn
-  have e : ((xs.length : Int) - 1).toNat = xs.length - 1 := by omega
-  simp only [e, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega : xs.length - 1 < xs.length)]
-  simp [pure, Except.pure]
+theorem all_subset_iff (xs : List AInfo) (y : AInfo) :
+    (xs.all fun xi => IntSet.subset xi y) = true ↔ ∀ i k, k ∈ xs.getD i [] → k ∈ y := by
+  simp only [List.all_eq_true, intset_subset, intset_mem]
+  constructor
+  · intro H i k m
+    by_cases hi : i < xs.length
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi] at m
+      exact H _ (List.getElem_mem hi) k m
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)] at m
+      simp at m
+  · intro H xi hxi k m
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hxi
+    exact H i k (by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; exact m)
+
+theorem zip_all_subset_imp (xs ys : List AInfo) (hl : xs.length ≤ ys.length)
+    (H : ((xs.zip ys).all fun (p : AInfo × AInfo) => IntSet.subset p.1 p.2) = true) :
+    ∀ i k, k ∈ xs.getD i [] → k ∈ ys.getD i [] := by
+  induction xs generalizing ys with
+  | nil => intro i k m; simp at m
+  | cons a as ih =>
+    cases ys with
+    | nil => simp at hl
+    | cons b bs =>
+      simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at H
+      intro i k m
+      cases i with
+      | zero =>
+        have := (intset_subset a b).1 H.1 k
+        simp only [intset_mem] at this
+        simpa using this (by simpa using m)
+      | succ i => simpa using ih bs (by simp at hl; omega) H.2 i k (by simpa using m)
 
 theorem sqsub_of (h : Heap) (x y : EscapeInfo) (t1 : isTop y = false) (t2 : isTop x = false)
     (t3 : isBot x = false)
@@ -1111,10 +1130,89 @@ theorem sqsub_of (h : Heap) (x y : EscapeInfo) (t1 : isTop y = false) (t2 : isTo
   · rename_i xs ys
     simp only [gt_iff_lt, Nat.not_lt.mpr hal.1, ite_false, zip_all_subset xs ys hal.1 hal.2]; rfl
   · rename_i xs y
-    rw [aget_last xs hal.1]
-    simp only [bind, Except.bind, ainfo_subset_of _ _ (hal.2 _), Bool.not_true, Bool.false_eq_true, ite_false]; rfl
+    simp only [(all_subset_iff xs y).2 hal, Bool.not_true, Bool.false_eq_true, ite_false]; rfl
   · rename_i x c; subst hal; rfl
   · rename_i a b; simp only [ainfo_subset_of a b hal, Bool.not_true, Bool.false_eq_true, ite_false]; rfl
+
+theorem sqsub_alias (h : Heap) (x y : EscapeInfo) (t1 : isTop y = false) (t2 : isTop x = false)
+    (t3 : isBot x = false) (H : sqsub h x y = .ok true) : AliasLe x.alias y.alias := by
+  unfold sqsub at H
+  simp only [t1, t2, t3, Bool.false_eq_true, ite_false] at H
+  generalize x.alias = xa at H ⊢
+  generalize y.alias = ya at H ⊢
+  -- When the alias test fails, every path returns `false`.
+  cases xa with
+  | bool b =>
+    intro hb; subst hb
+    cases c : (ya == AliasInfo.bool true)
+    · exfalso
+      simp only [Bool.true_and, bne, c, Bool.not_false, ite_true] at H
+      revert H
+      repeat' split
+      all_goals simp [pure, Except.pure]
+    · simpa using c
+  | indexable xs =>
+    cases ya with
+    | bool b =>
+      cases b
+      · exfalso
+        simp only [Bool.not_false, ite_true] at H
+        revert H
+        repeat' split
+        all_goals simp [pure, Except.pure]
+      · rfl
+    | indexable ys =>
+      simp only [AliasLe]
+      by_cases c : xs.length > ys.length
+      · exfalso
+        simp only [c, ite_true] at H
+        revert H
+        repeat' split
+        all_goals simp [pure, Except.pure]
+      · refine ⟨by omega, zip_all_subset_imp xs ys (by omega) ?_⟩
+        cases c2 : ((xs.zip ys).all fun (p : AInfo × AInfo) => IntSet.subset p.1 p.2)
+        · exfalso
+          simp only [c, c2, ite_false, Bool.not_false, ite_true] at H
+          revert H
+          repeat' split
+          all_goals simp [pure, Except.pure]
+        · rfl
+    | unindexable y =>
+      refine (all_subset_iff xs y).1 ?_
+      cases c : (xs.all fun xi => IntSet.subset xi y)
+      · exfalso
+        simp only [c, Bool.not_false, ite_true] at H
+        revert H
+        repeat' split
+        all_goals simp [pure, Except.pure]
+      · rfl
+  | unindexable x =>
+    cases ya with
+    | bool b =>
+      cases b
+      · exfalso
+        simp only [Bool.not_false, ite_true] at H
+        revert H
+        repeat' split
+        all_goals simp [pure, Except.pure]
+      · rfl
+    | indexable ys =>
+      exfalso
+      simp only at H
+      revert H
+      repeat' split
+      all_goals simp [pure, Except.pure]
+    | unindexable y =>
+      cases c : IntSet.subset x y
+      · exfalso
+        simp only [c, Bool.not_false, ite_true] at H
+        revert H
+        repeat' split
+        all_goals simp [pure, Except.pure]
+      · intro k m
+        have := (intset_subset x y).1 c k
+        simp only [intset_mem] at this
+        exact this m
 
 theorem sqsub_top_right (h : Heap) (x y : EscapeInfo) (t : isTop y = true) : sqsub h x y = .ok true := by
   unfold sqsub; simp [t]; rfl
@@ -1143,13 +1241,13 @@ theorem merge_false (xa ya : AliasInfo) (H : mergeAliasInfo xa ya = .bool false)
   | indexable xs => cases ya <;> (try (rename_i c; cases c)) <;> simp [mergeAliasInfo, alias_beq_bool]
   | unindexable x => cases ya <;> (try (rename_i c; cases c)) <;> simp [mergeAliasInfo, alias_beq_bool]
 
-theorem aliasLe_refl (a : AliasInfo) (hne : a ≠ .indexable []) : AliasLe a a := by
+theorem aliasLe_refl (a : AliasInfo) : AliasLe a a := by
   cases a with
   | bool b => intro hb; rw [hb]
   | indexable xs => exact ⟨Nat.le_refl _, fun _ _ m => m⟩
   | unindexable x => exact fun _ m => m
 
-theorem alias_le_left (xa ya r : AliasInfo) (H : AliasExact xa ya r) (hne : xa ≠ .indexable []) :
+theorem alias_le_left (xa ya r : AliasInfo) (H : AliasExact xa ya r) :
     AliasLe xa r := by
   cases xa with
   | bool b =>
@@ -1159,18 +1257,18 @@ theorem alias_le_left (xa ya r : AliasInfo) (H : AliasExact xa ya r) (hne : xa �
   | indexable xs =>
     cases ya with
     | bool d => cases d <;> simp only [AliasExact] at H <;> subst H
-                · exact aliasLe_refl _ hne
+                · exact aliasLe_refl _
                 · rfl
     | indexable ys =>
       obtain ⟨zs, rfl, hl, hm⟩ := H
       exact ⟨by rw [hl]; exact Nat.le_max_left _ _, fun i k m => (hm i k).2 (Or.inl m)⟩
     | unindexable y =>
       obtain ⟨z, rfl, hm⟩ := H
-      exact ⟨fun e => hne (by rw [e]), fun i k m => (hm k).2 (Or.inr ⟨i, m⟩)⟩
+      exact fun i k m => (hm k).2 (Or.inr ⟨i, m⟩)
   | unindexable x =>
     cases ya with
     | bool d => cases d <;> simp only [AliasExact] at H <;> subst H
-                · exact aliasLe_refl _ (by simp)
+                · exact aliasLe_refl _
                 · rfl
     | indexable ys =>
       obtain ⟨z, rfl, hm⟩ := H
@@ -1179,7 +1277,7 @@ theorem alias_le_left (xa ya r : AliasInfo) (H : AliasExact xa ya r) (hne : xa �
       obtain ⟨z, rfl, hm⟩ := H
       exact fun k m => (hm k).2 (Or.inl m)
 
-theorem alias_le_right (xa ya r : AliasInfo) (H : AliasExact xa ya r) (hne : ya ≠ .indexable []) :
+theorem alias_le_right (xa ya r : AliasInfo) (H : AliasExact xa ya r) :
     AliasLe ya r := by
   cases xa with
   | bool b =>
@@ -1189,7 +1287,7 @@ theorem alias_le_right (xa ya r : AliasInfo) (H : AliasExact xa ya r) (hne : ya 
       | bool d => cases d <;> simp only [AliasExact] at H <;> subst H
                   · intro c; cases c
                   · intro _; rfl
-      | _ => subst H; exact aliasLe_refl _ hne
+      | _ => subst H; exact aliasLe_refl _
     · simp only [AliasExact] at H; subst H
       cases ya with
       | bool d => intro _; rfl
@@ -1212,26 +1310,10 @@ theorem alias_le_right (xa ya r : AliasInfo) (H : AliasExact xa ya r) (hne : ya 
                 · intro _; rfl
     | indexable ys =>
       obtain ⟨z, rfl, hm⟩ := H
-      exact ⟨fun e => hne (by rw [e]), fun i k m => (hm k).2 (Or.inr ⟨i, m⟩)⟩
+      exact fun i k m => (hm k).2 (Or.inr ⟨i, m⟩)
     | unindexable y =>
       obtain ⟨z, rfl, hm⟩ := H
       exact fun k m => (hm k).2 (Or.inr m)
-
-theorem le_join (h h' : Heap) (z j : EscapeInfo) (hz : RefOk h z.live)
-    (hh : ∀ r, RefOk h r → RefOk h' r ∧ h'.get r = h.get r)
-    (tz : isTop z = false) (bz : isBot z = false)
-    (ha : z.analyzed = true → j.analyzed = true) (hr : z.returnEscape = true → j.returnEscape = true)
-    (ht : z.thrown = .top → j.thrown = .top)
-    (ht2 : j.thrown ≠ .top → ∀ k, z.thrown.elems.mem k = true → j.thrown.elems.mem k = true)
-    (hal : AliasLe z.alias j.alias)
-    (hl : z.live = .top → j.live = .top)
-    (hl2 : j.live ≠ .top → ∀ k, (h.get z.live).mem k = true → (h'.get j.live).mem k = true) :
-    sqsub h' z j = .ok true := by
-  cases tj : isTop j
-  · apply sqsub_of h' z j tj tz bz ha hr ht (fun _ c => ?_) hal hl (fun _ c => ?_)
-    · rw [intset_subset]; exact ht2 c
-    · rw [intset_subset, (hh _ hz).2]; exact hl2 c
-  · exact sqsub_top_right _ _ _ tj
 
 end
 
@@ -1552,40 +1634,183 @@ theorem sqsubRespectsEq_proven : SqsubRespectsEq := by
     · exact sqsub_bot_left _ _ _ bx
   · exact sqsub_top_right _ _ _ ty
 
-/-! ## Refutations -/
+/-! ## `⊑ₑ` is transitive and agrees with `⊔ₑ` -/
 
-def infoA (a : AliasInfo) : EscapeInfo := { noEscape with alias := a }
+theorem aliasLe_trans (a b c : AliasInfo) (H1 : AliasLe a b) (H2 : AliasLe b c) : AliasLe a c := by
+  cases a with
+  | bool x =>
+    intro hx
+    have hb := H1 hx; subst hb
+    exact H2 rfl
+  | indexable xs =>
+    cases b with
+    | bool y => simp only [AliasLe] at H1; subst H1; have := H2 rfl; subst this; rfl
+    | indexable ys =>
+      cases c with
+      | bool z => exact H2
+      | indexable zs => exact ⟨Nat.le_trans H1.1 H2.1, fun i k m => H2.2 i k (H1.2 i k m)⟩
+      | unindexable z => exact fun i k m => H2 i k (H1.2 i k m)
+    | unindexable y =>
+      cases c with
+      | bool z => exact H2
+      | indexable zs => exact H2.elim
+      | unindexable z => exact fun i k m => H2 k (H1 i k m)
+  | unindexable x =>
+    cases b with
+    | bool y => simp only [AliasLe] at H1; subst H1; have := H2 rfl; subst this; rfl
+    | indexable ys => exact H1.elim
+    | unindexable y =>
+      cases c with
+      | bool z => exact H2
+      | indexable zs => exact H2.elim
+      | unindexable z => exact fun k m => H2 k (H1 k m)
+
+/-- What `x ⊑ₑ y = true` says, field by field. -/
+def InfoLe (h : Heap) (x y : EscapeInfo) : Prop :=
+  (x.analyzed = true → y.analyzed = true) ∧ (x.returnEscape = true → y.returnEscape = true) ∧
+  (x.thrown = .top → y.thrown = .top) ∧
+  (y.thrown ≠ .top → ∀ k, x.thrown.elems.mem k = true → y.thrown.elems.mem k = true) ∧
+  AliasLe x.alias y.alias ∧
+  (x.live = .top → y.live = .top) ∧
+  (y.live ≠ .top → ∀ k, (h.get x.live).mem k = true → (h.get y.live).mem k = true)
+
+theorem sqsub_iff (h : Heap) (x y : EscapeInfo) : sqsub h x y = .ok true ↔ InfoLe h x y := by
+  constructor
+  · intro H
+    rcases sqsub_true h x y H with t | ⟨_, b⟩ | ⟨t1, t2, ha, hr, ht, ht2, hl, hl2⟩
+    · obtain ⟨a, r, t, al, l⟩ := isTop_fields t
+      refine ⟨fun _ => a, fun _ => r, fun _ => t, fun c => absurd t c, ?_, fun _ => l, fun c => absurd l c⟩
+      rw [al]; cases x.alias <;> simp [AliasLe]
+    · obtain ⟨a, r, t, al, l⟩ := isBot_fields b
+      refine ⟨by simp [a], by simp [r], by simp [t], fun _ k => by simp [t, TSet.elems, IntSet.mem],
+        (by rw [al]; intro c; cases c), by simp [l], fun _ k => by simp [l, Heap.get, IntSet.mem]⟩
+    · cases b : isBot x
+      · exact ⟨ha, hr, ht, fun c => (intset_subset _ _).1 (ht2 c), sqsub_alias h x y t1 t2 b H, hl,
+          fun c => (intset_subset _ _).1 (hl2 c)⟩
+      · obtain ⟨_, _, _, al, _⟩ := isBot_fields b
+        exact ⟨ha, hr, ht, fun c => (intset_subset _ _).1 (ht2 c),
+          (by rw [al]; intro c; cases c), hl, fun c => (intset_subset _ _).1 (hl2 c)⟩
+  · rintro ⟨ha, hr, ht, ht2, hal, hl, hl2⟩
+    cases ty : isTop y
+    · cases bx : isBot x
+      · have tx : isTop x = false := by
+          cases c : isTop x
+          · rfl
+          · obtain ⟨a, r, t, al, l⟩ := isTop_fields c
+            rw [al] at hal
+            simp [isTop, ha a, hr r, ht t, hal rfl, hl l] at ty
+        exact sqsub_of h x y ty tx bx ha hr ht (fun _ c => (intset_subset _ _).2 (ht2 c)) hal hl
+          (fun _ c => (intset_subset _ _).2 (hl2 c))
+      · exact sqsub_bot_left _ _ _ bx
+    · exact sqsub_top_right _ _ _ ty
 
 def SqsubTransitive : Prop :=
   ∀ (h : Heap) (x y z : EscapeInfo), sqsub h x y = .ok true → sqsub h y z = .ok true →
     sqsub h x z = .ok true
 
-theorem sqsubTransitive_refuted : ¬ SqsubTransitive := by
-  intro H
-  have := H {} (infoA (.indexable [[5]])) (infoA (.indexable [[5], []])) (infoA (.unindexable []))
-    (by rfl) (by rfl)
-  have e : sqsub {} (infoA (.indexable [[5]])) (infoA (.unindexable [])) = .ok false := by rfl
-  rw [e] at this; cases this
+theorem sqsubTransitive_proven : SqsubTransitive := by
+  intro h x y z H1 H2
+  rw [sqsub_iff] at *
+  obtain ⟨a1, r1, t1, u1, al1, l1, m1⟩ := H1
+  obtain ⟨a2, r2, t2, u2, al2, l2, m2⟩ := H2
+  exact ⟨fun c => a2 (a1 c), fun c => r2 (r1 c), fun c => t2 (t1 c),
+    fun c k m => u2 c k (u1 (fun e => c (t2 e)) k m), aliasLe_trans _ _ _ al1 al2, fun c => l2 (l1 c),
+    fun c k m => m2 c k (m1 (fun e => c (l2 e)) k m)⟩
+
+theorem exact_of_le (xa ya r : AliasInfo) (H : AliasExact xa ya r) (L : AliasLe xa ya) :
+    AliasEquiv r ya := by
+  cases xa with
+  | bool b =>
+    cases b
+    · cases ya with
+      | bool d => cases d <;> simp only [AliasExact] at H <;> subst H <;> rfl
+      | _ => simp only [AliasExact] at H; subst H; exact aliasEquiv_refl _
+    · have e := L rfl; subst e
+      simp only [AliasExact] at H; subst H; rfl
+  | indexable xs =>
+    cases ya with
+    | bool d => simp only [AliasLe] at L; subst L; simp only [AliasExact] at H; subst H; rfl
+    | indexable ys =>
+      obtain ⟨zs, rfl, hl, hm⟩ := H
+      exact ⟨by rw [hl]; exact Nat.max_eq_right L.1, fun i k => (hm i k).trans
+        ⟨fun o => o.elim (L.2 i k) id, Or.inr⟩⟩
+    | unindexable y =>
+      obtain ⟨z, rfl, hm⟩ := H
+      exact fun k => (hm k).trans ⟨fun o => o.elim id fun ⟨i, m⟩ => L i k m, Or.inl⟩
+  | unindexable x =>
+    cases ya with
+    | bool d => simp only [AliasLe] at L; subst L; simp only [AliasExact] at H; subst H; rfl
+    | indexable ys => exact L.elim
+    | unindexable y =>
+      obtain ⟨z, rfl, hm⟩ := H
+      exact fun k => (hm k).trans ⟨fun o => o.elim (L k) id, Or.inr⟩
+
+/-- The set a reference reads after a join is its old set, or the joined set: a reference that was
+not allocated before can only become the new one. -/
+theorem join_get (h : Heap) (x y : EscapeInfo) (r : LRef) :
+    (join h x y).2.get r = h.get r ∨
+      (h.get r = [] ∧ r = (join h x y).1.live) := by
+  rcases join_cases h x y with ⟨_, e⟩ | ⟨_, _, e⟩ | ⟨_, _, _, e⟩ | ⟨_, _, _, e⟩ <;> rw [e]
+  · exact Or.inl rfl
+  · exact Or.inl rfl
+  · exact Or.inl rfl
+  · simp only [jlive]
+    repeat' split
+    · exact Or.inl rfl
+    · exact Or.inl rfl
+    · exact Or.inl rfl
+    · cases r with
+      | ref n =>
+        rcases Nat.lt_trichotomy n h.sets.size with c | c | c
+        · exact Or.inl (get_alloc_old _ _ _ c)
+        · subst c
+          exact Or.inr ⟨by simp [Heap.get, Array.getD_eq_getD_getElem?], rfl⟩
+        · left
+          have c1 : ¬ n < h.sets.size := by omega
+          have c2 : n ≠ h.sets.size := by omega
+          simp [Heap.alloc, Heap.get, Array.getD_eq_getD_getElem?, Array.getElem?_push, c1, c2]
+      | _ => exact Or.inl rfl
 
 def SqsubJoinAgree : Prop :=
   ∀ (h : Heap) (x y : EscapeInfo), sqsub h x y = .ok true →
     eqE (join h x y).2 (join h x y).1 y = true
 
-theorem sqsubJoinAgree_refuted : ¬ SqsubJoinAgree := by
-  intro H
-  have := H {} (infoA (.indexable [[5], []])) (infoA (.unindexable [])) (by rfl)
-  revert this; decide
+theorem sqsubJoinAgree_proven : SqsubJoinAgree := by
+  intro h x y H
+  obtain ⟨a, r, t, u, al, l, m⟩ := (sqsub_iff h x y).1 H
+  obtain ⟨ha, hr, ht, ht2, hal, hl, hl2, _, _⟩ := join_exact h x y
+  refine eqE_of _ _ _ ?_ ?_ ?_ (fun c k => ?_) (exact_of_le _ _ _ hal al) ?_ (fun c k => ?_)
+  · rw [ha]; cases e : x.analyzed <;> simp_all
+  · rw [hr]; cases e : x.returnEscape <;> simp_all
+  · exact ht.trans ⟨fun o => o.elim t id, Or.inr⟩
+  · have c' : y.thrown ≠ .top := fun e => c (ht.2 (Or.inr e))
+    exact (ht2 c k).trans ⟨fun o => o.elim (u c' k) id, Or.inr⟩
+  · exact hl.trans ⟨fun o => o.elim l id, Or.inr⟩
+  · have c' : y.live ≠ .top := fun e => c (hl.2 (Or.inr e))
+    rcases join_get h x y y.live with e | ⟨_, e⟩
+    · rw [e]; exact (hl2 c k).trans ⟨fun o => o.elim (m c' k) id, Or.inr⟩
+    · rw [← e]
 
 def JoinUpperBound : Prop :=
   ∀ (h : Heap) (x y : EscapeInfo),
     sqsub (join h x y).2 x (join h x y).1 = .ok true ∧ sqsub (join h x y).2 y (join h x y).1 = .ok true
 
-theorem joinUpperBound_refuted : ¬ JoinUpperBound := by
-  intro H
-  have := (H {} (infoA (.indexable [])) (infoA (.unindexable []))).1
-  have e : sqsub (join {} (infoA (.indexable [])) (infoA (.unindexable []))).2 (infoA (.indexable []))
-      (join {} (infoA (.indexable [])) (infoA (.unindexable []))).1 = .error "julia:BoundsError" := by rfl
-  rw [e] at this; cases this
+theorem joinUpperBound_proven : JoinUpperBound := by
+  intro h x y
+  obtain ⟨ha, hr, ht, ht2, hal, hl, hl2, _, _⟩ := join_exact h x y
+  rw [sqsub_iff, sqsub_iff]
+  refine ⟨⟨fun c => by simp [ha, c], fun c => by simp [hr, c], fun c => ht.2 (Or.inl c),
+      fun c k m => (ht2 c k).2 (Or.inl m), alias_le_left _ _ _ hal, fun c => hl.2 (Or.inl c),
+      fun c k m => ?_⟩,
+    ⟨fun c => by simp [ha, c], fun c => by simp [hr, c], fun c => ht.2 (Or.inr c),
+      fun c k m => (ht2 c k).2 (Or.inr m), alias_le_right _ _ _ hal, fun c => hl.2 (Or.inr c),
+      fun c k m => ?_⟩⟩
+  · rcases join_get h x y x.live with e | ⟨_, e⟩
+    · rw [e] at m; exact (hl2 c k).2 (Or.inl m)
+    · rw [e] at m; exact m
+  · rcases join_get h x y y.live with e | ⟨_, e⟩
+    · rw [e] at m; exact (hl2 c k).2 (Or.inr m)
+    · rw [e] at m; exact m
 
 /-! ## Registry statements -/
 
@@ -1951,30 +2176,8 @@ theorem joinAbsorbs_proven : JoinAbsorbs := by
     · rintro ((m | m) | m) <;> simp [m]
     · rintro (m | m) <;> simp [m]
 
-theorem joinUpperBoundNonempty_proven : JoinUpperBoundNonempty := by
-  intro h x y hx hy hnx hny
-  obtain ⟨ha, hr, ht, ht2, hal, hl, hl2, hh, _⟩ := join_exact h x y
-  rcases join_cases h x y with ⟨_, e⟩ | ⟨_, bx, e⟩ | ⟨_, _, by_, e⟩ | ⟨t, bx, by_, e⟩
-  · rw [e]; exact ⟨sqsub_top_right _ _ _ rfl, sqsub_top_right _ _ _ rfl⟩
-  · rw [e]; exact ⟨sqsub_bot_left _ _ _ bx, sqsub_refl _ _⟩
-  · rw [e]; exact ⟨sqsub_refl _ _, sqsub_bot_left _ _ _ by_⟩
-  · have tx : isTop x = false := by simp at t; simp [t.1]
-    have ty : isTop y = false := by simp at t; simp [t.2]
-    refine ⟨le_join h _ x _ hx hh tx bx ?_ ?_ ?_ ?_ (alias_le_left _ _ _ hal hnx) ?_ ?_,
-      le_join h _ y _ hy hh ty by_ ?_ ?_ ?_ ?_ (alias_le_right _ _ _ hal hny) ?_ ?_⟩
-    · intro c; simp [ha, c]
-    · intro c; simp [hr, c]
-    · intro c; exact ht.2 (Or.inl c)
-    · intro c k m; exact (ht2 c k).2 (Or.inl m)
-    · intro c; exact hl.2 (Or.inl c)
-    · intro c k m; exact (hl2 c k).2 (Or.inl m)
-    · intro c; simp [ha, c]
-    · intro c; simp [hr, c]
-    · intro c; exact ht.2 (Or.inr c)
-    · intro c k m; exact (ht2 c k).2 (Or.inr m)
-    · intro c; exact hl.2 (Or.inr c)
-    · intro c k m; exact (hl2 c k).2 (Or.inr m)
-
+theorem joinUpperBoundNonempty_proven : JoinUpperBoundNonempty :=
+  fun h x y _ _ _ _ => joinUpperBound_proven h x y
 
 /-! ## Registry entries -/
 
@@ -2077,23 +2280,20 @@ def entries : List Entry := [
     juliaFns := ["x::EscapeInfo ⊑ₑ y::EscapeInfo"],
     statement := "⊑ₑ is transitive: x ⊑ₑ y and y ⊑ₑ z imply x ⊑ₑ z.",
     source := "invariant (⊑ₑ is the partial order of the lattice, Compiler/src/ssair/EscapeAnalysis.jl:239-243)",
-    status := .refuted, prop := ``SqsubTransitive, thm := some ``sqsubTransitive_refuted,
-    issue := "none found (queries: EscapeAnalysis ⊑ₑ, EscapeAnalysis IndexableFields Unindexable, escape analysis lattice transitive, EscapeInfo BoundsError, EscapeAnalysis length(xinfos); issues and PRs)",
-    notes := "x = IndexableFields([{LocalUse(2)}]), y = IndexableFields([{LocalUse(2)}, {}]), z = Unindexable({}), on NoEscape. The IndexableFields/Unindexable case loops `for i = length(xinfos)` (line 274) and checks only the last field. P3: ⊑ₑ is only reached through has_all_escape, which stops at the fast path." },
+    status := .proven, prop := ``SqsubTransitive, thm := some ``sqsubTransitive_proven,
+    notes := "Refuted at fde6b21ac586 with x = IndexableFields([{LocalUse(2)}]), y = IndexableFields([{LocalUse(2)}, {}]), z = Unindexable({}): the IndexableFields/Unindexable case looped `for i = length(xinfos)` and checked only the last field. Fixed on master 66a914b83c." },
   { id := "compiler-escape-sqsub-join-agree", juliaFile := ea,
     juliaFns := ["x::EscapeInfo ⊑ₑ y::EscapeInfo", "x::EscapeInfo ⊔ₑ y::EscapeInfo"],
     statement := "⊑ₑ agrees with ⊔ₑ: x ⊑ₑ y implies x ⊔ₑ y == y.",
     source := "invariant (lattice order and join, Compiler/src/ssair/EscapeAnalysis.jl:239-243, 314-318)",
-    status := .refuted, prop := ``SqsubJoinAgree, thm := some ``sqsubJoinAgree_refuted,
-    issue := "none found (same queries as compiler-escape-sqsub-transitive)",
-    notes := "x = IndexableFields([{LocalUse(2)}, {}]), y = Unindexable({}): x ⊑ₑ y, but x ⊔ₑ y = Unindexable({LocalUse(2)}). Same cause as compiler-escape-sqsub-transitive." },
+    status := .proven, prop := ``SqsubJoinAgree, thm := some ``sqsubJoinAgree_proven,
+    notes := "Refuted at fde6b21ac586 with x = IndexableFields([{LocalUse(2)}, {}]), y = Unindexable({}), by the same bug as compiler-escape-sqsub-transitive. Fixed on master 66a914b83c." },
   { id := "compiler-escape-join-upper-bound", juliaFile := ea,
     juliaFns := ["x::EscapeInfo ⊔ₑ y::EscapeInfo", "x::EscapeInfo ⊑ₑ y::EscapeInfo"],
     statement := "⊔ₑ is an upper bound: x ⊑ₑ x ⊔ₑ y and y ⊑ₑ x ⊔ₑ y return true.",
     source := "docstring Compiler/src/ssair/EscapeAnalysis.jl:314-318 (computes the join)",
-    status := .refuted, prop := ``JoinUpperBound, thm := some ``joinUpperBound_refuted,
-    issue := "none found (same queries as compiler-escape-sqsub-transitive)",
-    notes := "x = IndexableFields([]) (an object with no fields), y = Unindexable({}): x ⊑ₑ x ⊔ₑ y throws BoundsError (xinfos[0], line 275). The ordinary case is compiler-escape-join-upper-bound-nonempty." },
+    status := .proven, prop := ``JoinUpperBound, thm := some ``joinUpperBound_proven,
+    notes := "Refuted at fde6b21ac586, where x = IndexableFields([]) (an object with no fields) and y = Unindexable({}) gave a BoundsError (xinfos[0]). Fixed on master 66a914b83c." },
   { id := "compiler-escape-sqsub-respects-eq", juliaFile := ea,
     juliaFns := ["x::EscapeInfo ⊑ₑ y::EscapeInfo", "x::EscapeInfo == y::EscapeInfo", "ignore_argescape(x::EscapeInfo)", "NotAnalyzed()"],
     statement := "⊑ₑ respects ==: x == y implies x ⊑ₑ y.",
@@ -2123,7 +2323,7 @@ def entries : List Entry := [
     statement := "x ⊑ₑ x ⊔ₑ y and y ⊑ₑ x ⊔ₑ y when neither AliasInfo is an IndexableFields with zero fields.",
     source := "docstring Compiler/src/ssair/EscapeAnalysis.jl:314-318",
     status := .proven, prop := ``JoinUpperBoundNonempty, thm := some ``joinUpperBoundNonempty_proven,
-    notes := "Ordinary case of compiler-escape-join-upper-bound: only an object with zero fields joined with an Unindexable hits the BoundsError." }
+    notes := "Follows from compiler-escape-join-upper-bound. At fde6b21ac586 only this case held: an object with zero fields joined with an Unindexable gave a BoundsError." }
 ]
 
 end JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis

@@ -47,6 +47,7 @@ structure Datatype where
   firstPointer : Int
   fields : List Field
   pointerOffsets : List Nat
+  hasFreeTypevars : Bool := false
   deriving Repr, Inhabited
 
 /-- Field views of Symbol, TypeName, Module, SimpleVector, String, TypeVar,

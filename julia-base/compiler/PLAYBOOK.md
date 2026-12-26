@@ -22,7 +22,7 @@ Two goals, in order:
 
 ## Pinned sources
 
-- Model source: Julia master `fde6b21ac586989298989da029d63d1825c4ae6a`, the "compiler master"
+- Model source: Julia master `66a914b83c971861d1ff169732955a965a517586`, the "compiler master"
   of `../ARCHITECTURE.md`. The `src/subtype.c` model uses the same commit. Read it from a
   checkout of that commit. Cite `Compiler/src/<file>.jl:<line>` from there, and check every
   citation against the file.

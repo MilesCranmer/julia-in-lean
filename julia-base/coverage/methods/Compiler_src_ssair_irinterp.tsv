@@ -1,0 +1,24 @@
+file	line	endline	name	signature	status	entry	note
+Compiler/src/ssair/irinterp.jl	3	15	collect_limitations!	collect_limitations!(@nospecialize(typ), sv::IRInterpretationState)	todo		
+Compiler/src/ssair/irinterp.jl	17	62	concrete_eval_invoke	concrete_eval_invoke(interp::AbstractInterpreter, ci::CodeInstance, argtypes::Vector{Any}, parent::IRInterpretationState)	todo		
+Compiler/src/ssair/irinterp.jl	64	80	abstract_eval_invoke_inst	abstract_eval_invoke_inst(interp::AbstractInterpreter, inst::Instruction, irsv::IRInterpretationState)	todo		
+Compiler/src/ssair/irinterp.jl	82	82	abstract_eval_ssavalue	abstract_eval_ssavalue(s::SSAValue, sv::IRInterpretationState)	todo		
+Compiler/src/ssair/irinterp.jl	84	86	abstract_eval_phi_stmt	abstract_eval_phi_stmt(interp::AbstractInterpreter, phi::PhiNode, ::Int, irsv::IRInterpretationState)	modelled	compiler-irinterp-types-narrow	modelled as evalPhi, with tmerge of the interpreter
+Compiler/src/ssair/irinterp.jl	88	96	abstract_call	abstract_call(interp::AbstractInterpreter, arginfo::ArgInfo, sstate::StatementState, irsv::IRInterpretationState)	todo		
+Compiler/src/ssair/irinterp.jl	98	109	kill_block!	kill_block!(ir::IRCode, bb::Int)	modelled	compiler-irinterp-kills-only-unreachable,compiler-irinterp-effects-sound	modelled as killBlock
+Compiler/src/ssair/irinterp.jl	110	110	kill_block!	kill_block!(ir::IRCode)	modelled	compiler-irinterp-kills-only-unreachable,compiler-irinterp-effects-sound	modelled as killBlock
+Compiler/src/ssair/irinterp.jl	112	131	update_phi!	update_phi!(irsv::IRInterpretationState, from::Int, to::Int)	modelled	compiler-irinterp-update-phi	modelled as updatePhi
+Compiler/src/ssair/irinterp.jl	132	132	update_phi!	update_phi!(irsv::IRInterpretationState)	modelled	compiler-irinterp-update-phi	modelled as updatePhi
+Compiler/src/ssair/irinterp.jl	134	148	kill_terminator_edges!	kill_terminator_edges!(irsv::IRInterpretationState, term_idx::Int, bb::Int=block_for_inst(irsv.ir, term_idx))	modelled	compiler-irinterp-scans-cover-edges	modelled as IRSV.killTerminatorEdges
+Compiler/src/ssair/irinterp.jl	150	153	kill_edge!	kill_edge!(irsv::IRInterpretationState, from::Int, to::Int)	modelled	compiler-irinterp-kills-only-unreachable	modelled as IRSV.killEdge, over the event log of tarjan.lean
+Compiler/src/ssair/irinterp.jl	155	272	reprocess_instruction!	reprocess_instruction!(interp::AbstractInterpreter, inst::Instruction, idx::Int, bb::Union{Int,Nothing}, irsv::IRInterpretationState)	modelled	compiler-irinterp-terminates,compiler-irinterp-handles-heads,compiler-irinterp-types-narrow,compiler-irinterp-effects-sound	modelled as IRSV.reprocess; the types of calls are a parameter
+Compiler/src/ssair/irinterp.jl	280	285	BBScanner	BBScanner(ir::IRCode)	modelled	compiler-irinterp-scans-cover-edges	modelled as BBScanner.new
+Compiler/src/ssair/irinterp.jl	287	291	restart!	restart!(scanner::BBScanner)	modelled	compiler-irinterp-scans-cover-edges	modelled as BBScanner.restart
+Compiler/src/ssair/irinterp.jl	294	298	scanned_or_enqueue!	scanned_or_enqueue!(scanner::BBScanner, succ::Int)	modelled	compiler-irinterp-scans-cover-edges	modelled as BBScanner.scannedOrEnqueue
+Compiler/src/ssair/irinterp.jl	303	323	process_terminator!	process_terminator!(@nospecialize(stmt), bb::Int, scanner::BBScanner)	modelled	compiler-irinterp-scans-cover-edges	modelled as BBScanner.processTerminator
+Compiler/src/ssair/irinterp.jl	325	342	scan!	scan!(callback, scanner::BBScanner, forwards_only::Bool)	modelled	compiler-irinterp-scans-cover-edges,compiler-irinterp-scan-once	modelled as scan
+Compiler/src/ssair/irinterp.jl	344	354	populate_def_use_map!	populate_def_use_map!(tpdum::TwoPhaseDefUseMap, scanner::BBScanner)	modelled	compiler-irinterp-scans-cover-edges,compiler-irinterp-scan-once,compiler-irinterp-defuse-complete	modelled as populateDefUseMap
+Compiler/src/ssair/irinterp.jl	355	356	populate_def_use_map!	populate_def_use_map!(tpdum::TwoPhaseDefUseMap, ir::IRCode)	modelled	compiler-irinterp-scans-cover-edges,compiler-irinterp-scan-once,compiler-irinterp-defuse-complete	modelled as populateDefUseMap
+Compiler/src/ssair/irinterp.jl	358	365	is_all_const_call	is_all_const_call(@nospecialize(stmt), interp::AbstractInterpreter, irsv::IRInterpretationState)	modelled	compiler-irinterp-types-narrow	modelled as isAllConstCall
+Compiler/src/ssair/irinterp.jl	367	515	ir_abstract_constant_propagation	ir_abstract_constant_propagation(interp::AbstractInterpreter, irsv::IRInterpretationState; externally_refined::Union{Nothing,BitSet} = nothing)	modelled	compiler-irinterp-terminates,compiler-irinterp-dead-catch-return,compiler-irinterp-fixpoint,compiler-irinterp-scans-cover-edges,compiler-irinterp-uses-visited,compiler-irinterp-types-narrow,compiler-irinterp-effects-sound	modelled as irAbstractConstantPropagation
+Compiler/src/ssair/irinterp.jl	376	376	check_ret!	check_ret!(@nospecialize(stmt), idx::Int)	modelled	compiler-irinterp-dead-catch-return	modelled as checkRet

@@ -93,7 +93,7 @@ theorem has_bits {v : Val} {t : Ty} (hv : Real v) (h : Has v t) : v.bit &&& t.bi
     rw [bit_ofLit hl, Nat.and_self, ← bit_ofLit hl]
     obtain ⟨k, _, hk⟩ := bit_pow hv
     rw [hk]; exact Nat.ne_of_gt (Nat.two_pow_pos k)
-  | .any | .bottom | .nothing | .bool | .int | .big | .tup | .str | .union _ => exact h
+  | .any | .bottom | .nothing | .bool | .int | .big | .tup | .str | .intBool | .union _ => exact h
 
 theorem widen_bits (t : Ty) (h : ∀ b, t ≠ .const (.token b)) : t.widen.bits = t.bits := by
   cases t <;> try rfl

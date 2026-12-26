@@ -1088,3 +1088,16 @@ Lines are at `66a914b83c971861d1ff169732955a965a517586`. No registry entry state
   `perform_lifting!` then inserts two lifted φ-nodes, and only the last one is used. The next
   compaction deletes the other one.
 - **How often real inference hits it (guess):** some loops. The cost is one dead φ-node.
+
+## irinterp
+
+Model `JuliaLean/Compiler/src/ssair/irinterp.lean`, properties in
+`JuliaLean/Proofs/Compiler/src/ssair/irinterp.lean`.
+
+### Any killed block makes `noub` false
+
+`kill_block!` (`irinterp.jl:98-109`) gives the dead statements the flags `IR_FLAGS_REMOVABLE`, which
+do not include `IR_FLAG_NOUB`, and leaves a `ReturnNode()` at the end. The loop at
+`irinterp.jl:495-506` skips only `nothing`, so that `ReturnNode()` makes the returned `noub` false.
+Little should change in practice: semi-concrete evaluation mostly runs on calls that are foldable,
+and those already have `noub`. No measured effect.

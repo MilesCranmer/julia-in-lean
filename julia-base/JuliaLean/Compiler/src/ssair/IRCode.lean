@@ -50,6 +50,8 @@ inductive Ty where
   | nothing
   | bool
   | int
+  /-- `Union{Bool, Int}`, what merging a `Bool` and an `Int` gives. -/
+  | intBool
   /-- `typeof` of a `Lit.big`. -/
   | big
   /-- `Tuple{Any,Any}` -/
@@ -57,7 +59,7 @@ inductive Ty where
   /-- The immutable struct `Pr`. -/
   | str
   /-- A `Union` of two or more of the types from `nothing` to `str`: a set of bits. The operations
-  are in `passes/Immutable.lean`. -/
+  are in `passes/Immutable.lean`, where `intBool` and `union 6` are the same set. -/
   | union (bits : Nat)
   | const (v : Lit)
   deriving Repr, DecidableEq, Inhabited

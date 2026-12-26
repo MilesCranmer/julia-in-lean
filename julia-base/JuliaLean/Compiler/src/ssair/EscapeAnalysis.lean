@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.disjoint_set
 
 /-!
 Source-mirrored model of `Compiler/src/ssair/EscapeAnalysis.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a: the `EscapeInfo` lattice (`==`, `⊑ₑ`, `⊏ₑ`, `⋤ₑ`,
+66a914b83c971861d1ff169732955a965a517586: the `EscapeInfo` lattice (`==`, `⊑ₑ`, `⊏ₑ`, `⋤ₑ`,
 `⊔ₑ`, `merge_alias_info`, `merge_to_unindexable`), the escape queries, the `ignore_*`
 constructors, `ArgEscapeInfo`/`from_interprocedural`/`ArgEscapeCache`, the alias-set queries,
 the change propagation, every statement transfer function (`escape_call!` with the builtin
@@ -445,11 +445,9 @@ def eqE (h : Heap) (x y : EscapeInfo) : Bool := Id.run do
   else if !IntSet.seteq (h.get x.live) (h.get y.live) then return false
   return true
 
-/-- `x ⊑ₑ y`. In the `IndexableFields`/`Unindexable` case the source loops over
-`for i = length(xinfos)`, which is the single index `length(xinfos)`; the model does the same,
-including the `BoundsError` when `xinfos` is empty.
+/-- `x ⊑ₑ y`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:244-296 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:244-296 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 x::EscapeInfo ⊑ₑ y::EscapeInfo = begin
     # fast path: better to avoid top comparison
@@ -481,7 +479,7 @@ x::EscapeInfo ⊑ₑ y::EscapeInfo = begin
             end
         elseif isa(ya, Unindexable)
             xinfos, yinfo = xa.infos, ya.info
-            for i = length(xinfos)
+            for i = 1:length(xinfos)
                 xinfos[i] ⊆ yinfo || return false
             end
         else
@@ -524,8 +522,7 @@ def sqsub (h : Heap) (x y : EscapeInfo) : JM Bool := do
       if xinfos.length > yinfos.length then return false
       if !((xinfos.zip yinfos).all fun (a, b) => IntSet.subset a b) then return false
     | .unindexable yinfo =>
-      let xi ← aget xinfos.toArray xinfos.length
-      if !IntSet.subset xi yinfo then return false
+      if !(xinfos.all fun xi => IntSet.subset xi yinfo) then return false
     | .bool b => if !b then return false
   | .unindexable xinfo =>
     match y.alias with

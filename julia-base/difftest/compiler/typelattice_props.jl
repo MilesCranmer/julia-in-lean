@@ -26,6 +26,9 @@
 #     does not own it; not inputs inference builds.
 #   - trivial info => equal to widenconst: Conditional/MustAlias, which has_nontrivial_extended_info
 #     does not look at; every caller applies widenslotwrapper first.
+#
+# Runs, 2026-12-26, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 2000 rounds: only the kinds of violations listed above.
 
 let src = read(joinpath(@__DIR__, "typelattice.jl"), String)
     src = replace(src, r"\nexit\(main\(\)\)\s*$" => "\n")
