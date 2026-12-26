@@ -38,7 +38,8 @@ cause: |
 possible_fix: |
   Return `rt` unless `info.changes[slot_id].ssadef == 0`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66154, state: open, relation: duplicate}
   queries: ["bool_rt_to_conditional", "InterConditional argument slot reassigned", "generated function CodeInfo assign argument slot"]
 lean:
   property: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.BoolRtToConditionalAboutArgument"
