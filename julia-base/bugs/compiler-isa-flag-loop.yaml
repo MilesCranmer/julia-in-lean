@@ -94,9 +94,9 @@ lean:
     source-mirrored inference model must connect the two-iteration reproducer
     to its inferred false result before a model-backed property can be registered.
 current:
-  commit: f755f49a9e41380d7da126b3c1db9fe7f83dd027
-  reproduced: true
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: false
+  proof: "none: inference of Conditional has no model"
   output: |
-    f(C(), "y") = false   (expected true)
+    f(C(), "y") = true   (expected true)
     Base.return_types(f, (C, String)) = Any[Bool]
-    REPRODUCED compiler-isa-flag-loop

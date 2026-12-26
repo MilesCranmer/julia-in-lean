@@ -59,8 +59,9 @@ lean:
   property: JuliaLean.Proofs.Compiler.src.ssair.tarjan.KillEdgeReturns
   theorem: JuliaLean.Proofs.Compiler.src.ssair.tarjan.killEdgeReturns_refuted
 current:
-  commit: fde6b21ac586989298989da029d63d1825c4ae6a
-  reproduced: true
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: false
+  proof: "none: KillEdgeReturns is open for all CFGs. killEdgeSmall_proven covers the old counterexample and 43 other CFGs with a catch block in an irreducible loop"
   output: |
-    code_typed(k, (Int,)) throws BoundsError: attempt to access 11-element Vector{Int64} at index [0]
-    REPRODUCED compiler-tarjan-catch-in-irreducible-loop
+    code_typed(k, (Int,)) throws nothing
+    NOT REPRODUCED compiler-tarjan-catch-in-irreducible-loop
