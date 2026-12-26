@@ -406,8 +406,65 @@ def resolutionOfPartition (p : Part) (tempb : BId) (flags : Flags) (minW maxW : 
   | .failed => { r with kind := .failed, restr := .null, ultimate := some tempb }
   | _ => r
 
-/-- One iteration of the loop over the `using`s in `jl_resolve_implicit_import`. `rec` is
-the recursive call, `top` the stack of bindings that are being resolved. -/
+/-- `tempbpart_flags` -/
+def flagsAt (part : Option Part) (gap : Gap) : Flags :=
+  match part with
+  | some p => p.flags
+  | none => gap.inherited
+
+/-- The partition, unless it is a cached resolution and the cache is not trusted (`tempbpart_valid`). -/
+def usablePartition (trustCache : Bool) (part : Option Part) : Option Part :=
+  match part with
+  | some p => if trustCache || !p.kind.isImplicit then some p else none
+  | none => none
+
+/-- `tembppart_max_world` -/
+def lastWorld (valid? : Option Part) (gap : Gap) : Nat :=
+  match valid? with
+  | some p => p.maxW
+  | none => gap.maxW
+
+/-- `tembppart_min_world` -/
+def firstWorld (part : Option Part) (gap : Gap) : Nat :=
+  match part with
+  | some p => max p.minW gap.minW
+  | none => gap.minW
+
+/-- What the binding `c.b` of the used module provides. `rec` is the recursive call, `top` the stack of
+bindings that are being resolved. `valid?` is its partition, if that can be used without a resolution. -/
+def sourceResolution (rec : BId → List BId → M Resolution) (top : List BId) (flags : Flags)
+    (valid? : Option Part) (c : Chase) (minW maxW : Nat) : M (Option Resolution) :=
+  match valid? with
+  | none => do
+    let r ← rec c.b top
+    if !flags.exported && !r.reexported then return none
+    else return some { r with reexported := false }
+  | some p => return some (resolutionOfPartition p c.b flags minW maxW)
+
+/-- The end of an iteration of the loop: combine the results, and cache `r` for the used binding. -/
+def addSource (useDep : Bool) (c : Chase) (r : Resolution) (ls : LoopSt) : M LoopSt := do
+  let ls := if useDep then { ls with dep := updateResolution ls.dep r }
+    else { ls with imp := updateResolution ls.imp r }
+  if c.part.isNone && !r.sawCycle then
+    let _ ← implicitImportResolved c.b c.gap r
+  return ls
+
+/-- The part of an iteration of the loop after the explicit imports were followed to `c`. -/
+def resolveSource (rec : BId → List BId → M Resolution) (top : List BId)
+    (trustCache hasReexports : Bool) (flags : Flags) (reexport : Bool) (c : Chase) (ls : LoopSt) :
+    M LoopSt := do
+  let valid? := usablePartition trustCache c.part
+  let ls := { ls with
+    minW := max ls.minW (firstWorld c.part c.gap), maxW := min ls.maxW (lastWorld valid? c.gap) }
+  if !flags.isExported && (valid?.isSome || !hasReexports) then return ls
+  if ls.imp.kind ≠ .guard ∧ flags.deprecated then return ls
+  let useDep : Bool := ls.imp.kind = .guard ∧ flags.deprecated
+  if useDep && ls.dep.kind = .failed then return ls
+  match ← sourceResolution rec top flags valid? c ls.minW ls.maxW with
+  | none => return ls
+  | some r => addSource useDep c (if reexport then { r with reexported := true } else r) ls
+
+/-- One iteration of the loop over the `using`s in `jl_resolve_implicit_import`. -/
 def resolveUsing (rec : BId → List BId → M Resolution) (fuel : Nat) (name : Nat) (top : List BId)
     (world : Nat) (trustCache : Bool) (u : Using) (ls : LoopSt) : M LoopSt := do
   if u.minW > world then return { ls with maxW := min ls.maxW (u.minW - 1) }
@@ -419,36 +476,11 @@ def resolveUsing (rec : BId → List BId → M Resolution) (fuel : Nat) (name : 
     if !hasReexports then return ls
     allocBinding tempb
   let (part, gap) := getPartitionIfPresent (← getBinding tempb).parts world
-  let flags := match part with | some p => p.flags | none => gap.inherited
   let c ← chase top world fuel tempb part gap ls.minW ls.maxW
   let ls := { ls with minW := c.minW, maxW := c.maxW }
   if c.isDeleted then
     return { ls with imp := { ls.imp with sawCycle := true }, dep := { ls.dep with sawCycle := true } }
-  let valid? : Option Part := match c.part with
-    | some p => if trustCache || !p.kind.isImplicit then some p else none
-    | none => none
-  let maxW := match valid? with | some p => p.maxW | none => c.gap.maxW
-  let minW := match c.part with | some p => max p.minW c.gap.minW | none => c.gap.minW
-  let ls := { ls with minW := max ls.minW minW, maxW := min ls.maxW maxW }
-  if !flags.isExported && (valid?.isSome || !hasReexports) then return ls
-  if ls.imp.kind ≠ .guard ∧ flags.deprecated then return ls
-  let useDep : Bool := ls.imp.kind = .guard ∧ flags.deprecated
-  if useDep && ls.dep.kind = .failed then return ls
-  let r? ← match valid? with
-    | none => do
-      let r ← rec c.b top
-      if !flags.exported && !r.reexported then pure none
-      else pure (some { r with reexported := false })
-    | some p => pure (some (resolutionOfPartition p c.b flags ls.minW ls.maxW))
-  match r? with
-  | none => return ls
-  | some r =>
-    let r := if u.reexport then { r with reexported := true } else r
-    let ls := if useDep then { ls with dep := updateResolution ls.dep r }
-      else { ls with imp := updateResolution ls.imp r }
-    if c.part.isNone && !r.sawCycle then
-      let _ ← implicitImportResolved c.b c.gap r
-    return ls
+  resolveSource rec top trustCache hasReexports (flagsAt part gap) u.reexport c ls
 
 /-- The loop over the `using`s, which ends early once the name is ambiguous. -/
 def resolveUsings (rec : BId → List BId → M Resolution) (fuel : Nat) (name : Nat) (top : List BId)

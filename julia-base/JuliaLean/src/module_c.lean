@@ -261,9 +261,9 @@ def declareConstant3 (fuel : Nat) (b : BId) (val : Restr) (kind : Kind) (newWorl
   else if p.kind = .global then
     throw (.jl "cannot declare constant; it was already declared global")
   let new ← if p.minW = newWorld then do
-      let q := { p with kind, flags := carriedFlags p.flags, restr := val }
-      updatePart b p.id fun _ => q
-      pure q
+      let f (q : Part) : Part := { q with kind, flags := carriedFlags q.flags, restr := val }
+      updatePart b p.id f
+      pure (f p)
     else replaceBinding fuel b p val kind newWorld
   if newWorld ≠ 0 ∧ val ≠ .null then
     -- the old partition has the new kind already if it was changed in place
