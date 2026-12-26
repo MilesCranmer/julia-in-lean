@@ -20,6 +20,7 @@ import JuliaLean.src.module_c
 import JuliaLean.Compiler.src.ssair.IncrementalCompact
 import JuliaLean.Compiler.src.ssair.passes
 import JuliaLean.Compiler.src.ssair.passes.Mutable
+import JuliaLean.Compiler.src.ssair.passes.Adce
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -2422,10 +2423,12 @@ namespace CompactDiff
 open JuliaLean.Compiler.ssair JuliaLean.Compiler.ssair.IR
 open Domtree (jint jints errJson decodeInts)
 
-def decLit : Json → Except String Lit
+partial def decLit : Json → Except String Lit
   | .null => pure .nothing
   | .bool b => pure (.bool b)
   | .num n => return .int (← (Json.num n).getInt?)
+  | .arr #["p", a, b] => return .pr (← decLit a) (← decLit b)
+  | .arr #["p", a] => return .pr1 (← decLit a)
   | .arr a => return .big (← (a.getD 1 .null).getInt?)
   | _ => throw "literal"
 
@@ -2434,6 +2437,8 @@ def encLit : Lit → Json
   | .bool b => .bool b
   | .int n => jint n
   | .big n => .arr #["b", jint n]
+  | .pr a b => .arr #["p", encLit a, encLit b]
+  | .pr1 a => .arr #["p", encLit a]
 
 def decOpnd (j : Json) : Except String Opnd := do
   if let .arr a := j then
@@ -2467,12 +2472,15 @@ def decTy : Json → Except String Ty
   | .str "bool" => pure .bool
   | .str "int" => pure .int
   | .str "big" => pure .big
+  | .str "tup" => pure .tup
+  | .str "str" => pure .str
+  | .num n => return .union (← (Json.num n).getNat?)
   | .arr a => return .const (← decLit (a.getD 1 .null))
   | _ => throw "type"
 
 def encTy : Ty → Json
   | .any => "any" | .bottom => "bot" | .nothing => "not" | .bool => "bool" | .int => "int"
-  | .big => "big"
+  | .big => "big" | .tup => "tup" | .str => "str" | .union m => jint m
   | .const v => .arr #["c", encLit v]
 
 def decList (f : Json → Except String α) (j : Json) : Except String (List α) := do
@@ -2653,6 +2661,21 @@ def run (j : Json) : Except String Json := do
     | .ok cfg => return .arr #[.arr (cfg.blocks.map encBlock), jints cfg.index]
     | .error e => return errJson e
   | "run" => runCompact j
+  | "sroa" | "adce" =>
+    let args := (← (← (← getK j "args").getArr?).mapM decTy)
+    let code := (← (← (← getK j "code").getArr?).mapM decInst)
+    let blocks := (← (← (← getK j "b").getArr?).mapM decBlock)
+    let new ← (← (← getK j "new").getArr?).mapM fun n => do
+      let a ← n.getArr?
+      return (⟨← decInst a[0]!, ⟨← a[1]!.getInt?, ← a[2]!.getBool?⟩⟩ : NewInst)
+    let ir : IRCode := ⟨code, args, ⟨blocks, (blocks.extract 1 blocks.size).map (·.first)⟩, new⟩
+    if (← (← getK j "ic").getStr?) == "sroa" then
+      match passes.Immutable.sroaPass ir (← (← getK j "swap").getBool?) with
+      | .ok ir => return encIR ir
+      | .error e => return errJson e
+    match passes.Adce.adcePass ir with
+    | .ok (ir, made) => return .arr #[encIR ir, .bool made]
+    | .error e => return errJson e
   | op => throw s!"unknown op {op}"
 
 end CompactDiff
@@ -2686,6 +2709,7 @@ def encOp : Opnd → Json
   | .lit (.bool b) => Json.arr #["b", Json.bool b]
   | .lit (.int n) => Json.arr #["l", jint n]
   | .lit (.big n) => Json.arr #["B", jint n]
+  | .lit (.pr ..) | .lit (.pr1 _) => "unmodelled"
 
 def decOpt (j : Json) : Except String (Option Opnd) :=
   if j.isNull then pure none else some <$> decOp j

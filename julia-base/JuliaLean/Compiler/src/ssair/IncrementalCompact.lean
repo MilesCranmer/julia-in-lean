@@ -2861,8 +2861,27 @@ def Compact.blockForNew (c : Compact) (id : Int) : JM Int := do
     c.blockForSSA id
   else c.blockForSSA (← aget c.newNewNodes (-id)).info.pos
 
-/-- `dominates_ssa(compact, domtree, x, y)` for `SSAValue`s and `NewSSAValue`s. An `OldSSAValue`
-that is compacted throws (see `Compact.get`).
+/-- `block_for_inst(compact, idx)` for an `OldSSAValue`. See `Compact.get` for the typeassert.
+
+Julia source: Compiler/src/ssair/ir.jl:978-986 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+function block_for_inst(compact::IncrementalCompact, idx::OldSSAValue)
+    id = idx.id
+    if id < compact.idx # if ssa within result
+        id = compact.ssa_rename[id]::Int
+        return block_for_inst(compact, SSAValue(id))
+    else
+        return block_for_inst(compact.ir.cfg, id)
+    end
+end
+```
+-/
+def Compact.blockForOld (c : Compact) (id : Int) : JM Int := do
+  if id < c.idx then c.blockForSSA (← renamedInt (← aget c.ssaRename id))
+  else blockForInst c.ir.cfg id
+
+/-- `dominates_ssa(compact, domtree, x, y)`. An `OldSSAValue` that is compacted throws (see
+`Compact.get`).
 
 Julia source: Compiler/src/ssair/ir.jl:997-1051 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
@@ -2927,6 +2946,7 @@ def Compact.dominatesSSA (c : Compact) (dt : GenericDomTree) (x y : Opnd) : JM B
   let block := fun (v : Opnd) => match v with
     | .ssa id => c.blockForSSA id
     | .new id => c.blockForNew id
+    | .old id => c.blockForOld id
     | _ => throw "julia:TypeError"
   let xb ← block x
   let yb ← block y
@@ -2938,6 +2958,9 @@ def Compact.dominatesSSA (c : Compact) (dt : GenericDomTree) (x y : Opnd) : JM B
       | .new id =>
         if id > 0 then return (id, none)
         else let info := (← aget c.newNewNodes (-id)).info; return (info.pos, some info)
+      | .old id => match ← aget c.ssaRename id with
+        | ⟨.ssa id, false⟩ => return (id, none)
+        | _ => throw "julia:TypeError"
       | _ => throw "julia:TypeError"
     let (x', xinfo) ← place x
     let (y', yinfo) ← place y

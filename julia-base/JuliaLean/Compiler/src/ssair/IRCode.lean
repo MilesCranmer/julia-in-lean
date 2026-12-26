@@ -34,9 +34,13 @@ inductive Lit where
   | int (n : Int)
   /-- A constant that `is_inlineable_constant` refuses, for example a tuple of 64 numbers. -/
   | big (n : Int)
+  /-- A value of the immutable struct `Pr`, which has two fields of type `Any`. -/
+  | pr (a b : Lit)
+  /-- A `Pr` whose second field is not defined. -/
+  | pr1 (a : Lit)
   deriving Repr, DecidableEq, Inhabited
 
-/-- Lattice elements: `Any`, `Union{}`, some concrete types, and `Const(v)`. -/
+/-- Lattice elements: `Any`, `Union{}`, some concrete types, unions of them, and `Const(v)`. -/
 inductive Ty where
   | any
   | bottom
@@ -45,6 +49,13 @@ inductive Ty where
   | int
   /-- `typeof` of a `Lit.big`. -/
   | big
+  /-- `Tuple{Any,Any}` -/
+  | tup
+  /-- The immutable struct `Pr`. -/
+  | str
+  /-- A `Union` of two or more of the types from `nothing` to `str`: a set of bits. The operations
+  are in `passes/Immutable.lean`. -/
+  | union (bits : Nat)
   | const (v : Lit)
   deriving Repr, DecidableEq, Inhabited
 
@@ -54,10 +65,13 @@ def Lit.typeof : Lit → Ty
   | .bool _ => .bool
   | .int _ => .int
   | .big _ => .big
+  | .pr .. | .pr1 _ => .str
 
 /-- `is_inlineable_constant(v)` (Compiler/src/utilities.jl:74-76). -/
 def Lit.inlineable : Lit → Bool
   | .big _ => false
+  | .pr a b => a.inlineable && b.inlineable
+  | .pr1 a => a.inlineable
   | _ => true
 
 /-- Values in operand position. `old` and `new` are the `OldSSAValue` and `NewSSAValue` of
