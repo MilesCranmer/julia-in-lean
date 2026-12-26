@@ -1,0 +1,101 @@
+id: module-deprecation-lost-on-reresolve
+title: "Base.deprecate on an imported name is undone when the name is resolved again"
+priority: P2
+kind: wrong-result
+area: Modules
+files: [src/module.c]
+functions: ["jl_implicit_import_resolved", "jl_maybe_reresolve_implicit", "jl_deprecate_binding"]
+summary: |
+  A module deprecates a name that it gets through `using`. A later `using`, or an import of the name in
+  another module, resolves the name again and drops the deprecation, although the name stands for the same
+  value. No warning is given from then on.
+likelihood: |
+  It needs `Base.deprecate` on a name that the module does not define itself, and a new `using` after it.
+  A package that moved a name to another package does the first. The second is rare, since `using` is normally
+  at the top of the file. The result is a missing deprecation warning.
+maybe_intended: |
+  JuliaLang/julia#62757 made implicit imports take the deprecation of their source. A deprecation that was
+  set on the importing name itself is a separate request, and 1.13 keeps it.
+reproducer: |
+  # `Base.deprecate` on an imported name is undone by a `using` that does not change the name.
+  module Lib
+  export old_name
+  const old_name = 42
+  end
+
+  module Other
+  export old_name   # exported, but not defined
+  end
+
+  module Pkg; using ..Lib; end
+
+  @assert Pkg.old_name === 42
+  Base.deprecate(Pkg, :old_name)
+  before = Base.isdeprecated(Pkg, :old_name)
+  @eval Pkg using ..Other
+  after = Base.isdeprecated(Pkg, :old_name)
+  println("deprecated before `using Other`: ", before)
+  println("deprecated after `using Other`:  ", after)
+  println("Pkg.old_name = ", Pkg.old_name)
+
+  # An `import` in another module does the same. A debug build of Julia fails an `assert` here:
+  # "Missed an invalidation or bad resolution bounds".
+  module Unrelated end
+  module Owner end
+  Base.deprecate(Owner, :future_name)
+  @eval Owner using ..Unrelated
+  before_import = Base.isdeprecated(Owner, :future_name)
+  module Importer; import ..Owner: future_name; end
+  after_import = Base.isdeprecated(Owner, :future_name)
+  println("deprecated before `import Owner: future_name`: ", before_import)
+  println("deprecated after `import Owner: future_name`:  ", after_import)
+
+  if before && !after && Pkg.old_name === 42 && before_import && !after_import
+      println("REPRODUCED module-deprecation-lost-on-reresolve")
+  end
+output:
+  release: |
+    JULIA 1.13.4 COMMIT c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    deprecated before `using Other`: true
+    deprecated after `using Other`:  true
+    Pkg.old_name = 42
+    deprecated before `import Owner: future_name`: true
+    deprecated after `import Owner: future_name`:  true
+    WARNING: Imported binding Owner.future_name was undeclared at import time during import to Importer.
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    deprecated before `using Other`: true
+    deprecated after `using Other`:  false
+    Pkg.old_name = 42
+    deprecated before `import Owner: future_name`: true
+    deprecated after `import Owner: future_name`:  false
+    REPRODUCED module-deprecation-lost-on-reresolve
+    WARNING: Imported binding Owner.future_name was undeclared at import time during import to Importer.
+reproduced: {release: false, nightly: true}
+expected: |
+  Base.isdeprecated stays true until the name is undeprecated or defined anew.
+promised_by: |
+  Pinned source 66a914b83c971861d1ff169732955a965a517586.
+  src/module.c:123-125 says "Deprecation set by implicit resolution belongs to the imported binding, so it
+  does not survive replacement; explicitly set deprecation does." The `assert` in src/module.c:463 also expects that a name only resolves
+  differently if something it depends on changed.
+cause: |
+  src/module.c:197 and src/module.c:2145 remove all deprecation flags of the old partition, not only those that carry
+  PARTITION_FLAG_IMPLICITLY_DEPRECATED. src/module.c:456-457 compares all deprecation flags with those of
+  the source, so an explicit deprecation always counts as a change. In a debug build this makes the
+  `assert` "Missed an invalidation or bad resolution bounds" fail.
+possible_fix: |
+  Use the flags from jl_carried_binding_flags in both places. JuliaLang/julia#65962 keeps the deprecation
+  as part of its rewrite.
+duplicates:
+  issues:
+    - {number: 65962, state: open, relation: duplicate}
+    - {number: 62757, state: merged, relation: related}
+  queries:
+    - 'deprecate using isdeprecated lost'
+    - 'Missed an invalidation or bad resolution bounds'
+    - 'deprecation binding implicit import'
+lean:
+  property: JuliaLean.Proofs.src.module_c.UsingKeepsDeprecation
+  theorem: JuliaLean.Proofs.src.module_c.usingKeepsDeprecation_refuted
+covers: [module-asserts-hold]
