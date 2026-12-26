@@ -2,42 +2,13 @@ import JuliaLean.Proofs.Compiler.src.typelattice.Common
 import JuliaLean.Compiler.src.typeutils.lattice
 
 /-!
-Properties of the small helpers of `Compiler/src/typeutils.jl`: `isTypeDataType`,
-`has_extended_info`, `isknownlength`, `unionall_depth`, `unwraptv_ub`,
+Properties of the small helpers of `Compiler/src/typeutils.jl`: `has_extended_info`, `isknownlength`, `unionall_depth`, `unwraptv_ub`,
 `_typename`, `compatible_vatuple` and `unioncomplexity`.
 -/
 
 namespace JuliaLean.Proofs.Compiler.src.typeutils
 
 open JuliaLean.Compiler JuliaLean.C JuliaLean.Proofs.Compiler.Lattice
-
-/-! ## `isTypeDataType` -/
-
-/-- `isTypeDataType(t)` holds exactly for the `DataType`s that are invariant in their parameters:
-not `Type{T}`/`TypeEgal{T}`, not `typeof(Union{})` (which is `Union{}` at runtime) and not a
-`Tuple` (which is covariant), per the comments at `Compiler/src/typeutils.jl:23-30`. -/
-def IsTypeDataTypeSpec : Prop :=
-  ∀ t : Val, isTypeDataType t = true ↔
-    ∃ name ps, t = .datatype name ps ∧ name ≠ tupleName ∧ (t == typeofbottomType) = false
-
-theorem isTypeDataTypeSpec_proven : IsTypeDataTypeSpec := by
-  intro t
-  cases t with
-  | datatype name ps =>
-    simp only [isTypeDataType, isType, isTypeEq, isTypeEgal, Val.isTypeeq, Val.isTypeegal,
-      Bool.or_false, Bool.false_eq_true, if_false]
-    constructor
-    · intro h
-      refine ⟨name, ps, rfl, ?_, ?_⟩
-      · intro hn; subst hn; split at h <;> simp_all
-      · split at h
-        · simp at h
-        · rename_i hb; simpa using hb
-    · rintro ⟨n', ps', he, hn, hb⟩
-      cases he
-      rw [if_neg (by simpa using hb)]
-      simpa using hn
-  | _ => simp [isTypeDataType, isType, isTypeEq, isTypeEgal, Val.isTypeeq, Val.isTypeegal]
 
 /-! ## `has_extended_info` -/
 
