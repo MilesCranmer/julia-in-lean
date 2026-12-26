@@ -903,87 +903,21 @@ of the same name and bounds. -/
 private def freeVarUnionAll : Val :=
   .unionall 1 "T" .bottom anyType (.datatype tupleName [.typevar 0 "T" .bottom anyType])
 
-private theorem egal_alpha0_freeVar :
-    (egal 5 ⟨[], []⟩ (alphaTupleType 0) freeVarUnionAll).run 0 = .ok (true, 0) := by
-  first
-    | rfl
-    | (simp [egal, egalTypes, alphaTupleType, freeVarUnionAll, anyType, tupleName,
-        JuliaLean.C.typeOf, List.allM, List.lookup] <;> rfl)
-
-private theorem egal_alpha1_freeVar :
-    (egal 5 ⟨[], []⟩ (alphaTupleType 1) freeVarUnionAll).run 0 = .ok (false, 0) := by
-  first
-    | rfl
-    | (simp [egal, egalTypes, alphaTupleType, freeVarUnionAll, anyType, tupleName,
-        JuliaLean.C.typeOf, List.allM, List.lookup] <;> rfl)
-
-/-- Model diagnostic for `egalConsistent`, not a registered refutation. The model's
-`egal_types` (like `src/builtins.c` `egal_types`, which starts with a pointer test) is not
-transitive on a `UnionAll` whose body mentions a free variable: `alphaTupleType 0` and
-`alphaTupleType 1` are egal, and `freeVarUnionAll` is egal to the first but not the second.
-Whether Julia's `===` behaves the same on these objects needs a runtime check. -/
-theorem egalConsistent_freeVar_diagnostic : ¬ egalConsistent := by
-  intro h
-  have hr : RefsTyped (fun _ => none) (alphaTupleType 0) := by
-    intro _ _ hv; first | cases hv | simp [alphaTupleType] at hv
-  have hr' : RefsTyped (fun _ => none) (alphaTupleType 1) := by
-    intro _ _ hv; first | cases hv | simp [alphaTupleType] at hv
-  have hb : RefsTyped (fun _ => none) freeVarUnionAll := by
-    intro _ _ hv; first | cases hv | simp [freeVarUnionAll] at hv
-  have hrun : egalRun 5 ⟨[], []⟩ (alphaTupleType 0) freeVarUnionAll = .ok (boolVal true) := by
-    first
-      | (unfold egalRun; rw [egal_alpha0_freeVar]; done)
-      | simp [egalRun, egal_alpha0_freeVar]
-  have hrun' : egalRun 5 ⟨[], []⟩ (alphaTupleType 1) freeVarUnionAll = .ok (boolVal false) := by
-    first
-      | (unfold egalRun; rw [egal_alpha1_freeVar]; done)
-      | simp [egalRun, egal_alpha1_freeVar]
-  have bad := h ⟨[], []⟩ (fun _ => none) (alphaTupleType 0) (alphaTupleType 1)
-    freeVarUnionAll freeVarUnionAll (boolVal true) (boolVal false) 5 5 hr hr' hb hb
-    ⟨5, 0, coherent_alpha_equality_gap.2.2⟩
-    ⟨1, 0, egal_one_of_beq _ (Val.beq_refl freeVarUnionAll)⟩ hrun hrun'
-  simp [boolVal] at bad
-
 private def applyFreeVar : Val := .typevar 0 "T" .bottom anyType
-private def applyParamVar : Val := .typevar 7 "P" .bottom anyType
 
 private def applyVarHead (id : Nat) : Val :=
   .unionall id "T" .bottom anyType applyFreeVar
 
-/-- The model admits unnormalized UnionAll heads with a variable body. Its equality
-fast path accepts these two heads even though only one binds the body variable. -/
-theorem applyTypeConsistent_freeVar_diagnostic : ¬ applyTypeConsistent := by
-  intro h
-  let T : Types := ⟨[], []⟩
-  have hheads : EgalTrue T (applyVarHead 0) (applyVarHead 1) := by
-    refine ⟨5, 0, ?_⟩
-    simp [T, egal, egalTypes, applyVarHead, applyFreeVar, anyType, JuliaLean.C.typeOf] <;> rfl
-  have hps : ∀ (i : Nat) (a b : Val), [applyParamVar][i]? = some a →
-      [applyParamVar][i]? = some b → EgalTrue T a b := by
-    intro i a b ha hb
-    cases i with
-    | zero =>
-      simp at ha hb
-      subst a
-      subst b
-      exact ⟨1, 0, egal_one_of_beq _ (Val.beq_refl _)⟩
-    | succ i => simp at ha
-  have h₀ : applyTypeRun 8 T (applyVarHead 0) [applyParamVar] = .ok applyParamVar := by
-    simp [applyTypeRun, runFresh, applyTypeM, applyTypeUnionall, applyVarHead, applyFreeVar,
-      applyParamVar, validTypeParam, withinTypevar, instantiateUnionall, instTypeW,
-      List.forIn_cons, List.lookup, JuliaLean.C.typeOf] <;> rfl
-  have h₁ : applyTypeRun 8 T (applyVarHead 1) [applyParamVar] = .ok applyFreeVar := by
-    simp [applyTypeRun, runFresh, applyTypeM, applyTypeUnionall, applyVarHead, applyFreeVar,
-      applyParamVar, validTypeParam, withinTypevar, instantiateUnionall, instTypeW,
-      List.forIn_cons, List.lookup, JuliaLean.C.typeOf] <;> rfl
-  obtain ⟨j, s, hj⟩ := h 8 8 T (applyVarHead 0) (applyVarHead 1)
-    [applyParamVar] [applyParamVar] applyParamVar applyFreeVar hheads rfl hps h₀ h₁
-  cases j with
-  | zero => simp [egal, cm_run_oob] at hj
-  | succ j =>
-    simp [egal, applyParamVar, applyFreeVar] at hj
-    change Except.ok (false, 0) = Except.ok (true, s) at hj
-    cases hj
+/-- `===` is `false` for two `UnionAll`s when only one of them binds the variable of the body. Before
+JuliaLang/julia 66a914b83c, `egal_types` accepted the shared body because the pointers were equal, so
+`===` was not transitive, and these objects refuted `egalConsistent` and `applyTypeConsistent`. -/
+theorem egal_freeVar_unionall :
+    (egal 5 ⟨[], []⟩ (alphaTupleType 0) freeVarUnionAll).run 0 = .ok (false, 0) ∧
+    (egal 5 ⟨[], []⟩ (alphaTupleType 1) freeVarUnionAll).run 0 = .ok (false, 0) ∧
+    (egal 5 ⟨[], []⟩ (applyVarHead 0) (applyVarHead 1)).run 0 = .ok (false, 0) := by
+  refine ⟨?_, ?_, ?_⟩ <;>
+    (simp [egal, egalTypes, alphaTupleType, freeVarUnionAll, applyVarHead, applyFreeVar, anyType,
+      tupleName, JuliaLean.C.typeOf, List.allM] <;> rfl)
 
 /-- The shared identity table still permits a `Ptr` entry whose wrapper is `UInt64`. -/
 theorem pointerarithNothrowSound_refuted : ¬ pointerarithNothrowSound := by
