@@ -1,6 +1,6 @@
 # Reads a field of `b = ifelse(c, a, ...)`, where `a` can be `nothing`. SROA replaces the read by a
 # `Core.ifelse` of a φ-node that has no value if `a` is `nothing`. `Core.ifelse` evaluates it anyway.
-# Each program runs in a child process, because the compiled code can crash.
+# The program runs in a child process, because the compiled code crashes.
 
 programs = Dict(
     "segfault" => """
@@ -10,18 +10,8 @@ programs = Dict(
             y = Core.ifelse(c, x, S(a, nothing))
             return y === nothing ? "none" : y.b
         end
-        print(f(true, true, 1, "x"))""",
-    "unreachable" => """
-        struct S; b; end
-        function f(found, n, x)
-            a = found ? S(x) : nothing
-            b = ifelse(n > 0, a, S("abc"))
-            b === nothing && return "none"
-            return b.b
-        end
-        g(n, x) = f(false, n, x)
-        print(g(0, 1))""")
-expected = Dict("segfault" => "none", "unreachable" => "abc")
+        print(f(true, true, 1, "x"))""")
+expected = Dict("segfault" => "none")
 
 println("JULIA ", VERSION, " ", Base.GIT_VERSION_INFO.commit)
 bad = 0

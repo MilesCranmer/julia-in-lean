@@ -8,7 +8,7 @@ functions: ["finish_phi_nest!(compact::IncrementalCompact, nest::PhiNest)", "wal
 summary: |
   For a = d ? nothing : S(x) and b = ifelse(c, a, S(y)), SROA replaces a guarded b.field by a
   Core.ifelse of a new φ-node. That φ-node has no value if a is nothing, but Core.ifelse
-  evaluates both arguments. Valid programs crash with a segfault or an illegal instruction.
+  evaluates both arguments. Codegen reads the type of the undefined one: a segfault.
 likelihood: |
   Plain code with an immutable struct, nothing as the empty case, and ifelse. Everything has to
   be inlined, so that SROA sees the constructors.
@@ -19,27 +19,25 @@ output:
   release: |
     JULIA 1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
     segfault: exit code 0, signal 11, output ""
-    unreachable: ok
     REPRODUCED compiler-passes-sroa-ifelse-phi-undef
   nightly: |
     JULIA 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
     segfault: exit code 0, signal 11, output ""
-    unreachable: exit code 0, signal 4, output ""
     REPRODUCED compiler-passes-sroa-ifelse-phi-undef
 reproduced: {release: true, nightly: true}
 expected: |
-  The programs print none and abc, as on 1.10.14.
+  The program prints none, as on 1.10.14. 1.11.9, 1.12.7 and 1.14.0-rc1 crash too.
 promised_by: |
   Language semantics: optimization must not change results.
 cause: |
   lifted_value gives SKIP_TOKEN for a value that the path condition excludes, and finish_phi_nest!
   (Compiler/src/ssair/passes.jl:718-731 @ 66a914b83c9) leaves the φ entry out. That is right for a
-  use on the guarded path, but the lifted Core.ifelse runs before the guard. If irinterp removes the
-  other entries too, the φ-node gets the type Union{}, and the code after the ifelse is deleted.
-  Since JuliaLang/julia#50403.
+  use on the guarded path, but the lifted Core.ifelse runs before the guard. Since
+  JuliaLang/julia#50403.
 possible_fix: |
   Keno Fischer has a fix that is not in a PR yet: fd8f06ad40 on his branch
-  fix/phi-nest-ifelse-undef. It does not lift the read in this case.
+  fix/phi-nest-ifelse-undef. It does not lift the read in this case. The program is right in
+  a local build with it.
 duplicates:
   issues:
     - {number: 50403, state: closed, relation: related}
