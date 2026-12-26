@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.domtree
 
 /-!
 Source-mirrored model of `Compiler/src/ssair/tarjan.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a: Tarjan's SCC algorithm over the CFG without its
+66a914b83c971861d1ff169732955a965a517586: Tarjan's SCC algorithm over the CFG without its
 reducible back edges, and the incremental reachability update when an edge is deleted.
 
 Modelling choices (see also `JuliaLean/Compiler/src/ssair/ir.lean`):
@@ -95,12 +95,13 @@ def bbInIrreducibleLoop (reach : CFGReachability) (bb : Int) : JM Bool := do
 
 /-- `_bb_externally_reachable(reach, cfg, bb; filter)`. The model checks `@assert` too.
 
-Julia source: Compiler/src/ssair/tarjan.jl:65-75 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/tarjan.jl:65-76 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function _bb_externally_reachable(reach::CFGReachability, cfg::CFG, bb::Int; filter)
     (; scc) = reach
     bb == 1 && return true
     for pred in cfg.blocks[bb].preds
+        pred == 0 && continue # virtual edge does not count
         scc[pred] <= 0 && continue
         !filter(pred, bb) && continue
         @assert scc[pred] != scc[bb]
@@ -109,7 +110,7 @@ function _bb_externally_reachable(reach::CFGReachability, cfg::CFG, bb::Int; fil
     return false
 end
 ```
-A virtual predecessor `0` is read as `scc[0]`, which throws. -/
+-/
 def bbExternallyReachable (scc : Array Int) (blocks : Blocks) (bb : Int)
     (filter : Int → Int → JM Bool) : JM Bool := do
   if bb == 1 then return true
@@ -118,7 +119,8 @@ where
   go : List Int → JM Bool
     | [] => pure false
     | pred :: preds => do
-      if (← aget scc pred) ≤ 0 then go preds
+      if pred == 0 then go preds
+      else if (← aget scc pred) ≤ 0 then go preds
       else if !(← filter pred bb) then go preds
       else if (← aget scc pred) == (← aget scc bb) then throw "julia:AssertionError"
       else pure true
