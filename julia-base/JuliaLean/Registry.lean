@@ -394,6 +394,7 @@ import JuliaLean.Proofs.Compiler.src.inferencestate
 import JuliaLean.Proofs.Compiler.src.ssair.tarjan
 import JuliaLean.Proofs.Compiler.src.ssair.passes
 import JuliaLean.Proofs.JuliaLowering.src.binding_analysis
+import JuliaLean.Proofs.JuliaLowering.src.scope_analysis
 
 namespace JuliaLean.MemSafety.G1
 
@@ -1406,4 +1407,5 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.Compiler.src.ssair.tarjan.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.passes.entries
     ++ JuliaLean.Proofs.JuliaLowering.src.binding_analysis.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.scope_analysis.entries
 end JuliaLean.Registry

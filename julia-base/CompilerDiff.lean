@@ -16,6 +16,7 @@ import JuliaLean.Compiler.src.typeinfer
 import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
+import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
 
 /-!
@@ -2485,6 +2486,9 @@ def run (j : Json) : Except String Json := do
   let t ← tree (← getK j "tree")
   match (resolveScopes env t).run { bindings := init, layers } with
   | .ok (out, s) =>
+    if (← (← getK j "sc").getStr?) == "rules" then
+      let l := Rules.wrong env { bindings := init, layers } s defaultFuel t
+      return if l.isEmpty then .bool true else .str (reprStr l)
     if (← (← getK j "sc").getStr?) == "wf" then return .bool (wellFormed s out)
     if (← (← getK j "sc").getStr?) == "paths" then
       return Lean.toJson (!(violations s out (← getNat j "tries")).isEmpty)

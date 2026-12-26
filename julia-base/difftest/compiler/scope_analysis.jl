@@ -8,12 +8,25 @@
 # binding, every scope, the captures of every lambda, the closure table and the output tree. When
 # the pass throws, the message is compared.
 #
+# With `--op rules` it checks instead that every name belongs to the scope that the rules of the
+# manual give (JuliaLean/JuliaLowering/src/scope_analysis/Rules.lean).
 # With `--op wf` it checks instead that the output satisfies `Input.wf`
 # (JuliaLean/JuliaLowering/src/scope_analysis/WellFormed.lean), which the proofs assume.
 #
 # Modes: `fn` (random function bodies), `top` (random top-level code, soft and hard scope, with
 # macros that mix hygienic and escaped names), `real` (every top-level expression of Base, the
 # compiler, JuliaLowering, its tests and the standard libraries).
+#
+# Runs, Julia 1.15.0-DEV.1496 (66a914b83c):
+#   resolve  fn    seed 1 33391 agree, 0 differ; seed 2 33326 agree, 0 differ
+#            top   seed 1 39065 agree, 0 differ; seed 2 39073 agree, 0 differ
+#            real  42487 agree, 0 differ (57268 expressions of 1278 files)
+#   rules    fn    seed 3 33363 agree, 0 differ
+#            top   seed 4 58631 agree, 0 differ
+#            real  42487 agree, 0 differ
+#   wf       fn    seed 5 33209 agree, 0 differ
+#            real  42486 agree, 1 differs: `writeexp` in base/ryu/exp.jl has a `while` loop whose
+#            condition is a block, which `shape` leaves out
 
 const JL = Base.JuliaLowering
 using Random
@@ -129,7 +142,7 @@ function case(id, st1, soft; op="resolve", extra="")
         any(b -> b.is_captured, c3.bindings.info) && bump("with captures")
         any(b -> b.is_captured && b.unboxed, c3.bindings.info) && bump("with unboxed captures")
         any(b -> JL.is_boxed(b), c3.bindings.info) && bump("with boxes")
-        op == "wf" ? "true" : js((Raw[binding(I, b) for b in c3.bindings.info], scopes, clos, outtree(s3)))
+        op in ("wf", "rules") ? "true" : js((Raw[binding(I, b) for b in c3.bindings.info], scopes, clos, outtree(s3)))
     catch e
         e isa InterruptException && rethrow()
         c = errcode(e); bump("error " * c); js(("err", c))
