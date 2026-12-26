@@ -1954,6 +1954,8 @@ def renumber (t : Tables) : Ex → M Ex
     match t.labelTable.lookup id with
     | some i => pure (lbl i)
     | none => throw .internal
+  -- The input of the pass has none of these.
+  | .mk (.ssavalue _) _ | .mk (.slot _) _ => throw .unsupported
   | .mk k cs => return .mk k (← renumberL t cs)
 def renumberL (t : Tables) : List Ex → M (List Ex)
   | [] => pure []

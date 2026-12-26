@@ -20,7 +20,17 @@
 #   FLISP  the function that flisp lowered does the same, or both lowerings give an error
 # Julia runs a program only when the model says that it ends. `--every n` runs one case in n.
 #
-# Runs: see the end of this comment once they are done.
+# Runs with Julia 1.15.0-DEV.1496 (66a914b83c), all with --cases 4000:
+#   --compile=yes  seeds 101-105 and 201-205    40000 cases
+#   --compile=min  seeds 301-305                20000 cases
+# 60000 cases in all: the statement lists (52745) and the errors (7255) agree in every case. RUN
+# agrees in all 155378 runs, and FLISP in all 155127 runs. MODEL agrees in 156140 runs and differs
+# in 19, all from one known bug, STALE BREAK VALUE. The tallies for known bugs (see `bugs/`):
+#   STALE BREAK VALUE     19  linear-ir-stale-break-value
+#   LABEL PAST THE END   131  linear-ir-label-past-end; not run, since they can crash Julia
+#   SSA NOT DOMINATED    152  linear-ir-goto-undefined-ssa; not run, for the same reason
+#   FLISP-REJECTS         85  flisp rejects `break b x` when `x` has no value, such as a loop
+# NOT BALANCED (handlers or caught exceptions that depend on the path) never occurs.
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer: ja, jo
@@ -422,7 +432,7 @@ function main(args)
                 continue
             end
             tree[i] == flat[i] ? note("MODEL ok") :
-                report(occursin(r"\bbreak( b\d+)?\)*$"m, c.src) ? "STALE BREAK VALUE" : "MODEL", c, "oracle $o\ntree $(tree[i])\nflat $(flat[i])")
+                report(occursin(r"\bbreak( b\d+)?(\)|$)"m, c.src) ? "STALE BREAK VALUE" : "MODEL", c, "oracle $o\ntree $(tree[i])\nflat $(flat[i])")
             if occursin("stuck", flat[i])
                 note("undefined behaviour")
                 continue
