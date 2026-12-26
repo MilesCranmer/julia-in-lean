@@ -44,8 +44,8 @@ Compiler/src/abstractlattice.jl	260	263	is_forwardable_argtype	is_forwardable_ar
 Compiler/src/abstractlattice.jl	264	264	is_forwardable_argtype	is_forwardable_argtype(::JLTypeLattice, @nospecialize x)	modelled	compiler-al-forwardable-argtype	
 Compiler/src/abstractlattice.jl	279	279	widenreturn	widenreturn	excluded		no-behaviour: generic function declarations without methods (`function widenreturn end, function widenreturn_noslotwrapper end`)
 Compiler/src/abstractlattice.jl	279	279	widenreturn_noslotwrapper	widenreturn_noslotwrapper	excluded		no-behaviour: generic function declarations without methods (`function widenreturn end, function widenreturn_noslotwrapper end`)
-Compiler/src/abstractlattice.jl	281	282	is_valid_lattice	is_valid_lattice(𝕃::AbstractLattice, @nospecialize(elem))	modelled	compiler-al-is-valid-lattice-types,compiler-al-is-valid-lattice-only-jltype	
-Compiler/src/abstractlattice.jl	283	283	is_valid_lattice	is_valid_lattice(𝕃::JLTypeLattice, @nospecialize(elem))	modelled	compiler-al-is-valid-lattice-types,compiler-al-is-valid-lattice-only-jltype	
+Compiler/src/abstractlattice.jl	281	282	is_valid_lattice	is_valid_lattice(𝕃::AbstractLattice, @nospecialize(elem))	modelled	compiler-al-is-valid-lattice-types,compiler-al-is-valid-lattice-owned	
+Compiler/src/abstractlattice.jl	283	283	is_valid_lattice	is_valid_lattice(𝕃::JLTypeLattice, @nospecialize(elem))	modelled	compiler-al-is-valid-lattice-types,compiler-al-is-valid-lattice-owned	
 Compiler/src/abstractlattice.jl	285	285	has_conditional	has_conditional(𝕃::AbstractLattice)	modelled	compiler-al-has-layer-queries	
 Compiler/src/abstractlattice.jl	286	286	has_conditional	has_conditional(::AnyConditionalsLattice)	modelled	compiler-al-has-layer-queries	
 Compiler/src/abstractlattice.jl	287	287	has_conditional	has_conditional(::JLTypeLattice)	modelled	compiler-al-has-layer-queries	

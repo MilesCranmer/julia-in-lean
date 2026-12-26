@@ -94,11 +94,6 @@ theorem norecDisjoint_proven : NorecDisjoint := by
       LElt.isInterConditional, LElt.isMustAlias, LElt.isInterMustAlias, LElt.isPartialTypeVar,
       LElt.isLimited, LElt.isPartialOpaque, LElt.isPartialTask, LElt.isTypeElt, layerKind]
 
-theorem norec_and_false {L₁ L₂ : Lattice} (e : LElt) (h : layerKind L₁ ≠ layerKind L₂) :
-    (isValidLatticeNorec L₁ e && isValidLatticeNorec L₂ e) = false := by
-  cases h₁ : isValidLatticeNorec L₁ e <;> cases h₂ : isValidLatticeNorec L₂ e <;> simp
-  exact h (norecDisjoint_proven _ _ _ h₁ h₂)
-
 /-! ## `is_valid_lattice` -/
 
 /-- A native type is a valid element of every lattice: `is_valid_lattice(𝕃, T)` holds for every
@@ -107,31 +102,29 @@ types as elements of every lattice.) -/
 def IsValidLatticeTypes : Prop :=
   ∀ (L : Lattice) (t : Val), t.isType = true → isValidLattice L (.ty t) = true
 
-/-- Counterexample: `is_valid_lattice(typeinf_lattice, Int) === false`. -/
-theorem isValidLatticeTypes_refuted : ¬ IsValidLatticeTypes := fun h =>
-  absurd (h typeinfLattice longType (by decide)) (by decide)
+theorem isValidLattice_layers (L : Lattice) (e : LElt) :
+    isValidLattice L e = (layers L).any fun l => isValidLatticeNorec l e := by
+  induction L <;> simp_all [isValidLattice, layers]
 
-/-- What `is_valid_lattice` computes: on `JLTypeLattice`, `true` for every type and `false` for
-every other element (`JLTypeLattice` is "the lattice of Julia types",
-`Compiler/src/abstractlattice.jl:6-10`); `false` for every element on
-every other lattice. The generic method joins its layer's test and the parent's with `&&`, and no
-element passes the tests of two layers (`NorecDisjoint`). -/
-def IsValidLatticeOnlyJLType : Prop :=
-  (∀ t, t.isType = true → isValidLattice .jlType (.ty t) = true) ∧
-  (∀ e, e.isTypeElt = false → isValidLattice .jlType e = false) ∧
-  ∀ (L : Lattice) (e : LElt), L ≠ .jlType → isValidLattice L e = false
+theorem jlType_mem_layers (L : Lattice) : Lattice.jlType ∈ layers L := by
+  induction L <;> simp_all [layers]
 
-theorem isValidLatticeOnlyJLType_proven : IsValidLatticeOnlyJLType := by
-  refine ⟨fun t ht => ht, fun e he => he, ?_⟩
-  intro L e hL
-  induction L with
-  | jlType => exact absurd rfl hL
-  | consts => exact norec_and_false e (by decide)
-  | partials p ih | conditionals p ih | interConditionals p ih | mustAliases p ih
-  | interMustAliases p ih | inference p ih =>
-    by_cases hp : p = .jlType
-    · subst hp; exact norec_and_false e (by decide)
-    · simp only [isValidLattice, ih hp, Bool.and_false]
+theorem isValidLatticeTypes_proven : IsValidLatticeTypes := by
+  intro L t ht
+  rw [isValidLattice_layers, List.any_eq_true]
+  exact ⟨.jlType, jlType_mem_layers L, ht⟩
+
+/-- An element is valid in a lattice exactly when one of the layers of the lattice owns it. On
+`JLTypeLattice` these are the types and nothing else (`Compiler/src/abstractlattice.jl:6-10`). -/
+def IsValidLatticeOwned : Prop :=
+  (∀ (L : Lattice) (e : LElt), isValidLattice L e = true ↔
+    ∃ l ∈ layers L, eltOwner e = some (layerKind l)) ∧
+  ∀ e, isValidLattice .jlType e = e.isTypeElt
+
+theorem isValidLatticeOwned_proven : IsValidLatticeOwned := by
+  refine ⟨fun L e => ?_, fun e => rfl⟩
+  rw [isValidLattice_layers, List.any_eq_true]
+  simp only [norecOwner_proven _ e]
 
 /-! ## `tmerge_field` -/
 
@@ -621,14 +614,14 @@ def entries : List Entry := [
     juliaFns := ["is_valid_lattice(𝕃::AbstractLattice, elem)", "is_valid_lattice(𝕃::JLTypeLattice, elem)"],
     statement := "A native type is a valid element of every lattice: is_valid_lattice(𝕃, T) holds for every type T.",
     source := "invariant: every layer defers native types to JLTypeLattice; widenlattice(𝕃, t) treats an element owned by any layer as an element of 𝕃",
-    status := .refuted, prop := ``IsValidLatticeTypes, thm := some ``isValidLatticeTypes_refuted,
-    issue := "none found (queries: is_valid_lattice, is_valid_lattice_norec; issues and prs)",
-    notes := "Counterexample: is_valid_lattice(typeinf_lattice, Int) === false (the method uses && where || is needed). Same on Julia 1.13.3 and nightly 290d5bb5f5. No caller in Compiler/src." },
-  { id := "compiler-al-is-valid-lattice-only-jltype", juliaFile := "Compiler/src/abstractlattice.jl",
+    status := .proven, prop := ``IsValidLatticeTypes, thm := some ``isValidLatticeTypes_proven,
+    notes := "Refuted at fde6b21ac586 by is_valid_lattice(typeinf_lattice, Int) === false: the method used && where || is needed. Fixed on master 66a914b83c." },
+  { id := "compiler-al-is-valid-lattice-owned", juliaFile := "Compiler/src/abstractlattice.jl",
     juliaFns := ["is_valid_lattice(𝕃::AbstractLattice, elem)", "is_valid_lattice(𝕃::JLTypeLattice, elem)"],
-    statement := "is_valid_lattice(JLTypeLattice(), x) is true for every type and false for every other element; is_valid_lattice(𝕃, x) is false for every element x on every lattice 𝕃 other than JLTypeLattice (the scope of the refuted compiler-al-is-valid-lattice-types).",
-    source := "Compiler/src/abstractlattice.jl:281-283 (what the method computes)",
-    status := .proven, prop := ``IsValidLatticeOnlyJLType, thm := some ``isValidLatticeOnlyJLType_proven },
+    statement := "is_valid_lattice(𝕃, x) holds exactly when one of the layers of 𝕃 owns x; on JLTypeLattice() it holds exactly for the types.",
+    source := "Compiler/test/lattice.jl, testset is_valid_lattice (\"an element is valid in a lattice when any layer of the lattice has it\")",
+    status := .proven, prop := ``IsValidLatticeOwned, thm := some ``isValidLatticeOwned_proven,
+    notes := "Replaces compiler-al-is-valid-lattice-only-jltype, which described the wrong result at fde6b21ac586 (false for every element above JLTypeLattice)." },
   { id := "compiler-al-tmerge-field-nothing", juliaFile := "Compiler/src/abstractlattice.jl",
     juliaFns := ["tmerge_field(𝕃::AbstractLattice, a, b)", "tmerge_field(::JLTypeLattice, a, b)"],
     statement := "tmerge_field returns nothing on every layer of the default lattices, for all fields and without side effects, so tmerge(::PartialsLattice) always uses its default field merge.",

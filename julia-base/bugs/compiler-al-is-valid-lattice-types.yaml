@@ -53,9 +53,8 @@ promised_by: |
   (Compiler/src/abstractlattice.jl:321-325) treat an element owned by any layer
   of 𝕃 as an element of 𝕃.
 cause: |
-  Compiler/src/abstractlattice.jl:281-282 uses && where || is needed. Lean:
-  JuliaLean.Proofs.Compiler.src.abstractlattice.isValidLatticeOnlyJLType_proven
-  shows the result is false for all elements on all non-JLType lattices.
+  Compiler/src/abstractlattice.jl:281-282 uses && where || is needed, so the
+  result is false for all elements on all non-JLType lattices.
 possible_fix: |
   Replace && with || at Compiler/src/abstractlattice.jl:282, or delete the
   unused function.
@@ -67,10 +66,11 @@ lean:
   property: JuliaLean.Proofs.Compiler.src.abstractlattice.IsValidLatticeTypes
   theorem: JuliaLean.Proofs.Compiler.src.abstractlattice.isValidLatticeTypes_refuted
 current:
-  commit: fde6b21ac586989298989da029d63d1825c4ae6a
-  reproduced: true
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: false
+  proof: JuliaLean.Proofs.Compiler.src.abstractlattice.isValidLatticeTypes_proven
   output: |
-    is_valid_lattice(typeinf_lattice, Int) = false
-    is_valid_lattice(ConstsLattice(), Const(1)) = false
+    is_valid_lattice(typeinf_lattice, Int) = true
+    is_valid_lattice(ConstsLattice(), Const(1)) = true
     is_valid_lattice(JLTypeLattice(), Int) = true
-    REPRODUCED compiler-al-is-valid-lattice-types
+    NOT REPRODUCED compiler-al-is-valid-lattice-types
