@@ -38,8 +38,13 @@ structure Sem.Laws (S : Sem) : Prop where
   ne : S.tr ≠ S.fa
   bot : ∀ v, ¬S.Mem (.ty .bottom) v
   boolT : ∀ v, S.Mem (.ty boolTy) v ↔ v = S.tr ∨ v = S.fa
-  constT : ∀ v, S.Mem (.const (boolVal true)) v ↔ v = S.tr
-  constF : ∀ v, S.Mem (.const (boolVal false)) v ↔ v = S.fa
+  const : ∀ c b, asBool? c = some b → ∀ v, S.Mem (.const c) v ↔ v = if b then S.tr else S.fa
+
+theorem Sem.Laws.constT {S : Sem} (L : S.Laws) (v : S.V) :
+    S.Mem (.const (boolVal true)) v ↔ v = S.tr := L.const (boolVal true) true (by rfl) v
+
+theorem Sem.Laws.constF {S : Sem} (L : S.Laws) (v : S.V) :
+    S.Mem (.const (boolVal false)) v ↔ v = S.fa := L.const (boolVal false) false (by rfl) v
 
 /-- The values of the slots, by slot number. -/
 abbrev Env (S : Sem) := Int → Option S.V
