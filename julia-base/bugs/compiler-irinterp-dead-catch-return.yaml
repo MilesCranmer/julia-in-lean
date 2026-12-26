@@ -1,0 +1,67 @@
+id: compiler-irinterp-dead-catch-return
+title: "Inference throws UndefRefError when a constant argument skips a try whose catch block returns"
+priority: P1
+kind: crash
+area: Compiler
+files: [Compiler/src/ssair/irinterp.jl]
+functions: ["ir_abstract_constant_propagation(interp, irsv; externally_refined)"]
+summary: |
+  Semi-concrete evaluation finds that a `try` is dead, but its catch block still counts as
+  reachable when the return type is computed. Reading the value of the ReturnNode() in that
+  block throws an internal error out of inference.
+likelihood: |
+  Low to medium. It needs a loop before the `try`, effects that allow semi-concrete evaluation,
+  a catch block that returns, and a constant argument that skips the `try`.
+maybe_intended: |
+  No. Inference must not throw on valid code.
+reproducer: |
+  Base.@assume_effects :terminates_locally @inline function h(k::Int, x::Int, d::Int, check::Bool)
+      s = 0
+      for i in 1:k
+          s += i
+      end
+      if check
+          try
+              s += div(x, d)
+          catch
+              return -1
+          end
+      end
+      return s
+  end
+  f(k, x, d) = h(k, x, d, false)
+  code_typed(f, (Int, Int, Int))
+output:
+  release: |                          # Julia 1.13.4
+    code_typed(f, (Int, Int, Int)) throws UndefRefError: access to undefined reference
+    REPRODUCED compiler-irinterp-dead-catch-return
+  nightly: |                          # 1.15.0-DEV.1477 b32474cc0ae3757a1eed828f54ad0ce2fcb5657e
+    code_typed(f, (Int, Int, Int)) throws UndefRefError: access to undefined reference
+    REPRODUCED compiler-irinterp-dead-catch-return
+reproduced: {release: true, nightly: true}
+expected: |
+  code_typed returns the optimized code of f, with return type Int.
+promised_by: |
+  Inference does not throw on valid code.
+cause: |
+  Compiler/src/ssair/irinterp.jl:486 skips a block only when it has no predecessors. A catch
+  block keeps the virtual predecessor 0 after kill_block!, so line 491 reads the missing `val`
+  of its ReturnNode(). The first scan does not find the block dead in time, because phase 1.A
+  (line 435) notes the `return` first.
+possible_fix: |
+  Skip a ReturnNode without a value (`isdefined(inst, :val) || continue`) in the loop over
+  all_rets.
+duplicates:
+  issues:
+    - {number: 66086, state: merged, relation: related}
+    - {number: 63137, state: merged, relation: related}
+  queries: ["irinterp", "semi-concrete", "semi-concrete hang", "infinite loop inference", "inference hangs", "invoke_modify", "UndefRefError inference", "assume_effects foldable", "foldable try catch", "TwoPhaseDefUseMap", "BBScanner", "noub irinterp", "unhandled expression found", "reprocess_instruction", "ir_abstract_constant_propagation", "irinterp phi", "irinterp backedge"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.irinterp.NeverThrows
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.irinterp.neverThrows_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    code_typed(f, (Int, Int, Int)) throws UndefRefError: access to undefined reference
+    REPRODUCED compiler-irinterp-dead-catch-return
