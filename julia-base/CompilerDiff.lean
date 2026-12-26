@@ -2444,20 +2444,23 @@ def choices (seed bias : Nat) : Nat → List Bool
     let s := (seed * 6364136223846793005 + 1442695040888963407) % 18446744073709551616
     ((s >>> 40) % 2 ^ bias == 0) :: choices s bias n
 
-/-- Whether one of `tries` random paths breaks a claim that the pass makes about a variable: read or
+/-- The variables about which the pass makes a claim that one of `tries` random paths breaks: read or
 captured before it has a value, or assigned after a closure without a box captured it. -/
-def violates (st : St) (out : Syn) (tries : Nat) : Bool :=
-  (lambdas out).any fun lam => match lam.children with
+def violations (st : St) (out : Syn) (tries : Nat) : List String :=
+  (lambdas out).flatMap fun lam => match lam.children with
     | lbs :: _ :: _ :: body =>
       let own := (((st.scopes[lbs.attr.id - 1]?.bind (·.localsCapt)).getD []).filter (!·.2)).map (·.1)
       let bs := own.filterMap fun i => st.bindings[i - 1]?
       let bs := bs.filter fun b => (b.unboxed && b.isCaptured) || (b.kind == .local_ && b.isAlwaysDefined)
-      !bs.isEmpty && (List.range tries).any fun t =>
+      let wrong (evs : List Ev) (b : BindingInfo) : Bool :=
+        !definedOk b.id (b.kind == .argument) evs || (b.unboxed && !frozenOk b.id false evs)
+      let bad (t : Nat) : List String :=
         match seqE (exec (st.duEnv lbs.attr.id []) 200) body (choices (t * 7919 + 13) (t % 4 + 1) 200) with
-        | none => false
-        | some (evs, _, _) => bs.any fun b =>
-          !definedOk b.id (b.kind == .argument) evs || (b.unboxed && !frozenOk b.id false evs)
-    | _ => false
+        | none => []
+        | some (evs, _, _) => (bs.filter (wrong evs)).map (·.name)
+      if bs.isEmpty then [] else ((List.range tries).findSome? fun t =>
+        let l := bad t; if l.isEmpty then none else some l).getD []
+    | _ => []
 
 /-- Whether `Input.wf` holds for every candidate of every lambda, with all heads allowed. -/
 def wellFormed (st : St) (out : Syn) : Bool :=
@@ -2483,7 +2486,10 @@ def run (j : Json) : Except String Json := do
   match (resolveScopes env t).run { bindings := init, layers } with
   | .ok (out, s) =>
     if (← (← getK j "sc").getStr?) == "wf" then return .bool (wellFormed s out)
-    if (← (← getK j "sc").getStr?) == "paths" then return .bool (violates s out (← getNat j "tries"))
+    if (← (← getK j "sc").getStr?) == "paths" then
+      return Lean.toJson (!(violations s out (← getNat j "tries")).isEmpty)
+    if (← (← getK j "sc").getStr?) == "names" then
+      return Lean.toJson (violations s out (← getNat j "tries"))
     return state layers.length s out
   | .error (.lowering c) => return Json.arr #["err", c]
   | .error .internal => return Json.arr #["err", "internal"]

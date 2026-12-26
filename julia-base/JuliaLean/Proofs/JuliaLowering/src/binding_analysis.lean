@@ -73,4 +73,47 @@ def definedLoop : Prop := DefinedOn loopH
 /-- With `@goto`, a local that is marked as always defined has a value at every read. -/
 def definedGoto : Prop := DefinedOn gotoH
 
+open JuliaLean.Registry (Entry)
+
+private def src : String := "JuliaLowering/src/binding_analysis.jl"
+private def fns : List String := ["du_visit!(ctx, state::DefUseState, e)", "du_visit_test!(ctx, state, e)",
+  "_analyze_lambda_vars!(ctx, ex)"]
+private def comment : String := "comment JuliaLowering/src/binding_analysis.jl:1-22"
+private def assumed : String := "The paths are those of an evaluator that takes both branches of every condition and lets every call throw. Assumed of the lambda body, as Input.wf: the shape that scope analysis leaves, at most one assignment of the variable, and no declaration of a candidate after its assignment. This held for every candidate in the difftest (--op wf). Names of local functions are left out, and so is the claim that :always_defined makes for let."
+
+/-- Registry entries of `JuliaLowering/src/binding_analysis.jl`. -/
+def entries : List Entry := [
+  { id := "lowering-box-defined-straight", juliaFile := src, juliaFns := fns,
+    statement := "In every lambda body without loops, @goto and labeled blocks, a local that the def-use analysis marks as always defined has a value at every read, @isdefined and capture, on every path, also with return, try, catch, else and finally.",
+    source := comment, status := .proven, prop := ``definedOnStraight, thm := some ``definedStraight, notes := assumed },
+  { id := "lowering-box-frozen-straight", juliaFile := src, juliaFns := fns,
+    statement := "In every lambda body without loops, @goto and labeled blocks, a local or argument that the def-use analysis leaves without a Core.Box is not assigned after a closure captured it, on every path.",
+    source := comment, status := .proven, prop := ``frozenOnStraight, thm := some ``frozenStraight, notes := assumed },
+  { id := "lowering-box-loop-capture", juliaFile := src, juliaFns := fns ++ ["du_leave_loop!(state, prev)"],
+    statement := "The same as lowering-box-frozen-straight for bodies with loops.",
+    source := comment, status := .refuted, prop := ``frozenLoop, thm := some ``frozenLoop_refuted,
+    issue := "#37690 (related)",
+    notes := "local x; while c; x = 0; () -> x; end. Wrong since 1.14.0-alpha1 (#60597), right in 1.10 to 1.13. " ++ assumed },
+  { id := "lowering-box-goto-capture", juliaFile := src, juliaFns := fns,
+    statement := "The same as lowering-box-frozen-straight for bodies with @goto and @label.",
+    source := comment, status := .refuted, prop := ``frozenGoto, thm := some ``frozenGoto_refuted,
+    issue := "#37690", notes := "@label l; x = 0; () -> x; c && @goto l. Known. " ++ assumed },
+  { id := "lowering-box-labeled-break", juliaFile := src, juliaFns := fns,
+    statement := "The same as lowering-box-defined-straight for bodies with labeled blocks and break.",
+    source := comment, status := .refuted, prop := ``definedBlock, thm := some ``definedBlock_refuted,
+    issue := "none found", notes := "local x; @label l begin c && break l; x = 0 end; x. " ++ assumed },
+  { id := "lowering-box-break-value", juliaFile := src, juliaFns := fns,
+    statement := "The same as lowering-box-frozen-straight for bodies with labeled blocks and break.",
+    source := comment, status := .refuted, prop := ``frozenBlock, thm := some ``frozenBlock_refuted,
+    issue := "none found", notes := "local x; @label l begin c && break l (() -> x) end; x = 0. " ++ assumed },
+  { id := "lowering-box-defined-loop", juliaFile := src, juliaFns := fns,
+    statement := "The same as lowering-box-defined-straight for bodies with loops, without break and continue.",
+    source := comment, status := .todo, prop := ``definedLoop,
+    notes := "Open. The random programs of difftest/compiler/scope_paths.jl gave no counterexample." },
+  { id := "lowering-box-defined-goto", juliaFile := src, juliaFns := fns,
+    statement := "The same as lowering-box-defined-straight for bodies with @goto and @label.",
+    source := comment, status := .todo, prop := ``definedGoto,
+    notes := "Open. The evaluator does not follow a jump into a nested form." }
+]
+
 end JuliaLean.Proofs.JuliaLowering.src.binding_analysis

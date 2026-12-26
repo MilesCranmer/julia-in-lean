@@ -1,0 +1,85 @@
+id: lowering-box-loop-capture
+title: "Closures in a loop keep old values of a variable declared outside the loop (regression in 1.14)"
+priority: P0
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/binding_analysis.jl
+- src/julia-syntax.scm
+functions:
+- du_leave_loop!
+- du_visit!
+- lambda-optimize-vars!
+summary: |
+  A local declared outside a loop, with one assignment inside it and a closure after the
+  assignment, gets no Core.Box. So each closure holds the value of its own iteration, although all
+  of them capture the same variable. Wrong in 1.14.0-beta1, 1.14.0-rc1 and master, with
+  JuliaLowering and with the flisp lowering. Correct in 1.10.14, 1.11.9, 1.12.7 and 1.13.4.
+likelihood: |
+  Ordinary code: `local x` before a loop, `x = ...` and a callback in the loop. The result is
+  silently wrong only if a closure is called after a later iteration changed x. A
+  variable that also gets a value before the loop has two assignments and is not affected.
+maybe_intended: |
+  Partly known. The comment at the top of binding_analysis.jl says that captures in a straight
+  line are allowed in loops, and a comment in PR 60567 shows a program with try where that is wrong
+  and leaves it to issue 37690, as existing behaviour. The plain loop here was right in 1.13.
+reproducer: |
+  # A closure in a loop keeps an old value of a variable declared outside the loop.
+  function f()
+      local x
+      fs = []
+      for i in 1:3
+          x = i
+          push!(fs, () -> x)
+      end
+      return [g() for g in fs]
+  end
+  r = f()
+  println("closures over one shared x: ", r)
+  r == [1, 2, 3] && println("REPRODUCED lowering-box-loop-capture")
+output:
+  release: |
+    closures over one shared x: [3, 3, 3]
+  nightly: |
+    closures over one shared x: [1, 2, 3]
+    REPRODUCED lowering-box-loop-capture
+reproduced:
+  release: false
+  nightly: true
+expected: |
+  [3, 3, 3]: all closures share one x, whose last value is 3.
+promised_by: |
+  doc/src/manual/variables-and-scoping.md: a closure captures the variable, not its value, and
+  `local x` outside a loop makes one variable for all iterations.
+cause: |
+  PR 60597 (e82bd8d0b7) replaced the code of leave-loop! that deleted live variables declared
+  outside the loop. The new restore! only drops such a variable when the state before the loop had it
+  in `live`. A variable that is first assigned in the loop goes back to `unused`, so the claim
+  survives. du_leave_loop! in JuliaLowering has the same logic (PR 60567).
+possible_fix: |
+  When a loop ends, remove variables from `unused` and `live` that were declared outside the loop,
+  assigned inside it and captured. A variable that is not captured can keep its status.
+duplicates:
+  issues:
+  - number: 37690
+    state: open
+    relation: related
+  - number: 60597
+    state: merged
+    relation: related
+  - number: 60567
+    state: merged
+    relation: related
+  queries:
+  - "leave-loop"
+  - "captured variable loop"
+  - "lambda-optimize-vars"
+  - "Core.Box optimization"
+  - "Core.Box wrong result"
+  - "closure loop regression 1.14"
+  - "JuliaLowering Core.Box"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenLoop
+  theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenLoop_refuted
+  notes: |
+    Counterexample: `local x; while c; x = 0; () -> x; end` with two rounds.

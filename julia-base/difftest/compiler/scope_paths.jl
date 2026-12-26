@@ -13,6 +13,7 @@
 
 include("scope_analysis.jl")
 const FE = Symbol.(split(opt("--features", "nested,local,loop,try,ret,block,goto"), ","))
+const SHOW = "--show" in ARGS
 const LOG = Any[]; const BUDGET = Ref(0); const COUNT = Ref(0); const SALT = Ref(UInt(0))
 const CLS = Any[]; const FL = Any[]
 tick() = (BUDGET[] -= 1; BUDGET[] > 0)
@@ -92,7 +93,7 @@ end
 function paths()
     Random.seed!(SEED)
     proc = open(`$EXE`, "r+")
-    differs = Dict{Int,Bool}(); progs = Dict{Int,Any}(); tally = Dict{Any,Int}(); best = Dict{Any,Any}()
+    differs = Dict{Int,Bool}(); progs = Dict{Int,Any}(); tally = Dict{Any,Int}(); cases = Dict{Int,String}()
     unexplained = Int[]
     reader = @async for line in eachline(proc)
         m = match(r"\"id\":(\d+)", line); id = parse(Int, m[1])
@@ -101,6 +102,8 @@ function paths()
         k = (differs = differs[id], wrong_path = viol)
         tally[k] = get(tally, k, 0) + 1
         differs[id] && !viol && push!(unexplained, id)
+        SHOW && !differs[id] && viol && println("INVISIBLE ", Base.remove_linenums!(progs[id][1]), "\n",
+            read(pipeline(IOBuffer(replace(cases[id], "\"paths\"" => "\"names\"") * "\n"), `$EXE`), String))
     end
     fl = 0; ran = 0
     for i in 1:CASES
@@ -119,11 +122,18 @@ function paths()
         end
         ran += 1; fl += dfl
         ran % 1000 == 0 && (println("$ran: $fl differ from flisp, $(sum(values(differs))) from boxed"); flush(stdout))
-        differs[i] = d; d && (progs[i] = (ex, seen))
-        c = case(i, expand(Main, ex), false; op="paths", extra="\"tries\":$(d ? 4000 : 200),")
-        println(proc, replace(c, r"\"exp\":.*$"s => "\"exp\":$(js(d))}"))
+        differs[i] = d; (d || SHOW) && (progs[i] = (ex, seen))
+        c = replace(case(i, expand(Main, ex), false; op="paths", extra="\"tries\":$(d ? 4000 : 200),"),
+                    r"\"exp\":.*$"s => "\"exp\":$(js(d))}")
+        (d || SHOW) && (cases[i] = c)
+        println(proc, c)
     end
     close(proc.in); wait(reader)
+    # A wrong path can be rare: search longer
+    filter!(unexplained) do id
+        c = replace(cases[id], "\"tries\":4000," => "\"tries\":1000000,")
+        !occursin("\"agree\":true", read(pipeline(IOBuffer(c * "\n"), `$EXE`), String))
+    end
     println("ran $ran programs; JuliaLowering and flisp differ on $fl")
     for (i, ex, a, b) in FL
         println("JuliaLowering and flisp differ ($i):\n", Base.remove_linenums!(ex), "\n", a, "\n", b)

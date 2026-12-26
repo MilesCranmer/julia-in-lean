@@ -1,0 +1,73 @@
+id: lowering-box-break-value
+title: "A closure in `break name value` captures the variable before its assignment"
+priority: P2
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/binding_analysis.jl
+- src/julia-syntax.scm
+functions:
+- du_visit!
+summary: |
+  The branch of du_visit! for :break returns without a visit of the value. So a closure in the value
+  of `break name value` is not seen, and a variable that is assigned later gets no Core.Box. The
+  closure then holds an undefined copy and throws UndefVarError. 1.14.0-rc1 and master with
+  JuliaLowering. The flisp lowering rejects this form with an error.
+likelihood: |
+  Needs a closure as the value of a labeled break, over a variable that gets its only value later.
+maybe_intended: ''
+reproducer: |
+  # A closure in the value of `break name value` captures a variable before it is assigned.
+  # The syntax is new in Julia 1.14; `include_string` keeps this file readable for older versions.
+  r = try
+      f = include_string(Main, """
+      c -> begin
+          local x
+          g = @label blk begin
+              c && break blk (() -> x)
+              () -> 0
+          end
+          x = 1
+          return g()
+      end""")
+      Base.invokelatest(f, true)
+  catch e
+      first(split(sprint(showerror, e), '\n'))
+  end
+  println("the closure reads x = 1 as: ", r)
+  r isa AbstractString && startswith(r, "UndefVarError: `x` not defined") && println("REPRODUCED lowering-box-break-value")
+output:
+  release: |
+    the closure reads x = 1 as: LoadError: ParseError:
+  nightly: |
+    the closure reads x = 1 as: UndefVarError: `x` not defined in local scope
+    REPRODUCED lowering-box-break-value
+reproduced:
+  release: false
+  nightly: true
+expected: |
+  1: the closure and the function share x, and x = 1 runs before the call.
+promised_by: |
+  doc/src/manual/variables-and-scoping.md: a closure captures the variable, not its value, and
+  `local x` outside a loop makes one variable for all iterations.
+cause: |
+  du_visit! treats :break like :symbolicgoto and does not read its second child.
+possible_fix: |
+  Visit the children after the label before du_kill!.
+duplicates:
+  issues:
+  - number: 62323
+    state: merged
+    relation: related
+  queries:
+  - "break value closure"
+  - "break value label"
+  - "labeled break closure"
+  - "du_visit"
+  - "symbolicblock"
+  - "JuliaLowering Core.Box"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenBlock
+  theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenBlock_refuted
+  notes: |
+    Counterexample: `local x; @label l begin c && break l (() -> x) end; x = 0` with c true.

@@ -1604,8 +1604,13 @@ theorem claimed_good {i : Input} (hw : i.wf straightH = true) (hcl : i.claimed) 
     ⟨rfl, by simp [DefUse.init]⟩ (by simp [Fresh, DefUse.init]) hd
   exact (o m).1.good (by simp [DefUse.init]) hl.symm _ ⟨ch, hr⟩
 
-theorem definedStraight : DefinedOn straightH := fun _ hw hcl ha _ hr =>
+/-- Without jumps, a local that is marked as always defined has a value at every read. -/
+def definedOnStraight : Prop := DefinedOn straightH
+/-- Without jumps, a variable without a box does not change after a closure captured it. -/
+def frozenOnStraight : Prop := FrozenOn straightH
+
+theorem definedStraight : definedOnStraight := fun _ hw hcl ha _ hr =>
   good_defined (claimed_good hw hcl hr) ha
-theorem frozenStraight : FrozenOn straightH := fun _ hw hcl _ hr => good_frozen (claimed_good hw hcl hr)
+theorem frozenStraight : frozenOnStraight := fun _ hw hcl _ hr => good_frozen (claimed_good hw hcl hr)
 
 end JuliaLean.Proofs.JuliaLowering.src.binding_analysis
