@@ -22,7 +22,7 @@ def NeverThrows : Prop :=
     e = "outOfBudget"
 
 /-- `reprocess_instruction!` handles every head of an `Expr` that optimized IR can have
-(`is_relevant_expr`, Compiler/src/ssair/ir.jl:462-483). -/
+(`is_relevant_expr`, Compiler/src/ssair/ir.jl:675-683). -/
 def HandlesHeads : Prop := ∀ head, isRelevantHead head = true → headAction head ≠ .error
 
 /-- The result is a fixpoint: abstract interpretation of any statement that is left, with the types

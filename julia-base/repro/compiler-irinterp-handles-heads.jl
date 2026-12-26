@@ -1,7 +1,7 @@
 # Inference throws "reprocess_instruction!: unhandled expression found" for a :foldable function with
 # an `@atomic x.f += y`, when `y` is constant. The inliner turns the update into an
 # Expr(:invoke_modify), which reprocess_instruction! (Compiler/src/ssair/irinterp.jl:184-230) does
-# not handle. The comment at line 208 says it should.
+# not handle. The comment at line 200 says it should.
 id = "compiler-irinterp-handles-heads"
 mutable struct Counter
     @atomic n::Int

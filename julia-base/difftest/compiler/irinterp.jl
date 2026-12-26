@@ -29,6 +29,7 @@
 #   seed 1  63263 of 63263 agree; 20844 slow paths, 58281 blocks killed, 25 hangs, oracle bad 0
 #   seed 2  63263 of 63263 agree; 20742 slow paths, 58133 blocks killed, 37 hangs, oracle bad 0
 #   seed 3  63263 of 63263 agree; 20546 slow paths, 57888 blocks killed, 32 hangs, oracle bad 0
+#   seed 4  63263 of 63263 agree
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer

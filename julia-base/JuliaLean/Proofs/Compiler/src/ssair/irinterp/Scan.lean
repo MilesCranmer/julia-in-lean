@@ -165,9 +165,6 @@ theorem holds_push {s : BSBMP} {x y : Int} (h : s.minExact = false ∨ s.min ≤
     · exact .inl h1
     · exact .inr ⟨(mem_bitsetInsert _ _ _).mpr (.inr h1), h2⟩
 
-theorem push_max (s : BSBMP) (x : Int) : (s.push x).max = s.max := by
-  simp only [BSBMP.push]; repeat' split <;> rfl
-
 /-- After a push, a push of `n` keeps everything, if `n` is where the search for the minimum
 starts. -/
 theorem push_min {s : BSBMP} {x n : Int} (h1 : s.minExact = false) (h2 : s.min = n) :
