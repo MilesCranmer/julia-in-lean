@@ -1,0 +1,52 @@
+id: compact-phi-entry-edge
+title: "compact!(ir, true) drops the function-entry value of a φ-node in the first block"
+priority: P2
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/ir.jl]
+functions: ["process_node!(compact::IncrementalCompact, ...)"]
+summary: |
+  With CFG transforms, compaction deletes the entry of a φ-node for edge 0, the function
+  entry. If a loop starts at the first statement, the loop then never sees its initial
+  state, and the function returns a wrong result without an error.
+likelihood: |
+  Low. Lowered Julia code has a statement in front of such a loop, so the loop header is
+  not block 1. It takes a generated function that returns a CodeInfo, an OpaqueClosure
+  made from IR, or IR from a package.
+maybe_intended: ""
+reproducer: |
+  See repro/compact-phi-entry-edge.jl: a generated function whose CodeInfo has a loop at
+  statement 1. The loop stores 1 in r, sets y, and returns once y is defined.
+output:
+  release: |
+    JULIA 1.13.4
+    r[] = 0 (expected 1)
+    φ-nodes with an entry edge: 2 before, 0 after compact!(ir, true)
+    REPRODUCED compact-phi-entry-edge
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    r[] = 0 (expected 1)
+    φ-nodes with an entry edge: 2 before, 0 after compact!(ir, true)
+    REPRODUCED compact-phi-entry-edge
+reproduced: {release: true, nightly: true}
+expected: |
+  r[] is 1, and both φ-nodes keep their entry for edge 0.
+promised_by: |
+  Compiler/src/ssair/ir.jl:1765 @ 66a914b83c9 keeps edge 0 on purpose
+  (i == 0 ? 0 : bb_rename_pred[i]), and verify_ir accepts edge 0 for block 1.
+cause: |
+  Compiler/src/ssair/ir.jl:1784 @ 66a914b83c9 copies only the entries with
+  stmt.edges[old_index] > 0. That test is for dead blocks, which have a negative number,
+  but it also drops 0. JuliaLang/julia#50805 added the rule for 0 to the map! above it.
+possible_fix: |
+  Test stmt.edges[old_index] >= 0.
+duplicates:
+  issues:
+    - {number: 50805, state: closed, relation: related}
+  queries:
+    - "process_node! phi edge 0 function entry"
+    - "phi node first block entry edge compact"
+    - "phi node entry edge 0 cfg transforms"
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.TransformKeepsRuns
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.transformKeepsRuns_refuted

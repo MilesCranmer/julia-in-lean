@@ -1,0 +1,51 @@
+id: compact-kill-edge-dead-block-twice
+title: "kill_edge_terminator! throws a BoundsError if it reaches a dead block twice"
+priority: P2
+kind: wrong-exception
+area: Compiler
+files: [Compiler/src/ssair/ir.jl]
+functions: ["kill_edge_terminator!(compact::IncrementalCompact, active_bb::Int, from::Int, to::Int)"]
+summary: |
+  If compaction kills the edge into a block that is dead and is a loop, or that two dead
+  blocks lead to, kill_edge_terminator! comes to it a second time and reads
+  result_bbs[-2]. The optimizer throws. Not new: the open PR JuliaLang/julia#66042 fixes it.
+likelihood: |
+  Reached from ordinary source with @goto into a loop that is dead after inlining. Loops
+  without a jump into them did not reach it. A normal call on 1.13 prints "Internal error:
+  during type inference" and runs the function without optimization.
+maybe_intended: ""
+reproducer: |
+  See repro/compact-kill-edge-dead-block-twice.jl. The IR is
+    #1: %1 = typeof(_1); goto #3 if not false
+    #2: %3 = typeof(_1); goto #2 if not %3
+    #3: return
+output:
+  release: |
+    JULIA 1.13.4
+    compact!(ir, true): BoundsError: attempt to access 3-element Vector{Compiler.BasicBlock} at index [-2]
+    code_ircode(f): BoundsError: attempt to access 8-element Vector{Compiler.BasicBlock} at index [-2]
+    REPRODUCED compact-kill-edge-dead-block-twice
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    compact!(ir, true): BoundsError: attempt to access 3-element Vector{Compiler.BasicBlock} at index [-2]
+    code_ircode(f): BoundsError: attempt to access 8-element Vector{Compiler.BasicBlock} at index [-2]
+    REPRODUCED compact-kill-edge-dead-block-twice
+reproduced: {release: true, nightly: true}
+expected: |
+  compact!(ir, true) returns, and block 2 is unreachable.
+promised_by: |
+  Invariant: the optimizer does not throw on IR that verify_ir accepts.
+cause: |
+  Compiler/src/ssair/ir.jl:1515-1550 @ 66a914b83c9 sets bb_rename_succ[to] = -2 for a dead
+  block, and a later call for the same block uses that number as an index.
+possible_fix: |
+  JuliaLang/julia#66042.
+duplicates:
+  issues:
+    - {number: 66042, state: open, relation: duplicate}
+  queries:
+    - "kill_edge_terminator BoundsError"
+    - "compact dead block bb_rename_succ"
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.TransformReturns
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.transformReturns_refuted

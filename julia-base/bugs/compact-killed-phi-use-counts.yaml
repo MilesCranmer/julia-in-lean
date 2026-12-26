@@ -1,0 +1,53 @@
+id: compact-killed-phi-use-counts
+title: "kill_edge_terminator! does not lower the use counts of deleted φ entries"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/ir.jl]
+functions: ["kill_edge_terminator!(compact::IncrementalCompact, active_bb::Int, from::Int, to::Int)"]
+summary: |
+  Compaction deletes the φ entries of a killed edge from statements that it has already
+  counted, but leaves used_ssas as it was. The count is then too high, and simple_dce!
+  keeps a statement that nothing uses.
+likelihood: |
+  Any loop whose back edge folds away and carries a value from before the loop. The only
+  effect found is an unused statement that stays until the next compaction.
+maybe_intended: |
+  The count is never too low from this, so no used statement is deleted. But
+  _oracle_check, the debug check of these counts, demands equality.
+reproducer: |
+  See repro/compact-killed-phi-use-counts.jl. %1 is used only by a φ-node, over a back
+  edge that is never taken.
+output:
+  release: |
+    JULIA 1.13.4
+    uses of %1: 0, used_ssas[1] = 1
+    the unused call is kept after compact!: true, after a second one: false
+    REPRODUCED compact-killed-phi-use-counts
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    uses of %1: 0, used_ssas[1] = 1
+    the unused call is kept after compact!: true, after a second one: false
+    REPRODUCED compact-killed-phi-use-counts
+reproduced: {release: true, nightly: true}
+expected: |
+  used_ssas[1] is 0, and the first compact! deletes the call.
+promised_by: |
+  _oracle_check in Compiler/src/ssair/ir.jl compares used_ssas with the uses it finds, and
+  oracle_check raises an error if they differ.
+cause: |
+  Compiler/src/ssair/ir.jl:1567-1568 @ 66a914b83c9 deletes the entry of a compacted φ-node
+  without kill_current_use!. The loop that writes nothing over a compacted dead block does
+  not call kill_current_uses! either.
+possible_fix: |
+  Call kill_current_use! for the value, and kill_current_uses! for the statements of the block.
+duplicates:
+  issues:
+    - {number: 66042, state: open, relation: related}
+  queries:
+    - "kill_edge_terminator used_ssas"
+    - "used_ssas IncrementalCompact"
+    - "kill_edge phi use count"
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.TransformCounts
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.transformCounts_refuted
