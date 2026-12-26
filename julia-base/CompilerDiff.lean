@@ -16,7 +16,7 @@ import JuliaLean.Compiler.src.typeinfer
 import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
-import JuliaLean.JuliaLowering.src.binding_analysis
+import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -2433,6 +2433,45 @@ def state (nl : Nat) (s : St) (out : Syn) : Json :=
     Lean.toJson (sortBy (fun a b => decide (a < b)) v.captSp)]
   Json.arr #[pairs (s.bindings.map binding), pairs scopes, pairs clos, outTree out]
 
+partial def lambdas (e : Syn) : List Syn :=
+  (if e.head == .lambda || e.head == .toplevelLambda || e.head == .generatedLambda then [e] else [])
+    ++ e.children.flatMap lambdas
+
+/-- Pseudo-random choices, with `true` in about one of `2 ^ bias` places. -/
+def choices (seed bias : Nat) : Nat → List Bool
+  | 0 => []
+  | n + 1 =>
+    let s := (seed * 6364136223846793005 + 1442695040888963407) % 18446744073709551616
+    ((s >>> 40) % 2 ^ bias == 0) :: choices s bias n
+
+/-- Whether one of `tries` random paths breaks a claim that the pass makes about a variable: read or
+captured before it has a value, or assigned after a closure without a box captured it. -/
+def violates (st : St) (out : Syn) (tries : Nat) : Bool :=
+  (lambdas out).any fun lam => match lam.children with
+    | lbs :: _ :: _ :: body =>
+      let own := (((st.scopes[lbs.attr.id - 1]?.bind (·.localsCapt)).getD []).filter (!·.2)).map (·.1)
+      let bs := own.filterMap fun i => st.bindings[i - 1]?
+      let bs := bs.filter fun b => (b.unboxed && b.isCaptured) || (b.kind == .local_ && b.isAlwaysDefined)
+      !bs.isEmpty && (List.range tries).any fun t =>
+        match seqE (exec (st.duEnv lbs.attr.id []) 200) body (choices (t * 7919 + 13) (t % 4 + 1) 200) with
+        | none => false
+        | some (evs, _, _) => bs.any fun b =>
+          !definedOk b.id (b.kind == .argument) evs || (b.unboxed && !frozenOk b.id false evs)
+    | _ => false
+
+/-- Whether `Input.wf` holds for every candidate of every lambda, with all heads allowed. -/
+def wellFormed (st : St) (out : Syn) : Bool :=
+  (lambdas out).all fun lam => match lam.children with
+    | lbs :: _ :: _ :: body =>
+      let own := (((st.scopes[lbs.attr.id - 1]?.bind (·.localsCapt)).getD []).filter (!·.2)).map (·.1)
+      let bs := (own.filterMap fun i => st.bindings[i - 1]?).filter fun b =>
+        b.isAssignedOnce && (b.kind == .local_ || b.kind == .argument)
+      let cands := bs.map (·.id)
+      let names := fnamesL body
+      cands.all fun v => names.contains v ||
+        Input.wf (fun _ => true) { env := st.duEnv lbs.attr.id [], cands, body, v }
+    | _ => false
+
 def run (j : Json) : Except String Json := do
   let layers ← (← (← getK j "layers").getArr?).toList.mapM fun p => do
     let a ← p.getArr?; return (← a[0]!.getNat?, ← a[1]!.getBool?)
@@ -2442,7 +2481,10 @@ def run (j : Json) : Except String Json := do
   let env : Env := { ctxLayer := (← getNat j "ctx"), enableSoftScopes := (← getBool j "soft"), defined }
   let t ← tree (← getK j "tree")
   match (resolveScopes env t).run { bindings := init, layers } with
-  | .ok (out, s) => return state layers.length s out
+  | .ok (out, s) =>
+    if (← (← getK j "sc").getStr?) == "wf" then return .bool (wellFormed s out)
+    if (← (← getK j "sc").getStr?) == "paths" then return .bool (violates s out (← getNat j "tries"))
+    return state layers.length s out
   | .error (.lowering c) => return Json.arr #["err", c]
   | .error .internal => return Json.arr #["err", "internal"]
   | .error .fuel => throw "out of fuel"

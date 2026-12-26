@@ -8,6 +8,9 @@
 # binding, every scope, the captures of every lambda, the closure table and the output tree. When
 # the pass throws, the message is compared.
 #
+# With `--op wf` it checks instead that the output satisfies `Input.wf`
+# (JuliaLean/JuliaLowering/src/scope_analysis/WellFormed.lean), which the proofs assume.
+#
 # Modes: `fn` (random function bodies), `top` (random top-level code, soft and hard scope, with
 # macros that mix hygienic and escaped names), `real` (every top-level expression of Base, the
 # compiler, JuliaLowering, its tests and the standard libraries).
@@ -21,6 +24,7 @@ opt(name, default) = (i = findfirst(==(name), ARGS); i === nothing ? default : A
 const CASES = parse(Int, opt("--cases", "20000"))
 const SEED = parse(Int, opt("--seed", "1"))
 const MODE = opt("--mode", "fn")
+const OP = opt("--op", "resolve")
 
 # JSON
 js(x::AbstractString) = (io = IOBuffer(); print(io, '"');
@@ -99,7 +103,7 @@ const STATS = Dict{String,Int}()
 bump(k) = STATS[k] = get(STATS, k, 0) + 1
 
 # `st1` is macro expanded. Returns the case, or `nothing` when desugaring rejects the program.
-function case(id, st1, soft)
+function case(id, st1, soft; op="resolve", extra="")
     w = Base.get_world_counter()
     ctx2, st2 = try
         JL.expand_forms_2(st1, w)
@@ -125,12 +129,12 @@ function case(id, st1, soft)
         any(b -> b.is_captured, c3.bindings.info) && bump("with captures")
         any(b -> b.is_captured && b.unboxed, c3.bindings.info) && bump("with unboxed captures")
         any(b -> JL.is_boxed(b), c3.bindings.info) && bump("with boxes")
-        js((Raw[binding(I, b) for b in c3.bindings.info], scopes, clos, outtree(s3)))
+        op == "wf" ? "true" : js((Raw[binding(I, b) for b in c3.bindings.info], scopes, clos, outtree(s3)))
     catch e
         e isa InterruptException && rethrow()
         c = errcode(e); bump("error " * c); js(("err", c))
     end
-    return string("{\"id\":", id, ",\"sc\":\"resolve\",\"soft\":", js(soft), ",\"ctx\":", ctxl,
+    return string("{\"id\":", id, ",\"sc\":\"", op, "\",", extra, "\"soft\":", js(soft), ",\"ctx\":", ctxl,
         ",\"layers\":", js(layers), ",\"defined\":", js(defined), ",\"init\":", js(inits),
         ",\"tree\":", T.s, ",\"exp\":", ex, "}")
 end
@@ -158,7 +162,7 @@ function difftest()
     end
     for (i, (m, ex, soft)) in enumerate(programs())
         st1 = try expand(m, ex) catch; bump("expansion error"); continue end
-        c = case(i, st1, soft)
+        c = case(i, st1, soft; op=OP)
         c === nothing && continue
         srcs[i] = ex; delete!(srcs, i - 5000)
         println(proc, c)
@@ -167,4 +171,4 @@ function difftest()
     for (k, v) in sort!(collect(STATS)); println("  ", k, ": ", v); end
     println("mode $MODE seed $SEED: $n agree, $bad differ")
 end
-difftest()
+abspath(PROGRAM_FILE) == @__FILE__() && difftest()
