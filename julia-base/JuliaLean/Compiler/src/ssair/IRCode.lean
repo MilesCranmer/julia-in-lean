@@ -38,6 +38,9 @@ inductive Lit where
   | pr (a b : Lit)
   /-- A `Pr` whose second field is not defined. -/
   | pr1 (a : Lit)
+  /-- The markers `UNDEF_TOKEN` (`true`) and `SKIP_TOKEN` (`false`) of `passes.jl`. They should
+  never be in the IR, but `finish_phi_nest!` can leave them there. -/
+  | token (undef : Bool)
   deriving Repr, DecidableEq, Inhabited
 
 /-- Lattice elements: `Any`, `Union{}`, some concrete types, unions of them, and `Const(v)`. -/
@@ -59,13 +62,14 @@ inductive Ty where
   | const (v : Lit)
   deriving Repr, DecidableEq, Inhabited
 
-/-- `typeof(v)`. -/
+/-- `typeof(v)`. The types of the two tokens are not modelled: they are `Any` here. -/
 def Lit.typeof : Lit → Ty
   | .nothing => .nothing
   | .bool _ => .bool
   | .int _ => .int
   | .big _ => .big
   | .pr .. | .pr1 _ => .str
+  | .token _ => .any
 
 /-- `is_inlineable_constant(v)` (Compiler/src/utilities.jl:74-76). -/
 def Lit.inlineable : Lit → Bool

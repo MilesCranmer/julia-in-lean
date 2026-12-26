@@ -2429,6 +2429,7 @@ partial def decLit : Json → Except String Lit
   | .num n => return .int (← (Json.num n).getInt?)
   | .arr #["p", a, b] => return .pr (← decLit a) (← decLit b)
   | .arr #["p", a] => return .pr1 (← decLit a)
+  | .arr #["t", .bool b] => return .token b
   | .arr a => return .big (← (a.getD 1 .null).getInt?)
   | _ => throw "literal"
 
@@ -2439,6 +2440,7 @@ def encLit : Lit → Json
   | .big n => .arr #["b", jint n]
   | .pr a b => .arr #["p", encLit a, encLit b]
   | .pr1 a => .arr #["p", encLit a]
+  | .token b => .arr #["t", .bool b]
 
 def decOpnd (j : Json) : Except String Opnd := do
   if let .arr a := j then
@@ -2709,7 +2711,7 @@ def encOp : Opnd → Json
   | .lit (.bool b) => Json.arr #["b", Json.bool b]
   | .lit (.int n) => Json.arr #["l", jint n]
   | .lit (.big n) => Json.arr #["B", jint n]
-  | .lit (.pr ..) | .lit (.pr1 _) => "unmodelled"
+  | .lit (.pr ..) | .lit (.pr1 _) | .lit (.token _) => "unmodelled"
 
 def decOpt (j : Json) : Except String (Option Opnd) :=
   if j.isNull then pure none else some <$> decOp j

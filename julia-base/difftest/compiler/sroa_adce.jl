@@ -52,6 +52,11 @@ mutable struct Run
     seen            # callback for the value of each statement
 end
 
+istoken(@nospecialize x) = x isa Union{CC.UndefToken,CC.SkipToken}
+hastoken(@nospecialize s) = s isa Expr ? any(istoken, s.args) :
+    s isa PhiNode ? any(j -> isassigned(s.values, j) && istoken(s.values[j]), eachindex(s.values)) :
+    s isa Union{PiNode,ReturnNode} && isdefined(s, :val) ? istoken(s.val) : istoken(s)
+
 "Whether the value has more than 30 parts. In a loop it can grow quickly."
 big(@nospecialize v) = parts(v, 0) > 30
 function parts(@nospecialize(v), n::Int)::Int
@@ -65,7 +70,7 @@ end
 function trace(code, blocks, inputs, seen=(i, v, args) -> nothing)
     env = Dict{Int,Any}(); r = Run(Any[], false, seen)
     asked = 0; bb = 1; prev = 0; steps = 0
-    raw(@nospecialize x) = x isa SSAValue ? get(env, x.id, UNDEF) : x isa QuoteNode ? x.value : x isa Argument ? inputs[x.n] : x
+    raw(@nospecialize x) = istoken(x) ? UNDEF : x isa SSAValue ? get(env, x.id, UNDEF) : x isa QuoteNode ? x.value : x isa Argument ? inputs[x.n] : x
     value(@nospecialize x) = (v = raw(x); v === UNDEF && (r.undef = true); v)
     log(what, args) = (push!(r.events, what); append!(r.events, args); push!(r.events, SEP))
     finish(@nospecialize x) = (push!(r.events, x); r)
@@ -388,12 +393,20 @@ function gen(rng)
     end
 end
 
+hastype(@nospecialize(v), @nospecialize(t)) = t isa Const ? v === t.val : v isa CC.widenconst(t)
+
+# `adce_pass!` narrows a φ-node to the types of its uses. Other values can still reach it, but then no
+# use may run. So these φ-nodes are exempt, and their uses are not.
+narrowed(ir, i) = ir.stmts.stmt[i] isa PhiNode && CC.has_flag(ir.stmts.flag[i], CC.IR_FLAG_REFINED)
+
 "The first difference between the runs before and `ir`, or `nothing`."
 function differs(runs, ir)
     ok(ir) || return "verify_ir: $(verify_error(ir))"
     c = CC.compact!(copy_ir(ir)); rs = ranges(c)
     for (inp, r) in runs
-        q = trace(c.stmts.stmt, rs, inp)
+        badtype = 0
+        q = trace(c.stmts.stmt, rs, inp, (i, @nospecialize(v), args) -> v === UNDEF || hastype(v, c.stmts.type[i]) || narrowed(c, i) || (badtype = i))
+        badtype == 0 || r.events[end] === :long || return "a value is not in the type of its statement"
         r.events[end] === :long && (n = min(length(r.events), length(q.events)) - 1;
             same(r.events[1:n], q.events[1:n]) && continue)
         q.undef && return "undef used"
@@ -426,6 +439,7 @@ end
 ## Encoding, as in compact.jl
 
 enclit(@nospecialize x) = x === nothing ? "null" : x isa Bool ? (x ? "true" : "false") : x isa Int ? string(x) :
+    istoken(x) ? ja(["\"t\"", enclit(x isa CC.UndefToken)]) :
     x isa Pr ? (isdefined(x, :b) ? ja(["\"p\"", enclit(x.a), enclit(x.b)]) : ja(["\"p\"", enclit(x.a)])) : error("literal $x")
 encv(@nospecialize x) = x isa SSAValue ? ja(["\"s\"", x.id]) : x isa Argument ? ja(["\"a\"", x.n]) :
     x isa QuoteNode ? enclit(x.value) : enclit(x)
@@ -460,6 +474,10 @@ codeof(ir) = ja([enci(ir.stmts[i]) for i in 1:length(ir.stmts)])
 newof(ir) = ja([encn(ir.new_nodes, k) for k in 1:length(ir.new_nodes)])
 encir(ir) = jo("s" => codeof(ir), "b" => ja(map(encb, ir.cfg.blocks)), "i" => ja(ir.cfg.index), "n" => newof(ir))
 
+const counts = Dict{String,Int}()
+const smallest = Dict{String,Any}()
+count!(k) = counts[k] = get(counts, k, 0) + 1
+
 "One pass on a copy of `ir`: the case for the model, the result, and what is wrong with it."
 function step(pass, ir, runs)
     head = ("ic" => "\"$pass\"", "args" => ja(map(enct, ARGT)), "code" => codeof(ir),
@@ -467,7 +485,21 @@ function step(pass, ir, runs)
     out, e = attempt(() -> pass === :sroa ? (CC.sroa_pass!(copy_ir(ir)), true) : Tuple(CC.adce_pass!(copy_ir(ir))))
     e === nothing || return (head..., "exp" => errj(e)), nothing, "throws $(nameof(typeof(e))) $(e isa AssertionError ? e.msg : "")"
     res, made = out
-    return (head..., "exp" => pass === :sroa ? encir(res) : ja([encir(res), enclit(made)])), res, differs(runs, res)
+    # An `ifelse` with a pruned value, whose other value is undefined or pruned too, becomes a token.
+    # The interpreter reads a token as an undefined value. No run may use it.
+    wrong = differs(runs, res)
+    any(hastoken, [res.stmts.stmt; res.new_nodes.stmts.stmt]) && count!("$pass: a token in the result")
+    if wrong === nothing
+        # The pass must have nothing to do on its own result. This is counted, but not a failure.
+        out2, e = attempt(() -> (x = CC.compact!(CC.compact!(copy_ir(res), pass === :adce), pass === :adce);
+            a = encir(x); a == encir(CC.compact!(pass === :sroa ? CC.sroa_pass!(x) : CC.adce_pass!(x)[1], pass === :adce))))
+        if out2 !== true
+            k = e === nothing ? "$pass: a second run changes the IR" : "$pass: a second run throws"
+            count!(k)
+            haskey(smallest, k) && length(smallest[k][1].stmts) <= length(ir.stmts) || (smallest[k] = (copy_ir(ir), copy_ir(res)))
+        end
+    end
+    return (head..., "exp" => pass === :sroa ? encir(res) : ja([encir(res), enclit(made)])), res, wrong
 end
 
 # `--swap true` changes `lift_comparison_leaves!` so that it calls `finish_phi_nest!` before it
@@ -483,8 +515,7 @@ if SWAP
 end
 
 function main()
-    rng = Xoshiro(SEED); counts = Dict{String,Int}(); smallest = Dict{String,Any}()
-    count!(k) = counts[k] = get(counts, k, 0) + 1
+    rng = Xoshiro(SEED)
     exe = joinpath(@__DIR__, "..", "..", ".lake", "build", "bin", "compilerdiff")
     p = LEAN ? open(`$exe`, "r+") : nothing
     agree = 0; bad = String[]; n = 0
@@ -525,7 +556,7 @@ function main()
         println("=== ", k); show_ir(stdout, ir)
         res === nothing || (println(" after:"); show_ir(stdout, res))
     end
-    foreach(((k, v),) -> println("COUNT ", rpad(k, 60), v), sort!(collect(counts)))
+    foreach(((k, v),) -> println("COUNT ", rpad(k, 60), v), sort(collect(counts)))
     println("SEED $SEED ", LEAN ? "AGREE $agree of $n" : "no model")
     return 0
 end

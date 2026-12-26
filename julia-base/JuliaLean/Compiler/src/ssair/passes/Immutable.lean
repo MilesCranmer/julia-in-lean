@@ -853,8 +853,8 @@ def mutateNode (ssa : Opnd) (s : Stmt) : CM Unit := do
     set { c with pendingNodes := ← aset c.pendingNodes k { n with inst := { n.inst with stmt := s } } }
   | _ => throw "unmodelled"
 
-/-- `finish_phi_nest!(compact, nest)`. If both values of an `ifelse` are left out, Julia stores the
-`SKIP_TOKEN` as the statement, which is not modelled.
+/-- `finish_phi_nest!(compact, nest)`. If one value of an `ifelse` is left out and the other
+one is left out or undefined, Julia stores a token as the statement.
 
 Julia source: Compiler/src/ssair/passes.jl:707-767 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
@@ -941,11 +941,13 @@ def finishPhiNest (nest : PhiNest) : CM Unit := do
       let a ← liftedValue (← get) nest oldSSA (← argAt args 2)
       let b ← liftedValue (← get) nest oldSSA (← argAt args 3)
       if a == .skip || b == .skip then
-        match if a == .skip then b else a with
-        | .val v => match lf.ssa with
-          | .old id => setOld id (.val v)
-          | ssa => setSSA ssa (.val v)
-        | _ => throw "unmodelled"
+        let v := match if a == .skip then b else a with
+          | .val v => v
+          | .undef => .lit (.token true)
+          | .skip => .lit (.token false)
+        match lf.ssa with
+        | .old id => setOld id (.val v)
+        | ssa => setSSA ssa (.val v)
       else
         let .val a := a | throw "julia:AssertionError"
         let .val b := b | throw "julia:AssertionError"
