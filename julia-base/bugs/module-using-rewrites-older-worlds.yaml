@@ -86,7 +86,8 @@ cause: |
   partition can have ended because a lookup in an older world creates only the partition for that world.
 possible_fix: |
   Skip a partition whose `max_world` is not `~(size_t)0`: the next lookup resolves the name.
-  The rewrite in JuliaLang/julia#65962 has this check, but its text does not mention the problem.
+  The rewrite in JuliaLang/julia#65962 has this check, but its text does not mention the problem. The reproducer passes on a
+  build of that PR (407fd4c48f).
 duplicates:
   issues:
     - {number: 65962, state: open, relation: related}
