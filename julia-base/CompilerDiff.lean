@@ -21,6 +21,7 @@ import JuliaLean.Compiler.src.ssair.IncrementalCompact
 import JuliaLean.Compiler.src.ssair.passes
 import JuliaLean.Compiler.src.ssair.passes.Mutable
 import JuliaLean.Compiler.src.abstractinterpretation
+import JuliaLean.Compiler.src.ssair.irinterp
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -2980,6 +2981,143 @@ def run (j : Json) : Except String Json := do
     (passes.cfgSimplify v ir)
 
 end PassesDiff
+/-! ## `ssair/irinterp.jl` cases (`difftest/compiler/irinterp.jl`)
+
+A case is `{"id": k, "ii": "run", ...}` for one IR, or `{"id": k, "ii": "<call>", "args": [...]}` for
+one call of a transfer function or lattice operation. -/
+
+namespace IrInterp
+
+open JuliaLean.Compiler.ssair JuliaLean.Compiler.ssair.IR JuliaLean.Compiler.ssair.irinterp
+open Domtree (jint jints errJson decodeInts encodeBlocks)
+
+def decTy (j : Json) : Except String Ty := do
+  if let .ok b := j.getBool? then return .const (.bool b)
+  if let .ok n := j.getInt? then return .const (.int n)
+  match ← j.getStr? with
+  | "0" => return .bottom
+  | "I" => return .int
+  | "B" => return .bool
+  | "BI" => return .intBool
+  | "A" => return .any
+  | "N" => return .nothing
+  | t => throw s!"unknown type {t}"
+
+def encTy : Ty → Json
+  | .const (.bool b) => Json.bool b
+  | .const (.int n) => jint n
+  | .bottom => "0"
+  | .int => "I"
+  | .bool => "B"
+  | .intBool => "BI"
+  | .any => "A"
+  | .nothing | .const .nothing => "N"
+  | t => Json.str (toString (repr t))
+
+def decOpnd (j : Json) : Except String Opnd := do
+  if let .ok b := j.getBool? then return .lit (.bool b)
+  if let .ok n := j.getInt? then return .lit (.int n)
+  let a ← j.getArr?
+  match ← a[0]!.getStr? with
+  | "s" => return .ssa (← a[1]!.getInt?)
+  | "a" => return .arg (← a[1]!.getInt?)
+  | t => throw s!"unknown operand {t}"
+
+def encOpnd : Opnd → Json
+  | .ssa n => Json.arr #["s", jint n]
+  | .arg n => Json.arr #["a", jint n]
+  | .lit (.bool b) => Json.bool b
+  | .lit (.int n) => jint n
+  | v => Json.str (toString (repr v))
+
+def callNames : List String := ["egal", "not", "ifelse", "add", "slt", "sdiv", "assertInt"]
+
+def decStmt (j : Json) : Except String IR.Stmt := do
+  let a ← j.getArr?
+  let x := a.getD 1 Json.null
+  match ← a[0]!.getStr? with
+  | "n" => return .nothing
+  | "v" => return .val (← decOpnd x)
+  | "g" => return .goto (← x.getInt?)
+  | "i" => return .gotoifnot (← decOpnd x) (← a[2]!.getInt?)
+  | "r" => return .ret (← if a.size == 1 then pure none else some <$> decOpnd x)
+  | "e" => return .enter (← x.getInt?) none
+  | "p" => return .phi (← decodeInts x).toList (← (← a[2]!.getArr?).toList.mapM fun v =>
+      if v.isNull then pure none else some <$> decOpnd v)
+  | "pi" => return .pi (← decOpnd x) (← decTy a[2]!)
+  | "u" => return .throwUndefIfNot (← decOpnd x)
+  | "l" => return .leave [← decOpnd x]
+  | "c" =>
+    match callNames.idxOf? (← x.getStr?) with
+    | some i => return .expr i (← (a.toList.drop 2).mapM decOpnd)
+    | none => throw "unknown call"
+  | t => throw s!"unknown statement {t}"
+
+def encStmt : IR.Stmt → Json
+  | .val (.lit .nothing) => Json.arr #["n"]
+  | .val v => Json.arr #["v", encOpnd v]
+  | .goto l => Json.arr #["g", jint l]
+  | .gotoifnot c d => Json.arr #["i", encOpnd c, jint d]
+  | .ret none => Json.arr #["r"]
+  | .ret (some v) => Json.arr #["r", encOpnd v]
+  | .enter d _ => Json.arr #["e", jint d]
+  | .phi e vs => Json.arr #["p", jints e.toArray,
+      Json.arr (vs.map fun v => match v with | some v => encOpnd v | none => Json.null).toArray]
+  | .pi v t => Json.arr #["pi", encOpnd v, encTy t]
+  | .throwUndefIfNot c => Json.arr #["u", encOpnd c]
+  | .leave args => Json.arr (#[(Json.str "l")] ++ (args.map encOpnd).toArray)
+  | .expr f args => Json.arr (#[Json.str "c", Json.str (callNames.getD f.toNat "?")] ++ (args.map encOpnd).toArray)
+  | s => Json.str (toString (repr s))
+
+def jflag (f : UInt32) : Json := jint f.toNat
+
+def encErr (e : String) : Json :=
+  if e == "outOfBudget" then Json.mkObj [("err", "Hang")] else errJson e
+
+def encResult (r : Result) : Json :=
+  let ir := r.sv.ir
+  Json.mkObj [("rt", encTy r.rt), ("nt", Json.bool r.nothrow), ("nu", Json.bool r.noub),
+    ("c", Json.arr (ir.stmts.map (encStmt ·.stmt))), ("t", Json.arr (ir.stmts.map (encTy ·.ty))),
+    ("f", Json.arr (ir.stmts.map (jflag ·.flag))), ("b", encodeBlocks ir.cfg.domBlocks),
+    ("r", jints r.sv.ssaRefined.toArray),
+    ("du", Json.arr #[jints r.sv.tpdum.ssaUses, jints r.sv.tpdum.data, Json.bool r.sv.tpdum.complete])]
+
+def runCase (j : Json) : Except String Json := do
+  let code ← (← (← getK j "c").getArr?).mapM decStmt
+  let types ← (← (← getK j "t").getArr?).mapM decTy
+  let flags ← decodeInts (← getK j "f")
+  let stmts : Array Inst := (code.zip (types.zip flags)).map fun (s, t, f) =>
+    { stmt := s, ty := t, flag := f.toNat.toUInt32 }
+  let blocks ← (← (← getK j "b").getArr?).mapM fun b => do
+    let b ← b.getArr?
+    return ({ first := ← b[2]!.getInt?, last := ← b[3]!.getInt?, preds := ← decodeInts b[0]!,
+              succs := ← decodeInts b[1]! } : SBlock)
+  let cfg : SCFG := ⟨blocks, (blocks.extract 1 blocks.size).map (·.first)⟩
+  let types (k : String) : Except String (Array Ty) := do
+    -- the first argument is the function itself
+    return #[.const .nothing] ++ (← (← (← getK j k).getArr?).mapM decTy)
+  let ext ← getK j "x"
+  let ext ← if ext.isNull then pure none else (some ·.toList) <$> decodeInts ext
+  let ir : IR.IRCode := { stmts, argtypes := ← types "w", cfg }
+  match (do irAbstractConstantPropagation smallInterp 5000 (← IRSV.new smallInterp ir (← types "g")) ext) with
+  | .ok r => return encResult r
+  | .error e => return encErr e
+
+def run (j : Json) : Except String Json := do
+  let op ← (← getK j "ii").getStr?
+  if op == "run" then return ← runCase j
+  let args ← (← (← getK j "args").getArr?).toList.mapM decTy
+  match op, args with
+  | "merge", [a, b] => return encTy (tmergeTy a b)
+  | "le", [a, b] => return Json.bool (leTy a b)
+  | "meet", [a, b] => return encTy (tmeetTy a b)
+  | op, args =>
+    let some f := callNames.idxOf? op | throw s!"unknown irinterp op {op}"
+    match callTy f args with
+    | .ok (t, fl) => return Json.arr #[encTy t, jflag fl]
+    | .error e => return encErr e
+
+end IrInterp
 
 end CompilerDiff
 
@@ -2997,13 +3135,14 @@ def main : IO UInt32 := do
     match Json.parse line with
     | .error e => stdout.putStrLn (Json.mkObj [("error", s!"parse: {e}")]).compress
     | .ok j =>
-      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" then
+      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" || hasK j "ii" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         match (if hasK j "ea" then Escape.run j else if hasK j "s2s" then S2S.run j
             else if hasK j "is" then InfState.run j
             else if hasK j "mod" then ModuleDiff.run j
             else if hasK j "ic" then CompactDiff.run j
             else if hasK j "ps" then PassesDiff.run j
+            else if hasK j "ii" then IrInterp.run j
             else Domtree.run j), getK j "exp" with
         | .ok got, .ok exp =>
           if got == exp then

@@ -43,6 +43,8 @@ inductive Ty where
   | nothing
   | bool
   | int
+  /-- `Union{Bool, Int}`, what merging a `Bool` and an `Int` gives. -/
+  | intBool
   /-- `typeof` of a `Lit.big`. -/
   | big
   | const (v : Lit)

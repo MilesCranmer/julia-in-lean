@@ -49,9 +49,9 @@ lean:
     Found by a difftest of the CFG code, not by a proof. `handle_control_backedge!` has no
     model.
 current:
-  commit: fde6b21ac586989298989da029d63d1825c4ae6a
-  reproduced: true
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: false
+  proof: "none: handle_control_backedge! has no model. JuliaLang/julia#66073 fixed it"
   output: |
-    infer_effects(f, (Bool,)) = (+c,+e,+re,+n,+t,+s,+m,+u,+o,+r)
-    f(false) = 1
-    REPRODUCED compiler-self-goto-terminates
+    infer_effects(f, (Bool,)) = (+c,+e,+re,+n,!t,+s,+m,+u,+o,+r)
+    NOT REPRODUCED compiler-self-goto-terminates

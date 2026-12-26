@@ -87,14 +87,6 @@ def noDeadEdges (blocks : Blocks) : Bool :=
   let live := liveBlocks blocks
   (blockIds blocks).all fun b => live.contains b || (succsOf blocks b).all fun t => !live.contains t
 
-/-- No catch block (a block other than 1 with the virtual predecessor 0) is in an irreducible
-loop. -/
-def catchesOK (I : DomInfo) (blocks : Blocks) (catches : List Int) : Bool :=
-  catches.all fun c => c == 1 || !(liveBlocks blocks).contains c ||
-    (liveBlocks blocks).all fun b => b == c ||
-      !((layers (fwdEdges I blocks) (-1) (blocks.size + 1) [c]).contains b &&
-        (layers (fwdEdges I blocks) (-1) (blocks.size + 1) [b]).contains c)
-
 /-- `CFGReachability(cfg, domtree)` returns the right state. -/
 def newOK (c : List (List Int) × List Int) : Bool :=
   let blocks := mkBlocks c.1 c.2
@@ -103,9 +95,7 @@ def newOK (c : List (List Int) × List Int) : Bool :=
 /-- Every sequence of `depth` deletions is right, if the CFG has what `kill_edge!` needs. -/
 def killsOK (depth : Nat) (c : List (List Int) × List Int) : Bool :=
   let blocks := mkBlocks c.1 c.2
-  let I := domInfo blocks false
-  !noDeadEdges blocks || !catchesOK I blocks c.2 ||
-    jmIs (rebuild blocks) (killOK I c.2 depth blocks)
+  !noDeadEdges blocks || jmIs (rebuild blocks) (killOK (domInfo blocks false) c.2 depth blocks)
 
 /-- CFGs of 4 to 6 blocks with irreducible loops, found with a search on the real functions. For
 each, some `kill_edge!` runs `tarjan!`, and among them it splits a component, makes a part of one
@@ -137,9 +127,17 @@ def newCFGs : List (List (List Int) × List Int) :=
   smallCFGs12 ++ slice3 [2] ++ slice3 [2, 3] ++ lower3 ++ branchCFGs ++ onEntry irr3 ++
     onEntry irrLarge
 
+/-- Block 1 enters the loop {2, 3, 4} at 2 and at 3, and 4 is the catch block of an `:enter` at
+the end of 2. At fde6b21ac586 `kill_edge!(1, 2)` threw here. -/
+def catchCex : List (List Int) := [[3, 2], [4, 3], [2, 5], [3], []]
+
+/-- CFGs with a catch block in an irreducible loop. -/
+def catchCFGs : List (List (List Int) × List Int) :=
+  (catchCex, [1, 4]) :: (irr3.map (·, [1, 2]) ++ (irrLarge.take 12).map (·, [1, 3]))
+
 /-- The CFGs of the check of `kill_edge!`: every CFG with 1 or 2 blocks and the irreducible ones
 above. The reducible case is proven for all CFGs. -/
 def killCFGs : List (List (List Int) × List Int) :=
-  smallCFGs12 ++ onEntry irr3 ++ onEntry irrLarge
+  smallCFGs12 ++ onEntry irr3 ++ onEntry irrLarge ++ catchCFGs
 
 end JuliaLean.Proofs.Compiler.src.ssair.tarjan

@@ -1066,3 +1066,16 @@ registry refutations with reproducers; the others are hypotheses only.
   sysimage-wide count of the shapes in optimized IR (`Core.ifelse` with two identical
   GlobalRef operands; calls whose inferred type is a non-inlineable `Const`). Drop if fewer
   than a handful.
+
+## irinterp
+
+Model `JuliaLean/Compiler/src/ssair/irinterp.lean`, properties in
+`JuliaLean/Proofs/Compiler/src/ssair/irinterp.lean`.
+
+### Any killed block makes `noub` false
+
+`kill_block!` (`irinterp.jl:98-109`) gives the dead statements the flags `IR_FLAGS_REMOVABLE`, which
+do not include `IR_FLAG_NOUB`, and leaves a `ReturnNode()` at the end. The loop at
+`irinterp.jl:495-506` skips only `nothing`, so that `ReturnNode()` makes the returned `noub` false.
+Little should change in practice: semi-concrete evaluation mostly runs on calls that are foldable,
+and those already have `noub`. No measured effect.

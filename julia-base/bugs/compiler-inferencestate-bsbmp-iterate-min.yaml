@@ -71,11 +71,12 @@ lean:
   property: JuliaLean.Proofs.Compiler.src.inferencestate.IterateSeesElements
   theorem: JuliaLean.Proofs.Compiler.src.inferencestate.iterateSeesElements_refuted
 current:
-  commit: fde6b21ac586989298989da029d63d1825c4ae6a
-  reproduced: true
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: false
+  proof: "none: IterateSeesElements stays refuted, as the iterate line of the output shows. check_inconsistentcy! no longer iterates this type (JuliaLang/julia#66072), so inference is right now"
   output: |
-    infer_effects(f) = (+c,+e,+re,+n,+t,+s,!m,+u,+o,+r)
+    infer_effects(f) = (!c,+e,+re,+n,+t,+s,!m,+u,+o,+r)
     G[] = 1: g() = 1
-    G[] = 2: g() = 1, f(3) = 2
+    G[] = 2: g() = 2, f(3) = 2
     iterate of the set {3} = nothing
-    REPRODUCED compiler-inferencestate-bsbmp-iterate-min
+    NOT REPRODUCED compiler-inferencestate-bsbmp-iterate-min
