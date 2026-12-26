@@ -1,53 +1,65 @@
 import JuliaLean.Registry.Types
-import JuliaLean.Compiler.src.ssair.passes
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Refuted
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Number
 
-/-! The loop of `cfg_simplify!` that numbers the blocks does not end when an empty block that
-only jumps to itself is dropped. -/
+/-! The properties of `cfg_simplify!`, for the pinned code and for the fix of JuliaLang/julia#66136. -/
 
 namespace JuliaLean.Proofs.Compiler.src.ssair.passes
 
 open JuliaLean.Compiler.ssair JuliaLean.Compiler.ssair.passes JuliaLean.Registry
 
-/-- Every block has its successors in range, and a dropped block has exactly one, which
-`cfg_simplify!` checks (`length(bb.succs) == 1`) before it drops the block. Block 1 is not dropped. -/
-def InputOK (inp : RenameInput) : Prop :=
-  1 ≤ inp.succs.size ∧ 1 ∉ inp.dropped ∧
-  (∀ l ∈ inp.succs, ∀ x ∈ l, 1 ≤ x ∧ x ≤ inp.succs.size) ∧
-  ∀ d ∈ inp.dropped, 1 ≤ d ∧ d ≤ inp.succs.size ∧ (inp.succs.getD (d - 1).toNat []).length = 1
+def NumberingEndsPinned : Prop := NumberingEnds .pinned
+def NumberingEndsFixed : Prop := NumberingEnds .fixed
+def PhiEdgesUniquePinned : Prop := PhiEdgesUnique .pinned
+def PhiEdgesUniqueFixed : Prop := PhiEdgesUnique .fixed
+def NoAssertionPinned : Prop := NoAssertion .pinned
+def SimplifyEndsFixed : Prop := SimplifyEnds .fixed
 
-/-- The loop ends. -/
-def RenameLoopEnds : Prop :=
-  ∀ inp, InputOK inp → ∃ fuel, renameLoop inp fuel (renameStart inp.succs.size) ≠ .error "outOfBudget"
-
-/-- Block 1 goes to 2 and 3, and 2 is an empty block that jumps to itself. -/
-def selfLoop : RenameInput := ⟨[2], #[[2, 3], [2], []]⟩
-
-/-- The state after the first visit of block 2. The next visit gives it again. -/
-def stuck : RenameState := ⟨⟨[3], 2, true, 3⟩, #[1, -2, 0], 2⟩
-
-theorem stuck_step (fuel : Nat) : renameLoop selfLoop (fuel + 1) stuck = renameLoop selfLoop fuel stuck := rfl
-
-theorem stuck_forever : ∀ fuel, renameLoop selfLoop fuel stuck = .error "outOfBudget"
-  | 0 => rfl
-  | fuel + 1 => (stuck_step fuel).trans (stuck_forever fuel)
-
-theorem renameLoopEnds_refuted : ¬ RenameLoopEnds := by
-  intro h
-  obtain ⟨fuel, h1⟩ := h selfLoop (by unfold InputOK; decide)
-  match fuel, h1 with
-  | 0, h1 => exact h1 rfl
-  | 1, h1 => exact h1 rfl
-  | fuel + 2, h1 => exact h1 (stuck_forever fuel)
+theorem numberingEndsPinned_refuted : ¬ NumberingEndsPinned := numberingEnds_pinned_refuted
+theorem numberingEndsFixed : NumberingEndsFixed := numberingEnds_fixed
+theorem phiEdgesUniquePinned_refuted : ¬ PhiEdgesUniquePinned := phiEdgesUnique_pinned_refuted
+theorem noAssertionPinned_refuted : ¬ NoAssertionPinned := noAssertion_refuted .pinned
 
 /-- Registry entries of `Compiler/src/ssair/passes.jl`. -/
 def entries : List Entry := [
   { id := "compiler-passes-cfg-simplify-self-loop-hang", juliaFile := "Compiler/src/ssair/passes.jl",
     juliaFns := ["cfg_simplify!(ir::IRCode)"],
-    statement := "The loop of cfg_simplify! that gives the blocks their new numbers (while !isempty(worklist)) ends for every CFG and every set of dropped blocks with one successor.",
+    statement := "The loops of cfg_simplify! that give the blocks their new numbers (while !isempty(worklist) and while !resolved_all) end for every valid IR.",
     source := "invariant: optimizing a method terminates",
-    status := .refuted, prop := ``RenameLoopEnds, thm := some ``renameLoopEnds_refuted,
+    status := .refuted, prop := ``NumberingEndsPinned, thm := some ``numberingEndsPinned_refuted,
+    issue := "66077, 66136",
+    notes := "An empty block that only jumps to itself is dropped when other blocks jump to it. When the loop pops it, it pushes its successor, which is the same block, so the state repeats." },
+  { id := "compiler-passes-cfg-simplify-double-phi-edge", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "After cfg_simplify!, a φ node has at most one edge from each block, for every valid IR.",
+    source := "invariant: verify_ir refuses a φ node with two edges from one block",
+    status := .refuted, prop := ``PhiEdgesUniquePinned, thm := some ``phiEdgesUniquePinned_refuted,
+    issue := "66136",
+    notes := "A branch reaches the φ node directly and through two empty blocks. The check for φ nodes does not look through the block that was dropped first. The conditional jump then becomes a plain one, and the compiled function returns a wrong result." },
+  { id := "compiler-passes-cfg-simplify-numbering-assertion", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "No assertion of cfg_simplify! fails, for every valid IR.",
+    source := "invariant: the @assert statements of the function",
+    status := .refuted, prop := ``NoAssertionPinned, thm := some ``noAssertionPinned_refuted,
     issue := "none found",
-    notes := "An empty block that only jumps to itself is dropped when other blocks jump to it. When the loop pops it, it pushes its successor, which is the same block, so the state repeats. The Lean model covers this loop alone, simplified (no merged blocks) and without a difftest. The evidence is repro/compiler-passes-cfg-simplify-self-loop-hang.jl, which hangs the compiler on 1.13.4 and at fde6b21ac5; the SIGQUIT backtrace points into this loop (passes.jl:2523)." }
+    notes := "@assert bb_rename_succ[curr] == 0 fails when a jump numbered a block before the block that falls through to it. The fix of JuliaLang/julia#66136 does not change this: noAssertion_refuted holds for both versions." },
+  { id := "compiler-passes-cfg-simplify-fixed-numbering-ends", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "With the change of JuliaLang/julia#66136, the loops of cfg_simplify! that give the blocks their new numbers end for every valid IR.",
+    source := "invariant: optimizing a method terminates",
+    status := .proven, prop := ``NumberingEndsFixed, thm := some ``numberingEndsFixed,
+    notes := "The model of the proposed code, not of the pinned one. The statement covers the numbering loops, when the first loop gives a result." },
+  { id := "compiler-passes-cfg-simplify-fixed-ends", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "With the change of JuliaLang/julia#66136, every loop of cfg_simplify! ends within the fuel of the model, for every valid IR.",
+    source := "invariant: optimizing a method terminates",
+    status := .todo, prop := ``SimplifyEndsFixed,
+    notes := "The numbering loops are done. The walks over predecessors in the first loop and after the numbering are open." },
+  { id := "compiler-passes-cfg-simplify-fixed-phi-edges", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "With the change of JuliaLang/julia#66136, a φ node has at most one edge from each block after cfg_simplify!, for every valid IR.",
+    source := "invariant: verify_ir refuses a φ node with two edges from one block",
+    status := .todo, prop := ``PhiEdgesUniqueFixed }
 ]
 
 end JuliaLean.Proofs.Compiler.src.ssair.passes
