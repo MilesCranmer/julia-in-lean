@@ -1,7 +1,7 @@
 # Random IR checks of `cfg_simplify!` (Compiler/src/ssair/passes.jl). No Lean is needed.
 #
 #     $JULIA difftest/compiler/cfg_simplify_props.jl --cases 20000 --seed 1 [--source passes.jl]
-#         [--sorted true|false] [--enter true|false] [--show 1]
+#         [--sorted true|false] [--enter true|false] [--fold 0.5] [--show 1]
 #
 # `--source` takes a path to a `passes.jl`. The script then checks the functions from `is_bb_empty`
 # to the end of `cfg_simplify!` of that file, with everything else from the running Julia. By
@@ -14,7 +14,8 @@
 #     the same random branch results, and compares the calls, their arguments and the return.
 #
 # `--sorted true` puts the blocks in the order that `domsort_ssa!` gives, as in real IR, and then
-# compacts. `--sorted false` keeps the random order. By default both run, with and without `:enter`.
+# compacts. In a part of these cases (`--fold 0.5`) some branches are then made constant, and
+# `compact!(ir, true)` removes the dead edges, as in `adce_pass!`. `--sorted false` keeps the random order. By default both run, with and without `:enter`.
 # Not covered: `:leave`, `UpsilonNode` and `PhiCNode`, and pending new nodes.
 # Run it under a memory cap. The exit code is 1 when a check fails.
 
@@ -25,6 +26,7 @@ const OPTS = Dict{String,String}(ARGS[i][3:end] => ARGS[i+1] for i in 1:2:length
 const CASES = parse(Int, get(OPTS, "cases", "20000"))
 const SEED = parse(Int, get(OPTS, "seed", "1"))
 const SHOW = parse(Int, get(OPTS, "show", "1"))
+const FOLD = parse(Float64, get(OPTS, "fold", "0.5"))
 const SOURCE = get(OPTS, "source",
     joinpath(Sys.BINDIR, Base.DATAROOTDIR, "julia", "Compiler", "src", "ssair", "passes.jl"))
 
@@ -181,6 +183,32 @@ function random_ir(rng, enter)
     return make_ir(code, types, blocks)
 end
 
+"""Make some branches of `ir` constant. Return `false` if there is none."""
+function fold_branches!(rng, ir)
+    folded = false
+    for i in eachindex(ir.stmts.stmt)
+        stmt = ir.stmts.stmt[i]
+        stmt isa Core.GotoIfNot && rand(rng) < 0.3 || continue
+        ir.stmts.stmt[i] = Core.GotoIfNot(rand(rng, Bool), stmt.dest)
+        folded = true
+    end
+    return folded
+end
+
+# `compact!` itself throws for some dead loops. This case is not about `cfg_simplify!`.
+const FOLD_ERRORS = Dict{String,Any}()
+function fold_ir(ir)
+    before = CC.copy(ir)
+    try
+        return CC.compact!(ir, true)
+    catch e
+        msg = first(sprint(showerror, e), 100)
+        old = get(FOLD_ERRORS, msg, (0, before))
+        FOLD_ERRORS[msg] = (old[1] + 1, length(before.stmts) < length(old[2].stmts) ? before : old[2])
+        return nothing
+    end
+end
+
 ## Interpreter
 
 """
@@ -294,11 +322,11 @@ function run(rng, sorted, enter)
         ir = random_ir(rng, enter)
         if sorted
             ir = CC.compact!(CC.domsort_ssa!(ir, CC.construct_domtree(ir)))
+            rand(rng) < FOLD && verify_error(ir) === nothing && fold_branches!(rng, ir) && (ir = fold_ir(ir))
         end
-        if verify_error(ir) !== nothing
+        if ir === nothing || verify_error(ir) !== nothing
             skipped += 1
-            get(OPTS, "skips", "") == "show" && skipped < 3 && (println(verify_error(ir)); show_ir(ir))
-            skipped > 10CASES && error("the generator makes too much bad IR: ", verify_error(ir))
+            skipped > 10CASES && error("the generator makes too much bad IR")
             continue
         end
         used += 1
@@ -323,10 +351,12 @@ function run(rng, sorted, enter)
 end
 
 flags(key) = haskey(OPTS, key) ? (parse(Bool, OPTS[key]),) : (true, false)
-println("Julia ", VERSION, " ", Base.GIT_VERSION_INFO.commit_short, ", seed ", SEED, ", ", SOURCE)
-let ok = true
+function main()
+    println("Julia ", VERSION, " ", Base.GIT_VERSION_INFO.commit_short, ", seed ", SEED, ", ", SOURCE)
+    ok = true
     for sorted in flags("sorted"), enter in flags("enter")
         ok &= run(Xoshiro(SEED), sorted, enter)
     end
     exit(ok ? 0 : 1)
 end
+abspath(PROGRAM_FILE) == @__FILE__() && main()
