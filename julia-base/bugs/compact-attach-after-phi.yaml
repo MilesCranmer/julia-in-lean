@@ -1,0 +1,47 @@
+id: compact-attach-after-phi
+title: "compact! mixes up a φ-node that uses a new node attached after it"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/ir.jl, Compiler/src/ssair/passes.jl]
+functions: ["already_inserted_ssa(compact::IncrementalCompact, processed_idx::Int)"]
+summary: |
+  A new node with attach_after = true at a loop φ-node, used by that φ-node over the back
+  edge, counts as inserted when the φ-node is processed, although it comes later. The φ-node
+  keeps the old number of the new node, which is another statement in the result.
+likelihood: |
+  Very low. It needs insert_node!(ir, phi, inst, true) and a φ-node that uses the result.
+  No pass of the compiler builds this.
+maybe_intended: ""
+reproducer: |
+  See repro/compact-attach-after-phi.jl. verify_ir accepts the IR before compact!(ir).
+output:
+  release: |
+    JULIA 1.13.4
+    value of the φ-node on the back edge: %6 = return %2
+    the inserted call is still there: false
+    REPRODUCED compact-attach-after-phi
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    value of the φ-node on the back edge: %6 = return %2
+    the inserted call is still there: false
+    REPRODUCED compact-attach-after-phi
+reproduced: {release: true, nightly: true}
+expected: |
+  The φ-node uses the inserted call, and the call is kept.
+promised_by: |
+  Invariant: compact! gives valid IR for IR that verify_ir accepts.
+cause: |
+  _already_inserted_ssa in Compiler/src/ssair/passes.jl:362-376 @ 66a914b83c9 replaces a new
+  node by the statement at its position and ignores attach_after.
+possible_fix: |
+  Compare with the position minus attach_after.
+duplicates:
+  issues: []
+  queries:
+    - "already_inserted attach_after"
+    - "_already_inserted_ssa"
+    - "insert_node attach_after phi"
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.PlainWellFormed
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.plainWellFormed_refuted

@@ -17,6 +17,7 @@ import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
 import JuliaLean.src.module_c
+import JuliaLean.Compiler.src.ssair.IncrementalCompact
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -27,6 +28,7 @@ Reads JSON lines on stdin and prints one JSON line per case on stdout.
 * `{"TF": {"tns": [...]}}` extends the per-type-name facts `TEnv.tns` that `tfuncs.lean` reads.
 * `{"id": k, "dt": "<op>", ...}` and `{"id": k, "s2s": "<op>", ...}` run a dominator-tree or
   `slot2ssa.jl` case and compare its JSON result with `exp` (see the sections at the end).
+  So does `{"id": k, "ic": "<op>", ...}` for `IncrementalCompact`.
 * `{"id": k, "op": "...", "L": "...", "a": [...], "next": N, "exp": {...}}` runs one operation
   with fresh `TypeVar`/object ids starting at `N`, compares the result with the expected one
   (`exp`, computed by the pinned Julia), and prints `{"id": k, "agree": true}` or the two results.
@@ -2408,6 +2410,250 @@ def run (j : Json) : Except String Json := do
   return (encSt n (← (← getK j "k").getNat?) s).mergeObj (.mkObj [("r", .arr out)])
 
 end ModuleDiff
+/-! ## `IncrementalCompact` cases (`difftest/compiler/compact.jl`)
+
+A case is `{"id": k, "ic": "<op>", ..., "exp": <json>}`. The encoding of statements is the one of
+that file. Its result is the list of what every step gave. -/
+
+namespace CompactDiff
+
+open JuliaLean.Compiler.ssair JuliaLean.Compiler.ssair.IR
+open Domtree (jint jints errJson decodeInts)
+
+def decLit : Json → Except String Lit
+  | .null => pure .nothing
+  | .bool b => pure (.bool b)
+  | .num n => return .int (← (Json.num n).getInt?)
+  | .arr a => return .big (← (a.getD 1 .null).getInt?)
+  | _ => throw "literal"
+
+def encLit : Lit → Json
+  | .nothing => .null
+  | .bool b => .bool b
+  | .int n => jint n
+  | .big n => .arr #["b", jint n]
+
+def decOpnd (j : Json) : Except String Opnd := do
+  if let .arr a := j then
+    let id := (a.getD 1 .null).getInt?
+    match a[0]! with
+    | .str "s" => return .ssa (← id)
+    | .str "o" => return .old (← id)
+    | .str "n" => return .new (← id)
+    | .str "a" => return .arg (← id)
+    | _ => pure ()
+  return .lit (← decLit j)
+
+def encOpnd : Opnd → Json
+  | .ssa n => .arr #["s", jint n]
+  | .old n => .arr #["o", jint n]
+  | .new n => .arr #["n", jint n]
+  | .arg n => .arr #["a", jint n]
+  | .lit v => encLit v
+
+def decOpt (j : Json) : Except String (Option Opnd) :=
+  if j == .str "u" then pure none else some <$> decOpnd j
+
+def encOpt : Option Opnd → Json
+  | none => .str "u"
+  | some v => encOpnd v
+
+def decTy : Json → Except String Ty
+  | .str "any" => pure .any
+  | .str "bot" => pure .bottom
+  | .str "not" => pure .nothing
+  | .str "bool" => pure .bool
+  | .str "int" => pure .int
+  | .str "big" => pure .big
+  | .arr a => return .const (← decLit (a.getD 1 .null))
+  | _ => throw "type"
+
+def encTy : Ty → Json
+  | .any => "any" | .bottom => "bot" | .nothing => "not" | .bool => "bool" | .int => "int"
+  | .big => "big"
+  | .const v => .arr #["c", encLit v]
+
+def decList (f : Json → Except String α) (j : Json) : Except String (List α) := do
+  return (← (← j.getArr?).mapM f).toList
+
+def encList (f : α → Json) (l : List α) : Json := .arr (l.map f).toArray
+
+def decStmt (j : Json) : Except String Stmt := do
+  let a ← j.getArr?
+  let g := fun i => a.getD i Json.null
+  match ← a[0]!.getStr? with
+  | "v" => return .val (← decOpnd (g 1))
+  | "g" => return .goto (← (g 1).getInt?)
+  | "gn" => return .gotoifnot (← decOpnd (g 1)) (← (g 2).getInt?)
+  | "r" => return .ret (← decOpt (g 1))
+  | "e" => return .enter (← (g 1).getInt?) (← decOpt (g 2))
+  | "x" => return .expr (← (g 1).getInt?) (← decList decOpnd (g 2))
+  | "l" => return .leave (← decList decOpnd (g 1))
+  | "t" => return .throwUndefIfNot (← decOpnd (g 1))
+  | "pi" => return .pi (← decOpnd (g 1)) (← decTy (g 2))
+  | "phi" => return .phi (← decList (·.getInt?) (g 1)) (← decList decOpt (g 2))
+  | "pc" => return .phic (← decList decOpt (g 1))
+  | "up" => return .upsilon (← decOpt (g 1))
+  | s => throw s!"statement {s}"
+
+def encStmt : Stmt → Json
+  | .val v => .arr #["v", encOpnd v]
+  | .goto l => .arr #["g", jint l]
+  | .gotoifnot c d => .arr #["gn", encOpnd c, jint d]
+  | .ret v => .arr #["r", encOpt v]
+  | .enter d s => .arr #["e", jint d, encOpt s]
+  | .expr f args => .arr #["x", jint f, encList encOpnd args]
+  | .leave args => .arr #["l", encList encOpnd args]
+  | .throwUndefIfNot c => .arr #["t", encOpnd c]
+  | .pi v t => .arr #["pi", encOpnd v, encTy t]
+  | .phi e vs => .arr #["phi", encList jint e, encList encOpt vs]
+  | .phic vs => .arr #["pc", encList encOpt vs]
+  | .upsilon v => .arr #["up", encOpt v]
+
+def decInst (j : Json) : Except String Inst := do
+  let a ← j.getArr?
+  return ⟨← decStmt a[0]!, ← decTy a[1]!, UInt32.ofNat (← a[2]!.getNat?), ← a[3]!.getInt?⟩
+
+def encInst (i : Inst) : Json :=
+  .arr #[encStmt i.stmt, encTy i.ty, jint i.flag.toNat, jint i.line]
+
+def decNew (j : Json) : Except String NewInstruction := do
+  let a ← j.getArr?
+  return { stmt := ← decStmt a[0]!, ty := ← decTy a[1]!, flag := UInt32.ofNat (← a[2]!.getNat?)
+           line := ← if a[3]! == .null then pure none else some <$> a[3]!.getInt? }
+
+def encNew (n : NewInst) : Json := .arr #[encInst n.inst, jint n.info.pos, .bool n.info.attachAfter]
+
+def decBlock (j : Json) : Except String SBlock := do
+  let a ← j.getArr?
+  return ⟨← a[0]!.getInt?, ← a[1]!.getInt?, ← decodeInts a[2]!, ← decodeInts a[3]!⟩
+
+def encBlock (b : SBlock) : Json := .arr #[jint b.first, jint b.last, jints b.preds, jints b.succs]
+
+def encIR (ir : IRCode) : Json :=
+  .mkObj [("s", .arr (ir.stmts.map encInst)), ("b", .arr (ir.cfg.blocks.map encBlock)),
+          ("i", jints ir.cfg.index), ("n", .arr (ir.newNodes.map encNew))]
+
+/-- The whole state, with the original IR and its new nodes as far as they are not compacted. -/
+def encState (c : Compact) : Json :=
+  .mkObj [("r", .arr ((c.result.extract 0 (c.resultIdx - 1).toNat).map fun i =>
+            match i with | some i => encInst i | none => "undef")),
+          ("rn", .arr (c.ssaRename.map fun r => .arr #[encOpnd r.val, .bool r.refined])),
+          ("u", jints c.usedSsas), ("nu", jints c.newNewUsedSsas), ("lf", jints c.lateFixup),
+          ("p", jints c.perm), ("nn", .arr (c.newNewNodes.map encNew)),
+          ("pn", .arr (c.pendingNodes.map encNew)),
+          ("pp", jints (c.pendingPerm.map (·.1))),
+          ("b", .arr (c.cfg.resultBBs.map encBlock)), ("br", jints c.cfg.renameSucc),
+          ("st", jints #[c.idx, c.resultIdx, c.activeBB, c.activeResultBB, c.newNodesIdx])]
+
+/-- The part of `⊑` that the test types need. -/
+def tyLe (a b : Ty) : Bool :=
+  a == b || a == .bottom || b == .any || match a, b with
+    | .const v, b => v.typeof == b
+    | .nothing, .const .nothing => true
+    | _, _ => false
+
+/-- One operation between two steps. The result is what Julia returns. -/
+def runOp (old : Int) (a : Array Json) : Except String (IR.CM Json) := do
+  let g := fun i => a.getD i Json.null
+  match ← a[0]!.getStr? with
+  | "here" =>
+    let n ← decNew (g 1); let rev ← (g 2).getBool?
+    return do return jint (← insertNodeHere n rev)
+  | "ins" =>
+    let before ← decOpnd (g 1); let n ← decNew (g 2); let after ← (g 3).getBool?
+    return do return encOpnd (← insertNode before n after)
+  | "del" => return do deleteInstHere; return .null
+  | "set" =>
+    let v ← decStmt (g 2)
+    match ← decOpnd (g 1) with
+    | .lit (.int i) => return do setIdx i v; return .null
+    | .old i => return do setOld i v; return .null
+    | x => return do setSSA x v; return .null
+  | "re" => return do
+      let c ← get
+      match (← c.res (c.resultIdx - 1)).stmt with
+      | .phi _ values => return .bool (← reprocessPhiNode tyLe values old)
+      | _ => throw "not a phi"
+  | "ty" => let x ← decOpnd (g 1); return do return encTy (← (← get).argextype x)
+  | "get" => let x ← decOpnd (g 1); return do return encInst (← (← get).get x)
+  | "dom" =>
+    let x ← decOpnd (g 1); let y ← decOpnd (g 2)
+    return do
+      let c ← get
+      let dt ← constructDomtree (SCFG.domBlocks ⟨c.cfg.resultBBs, #[]⟩)
+      return .bool (← c.dominatesSSA dt x y)
+  | s => throw s!"operation {s}"
+
+/-- Runs `m` and logs what `enc` gives, or the exception. `none` after an exception. -/
+def step (enc : α → Compact → Json) (m : IR.CM α) (c : Compact) (log : Array Json) :
+    Option (α × Compact) × Array Json :=
+  match m.run c with
+  | .ok (x, c) => (some (x, c), log.push (enc x c))
+  | .error e => (none, log.push (errJson e))
+
+def used (c : Compact) : Json :=
+  match c.oracleCheck with
+  | .ok b => .arr #[.bool b, jint c.idx, jint c.resultIdx, jint c.activeBB, jint c.activeResultBB]
+  | .error e => errJson e
+
+def runCompact (j : Json) : Except String Json := do
+  let bad := fun (e : String) => pure (Json.arr #[errJson e])
+  let args := (← (← (← getK j "args").getArr?).mapM decTy)
+  let code := (← (← (← getK j "code").getArr?).mapM decInst)
+  let blocks := (← (← (← getK j "b").getArr?).mapM decBlock)
+  let allow ← (← getK j "cfg").getBool?
+  let full ← (← getK j "full").getBool?
+  let ops ← (← getK j "ops").getArr?
+  let mut ir : IRCode := ⟨code, args, ⟨blocks, (blocks.extract 1 blocks.size).map (·.first)⟩, #[]⟩
+  let mut log : Array Json := #[]
+  for p in ← (← getK j "pre").getArr? do
+    let a ← p.getArr?
+    if (← a[0]!.getStr?) == "set" then
+      let s ← decStmt a[2]!
+      match ir.modify (← a[1]!.getInt?) ({ · with stmt := s }) with
+      | .ok ir' => ir := ir'
+      | .error e => return ← bad e
+    else
+      match ir.insertNode (← a[1]!.getInt?) (← decNew a[2]!) (← a[3]!.getBool?) with
+      | .ok (ir', id) => ir := ir'; log := log.push (jint id)
+      | .error e => return ← bad e
+  let mut c : Compact ← match Compact.new ir allow with
+    | .ok c => pure c
+    | .error e => return ← bad e
+  for k in [0:1000] do
+    let (r, log') := step (fun x c => .arr #[match x with
+      | some (a, b) => .arr #[jint a, jint b] | none => .null, used c,
+      if full then encState c else .null]) next c log
+    log := log'
+    let some (x, c') := r | return .arr log
+    c := c'
+    let some (old, _) := x | break
+    for op in ← (ops.getD k (.arr #[])).getArr? do
+      let m ← runOp old (← op.getArr?)
+      let (r, log') := step (fun x c => .arr #[x, used c, if full then encState c else .null]) m c log
+      log := log'
+      let some (_, c') := r | return .arr log
+      c := c'
+  log := log.push (encState c)
+  let (r, log') := step (fun ir c => .arr #[encIR ir, used c]) finish c log
+  log := log'
+  let some (ir2, _) := r | return .arr log
+  -- once more
+  match compact! ir2 allow with
+  | .ok ir3 => return .arr (log.push (encIR ir3))
+  | .error e => return .arr (log.push (errJson e))
+
+def run (j : Json) : Except String Json := do
+  match ← (← getK j "ic").getStr? with
+  | "cbb" =>
+    match computeBasicBlocks (← (← (← getK j "code").getArr?).mapM decStmt) with
+    | .ok cfg => return .arr #[.arr (cfg.blocks.map encBlock), jints cfg.index]
+    | .error e => return errJson e
+  | "run" => runCompact j
+  | op => throw s!"unknown op {op}"
+
+end CompactDiff
 
 end CompilerDiff
 
@@ -2425,11 +2671,12 @@ def main : IO UInt32 := do
     match Json.parse line with
     | .error e => stdout.putStrLn (Json.mkObj [("error", s!"parse: {e}")]).compress
     | .ok j =>
-      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" then
+      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         match (if hasK j "ea" then Escape.run j else if hasK j "s2s" then S2S.run j
             else if hasK j "is" then InfState.run j
             else if hasK j "mod" then ModuleDiff.run j
+            else if hasK j "ic" then CompactDiff.run j
             else Domtree.run j), getK j "exp" with
         | .ok got, .ok exp =>
           if got == exp then
