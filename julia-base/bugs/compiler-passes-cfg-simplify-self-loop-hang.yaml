@@ -1,0 +1,60 @@
+id: compiler-passes-cfg-simplify-self-loop-hang
+title: "The compiler hangs in cfg_simplify! when two branches jump to an empty endless loop"
+priority: P1
+kind: hang
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["cfg_simplify!(ir::IRCode)"]
+summary: |
+  cfg_simplify! can drop an empty block that has one successor. If the successor is the
+  block itself, the loop that numbers the blocks pops it, pushes its successor, which is
+  the same block, and never ends. The method below never enters its endless loop at run
+  time, but its caller does not finish compiling.
+likelihood: |
+  Low. The code needs an empty endless loop that two branches jump to, and the reproducer
+  needs inlining and constant propagation to get that block past the earlier passes.
+  Rated below P0 for that reason.
+maybe_intended: |
+  No. The call returns 4 without inlining, and a compiler must not hang on valid code.
+reproducer: |
+  @noinline ask(x) = Base.inferencebarrier(x)::Bool
+  Base.@constprop :aggressive @inline function f(a, b, n)
+      ask(a) && @goto dead
+      ask(b) && @goto dead
+      return n + 1
+      @label dead
+      @goto dead
+  end
+  g(a, b) = f(a, b, 3)
+  g(false, false)         # never returns
+output:
+  release: |                          # Julia 1.13.4
+    child printed "start\n" and was still compiling after 40 s
+    REPRODUCED compiler-passes-cfg-simplify-self-loop-hang
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    child printed "start\n" and was still compiling after 40 s
+    REPRODUCED compiler-passes-cfg-simplify-self-loop-hang
+reproduced: {release: true, nightly: true}
+expected: |
+  g(false, false) returns 4.
+promised_by: |
+  Compiling a method terminates.
+cause: |
+  Compiler/src/ssair/passes.jl:2521-2525: push!(worklist, succ) for a dropped block i with
+  succ == i. A SIGQUIT backtrace of the hanging process points to line 2523. Lean:
+  renameLoopEnds_refuted, on a model of this loop alone.
+possible_fix: |
+  Do not drop a block whose only successor is the block itself.
+duplicates:
+  issues:
+    - {number: 66077, state: open, relation: duplicate}
+  queries: ["cfg_simplify hang", "cfg_simplify infinite loop", "cfg_simplify self loop empty block", "compile hang @goto infinite loop", "dropped_bbs worklist", "bb_rename_succ"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.RenameLoopEnds
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.renameLoopEnds_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    child printed "start\n" and was still compiling after 40 s
+    REPRODUCED compiler-passes-cfg-simplify-self-loop-hang

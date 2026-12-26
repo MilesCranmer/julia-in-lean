@@ -8,8 +8,8 @@ open JuliaLean JuliaLean.base.loading JuliaLean.base.loading.Models2Group4
 /-- Result kinds separate unfixed Julia values, both ABI observations,
 the native Ref{String} foreign result, and the arbitrary constructor result.
 These are protected observation metadata, not runtime Julia dispatch tags.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -34,8 +34,8 @@ inductive ImageParseKind where
 
 /-- The already installed runtime assertion carrier keeps both valid
 native values and every wrong-type result observable.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -64,8 +64,8 @@ def ImageParseResponse (V R : Type) : ImageParseKind → Type
 with each operation performed in the foreign-call preservation region. The
 native read type and conversion target are fixed by the constructor name.
 No request stands for the parse body or an entire conversion helper.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -101,8 +101,8 @@ inductive ImageParseRequest (IO V : Type) : ImageParseKind → Type where
 /-- Every completed selected or foreign call records its typed result
 or exact exception and its before/after worlds. The protected log is outside
 the world supplied to arbitrary dispatch implementations.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -128,8 +128,8 @@ structure ImageParseEvent (E W IO V R : Type) where
 /-- Instrument each leaf independently, preserving native typed C
 arguments, the two owner values, every custom result and every exception.
 No assertion or source control flow is hidden in the instrumentation.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -199,8 +199,8 @@ def traceParseImage {E W IO V R : Type}
 
 /-- Read a successful unfixed value from a protected earlier event.
 There is no default value for an absent, failing or differently typed event.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -224,8 +224,8 @@ def imageParseValueAt {E W IO V R : Type}
 
 /-- Read an accepted native pointer from a protected earlier unsafe
 conversion. A rejected ABI tag is never coerced to an address.
-Julia source: base/loading.jl:2166-2167. -/
--- Source: base/loading.jl:2166-2167 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2284-2285. -/
+-- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -237,8 +237,8 @@ def imageParsePointerAt {E W IO V R : Type}
 
 /-- Read an accepted native Int32 from a protected earlier unsafe
 conversion, without conversion or a fabricated fallback.
-Julia source: base/loading.jl:2166-2167. -/
--- Source: base/loading.jl:2166-2167 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2284-2285. -/
+-- Source: base/loading.jl:2284-2285 @ fde6b21ac586989298989da029d63d1825c4ae6a
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 -- /Source
@@ -250,8 +250,8 @@ def imageParseInt32At {E W IO V R : Type}
 
 /-- Read the native String returned by one completed C call. Its
 identity in the installed JStr representation is forwarded to the constructor.
-Julia source: base/loading.jl:2166-2169. -/
--- Source: base/loading.jl:2166-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2284-2287. -/
+-- Source: base/loading.jl:2284-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 --     features_en = @ccall jl_feature_bits_to_string(feature_en_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     features_dis = @ccall jl_feature_bits_to_string(feature_dis_raw::Ptr{UInt8}, nwords::Int32)::Ref{String}
 --     ImageTarget(name, flags, base, ext_features, features_en, features_dis)
@@ -272,8 +272,8 @@ model: the factor is specified by its mathematical value 8, and all other
 arguments must be the exact recorded earlier values. In particular the two
 multiplications and both independent nwords conversions are required.
 The two owner values must accompany both unsafe conversions and the C call.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -340,8 +340,8 @@ def ImageParseRequestAllowed {E W IO V R : Type}
 /-- A completed operation permits a later call only after success and,
 for an unsafe conversion, an accepted native ABI result. A wrong-type return
 therefore stops the trace before the next unsafe conversion or C call.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -369,8 +369,8 @@ def ImageParseContinues {E W IO V R : Type} (event : ImageParseEvent E W IO V R)
 /-- Continuous worlds make mutations before both selected-call errors
 and generated ABI TypeErrors observable. Empty prefixes preserve their
 initial world. This relation contains no Julia operation.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -397,8 +397,8 @@ inductive ImageParseWorldChain {E W IO V R : Type} :
 
 /-- Every observed call must satisfy the source's independent causal
 slot constraints. In particular no extra call can appear after slot 23.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -423,8 +423,8 @@ def ImageParseCallOrder {E W IO V R : Type}
 a generated TypeError immediately after a rejected ABI result, or the
 unchanged arbitrary final constructor value. All other successful calls
 require continuation. The final world is checked separately by WorldChain.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -461,8 +461,8 @@ def ImageParseLastResult {E W IO V R : Type}
 successful accepted prefix, and one legal terminal observation. This
 independent relation detects early returns, delayed type assertions, calls
 after failure, incorrect argument forwarding, owner loss and changed worlds.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -490,8 +490,8 @@ def ImageParseTerminal {E W IO V R : Type} (io : IO)
 
 /-- Interpret a single independently recorded request to formulate
 reachability. No whole source method or conversion helper is interpreted here.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -530,8 +530,8 @@ def imageParseRequestAction {E W IO V R : Type}
 arbitrary selected callees, not assumed correctness laws. Every earlier ABI
 assertion must have accepted. This prevents a divergent later call from being
 claimed reachable after a selected failure or wrong-type unsafe return.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -561,8 +561,8 @@ def ImageParseReachedPrefix {E W IO V R : Type}
 /-- Nontermination has a reached-callee origin after a successful
 prefix. The existential witness describes actual observations, includes the
 foreign-call owner scope, and imposes no correctness premise on any callee.
-Julia source: base/loading.jl:2156-2169. -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:2274-2287. -/
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)
@@ -601,10 +601,10 @@ to a reached divergent selected or foreign operation.
 This registration covers imageFeatureBitsToString, assertImageABI and the
 exception adapter through every reached conversion branch, without a callee
 correctness law or a fixed native read-result restriction.
-Julia source: base/loading.jl:2156-2169.
+Julia source: base/loading.jl:2274-2287.
 Julia documentation: doc/src/manual/calling-c-and-fortran-code.md:246-276,710-727;
 doc/src/devdocs/ast.md:497-506,530-564; doc/src/manual/functions.md (return values). -/
--- Source: base/loading.jl:2156-2169 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+-- Source: base/loading.jl:2274-2287 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function parse_image_target(io::IO)
 --     flags = read(io, Int32)
 --     base = read(io, Int32)

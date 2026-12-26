@@ -7,8 +7,8 @@ open JuliaLean JuliaLean.base.loading JuliaLean.base.loading.Models2Group4
 
 /-- Observe the existing loading effect carrier without altering its
 exception representation or losing the world attached to a failure.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -20,7 +20,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def observePrecompilable {E W A : Type}
@@ -30,8 +30,8 @@ def observePrecompilable {E W A : Type}
 
 /-- Distinguish runtime type-construction values, the native C Int32
 result, and an arbitrary custom method result. These are observation tags.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -43,7 +43,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 inductive PrecompilableKind where
@@ -53,8 +53,8 @@ inductive PrecompilableKind where
 
 /-- Native C results retain their fixed-width carrier. Type construction
 and arbitrary custom returns preserve their entire runtime value domains.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -66,7 +66,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableResponse (L : Type) : PrecompilableKind → Type
@@ -77,8 +77,8 @@ def PrecompilableResponse (L : Type) : PrecompilableKind → Type
 /-- Requests retain exact native type parameters, splat grouping and
 function identities. Separate final Base and custom requests make selection
 observable. No request stands for Typeof or the entire wrapper body.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -90,7 +90,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 inductive PrecompilableRequest (L : Type) : PrecompilableKind → Type where
@@ -105,8 +105,8 @@ inductive PrecompilableRequest (L : Type) : PrecompilableKind → Type where
 /-- One actual primitive or selected method observation includes its
 complete result or exception and both worlds. Witnesses are subsequently
 checked against actual observations, not accepted as correctness premises.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -118,7 +118,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 structure PrecompilableEvent (W L : Type) where
@@ -130,8 +130,8 @@ structure PrecompilableEvent (W L : Type) where
 
 /-- Read a successful earlier runtime value without manufacturing a
 default for an absent, failed or differently typed observation.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -143,7 +143,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def precompilableValueAt {W L : Type}
@@ -155,8 +155,8 @@ def precompilableValueAt {W L : Type}
 /-- Custom Core.Typeof contributes an effectful observation. Selected
 Base does so only for a type-valued argument; its ordinary typeof branch is
 pure. This is source dispatch metadata, not a selected-callee result law.
-Julia source: base/loading.jl:5207-5213; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -168,7 +168,7 @@ Julia source: base/loading.jl:5207-5213; base/boot.jl:297-309. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def precompilableHasTypeofCall {W L : Type}
@@ -186,8 +186,8 @@ every original tuple field, including invalid parameters. The final request
 must use the preceding signature and its actual Base/custom selection.
 Every causal reference is strictly earlier than its request slot.
 Julia documentation: base/boot.jl:297-309.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -199,7 +199,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableRequestAllowed {W L : Type}
@@ -238,8 +238,8 @@ def PrecompilableRequestAllowed {W L : Type}
 
 /-- World continuity retains mutations before all errors. An empty
 prefix has the same incoming and outgoing world.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -251,7 +251,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 inductive PrecompilableWorldChain {W L : Type} :
@@ -264,8 +264,8 @@ inductive PrecompilableWorldChain {W L : Type} :
 
 /-- Each event occupies its unique allowed source slot. No operation
 can appear after the selected unary query or custom method.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -277,7 +277,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableCallOrder {W L : Type}
@@ -291,8 +291,8 @@ def PrecompilableCallOrder {W L : Type}
 
 /-- Only a successful event may precede another source operation.
 Its result kind and slot are checked independently by the request protocol.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -304,7 +304,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableSucceeded {W L : Type} (event : PrecompilableEvent W L) : Prop :=
@@ -316,8 +316,8 @@ def PrecompilableSucceeded {W L : Type} (event : PrecompilableEvent W L) : Prop 
 nonzero classification of the final signed Int32 C result, or the exact
 arbitrary custom return. A successful type construction cannot terminate
 the wrapper early. No Bool coercion is imposed on a custom result.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -329,7 +329,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableLastResult {W L : Type} (event : PrecompilableEvent W L)
@@ -344,8 +344,8 @@ def PrecompilableLastResult {W L : Type} (event : PrecompilableEvent W L)
 /-- An independent finite protocol requires a successful prefix, exact
 source arguments and continuous worlds before its one legal terminal event.
 All invalid tuple fields and native failures remain in the input domain.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -357,7 +357,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableTerminal {W L : Type}
@@ -375,11 +375,26 @@ def PrecompilableTerminal {W L : Type}
     (∀ event, event ∈ «prefix» → PrecompilableSucceeded event) ∧
     PrecompilableLastResult last result
 
+/-- The C query on the signature that `hint_call_signature` returns.
+Julia source: base/loading.jl:5567-5569. -/
+def precompilableQuery {X Y D CI CF Version L : Type}
+    (o : LOps X Y (PrecompilableValue L) D CI CF Version)
+    (ops : PrecompilableCompilerOps o) (signature : PrecompilableValue L) : LM o (JInt .i32) := do
+  ops.isCompilable (← ops.hintCallSignature signature)
+
+private theorem isprecompilable_type_query {X Y D CI CF Version L : Type}
+    (o : LOps X Y (PrecompilableValue L) D CI CF Version)
+    (ops : PrecompilableCompilerOps o) (signature : PrecompilableValue L) :
+    isprecompilable_type o ops signature =
+      (precompilableQuery o ops signature >>= fun code => pure (code.val != 0)) := by
+  unfold isprecompilable_type precompilableQuery
+  simp only [bind_assoc]
+
 /-- Interpret only a single recorded primitive or selected request.
 This is not an expected-result function for the wrapper or its signature
 helper. It uses the existing Core adapter and typed C interface unchanged.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -391,7 +406,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def precompilableRequestAction {X Y D CI CF Version L : Type}
@@ -407,14 +422,14 @@ def precompilableRequestAction {X Y D CI CF Version L : Type}
       liftPrecompilableCore o (core.applyType typeConstructor parameters)
   | .splat iteration arguments =>
       liftPrecompilableCore o (core.applyIterate iteration arguments)
-  | .query signature => dispatch.compiler.isCompilable signature
+  | .query signature => precompilableQuery o dispatch.compiler signature
   | .custom signature => dispatch.custom signature
 
 /-- Verify each event against its actual primitive observation. An
 existential trace cannot invent results, turn a failure into success, or
 forge a before/after world; all call implementations are universally quantified.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -426,7 +441,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableActualEvents {X Y D CI CF Version L : Type}
@@ -442,8 +457,8 @@ def PrecompilableActualEvents {X Y D CI CF Version L : Type}
 /-- A reached prefix contains only actual successful earlier calls.
 A later divergence cannot be reached after an earlier error. The length
 excludes any already-completed final query/custom call.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -455,7 +470,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableReachedPrefix {X Y D CI CF Version L : Type}
@@ -475,8 +490,8 @@ def PrecompilableReachedPrefix {X Y D CI CF Version L : Type}
 /-- Divergence originates in a genuinely reached native Typeof
 application, type-application splat, C query or selected custom method.
 Earlier worlds and values satisfy the same independent source protocol.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -488,7 +503,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableDivergence {X Y D CI CF Version L : Type}
@@ -508,8 +523,8 @@ def PrecompilableDivergence {X Y D CI CF Version L : Type}
 The expected side inspects only action world, not another invocation of the
 adapter. This detects changes to any successful value, exact exception
 payload, failure world or divergence and is conjoined in all public properties.
-Julia source: base/loading.jl:5207-5213; base/boot.jl:297-309. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569; base/boot.jl:297-309. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -521,7 +536,7 @@ Julia source: base/loading.jl:5207-5213; base/boot.jl:297-309. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def PrecompilableCoreAdapterCorrect : Prop :=
@@ -546,8 +561,8 @@ nonzero result or unchanged custom return. Each witness is verified against
 actual primitive observations; divergence has exactly a reached-call origin.
 This covers the signature helper, the lossless Core adapter and actual reuse
 of installed isprecompilable_type. Obsolete pure adapters are never consulted.
-Julia source: base/loading.jl:5207-5213. -/
--- Source: base/loading.jl:5201-5213 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5563-5569. -/
+-- Source: base/loading.jl:5557-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- """
 --     isprecompilable(f, argtypes::Tuple{Vararg{Any}})
 -- 
@@ -559,7 +574,7 @@ Julia source: base/loading.jl:5207-5213. -/
 -- end
 -- 
 -- function isprecompilable(@nospecialize(argt::Type))
---     ccall(:jl_is_compilable, Int32, (Any,), argt) != 0
+--     ccall(:jl_is_compilable, Int32, (Any,), hint_call_signature(argt)) != 0
 -- end
 -- /Source
 def IsPrecompilableFunctionCorrect : Prop :=
@@ -587,8 +602,8 @@ encoding, so its C-query branch is unreachable and contributes no premise.
 Actual event observations fix the final target to ops.unary. Every successful
 return, exception and mutation world is preserved, and divergence has a
 reached-call origin. No selected-precompile correctness law is assumed.
-Julia source: base/loading.jl:5220-5222. -/
--- Source: base/loading.jl:5220-5222 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5576-5578. -/
+-- Source: base/loading.jl:5576-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple))
 --     precompile(Tuple{Core.Typeof(f), argtypes...})
 -- end
@@ -621,8 +636,8 @@ over arbitrary selected callees. The custom tag here denotes the open
 selected-call observation; it does not exclude selection of a Base method.
 The universally quantified witness compiler is unreachable observation
 metadata, not a required law or a callee implementation supplied to the model.
-Julia source: base/loading.jl:5244-5246. -/
--- Source: base/loading.jl:5244-5246 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:5600-5602. -/
+-- Source: base/loading.jl:5600-5602 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function precompile(@nospecialize(f), @nospecialize(argtypes::Tuple), m::Method)
 --     precompile(Tuple{Core.Typeof(f), argtypes...}, m)
 -- end
@@ -943,10 +958,10 @@ private theorem protocols_precomp_terminal_custom_stage2 {X Y D CI CF Version L 
       PrecompilableActualEvents o core typeOfOps dispatch events := by
   cases finalSelected : dispatch.selection v1 with
   | base =>
-      cases h2 : observePrecompilable (dispatch.compiler.isCompilable v1) w2 with
+      cases h2 : observePrecompilable (precompilableQuery o dispatch.compiler v1) w2 with
       | none =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
           rw [run] at observed
           cases observed
       | some pair =>
@@ -954,7 +969,7 @@ private theorem protocols_precomp_terminal_custom_stage2 {X Y D CI CF Version L 
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -999,7 +1014,7 @@ private theorem protocols_precomp_terminal_custom_stage2 {X Y D CI CF Version L 
                 · exact h2
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok (.bool (v2.val != 0)), w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1047,7 +1062,7 @@ private theorem protocols_precomp_terminal_custom_stage2 {X Y D CI CF Version L 
       cases h2 : observePrecompilable (dispatch.custom v1) w2 with
       | none =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
           rw [run] at observed
           cases observed
       | some pair =>
@@ -1055,7 +1070,7 @@ private theorem protocols_precomp_terminal_custom_stage2 {X Y D CI CF Version L 
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1100,7 +1115,7 @@ private theorem protocols_precomp_terminal_custom_stage2 {X Y D CI CF Version L 
                 · exact h2
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok v2, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1162,7 +1177,7 @@ private theorem protocols_precomp_terminal_custom_stage1 {X Y D CI CF Version L 
   cases h1 : observePrecompilable (liftPrecompilableCore o (core.applyIterate (.leaf (.inl PrecompilableBuiltin.baseIterate)) [.leaf (.inl PrecompilableBuiltin.coreApplyType), .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", v0]), .leaf (core.tuple argtypes.values)])) w1 with
   | none =>
       have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0, h1]
+        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0, h1]
       rw [run] at observed
       cases observed
   | some pair =>
@@ -1170,7 +1185,7 @@ private theorem protocols_precomp_terminal_custom_stage1 {X Y D CI CF Version L 
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0, h1]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0, h1]
           rw [run] at observed
           injection observed with pairEq
           injection pairEq with resultEq worldEq
@@ -1225,7 +1240,7 @@ private theorem protocols_precomp_terminal_custom {X Y D CI CF Version L : Type}
   cases h0 : observePrecompilable (typeOfOps.custom function) world with
   | none =>
       have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0]
+        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0]
       rw [run] at observed
       cases observed
   | some pair =>
@@ -1233,7 +1248,7 @@ private theorem protocols_precomp_terminal_custom {X Y D CI CF Version L : Type}
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w1) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0]
           rw [run] at observed
           injection observed with pairEq
           injection pairEq with resultEq worldEq
@@ -1278,7 +1293,7 @@ private theorem protocols_precomp_divergence_forward_custom_stage2 {X Y D CI CF 
     PrecompilableDivergence o core typeOfOps dispatch function argtypes world := by
   cases finalSelected : dispatch.selection v1 with
   | base =>
-      cases h2 : observePrecompilable (dispatch.compiler.isCompilable v1) w2 with
+      cases h2 : observePrecompilable (precompilableQuery o dispatch.compiler v1) w2 with
       | none =>
           refine ⟨[⟨.value, .customTypeof function, world, .ok v0, w1⟩, ⟨.value, .splat (.leaf (.inl PrecompilableBuiltin.baseIterate)) [.leaf (.inl PrecompilableBuiltin.coreApplyType), .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", v0]), .leaf (core.tuple argtypes.values)], w1, .ok v1, w2⟩], w2, .int32, .query v1, ?_, ?_, ?_⟩
           · refine ⟨?_, ?_, ?_, ?_, ?_⟩
@@ -1317,12 +1332,12 @@ private theorem protocols_precomp_divergence_forward_custom_stage2 {X Y D CI CF 
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok (.bool (v2.val != 0)), w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
   | custom =>
@@ -1365,12 +1380,12 @@ private theorem protocols_precomp_divergence_forward_custom_stage2 {X Y D CI CF 
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok v2, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
 
@@ -1417,7 +1432,7 @@ private theorem protocols_precomp_divergence_forward_custom_stage1 {X Y D CI CF 
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0, h1]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0, h1]
           rw [run] at divergent
           cases divergent
       | ok v1 =>
@@ -1454,7 +1469,7 @@ private theorem protocols_precomp_divergence_forward_custom {X Y D CI CF Version
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w1) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0]
           rw [run] at divergent
           cases divergent
       | ok v0 =>
@@ -1480,10 +1495,10 @@ private theorem protocols_precomp_terminal_type_stage2 {X Y D CI CF Version L : 
       PrecompilableActualEvents o core typeOfOps dispatch events := by
   cases finalSelected : dispatch.selection v1 with
   | base =>
-      cases h2 : observePrecompilable (dispatch.compiler.isCompilable v1) w2 with
+      cases h2 : observePrecompilable (precompilableQuery o dispatch.compiler v1) w2 with
       | none =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
           rw [run] at observed
           cases observed
       | some pair =>
@@ -1491,7 +1506,7 @@ private theorem protocols_precomp_terminal_type_stage2 {X Y D CI CF Version L : 
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1536,7 +1551,7 @@ private theorem protocols_precomp_terminal_type_stage2 {X Y D CI CF Version L : 
                 · exact h2
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok (.bool (v2.val != 0)), w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1584,7 +1599,7 @@ private theorem protocols_precomp_terminal_type_stage2 {X Y D CI CF Version L : 
       cases h2 : observePrecompilable (dispatch.custom v1) w2 with
       | none =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
           rw [run] at observed
           cases observed
       | some pair =>
@@ -1592,7 +1607,7 @@ private theorem protocols_precomp_terminal_type_stage2 {X Y D CI CF Version L : 
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1637,7 +1652,7 @@ private theorem protocols_precomp_terminal_type_stage2 {X Y D CI CF Version L : 
                 · exact h2
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok v2, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -1700,7 +1715,7 @@ private theorem protocols_precomp_terminal_type_stage1 {X Y D CI CF Version L : 
   cases h1 : observePrecompilable (liftPrecompilableCore o (core.applyIterate (.leaf (.inl PrecompilableBuiltin.baseIterate)) [.leaf (.inl PrecompilableBuiltin.coreApplyType), .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", v0]), .leaf (core.tuple argtypes.values)])) w1 with
   | none =>
       have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0, h1]
+        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0, h1]
       rw [run] at observed
       cases observed
   | some pair =>
@@ -1708,7 +1723,7 @@ private theorem protocols_precomp_terminal_type_stage1 {X Y D CI CF Version L : 
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0, h1]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0, h1]
           rw [run] at observed
           injection observed with pairEq
           injection pairEq with resultEq worldEq
@@ -1764,7 +1779,7 @@ private theorem protocols_precomp_terminal_type {X Y D CI CF Version L : Type}
   cases h0 : observePrecompilable (liftPrecompilableCore o (core.applyType (JuliaLean.base.boot.coreV core (if core.hasFreeTypevars function then "Type" else "TypeEgal")) [function])) world with
   | none =>
       have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0]
+        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0]
       rw [run] at observed
       cases observed
   | some pair =>
@@ -1772,7 +1787,7 @@ private theorem protocols_precomp_terminal_type {X Y D CI CF Version L : Type}
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w1) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0]
           rw [run] at observed
           injection observed with pairEq
           injection pairEq with resultEq worldEq
@@ -1818,7 +1833,7 @@ private theorem protocols_precomp_divergence_forward_type_stage2 {X Y D CI CF Ve
     PrecompilableDivergence o core typeOfOps dispatch function argtypes world := by
   cases finalSelected : dispatch.selection v1 with
   | base =>
-      cases h2 : observePrecompilable (dispatch.compiler.isCompilable v1) w2 with
+      cases h2 : observePrecompilable (precompilableQuery o dispatch.compiler v1) w2 with
       | none =>
           refine ⟨[⟨.value, .typeApplication (JuliaLean.base.boot.coreV core (if core.hasFreeTypevars function then "Type" else "TypeEgal")) [function], world, .ok v0, w1⟩, ⟨.value, .splat (.leaf (.inl PrecompilableBuiltin.baseIterate)) [.leaf (.inl PrecompilableBuiltin.coreApplyType), .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", v0]), .leaf (core.tuple argtypes.values)], w1, .ok v1, w2⟩], w2, .int32, .query v1, ?_, ?_, ?_⟩
           · refine ⟨?_, ?_, ?_, ?_, ?_⟩
@@ -1857,12 +1872,12 @@ private theorem protocols_precomp_divergence_forward_type_stage2 {X Y D CI CF Ve
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok (.bool (v2.val != 0)), w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
   | custom =>
@@ -1905,12 +1920,12 @@ private theorem protocols_precomp_divergence_forward_type_stage2 {X Y D CI CF Ve
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
           | ok v2 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok v2, w3) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, h2]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, h2]
               rw [run] at divergent
               cases divergent
 
@@ -1958,7 +1973,7 @@ private theorem protocols_precomp_divergence_forward_type_stage1 {X Y D CI CF Ve
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0, h1]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0, h1]
           rw [run] at divergent
           cases divergent
       | ok v1 =>
@@ -1996,7 +2011,7 @@ private theorem protocols_precomp_divergence_forward_type {X Y D CI CF Version L
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w1) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0]
           rw [run] at divergent
           cases divergent
       | ok v0 =>
@@ -2020,10 +2035,10 @@ private theorem protocols_precomp_terminal_value_stage1 {X Y D CI CF Version L :
       PrecompilableActualEvents o core typeOfOps dispatch events := by
   cases finalSelected : dispatch.selection v0 with
   | base =>
-      cases h1 : observePrecompilable (dispatch.compiler.isCompilable v0) w1 with
+      cases h1 : observePrecompilable (precompilableQuery o dispatch.compiler v0) w1 with
       | none =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
           rw [run] at observed
           cases observed
       | some pair =>
@@ -2031,7 +2046,7 @@ private theorem protocols_precomp_terminal_value_stage1 {X Y D CI CF Version L :
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -2069,7 +2084,7 @@ private theorem protocols_precomp_terminal_value_stage1 {X Y D CI CF Version L :
                 · exact h1
           | ok v1 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok (.bool (v1.val != 0)), w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -2110,7 +2125,7 @@ private theorem protocols_precomp_terminal_value_stage1 {X Y D CI CF Version L :
       cases h1 : observePrecompilable (dispatch.custom v0) w1 with
       | none =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
           rw [run] at observed
           cases observed
       | some pair =>
@@ -2118,7 +2133,7 @@ private theorem protocols_precomp_terminal_value_stage1 {X Y D CI CF Version L :
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -2156,7 +2171,7 @@ private theorem protocols_precomp_terminal_value_stage1 {X Y D CI CF Version L :
                 · exact h1
           | ok v1 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok v1, w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at observed
               injection observed with pairEq
               injection pairEq with resultEq worldEq
@@ -2210,7 +2225,7 @@ private theorem protocols_precomp_terminal_value {X Y D CI CF Version L : Type}
   cases h0 : observePrecompilable (liftPrecompilableCore o (core.applyIterate (.leaf (.inl PrecompilableBuiltin.baseIterate)) [.leaf (.inl PrecompilableBuiltin.coreApplyType), .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", .leaf (core.typeOf function)]), .leaf (core.tuple argtypes.values)])) world with
   | none =>
       have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = none := by
-        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0]
+        simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0]
       rw [run] at observed
       cases observed
   | some pair =>
@@ -2218,7 +2233,7 @@ private theorem protocols_precomp_terminal_value {X Y D CI CF Version L : Type}
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w1) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0]
           rw [run] at observed
           injection observed with pairEq
           injection pairEq with resultEq worldEq
@@ -2262,7 +2277,7 @@ private theorem protocols_precomp_divergence_forward_value_stage1 {X Y D CI CF V
     PrecompilableDivergence o core typeOfOps dispatch function argtypes world := by
   cases finalSelected : dispatch.selection v0 with
   | base =>
-      cases h1 : observePrecompilable (dispatch.compiler.isCompilable v0) w1 with
+      cases h1 : observePrecompilable (precompilableQuery o dispatch.compiler v0) w1 with
       | none =>
           refine ⟨[⟨.value, .splat (.leaf (.inl PrecompilableBuiltin.baseIterate)) [.leaf (.inl PrecompilableBuiltin.coreApplyType), .leaf (core.tuple [JuliaLean.base.boot.coreV core "Tuple", .leaf (core.typeOf function)]), .leaf (core.tuple argtypes.values)], world, .ok v0, w1⟩], w1, .int32, .query v0, ?_, ?_, ?_⟩
           · refine ⟨?_, ?_, ?_, ?_, ?_⟩
@@ -2294,12 +2309,12 @@ private theorem protocols_precomp_divergence_forward_value_stage1 {X Y D CI CF V
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at divergent
               cases divergent
           | ok v1 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok (.bool (v1.val != 0)), w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at divergent
               cases divergent
   | custom =>
@@ -2335,12 +2350,12 @@ private theorem protocols_precomp_divergence_forward_value_stage1 {X Y D CI CF V
           cases outcome with
           | error error =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at divergent
               cases divergent
           | ok v1 =>
               have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.ok v1, w2) := by
-                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1]
+                simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1]
               rw [run] at divergent
               cases divergent
 
@@ -2376,7 +2391,7 @@ private theorem protocols_precomp_divergence_forward_value {X Y D CI CF Version 
       cases outcome with
       | error error =>
           have run : observePrecompilable (isPrecompilableFunction o core typeOfOps dispatch function argtypes) world = some (.error error, w1) := by
-            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0]
+            simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0]
           rw [run] at divergent
           cases divergent
       | ok v0 =>
@@ -2409,7 +2424,7 @@ private theorem protocols_precomp_divergence_reverse_custom {X Y D CI CF Version
             observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
               world = none) shaped
         exact Eq.mp transported divergent
-      simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, hnext]
+      simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, hnext]
   | cons event0 rest1 =>
       obtain ⟨before0, w1, outcome0, eventEq0⟩ :=
         protocols_precomp_initial_custom core typeOfOps.selection dispatch.selection function argtypes _ event0 selected (order 0 event0 (by rfl))
@@ -2437,7 +2452,7 @@ private theorem protocols_precomp_divergence_reverse_custom {X Y D CI CF Version
                     observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                       w1 = none) shaped
                 exact Eq.mp transported divergent
-              simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, h0, hnext]
+              simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, h0, hnext]
           | cons event1 rest2 =>
               obtain ⟨before1, w2, outcome1, eventEq1⟩ :=
                 protocols_precomp_splat_after core typeOfOps.selection dispatch.selection function argtypes _ v0 event1 (by simp [precompilableHasTypeofCall, selected]) (by rfl) (order 1 event1 (by rfl))
@@ -2461,13 +2476,13 @@ private theorem protocols_precomp_divergence_reverse_custom {X Y D CI CF Version
                           let probe : PrecompilableEvent (World X D CI CF) L :=
                             ⟨kind, request, w2, .error .typeError, w2⟩
                           obtain ⟨before, after, outcome, shaped⟩ := protocols_precomp_final_query core typeOfOps.selection dispatch.selection function argtypes _ v1 probe true (by simp [precompilableHasTypeofCall, selected]) (by rfl) finalSelected (allowed)
-                          have hnext : observePrecompilable (dispatch.compiler.isCompilable v1) w2 = none := by
+                          have hnext : observePrecompilable (precompilableQuery o dispatch.compiler v1) w2 = none := by
                             have transported := congrArg
                               (fun event : PrecompilableEvent (World X D CI CF) L =>
                                 observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                                   w2 = none) shaped
                             exact Eq.mp transported divergent
-                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, hnext]
+                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, hnext]
                       | custom =>
                           have middleEq := protocols_precomp_chain_nil chain2
                           subst middle
@@ -2480,7 +2495,7 @@ private theorem protocols_precomp_divergence_reverse_custom {X Y D CI CF Version
                                 observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                                   w2 = none) shaped
                             exact Eq.mp transported divergent
-                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type, finalSelected, h0, h1, hnext]
+                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isprecompilable_type_query, finalSelected, h0, h1, hnext]
                   | cons event2 rest3 =>
                       simp only [List.length_cons] at bound
                       omega
@@ -2513,7 +2528,7 @@ private theorem protocols_precomp_divergence_reverse_type {X Y D CI CF Version L
             observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
               world = none) shaped
         exact Eq.mp transported divergent
-      simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, hnext]
+      simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, hnext]
   | cons event0 rest1 =>
       obtain ⟨before0, w1, outcome0, eventEq0⟩ :=
         protocols_precomp_initial_type core typeOfOps.selection dispatch.selection function argtypes _ event0 selected isType (order 0 event0 (by rfl))
@@ -2541,7 +2556,7 @@ private theorem protocols_precomp_divergence_reverse_type {X Y D CI CF Version L
                     observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                       w1 = none) shaped
                 exact Eq.mp transported divergent
-              simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, h0, hnext]
+              simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, h0, hnext]
           | cons event1 rest2 =>
               obtain ⟨before1, w2, outcome1, eventEq1⟩ :=
                 protocols_precomp_splat_after core typeOfOps.selection dispatch.selection function argtypes _ v0 event1 (by simp [precompilableHasTypeofCall, selected, isType]) (by rfl) (order 1 event1 (by rfl))
@@ -2565,13 +2580,13 @@ private theorem protocols_precomp_divergence_reverse_type {X Y D CI CF Version L
                           let probe : PrecompilableEvent (World X D CI CF) L :=
                             ⟨kind, request, w2, .error .typeError, w2⟩
                           obtain ⟨before, after, outcome, shaped⟩ := protocols_precomp_final_query core typeOfOps.selection dispatch.selection function argtypes _ v1 probe true (by simp [precompilableHasTypeofCall, selected, isType]) (by rfl) finalSelected (allowed)
-                          have hnext : observePrecompilable (dispatch.compiler.isCompilable v1) w2 = none := by
+                          have hnext : observePrecompilable (precompilableQuery o dispatch.compiler v1) w2 = none := by
                             have transported := congrArg
                               (fun event : PrecompilableEvent (World X D CI CF) L =>
                                 observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                                   w2 = none) shaped
                             exact Eq.mp transported divergent
-                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, hnext]
+                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, hnext]
                       | custom =>
                           have middleEq := protocols_precomp_chain_nil chain2
                           subst middle
@@ -2584,7 +2599,7 @@ private theorem protocols_precomp_divergence_reverse_type {X Y D CI CF Version L
                                 observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                                   w2 = none) shaped
                             exact Eq.mp transported divergent
-                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, h1, hnext]
+                          simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, h1, hnext]
                   | cons event2 rest3 =>
                       simp only [List.length_cons] at bound
                       omega
@@ -2617,7 +2632,7 @@ private theorem protocols_precomp_divergence_reverse_value {X Y D CI CF Version 
             observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
               world = none) shaped
         exact Eq.mp transported divergent
-      simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, hnext]
+      simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, hnext]
   | cons event0 rest1 =>
       obtain ⟨before0, w1, outcome0, eventEq0⟩ :=
         protocols_precomp_initial_value core typeOfOps.selection dispatch.selection function argtypes _ event0 selected isType (order 0 event0 (by rfl))
@@ -2641,13 +2656,13 @@ private theorem protocols_precomp_divergence_reverse_value {X Y D CI CF Version 
                   let probe : PrecompilableEvent (World X D CI CF) L :=
                     ⟨kind, request, w1, .error .typeError, w1⟩
                   obtain ⟨before, after, outcome, shaped⟩ := protocols_precomp_final_query core typeOfOps.selection dispatch.selection function argtypes _ v0 probe false (by simp [precompilableHasTypeofCall, selected, isType]) (by rfl) finalSelected (allowed)
-                  have hnext : observePrecompilable (dispatch.compiler.isCompilable v0) w1 = none := by
+                  have hnext : observePrecompilable (precompilableQuery o dispatch.compiler v0) w1 = none := by
                     have transported := congrArg
                       (fun event : PrecompilableEvent (World X D CI CF) L =>
                         observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                           w1 = none) shaped
                     exact Eq.mp transported divergent
-                  simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, hnext]
+                  simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, hnext]
               | custom =>
                   have middleEq := protocols_precomp_chain_nil chain1
                   subst middle
@@ -2660,7 +2675,7 @@ private theorem protocols_precomp_divergence_reverse_value {X Y D CI CF Version 
                         observePrecompilable (precompilableRequestAction o core typeOfOps dispatch event.request)
                           w1 = none) shaped
                     exact Eq.mp transported divergent
-                  simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type, finalSelected, h0, hnext]
+                  simp [isPrecompilableFunction, precompilableSignature, protocols_precomp_typeof, protocols_precomp_bind, protocols_precomp_map, Except.map, protocols_precomp_pure, JuliaLean.base.boot.tupleV, selected, isType, isprecompilable_type_query, finalSelected, h0, hnext]
           | cons event1 rest2 =>
               simp only [List.length_cons] at bound
               omega

@@ -1,0 +1,56 @@
+id: compiler-inferencestate-defuse-kill-loses-uses
+title: "kill_def_use! hides the uses after the killed one"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/inferencestate.jl]
+functions: ["kill_def_use!(tpdum::TwoPhaseDefUseMap, def::Int, use::Int)"]
+summary: |
+  kill_def_use! should move the later uses of the definition down by one. It compares an
+  index into data with lastindex(range), which is the length of the range. For all but the
+  first definitions the loop does not run, a 0 stays in the middle, and tpdum[def] ends
+  there. The uses after it are lost.
+likelihood: |
+  Low, by reading: its only caller is irinterp, for the condition of a GotoIfNot that became
+  constant. A lost use means that a statement is not looked at again, which loses precision
+  and does not make a type wrong. No program with a visible effect was found.
+maybe_intended: |
+  No. The loop is there to move the uses.
+reproducer: |
+  const CC = Base.Compiler
+  t = CC.TwoPhaseDefUseMap(2)
+  uses = [(1, 5), (2, 6), (2, 7), (2, 8)]
+  for (d, _) in uses; CC.count!(t, Core.SSAValue(d)); end
+  CC.complete!(t)
+  for (d, u) in uses; CC.push!(t[d], u); end
+  CC.kill_def_use!(t, 2, 6)
+  [t[2][i] for i in 1:length(t[2])]   # [7], expected [7, 8]
+output:
+  release: |                          # Julia 1.13.4
+    uses of %2 = [6, 7, 8], after kill_def_use!(tpdum, 2, 6) = [7]
+    REPRODUCED compiler-inferencestate-defuse-kill-loses-uses
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    uses of %2 = [6, 7, 8], after kill_def_use!(tpdum, 2, 6) = [7]
+    REPRODUCED compiler-inferencestate-defuse-kill-loses-uses
+reproduced: {release: true, nightly: true}
+expected: |
+  The uses of %2 are [7, 8].
+promised_by: |
+  The docstring of TwoPhaseDefUseMap, and the shift loop itself.
+cause: |
+  Compiler/src/inferencestate.jl:149. Lean: killRemovesOneUse_refuted.
+possible_fix: |
+  Compare with last(range).
+duplicates:
+  issues:
+    - {number: 47688, relation: related, title: "irinterp error from ModelBaseEcon.jl test suite"}
+  queries: ["kill_def_use", "TwoPhaseDefUseMap"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.inferencestate.KillRemovesOneUse
+  theorem: JuliaLean.Proofs.Compiler.src.inferencestate.killRemovesOneUse_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    uses of %2 = [6, 7, 8], after kill_def_use!(tpdum, 2, 6) = [7]
+    REPRODUCED compiler-inferencestate-defuse-kill-loses-uses

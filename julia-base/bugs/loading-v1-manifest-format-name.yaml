@@ -14,7 +14,13 @@ likelihood: |
   This needs the uncommon package name manifest_format and a v1 manifest, so current Pkg
   output will rarely hit it. Existing environments created by older Julia versions can
   still use v1 manifests, and manifest_format is a valid Julia identifier.
-maybe_intended: ""
+maybe_intended: |
+  Upstream chose not to support the case. JuliaLang/julia#64348 (merged 2026-10-30, filed
+  from this report) deleted the branch that was meant to keep such a package, because
+  nothing writes v1 manifests anymore and no package has that name. The branch tested
+  for Dict{String} and could never be taken, so deleting it changed no behaviour: the
+  package is still lost at fde6b21ac586. is_v1_format_manifest (base/loading.jl:1211)
+  now only tests whether the key is present, and no comment claims the case works.
 reproducer: |
   mktempdir() do root
       env = joinpath(root, "env")
@@ -70,20 +76,32 @@ expected: |
   The manifest should be recognized as v1, get_deps should retain its manifest_format
   entry, and find_package should return the package's src/manifest_format.jl path.
 promised_by: |
-  base/loading.jl:1112-1114 explicitly says the format test handles "the off-chance where
+  At f755f49a9e41, before #64348, base/loading.jl:1112-1114 explicitly said the format test handles "the off-chance where
   an old format manifest has a dep called manifest_format". The code-loading invariant is
   that a direct dependency with a matching UUID and valid manifest path can be located.
 cause: |
-  base/loading.jl:1110-1116 treats manifest_format as an old-format package only when its
+  At f755f49a9e41, base/loading.jl:1110-1116 treats manifest_format as an old-format package only when its
   parsed value is Dict{String}. TOML [[manifest_format]] is an array of tables and parses as
   Vector{Any}, so the test falls through to the v2 classification. base/loading.jl:1127-1128
-  then returns the absent deps table as an empty dictionary.
+  then returns the absent deps table as an empty dictionary. At fde6b21ac586 the
+  Dict{String} test is gone, and any manifest_format key means v2, with the same result.
 possible_fix: |
   Recognize the v1 collision when manifest_format is a vector containing a dictionary with
   a uuid field, matching the representation used by all v1 package stanzas.
 duplicates:
-  issues: []
+  issues:
+    - {number: 64348, state: merged, relation: related}   # removed the dead branch, not the behaviour
   queries: ["is_v1_format_manifest", "manifest_format package name", "old manifest manifest_format", "package named manifest_format"]
 lean:
   property: JuliaLean.Loading.V1ManifestFormatPackagePreserved
   theorem: JuliaLean.Loading.v1ManifestFormatPackagePreserved_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    parsed manifest_format type = Vector{Any}
+    is v1 manifest              = false
+    manifest dependency names   = String[]
+    find_package                 = nothing
+    source file exists           = true
+    REPRODUCED loading-v1-manifest-format-name

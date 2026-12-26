@@ -9,14 +9,14 @@ Generic functions, method table insertion, specificity sorting, and method looku
 
 namespace JuliaLean.C
 
-/-- `METHOD_SIG_LATEST_WHICH` (`src/julia_internal.h:827-829`). -/
+/-- `METHOD_SIG_LATEST_WHICH` (`src/julia_internal.h:818-820`). -/
 def methodSigLatestWhich : Nat := 1
 /-- `METHOD_SIG_LATEST_ONLY` -/
 def methodSigLatestOnly : Nat := 2
 /-- `METHOD_SIG_NO_LOSERS` -/
 def methodSigNoLosers : Nat := 4
 
-/-- `jl_method_t` (`src/julia.h:433-499`), keeping the fields read by method insertion and lookup. -/
+/-- `jl_method_t` (`src/julia.h:432-501`), keeping the fields read by method insertion and lookup. -/
 structure Method where
   /-- Unique method identity (index in `MethodTable.methods`). -/
   uid : Nat := 0
@@ -34,14 +34,14 @@ structure Method where
   interferences : List Nat := []
   deriving Repr, BEq, Inhabited
 
-/-- `jl_methtable_t` (`src/julia.h:1074-1083`) together with the global world counter. -/
+/-- `jl_methtable_t` (`src/julia.h:1087-1096`) together with the global world counter. -/
 structure MethodTable where
   defs : Typemap := .entries []
   methods : Array Method := #[]
   worldCounter : Nat := 1
   deriving Repr, Inhabited
 
-/-- `jl_method_match_t` (`src/julia.h:1091-1099`). -/
+/-- `jl_method_match_t` (`src/julia.h:1104-1112`). -/
 structure MethodMatch where
   specTypes : Val
   sparams : List Val
@@ -64,7 +64,7 @@ instance : ToString LookupResult where
 
 /-- `jl_cachearg_offset`
 
-Julia source: src/gf.c:138-141 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:138-141 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int8_t jl_cachearg_offset(void)
 {
@@ -76,7 +76,7 @@ def jlCacheargOffset : Nat := 0
 
 /-- `jl_methtable_lookup`
 
-Julia source: src/gf.c:347-357 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:361-371 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT jl_value_t *jl_methtable_lookup(jl_value_t *type, size_t world)
 {
@@ -101,7 +101,7 @@ def jlMethtableLookup (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (ty
 
 /-- `very_general_type`
 
-Julia source: src/gf.c:1171-1174 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:1165-1168 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int very_general_type(jl_value_t *t) JL_CANSAFEPOINT
 {
@@ -116,7 +116,7 @@ def veryGeneralType (ops : GfOps) (t : Val) : CM Bool := do
 
 /-- `jl_nth_slot_type`
 
-Julia source: src/gf.c:1176-1186 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:1391-1401 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 jl_value_t *jl_nth_slot_type(jl_value_t *sig, size_t i) JL_NOTSAFEPOINT
 {
@@ -140,7 +140,7 @@ def jlNthSlotType (sig : Val) (i : Nat) : Val :=
     let p := sig.params[len - 1]!
     if p.isVararg then p.unwrapVararg else p
 
-/-- `struct matches_env` (`src/gf.c:2347-2353`). -/
+/-- `struct matches_env` (`src/gf.c:2136-2142`). -/
 structure MatchesEnv where
   newentry : TypemapEntry
   shadowed : List Nat := []
@@ -149,7 +149,7 @@ structure MatchesEnv where
 
 /-- `get_intersect_visitor`
 
-Julia source: src/gf.c:2355-2375 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:2144-2164 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int get_intersect_visitor(jl_typemap_entry_t *oldentry, struct typemap_intersection_env *closure0) JL_CANSAFEPOINT
 {
@@ -192,36 +192,57 @@ def getIntersectVisitor (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
   let closure1 ← typemapBottomSearch n T ops oldentry closure0
   return (true, closure1, { env with shadowed := shadowed, replaced := replaced })
 
+/-- `sig_vararg_type`: the element type of the `Vararg` tail of the signature `type`, or `none`.
+
+Julia source: src/gf.c:2170-2176 @ fde6b21ac586989298989da029d63d1825c4ae6a
+```julia
+static jl_value_t *sig_vararg_type(jl_value_t *type JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
+{
+    jl_value_t *ttypes = jl_unwrap_unionall(type);
+    size_t l = jl_nparams(ttypes);
+    jl_value_t *va = l > 0 ? jl_tparam(ttypes, l - 1) : NULL;
+    return va && jl_is_vararg(va) ? jl_unwrap_vararg(va) : NULL;
+}
+```
+-/
+def sigVarargType (type : Val) : Option Val :=
+  match type.unwrapUnionall.params.getLast? with
+  | some last => if last.isVararg then some last.unwrapVararg else none
+  | none => none
+
 /-- `get_intersect_matches`: the methods intersecting `newentry` in `world`, with the method of
 equal signature it replaces in the second component.
 
-Julia source: src/gf.c:2389-2416 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:2209-2213 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_value_t *get_intersect_matches(jl_typemap_t *defs, jl_typemap_entry_t *newentry, jl_typemap_entry_t **replaced, size_t world, size_t image, jl_value_t *shadowed) JL_CANSAFEPOINT
 {
-    jl_tupletype_t *type = newentry->sig;
-    jl_tupletype_t *ttypes = (jl_tupletype_t*)jl_unwrap_unionall((jl_value_t*)type);
-    size_t l = jl_nparams(ttypes);
-    jl_value_t *va = NULL;
-    if (l > 0) {
-        va = jl_tparam(ttypes, l - 1);
-        if (jl_is_vararg(va))
-            va = jl_unwrap_vararg(va);
-        else
-            va = NULL;
-    }
     // search for all intersecting methods active in the previous world, to determine the changes needed to be made for the next world
-    struct matches_env env = {{get_intersect_visitor, (jl_value_t*)type, va, /* .search_bottom = */ 0,
+    return intersect_matches(defs, get_intersect_visitor, newentry, replaced, world, image, shadowed);
+}
+```
+
+The work is in `intersect_matches`:
+
+Julia source: src/gf.c:2185-2204 @ fde6b21ac586989298989da029d63d1825c4ae6a
+```julia
+static jl_value_t *intersect_matches(jl_typemap_t *defs, jl_typemap_intersection_visitor_fptr visitor, jl_typemap_entry_t *entry,
+        jl_typemap_entry_t **replaced, size_t world, size_t image, jl_value_t *shadowed) JL_CANSAFEPOINT
+{
+    jl_tupletype_t *type = entry->sig;
+    jl_value_t *va = sig_vararg_type((jl_value_t*)type);
+    struct matches_env env = {{visitor, (jl_value_t*)type, va, /* .search_bottom = */ 0,
             /* .min_valid = */ world, /* .max_valid = */ world,
             /* .ti = */ NULL, /* .env = */ NULL, /* .issubty = */ 0,
             /* .emptiness_only = */ 1,
             /* .entry_filter = */ image == (size_t)-1 ? NULL : intersect_entry_uncovered},
-        /* .newentry = */ newentry, /* .shadowed */ shadowed, /* .replaced */ NULL, image};
+        /* .newentry = */ entry, /* .shadowed */ shadowed, /* .replaced */ NULL, image};
     JL_GC_PUSH3(&env.match.env, &env.match.ti, &env.shadowed);
     jl_typemap_intersection_visitor(defs, 0, &env.match);
     env.match.env = NULL;
     env.match.ti = NULL;
-    *replaced = env.replaced;
+    if (replaced)
+        *replaced = env.replaced;
     JL_GC_POP();
     return env.shadowed;
 }
@@ -231,14 +252,7 @@ def getIntersectMatches (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
     (newentry : TypemapEntry) (world : Nat) (shadowed : List Nat := []) :
     CM (List Nat × Option TypemapEntry) := do
   let type := newentry.sig
-  let ttypes := type.unwrapUnionall
-  let l := ttypes.nparams
-  let va : Option Val :=
-    if l > 0 then
-      let last := ttypes.params[l - 1]!
-      if last.isVararg then some last.unwrapVararg else none
-    else
-      none
+  let va := sigVarargType type
   let matchEnv : TypemapIntersectionEnv := {
     type := type
     va := va
@@ -261,7 +275,7 @@ def getIntersectMatches (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
 
 /-- `jl_type_intersection2`: returns `(nonempty, isect, isect2?)`.
 
-Julia source: src/gf.c:2594-2618 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:2407-2431 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_type_intersection2(jl_value_t *t1, jl_value_t *t2, jl_value_t **isect JL_REQUIRE_ROOTED_SLOT, jl_value_t **isect2 JL_REQUIRE_ROOTED_SLOT) JL_CANSAFEPOINT
 {
@@ -311,7 +325,7 @@ def jlTypeIntersection2 (n : Nat) (T : Types) (ops : GfOps) (t1 t2 : Val) :
 
 /-- `is_replacing`: check if `type` is replacing `m` with an ambiguity here, given other methods in `d` that already match it.
 
-Julia source: src/gf.c:2622-2644 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:2435-2457 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int is_replacing(char ambig, jl_value_t *type, jl_method_t *m, jl_method_t *const *d, size_t n, jl_value_t *isect, jl_value_t *isect2, char *morespec) JL_CANSAFEPOINT
 {
@@ -359,7 +373,7 @@ def isReplacing (ops : GfOps) (ambig : Bool) (m : Method) (d : Array Method)
 
 /-- `typemap_search`
 
-Julia source: src/gf.c:3222-3229 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:2994-3001 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int typemap_search(jl_typemap_entry_t *entry, void *closure)
 {
@@ -379,7 +393,7 @@ def typemapSearch (targetUid : Nat) (entry : TypemapEntry) (found : Option Typem
 
 /-- `do_typemap_search`
 
-Julia source: src/gf.c:3231-3237 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3003-3009 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_typemap_entry_t *do_typemap_search(jl_methtable_t *mt JL_PROPAGATES_ROOT, jl_method_t *method) JL_CANSAFEPOINT
 {
@@ -420,7 +434,7 @@ def updateTypemapEntryWorlds (n : Nat) (map : Typemap) (targetUid : Nat) (minW m
       return .memory pairs'
 /-- `jl_method_table_disable`
 
-Julia source: src/gf.c:3348-3375 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3116-3143 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT void jl_method_table_disable(jl_method_t *method) JL_CANSAFEPOINT
 {
@@ -430,19 +444,19 @@ JL_DLLEXPORT void jl_method_table_disable(jl_method_t *method) JL_CANSAFEPOINT
     if (jl_options.incremental && jl_generating_output())
         jl_error("Method deletion is not possible during Module precompile.");
     jl_methtable_t *mt = jl_method_get_table(method);
-    jl_typemap_entry_t *methodentry = do_typemap_search(mt, method);
     JL_LOCK(&world_counter_lock);
     if (!jl_atomic_load_relaxed(&allow_new_worlds))
         jl_error("Method changes have been disabled via a call to disable_new_worlds.");
+    // the entry stays in the table while we hold world_counter_lock (see jl_method_table_activate_with_record)
+    jl_typemap_entry_t *methodentry = do_typemap_search(mt, method);
     int enabled = jl_atomic_load_relaxed(&methodentry->max_world) == ~(size_t)0;
     if (enabled) {
         // Narrow the world age on the method to make it uncallable
         size_t world = jl_atomic_load_relaxed(&jl_world_counter);
         assert(method == methodentry->func.method);
         jl_atomic_store_relaxed(&method->dispatch_status, 0);
-        assert(jl_atomic_load_relaxed(&methodentry->max_world) == ~(size_t)0);
         jl_atomic_store_relaxed(&methodentry->max_world, world);
-        jl_method_table_invalidate(method, world, 1);
+        jl_method_table_invalidate(method, world, methodentry);
         contributor_tag_method(mt, method, -1); // a deletion is a contributor of no image
         jl_atomic_store_release(&jl_world_counter, world + 1);
     }
@@ -463,42 +477,9 @@ def jlMethodTableDisable (n : Nat) (mt : MethodTable) (method : Method) : CM Met
   let methods' := mt.methods.set! method.uid m'
   return { mt with defs := defs', methods := methods', worldCounter := world + 1 }
 
-/-- `jl_method_table_add`
-
-Julia source: src/gf.c:3377-3397 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
-```julia
-jl_typemap_entry_t *jl_method_table_add(jl_methtable_t *mt, jl_method_t *method, jl_tupletype_t *simpletype)
-{
-    JL_TIMING(ADD_METHOD, ADD_METHOD);
-    assert(jl_is_method(method));
-    assert(jl_is_mtable(mt));
-    jl_timing_show_method(method, JL_TIMING_DEFAULT_BLOCK);
-    jl_typemap_entry_t *newentry = NULL;
-    JL_GC_PUSH1(&newentry);
-    // add our new entry
-    assert(jl_atomic_load_relaxed(&method->primary_world) == ~(size_t)0); // min-world
-    assert((jl_atomic_load_relaxed(&method->dispatch_status) & METHOD_SIG_LATEST_WHICH) == 0);
-    JL_LOCK(&mt->cache->writelock);
-    newentry = jl_typemap_alloc((jl_tupletype_t*)method->sig, simpletype, jl_emptysvec, (jl_value_t*)method, ~(size_t)0, 1);
-    jl_typemap_insert(&mt->defs, (jl_value_t*)mt, newentry, 0);
-
-    if (mt == jl_method_table)
-        update_max_args(method->sig);
-    JL_UNLOCK(&mt->cache->writelock);
-    JL_GC_POP();
-    return newentry;
-}
-```
--/
-def jlMethodTableAdd (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (method : Method)
-    (simpletype : Option Val := none) : CM (MethodTable × TypemapEntry) := do
-  let newentry ← jlTypemapAlloc T method.sig simpletype [] method.uid worldMax 1
-  let defs' ← jlTypemapInsert n T ops mt.defs newentry 0
-  return ({ mt with defs := defs' }, newentry)
-
 /-- `has_key`
 
-Julia source: src/gf.c:3399-3409 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3145-3155 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int has_key(jl_genericmemory_t *keys, jl_value_t *key)
 {
@@ -520,7 +501,7 @@ def hasKey (keys : List Nat) (key : Nat) : Bool :=
 `!morespecific(m1, m2)` for two methods that were at any point live in the same table at the same
 time over some type-intersection.
 
-Julia source: src/gf.c:3414-3417 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3160-3163 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int method_in_interferences(jl_method_t *m2, jl_method_t *m1)
 {
@@ -533,7 +514,7 @@ def methodInInterferences (m2 m1 : Method) : Bool :=
 
 /-- `find_method_in_matches`: find the index of a method (by `uid`) in the method match array.
 
-Julia source: src/gf.c:3420-3429 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3166-3175 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int find_method_in_matches(jl_array_t *t, jl_method_t *method)
 {
@@ -556,7 +537,7 @@ def findMethodInMatches (t : Array MethodMatch) (methodUid : Nat) : Option Nat :
 /-- `method_morespecific_recorded`: whether `targetMethod` is morespecific than `startMethod`,
 and has a type-intersection.
 
-Julia source: src/gf.c:3432-3445 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3178-3191 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int method_morespecific_recorded(jl_method_t *target_method, jl_method_t *start_method) JL_CANSAFEPOINT
 {
@@ -584,12 +565,14 @@ def methodMorespecificRecorded (targetMethod startMethod : Method) : Bool :=
 /-- `admissible_cover`: whether `m2id` is admissible as a cover of `m`: reported in the match list,
 strictly morespecific than `m` (a one-directional recorded edge), and already finalized by the sort.
 
-Julia source: src/gf.c:3451-3463 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3197-3211 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int admissible_cover(jl_method_t *m, jl_method_t *m2, jl_array_t *t, arraylist_t *visited)
 {
     if (m2 == NULL)
         return 0;
+    if (jl_atomic_load_relaxed(&m2->dispatch_status) & METHOD_SIG_NO_LOSERS)
+        return 0; // not strictly morespecific than anything
     int idx = find_method_in_matches(t, m2);
     if (idx < 0)
         return 0;
@@ -607,7 +590,9 @@ def admissibleCover (m : Method) (m2id : Nat) (t : Array MethodMatch) (visited :
   | none => none
   | some idx =>
     let m2 := t[idx]!.method
-    if methodInInterferences m m2 then
+    if (m2.dispatchStatus &&& methodSigNoLosers) != 0 then
+      none -- not strictly morespecific than anything
+    else if methodInInterferences m m2 then
       none -- mutually ambiguous, so not a dominator
     else if visited[idx]! != 1 then
       none -- not finalized yet (part of the same SCC cycle, handled by ambiguity later)
@@ -616,7 +601,7 @@ def admissibleCover (m : Method) (m2id : Nat) (t : Array MethodMatch) (visited :
 
 /-- `union_of_sigs_covers`: whether `ti` is contained in the union of the signatures of the methods in `ms`.
 
-Julia source: src/gf.c:3467-3482 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3215-3230 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int union_of_sigs_covers(jl_value_t *ti, jl_method_t **ms, size_t n) JL_CANSAFEPOINT
 {
@@ -647,7 +632,7 @@ def unionOfSigsCovers (n : Nat) (T : Types) (ops : GfOps) (ti : Val) (ms : List 
 
 /-- `check_blocker_transfer`
 
-Julia source: src/gf.c:3504-3535 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3252-3283 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int check_blocker_transfer(jl_value_t *ti, jl_value_t *ti_S, jl_method_t *S, jl_method_t **covers, size_t ncovers) JL_CANSAFEPOINT
 {
@@ -697,7 +682,7 @@ def checkBlockerTransfer (n : Nat) (T : Types) (ops : GfOps) (ti tiS : Val) (S :
 
 /-- `check_dominance_transfer`
 
-Julia source: src/gf.c:3547-3600 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3295-3348 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int check_dominance_transfer(jl_method_t *D, jl_value_t *ti, jl_method_t **covers, size_t ncovers, jl_array_t *t) JL_CANSAFEPOINT
 {
@@ -782,7 +767,7 @@ def checkDominanceTransfer (n : Nat) (T : Types) (ops : GfOps) (D : Method) (ti 
       return false
   return true
 
-/-- Outcome of the cover analysis for one match `m` over its region `ti` (`src/gf.c:3616-3621`). -/
+/-- Outcome of the cover analysis for one match `m` over its region `ti` (`src/gf.c:3364-3369`). -/
 inductive CoverStatus where
   | none
   | ambiguous
@@ -792,7 +777,7 @@ inductive CoverStatus where
 /-- `check_interferences_covers`: check if some morespecific method (or a union of them) covers
 the given type intersection; returns `(dropMatch, hasAmbiguity)`.
 
-Julia source: src/gf.c:3612-3689 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3360-3437 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int check_interferences_covers(jl_method_t *m, jl_value_t *ti, jl_array_t *t, arraylist_t *visited, jl_method_t *minmaxm, int include_ambiguous, int *has_ambiguity) JL_CANSAFEPOINT
 {
@@ -922,7 +907,7 @@ def checkInterferencesCovers (n : Nat) (T : Types) (ops : GfOps) (m : Method) (t
 
 /-- `check_fully_ambiguous`: returns `(result, hasAmbiguity)`.
 
-Julia source: src/gf.c:3691-3737 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3439-3489 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int check_fully_ambiguous(jl_method_t *m, jl_value_t *ti, jl_array_t *t, int include_ambiguous, int *has_ambiguity) JL_CANSAFEPOINT
 {
@@ -943,15 +928,19 @@ static int check_fully_ambiguous(jl_method_t *m, jl_value_t *ti, jl_array_t *t, 
             continue;
         if (!*has_ambiguity) {
             jl_method_match_t *matc2 = (jl_method_match_t*)jl_array_ptr_ref(t, idx);
-            region = jl_type_intersection(ti, (jl_value_t*)matc2->spec_types);
             // A match's region can lose a constraint its signature imposes
-            // (the diagonal `T` of `(::Type{T}, ::T) where T`), so keep
-            // re-intersecting with the signatures to try to eliminate the
+            // (the diagonal `T` of `(::Type{T}, ::T) where T`), so intersect
+            // both regions with both signatures to try to eliminate the
             // intersection before setting the (potentially costly) ambiguity flag.
+            // Start with `m2->sig`: intersecting the two regions first can give a
+            // `Union` of variables whose bounds mention many outer variables, and
+            // intersecting that with a signature with dependent bounds is very
+            // slow (#65566).
+            region = jl_type_intersection(ti, (jl_value_t*)m2->sig);
+            if (region != jl_bottom_type)
+                region = jl_type_intersection(region, (jl_value_t*)matc2->spec_types);
             if (region != jl_bottom_type)
                 region = jl_type_intersection(region, (jl_value_t*)m->sig);
-            if (region != jl_bottom_type)
-                region = jl_type_intersection(region, (jl_value_t*)m2->sig);
             if (region == jl_bottom_type) {
                 // The pair is recorded as overlapping, but not anywhere inside
                 // this query, so nothing here can dispatch ambiguously between
@@ -986,11 +975,13 @@ def checkFullyAmbiguous (ops : GfOps) (m : Method) (ti : Val) (t : Array MethodM
     if !methodInInterferences m m2 then
       continue
     if !hasAmbig then
-      let mut region ← ops.typeIntersection ti matc2.specTypes
+      -- A match's region can lose a constraint its signature imposes, so intersect
+      -- both regions with both signatures.
+      let mut region ← ops.typeIntersection ti m2.sig
+      if region != .bottom then
+        region ← ops.typeIntersection region matc2.specTypes
       if region != .bottom then
         region ← ops.typeIntersection region m.sig
-      if region != .bottom then
-        region ← ops.typeIntersection region m2.sig
       if region == .bottom then
         continue
       hasAmbig := true
@@ -1004,16 +995,13 @@ def checkFullyAmbiguous (ops : GfOps) (m : Method) (ti : Val) (t : Array MethodM
 /-- `activate_against_methods`: settle the specificity of each pair between `method` and `d`
 (the methods intersecting it), update both interference sets and the `NO_LOSERS` bits.
 
-Julia source: src/gf.c:3795-3904 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3597-3670 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_genericmemory_t *activate_against_methods(struct activate_env *env, jl_method_t *method, jl_value_t *type,
                                                      jl_method_t *const *d, size_t n, char *morespec, char *ambigs, size_t nknown,
                                                      jl_genericmemory_t *interferences, jl_array_t *oldmi, jl_array_t *newrecord) JL_CANSAFEPOINT
 {
-    jl_value_t *specs = NULL;
-    jl_value_t *isect = NULL;
-    jl_value_t *isect2 = NULL;
-    JL_GC_PUSH4(&interferences, &specs, &isect, &isect2);
+    JL_GC_PUSH1(&interferences);
     size_t j;
     // Compute the morespec values not given upfront
     for (j = nknown; j < n; j++)
@@ -1078,40 +1066,7 @@ static jl_genericmemory_t *activate_against_methods(struct activate_env *env, jl
             jl_array_ptr_1d_push(oldmi, (jl_value_t*)unspec);
         if (morespec[j])
             continue;
-        _Atomic(jl_method_instance_t*) *data;
-        size_t l = method_specializations(m, &specs, &data);
-        for (size_t i = 0; i < l; i++) {
-            jl_method_instance_t *mi = jl_atomic_load_relaxed(&data[i]);
-            if ((jl_value_t*)mi == jl_nothing)
-                continue;
-            if (jl_type_intersection2(type, mi->specTypes, &isect, &isect2)) {
-                // Replacing a method--see if this really was the selected method previously
-                // over the intersection (not ambiguous) and the new method will be selected now (morespec).
-                // TODO: this only checks pair-wise for ambiguities, but the ambiguities could arise from the interaction of multiple methods
-                // and thus might miss a case where we introduce an ambiguity between`.u two existing methods
-                // We could instead work to sort this into 3 groups `morespecific .. ambiguous .. lesspecific`, with `type` in ambiguous,
-                // such that everything in `morespecific` dominates everything in `ambiguous`, and everything in `ambiguous` dominates everything in `lessspecific`
-                // And then compute where each isect falls, and whether it changed group--necessitating invalidation--or not.
-                int replaced_dispatch = is_replacing(ambig, type, m, d, n, isect, isect2, morespec);
-                invalidate_specialization(env, mi, type, m, d, n, replaced_dispatch, ambig, morespec, oldmi);
-            }
-            // TODO: do we have any interesting cases left where isect3 is useful
-            //jl_value_t *isect3 = NULL;
-            //jl_value_t *isect4 = NULL;
-            //jl_value_t *isect5 = NULL;
-            //JL_GC_PUSH3(&isec3, &isect4, &isect5);
-            //isect3 = jl_type_intersection(m->sig, (jl_value_t*)mi->specTypes);
-            //jl_type_intersection2(type, isect3, &isect4, &isect5);
-            //if (!jl_types_equal(isect, isect4) && (!isect2 || !jl_types_equal(isect2, isect4)) &&
-            //    (!isect5 || (!jl_types_equal(isect, isect5) && (!isect2 || !jl_types_equal(isect2, isect5))))) {
-            //    jl_(type);
-            //    jl_(mi->specTypes);
-            //    jl_(m->sig);
-            //}
-            //JL_GC_POP();
-            isect = NULL;
-            isect2 = NULL;
-        }
+        invalidate_method_dispatch(env, m, type, d, n, ambig, morespec, oldmi);
     }
     JL_GC_POP();
     return interferences;
@@ -1161,33 +1116,30 @@ def activateAgainstMethods (ops : GfOps) (methods : Array Method) (method : Meth
 
 /-- `jl_method_table_activate_with_record`
 
-Julia source: src/gf.c:3916-4130 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3715-3927 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array_t *record, size_t image, jl_array_t *deferred) JL_CANSAFEPOINT
+void jl_method_table_activate_with_record(jl_method_t *method, jl_array_t *record, size_t image, jl_array_t *deferred) JL_CANSAFEPOINT
 {
     JL_TIMING(ADD_METHOD, ADD_METHOD);
-    jl_method_t *method = newentry->func.method;
     jl_methtable_t *mt = jl_method_get_table(method);
     assert(jl_is_mtable(mt));
     assert(jl_is_method(method));
     jl_timing_show_method(method, JL_TIMING_DEFAULT_BLOCK);
-    jl_value_t *type = (jl_value_t*)newentry->sig;
+    jl_value_t *type = method->sig;
+    jl_typemap_entry_t *newentry = NULL;
     jl_value_t *oldvalue = NULL;
     jl_array_t *oldmi = NULL;
     size_t world = jl_atomic_load_relaxed(&method->primary_world);
     assert(world == jl_atomic_load_relaxed(&jl_world_counter) + 1); // min-world
     assert((jl_atomic_load_relaxed(&method->dispatch_status) & METHOD_SIG_LATEST_WHICH) == 0);
-    assert(jl_atomic_load_relaxed(&newentry->min_world) == ~(size_t)0);
-    assert(jl_atomic_load_relaxed(&newentry->max_world) == 1);
-    jl_atomic_store_relaxed(&newentry->min_world, world);
-    jl_atomic_store_relaxed(&method->primary_world, world);
     size_t max_world = world - 1;
     jl_value_t *loctag = NULL;  // debug info for invalidation
     jl_value_t *isect = NULL;
     jl_value_t *isect2 = NULL;
     jl_genericmemory_t *interferences = NULL;
     jl_array_t *newrecord = NULL; // the record being made, when recording
-    JL_GC_PUSH7(&oldvalue, &oldmi, &loctag, &isect, &isect2, &interferences, &newrecord);
+    JL_GC_PUSH8(&newentry, &oldvalue, &oldmi, &loctag, &isect, &isect2, &interferences, &newrecord);
+    newentry = jl_typemap_alloc((jl_tupletype_t*)type, jl_emptysvec, (jl_value_t*)method, world, ~(size_t)0);
     // only a method of no image can be saved with its record (as an extext method of
     // the image being generated); an image's method is replayed or scanned, not recorded
     int recording = recording_ext_backinterferences() && mt == jl_method_table && !jl_object_in_image((jl_value_t*)method);
@@ -1264,13 +1216,14 @@ void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array
         // Always set LATEST_WHICH and carry over NO_LOSERS from initialization and across precompilation
         METHOD_SIG_LATEST_WHICH | (precompiled_status & METHOD_SIG_NO_LOSERS),
         /* .invalidated = */ 0,
+        /* .why = */ "jl_method_table_insert",
     };
     if (oldvalue && replaced) {
         jl_method_t *m = replaced->func.method;
         env.invalidated = 1;
         method_overwrite(newentry, m);
         // This is an optimized version of below, given we know the type-intersection is exact
-        jl_method_table_invalidate(m, max_world, 0);
+        jl_method_table_invalidate(m, max_world, NULL);
         // The replacement strictly beats the replaced method (the recency
         // tiebreak in `jl_method_morespecific` for type-equal signatures).
         env.dispatch_bits &= ~METHOD_SIG_NO_LOSERS;
@@ -1354,15 +1307,7 @@ void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array
             }
         }
         else {
-            // drop leafcache and search mc->cache and drop anything that might overlap with the new method
-            // this is very cheap, so we don't mind being very conservative at over-approximating this
-            struct invalidate_mt_env mt_cache_env;
-            mt_cache_env.max_world = max_world;
-            mt_cache_env.shadowed = oldmi;
-            mt_cache_env.newentry_sig = type;
-
-            jl_typemap_visitor(jl_atomic_load_relaxed(&mc->cache), invalidate_mt_cache, (void*)&mt_cache_env);
-            invalidate_leafcache(mc, max_world);
+            invalidate_mt_cache_shadowed(mc, type, jl_array_ptr_data(oldmi), jl_array_nrows(oldmi), 1, max_world);
         }
     }
     JL_UNLOCK(&mc->writelock);
@@ -1371,7 +1316,15 @@ void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array
         loctag = jl_cstr_to_string("jl_method_table_insert");
         jl_array_ptr_1d_push(_jl_debug_method_invalidation, loctag);
     }
-    jl_atomic_store_relaxed(&newentry->max_world, ~(size_t)0);
+    // published only now, complete: a list conversion copies definitions, so changes made
+    // through `newentry` after this would be lost (see jl_method_convert_list_to_cache).
+    // Live method tables' `defs` change only under world_counter_lock (insertions, and so
+    // conversions, here; narrowing by jl_method_table_disable).
+    JL_LOCK(&mt->cache->writelock);
+    jl_typemap_insert(&mt->defs, (jl_value_t*)mt, newentry, 0);
+    if (mt == jl_method_table)
+        update_max_args(method->sig);
+    JL_UNLOCK(&mt->cache->writelock);
     jl_atomic_store_relaxed(&method->dispatch_status, env.dispatch_bits); // TODO: this should be sequenced fully after the world counter store
     jl_gc_write_atomic(method, method->interferences, jl_genericmemory_t, interferences, release);
     if (newrecord != NULL)
@@ -1381,10 +1334,10 @@ void jl_method_table_activate_with_record(jl_typemap_entry_t *newentry, jl_array
 ```
 -/
 def jlMethodTableActivateWithRecord (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
-    (newentry : TypemapEntry) : CM MethodTable := do
-  let method := mt.methods[newentry.func]!
-  let type := newentry.sig
+    (method : Method) : CM MethodTable := do
+  let type := method.sig
   let world := method.primaryWorld
+  let newentry ← jlTypemapAlloc T type [] method.uid world worldMax
   let maxWorld := Nat.max (world - 1) mt.worldCounter
   let (dList, replaced?) ← getIntersectMatches n T ops mt newentry maxWorld []
   let d := dList.toArray
@@ -1422,7 +1375,7 @@ def jlMethodTableActivateWithRecord (n : Nat) (T : Types) (ops : GfOps) (mt : Me
     methods := methods'
     dispatchBits := bits'
     interferences := intf'
-  let defs' ← updateTypemapEntryWorlds n mt.defs method.uid world worldMax
+  let defs' ← jlTypemapInsert n T ops mt.defs newentry 0
   let method' := { method with
     primaryWorld := world
     dispatchStatus := dispatchBits
@@ -1433,52 +1386,50 @@ def jlMethodTableActivateWithRecord (n : Nat) (T : Types) (ops : GfOps) (mt : Me
 
 /-- `jl_method_table_activate`
 
-Julia source: src/gf.c:3906-3909 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3705-3708 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-void jl_method_table_activate(jl_typemap_entry_t *newentry)
+void jl_method_table_activate(jl_method_t *method)
 {
-    jl_method_table_activate_with_record(newentry, NULL, (size_t)-1, NULL);
+    jl_method_table_activate_with_record(method, NULL, (size_t)-1, NULL);
 }
 ```
 -/
 def jlMethodTableActivate (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
-    (newentry : TypemapEntry) : CM MethodTable :=
-  jlMethodTableActivateWithRecord n T ops mt newentry
+    (method : Method) : CM MethodTable :=
+  jlMethodTableActivateWithRecord n T ops mt method
 
 /-- `jl_method_table_insert`
 
-Julia source: src/gf.c:4132-4145 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:3929-3941 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-JL_DLLEXPORT void jl_method_table_insert(jl_methtable_t *mt, jl_method_t *method, jl_tupletype_t *simpletype)
+JL_DLLEXPORT void jl_method_table_insert(jl_methtable_t *mt, jl_method_t *method)
 {
-    jl_typemap_entry_t *newentry = jl_method_table_add(mt, method, simpletype);
-    JL_GC_PUSH1(&newentry);
+    assert(mt == jl_method_get_table(method)); (void)mt; // activation inserts it there
+    assert(jl_atomic_load_relaxed(&method->primary_world) == ~(size_t)0); // min-world
     JL_LOCK(&world_counter_lock);
     if (!jl_atomic_load_relaxed(&allow_new_worlds))
         jl_error("Method changes have been disabled via a call to disable_new_worlds.");
     size_t world = jl_atomic_load_relaxed(&jl_world_counter) + 1;
     jl_atomic_store_relaxed(&method->primary_world, world);
-    jl_method_table_activate(newentry);
+    jl_method_table_activate(method);
     jl_atomic_store_release(&jl_world_counter, world);
     JL_UNLOCK(&world_counter_lock);
-    JL_GC_POP();
 }
 ```
 -/
-def jlMethodTableInsert (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (method : Method)
-    (simpletype : Option Val := none) : CM MethodTable := do
+def jlMethodTableInsert (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (method : Method) :
+    CM MethodTable := do
   let uid := mt.methods.size
   let world := if method.primaryWorld == worldMax then mt.worldCounter + 1 else method.primaryWorld
   let method := { method with uid := uid, primaryWorld := world }
   let mt := { mt with methods := mt.methods.push method }
-  let (mt, newentry) ← jlMethodTableAdd n T ops mt method simpletype
-  let mt ← jlMethodTableActivate n T ops mt newentry
+  let mt ← jlMethodTableActivate n T ops mt method
   let newWorldCounter := Nat.max mt.worldCounter world
   return { mt with worldCounter := newWorldCounter }
 
 /-- `make_method_match`
 
-Julia source: src/gf.c:5725-5734 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5570-5579 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_method_match_t *make_method_match(jl_tupletype_t *spec_types, jl_svec_t *sparams, jl_method_t *method, int fully_covers) JL_CANSAFEPOINT
 {
@@ -1496,7 +1447,7 @@ def makeMethodMatch (specTypes : Val) (sparams : List Val) (method : Method) (fu
     MethodMatch :=
   { specTypes := specTypes, sparams := sparams, method := method, fullyCovers := fullyCovers }
 
-/-- `struct ml_matches_env` (`src/gf.c:5713-5723`). -/
+/-- `struct ml_matches_env` (`src/gf.c:5558-5568`). -/
 structure MlMatchesEnv where
   intersections : Bool
   world : Nat
@@ -1508,7 +1459,7 @@ structure MlMatchesEnv where
 
 /-- `ml_matches_visitor`
 
-Julia source: src/gf.c:5742-5804 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5587-5649 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int ml_matches_visitor(jl_typemap_entry_t *ml, struct typemap_intersection_env *closure0) JL_CANSAFEPOINT
 {
@@ -1611,7 +1562,7 @@ def mlMatchesVisitor (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable)
     closure ← typemapBottomSearch n T ops ml closure
   return (true, closure, env)
 
-/-- `enum sort_state` (`src/gf.c:5822-5827`). -/
+/-- `enum sort_state` (`src/gf.c:5667-5672`). -/
 inductive SortState where
   | visiting
   | processingInterferences
@@ -1619,7 +1570,7 @@ inductive SortState where
   | finalizeScc
   deriving BEq, Repr, Inhabited
 
-/-- `sort_stack_frame_t` (`src/gf.c:5829-5840`). -/
+/-- `sort_stack_frame_t` (`src/gf.c:5674-5685`). -/
 structure SortStackFrame where
   idx : Nat
   interferenceIndex : Nat := 0
@@ -1636,7 +1587,7 @@ structure SortStackFrame where
 /-- `sort_mlmatches`: Tarjan's SCC specificity sort over candidate matches `t`.
 Returns `(finalResult, visited, stack, result, hasAmbiguity)`.
 
-Julia source: src/gf.c:5846-6047 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5691-5894 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int sort_mlmatches(jl_array_t *t, size_t idx, arraylist_t *visited, arraylist_t *stack, arraylist_t *result, int lim, int include_ambiguous, jl_method_t *minmaxm, int *has_ambiguity) JL_CANSAFEPOINT
 {
@@ -1708,6 +1659,8 @@ static int sort_mlmatches(jl_array_t *t, size_t idx, arraylist_t *visited, array
 
                     if (m2 == NULL)
                         continue;
+                    if (jl_atomic_load_relaxed(&m2->dispatch_status) & METHOD_SIG_NO_LOSERS)
+                        continue; // not strictly morespecific than anything
 
                     int childidx = find_method_in_matches(t, m2);
                     if (childidx < 0 || (size_t)childidx == current->idx)
@@ -1899,6 +1852,8 @@ def sortMlmatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMatch) (i
           let m2id := m.interferences[current.interferenceIndex]!
           current := { current with interferenceIndex := current.interferenceIndex + 1 }
           let some childidx := findMethodInMatches t m2id | continue
+          if (t[childidx]!.method.dispatchStatus &&& methodSigNoLosers) != 0 then
+            continue -- not strictly morespecific than anything
           if childidx == current.idx then
             continue
           let childCycle := visited[childidx]!
@@ -1988,7 +1943,7 @@ def sortMlmatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMatch) (i
 every match that can never be the dispatch target over its intersection with the query.
 Returns `(sorted?, hasAmbiguity)`, where `sorted?` is `none` if `lim` was exceeded (`-1` in C).
 
-Julia source: src/gf.c:6069-6248 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5916-6095 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static ssize_t sort_method_matches(jl_array_t *t, int lim, int include_ambiguous, int approximate_ambig, int *has_ambiguity_out) JL_CANSAFEPOINT
 {
@@ -2252,7 +2207,7 @@ def sortMethodMatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMatch
 
 /-- `jl_sort_method_matches`
 
-Julia source: src/gf.c:6256-6263 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:6103-6110 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT int jl_sort_method_matches(jl_array_t *t, int include_ambiguous) JL_CANSAFEPOINT
 {
@@ -2272,7 +2227,7 @@ def jlSortMethodMatches (n : Nat) (T : Types) (ops : GfOps) (t : Array MethodMat
 /-- `ml_matches`: collect form of calling `jl_typemap_intersection_visitor` with optimizations
 to skip fully shadowed methods. Returns `(matches?, minValid, maxValid, hasAmbiguity)`.
 
-Julia source: src/gf.c:6274-6446 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:6121-6261 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_value_t *ml_matches(jl_methtable_t *mt, jl_methcache_t *mc,
                               jl_tupletype_t *type, int lim, int include_ambiguous,
@@ -2286,15 +2241,7 @@ static jl_value_t *ml_matches(jl_methtable_t *mt, jl_methcache_t *mc,
     int has_ambiguity = 0;
     jl_value_t *unw = jl_unwrap_unionall((jl_value_t*)type);
     assert(jl_is_datatype(unw));
-    size_t l = jl_svec_len(((jl_datatype_t*)unw)->parameters);
-    jl_value_t *va = NULL;
-    if (l > 0) {
-        va = jl_tparam(unw, l - 1);
-        if (jl_is_vararg(va))
-            va = jl_unwrap_vararg(va);
-        else
-            va = NULL;
-    }
+    jl_value_t *va = sig_vararg_type((jl_value_t*)type);
     struct ml_matches_env env = {
         /* match */ {
             /* inputs */
@@ -2329,57 +2276,33 @@ static jl_value_t *ml_matches(jl_methtable_t *mt, jl_methcache_t *mc,
     JL_GC_PUSH6(&env.t, &env.matc, &env.match.env, &search.env, &env.match.ti, &isect2);
 
     if (mc) {
-        // first check the leaf cache if the type might have been put in there
+        // first check the cache, for a dispatch tuple
         if (((jl_datatype_t*)unw)->isdispatchtuple) {
-            jl_genericmemory_t *leafcache = jl_atomic_load_relaxed(&mc->leafcache);
-            jl_typemap_entry_t *entry = lookup_leafcache(leafcache, (jl_value_t*)type, world);
+            // the lookup can reach a safepoint, and another thread may replace
+            // mc->cache (via Base.drop_all_caches), so keep the root rooted
+            jl_typemap_t *cache = jl_atomic_load_relaxed(&mc->cache);
+            JL_GC_PUSH1(&cache);
+            jl_typemap_entry_t *entry = jl_typemap_assoc_by_type(cache, &search, jl_cachearg_offset(), /*subtype*/1);
+            JL_GC_POP();
             if (entry) {
-                // leafcache found a match, construct the MethodMatch by computing the effective
-                // types + sparams and the world bounds
-                jl_method_instance_t *mi = typemap_entry_linfo(entry);
-                jl_method_t *meth = mi->def.method;
-                if (!jl_is_unionall(meth->sig)) {
-                    env.match.env = jl_emptysvec;
-                    env.match.ti = unw;
-                }
-                else if (jl_egal((jl_value_t*)type, mi->specTypes)) {
-                    env.match.env = mi->sparam_vals;
-                    env.match.ti = mi->specTypes;
-                }
-                else {
-                    // this just calls jl_subtype_env (since we know that `type <: meth->sig` by transitivity)
-                    env.match.ti = jl_type_intersection_env((jl_value_t*)type, (jl_value_t*)meth->sig, &env.match.env);
-                }
-                env.matc = make_method_match((jl_tupletype_t*)env.match.ti,
-                    env.match.env, meth, 1);
-                env.t = (jl_value_t*)jl_alloc_vec_any(1);
-                jl_array_ptr_set(env.t, 0, env.matc);
-                size_t min_world = jl_atomic_load_relaxed(&entry->min_world);
-                size_t max_world = jl_atomic_load_relaxed(&entry->max_world);
-                if (*min_valid < min_world)
-                    *min_valid = min_world;
-                if (*max_valid > max_world)
-                    *max_valid = max_world;
-                JL_GC_POP();
-                return env.t;
-            }
-        }
-
-        // then check the full cache if it seems profitable
-        if (((jl_datatype_t*)unw)->isdispatchtuple) {
-            jl_typemap_entry_t *entry = jl_typemap_assoc_by_type(jl_atomic_load_relaxed(&mc->cache), &search, jl_cachearg_offset(), /*subtype*/1);
-            if (entry && (((jl_datatype_t*)unw)->isdispatchtuple || entry->guardsigs == jl_emptysvec)) {
-                // full cache found a match, construct the MethodMatch by computing the effective
+                // found a match, construct the MethodMatch by computing the effective
                 // types + sparams and the world bounds
                 jl_method_instance_t *mi = typemap_entry_linfo(entry);
                 jl_method_t *meth = mi->def.method;
                 size_t min_world = jl_atomic_load_relaxed(&entry->min_world);
-                // only return this if it appears min_would is fully computed, otherwise do the full lookup to compute min_world exactly
-                if (min_world == jl_atomic_load_relaxed(&meth->primary_world)) {
+                // the world bounds of an entry for exactly `type` were computed for it, but only
+                // return another if it appears min_world is fully computed, otherwise do the full
+                // lookup to compute min_world exactly
+                int exact = jl_egal((jl_value_t*)entry->sig, (jl_value_t*)type);
+                if (exact || min_world == jl_atomic_load_relaxed(&meth->primary_world)) {
                     size_t max_world = jl_atomic_load_relaxed(&entry->max_world);
-                    if (!jl_is_unionall(meth->sig) && ((jl_datatype_t*)unw)->isdispatchtuple) {
+                    if (!jl_is_unionall(meth->sig)) {
                         env.match.env = jl_emptysvec;
                         env.match.ti = unw;
+                    }
+                    else if (exact && jl_egal((jl_value_t*)type, mi->specTypes)) {
+                        env.match.env = mi->sparam_vals;
+                        env.match.ti = mi->specTypes;
                     }
                     else {
                         // this just calls jl_subtype_env (since we know that `type <: meth->sig` by transitivity)
@@ -2456,13 +2379,7 @@ def mlMatches (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (type : Val
   if world > currentWorld then
     return (none, minValid, maxValid, false) -- the future is not enumerable
   let unw := type.unwrapUnionall
-  let l := unw.nparams
-  let va : Option Val :=
-    if l > 0 then
-      let last := unw.params[l - 1]!
-      if last.isVararg then some last.unwrapVararg else none
-    else
-      none
+  let va := sigVarargType type
   let matchEnv : TypemapIntersectionEnv := {
     type := type
     va := va
@@ -2497,7 +2414,7 @@ def mlMatches (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (type : Val
 
 /-- `jl_matching_methods`
 
-Julia source: src/gf.c:4234-4248 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:4027-4041 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT jl_value_t *jl_matching_methods(jl_tupletype_t *types, jl_value_t *mt, int lim, int include_ambiguous,
                                              size_t world, size_t *min_valid, size_t *max_valid, int *ambig)
@@ -2528,7 +2445,7 @@ def jlMatchingMethods (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt : Me
 
 /-- `jl_argtype_with_function_type`
 
-Julia source: src/gf.c:5188-5202 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:4913-4927 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 jl_value_t *jl_argtype_with_function_type(jl_value_t *ft JL_MAYBE_UNROOTED, jl_value_t *types0)
 {
@@ -2556,7 +2473,7 @@ def jlArgtypeWithFunctionType (n : Nat) (T : Types) (ops : GfOps) (ft types0 : V
 
 /-- `jl_argtype_with_function`
 
-Julia source: src/gf.c:5183-5186 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:4908-4911 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 jl_value_t *jl_argtype_with_function(jl_value_t *f, jl_value_t *types0)
 {
@@ -2571,7 +2488,7 @@ def jlArgtypeWithFunction (n : Nat) (T : Types) (ops : GfOps) (f types0 : Val) :
 
 /-- `jl_argtype_without_function`
 
-Julia source: src/gf.c:5205-5219 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:4930-4944 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 jl_value_t *jl_argtype_without_function(jl_value_t *ftypes)
 {
@@ -2602,14 +2519,14 @@ def jlArgtypeWithoutFunction (n : Nat) (T : Types) (ops : GfOps) (ftypes : Val) 
 
 /-- `_gf_invoke_lookup`
 
-Julia source: src/gf.c:5560-5573 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5405-5418 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_method_match_t *_gf_invoke_lookup(jl_value_t *types JL_PROPAGATES_ROOT, jl_methtable_t *mt, size_t world, int cache_result_recursion, size_t *min_valid, size_t *max_valid)
 {
     jl_value_t *unw = jl_unwrap_unionall((jl_value_t*)types);
     if (!jl_is_tuple_type(unw))
         return NULL;
-    if (jl_tparam0(unw) == jl_bottom_type)
+    if (unw == (jl_value_t*)jl_emptytuple_type || jl_tparam0(unw) == jl_bottom_type)
         return NULL;
     jl_methcache_t *mc = ((jl_methtable_t*)mt)->cache;
     jl_value_t *matches = ml_matches((jl_methtable_t*)mt, mc, (jl_tupletype_t*)types, 1, 0, 0, world, cache_result_recursion, min_valid, max_valid, NULL);
@@ -2634,7 +2551,7 @@ def gfInvokeLookupInternal (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt
 
 /-- `jl_gf_invoke_lookup`
 
-Julia source: src/gf.c:5575-5586 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5420-5431 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT jl_value_t *jl_gf_invoke_lookup(jl_value_t *types, jl_value_t *mt, size_t world)
 {
@@ -2657,7 +2574,7 @@ def jlGfInvokeLookup (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt : Met
 
 /-- `jl_gf_invoke_lookup_worlds`
 
-Julia source: src/gf.c:5589-5597 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:5434-5442 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT jl_value_t *jl_gf_invoke_lookup_worlds(jl_value_t *types, jl_value_t *mt, size_t world, size_t *min_world, size_t *max_world)
 {
@@ -2676,7 +2593,7 @@ def jlGfInvokeLookupWorlds (n : Nat) (T : Types) (ops : GfOps) (types : Val) (mt
 
 /-- `jl_has_concrete_subtype`
 
-Julia source: src/gf.c:6451-6461 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/gf.c:6266-6276 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 JL_DLLEXPORT int jl_has_concrete_subtype(jl_value_t *typ)
 {
@@ -2708,7 +2625,7 @@ def buildMethodTable (n : Nat) (T : Types) (ops : GfOps) (ms : List Method) : CM
   let sorted := (ms.toArray.qsort (fun a b => a.primaryWorld < b.primaryWorld)).toList
   let mut mt : MethodTable := {}
   for m in sorted do
-    mt ← jlMethodTableInsert n T ops mt m none
+    mt ← jlMethodTableInsert n T ops mt m
   return mt
 
 /-- Entry point mapping `(mt, argt, world)` to `method i | nomethod | ambiguous`, matching the

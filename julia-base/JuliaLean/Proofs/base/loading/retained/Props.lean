@@ -26,8 +26,8 @@ def ManifestFieldsRoundtrip : Prop :=
 
 def manifestFormatName : Str := "manifest_format".toList
 
-/-- The compatibility branch claims to preserve a v1 package named
-`manifest_format`, represented by a TOML array of tables. -/
+/-- A v1 package named `manifest_format`, represented by a TOML array of tables, is kept.
+Base had a branch for this name, but it was never taken; JuliaLang/julia#64348 deleted it. -/
 def V1ManifestFormatPackagePreserved : Prop :=
   ∀ entries : List LoadingDocument,
     getDeps { manifestFormat := some (.arrayTables true)

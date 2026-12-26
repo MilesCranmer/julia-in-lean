@@ -1,0 +1,61 @@
+id: compiler-tl-sqsub-transitive-cross-slot
+title: "⊑ on the inference lattice is not transitive through Const(true) for Conditionals on two slots"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/typelattice.jl]
+functions: ["⊑(::AnyConditionalsLattice, a, b)", "issubconditional(𝕃, a::Conditional, b::Conditional)"]
+summary: |
+  Conditional(slot 1, Any, Union{}) ⊑ Const(true) and Const(true) ⊑ Conditional(slot 2, Any,
+  Union{}), but the two conditionals are not ⊑ each other, because issubconditional compares
+  the slots. All three elements mean "always true". This is what is left of
+  compiler-tl-sqsub-transitive after JuliaLang/julia#64441.
+likelihood: |
+  Low. It needs two conditionals on different slots that both have a Union{} branch. The effect
+  is a lost lattice law. No wrong inferred type and no extra iteration was shown. P3.
+maybe_intended: |
+  Probably known: a Conditional names one slot, so two of them are compared only on one slot.
+reproducer: |
+  const CC = Base.Compiler
+  L = CC.typeinf_lattice(CC.NativeInterpreter())
+  a = CC.Conditional(1, 0, Any, Union{}); c = CC.Conditional(2, 0, Any, Union{})
+  CC.:⊑(L, a, Core.Const(true)), CC.:⊑(L, Core.Const(true), c), CC.:⊑(L, a, c)  # (true, true, false)
+output:
+  release: |                          # 1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    Conditional(1, 0, Any, Union{}) ⊑ Const(true) = true
+    Const(true) ⊑ Conditional(2, 0, Any, Union{}) = true
+    Conditional(1, 0, Any, Union{}) ⊑ Conditional(2, 0, Any, Union{}) = false
+    REPRODUCED compiler-tl-sqsub-transitive-cross-slot
+  nightly: |                          # 1.15.0-DEV.1327 86e552f3f3ba17df775a83cca231da14efab6276
+    Conditional(1, 0, Any, Union{}) ⊑ Const(true) = true
+    Const(true) ⊑ Conditional(2, 0, Any, Union{}) = true
+    Conditional(1, 0, Any, Union{}) ⊑ Conditional(2, 0, Any, Union{}) = false
+    REPRODUCED compiler-tl-sqsub-transitive-cross-slot
+reproduced: {release: true, nightly: true}
+expected: |
+  If a ⊑ b and b ⊑ c then a ⊑ c.
+promised_by: |
+  ⊑ is "the lattice ordering (i.e. less-than-or-equal)"
+  (Compiler/src/abstractlattice.jl:144-150); an order is transitive.
+cause: |
+  Compiler/src/typelattice.jl:426-431: a Conditional with a Union{} branch is compared with a
+  Const as the constant Bool it stands for, but with another Conditional through
+  issubconditional, which requires the same slot.
+possible_fix: |
+  When maybe_extract_const_bool(a) is a Bool, compare Const(that Bool) with b.
+duplicates:
+  issues:
+    - {number: 64441, state: merged, relation: related}   # fixed the same-slot case
+  queries: ["issubconditional slot", "Conditional Const Bool transitive", "Conditional lattice different slots", "vacuous Conditional lattice", "Conditional ⊑ Const true", "prs: issubconditional slot", "prs: Conditional Const Bool transitive", "prs: Conditional lattice different slots", "prs: vacuous Conditional lattice", "prs: Conditional ⊑ Const true"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.typelattice.SqsubTransitiveTypeinf
+  theorem: JuliaLean.Proofs.Compiler.src.typelattice.sqsubTransitiveTypeinf_refuted
+covers: [compiler-tl-sqsub-transitive]
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    Conditional(1, 0, Any, Union{}) ⊑ Const(true) = true
+    Const(true) ⊑ Conditional(2, 0, Any, Union{}) = true
+    Conditional(1, 0, Any, Union{}) ⊑ Conditional(2, 0, Any, Union{}) = false
+    REPRODUCED compiler-tl-sqsub-transitive-cross-slot

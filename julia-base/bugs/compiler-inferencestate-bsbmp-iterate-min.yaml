@@ -1,0 +1,81 @@
+id: compiler-inferencestate-bsbmp-iterate-min
+title: "A loop that reads a Ref is inferred :consistent, because iterating the worklist skips its least element"
+priority: P0
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/inferencestate.jl, Compiler/src/optimize.jl]
+functions: ["iterate(bsbmp::BitSetBoundedMinPrioritySet, s...)", "check_inconsistentcy!(sv::PostOptAnalysisState, scanner::BBScanner)"]
+summary: |
+  A BitSetBoundedMinPrioritySet keeps its exact minimum in `min`, not in `elems`, but
+  iterate goes over `elems` only. So a `for` loop skips the least element.
+  check_inconsistentcy! starts with `for def in inconsistent` and misses the first
+  inconsistent statement. If that is the read of a Ref in a loop, the loop phi and the
+  returned value are not marked, and the method gets the effect :consistent. A call with
+  constant arguments is then folded, and keeps the old value when the Ref changes.
+likelihood: |
+  The wrong effect needs a loop, an inconsistent statement inside it that is the first
+  one of the method, and a return value that depends on it through the loop phi only. A
+  visibly wrong value also needs constant arguments and proven termination, which a
+  `while` loop has only with @assume_effects :terminates_locally (true here, since the
+  loop does end).
+maybe_intended: |
+  No. The reference manual says that :consistent means that egal arguments give an egal
+  result, and `f` reads a mutable global. The annotation only claims termination.
+reproducer: |
+  const G = Ref(1)
+  Base.@assume_effects :terminates_locally function f(n::Int)
+      r = 0
+      i = 0
+      while i < n
+          r = G[]
+          i += 1
+      end
+      return r
+  end
+  g() = f(3)
+  g()       # 1
+  G[] = 2
+  g()       # 1, expected 2
+output:
+  release: |                          # Julia 1.13.4
+    infer_effects(f) = (+c,+e,+n,+t,+s,!m,+u,+o,+r)
+    G[] = 1: g() = 1
+    G[] = 2: g() = 1, f(3) = 2
+    iterate of the set {3} = nothing
+    REPRODUCED compiler-inferencestate-bsbmp-iterate-min
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    infer_effects(f) = (+c,+e,+re,+n,+t,+s,!m,+u,+o,+r)
+    G[] = 1: g() = 1
+    G[] = 2: g() = 1, f(3) = 2
+    iterate of the set {3} = nothing
+    REPRODUCED compiler-inferencestate-bsbmp-iterate-min
+reproduced: {release: true, nightly: true}
+expected: |
+  g() returns 2 after G[] = 2, and infer_effects(f, (Int,)) does not have :consistent.
+promised_by: |
+  The docstring of Base.@assume_effects on :consistent, and BitSetBoundedMinPrioritySet <: AbstractSet{Int}.
+cause: |
+  Compiler/src/inferencestate.jl:68 iterates bsbmp.elems. The comment at lines 9-10 says
+  that an exact min is not set in elems. Used at Compiler/src/optimize.jl:1056. The
+  testset in Compiler/test/datastructures.jl does not notice, because its loop body never
+  runs. Lean: iterateSeesElements_refuted.
+possible_fix: |
+  Yield min first when min_exact and min <= max, then the elements above min; or loop in
+  check_inconsistentcy! over a plain BitSet.
+duplicates:
+  issues:
+    - {number: 66072, state: open, relation: related}
+    - {number: 56201, relation: related, title: "use stmt instead of `Instruction` in `populate_def_use_map!`"}
+  queries: ["BitSetBoundedMinPrioritySet", "BitSetBoundedMinPrioritySet iterate", "check_inconsistentcy", "PostOptAnalysisState inconsistent", "ipo_dataflow_analysis consistent", "consistent effect loop phi wrong"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.inferencestate.IterateSeesElements
+  theorem: JuliaLean.Proofs.Compiler.src.inferencestate.iterateSeesElements_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    infer_effects(f) = (+c,+e,+re,+n,+t,+s,!m,+u,+o,+r)
+    G[] = 1: g() = 1
+    G[] = 2: g() = 1, f(3) = 2
+    iterate of the set {3} = nothing
+    REPRODUCED compiler-inferencestate-bsbmp-iterate-min

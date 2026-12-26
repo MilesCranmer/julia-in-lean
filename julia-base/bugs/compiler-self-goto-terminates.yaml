@@ -1,0 +1,57 @@
+id: compiler-self-goto-terminates
+title: "A function with an endless `@goto` loop returns the value of the other branch"
+priority: P1
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/abstractinterpretation.jl]
+functions: ["handle_control_backedge!(interp::AbstractInterpreter, frame::InferenceState, from::Int, to::Int)"]
+summary: |
+  `handle_control_backedge!` taints `:terminates` only for a jump to an earlier
+  statement. A `goto` to its own statement is an endless loop too, but is not
+  counted. The function is then inferred to terminate, and the optimizer removes
+  the branch into the loop, so `f(false)` returns 1.
+likelihood: |
+  Low. The loop must be empty, and only `@goto` gives this shape: a `while true`
+  loop has a statement in front of its jump.
+maybe_intended: ""
+reproducer: |
+  f(c) = (c && return 1; @label L; @goto L)
+  f(false)    # 1
+output:
+  release: |                          # Julia 1.13.4
+    infer_effects(f, (Bool,)) = (+c,+e,+n,!t,+s,+m,+u,+o,+r)
+    NOT REPRODUCED compiler-self-goto-terminates
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    infer_effects(f, (Bool,)) = (+c,+e,+re,+n,+t,+s,+m,+u,+o,+r)
+    f(false) = 1
+    REPRODUCED compiler-self-goto-terminates
+reproduced: {release: false, nightly: true}
+expected: |
+  `infer_effects(f, (Bool,))` does not have `:terminates`, and `f(false)` never returns,
+  as on 1.13.4.
+promised_by: |
+  invariant: `:terminates` means that the call ends (docstring of `Base.@assume_effects`).
+cause: |
+  `from > to` at Compiler/src/abstractinterpretation.jl:4654. The older lowering put a
+  statement in front of the `goto`, so the jump went backwards. JuliaLowering, the
+  default since JuliaLang/julia#63890, does not.
+possible_fix: |
+  Test `from >= to`.
+duplicates:
+  issues:
+    - {number: 66073, state: open, relation: related}
+    - {number: 63890, state: merged, relation: related}
+  queries: ["handle_control_backedge", "terminates effect self loop goto", "goto itself infinite loop terminates effect", "infinite loop removed wrong result"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by a difftest of the CFG code, not by a proof. `handle_control_backedge!` has no
+    model.
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    infer_effects(f, (Bool,)) = (+c,+e,+re,+n,+t,+s,+m,+u,+o,+r)
+    f(false) = 1
+    REPRODUCED compiler-self-goto-terminates

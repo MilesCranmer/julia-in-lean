@@ -74,3 +74,11 @@ duplicates:
 lean:
   property: JuliaLean.Loading.NamedEnvContained
   theorem: JuliaLean.Loading.namedEnvContained_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    path relative to depot = ../outside/Project.toml
+    created Project.toml    = true
+    escaped depot           = true
+    REPRODUCED loading-named-env-path-escape

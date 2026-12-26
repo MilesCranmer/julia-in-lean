@@ -209,74 +209,6 @@ def subtypeBudgetMono : Prop :=
   ∀ (m m' : Nat) (T : Types) (a b : Val) (r : Bool),
     m ≤ m' → subtypeRun m T a b = some r → subtypeRun m' T a b = some r
 
-private def freeTuple : Val :=
-  .datatype tupleName [.typevar 0 "T" .bottom anyType]
-
-private theorem freeTuple_obviousSubtype (k : Nat) :
-    obviousSubtype (k + 2) ⟨[], []⟩ datatypeType (.typeeq freeTuple) (.typeeq freeTuple) =
-      (pure (some false) : CM (Option Bool)) := by
-  rw [obviousSubtype]
-  simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
-    Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, List.range'_succ, List.forIn_cons]
-  rfl
-
-private theorem freeTuple_obviousSubtype_small :
-    obviousSubtype 1 ⟨[], []⟩ datatypeType (.typeeq freeTuple) (.typeeq freeTuple) =
-      (outOfBudget : CM (Option Bool)) := by
-  rw [obviousSubtype]
-  simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
-    Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, List.range'_zero, List.forIn_nil]
-  rfl
-
-private theorem freeTuple_subtypeEnv (n : Nat) :
-    jlSubtypeEnv (n + 2) ⟨[], []⟩ datatypeType (.typeeq freeTuple) =
-      if n = 0 then outOfBudget else pure false := by
-  have hf : (datatypeType == Val.typeeq freeTuple) = false := rfl
-  have ha : (Val.typeeq freeTuple == anyType || datatypeType == Val.bottom) = false := rfl
-  have he : (typeOf datatypeType == typeOf (.typeeq freeTuple) &&
-      ((Val.typeeq freeTuple).isUnionall || (Val.typeeq freeTuple).isUnion ||
-        (Val.typeeq freeTuple).isSomeType)) = false := rfl
-  have ht : (datatypeType.isTypeapp || (Val.typeeq freeTuple).isTypeapp) = false := rfl
-  rw [jlSubtypeEnv]
-  simp only [ha, hf, he, ht, Bool.false_eq_true, ↓reduceIte]
-  cases n with
-  | zero => rw [freeTuple_obviousSubtype_small]; rfl
-  | succ n => rw [freeTuple_obviousSubtype]; rfl
-
-private theorem freeTuple_isa (n : Nat) :
-    jlIsa (n + 4) ⟨[], []⟩ freeTuple (.typeeq freeTuple) =
-      if n = 0 then outOfBudget else pure false := by
-  rw [jlIsa]
-  have hsub : jlSubtype (n + 3) ⟨[], []⟩ datatypeType (.typeeq freeTuple) =
-      if n = 0 then outOfBudget else pure false := freeTuple_subtypeEnv n
-  simp only [show (Val.typeeq freeTuple == anyType || typeOf freeTuple == .typeeq freeTuple) =
-      false from rfl, Val.isTypeapp, show freeTuple.isType = true from rfl,
-    show (!freeTuple.hasFreeTypevars) = false from rfl, Bool.false_eq_true, ↓reduceIte,
-    isConcreteType, pure_bind]
-  exact hsub
-
-private theorem freeTuple_not_mem : ¬ Mem ⟨[], []⟩ freeTuple (widenconst (.const freeTuple)) := by
-  rintro ⟨n, hn⟩
-  rcases n with _ | _ | _ | _ | n
-  · cases hn
-  · cases hn
-  · cases hn
-  · cases hn
-  · change runFresh ⟨[], []⟩ [freeTuple, .typeeq freeTuple]
-      (jlIsa (n + 4) ⟨[], []⟩ freeTuple (.typeeq freeTuple)) = some true at hn
-    rw [freeTuple_isa] at hn
-    split at hn <;> cases hn
-
-/-- Free variables in constant type objects are outside ordinary type-query semantics. -/
-theorem widenconstSound_refuted : ¬ widenconstSound := by
-  intro h
-  let ids : RuntimeIds := ⟨fun _ => some ("T", .bottom, anyType), fun _ => none⟩
-  have hd : DomainWF ⟨[], []⟩ Env.default [.const freeTuple] [freeTuple] :=
-    ⟨ids, ⟨by simp, by simp⟩, by repeat' constructor, by repeat' constructor,
-      ⟨trivial, trivial⟩, Env.default_idWF _⟩
-  exact freeTuple_not_mem (h ⟨[], []⟩ Env.default (.const freeTuple) freeTuple
-    hd trivial Env.default_wf trivial rfl)
-
 /-- Boxed Bool values cannot inhabit `Union{}` at any budget. -/
 private theorem bool_bits_not_bottom_mem (T : Types) (bits : Int) :
     ¬ Mem T (.bits boolType bits) .bottom := by
@@ -308,7 +240,10 @@ private theorem bool_bits_not_bottom_mem (T : Types) (bits : Int) :
       have hsub : jlSubtype (n + 3) T boolType .bottom =
           if n = 0 then outOfBudget else pure false := hc
       simp only [show (Val.bottom == anyType || typeOf (.bits boolType bits) == .bottom) =
-          false from rfl, Val.isTypeapp, show (Val.bits boolType bits).isType = false from rfl,
+          false from rfl,
+        show (Val.bottom.isUnionall && !(Val.bits boolType bits).isType) = false from rfl,
+        show (Val.bottom == anytypeType) = false from rfl,
+        Val.isTypeapp, show (Val.bits boolType bits).isType = false from rfl,
         Bool.false_eq_true, ↓reduceIte, isConcreteType, pure_bind]
       exact hsub
     change runFresh T [.bits boolType bits, .bottom]

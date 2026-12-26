@@ -2,6 +2,7 @@
 """Seed and check source-mirrored Lean comments against Git objects."""
 
 import argparse
+import difflib
 import re
 import subprocess
 import sys
@@ -148,6 +149,84 @@ def blocks(repo, model, source):
         raise ValueError(f'{model}: no source blocks')
     return found
 
+CITATION = re.compile(rb'(?<![\w/])((?:Compiler/src|base|src)/[\w/.-]+\.(?:jl|c|h)):([1-9][0-9]*)(?:-([1-9][0-9]*))?(?![\w-])')
+ANNOTATION = re.compile(rb'\bJL_(?:NOTSAFEPOINT|CANSAFEPOINT|MAYBE_UNROOTED|PROPAGATES_ROOT|ROOTING_ARGUMENT|ROOTED_ARGUMENT|'
+                        rb'GLOBALLY_ROOTED|ALWAYS_LEAFTYPE|REQUIRE_ROOTED_SLOT|GC_TRACKED_TYPE)(?:_[A-Z]+)*\b')
+
+
+def line_map(old, new):
+    """Map each 1-based line of `old` that survives in `new` to its line there."""
+    mapped = {}
+    for a, b, size in difflib.SequenceMatcher(None, old, new, autojunk=False).get_matching_blocks():
+        mapped.update((a + k + 1, b + k + 1) for k in range(size))
+    return mapped
+
+
+def same_code(source, old, new):
+    """Whether two C excerpts differ only in static-analyzer annotations and whitespace."""
+    def strip(text):
+        return re.sub(rb'\s+', b'', ANNOTATION.sub(b'', b''.join(text)))
+    return source.endswith(('.c', '.h')) and strip(old) == strip(new)
+
+
+def repin(repo, model, old, new):
+    """Move the blocks and `file:line` citations of `model` from commit `old` to `new`.
+
+    A block whose code changed keeps its old commit and is reported, until the model below it is
+    updated by hand. A citation whose line is gone is reported and left alone."""
+    texts, maps = {}, {}
+
+    def text(sha, path):
+        if (sha, path) not in texts:
+            exists = git(repo, 'ls-tree', '-z', sha, '--', path)
+            texts[sha, path] = lines(blob(repo, sha, path)) if exists else []
+        return texts[sha, path]
+
+    def moved(path, first, last):
+        if path not in maps:
+            maps[path] = line_map(text(old, path), text(new, path))
+        a, b = maps[path].get(first), maps[path].get(last)
+        return (a, b) if a and b and a <= b else None
+
+    physical, out, report, index = lines(model.read_bytes()), [], [], 0
+    while index < len(physical):
+        line = physical[index]
+        match = (HEADER.fullmatch(line) if line.startswith(b'-- Source:') else
+                 DOC_HEADER.fullmatch(line) if line.startswith(b'Julia source:') else None)
+        if match and match.group(4).decode() in (old, new):
+            draw = render if line.startswith(b'-- ') else render_doc
+            path, first, last, sha = match.group(1).decode(), int(match[2]), int(match[3]), match[4].decode()
+            quote = draw(path, sha, first, last, text(sha, path))
+            size = quote.count(b'\n')
+            if b''.join(physical[index:index + size]) != quote:
+                size = 1  # An abridged quote: only its header can move.
+            if sha == old:
+                before, target = text(old, path)[first - 1:last], moved(path, first, last)
+                after = text(new, path)[target[0] - 1:target[1]] if target else None
+                if after is not None and (before == after or size > 1 and same_code(path, before, after)):
+                    quote = lines(draw(path, new, *target, text(new, path)))
+                    out.extend(quote if size > 1 else quote[:1])
+                    index += size
+                    continue
+                report.append(f'BLOCK {model}:{index + 1}: {path}:{first}-{last} changed')
+            out.extend(physical[index:index + size])
+            index += size
+            continue
+
+        def shift(found):
+            path, first = found[1].decode(), int(found[2])
+            last = int(found[3] or found[2])
+            target = moved(path, first, last)
+            if target is None:
+                report.append(f'CITATION {model}:{index + 1}: {found[0].decode()} has no counterpart')
+                return found[0]
+            tail = f'-{target[1]}' if found[3] else ''
+            return f'{path}:{target[0]}{tail}'.encode()
+        out.append(line if match or old.encode() in line or new.encode() in line else CITATION.sub(shift, line))
+        index += 1
+    model.write_bytes(b''.join(out))
+    return report
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -162,7 +241,16 @@ def main():
         command.add_argument('source', help='source path relative to the Julia Git repository')
         if name != 'validate':
             command.add_argument('revision', help='Git commit or revision')
+    command = sub.add_parser('repin', help='move unchanged source blocks and citations to another commit')
+    command.add_argument('old', help='commit the models are pinned to')
+    command.add_argument('new', help='commit to move them to')
+    command.add_argument('models', nargs='+', type=Path, help='Lean files to rewrite')
     args = parser.parse_args()
+    if args.command == 'repin':
+        old, new = revision(args.repo, args.old), revision(args.repo, args.new)
+        report = [entry for model in args.models for entry in repin(args.repo, model, old, new)]
+        print('\n'.join(report + [f'REPINNED {len(args.models)} files, {len(report)} left']))
+        return int(bool(report))
     if args.command == 'coverage':
         target = revision(args.repo, args.revision)
         covered, problems, count = coverage(args.repo, args.root, target)

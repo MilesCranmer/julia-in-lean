@@ -88,15 +88,24 @@ theorem identifyByModule {Mod : Type} (o : LOps X Y E D CI CF V)
           (reply.map (Option.map Prod.fst), { after with require_lock := after.require_lock - 1 }) :=
   projectLocked o _ (identify_package_env_Module o uuid rootName mod name) state
 
+private theorem run_getWorld (o : LOps X Y E D CI CF V) (state : World X D CI CF) :
+    run (getW o) state = some (.ok state, state) := rfl
+
 /-- Package location exposes the path in the selected load specification;
-both wrappers preserve lookup exceptions, state changes, and divergence. -/
+both wrappers preserve lookup exceptions, state changes, and divergence.
+Without a stop environment, `locate_package_load_spec` first consults the
+packages resolved by the parent precompile driver, so that table must be absent. -/
 theorem locatePathProjection (o : LOps X Y E D CI CF V) (pkg : JuliaLean.base.pkgid.PkgId)
-    (stop : Option Bytes) (state : World X D CI CF) :
+    (stop : Option Bytes) (state : World X D CI CF)
+    (unresolved : (if stop.isNone then preresolved_table state else none) = none) :
     run (locate_package o pkg stop) state =
       (run (locate_package_load_spec o pkg stop) state).map
         fun (reply, after) => (reply.map (Option.map PkgLoadSpec.path), after) := by
+  have table : (if stop.isNone then
+      preresolved_table { state with require_lock := state.require_lock + 1 } else none) = none :=
+    unresolved
   unfold locate_package locate_package_load_spec
-  simp only [run_lock, run_bind]
+  simp only [run_lock, run_bind, run_getWorld, table]
   cases run (locate_package_env o pkg stop) { state with require_lock := state.require_lock + 1 } with
   | none => rfl
   | some pair =>
@@ -274,9 +283,6 @@ private theorem refreshedFingerprint (o : LOps X Y E D CI CF V)
   rw [run_branch _ _ _ initial hdifferent]
   rw [run_modified]
 
-private theorem run_getWorld (o : LOps X Y E D CI CF V) (state : World X D CI CF) :
-    run (getW o) state = some (.ok state, state) := rfl
-
 private theorem run_setWorld (o : LOps X Y E D CI CF V)
     (state : World X D CI CF) (f : World X D CI CF → World X D CI CF) :
     run (modifyW o f) state = some (.ok (), f state) := rfl
@@ -402,7 +408,7 @@ theorem freshestPathCacheLookupError {Stream Mod Reason PrefValue : Type}
     (lookup : run (ops.cachePathsGet pkg) before = some (.error error, after)) :
     run (compilecacheFreshestPathSource o ops pkg) before = some (.error error, after) := by
   unfold compilecacheFreshestPathSource
-  simp only [run_bind, lookup]
+  simp only [cachepaths_to_try, run_bind, lookup]
 
 /-- The timestamp test applies to each include, independently of which
 filenames the cache stores in its source text section. -/
@@ -414,25 +420,14 @@ theorem rawRelocatableConditions (header : ParsedCacheHeader) :
           (JuliaLean.base.float.floatOfInt .f64 (i64 (-1))) = true := by
   simp only [cacheHeaderRelocatable, List.all_eq_true, Bool.and_eq_true]
 
-/-- Different axes reject the comparison before either array is iterated. -/
-theorem tomlArrayRejectsDifferentAxes {K AxesLeft AxesRight : Type}
-    {I Element S : K → Type} {left right : K}
-    (o : LOps X Y E D CI CF V)
-    (calls : JuliaLean.base.iterators.ZipCalls (LM o) I Element S)
-    (axesLeft : I left → LM o AxesLeft) (axesRight : I right → LM o AxesRight)
-    (differentAxes : AxesLeft → AxesRight → LM o Bool)
-    (compare : Element left → Element right → LM o Bool)
-    (a : I left) (b : I right) (ax : AxesLeft) (bx : AxesRight)
-    (before afterA afterB final : World X D CI CF)
-    (first : run (axesLeft a) before = some (.ok ax, afterA))
-    (second : run (axesRight b) afterA = some (.ok bx, afterB))
-    (different : run (differentAxes ax bx) afterB = some (.ok true, final)) :
-    run (tomlArrayEqualSource o calls axesLeft axesRight differentAxes compare a b) before =
-      some (.ok false, final) := by
-  unfold tomlArrayEqualSource
-  rw [run_bind_ok _ _ _ _ _ first]
-  rw [run_bind_ok _ _ _ _ _ second]
-  rw [run_bind_ok _ _ _ _ _ different] <;> rfl
+/-- Vectors of different lengths are unequal before any element is compared. -/
+theorem tomlArrayRejectsDifferentLengths {A B Elem : Type} (o : LOps X Y E D CI CF V)
+    (elemsLeft : A → List Elem) (elemsRight : B → List Elem) (egal : Elem → Elem → LM o Bool)
+    (a : A) (b : B) (state : World X D CI CF)
+    (different : (elemsLeft a).length ≠ (elemsRight b).length) :
+    run (toml_egal_array o elemsLeft elemsRight egal a b) state = some (.ok false, state) := by
+  unfold toml_egal_array
+  simp only [bne_iff_ne, ne_eq, different, not_false_eq_true, ↓reduceIte] <;> rfl
 
 /-- A pinned require world bypasses the live counter and preserves the
 invocation's result, effects, and divergence. -/
@@ -495,7 +490,7 @@ theorem cacheHeaderIncludeKeepsVector {Mod Vector : Type} (o : LOps X Y E D CI C
     (mtime : JuliaLean.base.float.FV .f64) (before after : World X D CI CF) (path : Vector)
     (allocated : run (allocate (i64 0)) before = some (.ok path, after)) :
     run (cacheHeaderIncludeSource o modules allocate m filename fsize hash mtime) before =
-      some (.ok ⟨root_module_key modules m, filename, fsize, hash, mtime, path⟩, after) := by
+      some (.ok ⟨root_module_key modules m, filename, fsize, hash, mtime, path, none⟩, after) := by
   unfold cacheHeaderIncludeSource
   rw [run_bind_ok _ _ _ _ _ allocated]
   rfl
@@ -614,16 +609,24 @@ theorem cacheFlagsParserFailure {Leaf : Type} (o : LOps X Y E D CI CF V)
   exact run_bind_error _ _ _ _ _ failed
 
 /-- The one-argument standard-library loader rejects incremental output
-generation before touching the require lock. -/
+generation before touching the require lock. `invoked` states that the world-age
+call reaches `__require_stdlib`. -/
 theorem requireStdlibDefaultRejectsIncremental
-    {Mod Task Condition Callback Stream Reason PrefValue Attempt SV Reports IO Color InternalMethod Exception : Type}
-    (o : LOps X Y E D CI CF V)
+    {Mod WorldAge Task Condition Callback Stream Reason PrefValue Attempt SV Reports IO Color InternalMethod Exception : Type}
+    (o : LOps X Y E D CI CF V) (worlds : RequireWorldOps o Mod WorldAge)
     (ops : RequireStdlibOps o Mod Task Condition Callback Stream Reason PrefValue Attempt SV Reports IO Color InternalMethod Exception)
-    (pkg : JuliaLean.base.pkgid.PkgId) (initial final : World X D CI CF)
-    (generated : run (ops.registry.generatingOutput true) initial = some (.ok true, final)) :
-    run (require_stdlib_default o ops pkg) initial = some (.error (.errorExceptionBytes
+    (base : Mod) (pkg : JuliaLean.base.pkgid.PkgId) (age : WorldAge)
+    (initial read final : World X D CI CF)
+    (world : run worlds.requireWorldAge initial = some (.ok age, read))
+    (pinned : worlds.isDefaultWorldAge age = false)
+    (invoked : worlds.invokeRequireStdlib age pkg none base = __require_stdlib o ops pkg none base)
+    (generated : run (ops.registry.generatingOutput true) read = some (.ok true, final)) :
+    run (require_stdlib_default o worlds base pkg) initial = some (.error (.errorExceptionBytes
       (lit "This interactive function requires a stdlib to be loaded, and package code should instead use it directly from that stdlib.")), final) := by
   unfold require_stdlib_default require_stdlib
+  rw [run_bind_ok _ _ _ _ _ world]
+  simp only [pinned, Bool.false_eq_true, ↓reduceIte, pure_bind, invoked]
+  unfold __require_stdlib
   rw [run_bind_ok _ _ _ _ _ generated]
   rfl
 

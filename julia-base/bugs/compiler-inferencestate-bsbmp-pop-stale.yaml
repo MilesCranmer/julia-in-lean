@@ -1,0 +1,53 @@
+id: compiler-inferencestate-bsbmp-pop-stale
+title: "BitSetBoundedMinPrioritySet can return an element twice after one push"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/inferencestate.jl]
+functions: ["popfirst!(bsbmp::BitSetBoundedMinPrioritySet)", "push!(bsbmp::BitSetBoundedMinPrioritySet, idx::Int)", "in(idx::Int, bsbmp::BitSetBoundedMinPrioritySet)"]
+summary: |
+  push! of an element equal to an inexact min makes min exact, but leaves the element in
+  elems if it was there. After popfirst! returns it, `in` is still true, and a later push
+  of a lower element lets popfirst! return it again.
+likelihood: |
+  No wrong result known. The worklists only visit a statement or block once more, and no
+  caller tests membership in a set it pops from.
+maybe_intended: |
+  It may be accepted as harmless for a worklist. No comment says so.
+reproducer: |
+  const CC = Base.Compiler
+  s = CC.BitSetBoundedMinPrioritySet(5)
+  CC.push!(s, 1); CC.push!(s, 2); CC.popfirst!(s)
+  CC.push!(s, 2); CC.popfirst!(s)   # 2
+  CC.in(2, s)                       # true, expected false
+output:
+  release: |                          # Julia 1.13.4
+    popfirst! = 2, then 2 in s = true
+    after push!(s, 1): popfirst! twice = (1, 2)
+    REPRODUCED compiler-inferencestate-bsbmp-pop-stale
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    popfirst! = 2, then 2 in s = true
+    after push!(s, 1): popfirst! twice = (1, 2)
+    REPRODUCED compiler-inferencestate-bsbmp-pop-stale
+reproduced: {release: true, nightly: true}
+expected: |
+  2 is not in the set after popfirst! returned it.
+promised_by: |
+  The meaning of popfirst! on a set.
+cause: |
+  Compiler/src/inferencestate.jl:48-55 does not delete idx from elems. Lean: popRemoves_refuted.
+possible_fix: |
+  delete!(bsbmp.elems, idx) when min was not exact, or a comment that elems may hold stale elements.
+duplicates:
+  issues: []
+  queries: ["BitSetBoundedMinPrioritySet", "BitSetBoundedMinPrioritySet popfirst"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.inferencestate.PopRemoves
+  theorem: JuliaLean.Proofs.Compiler.src.inferencestate.popRemoves_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    popfirst! = 2, then 2 in s = true
+    after push!(s, 1): popfirst! twice = (1, 2)
+    REPRODUCED compiler-inferencestate-bsbmp-pop-stale

@@ -6330,6 +6330,18 @@ theorem iddict_preserves_jl_nth_union_component (value : Word) (index : Int32) :
   intro world result final run
   exact (iddict_frame_jl_nth_union_component value index world result final run).1
 
+theorem iddict_preserves_normalize_typeofbottom_layout_alias (type : Word) :
+    PreservesWorld (normalize_typeofbottom_layout_alias type) := by
+  unfold normalize_typeofbottom_layout_alias
+  repeat first
+    | with_reducible exact preserves_pure _
+    | with_reducible exact preserves_typetag _
+    | with_reducible exact preserves_objectAt _
+    | with_reducible exact preserves_toTypeof _
+    | with_reducible apply preserves_if
+    | with_reducible apply preserves_bind
+    | with_reducible intro value
+
 theorem iddict_preserves_option {A B : Type} (option : Option A)
     (someCase : A → M B) (noneCase : M B)
     (hsome : ∀ value, PreservesWorld (someCase value))
@@ -6404,6 +6416,7 @@ theorem iddict_native_hash_preserves :
       | with_reducible exact preserves_toTypeof _
       | with_reducible exact preserves_typeof _
       | with_reducible exact iddict_preserves_jl_nth_union_component _ _
+      | with_reducible exact iddict_preserves_normalize_typeofbottom_layout_alias _
       | with_reducible exact preserves_typetag _
       | with_reducible exact preserves_loadWord _
       | with_reducible exact preserves_loadByte _

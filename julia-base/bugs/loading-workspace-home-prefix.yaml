@@ -82,3 +82,13 @@ duplicates:
 lean:
   property: JuliaLean.Loading.WorkspaceHomeBoundary
   theorem: JuliaLean.Loading.workspaceHomeBoundary_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    homedir override          = true
+    project has home prefix   = true
+    project is inside home    = false
+    workspace project exists  = true
+    base_project found        = nothing
+    REPRODUCED loading-workspace-home-prefix

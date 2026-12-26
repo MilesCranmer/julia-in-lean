@@ -1,0 +1,87 @@
+id: compiler-reinfer-promote-wider-instance
+title: "Cached code returns a stale result because verify_call marks a method instance as the only match after checking a narrower signature"
+priority: P2
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/reinfer.jl, src/gf.c]
+functions: ["verify_call(@nospecialize(sig), expecteds::Core.SimpleVector, i::Int, n::Int, world::UInt, fully_covers::Bool, possibly_ambiguous::Bool, workspace::VerifyMethodWorkspace, image::UInt)", "promote_mi_to_current(mi::Union{Nothing,MethodInstance}, minworld::UInt, world::UInt)"]
+summary: |
+  When an edge with one expected method passes the full lookup, verify_call
+  sets METHOD_SIG_LATEST_ONLY on the method instance of the edge. The bit says
+  that the method is the only match for the whole signature of the instance. The
+  edge may have checked a narrower signature. Later edges to the instance are
+  then accepted without a check (expected_dominates_sig), so a cached caller of
+  the wider signature keeps the old answer after a new method was defined.
+likelihood: |
+  Needs a method instance with a wider signature than one of its recorded calls
+  (Base.@nospecializeinfer, or a signature that inference widened), a call of
+  the wider signature with a single match when the package was cached, and a new
+  method defined before the package is loaded. At the pin the interference
+  set of the old method must also have more than 8 methods, as otherwise
+  verify_call does not use the full lookup here. The result is wrong without any
+  message.
+  The caller without h(x::Int) is also stale in some runs on 1.13.4 (2 of 6),
+  probably when it is verified after the other caller.
+maybe_intended: |
+  No. The comment in jl_promote_mi_to_current treats the bit as a fact about the
+  method instance, and a caller without the narrower call gets the new result.
+reproducer: |
+  # see repro/compiler-reinfer-promote-wider-instance.jl
+  # package CPWDep:
+  #   Base.@nospecializeinfer @noinline h(@nospecialize(x)) = 1
+  # package CPWUse, precompiled for (Int, Ref{Any}):
+  #   both(x::Int, r) = (h(x), h(r[]))
+  using CPWDep
+  @eval CPWDep h(x::String) = 2
+  for T in (Symbol, Char, Bool, Float64, Float32, UInt8, UInt16, UInt32)
+      @eval CPWDep h(x::$T) = 3
+  end
+  using CPWUse
+  CPWUse.both(1, Ref{Any}("a"))[2]    # 1
+output:
+  release: |                          # Julia 1.13.4
+    h("a") = 2
+    h(r[]) in the cached caller: 1, in a caller without h(x::Int): 2
+    REPRODUCED compiler-reinfer-promote-wider-instance
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    h("a") = 2
+    h(r[]) in the cached caller: 1, in a caller without h(x::Int): 2
+    REPRODUCED compiler-reinfer-promote-wider-instance
+reproduced: {release: true, nightly: true}
+expected: |
+  2, which is what h("a") returns, and what a cached caller without the call
+  h(x::Int) returns.
+promised_by: |
+  insert_backedges must not keep code whose edges changed, and the meaning of
+  METHOD_SIG_LATEST_ONLY on a method instance (comment at
+  Compiler/src/reinfer.jl:548: the sole match for mi.specTypes).
+cause: |
+  verify_call(sig, ...) calls promote_mi_to_current(mi, minworld, world) at
+  Compiler/src/reinfer.jl:829 and :934 without comparing sig with mi.specTypes.
+  For a lookup group, sig is the signature of the call. Lean:
+  JuliaLean.Proofs.Compiler.src.reinfer.insertBackedgesSound_refuted, on a heap
+  that keeps the runtime promises (PromoteWider.consistent). The path at :934
+  is the one that is reproduced.
+possible_fix: |
+  Promote only when the check covered the whole instance, that is when
+  mi.specTypes <: sig. The promotion at :934 also runs for an edge with a
+  possibly-ambiguous marker whose lookup is ambiguous; it should need
+  has_ambig == 0 (from reading, not reproduced).
+duplicates:
+  issues:
+    - {number: 66078, state: open, relation: duplicate}
+    - {number: 58825, relation: related}
+    - {number: 62396, relation: related}
+    - {number: 65326, relation: related}
+  queries: ["promote_mi_to_current", "jl_promote_mi_to_current", "METHOD_SIG_LATEST_ONLY", "METHOD_SIG_LATEST_ONLY nospecializeinfer", "expected_dominates_sig", "verify_call stale nospecializeinfer", "dispatch_status specTypes wider atype verify", "prs: the same queries"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.reinfer.InsertBackedgesSound
+  theorem: JuliaLean.Proofs.Compiler.src.reinfer.insertBackedgesSound_refuted
+covers: [compiler-reinfer-promote-wider-instance]
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    h("a") = 2
+    h(r[]) in the cached caller: 1, in a caller without h(x::Int): 2
+    REPRODUCED compiler-reinfer-promote-wider-instance

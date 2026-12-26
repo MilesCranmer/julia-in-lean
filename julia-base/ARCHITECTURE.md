@@ -12,9 +12,13 @@ minimal pure-Julia reproducer run against the pinned release and master.
 | release | Julia 1.13.2 | `45b6d15e34b` |
 | previous nightly | Julia 1.15.0-DEV.126 (master) | `bbfa0ce4150ea33f2532198cabcf319a49399360` |
 | target master | Julia 1.15.0-DEV (master) | `f755f49a9e41380d7da126b3c1db9fe7f83dd027` |
+| compiler master | Julia 1.15.0-DEV.1444 (master) | `fde6b21ac586989298989da029d63d1825c4ae6a` |
 
 The Lean model is being migrated from the previous nightly to the target master
 (`git -C <julia-source-root> show f755f49a9e41380d7da126b3c1db9fe7f83dd027:base/<file>`).
+The models of `Compiler/src`, `base/loading.jl`, `src/subtype.c`, `src/jltypes.c`,
+`src/typemap.c`, `src/gf.c` and `src/builtins.c` follow the newer compiler master. The coverage
+tables still describe the target master for every file.
 The previous nightly remains the source of historical bug evidence.
 Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
 
@@ -64,7 +68,13 @@ Where 1.13.2 differs in a modelled function, note it in the entry's `notes`.
 - `scripts/source_comments.py`: seed a source-only model with `seed <source> <revision>`,
   check its exact source comments with `validate <source>`, and report source changes
   with `compare <source> <revision>` (`--repo <julia-source-root>`). Seeds and
-  untranslated blocks have no coverage.
+  untranslated blocks have no coverage. `repin <old> <new> <files>` moves the source
+  blocks and citations that did not change to a new commit, and lists the ones to port.
+  Run it once per file: it would shift citations that were already moved.
+- `scripts/kernel_check.py`: checks the settled theorems again with
+  [Lean.jl](https://github.com/tani/Lean.jl), a Lean kernel written in Julia. It exports each
+  theorem with `lean4export`, checks its axioms, and checks that its type is the registered
+  property or the negation. Lake and the official kernel still build the library.
 - `scripts/gc/`: `build.sh` builds assertion and GC-verification builds of the
   previous nightly; `stress.sh` and `run-campaign.sh` run the seeded GC stress
   workloads in `repro/gc-stress-runtime.jl` and `repro/gc-foreign-thread.c`.
@@ -168,6 +178,9 @@ counterexample usually shows how the full statement behaves.
    `lake build JuliaLean.Registry.Print JuliaLean.Registry.Metadata`,
    `lake env lean Report.lean > registry.tsv` and
    `lake env lean scripts/coverage_metadata.lean > registry.tsv.metadata.jsonl`.
+   Then recheck the compiler, C and loading theorems with
+   `python3 scripts/kernel_check.py --exporter <lean4export> --leanjl <Lean.jl> --julia <julia> Compiler/ src/ base/loading`
+   (5 minutes, with two checks at a time under a 34 GB memory cap).
    Runtime-backed reports record outputs for each pinned Julia version.
    A refuted model property alone does not establish a Julia runtime bug.
 

@@ -1,0 +1,71 @@
+id: compiler-bi-main-globalref-load-assert
+title: "Loading a package throws `AssertionError: !image_backedges_only` when it holds a GlobalRef to a Main binding defined in the session"
+priority: P2
+kind: crash
+area: Compiler
+files: [Compiler/src/bindinginvalidations.jl, Compiler/src/reinfer.jl]
+functions: ["_scan_method_source!(method::Method, world::UInt, image_backedges_only::Bool)", "defers_image_scan(method::Method, world::UInt)"]
+summary: |
+  While no image binding was replaced, insert_backedges scans the source of new
+  image methods with image_backedges_only = true, and _scan_method_source!
+  asserts that no binding it finds has changed since the require world
+  (Compiler/src/bindinginvalidations.jl:318). A binding of Main can change
+  without any image binding being replaced: `const X = 5` at the REPL is enough.
+  A package method whose source holds GlobalRef(Main, :X) then makes
+  `using Pkg` throw an AssertionError.
+likelihood: |
+  Needs a GlobalRef to Main in a method of a precompiled package. `Main.X` in
+  source does not make one (it lowers to getproperty); a macro or @eval that
+  inserts GlobalRef(Main, :X) does. The user must also define X before loading
+  the package. Then every `using` of the package in that session fails.
+maybe_intended: |
+  No. names_main exists so that methods that reference Main are scanned at load
+  time. The assertion holds for image bindings only. Its comment calls it a
+  cheap consistency check.
+reproducer: |
+  # see repro/compiler-bi-main-globalref-load-assert.jl
+  # package CBMPkg:
+  #   macro setting() GlobalRef(Main, :CBM_SETTING) end
+  #   setting(default) = isdefined(Main, :CBM_SETTING) ? @setting() : default
+  const CBM_SETTING = 5
+  using CBMPkg    # AssertionError: !image_backedges_only
+output:
+  release: |                          # Julia 1.13.4
+    load error: MethodError: no method matching string(::Expr)
+    The applicable method may be too new: running in world age 11440, while c
+    REPRODUCED compiler-bi-main-globalref-load-assert
+  nightly: |                          # 1.15.0-DEV.1327 86e552f3f3ba17df775a83cca231da14efab6276
+    load error: AssertionError: !image_backedges_only
+    REPRODUCED compiler-bi-main-globalref-load-assert
+reproduced: {release: true, nightly: true}
+expected: |
+  The package loads, and setting(1) returns 5.
+promised_by: |
+  The comment at Compiler/src/bindinginvalidations.jl:216-217 (scan methods that
+  reference Main at load time, since changes to its bindings do not trigger
+  image scans), and `using` working whatever the session defined in Main.
+cause: |
+  image_backedges_only is computed from the image bindings alone
+  (image_deps_unreplaced), but the scan it controls also visits Main bindings.
+  On 1.13 the same assertion fails, and building its message then throws a
+  MethodError. Lean:
+  JuliaLean.Proofs.Compiler.src.bindinginvalidations.deferredScanDoesNotThrow_refuted.
+possible_fix: |
+  In _scan_method_source!, set the 0x4 bit for a changed binding also when
+  image_backedges_only holds, and assert only for bindings outside Main
+  (`@assert !image_backedges_only || b.globalref.mod === Core.Main`).
+duplicates:
+  issues:
+    - {number: 66075, state: open, relation: duplicate}
+    - {number: 65011, relation: related}
+  queries: ["image_backedges_only", "AssertionError image_backedges_only", "scan_new_method", "Main GlobalRef package load assertion", "prs: the same queries"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.bindinginvalidations.DeferredScanDoesNotThrow
+  theorem: JuliaLean.Proofs.Compiler.src.bindinginvalidations.deferredScanDoesNotThrow_refuted
+covers: [compiler-bi-main-globalref-load-assert]
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    load error: AssertionError: !image_backedges_only
+    REPRODUCED compiler-bi-main-globalref-load-assert

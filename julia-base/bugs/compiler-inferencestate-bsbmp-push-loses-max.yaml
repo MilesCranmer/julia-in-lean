@@ -1,0 +1,52 @@
+id: compiler-inferencestate-bsbmp-push-loses-max
+title: "push! on BitSetBoundedMinPrioritySet loses the element max"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/inferencestate.jl]
+functions: ["push!(bsbmp::BitSetBoundedMinPrioritySet, idx::Int)"]
+summary: |
+  If the exact minimum is max and a lower element is pushed, the old minimum is not moved
+  to elems, so max is gone.
+likelihood: |
+  None known. It needs the first push after the set was empty to be the last statement or
+  block, and then a lower one. In irinterp and check_inconsistentcy! the uses come in
+  increasing order and the last statement is a return, whose effect was seen before. In
+  cfg_simplify! the blocks are in the order of the dominator tree, and 3000 generated
+  @goto programs never lost a block.
+maybe_intended: |
+  No, the bound is inclusive: max is an element everywhere else.
+reproducer: |
+  const CC = Base.Compiler
+  s = CC.BitSetBoundedMinPrioritySet(5)
+  CC.push!(s, 5); CC.push!(s, 3)
+  CC.popfirst!(s)   # 3
+  CC.isempty(s)     # true, expected false
+output:
+  release: |                          # Julia 1.13.4
+    push 5, push 3, popfirst! = 3, isempty = true
+    REPRODUCED compiler-inferencestate-bsbmp-push-loses-max
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    push 5, push 3, popfirst! = 3, isempty = true
+    REPRODUCED compiler-inferencestate-bsbmp-push-loses-max
+reproduced: {release: true, nightly: true}
+expected: |
+  isempty(s) is false, and popfirst!(s) returns 5.
+promised_by: |
+  The meaning of push! on a set.
+cause: |
+  Compiler/src/inferencestate.jl:50 tests bsbmp.min < bsbmp.max. Lean: pushKeepsElements_refuted.
+possible_fix: |
+  Use <= in that test. The empty set has min = max + 1, so it still stores nothing.
+duplicates:
+  issues: []
+  queries: ["BitSetBoundedMinPrioritySet", "BitSetBoundedMinPrioritySet push"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.inferencestate.PushKeepsElements
+  theorem: JuliaLean.Proofs.Compiler.src.inferencestate.pushKeepsElements_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    push 5, push 3, popfirst! = 3, isempty = true
+    REPRODUCED compiler-inferencestate-bsbmp-push-loses-max

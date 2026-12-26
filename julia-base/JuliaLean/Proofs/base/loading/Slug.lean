@@ -29,8 +29,8 @@ allocation failure propagates as OutOfMemoryError. If the required allocations
 succeed, output has exactly max(p,0) least-significant-first base62 digits.
 Nonpositive precision still depends on allocation of the IOBuffer object.
 Expected digits use mathematical powers and ASCII ranges, not the encoder.
-Source: base/loading.jl:185-198; base/iobuffer.jl:96-107,246-270;
-base/strings/string.jl:184-185,195. -/
+Source: base/loading.jl:191-204; base/iobuffer.jl:96-107,246-270;
+base/strings/string.jl:166-167,195. -/
 def OutputInvariant : Prop :=
   ∀ (V Ty : Type) (allocation : Allocation) (initial : Nat → UInt8)
     (contextValues : JuliaLean.base.show.AnyOps V Ty)
@@ -89,7 +89,7 @@ def Format (requiredAllocations : Prop) (p : JInt64)
 reference and buffer allocation outcome, fresh-memory byte and machine precision
 is included. No runtime correctness law or success precondition is assumed.
 SHA1's exact field length is its generated NTuple representation invariant.
-Source: base/loading.jl:187-209; base/refvalue.jl:8. -/
+Source: base/loading.jl:193-215; base/refvalue.jl:8. -/
 def Formatting : Prop :=
   ∀ {V Ty : Type} (runtime : Runtime) (references : ReferenceAllocation)
       (allocation : JuliaLean.base.loading.Models1Group9.Slug.Allocation)

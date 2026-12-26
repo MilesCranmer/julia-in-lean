@@ -67,11 +67,21 @@ possible_fix: |
   isdefined flag requires evidence that the constant does not carry. Preserve
   the current behavior for ordinary Conditionals and InterConditionals.
 duplicates:
-  issues: []
+  issues:
+    - {number: 64441, state: merged, relation: related}   # the fix (merged 2026-10-31, 42dcc4dea3)
   prs: []
   search_notes: |
     Focused JuliaLang/julia issue and pull-request searches on 2026-11-22 found
     no report of Conditional order transitivity or the isdefined/Const bridge.
+    Related reports here: compiler-tl-sqsub-transitive (the same step through
+    Const(true), with a changed branch type) and
+    compiler-tl-sqsub-transitive-cross-slot (the same step, with another slot).
+    JuliaLang/julia#64441 fixes this case, and fde6b21ac586 contains it: the
+    Const case of ⊑ (Compiler/src/typelattice.jl:435-440 there) now builds a
+    Conditional with isdefined=false and calls issubconditional, which requires
+    a.isdefined ≥ b.isdefined (lines 269-275). Const(true) is therefore no longer
+    below the isdefined=true Conditional. This was read from the source; the
+    reproducer was not run at that commit.
   queries:
     - "Conditional transitivity"
     - "Conditional isdefined compiler"

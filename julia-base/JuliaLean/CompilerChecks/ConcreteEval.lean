@@ -1255,7 +1255,7 @@ private def cacheBounds (state : ExecState) : Prop :=
       | 0, _ => True
       | fuel + 1, .entries entries =>
           natBound entries.length ∧ ∀ entry ∈ entries,
-            cvalBound entry.sig ∧ cvalOptBound entry.simplesig ∧
+            cvalBound entry.sig ∧
             natBound entry.guardsigs.length ∧ cvalsBound entry.guardsigs ∧
             natBound entry.minWorld ∧ natBound entry.maxWorld ∧ natBound entry.func
       | fuel + 1, .memory pairs =>
@@ -1281,7 +1281,7 @@ private def cacheBounds (state : ExecState) : Prop :=
             treeBound fuel pair.2) ∧
           natBound linear.length ∧
           (∀ entry ∈ linear,
-            cvalBound entry.sig ∧ cvalOptBound entry.simplesig ∧
+            cvalBound entry.sig ∧
             natBound entry.guardsigs.length ∧ cvalsBound entry.guardsigs ∧
             natBound entry.minWorld ∧ natBound entry.maxWorld ∧ natBound entry.func) ∧
           treeBound fuel rest

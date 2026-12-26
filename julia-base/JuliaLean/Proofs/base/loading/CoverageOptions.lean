@@ -13,7 +13,7 @@ open JuliaLean.base.pointer (Byte)
 
 /-- Independent source allocation schedule. Sizes are mathematical byte/cell
 counts derived from the literal widths and input path, rather than calls to
-the builder, array allocator or target method. Source: base/loading.jl:2036-2041. -/
+the builder, array allocator or target method. Source: base/loading.jl:2152-2157. -/
 def RequiredAllocations (input : CacheFlagOptions.Input) : List AllocationEvent :=
   if input.flags.coverage.val = 0 then
     [⟨.vectorMemory, 1⟩, ⟨.vectorHeader, 0⟩]
@@ -28,14 +28,14 @@ def RequiredAllocations (input : CacheFlagOptions.Input) : List AllocationEvent 
 
 /-- A positional byte segment. This mathematical relation invokes no String
 builder, copying primitive, array operation or coverage method.
-Source: the command-line byte promise of base/loading.jl:2036-2041. -/
+Source: the command-line byte promise of base/loading.jl:2152-2157. -/
 def BytesAt (bytes : Bytes) (offset : Nat) (expected : Bytes) : Prop :=
   ∀ i, i < expected.length → bytes[offset + i]? = expected[i]?
 
 /-- Independent positional command-line specification. It fixes the number
 of assigned arguments, their lengths, literal prefixes and each path byte's
 position, without invoking either the old or new coverage_cache_options body.
-Source: base/loading.jl:2036-2041. -/
+Source: base/loading.jl:2152-2157. -/
 def CommandBytes (input : CacheFlagOptions.Input) (cells : List (Option Bytes)) : Prop :=
   if input.flags.coverage.val = 0 then
     ∃ argument, cells = [some argument] ∧ argument.length = 20 ∧
@@ -56,7 +56,7 @@ def CommandBytes (input : CacheFlagOptions.Input) (cells : List (Option Bytes)) 
 independently specified command-line byte positions, while preserving all old
 memories/headers. All native CacheFlags fields, all path bytes, all raw outcomes
 and arbitrary fresh storage are quantified.
-Source: base/loading.jl:2036-2041; base/array.jl:159-166. -/
+Source: base/loading.jl:2152-2157; base/array.jl:159-166. -/
 def FreshCommandVector : Prop :=
   ∀ (allocation : Allocation) (initial : AllocationSite → Nat → Byte)
       (input : CacheFlagOptions.Input) (before : State),
@@ -82,7 +82,7 @@ sites and has every required outcome allocated. Failure is OutOfMemoryError
 at the first refused site; neither later outcomes nor a later vector header
 are reached. An earlier Memory remains present when only its subsequent Array
 header fails. No allocator-correctness or success premise is assumed.
-Source: base/loading.jl:2036-2041; base/boot.jl:821-824;
+Source: base/loading.jl:2152-2157; base/boot.jl:867-870;
 base/strings/substring.jl:256-283. -/
 def AllocationOrderAndErrors : Prop :=
   ∀ (allocation : Allocation) (initial : AllocationSite → Nat → Byte)
@@ -110,7 +110,7 @@ Two successful calls return different vector objects, and constructing the
 second leaves the first object's live cells intact. All intervening primitive
 allocation failures are included by quantifying both runs and case-splitting
 their outcomes; they are not assumptions on the input domain.
-Source: base/loading.jl:2036-2041; base/array.jl:159-166. -/
+Source: base/loading.jl:2152-2157; base/array.jl:159-166. -/
 def SeparateResultIdentities : Prop :=
   ∀ (firstAllocation secondAllocation : Allocation)
       (firstInitial secondInitial : AllocationSite → Nat → Byte)

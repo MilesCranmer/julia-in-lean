@@ -1,0 +1,66 @@
+id: compiler-tarjan-catch-in-irreducible-loop
+title: "Internal BoundsError in inference for a try in a loop with two entries"
+priority: P2
+kind: crash
+area: Compiler
+files: [Compiler/src/ssair/tarjan.jl]
+functions: ["_bb_externally_reachable(reach::CFGReachability, cfg::CFG, bb::Int; filter)", "kill_edge!(reach::CFGReachability, cfg::CFG, from::Int, to::Int, edge_callback=nothing, block_callback=nothing)"]
+summary: |
+  A catch block has the virtual predecessor 0. When kill_edge! deletes an edge into an
+  irreducible loop that holds a catch block, it runs tarjan! again, and
+  _bb_externally_reachable reads scc[0] and throws a BoundsError. Inference prints
+  "Internal error: during type inference" and leaves the method without inferred code.
+  code_typed throws the BoundsError.
+likelihood: |
+  Low. It needs a loop with two entries (only @goto gives one), a try inside it, and
+  semi-concrete interpretation of a call that proves one entry dead.
+maybe_intended: |
+  No. enqueue_if_unreachable! in the same file skips the predecessor 0 and says why.
+reproducer: |
+  @noinline op(n::Int) = n > 100 ? throw(DomainError(n)) : n - 1
+  Base.@assume_effects :terminates_locally @inline function h(b::Bool, n::Int)
+      b && @goto A
+      @goto B
+      @label A
+      try
+          n = op(n)
+      catch
+          n = 3
+      end
+      @label B
+      n -= 1
+      n > 0 && @goto A
+      return n
+  end
+  k(n) = h(false, n)
+  code_typed(k, (Int,))   # BoundsError
+output:
+  release: |                          # Julia 1.13.4
+    code_typed(k, (Int,)) throws BoundsError: attempt to access 11-element Vector{Int64} at index [0]
+    REPRODUCED compiler-tarjan-catch-in-irreducible-loop
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    code_typed(k, (Int,)) throws BoundsError: attempt to access 11-element Vector{Int64} at index [0]
+    REPRODUCED compiler-tarjan-catch-in-irreducible-loop
+reproduced: {release: true, nightly: true}
+expected: |
+  code_typed returns the inferred code, and calling k prints no internal error.
+promised_by: |
+  Inference must not throw on valid code.
+cause: |
+  Compiler/src/ssair/tarjan.jl:69 reads scc[pred] for pred == 0. Lean:
+  killEdgeReturns_refuted, on a CFG with 5 blocks.
+possible_fix: |
+  Add `pred == 0 && continue` to the loop, as at line 252.
+duplicates:
+  issues:
+    - {number: 66074, state: open, relation: related}
+  queries: ["_bb_externally_reachable", "BoundsError tarjan", "CFGReachability virtual predecessor", "irinterp BoundsError try catch", "irreducible loop try catch internal error"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.tarjan.KillEdgeReturns
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.tarjan.killEdgeReturns_refuted
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    code_typed(k, (Int,)) throws BoundsError: attempt to access 11-element Vector{Int64} at index [0]
+    REPRODUCED compiler-tarjan-catch-in-irreducible-loop

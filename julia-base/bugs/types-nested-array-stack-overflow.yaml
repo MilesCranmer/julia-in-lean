@@ -1,0 +1,77 @@
+id: types-nested-array-stack-overflow
+title: "`Vector{Array{Array}}` throws a `StackOverflowError` on master"
+priority: P0
+kind: crash
+area: Types
+files: [src/jltypes.c]
+functions: ["lookup_type_stack", "inst_datatype_inner"]
+summary: |
+  On master the type `Vector{Array{Array}}` cannot be built. The instantiation
+  recurses until the stack overflows, and Julia warns that the program state may
+  be corrupted. `Array{Array}[]`, `Memory{Array{Array}}` and
+  `Dict{Symbol,Array{Array}}()` fail in the same way. It happens every time, in a
+  fresh session. `Vector{Array{Union{Array,Type}}}` and
+  `Vector{Array{Array{Array}}}` also fail; `Vector{Array{Vector}}`,
+  `Vector{Vector{Array}}` and `Vector{Array{Array{Int}}}` work.
+likelihood: |
+  Only for an element type that nests `Array` without its parameters twice, so
+  it is uncommon, but no extreme value or internal function is needed. It is a
+  regression on master; no release has it.
+maybe_intended: ""
+reproducer: |
+  Vector{Array{Array}}
+output:
+  release: |
+    DataType
+    Vector{Array{Array}}
+    Dict{Symbol, Array{Array}}
+  nightly: |
+    Warning: detected a stack overflow; program state may be corrupted, so further execution might be unreliable.
+    (the warning repeats)
+    StackOverflowError
+    StackOverflowError
+    StackOverflowError
+    REPRODUCED types-nested-array-stack-overflow
+reproduced: {release: false, nightly: true}
+expected: |
+  `Vector{Array{Array}}` returns the type, as on 1.12, 1.13 and 1.14.0-beta1.
+promised_by: |
+  invariant: `Vector{T}` is a type for every type `T`.
+cause: |
+  The backtrace repeats one cycle: `lookup_type_stack` (src/jltypes.c:2616)
+  calls `typekey_eq`, which calls `jl_types_equal` on a parameter with nested
+  `UnionAll`s. `subtype_unionall` renames a variable (`unalias_unionall`,
+  `jl_rename_unionall`), and the renaming instantiates a type again
+  (`inst_datatype_inner`). It passes no stack, so src/jltypes.c:3189-3190 gives
+  it the lent stack (`typecache_stack_held`). `lookup_type_stack` then compares
+  the same parameter with the same frame.
+  Lines 3189-3190 came with #65411. Local builds agree: 1.15.0-DEV.1133
+  (963c2b31b90, without #65411) builds the type, and every tested build from
+  1.15.0-DEV.1256 (e584da7e85f, with #65411) on overflows. The builds between
+  them were not tested, so #65411 is the likely cause, not a bisected one.
+possible_fix: |
+  Do not let an instantiation that a key comparison of `lookup_type_stack`
+  starts look at the same lent stack, or compare the keys there without
+  instantiating.
+duplicates:
+  issues:
+    - {number: 66066, state: open, relation: duplicate}
+    - {number: 65411, state: merged, relation: related}
+    - {number: 64500, state: merged, relation: related}
+    - {number: 65227, state: closed, relation: related}
+  queries: ["StackOverflowError", "stack overflow", "stack overflow Vector{Array", "stack overflow apply_type", "lookup_type_stack", "typekey_eq", "typecache_stack_held", "typestack", "lent instantiation stack", "Array{Array}", "Vector{Array{Array}}", "nested Array type StackOverflowError"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by the type generator of difftest/compiler/subtype.jl. The models in
+    JuliaLean/src do not have the type cache or the instantiation stack, so no
+    model property states it.
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    StackOverflowError
+    StackOverflowError
+    StackOverflowError
+    REPRODUCED types-nested-array-stack-overflow

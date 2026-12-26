@@ -3,7 +3,7 @@ import JuliaLean.Proofs.base.indices.memory_safety_group2_common
 namespace JuliaLean.MemSafety.G2
 
 open JuliaLean JuliaLean.AbstractArrays
-/-! ## `base/loading.jl:46-65`: macOS `getattrlist` header -/
+/-! ## `base/loading.jl:52-71`: macOS `getattrlist` header -/
 
 def headerAccess (n : Nat) : List Access :=
   [⟨n, 9⟩, ⟨n, 10⟩, ⟨n, 11⟩, ⟨n, 12⟩]

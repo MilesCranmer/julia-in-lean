@@ -150,8 +150,8 @@ in digest order, with no delimiters. Every possible primitive failure schedule
 propagates the primitive error, preserves the requested prefix and performs
 all applicable unlock attempts; IOContext forwarding preserves stream identity.
 The sole input condition is the source NTuple field invariant.
-Julia source: base/loading.jl:114-138; base/strings/util.jl:1286-1291,1329-1334;
-base/strings/io.jl:42-54 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
+Julia source: base/loading.jl:120-144; base/strings/util.jl:1289-1294,1329-1334;
+base/strings/io.jl:42-54 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
 def PrintCorrect : Prop :=
   ∀ (kind : Kind) (hash : SHA kind.width) (io : JIO Nat Unit) (failures : List Nat),
     hash.bytes.length = kind.width →
@@ -164,7 +164,7 @@ of its6/8-byte String allocation yields OutOfMemoryError before any IO event;
 success retains the complete arbitrary primitive-error/cleanup contract.
 The expected prefix spelling and hexadecimal relation do not call the prefix
 builder, String copy or output implementation.
-Julia source: base/loading.jl:114-139; base/strings/basic.jl:257-263;
+Julia source: base/loading.jl:120-145; base/strings/basic.jl:257-263;
 base/strings/substring.jl:252-283; base/strings/io.jl:42-54. -/
 def ShowCorrect : Prop :=
   ∀ (allocation : Nat → JuliaLean.base.strings.string.StringAllocationOutcome)
@@ -214,8 +214,8 @@ the actual requested size propagates, without a successful-run premise or an
 assumed allocator correctness law. The only hypotheses restore the generated
 NTuple{20/32,UInt8} field invariant. Runtime allocation decisions at all sizes
 are quantified freely; the expected 40/64-byte request is mathematical.
-Julia source: base/loading.jl:114-137; base/strings/util.jl:1286-1291,1316-1327;
-base/strings/string.jl:184-185 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
+Julia source: base/loading.jl:120-143; base/strings/util.jl:1292-1297,1319-1330;
+base/strings/string.jl:166-167 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
 def StringCorrect : Prop :=
   ∀ (allocation : Nat → StringAllocationOutcome) (initial : Nat → JuliaLean.base.pointer.Byte)
       (n : Nat) (hash : SHA n),

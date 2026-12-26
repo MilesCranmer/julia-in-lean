@@ -1,0 +1,58 @@
+id: compiler-tl-sqsub-any-below-unionall
+title: "Any ⊑ T is false on the inference lattice for a UnionAll T that is equal to Any"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/typelattice.jl]
+functions: ["⊑(::AnyConditionalsLattice, a, b)"]
+summary: |
+  Any <: (Union{Int, S} where S) is true, but Any ⊑ (Union{Int, S} where S) is false on
+  typeinf_lattice: the conditional layer answers false for a === Any unless b === Any. The
+  optimizer lattice, which has no conditional layer, answers true. So a ⊑ T does not follow
+  from widenconst(a) <: T. This is what is left of compiler-tl-sqsub-widenconst-upper.
+likelihood: |
+  Very low. It needs a type that is equal to Any but is not Any itself, such as
+  Union{Int, S} where S, as an inferred type. The answer false is conservative. P3.
+maybe_intended: |
+  Yes, probably: the line is a "fast path for common cases" and such types are rare.
+reproducer: |
+  const CC = Base.Compiler
+  L = CC.typeinf_lattice(CC.NativeInterpreter())
+  T = Union{Int, S} where S
+  Any <: T, CC.:⊑(L, Any, T)  # (true, false)
+output:
+  release: |                          # 1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    Any <: T = true, T <: Any = true
+    typeinf: Any ⊑ T = false
+    optimizer: Any ⊑ T = true
+    REPRODUCED compiler-tl-sqsub-any-below-unionall
+  nightly: |                          # 1.15.0-DEV.1327 86e552f3f3ba17df775a83cca231da14efab6276
+    Any <: T = true, T <: Any = true
+    typeinf: Any ⊑ T = false
+    optimizer: Any ⊑ T = true
+    REPRODUCED compiler-tl-sqsub-any-below-unionall
+reproduced: {release: true, nightly: true}
+expected: |
+  For types a and b, a ⊑ b is a <: b.
+promised_by: |
+  widenconst "widens extended lattice element x to native Type representation"
+  (Compiler/src/typelattice.jl:730-734), so an element is below every supertype of its widening.
+cause: |
+  Compiler/src/typelattice.jl:423, `a === Any && return false`.
+possible_fix: |
+  Remove the line, or document that types equal to Any are not recognised.
+duplicates:
+  issues: []
+  queries: ["Any ⊑ UnionAll", "lattice Any fast path", "lattice Any UnionAll top", "Any subtype UnionAll lattice", "prs: Any ⊑ UnionAll", "prs: lattice Any fast path", "prs: lattice Any UnionAll top", "prs: Any subtype UnionAll lattice"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.typelattice.SqsubWidenconstUpperTypeinf
+  theorem: JuliaLean.Proofs.Compiler.src.typelattice.sqsubWidenconstUpperTypeinf_refuted
+covers: [compiler-tl-sqsub-widenconst-upper]
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    Any <: T = true, T <: Any = true
+    typeinf: Any ⊑ T = false
+    optimizer: Any ⊑ T = true
+    REPRODUCED compiler-tl-sqsub-any-below-unionall

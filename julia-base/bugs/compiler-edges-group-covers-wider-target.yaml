@@ -1,0 +1,83 @@
+id: compiler-edges-group-covers-wider-target
+title: "Cached code returns a stale result when flattening inference proofs drops a dispatch edge that a narrower lookup already lists"
+priority: P2
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/stmtinfo.jl]
+functions: ["_materialize_inference_edges!(edges::Vector{Any}, source::Union{Vector{Any},SimpleVector}, seen_proofs::IdSet{LocalInferenceProof}, standalone::IdDict{Any,Bool}, invokes::EdgeCacheIdDict)"]
+summary: |
+  A code instance on its own in an edge list is a dispatch edge. It checks that
+  every call with the whole signature of the target still finds that target. A
+  lookup group (n, atype, targets...) only checks calls with atype.
+  _materialize_inference_edges! marks the targets of a group as seen, so a
+  later dispatch edge to the same target is dropped. When the target is
+  compiled for a wider signature than atype, nothing checks the wider calls any
+  more. If a method that takes some of them is defined before the package is
+  loaded, the cached caller keeps the old answer.
+likelihood: |
+  Needs three things in one cached function: a call whose target is compiled
+  for a wider signature than the call (Base.@nospecializeinfer, or a signature
+  that inference widened), a wider call of the same target, and an inlined or
+  constant-propagated callee that leaves a local inference proof, since
+  otherwise the list is not flattened. The new method must also be defined
+  before the package is loaded. The result is wrong without any message.
+maybe_intended: |
+  No. The comment calls the dropped edge "identical". It is not when the target
+  has a wider signature than the lookup.
+reproducer: |
+  # see repro/compiler-edges-group-covers-wider-target.jl
+  # package CEGDep:
+  #   Base.@nospecializeinfer @noinline h(@nospecialize(x)) = 1
+  #   pick(flag, x) = flag ? sum(i -> i * x, 1:3) : "a"
+  # package CEGUse, precompiled for (Int, Ref{Any}):
+  #   narrow_first(x::Int, r) = (h(x), h(r[]), pick(true, x))
+  using CEGDep
+  @eval CEGDep h(x::String) = 2
+  using CEGUse
+  CEGUse.narrow_first(1, Ref{Any}("a"))[2]    # 1
+output:
+  release: |                          # Julia 1.13.4
+    h("a") = 2
+    h(r[]) in the cached callers: (noproof = 1, narrow_first = 1, wide_first = 1)
+    REPRODUCED compiler-edges-group-covers-wider-target
+  nightly: |                          # 1.15.0-DEV.1444 fde6b21ac586989298989da029d63d1825c4ae6a
+    h("a") = 2
+    h(r[]) in the cached callers: (noproof = 2, narrow_first = 1, wide_first = 2)
+    REPRODUCED compiler-edges-group-covers-wider-target
+reproduced: {release: true, nightly: true}
+expected: |
+  2, which is what h("a") returns, and what the same caller returns without the
+  call of pick or with the two calls of h the other way round.
+promised_by: |
+  The comment at Compiler/src/stmtinfo.jl:120-122 (an identical standalone edge
+  can be omitted), and the invalidation of code whose dispatch changed.
+cause: |
+  The loop at Compiler/src/stmtinfo.jl:129-136 sets standalone[target] = false
+  for every target of a group without comparing atype with the signature of the
+  target. Lean:
+  JuliaLean.Proofs.Compiler.src.stmtinfo.materializeKeepsDispatch_refuted.
+  The flattening came with JuliaLang/julia#62359. On 1.12 and 1.13 all three
+  callers are stale, for another reason: the edge lists are complete there, and
+  the verifier accepts them. On 1.13 that fits
+  compiler-reinfer-promote-wider-instance.
+possible_fix: |
+  Mark a target of a group as seen only when the group covers it, that is when
+  it is a MethodInstance or CodeInstance whose specTypes <: atype.
+duplicates:
+  issues:
+    - {number: 66076, state: open, relation: duplicate}
+    - {number: 62359, relation: related}
+    - {number: 63689, relation: related}
+    - {number: 64244, relation: related}
+  queries: ["_materialize_inference_edges", "materialize_inference_edges", "LocalInferenceProof", "stale code nospecializeinfer invalidation", "missing edge standalone dispatch precompile stale", "prs: the same queries"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.stmtinfo.MaterializeKeepsDispatch
+  theorem: JuliaLean.Proofs.Compiler.src.stmtinfo.materializeKeepsDispatch_refuted
+covers: [compiler-edges-group-covers-wider-target]
+current:
+  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  reproduced: true
+  output: |
+    h("a") = 2
+    h(r[]) in the cached callers: (noproof = 2, narrow_first = 1, wide_first = 2)
+    REPRODUCED compiler-edges-group-covers-wider-target

@@ -14,8 +14,8 @@ def observe {E W A : Type} (action : ObservationM E W A) (world : W) :
 /-- Observe one arbitrary action and retain its input world, outcome and output
 world. This instrumentation changes neither the action nor its error/divergence;
 the caller cannot forge records because it receives only W.
-Julia source: base/loading.jl:767-780 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027. -/
--- Source: base/loading.jl:767-780 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+-- Source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
 --     pkg_uuid = explicit_project_deps_get(project_file, name)

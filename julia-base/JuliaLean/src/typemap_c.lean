@@ -23,32 +23,32 @@ def maxMethlistCount : Nat := 6
 
 /-- Operations from `subtype.c` used by `typemap.c` and `gf.c` (extending `Ops` from `jltypes.c`). -/
 structure GfOps extends Ops where
-  /-- `jl_type_morespecific(a, b)` (`src/subtype.c:7697-7708`). -/
+  /-- `jl_type_morespecific(a, b)` (`src/subtype.c:7864-7875`). -/
   typeMorespecific : Val → Val → CM Bool
-  /-- `jl_type_intersection_env_s(a, b, penv, &issubty)` (`src/subtype.c:6628-6738`);
+  /-- `jl_type_intersection_env_s(a, b, penv, &issubty)` (`src/subtype.c:6789-6899`);
   `withEnv` is `penv != NULL`, returning `(ti, env, issubty)`. -/
   typeIntersectionEnvS : Val → Val → Bool → CM (Val × List Val × Bool)
-  /-- `jl_subtype_matching(a, b, penv)` (`src/subtype.c:6761-6782`);
+  /-- `jl_subtype_matching(a, b, penv)` (`src/subtype.c:6922-6943`);
   `withEnv` is `penv != NULL`, returning `(matched, env)`. -/
   subtypeMatching : Val → Val → Bool → CM (Bool × List Val)
-  /-- `jl_isa(x, t)` (`src/subtype.c:4253-4309`). -/
+  /-- `jl_isa(x, t)` (`src/subtype.c:4344-4407`). -/
   isa : Val → Val → CM Bool
-  /-- `jl_is_typeofbottom_param(t)` (`src/subtype.c:7414-7432`). -/
+  /-- `jl_is_typeofbottom_param(t)` (`src/subtype.c:7581-7599`). -/
   isTypeofbottomParam : Val → CM Bool
-  /-- `jl_obviously_unequal(a, b)` (`src/subtype.c:640-726`). -/
+  /-- `jl_obviously_unequal(a, b)` (`src/subtype.c:644-726`). -/
   obviouslyUnequal : Val → Val → CM Bool
 
-/-- `jl_type_intersection_env(a, b, penv)` (`src/subtype.c:6740-6743`). -/
+/-- `jl_type_intersection_env(a, b, penv)` (`src/subtype.c:6901-6904`). -/
 def GfOps.typeIntersectionEnv (ops : GfOps) (a b : Val) : CM (Val × List Val) := do
   let (ti, env, _) ← ops.typeIntersectionEnvS a b true
   return (ti, env)
 
-/-- `jl_type_intersection(a, b)` (`src/subtype.c:6745-6748`). -/
+/-- `jl_type_intersection(a, b)` (`src/subtype.c:6906-6909`). -/
 def GfOps.typeIntersection (ops : GfOps) (a b : Val) : CM Val := do
   let (ti, _, _) ← ops.typeIntersectionEnvS a b false
   return ti
 
-/-- Built-in `Core` `TypeName`s (`src/jltypes.c:3592-3803`), used as fallback when not listed in `T.names`. -/
+/-- Built-in `Core` `TypeName`s (`src/jltypes.c:4398-4608`), used as fallback when not listed in `T.names`. -/
 def builtinTypeNames : List TypeName :=
   [ { name := "Core.Any", abstract := true, mutable := false, wrapper := anyType, super := none }
   , { name := "Core.AnyType", abstract := true, mutable := false, wrapper := anytypeType, super := some anyType }
@@ -65,7 +65,7 @@ def builtinTypeNames : List TypeName :=
   , { name := "Core.Tuple", abstract := false, mutable := false, wrapper := anytupleType, super := some anyType }
   ]
 
-/-- Built-in `Layout`s for the kind datatypes (`src/jltypes.c:3601-3795`). -/
+/-- Built-in `Layout`s for the kind datatypes (`src/jltypes.c:4407-4600`). -/
 def builtinLayouts : List Layout :=
   [ { dt := typeofbottomType, isbits := true, singleton := true, concreteSubtype := true }
   , { dt := datatypeType, isbits := false, singleton := false, concreteSubtype := true }
@@ -87,12 +87,12 @@ def withBuiltinTypes (T : Types) : Types :=
 def typenameOf (T : Types) (name : String) : CM TypeName :=
   (withBuiltinTypes T).typename name
 
-/-- `jl_type_type` (`Type{T} where T`, `src/jltypes.c:3770-3774`). -/
+/-- `jl_type_type` (`Type{T} where T`, `src/jltypes.c:4575-4579`). -/
 def mkTypeType : CM Val := do
   let id ← freshId
   return .unionall id "T" .bottom anyType (.typeeq (.typevar id "T" .bottom anyType))
 
-/-- `jl_is_dispatch_tupletype` (`dt->isdispatchtuple`, `src/julia.h:2123-2126`, `src/jltypes.c:2096-2120`). -/
+/-- `jl_is_dispatch_tupletype` (`dt->isdispatchtuple`, `src/julia.h:2136-2139`, `src/jltypes.c:2779-2803`). -/
 def isDispatchTupletype (T : Types) (v : Val) : CM Bool := do
   let T := withBuiltinTypes T
   match v with
@@ -116,7 +116,7 @@ def isDispatchTupletype (T : Types) (v : Val) : CM Bool := do
     return true
   | _ => return false
 
-/-- `jl_datatype_compute_super` (`src/jltypes.c:3407-3439`). -/
+/-- `jl_datatype_compute_super` (`src/jltypes.c:4169-4233`). -/
 def datatypeComputeSuper (n : Nat) (T : Types) (ops : Ops) (ndt : Val) : CM (Option Val) := do
   let T := withBuiltinTypes T
   if ndt == anyType then return some anyType
@@ -140,10 +140,9 @@ inductive MtKey where
   | val (v : Val)
   deriving Repr, BEq, Inhabited
 
-/-- `jl_typemap_entry_t` (`src/julia.h:1024-1041`). -/
+/-- `jl_typemap_entry_t` (`src/julia.h:1042-1058`). -/
 structure TypemapEntry where
   sig : Val
-  simplesig : Option Val := none
   guardsigs : List Val := []
   minWorld : Nat
   maxWorld : Nat
@@ -154,7 +153,7 @@ structure TypemapEntry where
   va : Bool
   deriving Repr, BEq, Inhabited
 
-/-- `jl_typemap_t` (`src/julia.h:293`, `src/julia.h:1044-1059`) and `mtcache` (`Memory{Any}`, `src/typemap.c:331-339`). -/
+/-- `jl_typemap_t` (`src/julia.h:292`, `src/julia.h:1061-1076`) and `mtcache` (`Memory{Any}`, `src/typemap.c:370-378`). -/
 inductive Typemap where
   /-- A linked list of `jl_typemap_entry_t` (`jl_nothing` is `[]`). -/
   | entries (es : List TypemapEntry)
@@ -166,7 +165,7 @@ inductive Typemap where
   | memory (pairs : List (MtKey × Typemap))
   deriving Repr, Inhabited
 
-/-- `struct jl_typemap_assoc` (`src/julia_internal.h:1975-1981`). -/
+/-- `struct jl_typemap_assoc` (`src/julia_internal.h:2496-2502`). -/
 structure TypemapAssoc where
   types : Val
   world : Nat
@@ -174,7 +173,7 @@ structure TypemapAssoc where
   env : Option (List Val) := none
   deriving Repr, Inhabited
 
-/-- `struct typemap_intersection_env` (`src/julia_internal.h:2010-2027`). -/
+/-- `struct typemap_intersection_env` (`src/julia_internal.h:2531-2548`). -/
 structure TypemapIntersectionEnv where
   type : Val
   va : Option Val
@@ -190,7 +189,7 @@ structure TypemapIntersectionEnv where
 
 /-- `jl_is_any`: compute whether the specificity of this type is equivalent to `Any` in the sort order.
 
-Julia source: src/typemap.c:19-24 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:19-24 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_is_any(jl_value_t *t1)
 {
@@ -208,23 +207,100 @@ def jlIsAny (n : Nat) (t1 : Val) : CM Bool :=
     | .typevar _ _ _ ub => jlIsAny n ub
     | _ => pure (t1 == anyType)
 
-/-- `jl_type_extract_name`: returns the `TypeName` name string, or `none` for `NULL`.
+/-- `jl_typename_super(dt->name)`: the declared supertype, or `none` while the definition is in
+progress. `Any` is its own supertype.
 
-Julia source: src/typemap.c:26-67 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/julia_internal.h:1065-1069 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-static jl_value_t *jl_type_extract_name(jl_value_t *t1 JL_PROPAGATES_ROOT, int invariant) JL_NOTSAFEPOINT
+STATIC_INLINE jl_datatype_t *jl_typename_super(jl_typename_t *tn JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
+{
+    jl_value_t *wrapper = tn->wrapper;
+    return wrapper == NULL ? NULL : jl_atomic_load_relaxed(&((jl_datatype_t*)jl_unwrap_unionall(wrapper))->super);
+}
+```
+-/
+def typenameSuper? (T : Types) (dt : Val) : CM (Option Val) := do
+  if dt == anyType then return some anyType
+  return (← typenameOf T (dt.name?.getD "")).super
+
+/-- `jl_type_extract_lb_name`: the typename that every type above `lb` is filed under, or on whose
+supertype chain it is filed; `none` for `NULL`.
+
+Julia source: src/typemap.c:31-50 @ fde6b21ac586989298989da029d63d1825c4ae6a
+```julia
+static jl_value_t *jl_type_extract_lb_name(jl_value_t *lb JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
+{
+    lb = jl_unwrap_unionall(lb);
+    if (lb == jl_bottom_type)
+        return (jl_value_t*)jl_typeofbottom_type->name;
+    if (jl_is_typevar(lb))
+        return jl_type_extract_lb_name(((jl_tvar_t*)lb)->lb);
+    if (jl_is_uniontype(lb)) {
+        jl_value_t *tn1 = jl_type_extract_lb_name(((jl_uniontype_t*)lb)->a);
+        jl_value_t *tn2 = jl_type_extract_lb_name(((jl_uniontype_t*)lb)->b);
+        if (tn1 == (jl_value_t*)jl_typeofbottom_type->name)
+            return tn2;
+        if (tn2 == (jl_value_t*)jl_typeofbottom_type->name || tn1 == tn2)
+            return tn1;
+        return NULL;
+    }
+    if (jl_is_datatype(lb) && !jl_is_kind(lb) && !jl_is_some_Type(lb))
+        return (jl_value_t*)((jl_datatype_t*)lb)->name;
+    return NULL;
+}
+```
+-/
+def jlTypeExtractLbName (n : Nat) (lb : Val) : CM (Option String) :=
+  match n with
+  | 0 => outOfBudget
+  | n + 1 => do
+    let lb := lb.unwrapUnionall
+    if lb == .bottom then return some "Core.TypeofBottom"
+    match lb with
+    | .typevar _ _ lb' _ => jlTypeExtractLbName n lb'
+    | .union a b =>
+      let tn1 ← jlTypeExtractLbName n a
+      let tn2 ← jlTypeExtractLbName n b
+      if tn1 == some "Core.TypeofBottom" then return tn2
+      if tn2 == some "Core.TypeofBottom" || tn1 == tn2 then return tn1
+      return none
+    | .datatype name _ => return if isKind lb then none else some name
+    | _ => return none
+
+/-- `jl_type_extract_name`: returns the `TypeName` name string, or `none` for `NULL`, and `*precise`
+when the caller starts it at 1.
+
+Julia source: src/typemap.c:57-119 @ fde6b21ac586989298989da029d63d1825c4ae6a
+```julia
+static jl_value_t *jl_type_extract_name(jl_value_t *t1 JL_PROPAGATES_ROOT, int invariant, int for_lookup, int *precise) JL_NOTSAFEPOINT
 {
     if (jl_is_unionall(t1))
         t1 = jl_unwrap_unionall(t1);
     if (jl_is_vararg(t1)) {
-        return jl_type_extract_name(jl_unwrap_vararg(t1), invariant);
+        return jl_type_extract_name(jl_unwrap_vararg(t1), invariant, for_lookup, precise);
     }
     else if (t1 == jl_bottom_type || (invariant && jl_is_typeofbottom_param(t1))) {
         // file all spellings to Type{Union{}} in the same bucket, then walk to the other type buckets from there
         return (jl_value_t*)jl_typeofbottom_type->name;
     }
     else if (jl_is_typevar(t1)) {
-        return jl_type_extract_name(((jl_tvar_t*)t1)->ub, 0);
+        jl_tvar_t *tv = (jl_tvar_t*)t1;
+        if (for_lookup && invariant) {
+            // `T` is named from below, by its lower bound, and exactly so, wherever that
+            // bound has a name; `ub` names it from above, and a union there names nothing.
+            // Subtyping ignores `lb` in covariant position, insertion files by `ub`, and so
+            // must an exact lookup (which examines only the insertion bucket).
+            jl_value_t *name = jl_type_extract_lb_name(tv->lb);
+            if (name != NULL && name != (jl_value_t*)jl_typeofbottom_type->name)
+                return name;
+        }
+        jl_value_t *name = jl_type_extract_name(tv->ub, 0, for_lookup, precise);
+        // as a `Type{T}` parameter, a `T` bounded by a kind or wrapper (whose name folds to
+        // `AnyType`) may also be a `Type{...}`, `TypeEgal{...}` or kind object, which is filed
+        // under its own name rather than an ancestor's
+        if (invariant && name == (jl_value_t*)jl_anytype_type->name)
+            *precise = 0;
+        return name;
     }
     else if (jl_is_some_Type(t1)) {
         // invariantly this is the wrapper's own name; covariantly the key must lie on
@@ -235,6 +311,8 @@ static jl_value_t *jl_type_extract_name(jl_value_t *t1 JL_PROPAGATES_ROOT, int i
     }
     else if (jl_is_datatype(t1)) {
         jl_datatype_t *dt = (jl_datatype_t*)t1;
+        if (!invariant && dt->name->abstract)
+            *precise = 0; // covariantly, the subtypes of an abstract type are filed under their own names
         if (jl_is_kind(t1) && !invariant)
             return (jl_value_t*)jl_anytype_type->name;
         // `AnyType == Type`, and every `TypeEq{...}` spelling of it is filed under its
@@ -245,154 +323,81 @@ static jl_value_t *jl_type_extract_name(jl_value_t *t1 JL_PROPAGATES_ROOT, int i
     }
     else if (jl_is_uniontype(t1)) {
         jl_uniontype_t *u1 = (jl_uniontype_t*)t1;
-        jl_value_t *tn1 = jl_type_extract_name(u1->a, invariant);
-        jl_value_t *tn2 = jl_type_extract_name(u1->b, invariant);
-        if (tn1 == tn2)
-            return tn1;
+        jl_value_t *tn1 = jl_type_extract_name(u1->a, invariant, for_lookup, precise);
+        jl_value_t *tn2 = jl_type_extract_name(u1->b, invariant, for_lookup, precise);
         // TODO: if invariant is false, instead find the nearest common ancestor
-        return NULL;
+        if (tn1 != tn2) {
+            *precise = 0;
+            return NULL;
+        }
+        return tn1;
     }
+    *precise = 0;
     return NULL;
 }
 ```
 -/
-def jlTypeExtractName (n : Nat) (ops : GfOps) (t1 : Val) (invariant : Bool) : CM (Option String) :=
+def jlTypeExtractName (n : Nat) (T : Types) (ops : GfOps) (t1 : Val) (invariant forLookup : Bool) :
+    CM (Option String × Bool) :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
     let t1 := if t1.isUnionall then t1.unwrapUnionall else t1
     if t1.isVararg then
-      jlTypeExtractName n ops t1.unwrapVararg invariant
+      jlTypeExtractName n T ops t1.unwrapVararg invariant forLookup
     else
       let isBotParam ← if invariant then ops.isTypeofbottomParam t1 else pure false
       if t1 == .bottom || isBotParam then
         -- file all spellings to Type{Union{}} in the same bucket, then walk to the other type buckets from there
-        return some "Core.TypeofBottom"
-      else if let .typevar _ _ _ ub := t1 then
-        jlTypeExtractName n ops ub false
+        return (some "Core.TypeofBottom", true)
+      else if let .typevar _ _ lb ub := t1 then
+        if forLookup && invariant then
+          -- `T` is named from below, by its lower bound, and exactly so, wherever that
+          -- bound has a name; `ub` names it from above, and a union there names nothing.
+          let name ← jlTypeExtractLbName n lb
+          if name.isSome && name != some "Core.TypeofBottom" then
+            return (name, true)
+        let (name, precise) ← jlTypeExtractName n T ops ub false forLookup
+        -- as a `Type{T}` parameter, a `T` bounded by a kind or wrapper (whose name folds to
+        -- `AnyType`) may also be a `Type{...}`, `TypeEgal{...}` or kind object, which is filed
+        -- under its own name rather than an ancestor's
+        return (name, precise && !(invariant && name == some "Core.AnyType"))
       else if t1.isSomeType then
         -- invariantly this is the wrapper's own name; covariantly the key must lie on
         -- both the `typeof(arg)` and the wrapper supertype chains, which meet at `AnyType`
         if invariant then
-          return some (if t1.isTypeeq then "Core.TypeEq" else "Core.TypeEgal")
-        return some "Core.AnyType"
+          return (some (if t1.isTypeeq then "Core.TypeEq" else "Core.TypeEgal"), true)
+        return (some "Core.AnyType", true)
       else if let .datatype dtName _ := t1 then
+        -- covariantly, the subtypes of an abstract type are filed under their own names
+        let precise ← if invariant then pure true else pure !(← typenameOf T dtName).abstract
         if isKind t1 && !invariant then
-          return some "Core.AnyType"
+          return (some "Core.AnyType", precise)
         -- `AnyType == Type`, and every `TypeEq{...}` spelling of it is filed under its
         -- subtype `TypeEq`, so give it that name invariantly
         if t1 == anytypeType && invariant then
-          return some "Core.TypeEq"
-        return some dtName
+          return (some "Core.TypeEq", precise)
+        return (some dtName, precise)
       else if let .union u1a u1b := t1 then
-        let tn1 ← jlTypeExtractName n ops u1a invariant
-        let tn2 ← jlTypeExtractName n ops u1b invariant
-        if tn1 == tn2 then
-          return tn1
-        return none
+        let (tn1, p1) ← jlTypeExtractName n T ops u1a invariant forLookup
+        let (tn2, p2) ← jlTypeExtractName n T ops u1b invariant forLookup
+        if tn1 != tn2 then
+          return (none, false)
+        return (tn1, p1 && p2)
       else
-        return none
-
-/-- `jl_type_extract_name_precise`: return `false` if the name extracted above is an over-approximation
-(such that intersection also needs to consider the subtypes).
-
-Julia source: src/typemap.c:71-115 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
-```julia
-static int jl_type_extract_name_precise(jl_value_t *t1, int invariant)
-{
-    if (jl_is_unionall(t1))
-        t1 = jl_unwrap_unionall(t1);
-    if (jl_is_vararg(t1)) {
-        return jl_type_extract_name_precise(jl_unwrap_vararg(t1), invariant);
-    }
-    else if (invariant && jl_is_typeofbottom_param(t1)) {
-        return 1; // the `TypeofBottom` name holds every spelling of `Type{typeof(Union{})}`
-    }
-    else if (jl_is_typevar(t1)) {
-        jl_value_t *ub = ((jl_tvar_t*)t1)->ub;
-        // as a `Type{T}` parameter, a `T` bounded by a kind or wrapper (whose name
-        // `jl_type_extract_name` folds to `AnyType`) may also be a `Type{...}`, `TypeEgal{...}`
-        // or kind object, which is filed under its own name rather than an ancestor's
-        if (invariant && jl_type_extract_name(ub, 0) == (jl_value_t*)jl_anytype_type->name)
-            return 0;
-        return jl_type_extract_name_precise(ub, 0);
-    }
-    else if (jl_is_some_Type(t1)) {
-        return 1;
-    }
-    else if (t1 == jl_bottom_type || t1 == (jl_value_t*)jl_typeofbottom_type) {
-        return 1;
-    }
-    else if (jl_is_datatype(t1)) {
-        jl_datatype_t *dt = (jl_datatype_t*)t1;
-        if (invariant || !dt->name->abstract)
-            return 1;
-        return 0;
-    }
-    else if (jl_is_uniontype(t1)) {
-        jl_uniontype_t *u1 = (jl_uniontype_t*)t1;
-        if (!jl_type_extract_name_precise(u1->a, invariant))
-            return 0;
-        if (!jl_type_extract_name_precise(u1->b, invariant))
-            return 0;
-        jl_value_t *tn1 = jl_type_extract_name(u1->a, invariant);
-        jl_value_t *tn2 = jl_type_extract_name(u1->b, invariant);
-        if (tn1 == tn2)
-            return 1;
-        return 0;
-    }
-    return 1;
-}
-```
--/
-def jlTypeExtractNamePrecise (n : Nat) (T : Types) (ops : GfOps) (t1 : Val) (invariant : Bool) :
-    CM Bool :=
-  match n with
-  | 0 => outOfBudget
-  | n + 1 => do
-    let t1 := if t1.isUnionall then t1.unwrapUnionall else t1
-    if t1.isVararg then
-      jlTypeExtractNamePrecise n T ops t1.unwrapVararg invariant
-    else
-      let isBotParam ← if invariant then ops.isTypeofbottomParam t1 else pure false
-      if isBotParam then
-        return true -- the `TypeofBottom` name holds every spelling of `Type{typeof(Union{})}`
-      else if let .typevar _ _ _ ub := t1 then
-        -- as a `Type{T}` parameter, a `T` bounded by a kind or wrapper (whose name
-        -- `jl_type_extract_name` folds to `AnyType`) may also be a `Type{...}`, `TypeEgal{...}`
-        -- or kind object, which is filed under its own name rather than an ancestor's
-        if invariant then
-          if (← jlTypeExtractName n ops ub false) == some "Core.AnyType" then
-            return false
-        jlTypeExtractNamePrecise n T ops ub false
-      else if t1.isSomeType then
-        return true
-      else if t1 == .bottom || t1 == typeofbottomType then
-        return true
-      else if let .datatype dtName _ := t1 then
-        if invariant then return true
-        let tn ← typenameOf T dtName
-        return !tn.abstract
-      else if let .union u1a u1b := t1 then
-        if !(← jlTypeExtractNamePrecise n T ops u1a invariant) then
-          return false
-        if !(← jlTypeExtractNamePrecise n T ops u1b invariant) then
-          return false
-        let tn1 ← jlTypeExtractName n ops u1a invariant
-        let tn2 ← jlTypeExtractName n ops u1b invariant
-        return tn1 == tn2
-      else
-        return true
+        return (none, false)
 
 /-- `jl_parameter_includes_bottom`: return whether `Type{Union{}}` is a subtype of `Type{t1}`
 (which may have free typevars).
 
-Julia source: src/typemap.c:118-127 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:122-133 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_parameter_includes_bottom(jl_value_t *t1)
 {
-    if (jl_is_typevar(t1) || t1 == jl_bottom_type)
+    if (t1 == jl_bottom_type)
         return 1;
+    else if (jl_is_typevar(t1)) // `Union{}` lies below every upper bound; only the lower bound can forbid it
+        return jl_parameter_includes_bottom(((jl_tvar_t*)t1)->lb);
     else if (jl_is_uniontype(t1)) {
         jl_uniontype_t *u1 = (jl_uniontype_t*)t1;
         return jl_parameter_includes_bottom(u1->a) && jl_parameter_includes_bottom(u1->b);
@@ -405,8 +410,11 @@ def jlParameterIncludesBottom (n : Nat) (t1 : Val) : CM Bool :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
-    if t1.isTypevar || t1 == .bottom then
+    if t1 == .bottom then
       return true
+    else if let .typevar _ _ lb _ := t1 then
+      -- `Union{}` lies below every upper bound; only the lower bound can forbid it
+      jlParameterIncludesBottom n lb
     else if let .union a b := t1 then
       if !(← jlParameterIncludesBottom n a) then return false
       jlParameterIncludesBottom n b
@@ -415,7 +423,7 @@ def jlParameterIncludesBottom (n : Nat) (t1 : Val) : CM Bool :=
 
 /-- `sig_match_by_type_leaf`
 
-Julia source: src/typemap.c:132-144 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:138-150 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int sig_match_by_type_leaf(jl_value_t **types, jl_tupletype_t *sig, size_t n) JL_CANSAFEPOINT
 {
@@ -423,8 +431,8 @@ static int sig_match_by_type_leaf(jl_value_t **types, jl_tupletype_t *sig, size_
     for (i = 0; i < n; i++) {
         jl_value_t *decl = jl_tparam(sig, i);
         jl_value_t *a = types[i];
-        if (jl_is_some_Type(a)) // decl is not Type, because it wouldn't be leafsig
-            a = jl_typeof(jl_some_Type_T(a));
+        if (jl_is_typeegal(a)) // decl is not Type, because it wouldn't be leafsig
+            a = jl_typeof(jl_typeegal_T(a));
         if (!jl_types_equal(a, decl))
             return 0;
     }
@@ -437,14 +445,14 @@ def sigMatchByTypeLeaf (ops : GfOps) (types : List Val) (sig : Val) (len : Nat) 
   for i in [0:len] do
     let decl := sigParams[i]!
     let a := types[i]!
-    let a := if a.isSomeType then typeOf a.someTypeT else a
+    let a := if a.isTypeegal then typeOf a.someTypeT else a
     if !(← ops.typesEqual a decl) then
       return false
   return true
 
 /-- `jl_subtype_anytype`: returns `true` if every value of type `a` is itself a type (i.e., `a <: AnyType`).
 
-Julia source: src/typemap.c:147-165 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:153-171 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_subtype_anytype(jl_value_t *a) JL_NOTSAFEPOINT
 {
@@ -486,12 +494,13 @@ def jlSubtypeAnytype (n : Nat) (a : Val) : CM Bool :=
 
 /-- `sig_match_by_type_simple`
 
-Julia source: src/typemap.c:167-227 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:173-246 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int sig_match_by_type_simple(jl_value_t **types, size_t n, jl_tupletype_t *sig, size_t lensig, int va) JL_CANSAFEPOINT
 {
     size_t i;
     if (va) lensig -= 1;
+    size_t first = lensig; // the first slot left to the second pass, if any
     for (i = 0; i < lensig; i++) {
         jl_value_t *decl = jl_tparam(sig, i);
         jl_value_t *a = types[i];
@@ -519,14 +528,26 @@ static int sig_match_by_type_simple(jl_value_t **types, size_t n, jl_tupletype_t
             if (!jl_subtype_anytype(a))
                 return 0;
         }
+        else if (!jl_is_concrete_type(decl)) {
+            // tested by subtyping in the second pass, once the cheaper slots have passed
+            if (first == lensig)
+                first = i;
+        }
         else {
-            assert(jl_is_concrete_type(decl));
-            if (jl_is_some_Type(a)) { // decl is not TypeEq/TypeEgal or AnyType, because it would be caught above, so it must be concrete
-                a = jl_typeof(jl_some_Type_T(a));
-            }
+            // decl is concrete here, and of the two wrappers only `TypeEgal{T}` is a subtype of the
+            // kind `typeof(T)` (`Type{Int} <: DataType` is false)
+            if (jl_is_typeegal(a))
+                a = jl_typeof(jl_typeegal_T(a));
             if (!jl_types_equal(a, decl))
                 return 0;
         }
+    }
+    for (size_t j = first; j < lensig; j++) {
+        jl_value_t *decl = jl_tparam(sig, j);
+        if (!jl_is_typeeq(decl) && !jl_is_typeegal(decl) && decl != (jl_value_t*)jl_any_type &&
+                decl != (jl_value_t*)jl_anytype_type && !jl_is_concrete_type(decl) &&
+                !jl_subtype(types[j], decl))
+            return 0;
     }
     if (va) {
         jl_value_t *decl = jl_tparam(sig, i);
@@ -556,6 +577,7 @@ def sigMatchByTypeSimple (n : Nat) (T : Types) (ops : GfOps) (types : List Val) 
   let T := withBuiltinTypes T
   let sigParams := sig.params
   let checkLen := if va then lensig - 1 else lensig
+  let mut first := checkLen -- the first slot left to the second pass, if any
   for i in [0:checkLen] do
     let decl := sigParams[i]!
     let a := types[i]!
@@ -579,9 +601,20 @@ def sigMatchByTypeSimple (n : Nat) (T : Types) (ops : GfOps) (types : List Val) 
     else if decl == anytypeType then
       if !(← jlSubtypeAnytype n a) then
         return false
+    else if !(← isConcreteType T decl) then
+      -- tested by subtyping in the second pass, once the cheaper slots have passed
+      if first == checkLen then
+        first := i
     else
-      let a := if a.isSomeType then typeOf a.someTypeT else a
+      -- decl is concrete here, and of the two wrappers only `TypeEgal{T}` is a subtype of the
+      -- kind `typeof(T)` (`Type{Int} <: DataType` is false)
+      let a := if a.isTypeegal then typeOf a.someTypeT else a
       if !(← ops.typesEqual a decl) then
+        return false
+  for j in [first:checkLen] do
+    let decl := sigParams[j]!
+    if !decl.isSomeType && decl != anyType && decl != anytypeType && !(← isConcreteType T decl) then
+      if !(← ops.subtype types[j]! decl) then
         return false
   if va then
     let decl := sigParams[checkLen]!
@@ -601,7 +634,7 @@ def sigMatchByTypeSimple (n : Nat) (T : Types) (ops : GfOps) (types : List Val) 
 
 /-- `is_cache_leaf`
 
-Julia source: src/typemap.c:324-329 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:353-358 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int is_cache_leaf(jl_value_t *ty, int tparam)
 {
@@ -620,17 +653,33 @@ def isCacheLeaf (T : Types) (ty : Val) (tparam : Bool) : CM Bool := do
     return false
   return tparam || !isKind ty
 
+/-- `leaf_doublesplit`: the second-level key for a leaf type `ty` filed under `name`, or `none`.
+
+Julia source: src/typemap.c:363-368 @ fde6b21ac586989298989da029d63d1825c4ae6a
+```julia
+static jl_value_t *leaf_doublesplit(jl_typename_t *name, jl_value_t *ty JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
+{
+    if (jl_is_datatype(name->wrapper) && name != jl_tuple_typename)
+        return NULL;
+    return ty;
+}
+```
+-/
+def leafDoublesplit (name : TypeName) (ty : Val) : Option Val :=
+  if name.wrapper.isDatatype && name.name != tupleName then none else some ty
+
 /-- `mtcache_eq`
 
-Julia source: src/typemap.c:348-355 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:394-402 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-static int mtcache_eq(size_t p, const void *key, jl_value_t *data, uint_t hv) JL_NOTSAFEPOINT
+static int mtcache_eq(size_t p, const void *key, jl_value_t *cache, uint_t hv) JL_NOTSAFEPOINT
 {
+    const mtcache_key_t *mk = (const mtcache_key_t*)key;
     size_t ki = MTCACHE_KEY_SLOT(p);
-    if (ki >= ((jl_genericmemory_t*)data)->length)
+    if (ki >= mk->len)
         return 0; // OOB access, probably due to a data race
-    jl_value_t *k = jl_genericmemory_ptr_ref(data, ki);
-    return k != NULL && jl_egal(k, (jl_value_t*)key);
+    jl_value_t *k = jl_atomic_load_relaxed(&mk->data[ki]);
+    return k != NULL && jl_egal(k, mk->ty);
 }
 ```
 -/
@@ -642,7 +691,7 @@ def mtcacheEq (n : Nat) (T : Types) (k key : MtKey) : CM Bool :=
 
 /-- `mtcache_hash_peek`: returns the index of `ty` in `cache`, or `none` (`-1`).
 
-Julia source: src/typemap.c:357-366 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:411-425 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static ssize_t mtcache_hash_peek(jl_genericmemory_t *cache JL_PROPAGATES_ROOT, jl_value_t *ty) JL_NOTSAFEPOINT
 {
@@ -650,9 +699,14 @@ static ssize_t mtcache_hash_peek(jl_genericmemory_t *cache JL_PROPAGATES_ROOT, j
         return -1;
     jl_genericmemory_t *idxs = (jl_genericmemory_t*)jl_genericmemory_ptr_ref(cache, 0); // acquire
     JL_GC_PROMISE_ROOTED(idxs);
-    // mtcache_eq does not safepoint, so this lookup is safe from JL_NOTSAFEPOINT callers
-    ssize_t jl_smallintset_lookup(jl_genericmemory_t *cache, smallintset_eq eq JL_NOTSAFEPOINT, const void *key, jl_value_t *data, uint_t hv, int pop) JL_NOTSAFEPOINT;
-    return jl_smallintset_lookup(idxs, mtcache_eq, ty, (jl_value_t*)cache, (uint_t)jl_object_id(ty), 0);
+    assert(ty != NULL);
+    mtcache_key_t key = {ty, (_Atomic(jl_value_t*)*)cache->ptr, cache->length};
+    uintptr_t tag = jl_typetagof(ty);
+    uint_t hv = (uint_t)jl_object_id_(tag, ty);
+    // TypeName keys are compared by identity
+    if (tag == (uintptr_t)jl_typename_type)
+        return smallintset_lookup_(idxs, mtcache_eq_id, &key, (jl_value_t*)cache, hv, 0);
+    return smallintset_lookup_(idxs, mtcache_eq, &key, (jl_value_t*)cache, hv, 0);
 }
 ```
 -/
@@ -667,7 +721,7 @@ def mtcacheHashPeek (n : Nat) (T : Types) (cache : List (MtKey × Typemap)) (ty 
 
 /-- `mtcache_hash_insert`
 
-Julia source: src/typemap.c:378-387 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:437-446 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static void mtcache_hash_insert(_Atomic(jl_genericmemory_t*) *pcache, jl_value_t *parent, jl_value_t *key, jl_typemap_t *val) JL_CANSAFEPOINT
 {
@@ -687,7 +741,7 @@ def mtcacheHashInsert (cache : List (MtKey × Typemap)) (key : MtKey) (val : Typ
 
 /-- `mtcache_hash_lookup`
 
-Julia source: src/typemap.c:389-396 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:448-455 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_typemap_t *mtcache_hash_lookup(jl_genericmemory_t *cache JL_PROPAGATES_ROOT, jl_value_t *ty) JL_NOTSAFEPOINT
 {
@@ -708,7 +762,7 @@ def mtcacheHashLookup (n : Nat) (T : Types) (cache : List (MtKey × Typemap)) (t
 mutual
 /-- `jl_typemap_memory_visitor`
 
-Julia source: src/typemap.c:400-419 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:459-478 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_typemap_memory_visitor(jl_genericmemory_t *a, jl_typemap_visitor_fptr fptr, void *closure) JL_CANSAFEPOINT
 {
@@ -752,16 +806,21 @@ def jlTypemapMemoryVisitor {α : Type} (n : Nat) (a : List (MtKey × Typemap))
 
 /-- `jl_typemap_node_visitor`: calls `fptr` on each `TypemapEntry` in sort order, until `fptr` returns `false`.
 
-Julia source: src/typemap.c:423-431 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:484-497 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_typemap_node_visitor(jl_typemap_entry_t *ml, jl_typemap_visitor_fptr fptr, void *closure) JL_CANSAFEPOINT
 {
+    int ret = 1;
+    JL_GC_PUSH1(&ml);
     while (ml != (void*)jl_nothing) {
-        if (!fptr(ml, closure))
-            return 0;
+        if (!fptr(ml, closure)) {
+            ret = 0;
+            break;
+        }
         ml = jl_atomic_load_relaxed(&ml->next);
     }
-    return 1;
+    JL_GC_POP();
+    return ret;
 }
 ```
 -/
@@ -779,7 +838,7 @@ def jlTypemapNodeVisitor {α : Type} (n : Nat) (ml : List TypemapEntry)
 
 /-- `jl_typemap_visitor`
 
-Julia source: src/typemap.c:433-468 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:499-534 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 int jl_typemap_visitor(jl_typemap_t *cache, jl_typemap_visitor_fptr fptr, void *closure)
 {
@@ -855,34 +914,34 @@ end
 
 /-- `jl_supertype_height`
 
-Julia source: src/typemap.c:470-478 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:537-545 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-static unsigned jl_supertype_height(jl_datatype_t *dt) JL_CANSAFEPOINT
+static unsigned jl_supertype_height(jl_datatype_t *dt) JL_NOTSAFEPOINT
 {
     unsigned height = 1;
     while (dt != NULL && dt != jl_any_type) {
         height++;
-        dt = jl_datatype_compute_super(dt);
+        dt = jl_typename_super(dt->name);
     }
     return height;
 }
 ```
 -/
-def jlSupertypeHeight (n : Nat) (T : Types) (ops : Ops) (dt : Val) : CM Nat :=
+def jlSupertypeHeight (n : Nat) (T : Types) (dt : Val) : CM Nat :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
     if dt == anyType then return 1
-    match ← datatypeComputeSuper n T ops dt with
+    match ← typenameSuper? T dt with
     | none => return 2
-    | some sup => return 1 + (← jlSupertypeHeight n T ops sup)
+    | some sup => return 1 + (← jlSupertypeHeight n T sup)
 
 /-- `tname_intersection_dt`: return `true` if `a` and `b` might intersect in the type domain
 (taken over just `b`'s type-name): whether the supertype chains of `a` and `b.wrapper` meet.
 
-Julia source: src/typemap.c:482-506 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:549-573 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-static int tname_intersection_dt(jl_datatype_t *a, jl_typename_t *bname, unsigned ha) JL_CANSAFEPOINT
+static int tname_intersection_dt(jl_datatype_t *a, jl_typename_t *bname, unsigned ha) JL_NOTSAFEPOINT
 {
     if (a == jl_any_type)
         return 1;
@@ -897,10 +956,10 @@ static int tname_intersection_dt(jl_datatype_t *a, jl_typename_t *bname, unsigne
         if (a->name == b->name)
             return 1;
         hb++;
-        b = jl_datatype_compute_super(b);
+        b = jl_typename_super(b->name);
     }
     while (ha > hb) {
-        a = jl_datatype_compute_super(a);
+        a = jl_typename_super(a->name);
         ha--;
         if (a == NULL)
             return 1; // definition in progress: conservatively may intersect
@@ -909,7 +968,7 @@ static int tname_intersection_dt(jl_datatype_t *a, jl_typename_t *bname, unsigne
 }
 ```
 -/
-def tnameIntersectionDt (n : Nat) (T : Types) (ops : Ops) (a : Val) (bname : String) (ha : Nat) :
+def tnameIntersectionDt (n : Nat) (T : Types) (a : Val) (bname : String) (ha : Nat) :
     CM Bool :=
   match n with
   | 0 => outOfBudget
@@ -932,45 +991,45 @@ def tnameIntersectionDt (n : Nat) (T : Types) (ops : Ops) (a : Val) (bname : Str
       if a.name? == bv.name? then
         return true
       hb := hb + 1
-      bcur ← datatypeComputeSuper n T ops bv
+      bcur ← typenameSuper? T bv
     let mut acur := a
     let mut ha := ha
     while ha > hb do
       if steps == 0 then outOfBudget
       steps := steps - 1
       ha := ha - 1
-      match ← datatypeComputeSuper n T ops acur with
+      match ← typenameSuper? T acur with
       | none => return true -- definition in progress: conservatively may intersect
       | some sup => acur := sup
     return acur.name? == some bname
 
 /-- `tname_super`: the bucket after `super` in a `tname` walk that ends at `Any` (or `none`).
 
-Julia source: src/typemap.c:510-517 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:577-584 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-static jl_datatype_t *tname_super(jl_datatype_t *super JL_PROPAGATES_ROOT) JL_CANSAFEPOINT
+static jl_datatype_t *tname_super(jl_datatype_t *super JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
 {
     if (super == jl_any_type)
         return NULL;
     if (super == jl_typeofbottom_type)
         return jl_typeeq_type;
-    return jl_datatype_compute_super(super); // NULL if the definition is in progress
+    return jl_typename_super(super->name); // NULL if the definition is in progress
 }
 ```
 -/
-def tnameSuper (n : Nat) (T : Types) (ops : Ops) (super : Val) : CM (Option Val) := do
+def tnameSuper (T : Types) (super : Val) : CM (Option Val) := do
   if super == anyType then
     return none
   if super == typeofbottomType then
     return some typeeqType
-  datatypeComputeSuper n T ops super
+  typenameSuper? T super
 
 /-- `tname_intersection`: return `true` if `a` might intersect a type named `bname` (`tparam = false`),
 or `Type{X}` or `TypeEgal{X}` for some `X` named `bname` (`tparam = true`), over just the type-names.
 
-Julia source: src/typemap.c:523-556 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:590-623 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
-static int tname_intersection(jl_value_t *a, jl_typename_t *bname, int8_t tparam) JL_CANSAFEPOINT
+int tname_intersection(jl_value_t *a, jl_typename_t *bname, int8_t tparam) JL_NOTSAFEPOINT
 {
     if (a == (jl_value_t*)jl_any_type)
         return 1;
@@ -1037,13 +1096,13 @@ def tnameIntersection (n : Nat) (T : Types) (ops : GfOps) (a : Val) (bname : Str
     else if a.isTypeeq then
       a := typeeqType
     if a.isDatatype then
-      let h ← jlSupertypeHeight n T ops.toOps a
-      return ← tnameIntersectionDt n T ops.toOps a bname h
+      let h ← jlSupertypeHeight n T a
+      return ← tnameIntersectionDt n T a bname h
     return false
 
 /-- `typemap_type_components`: classify how `t` can match a type object, returning `(byIdentity, byKind)`.
 
-Julia source: src/typemap.c:569-591 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:636-658 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static void typemap_type_components(jl_value_t *t, int *by_identity, int *by_kind) JL_NOTSAFEPOINT
 {
@@ -1091,7 +1150,7 @@ def typemapTypeComponents (n : Nat) (t : Val) (byIdentity byKind : Bool) : CM (B
 
 /-- `concrete_intersects`
 
-Julia source: src/typemap.c:593-601 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:660-668 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int concrete_intersects(jl_value_t *t, jl_value_t *ty, int8_t tparam) JL_CANSAFEPOINT
 {
@@ -1115,7 +1174,7 @@ def concreteIntersects (ops : GfOps) (t ty : Val) (tparam : Nat) : CM Bool := do
 
 /-- `has_covariant_var`: if `TypeVar` `tv` is used covariantly, it cannot be `Union{}`.
 
-Julia source: src/typemap.c:729-736 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:803-810 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int has_covariant_var(jl_datatype_t *ttypes, jl_tvar_t *tv)
 {
@@ -1133,7 +1192,7 @@ def hasCovariantVar (ttypes tv : Val) : Bool :=
 /-- `rewrap_unionall_bottom`: wrap `t` in the unionalls surrounding `u`, as `jl_rewrap_unionall`,
 except that `tv` is instantiated as `Union{}` at the `where` that binds it.
 
-Julia source: src/typemap.c:742-759 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:816-833 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_value_t *rewrap_unionall_bottom(jl_value_t *t, jl_value_t *u, jl_tvar_t *tv) JL_CANSAFEPOINT
 {
@@ -1174,7 +1233,7 @@ def rewrapUnionallBottom (n : Nat) (T : Types) (ops : Ops) (t u tv : Val) : CM (
 
 /-- `typemap_bottom_calls`: handles calls that subtype `closure.type` whose argument at `offs` is `Union{}`.
 
-Julia source: src/typemap.c:767-832 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:841-906 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_value_t *typemap_bottom_calls(struct typemap_intersection_env *closure, size_t offs) JL_CANSAFEPOINT
 {
@@ -1190,8 +1249,8 @@ static jl_value_t *typemap_bottom_calls(struct typemap_intersection_env *closure
         // count, or a parameter of `B{X>:Int}`), there are no such calls, and so any method
         // "covers" them.
         tv = (jl_tvar_t*)jl_typeeq_T(ty);
-        if (tv->lb != jl_bottom_type && !jl_has_free_typevars(tv->lb)) {
-            // `T >: lb` with a closed, non-empty `lb` cannot be `Union{}`: there are no such calls
+        if (!jl_parameter_includes_bottom((jl_value_t*)tv)) {
+            // `T` above a non-empty `lb` cannot be `Union{}`: there are no such calls
             return jl_bottom_type;
         }
         if (!unroll) {
@@ -1255,8 +1314,8 @@ def typemapBottomCalls (n : Nat) (T : Types) (ops : GfOps) (closure : TypemapInt
   if ty.isTypeeq && ty.someTypeT.isTypevar then
     let tvVal := ty.someTypeT
     tv := some tvVal
-    if tvVal.tvLb != .bottom && !tvVal.tvLb.hasFreeTypevars then
-      -- `T >: lb` with a closed, non-empty `lb` cannot be `Union{}`: there are no such calls
+    if !(← jlParameterIncludesBottom n tvVal) then
+      -- `T` above a non-empty `lb` cannot be `Union{}`: there are no such calls
       return .bottom
     if !unroll then
       let bottomCalls ← rewrapUnionallBottom n T ops.toOps ttypes closure.type tvVal
@@ -1292,7 +1351,7 @@ def typemapBottomCalls (n : Nat) (T : Types) (ops : GfOps) (closure : TypemapInt
 /-- `typemap_bottom_search`: records whether `ml` is the dispatch target of every call in `closure.type`
 whose argument at `closure.searchBottom - 1` is `Union{}`.
 
-Julia source: src/typemap.c:840-851 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:914-925 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 void typemap_bottom_search(jl_typemap_entry_t *ml, struct typemap_intersection_env *closure) JL_CANSAFEPOINT
 {
@@ -1321,7 +1380,7 @@ def typemapBottomSearch (n : Nat) (T : Types) (ops : GfOps) (ml : TypemapEntry)
 mutual
 /-- `jl_typemap_intersection_memory_visitor`
 
-Julia source: src/typemap.c:605-677 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:672-745 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_typemap_intersection_memory_visitor(jl_genericmemory_t *a, jl_value_t *ty, int8_t tparam,
                                                  int8_t offs, struct typemap_intersection_env *closure) JL_CANSAFEPOINT
@@ -1341,7 +1400,8 @@ static int jl_typemap_intersection_memory_visitor(jl_genericmemory_t *a, jl_valu
             tydt = (jl_datatype_t*)ttype;
         }
         else if (ttype) {
-            ttype = jl_type_extract_name(ttype, tparam & 1);
+            int precise = 1;
+            ttype = jl_type_extract_name(ttype, tparam & 1, 1, &precise);
             tydt = ttype ? (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)ttype)->wrapper) : NULL;
         }
         if (tydt == jl_any_type)
@@ -1422,7 +1482,7 @@ def jlTypemapIntersectionMemoryVisitor {α : Type} (n : Nat) (T : Types) (ops : 
         if ttype.isDatatype then
           tydt := some ttype
         else
-          match ← jlTypeExtractName n ops ttype ((tparam &&& 1) != 0) with
+          match (← jlTypeExtractName n T ops ttype ((tparam &&& 1) != 0) true).1 with
           | some tnName =>
             let tn ← typenameOf T tnName
             tydt := some tn.wrapper.unwrapUnionall
@@ -1435,7 +1495,7 @@ def jlTypemapIntersectionMemoryVisitor {α : Type} (n : Nat) (T : Types) (ops : 
       else if tydt.isNone then
         tydt := some anyType
       else if let some dt := tydt then
-        height ← jlSupertypeHeight n T ops.toOps dt
+        height ← jlSupertypeHeight n T dt
     let tydtVal := tydt.getD anyType
     let mut closure := closure
     let mut st := st
@@ -1446,7 +1506,7 @@ def jlTypemapIntersectionMemoryVisitor {α : Type} (n : Nat) (T : Types) (ops : 
           if tydtVal == anyType then
             tnameIntersection n T ops ty tName ((tparam &&& 1) != 0)
           else
-            tnameIntersectionDt n T ops.toOps tydtVal tName height
+            tnameIntersectionDt n T tydtVal tName height
         if hit then
           if (tparam &&& 4) != 0 && tName == "Core.TypeofBottom" then
             continue
@@ -1473,7 +1533,7 @@ def jlTypemapIntersectionMemoryVisitor {α : Type} (n : Nat) (T : Types) (ops : 
 /-- `jl_typemap_intersection_node_visitor`: calls `fptr` on each `TypemapEntry` in `ml` in sort order
 for which `type ∩ ml.sig != Union{}`, until `fptr` returns `false`.
 
-Julia source: src/typemap.c:682-726 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:750-800 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static int jl_typemap_intersection_node_visitor(jl_typemap_entry_t *ml, struct typemap_intersection_env *closure) JL_CANSAFEPOINT
 {
@@ -1481,6 +1541,8 @@ static int jl_typemap_intersection_node_visitor(jl_typemap_entry_t *ml, struct t
     // mark this `register` because (for branch prediction)
     // that can be absolutely critical for speed
     register jl_typemap_intersection_visitor_fptr fptr = closure->fptr;
+    int ret = 1;
+    JL_GC_PUSH1(&ml);
     for (;  ml != (void*)jl_nothing; ml = jl_atomic_load_relaxed(&ml->next)) {
         if (closure->max_valid < jl_atomic_load_relaxed(&ml->min_world))
             continue;
@@ -1513,12 +1575,16 @@ static int jl_typemap_intersection_node_visitor(jl_typemap_entry_t *ml, struct t
             // for intersect(A, B) even though A is a dispatch tuple and !(A <: B).
             // For dispatch purposes in such a case we know there's no match. This check
             // fixes issue #30394.
-            if (closure->issubty || !jl_is_dispatch_tupletype(closure->type))
-                if (!fptr(ml, closure))
-                    return 0;
+            if (closure->issubty || !jl_is_dispatch_tupletype(closure->type)) {
+                if (!fptr(ml, closure)) {
+                    ret = 0;
+                    break;
+                }
+            }
         }
     }
-    return 1;
+    JL_GC_POP();
+    return ret;
 }
 ```
 -/
@@ -1571,7 +1637,7 @@ def jlTypemapIntersectionNodeVisitor {α : Type} (n : Nat) (T : Types) (ops : Gf
 
 /-- `jl_typemap_intersection_visitor`
 
-Julia source: src/typemap.c:853-1086 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:927-1166 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
                                     struct typemap_intersection_env *closure)
@@ -1617,6 +1683,7 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
             int exclude_typeofbottom = 0;
             jl_value_t *typetype = NULL;
             jl_value_t *name = NULL;
+            int name_precise = 0; // `name` is exact: no other bucket, save its supers, can hold a match
             // pre-check: optimized pre-intersection test to see if `ty` could intersect with any Type or Kind
             if (targ != (jl_genericmemory_t*)jl_an_empty_memory_any || tname != (jl_genericmemory_t*)jl_an_empty_memory_any) {
                 int by_identity = 0;
@@ -1625,13 +1692,16 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
                 if (maybe_type && !maybe_kind) { // a kind query keeps the `TypeofBottom` bucket
                     typetype = jl_unwrap_unionall(ty);
                     typetype = jl_is_some_Type(typetype) ? jl_some_Type_T(typetype) : NULL;
-                    name = typetype ? jl_type_extract_name(typetype, 1) : NULL;
-                    if (!typetype)
+                    if (!typetype) {
                         exclude_typeofbottom = !jl_subtype((jl_value_t*)jl_typeofbottom_type, ty);
-                    else if (jl_is_typevar(typetype))
-                        exclude_typeofbottom = has_covariant_var((jl_datatype_t*)ttypes, (jl_tvar_t*)typetype);
-                    else
-                        exclude_typeofbottom = !jl_parameter_includes_bottom(typetype);
+                    }
+                    else {
+                        name_precise = 1;
+                        name = jl_type_extract_name(typetype, 1, 1, &name_precise);
+                        // `T` cannot be `Union{}` if it is also used covariantly, or if anything lies beneath it
+                        exclude_typeofbottom = !jl_parameter_includes_bottom(typetype) ||
+                            (jl_is_typevar(typetype) && has_covariant_var((jl_datatype_t*)ttypes, (jl_tvar_t*)typetype));
+                    }
                 }
             }
             // Decide whether to visit the `Type{Union{}}` buckets, before either is
@@ -1669,7 +1739,7 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
                 if (name != (jl_value_t*)jl_typeofbottom_type->name &&
                         (!typetype || jl_has_free_typevars(typetype) || is_cache_leaf(typetype, 1))) { // otherwise cannot contain this particular kind, so don't bother with checking
                     targ = jl_atomic_load_relaxed(&cache->targ); // may be GC'd earlier
-                    if (exclude_typeofbottom && name && jl_type_extract_name_precise(typetype, 1)) {
+                    if (exclude_typeofbottom && name_precise) {
                         // attempt semi-direct lookup of types via their names
                         // consider the type name first
                         jl_value_t *ml = mtcache_hash_lookup(targ, (jl_value_t*)name);
@@ -1710,8 +1780,9 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
                     }
                 }
                 else {
-                    jl_value_t *name = jl_type_extract_name(ty, 0);
-                    if (name && jl_type_extract_name_precise(ty, 0)) {
+                    int precise = 1;
+                    jl_value_t *name = jl_type_extract_name(ty, 0, 1, &precise);
+                    if (precise) {
                         // direct lookup of leaf types
                         jl_value_t *ml = mtcache_hash_lookup(cachearg1, name);
                         if (jl_is_genericmemory(ml)) {
@@ -1750,7 +1821,7 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
                         closure->search_bottom = search_bottom;
                     }
                 }
-                if (exclude_typeofbottom && name && jl_type_extract_name_precise(typetype, 1)) {
+                if (exclude_typeofbottom && name_precise) {
                     // semi-direct lookup of types
                     // just consider the type and its direct super types
                     jl_datatype_t *start = (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)name)->wrapper);
@@ -1774,8 +1845,9 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
             }
             jl_genericmemory_t *name1 = jl_atomic_load_relaxed(&cache->name1);
             if (name1 != (jl_genericmemory_t*)jl_an_empty_memory_any) {
-                jl_value_t *name = jl_type_extract_name(ty, 0);
-                if (name && jl_type_extract_name_precise(ty, 0)) {
+                int precise = 1;
+                jl_value_t *name = jl_type_extract_name(ty, 0, 1, &precise);
+                if (precise) {
                     jl_datatype_t *super = (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)name)->wrapper);
                     // direct lookup of concrete types
                     while (1) {
@@ -1786,7 +1858,7 @@ int jl_typemap_intersection_visitor(jl_typemap_t *map, int offs,
                         }
                         if (super == jl_any_type)
                             break;
-                        super = jl_datatype_compute_super(super);
+                        super = jl_typename_super(super->name);
                         if (super == NULL)
                             break; // definition in progress
                     }
@@ -1845,6 +1917,7 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
         let mut excludeTypeofbottom := false
         let mut typetype : Option Val := none
         let mut name : Option String := none
+        let mut namePrecise := false -- `name` is exact: no other bucket, save its supers, can hold a match
         -- pre-check: optimized pre-intersection test to see if `ty` could intersect with any Type or Kind
         if !targ.isEmpty || !tname.isEmpty then
           let (byIdentity, mk) ← typemapTypeComponents n ty false false
@@ -1853,16 +1926,13 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
           if maybeType && !maybeKind then -- a kind query keeps the `TypeofBottom` bucket
             let tt := ty.unwrapUnionall
             typetype := if tt.isSomeType then some tt.someTypeT else none
-            name ← match typetype with
-              | some tp => jlTypeExtractName n ops tp true
-              | none => pure none
-            excludeTypeofbottom ← match typetype with
-              | none => pure (!(← ops.subtype typeofbottomType ty))
-              | some tp =>
-                if tp.isTypevar then
-                  pure (hasCovariantVar ttypes tp)
-                else
-                  pure (!(← jlParameterIncludesBottom n tp))
+            match typetype with
+            | none => excludeTypeofbottom := !(← ops.subtype typeofbottomType ty)
+            | some tp =>
+              (name, namePrecise) ← jlTypeExtractName n T ops tp true true
+              -- `T` cannot be `Union{}` if it is also used covariantly, or if anything lies beneath it
+              excludeTypeofbottom := !(← jlParameterIncludesBottom n tp) ||
+                (tp.isTypevar && hasCovariantVar ttypes tp)
         let visitBottom := !excludeTypeofbottom || name == some "Core.TypeofBottom"
         let scanTparam : Nat := if visitBottom then (3 ||| 4) else 3
         -- First check for intersections with methods defined on Type{T}, where T was a concrete type
@@ -1890,10 +1960,7 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
                 if tp.hasFreeTypevars then pure true
                 else isCacheLeaf T tp true
           if condTarg then
-            let directPrecise ← match excludeTypeofbottom, name, typetype with
-              | true, some _, some tp => jlTypeExtractNamePrecise n T ops tp true
-              | _, _, _ => pure false
-            if directPrecise then
+            if excludeTypeofbottom && namePrecise then
               let nm := name.getD ""
               let ml ← mtcacheHashLookup n T targ (.typename nm)
               match ml with
@@ -1943,8 +2010,7 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
               st := st'
               if !ok then return (false, closure, st)
           else
-            let nm? ← jlTypeExtractName n ops ty false
-            let precise ← if nm?.isSome then jlTypeExtractNamePrecise n T ops ty false else pure false
+            let (nm?, precise) ← jlTypeExtractName n T ops ty false true
             if let (some nm, true) := (nm?, precise) then
               let ml ← mtcacheHashLookup n T cachearg1 (.typename nm)
               match ml with
@@ -1978,16 +2044,13 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
               if closure.searchBottom == 0 then
                 excludeTypeofbottom := true
               closure := { closure with searchBottom := searchBottom }
-          let directPrecise ← match excludeTypeofbottom, name, typetype with
-            | true, some _, some tp => jlTypeExtractNamePrecise n T ops tp true
-            | _, _, _ => pure false
-          if directPrecise then
+          if excludeTypeofbottom && namePrecise then
             let nm := name.getD ""
             let tn ← typenameOf T nm
             let start := tn.wrapper.unwrapUnionall
             let mut super? : Option Val ←
               if start == typeofbottomType then
-                tnameSuper n T ops.toOps start
+                tnameSuper T start
               else
                 pure (some start)
             let mut supSteps := n
@@ -2002,7 +2065,7 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
                 closure := c'
                 st := st'
                 if !ok then return (false, closure, st)
-              super? ← tnameSuper n T ops.toOps sup
+              super? ← tnameSuper T sup
           else
             let scanTy := if excludeTypeofbottom then ty else anyType
             let (ok, c', st') ← jlTypemapIntersectionMemoryVisitor n T ops tname scanTy scanTparam offs closure st fptr entryFilter
@@ -2011,8 +2074,7 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
             if !ok then return (false, closure, st)
         -- Next check cache->name1
         if !name1.isEmpty then
-          let nm? ← jlTypeExtractName n ops ty false
-          let precise ← if nm?.isSome then jlTypeExtractNamePrecise n T ops ty false else pure false
+          let (nm?, precise) ← jlTypeExtractName n T ops ty false true
           if let (some nm, true) := (nm?, precise) then
             let tn ← typenameOf T nm
             let mut super? : Option Val := some tn.wrapper.unwrapUnionall
@@ -2030,7 +2092,7 @@ def jlTypemapIntersectionVisitor {α : Type} (n : Nat) (T : Types) (ops : GfOps)
                 if !ok then return (false, closure, st)
               if sup == anyType then
                 break
-              super? ← datatypeComputeSuper n T ops.toOps sup
+              super? ← typenameSuper? T sup
           else
             let (ok, c', st') ← jlTypemapIntersectionMemoryVisitor n T ops name1 ty 2 offs closure st fptr entryFilter
             closure := c'
@@ -2049,7 +2111,7 @@ end
 
 /-- `jl_typemap_entry_assoc_by_type`
 
-Julia source: src/typemap.c:1099-1156 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1179-1227 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_typemap_entry_t *jl_typemap_entry_assoc_by_type(
         jl_typemap_entry_t *ml,
@@ -2061,25 +2123,14 @@ static jl_typemap_entry_t *jl_typemap_entry_assoc_by_type(
     int isua = jl_is_unionall(types);
     size_t n = jl_nparams(unw);
     int typesisva = n == 0 ? 0 : jl_is_vararg(jl_tparam(unw, n-1));
+    JL_GC_PUSH1(&ml);
     for (; ml != (void*)jl_nothing; ml = jl_atomic_load_relaxed(&ml->next)) {
         if (search->world < jl_atomic_load_relaxed(&ml->min_world) || search->world > jl_atomic_load_relaxed(&ml->max_world))
             continue;
         size_t lensig = jl_nparams(jl_unwrap_unionall((jl_value_t*)ml->sig));
         if (lensig == n || (ml->va && lensig <= n+1)) {
             int resetenv = 0, ismatch = 1;
-            if (ml->simplesig != (void*)jl_nothing && !isua) {
-                size_t lensimplesig = jl_nparams(ml->simplesig);
-                int isva = lensimplesig > 0 && jl_is_vararg(jl_tparam(ml->simplesig, lensimplesig - 1));
-                if (lensig == n || (isva && lensimplesig <= n + 1))
-                    ismatch = sig_match_by_type_simple(jl_svec_data(((jl_datatype_t*)types)->parameters), n,
-                                                       ml->simplesig, lensimplesig, isva);
-                else
-                    ismatch = 0;
-            }
-
-            if (ismatch == 0)
-                ; // nothing
-            else if (ml->isleafsig && !typesisva && !isua)
+            if (ml->isleafsig && !typesisva && !isua)
                 ismatch = sig_match_by_type_leaf(jl_svec_data(((jl_datatype_t*)types)->parameters),
                                                  ml->sig, lensig);
             else if (ml->issimplesig && !typesisva && !isua)
@@ -2100,6 +2151,7 @@ static jl_typemap_entry_t *jl_typemap_entry_assoc_by_type(
                     }
                 }
                 if (ismatch) {
+                    JL_GC_POP();
                     return ml;
                 }
             }
@@ -2107,6 +2159,7 @@ static jl_typemap_entry_t *jl_typemap_entry_assoc_by_type(
                 search->env = jl_emptysvec;
         }
     }
+    JL_GC_POP();
     return NULL;
 }
 ```
@@ -2126,17 +2179,7 @@ def jlTypemapEntryAssocByType (n : Nat) (T : Types) (ops : GfOps) (ml : List Typ
     if lensig == nparams || (entry.va && lensig ≤ nparams + 1) then
       let mut resetenv := false
       let mut ismatch := true
-      if let some simplesig := entry.simplesig then
-        if !isua then
-          let lensimplesig := simplesig.nparams
-          let isva := lensimplesig > 0 && simplesig.params[lensimplesig - 1]!.isVararg
-          if lensig == nparams || (isva && lensimplesig ≤ nparams + 1) then
-            ismatch ← sigMatchByTypeSimple n T ops types.params nparams simplesig lensimplesig isva
-          else
-            ismatch := false
-      if !ismatch then
-        pure ()
-      else if entry.isleafsig && !typesisva && !isua then
+      if entry.isleafsig && !typesisva && !isua then
         ismatch ← sigMatchByTypeLeaf ops types.params entry.sig lensig
       else if entry.issimplesig && !typesisva && !isua then
         ismatch ← sigMatchByTypeSimple n T ops types.params nparams entry.sig lensig entry.va
@@ -2160,11 +2203,12 @@ def jlTypemapEntryAssocByType (n : Nat) (T : Types) (ops : GfOps) (ml : List Typ
 
 /-- `jl_typemap_entry_lookup_by_type`
 
-Julia source: src/typemap.c:1158-1193 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1229-1268 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_typemap_entry_t *jl_typemap_entry_lookup_by_type(
         jl_typemap_entry_t *ml, struct jl_typemap_assoc *search) JL_CANSAFEPOINT
 {
+    JL_GC_PUSH1(&ml);
     for (; ml != (void*)jl_nothing; ml = jl_atomic_load_relaxed(&ml->next)) {
         if (search->world < jl_atomic_load_relaxed(&ml->min_world) || search->world > jl_atomic_load_relaxed(&ml->max_world))
             continue;
@@ -2193,9 +2237,12 @@ static jl_typemap_entry_t *jl_typemap_entry_lookup_by_type(
                 }
             }
         }
-        if (jl_types_equal(types, (jl_value_t*)ml->sig))
+        if (jl_types_equal(types, (jl_value_t*)ml->sig)) {
+            JL_GC_POP();
             return ml;
+        }
     }
+    JL_GC_POP();
     return NULL;
 }
 ```
@@ -2231,7 +2278,7 @@ def jlTypemapEntryLookupByType (ops : GfOps) (ml : List TypemapEntry) (search : 
 /-- `jl_typemap_assoc_by_type`: general entry point for looking up a type in the cache as a
 subtype (`subtype = true`) or with `types_equal` (`subtype = false`).
 
-Julia source: src/typemap.c:1198-1367 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1273-1444 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 jl_typemap_entry_t *jl_typemap_assoc_by_type(
         jl_typemap_t *ml_or_cache,
@@ -2309,7 +2356,8 @@ jl_typemap_entry_t *jl_typemap_assoc_by_type(
             // now look at the optimized TypeName caches
             jl_genericmemory_t *tname = jl_atomic_load_relaxed(&cache->tname);
             if (tname != (jl_genericmemory_t*)jl_an_empty_memory_any) {
-                jl_value_t *a0 = ty && jl_is_some_Type(ty) ? jl_type_extract_name(jl_some_Type_T(ty), 1) : NULL;
+                int precise = 1;
+                jl_value_t *a0 = ty && jl_is_some_Type(ty) ? jl_type_extract_name(jl_some_Type_T(ty), 1, subtype, &precise) : NULL;
                 if (a0) { // TODO: if we start analyzing Union types in jl_type_extract_name, then a0 might be over-approximated here, leading us to miss possible subtypes
                     jl_datatype_t *super = (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)a0)->wrapper);
                     while (super != NULL) {
@@ -2348,7 +2396,8 @@ jl_typemap_entry_t *jl_typemap_assoc_by_type(
             jl_genericmemory_t *name1 = jl_atomic_load_relaxed(&cache->name1);
             if (name1 != (jl_genericmemory_t*)jl_an_empty_memory_any) {
                 if (ty) {
-                    jl_value_t *a0 = jl_type_extract_name(ty, 0);
+                    int precise = 1;
+                    jl_value_t *a0 = jl_type_extract_name(ty, 0, subtype, &precise);
                     if (a0) { // TODO: if we start analyzing Union types in jl_type_extract_name, then a0 might be over-approximated here, leading us to miss possible subtypes
                         jl_datatype_t *super = (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)a0)->wrapper);
                         while (1) {
@@ -2361,7 +2410,7 @@ jl_typemap_entry_t *jl_typemap_assoc_by_type(
                             }
                             if (super == jl_any_type || !subtype)
                                 break;
-                            super = jl_datatype_compute_super(super);
+                            super = jl_typename_super(super->name);
                             if (super == NULL)
                                 break; // definition in progress
                         }
@@ -2465,7 +2514,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
         if !tname.isEmpty then
           let a0? ← match ty? with
             | some ty =>
-              if ty.isSomeType then jlTypeExtractName n ops ty.someTypeT true else pure none
+              if ty.isSomeType then pure (← jlTypeExtractName n T ops ty.someTypeT true subtype).1 else pure none
             | none => pure none
           if let some a0 := a0? then
             let tn ← typenameOf T a0
@@ -2481,7 +2530,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
                 search := s'
                 if li.isSome then return (li, search)
               if !subtype then break
-              super? ← tnameSuper n T ops.toOps sup
+              super? ← tnameSuper T sup
           else
             let checkTname ← match ty? with
               | none => pure true
@@ -2496,7 +2545,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
                   if li.isSome then return (li, search)
         if !name1.isEmpty then
           if let some ty := ty? then
-            if let some a0 ← jlTypeExtractName n ops ty false then
+            if let some a0 := (← jlTypeExtractName n T ops ty false subtype).1 then
               let tn ← typenameOf T a0
               let mut super? : Option Val := some tn.wrapper.unwrapUnionall
               let mut steps := n
@@ -2510,7 +2559,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
                   search := s'
                   if li.isSome then return (li, search)
                 if sup == anyType || !subtype then break
-                super? ← datatypeComputeSuper n T ops.toOps sup
+                super? ← typenameSuper? T sup
           else
             for (_, ml) in name1 do
               if !(match ml with | .entries [] => true | _ => false) then
@@ -2541,7 +2590,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
 
 /-- `jl_typemap_list_count_locked`
 
-Julia source: src/typemap.c:1532-1540 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1598-1606 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static unsigned jl_typemap_list_count_locked(jl_typemap_entry_t *ml) JL_NOTSAFEPOINT
 {
@@ -2559,7 +2608,7 @@ def jlTypemapListCountLocked (ml : List TypemapEntry) : Nat :=
 
 /-- `jl_new_typemap_level`
 
-Julia source: src/typemap.c:1544-1557 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1610-1623 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_typemap_level_t *jl_new_typemap_level(void) JL_CANSAFEPOINT
 {
@@ -2583,7 +2632,7 @@ def jlNewTypemapLevel : Typemap :=
 /-- `jl_typemap_list_insert_`: pick the first insertion point that guarantees the list ordering
 will be `(leaf sigs..., simple sigs..., other sigs...)`.
 
-Julia source: src/typemap.c:1598-1617 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1700-1719 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static void jl_typemap_list_insert_(
         jl_typemap_t *map, _Atomic(jl_typemap_entry_t*) *pml, jl_value_t *parent,
@@ -2618,7 +2667,7 @@ def jlTypemapListInsert : List TypemapEntry → TypemapEntry → List TypemapEnt
 mutual
 /-- `jl_method_convert_list_to_cache`
 
-Julia source: src/typemap.c:1563-1596 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1660-1698 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static jl_value_t *jl_method_convert_list_to_cache(
         jl_typemap_t *map, jl_typemap_entry_t *ml, int8_t tparam, int8_t offs, int8_t doublesplit) JL_CANSAFEPOINT
@@ -2626,12 +2675,17 @@ static jl_value_t *jl_method_convert_list_to_cache(
     _Atomic(jl_genericmemory_t*) dblcache = (jl_genericmemory_t*)jl_an_empty_memory_any;
     jl_typemap_level_t *cache = doublesplit ? NULL : jl_new_typemap_level();
     jl_typemap_entry_t *next = NULL;
-    JL_GC_PUSH4(&cache, &dblcache, &next, &ml);
+    jl_typemap_entry_t *entry = NULL;
+    JL_GC_PUSH5(&cache, &dblcache, &next, &ml, &entry);
     while (ml != (void*)jl_nothing) {
         next = jl_atomic_load_relaxed(&ml->next);
-        jl_gc_write_atomic(ml, ml->next, jl_typemap_entry_t, (jl_typemap_entry_t*)jl_nothing, relaxed);
-        // n.b. this is being done concurrently with lookups!
-        // TODO: is it safe to be doing this concurrently with lookups?
+        if (jl_is_method(ml->func.value)) {
+            entry = jl_typemap_entry_copy(ml);
+        }
+        else {
+            entry = ml;
+            jl_gc_write_atomic(ml, ml->next, jl_typemap_entry_t, (jl_typemap_entry_t*)jl_nothing, relaxed);
+        }
         if (doublesplit) {
             jl_value_t *key = jl_unwrap_unionall((jl_value_t*)ml->sig);
             size_t len = jl_nparams(key);
@@ -2645,10 +2699,10 @@ static jl_value_t *jl_method_convert_list_to_cache(
                 assert(jl_is_some_Type(key));
                 key = jl_some_Type_T(key);
             }
-            jl_typemap_memory_insert_(map, &dblcache, key, ml, NULL, 0, offs, NULL);
+            jl_typemap_memory_insert_(map, &dblcache, key, entry, NULL, 0, offs, NULL);
         }
         else
-            jl_typemap_level_insert_(map, cache, ml, offs);
+            jl_typemap_level_insert_(map, cache, entry, offs);
         ml = next;
     }
     JL_GC_POP();
@@ -2679,7 +2733,7 @@ def jlMethodConvertListToCache (n : Nat) (T : Types) (ops : GfOps) (ml : List Ty
 
 /-- `jl_typemap_insert_generic`
 
-Julia source: src/typemap.c:1620-1651 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1722-1753 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static void jl_typemap_insert_generic(
         jl_typemap_t *map, _Atomic(jl_value_t*) *pml, jl_value_t *parent,
@@ -2744,7 +2798,7 @@ def jlTypemapInsertGeneric (n : Nat) (T : Types) (ops : GfOps) (ml : Typemap)
 
 /-- `jl_typemap_memory_insert_`
 
-Julia source: src/typemap.c:1653-1663 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1755-1765 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static void jl_typemap_memory_insert_(
         jl_typemap_t *map, _Atomic(jl_genericmemory_t*) *pcache, jl_value_t *key, jl_typemap_entry_t *newrec,
@@ -2776,7 +2830,7 @@ def jlTypemapMemoryInsert (n : Nat) (T : Types) (ops : GfOps) (cache : List (MtK
 
 /-- `jl_typemap_level_insert_`
 
-Julia source: src/typemap.c:1665-1738 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1767-1841 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 static void jl_typemap_level_insert_(
         jl_typemap_t *map, jl_typemap_level_t *cache, jl_typemap_entry_t *newrec, int8_t offs)
@@ -2816,22 +2870,23 @@ static void jl_typemap_level_insert_(
             jl_value_t *a0 = jl_some_Type_T(t1);
             if (is_cache_leaf(a0, 1)) {
                 jl_typename_t *name = a0 == jl_bottom_type ? jl_typeofbottom_type->name : ((jl_datatype_t*)a0)->name;
-                jl_typemap_memory_insert_(map, &cache->targ, (jl_value_t*)name, newrec, (jl_value_t*)cache, 1, offs, jl_is_datatype(name->wrapper) ? NULL : a0);
+                jl_typemap_memory_insert_(map, &cache->targ, (jl_value_t*)name, newrec, (jl_value_t*)cache, 1, offs, leaf_doublesplit(name, a0));
                 return;
             }
         }
         if (is_cache_leaf(t1, 0)) {
             jl_typename_t *name = t1 == jl_bottom_type ? jl_typeofbottom_type->name : ((jl_datatype_t*)t1)->name;
-            jl_typemap_memory_insert_(map, &cache->arg1, (jl_value_t*)name, newrec, (jl_value_t*)cache, 0, offs, jl_is_datatype(name->wrapper) ? NULL : t1);
+            jl_typemap_memory_insert_(map, &cache->arg1, (jl_value_t*)name, newrec, (jl_value_t*)cache, 0, offs, leaf_doublesplit(name, t1));
             return;
         }
 
         // try to put in TypeName caches
         jl_value_t *a0;
+        int precise = 1;
         t1 = jl_unwrap_unionall(t1);
         if (jl_is_some_Type(t1)) {
             jl_value_t *tp0 = jl_some_Type_T(t1);
-            a0 = jl_type_extract_name(tp0, 1);
+            a0 = jl_type_extract_name(tp0, 1, 0, &precise);
             jl_datatype_t *super = a0 ? (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)a0)->wrapper) : jl_any_type;
             jl_typename_t *name = super->name;
             jl_typemap_memory_insert_(map, &cache->tname, (jl_value_t*)name, newrec, (jl_value_t*)cache, 1, offs, NULL);
@@ -2844,7 +2899,7 @@ static void jl_typemap_level_insert_(
             jl_typemap_memory_insert_(map, &cache->tname, (jl_value_t*)jl_typeofbottom_type->name, newrec, (jl_value_t*)cache, 1, offs, NULL);
             return;
         }
-        a0 = jl_type_extract_name(t1, 0);
+        a0 = jl_type_extract_name(t1, 0, 0, &precise);
         if (a0 && a0 != (jl_value_t*)jl_any_type->name) {
             jl_typemap_memory_insert_(map, &cache->name1, a0, newrec, (jl_value_t*)cache, 0, offs, NULL);
             return;
@@ -2891,27 +2946,27 @@ def jlTypemapLevelInsert (n : Nat) (T : Types) (ops : GfOps) (cache : Typemap)
           if ← isCacheLeaf T a0 true then
             let name := if a0 == .bottom then "Core.TypeofBottom" else a0.name?.getD ""
             let tn ← typenameOf T name
-            let ds := if tn.wrapper.isDatatype then none else some a0
+            let ds := leafDoublesplit tn a0
             let targ' ← jlTypemapMemoryInsert n T ops targ (.typename name) newrec true offs ds
             return .level arg1 targ' name1 tname linear any
         if ← isCacheLeaf T t1 false then
           let name := if t1 == .bottom then "Core.TypeofBottom" else t1.name?.getD ""
           let tn ← typenameOf T name
-          let ds := if tn.wrapper.isDatatype then none else some t1
+          let ds := leafDoublesplit tn t1
           let arg1' ← jlTypemapMemoryInsert n T ops arg1 (.typename name) newrec false offs ds
           return .level arg1' targ name1 tname linear any
         -- try to put in TypeName caches
         let t1u := t1.unwrapUnionall
         if t1u.isSomeType then
           let tp0 := t1u.someTypeT
-          let a0? ← jlTypeExtractName n ops tp0 true
+          let (a0?, _) ← jlTypeExtractName n T ops tp0 true false
           let name := a0?.getD "Core.Any"
           let tname' ← jlTypemapMemoryInsert n T ops tname (.typename name) newrec true offs none
           return .level arg1 targ name1 tname' linear any
         if ← ops.isTypeofbottomParam t1u then
           let tname' ← jlTypemapMemoryInsert n T ops tname (.typename "Core.TypeofBottom") newrec true offs none
           return .level arg1 targ name1 tname' linear any
-        let a0? ← jlTypeExtractName n ops t1u false
+        let (a0?, _) ← jlTypeExtractName n T ops t1u false false
         if let some a0 := a0? then
           if a0 != "Core.Any" then
             let name1' ← jlTypemapMemoryInsert n T ops name1 (.typename a0) newrec false offs none
@@ -2922,16 +2977,14 @@ end
 
 /-- `jl_typemap_alloc`
 
-Julia source: src/typemap.c:1740-1784 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1843-1884 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 jl_typemap_entry_t *jl_typemap_alloc(
-        jl_tupletype_t *type, jl_tupletype_t *simpletype, jl_svec_t *guardsigs,
+        jl_tupletype_t *type, jl_svec_t *guardsigs,
         jl_value_t *newvalue, size_t min_world, size_t max_world)
 {
     jl_task_t *ct = jl_current_task;
     assert(min_world > 0 && max_world > 0);
-    if (!simpletype)
-        simpletype = (jl_tupletype_t*)jl_nothing;
     jl_value_t *ttype = jl_unwrap_unionall((jl_value_t*)type);
     assert(jl_is_tuple_type(ttype));
     // compute the complexity of this type signature
@@ -2950,15 +3003,14 @@ jl_typemap_entry_t *jl_typemap_alloc(
             isleafsig = 0; // makes iteration easier when the endpoints are the same
         else if (decl == (jl_value_t*)jl_any_type)
             isleafsig = 0; // Any needs to go in the general cache
-        else if (!jl_is_concrete_type(decl)) // anything else needs to go through the general subtyping test
-            isleafsig = issimplesig = 0;
+        else if (!jl_is_concrete_type(decl)) // tested by `isa` in sig_match_simple
+            isleafsig = 0;
     }
 
     jl_typemap_entry_t *newrec =
         (jl_typemap_entry_t*)jl_gc_alloc(ct->ptls, sizeof(jl_typemap_entry_t),
                                          jl_typemap_entry_type);
     newrec->sig = type;
-    newrec->simplesig = simpletype;
     newrec->func.value = newvalue;
     newrec->guardsigs = guardsigs;
     jl_atomic_store_relaxed(&newrec->next, (jl_typemap_entry_t*)jl_nothing);
@@ -2971,8 +3023,7 @@ jl_typemap_entry_t *jl_typemap_alloc(
 }
 ```
 -/
-def jlTypemapAlloc (T : Types) (type : Val) (simpletype : Option Val) (guardsigs : List Val)
-    (newvalue : Nat) (minWorld maxWorld : Nat) : CM TypemapEntry := do
+def jlTypemapAlloc (T : Types) (type : Val) (guardsigs : List Val) (newvalue : Nat) (minWorld maxWorld : Nat) : CM TypemapEntry := do
   let T := withBuiltinTypes T
   let ttype := type.unwrapUnionall
   let isva := ttype.isVaTuple
@@ -2990,10 +3041,8 @@ def jlTypemapAlloc (T : Types) (type : Val) (simpletype : Option Val) (guardsigs
       isleafsig := false
     else if !(← isConcreteType T decl) then
       isleafsig := false
-      issimplesig := false
   return {
     sig := type
-    simplesig := simpletype
     guardsigs := guardsigs
     func := newvalue
     minWorld := minWorld
@@ -3005,7 +3054,7 @@ def jlTypemapAlloc (T : Types) (type : Val) (simpletype : Option Val) (guardsigs
 
 /-- `jl_typemap_insert`
 
-Julia source: src/typemap.c:1786-1791 @ f755f49a9e41380d7da126b3c1db9fe7f83dd027
+Julia source: src/typemap.c:1886-1891 @ fde6b21ac586989298989da029d63d1825c4ae6a
 ```julia
 void jl_typemap_insert(_Atomic(jl_typemap_t *) *pcache, jl_value_t *parent,
         jl_typemap_entry_t *newrec, int8_t offs)
