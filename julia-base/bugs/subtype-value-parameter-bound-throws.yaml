@@ -31,8 +31,9 @@ output:
     REPRODUCED subtype-value-parameter-bound-throws
 reproduced: {release: false, nightly: true}
 expected: |
-  `true`, as on 1.12.7 and 1.13.4: with `T = Union{}` the first member of the union
-  is empty, and the second member is the parameter of `A`.
+  `false`, without an exception. No `T` makes the two parameters equal: `Tuple{Val{:a}, T}` always adds
+  tuples that the parameter of `A` does not have, since `NTuple{:a}` is not a valid type, and `T` can't
+  be `Union{}` in a tuple. 1.12.7 and 1.13.4 return `true`, which is wrong too.
 promised_by: |
   invariant: `A <: B` returns a `Bool` for all types `A` and `B`.
 cause: |
@@ -43,11 +44,13 @@ cause: |
   accepts only types and variables as bounds, so this throws again, outside the
   `JL_TRY`.
 possible_fix: |
-  When the value is not a type, keep the bound in a form that does not need the
-  invalid type, or treat the invalid bound as `Union{}`.
+  Let the match fail when the value is not valid in the bound. Keno Fischer has a fix that is not in a PR
+  yet: b5e51e41a1 on the branch fix/isect-bottom-field-error of KenoAIStaging/julia. With it, `A <: B` is
+  `false`, `typeintersect(A, B)` is `Union{}` and the method definition works. #61645 introduced the bug.
 duplicates:
   issues:
     - {number: 66109, state: merged, relation: related}
+    - {number: 61645, state: merged, relation: related}
     - {number: 21613, state: closed, relation: related}
     - {number: 33894, state: closed, relation: related}
   queries: ["TypeError subtype", "TypeError typeintersect", "TypeVar lower bound", "substitute_var", "substitute_bound", "NTuple TypeError", "morespecific TypeError", "66109"]
