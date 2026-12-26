@@ -1,0 +1,65 @@
+id: linear-ir-stale-break-value
+title: "`break name` without a value gives the block's value from an earlier loop round"
+priority: P1
+kind: wrong-result
+area: Lowering
+files: [JuliaLowering/src/linear_ir.jl, src/julia-syntax.scm]
+functions: ["compile(ctx::LinearIRContext, ex, needs_value, in_tail_pos)"]
+summary: |
+  A labeled block that is left with `break name` and no value should be `nothing`. In a loop it is
+  the value that the block had in an earlier round. `@label name while` and `@label name for` have
+  the same problem when a run of the loop ends with a plain `break name` after an earlier run ended
+  with a value. Both lowerings do it.
+likelihood: |
+  Medium for code that uses the new syntax: a labeled block in a loop whose value is used, with a
+  `break name` that has no value. The syntax is new in Julia 1.14.
+maybe_intended: |
+  The docstring of `@label` only describes the value of a `break` that has one. But the first round
+  gives `nothing`, and the generated code assigns `nothing` when no value was stored.
+reproducer: |
+  r = Any[]
+  for i in 1:3
+      v = @label foo begin
+          i == 2 && break foo
+          i
+      end
+      push!(r, v)
+  end
+  r
+output:
+  release: |                          # Julia 1.13.4
+    f() = Base.Meta.ParseError
+    NOT REPRODUCED linear-ir-stale-break-value
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    f() = Any[1, 1, 3]
+    REPRODUCED linear-ir-stale-break-value
+reproduced: {release: false, nightly: true}
+expected: |
+  Any[1, nothing, 3].
+promised_by: |
+  The comment at JuliaLowering/src/linear_ir.jl:826-827: "Use isdefined to handle the case where
+  initialization was skipped (e.g., by @goto jumping into a loop body)." The result is meant to
+  start as `nothing` each time the block runs.
+cause: |
+  JuliaLowering/src/linear_ir.jl:811-836 (and src/julia-syntax.scm:5130-5165) never resets the
+  result variable when the block starts. After the block, only `isdefined` decides whether to
+  assign `nothing`, and in a loop the variable still holds the old value. Upstream PR 61148
+  removed the initialization at the start of the block. Lean: runsAsWritten_refuted.
+possible_fix: |
+  Emit `newvar` for the result variable at the start of the block, or let a `break` without a value
+  assign `nothing` to it.
+duplicates:
+  issues:
+    - {number: 61148, state: closed, relation: related}
+    - {number: 61129, state: closed, relation: related}
+    - {number: 60481, state: closed, relation: related}
+  queries: ["labeled block stale value loop", "break label value nothing previous iteration", "@label break nothing", "symbolicblock", "labeled break value"]
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.linear_ir.RunsAsWritten
+  theorem: JuliaLean.Proofs.JuliaLowering.src.linear_ir.runsAsWritten_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    f() = Any[1, 1, 3]
+    REPRODUCED linear-ir-stale-break-value
