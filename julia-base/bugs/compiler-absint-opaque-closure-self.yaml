@@ -1,0 +1,61 @@
+id: compiler-absint-opaque-closure-self
+title: "A condition returned by an opaque closure refines the closure itself"
+priority: P2
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/abstractinterpretation.jl]
+functions: ["abstract_call_unknown(interp, ft, arginfo, si, sv, max_methods)", "from_interconditional(𝕃ᵢ, rt, sv, arginfo, maybecondinfo, vtypes)"]
+summary: |
+  Slot 1 of an opaque closure is the tuple of captured variables. Inference of a call `oc()` puts
+  the type of that tuple in place of the type of `oc`, but keeps the expression `oc` as the first
+  argument. A closure that returns `x isa Int` for a captured `x` then tells its caller something
+  about `oc`: the type of the captures. It never overlaps with the type of `oc`, so the
+  branch where `oc()` is true is inferred to be impossible.
+likelihood: |
+  Low. Opaque closures are experimental, and the caller must use the closure in a branch on the
+  result of its own call.
+maybe_intended: ""
+reproducer: |
+  function f(v)
+      x = Base.inferencebarrier(v)
+      oc = Base.Experimental.@opaque () -> x isa Int
+      return Core.ifelse(oc(), oc, nothing)
+  end
+  f(1)    # nothing
+output:
+  release: |                          # Julia 1.13.4
+    infer_return_type(f, (Any,)) = Union{Nothing, Core.OpaqueClosure{Tuple{}}}
+    f(1) === nothing: false   (expected false)
+    NOT REPRODUCED compiler-absint-opaque-closure-self
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    infer_return_type(f, (Any,)) = Nothing
+    f(1) === nothing: true   (expected false)
+    REPRODUCED compiler-absint-opaque-closure-self
+reproduced: {release: false, nightly: true}
+expected: |
+  `f(1)` is the opaque closure, as on 1.13.4 and 1.14.0-rc1.
+promised_by: |
+  Language semantics: optimization must not change results.
+cause: |
+  `abstract_call_unknown` calls `abstract_call_opaque_closure` with `argtypes[1]` replaced by
+  `ft.env` and `fargs` unchanged (Compiler/src/abstractinterpretation.jl:3249-3254).
+  `from_interconditional` (501-590) relies on `argtypes[i]` being the type of `fargs[i]`.
+  JuliaLang/julia#65462 made this visible.
+possible_fix: |
+  Pass `nothing` for `fargs[1]` together with the environment, or skip argument 1 for opaque closures.
+duplicates:
+  issues:
+    - {number: 65462, state: merged, relation: related}
+  queries: ["opaque closure conditional wrong", "OpaqueClosure isa captured ifelse", "from_interconditional opaque", "abstract_call_opaque_closure fargs"]
+lean:
+  property: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.OpaqueClosureArgsPaired"
+  theorem: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.opaqueClosureArgsPaired_refuted"
+  notes: |
+    The statement says that a refinement of the caller's slot is true of the value in that slot, for the arguments that `abstract_call_unknown` passes on.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    infer_return_type(f, (Any,)) = Nothing
+    f(1) === nothing: true   (expected false)
+    REPRODUCED compiler-absint-opaque-closure-self

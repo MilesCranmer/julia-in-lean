@@ -1,0 +1,61 @@
+id: compiler-absint-latestworld-loop
+title: "A `Core.@latestworld` in a top-level loop is not seen by the start of the loop"
+priority: P2
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/abstractinterpretation.jl]
+functions: ["update_bbstate!(𝕃ᵢ, frame, bb, vartable, saw_latestworld)"]
+summary: |
+  Inference keeps a flag per basic block that says whether a `latestworld` statement may have run
+  before it. `update_bbstate!` sets the flag, but it does not report the change, so the block is not
+  inferred again. In a loop with `Core.@latestworld` at its end, the calls at the start of the
+  next iteration keep the method that was newest when the loop was compiled.
+likelihood: |
+  Low. Needs a top-level loop with `Core.@latestworld` that redefines a method and calls it.
+  A redefinition with `include_string` or `eval` is the usual form.
+maybe_intended: ""
+reproducer: |
+  g() = 1
+  const R = Ref(0)
+  const SEEN = Any[]
+  while R[] < 3
+      push!(SEEN, (g(), Base.invokelatest(g)))
+      include_string(Main, "g() = 2")
+      R[] += 1
+      Core.@latestworld
+  end
+  SEEN    # Any[(1, 1), (1, 2), (1, 2)]
+output:
+  release: |                          # Julia 1.13.4
+    (g(), invokelatest(g)) in each iteration: Any[(1, 1), (1, 2), (1, 2)]   (expected [(1, 1), (2, 2), (2, 2)])
+    REPRODUCED compiler-absint-latestworld-loop
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    (g(), invokelatest(g)) in each iteration: Any[(1, 1), (1, 2), (1, 2)]   (expected [(1, 1), (2, 2), (2, 2)])
+    REPRODUCED compiler-absint-latestworld-loop
+reproduced: {release: true, nightly: true}
+expected: |
+  `g()` is 2 from the second iteration on, like `invokelatest(g)`.
+promised_by: |
+  The docstring of `Core.@latestworld` and the world-age chapter of the manual: statements after
+  `latestworld` run in the latest world.
+cause: |
+  Compiler/src/abstractinterpretation.jl:4679-4698 does `frame.bb_saw_latestworld[bb] |= saw_latestworld`
+  and returns only whether the slot types changed. When they did not change, the block is not
+  queued again. The flag exists since JuliaLang/julia#56509.
+possible_fix: |
+  Return `true` also when `bb_saw_latestworld[bb]` goes from false to true.
+duplicates:
+  issues:
+    - {number: 56509, state: merged, relation: related}
+  queries: ["latestworld loop", "bb_saw_latestworld", "update_bbstate", "world age toplevel loop inference"]
+lean:
+  property: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.UpdateBbstateReportsLatestworld"
+  theorem: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.updateBbstateReportsLatestworld_refuted"
+  notes: |
+    The counterexample is a block with no slots whose flag goes from false to true.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    (g(), invokelatest(g)) in each iteration: Any[(1, 1), (1, 2), (1, 2)]   (expected [(1, 1), (2, 2), (2, 2)])
+    REPRODUCED compiler-absint-latestworld-loop

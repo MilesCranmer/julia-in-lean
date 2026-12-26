@@ -1,0 +1,53 @@
+id: compiler-absint-assigned-argument-condition
+title: "A callee that assigns its argument slot gives its caller a refinement with the new value"
+priority: P3
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/abstractinterpretation.jl]
+functions: ["bool_rt_to_conditional(rt, slot_id, info::BestguessInfo)"]
+summary: |
+  When a function returns a `Bool`, `bool_rt_to_conditional` compares the type of each argument
+  slot at the return with the argument type and passes the narrower one to the caller. It does not
+  check that the slot still holds the argument. If the callee did `x = 1`, the caller believes that
+  the argument it passed is 1.
+likelihood: |
+  Very low. Lowering copies an argument that is assigned to a new slot. Only a `CodeInfo`
+  that a generated function returns can assign an argument slot.
+maybe_intended: ""
+reproducer: |
+  # See repro/compiler-absint-assigned-argument-condition.jl: `callee` is a generated function with
+  # the body `x = 1; return R[]::Bool`, where `x` is the argument slot itself.
+  f(x) = callee(x) ? x + 10 : 0
+  f(3)    # 11, expected 13
+output:
+  release: |                          # Julia 1.13.4
+    f(3) = 11   (expected 13)
+    REPRODUCED compiler-absint-assigned-argument-condition
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    f(3) = 11   (expected 13)
+    REPRODUCED compiler-absint-assigned-argument-condition
+reproduced: {release: true, nightly: true}
+expected: |
+  `f(3) == 13`.
+promised_by: |
+  invariant: an `InterConditional` is about the argument value ("the slot is the argument", the
+  `ssadef == 0` check in `widenreturn`).
+cause: |
+  Compiler/src/abstractinterpretation.jl:4583-4603 reads `info.changes[slot_id].typ` without a look
+  at `ssadef`. The path for a `Conditional` in `widenreturn` does check `rt.ssadef == 0`.
+possible_fix: |
+  Return `rt` unless `info.changes[slot_id].ssadef == 0`.
+duplicates:
+  issues: []
+  queries: ["bool_rt_to_conditional", "InterConditional argument slot reassigned", "generated function CodeInfo assign argument slot"]
+lean:
+  property: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.BoolRtToConditionalAboutArgument"
+  theorem: "JuliaLean.Proofs.Compiler.src.abstractinterpretation.boolRtToConditionalAboutArgument_refuted"
+  notes: |
+    The counterexample is a `Bool` result and one `Any` argument whose slot holds `Const(1)` with `ssadef` 1.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    f(3) = 11   (expected 13)
+    REPRODUCED compiler-absint-assigned-argument-condition

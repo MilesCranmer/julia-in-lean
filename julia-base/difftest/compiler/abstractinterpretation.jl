@@ -36,7 +36,7 @@
 #   seed 3, 30000 cases: AGREE 29948/29948, 52 unmodelled
 #   Most unmodelled cases are `widenreturn` of a `PartialStruct`. The rest compare a `Const` of a
 #   mutable object, or take `fieldcount` of a `Union` or a `TypeEgal`.
-#   33545 values checked against their branch of `isa_condition` or `egal_condition`, no violation.
+#   34051 values checked against their branch of `isa_condition` or `egal_condition`, no violation.
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer
