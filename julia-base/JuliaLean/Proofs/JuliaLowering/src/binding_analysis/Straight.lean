@@ -68,15 +68,15 @@ theorem ordered_append (a b : List Syn) : ordered c (a ++ b) = true ↔
         fun w hw => h4 w (.inr hw)⟩
 
 /-- What a list of forms must satisfy, for one variable `v`. -/
-structure Fit (c : List Nat) (v : Nat) (cs : List Syn) : Prop where
-  wf : ∀ e ∈ cs, wfE straightH c e = true
+structure Fit (o : H → Bool) (c : List Nat) (v : Nat) (cs : List Syn) : Prop where
+  wf : ∀ e ∈ cs, wfE o c e = true
   ord : ordered c cs = true
   one : ((assignsL cs).filter (· = v)).length ≤ 1
   fn : v ∉ fnamesL cs
 
-variable {v : Nat}
+variable {o : H → Bool} {v : Nat}
 
-theorem Fit.tail {e : Syn} {es : List Syn} (h : Fit c v (e :: es)) : Fit c v es where
+theorem Fit.tail {e : Syn} {es : List Syn} (h : Fit o c v (e :: es)) : Fit o c v es where
   wf := fun x hx => h.wf x (List.mem_cons_of_mem _ hx)
   ord := (ordered_cons.1 h.ord).2
   one := by have := h.one; simp [assignsL, List.filter_append] at this; omega
@@ -93,7 +93,7 @@ theorem pos_of_mem {l : List Nat} (h : v ∈ l) : 1 ≤ (l.filter (· = v)).leng
   intro h0; exact not_mem_of_filter h0 h
 
 /-- After a form that assigns `v`, the next ones do not assign or declare it. -/
-theorem Fit.sep {e : Syn} {es : List Syn} (h : Fit c v (e :: es)) (hc : v ∈ c)
+theorem Fit.sep {e : Syn} {es : List Syn} (h : Fit o c v (e :: es)) (hc : v ∈ c)
     (hv : v ∈ assignsE e) : v ∉ assignsL es ∧ v ∉ startsL es := by
   refine ⟨fun h' => ?_, (ordered_cons.1 h.ord).1 v hv hc⟩
   have h1 := h.one
@@ -103,21 +103,21 @@ theorem Fit.sep {e : Syn} {es : List Syn} (h : Fit c v (e :: es)) (hc : v ∈ c)
   omega
 
 /-- One form is a list of one. -/
-theorem Fit.head {e : Syn} {es : List Syn} (h : Fit c v (e :: es)) : Fit c v [e] where
+theorem Fit.head {e : Syn} {es : List Syn} (h : Fit o c v (e :: es)) : Fit o c v [e] where
   wf := fun x hx => h.wf x (by simp at hx; simp [hx])
   ord := by simp [ordered, startsL]
   one := by have := h.one; simp [assignsL, List.filter_append] at this ⊢; omega
   fn := fun hf => h.fn (by simp [fnamesL] at hf; simp [fnamesL, hf])
 
-theorem Fit.children {k : H} {a : Attr} {cs : List Syn} (h : Fit c v [.mk k a cs]) (hl : k ≠ .lambda) :
-    Fit c v cs := by
+theorem Fit.children {k : H} {a : Attr} {cs : List Syn} (h : Fit o c v [.mk k a cs]) (hl : k ≠ .lambda) :
+    Fit o c v cs := by
   have hw := h.wf _ (List.mem_singleton_self _)
   simp only [wfE, hl, decide_false, Bool.false_or, Bool.and_eq_true] at hw
   refine ⟨mem_wfL.1 hw.2.2, hw.2.1, ?_, fun hf => h.fn ?_⟩
   · have := h.one; simp [assignsL, assignsE, hl, List.filter_append] at this; omega
   · simp [fnamesL, fnamesE, hl, hf]
 
-theorem Fit.mem {e : Syn} {cs : List Syn} (h : Fit c v cs) (he : e ∈ cs) : Fit c v [e] := by
+theorem Fit.mem {e : Syn} {cs : List Syn} (h : Fit o c v cs) (he : e ∈ cs) : Fit o c v [e] := by
   induction cs with
   | nil => simp at he
   | cons x xs ih =>
@@ -137,8 +137,8 @@ theorem flatten_cons {k : H} {n : Nat} {e : Syn} {es ts : List Syn}
 
 /-- Flattening `&&` keeps what the terms do. -/
 theorem flatten_fit {k : H} (hk : k = .and ∨ k = .or) : ∀ (n : Nat) {cs ts : List Syn},
-    flattenEx k n cs = some ts → Fit c v cs →
-    Fit c v ts ∧ assignsL ts = assignsL cs ∧ startsL ts = startsL cs ∧ fnamesL ts = fnamesL cs := by
+    flattenEx k n cs = some ts → Fit o c v cs →
+    Fit o c v ts ∧ assignsL ts = assignsL cs ∧ startsL ts = startsL cs ∧ fnamesL ts = fnamesL cs := by
   intro n
   induction n with
   | zero => intro cs ts h; simp [flattenEx] at h
@@ -149,7 +149,7 @@ theorem flatten_fit {k : H} (hk : k = .and ∨ k = .or) : ∀ (n : Nat) {cs ts :
     | cons e es =>
       obtain ⟨xs, ys, hx, hy, rfl⟩ := flatten_cons h
       obtain ⟨f2, a2, s2, n2⟩ := ih hy hf.tail
-      have key : Fit c v xs ∧ assignsL xs = assignsE e ∧ startsL xs = startsE e ∧
+      have key : Fit o c v xs ∧ assignsL xs = assignsE e ∧ startsL xs = startsE e ∧
           fnamesL xs = fnamesE e := by
         split at hx
         · rename_i he
@@ -360,7 +360,7 @@ theorem Sub.within {f : Syn → List Bool → Option Path} {cs : List Syn} {evs 
         (by simp +contextual [startsL]))
 
 /-- `exec` only assigns and declares what is written in the form, and does not jump out of it. -/
-theorem exec_within (env : DuEnv) (v : Nat) : ∀ n e, Fit c v [e] →
+theorem exec_within (env : DuEnv) (v : Nat) : ∀ n e, Fit straightH c v [e] →
     ∀ ch p, exec env n e ch = some p →
       Within v (assignsE e) (startsE e) p.1 ∧ Leaves p.2.1 := by
   intro n
@@ -379,7 +379,7 @@ theorem exec_within (env : DuEnv) (v : Nat) : ∀ n e, Fit c v [e] →
     simp only [wfE, hl, decide_false, Bool.false_or, Bool.and_eq_true] at hs
     obtain ⟨⟨⟨hj, hsh⟩, hleaf⟩, -⟩ := hs
     have hfitc := hfit.children hl
-    have hcs : ∀ e ∈ cs, Fit c v [e] := fun e he => hfitc.mem he
+    have hcs : ∀ e ∈ cs, Fit straightH c v [e] := fun e he => hfitc.mem he
     have hA : v ∈ assignsL cs → v ∈ assignsE (.mk k a cs) := by
       intro hw; simp [assignsE, hl, hw]
     have hS : v ∈ startsL cs → v ∈ startsE (.mk k a cs) := by
@@ -574,9 +574,8 @@ theorem mem_unionL {a b : List Nat} {w : Nat} : w ∈ unionL a b ↔ w ∈ a ∨
 /-- `v` can still get the claim. -/
 def Alive (v : Nat) (s : DefUse) : Prop := v ∈ s.unused ∨ v ∈ s.live
 
-/-- Outside of loops, and with candidates only. -/
+/-- Only candidates are in the sets. -/
 structure Inv (c : List Nat) (s : DefUse) : Prop where
-  dol : s.declOutsideLoop = []
   pool : ∀ w, w ∈ s.unused ∨ w ∈ s.live → w ∈ c
 
 /-- How a visit of forms that assign `A` changes the sets. -/
@@ -606,36 +605,35 @@ theorem Step.trans (h : Step c v A s s') (h' : Step c v B s' s'') : Step c v (A 
 
 theorem alive_kill : Alive v s.kill ↔ Alive v s := by simp [Alive, DefUse.kill, mem_unionL]
 theorem Step.kill (h : Step c v A s s') : Step c v A s s'.kill where
-  inv := ⟨h.inv.dol, fun w hw => h.inv.pool w (by simpa [DefUse.kill, mem_unionL] using hw)⟩
+  inv := ⟨fun w hw => h.inv.pool w (by simpa [DefUse.kill, mem_unionL] using hw)⟩
   alive hv := h.alive (alive_kill.1 hv)
   live hv := by simp [DefUse.kill] at hv
   seen := h.seen
 
-theorem restore_live (h : Inv c s') {prev : List Nat} : (s'.restore prev).live = prev := by
-  simp [DefUse.restore, h.dol]
-theorem alive_restore (h : Inv c s') {prev : List Nat} (hv : v ∉ prev) :
-    Alive v (s'.restore prev) → Alive v s' := by
-  simp [Alive, DefUse.restore, h.dol, mem_unionL]
-  rintro ((h | h) | h)
-  · exact .inl h
-  · exact .inr h.1
-  · exact absurd h hv
+theorem mem_restore {prev : List Nat} {w : Nat} : w ∈ (s'.restore prev).live ↔
+    w ∈ prev ∧ ¬(w ∈ s'.declOutsideLoop ∧ w ∉ s'.unused) := by
+  simp [DefUse.restore, Decidable.imp_iff_not_or]
+theorem restore_live {prev : List Nat} (h : v ∈ (s'.restore prev).live) : v ∈ prev :=
+  (mem_restore.1 h).1
+theorem mem_restore_unused {prev : List Nat} {w : Nat} (h : w ∈ (s'.restore prev).unused) :
+    w ∈ s'.unused ∨ w ∈ s'.live := by
+  simp only [DefUse.restore, mem_unionL, List.mem_filter] at h
+  exact h.imp_right (·.1)
+theorem alive_restore {prev : List Nat} (hv : v ∉ prev) : Alive v (s'.restore prev) → Alive v s'
+  | .inl h => mem_restore_unused h
+  | .inr h => absurd (restore_live h) hv
 theorem Step.restore (hi : Inv c s) (h : Step c v A s s') : Step c v A s (s'.restore s.live) where
-  inv := ⟨h.inv.dol, fun w hw => by
-    simp [DefUse.restore, h.inv.dol, mem_unionL] at hw
-    rcases hw with (hw | hw) | hw
-    · exact h.inv.pool w (.inl hw)
-    · exact h.inv.pool w (.inr hw.1)
-    · exact hi.pool w (.inr hw)⟩
+  inv := ⟨fun w hw => hw.elim (fun h' => h.inv.pool w (mem_restore_unused h'))
+    fun h' => hi.pool w (.inr (restore_live h'))⟩
   alive hv := by
     by_cases hl : v ∈ s.live
     · exact .inr hl
-    · exact h.alive (alive_restore h.inv hl hv)
-  live hv := by rw [restore_live h.inv] at hv; exact .inl hv
+    · exact h.alive (alive_restore hl hv)
+  live hv := .inl (restore_live hv)
   seen := h.seen
 
 theorem step_del (hi : Inv c s) (w : Nat) : Step c v [] s { s with unused := del s.unused w } where
-  inv := ⟨hi.dol, fun x hx => hi.pool x (hx.imp_left fun h => (mem_del.1 h).1)⟩
+  inv := ⟨fun x hx => hi.pool x (hx.imp_left fun h => (mem_del.1 h).1)⟩
   alive := Or.imp_left fun h => (mem_del.1 h).1
   live := .inl
   seen _ := .inl
@@ -681,7 +679,7 @@ theorem step_assign (hi : Inv c s) (w : Nat) : Step c v [w] s (s.assign w) := by
   unfold DefUse.assign; split
   · rename_i hw
     have hw : w ∈ s.unused := by simpa using hw
-    refine ⟨⟨hi.dol, fun x hx => ?_⟩, fun hv => ?_, fun hv => ?_, fun x hx => ?_⟩
+    refine ⟨⟨fun x hx => ?_⟩, fun hv => ?_, fun hv => ?_, fun x hx => ?_⟩
     · simp only [mem_del, mem_ins] at hx
       rcases hx with hx | hx | rfl
       · exact hi.pool x (.inl hx.1)
@@ -699,7 +697,7 @@ theorem step_assign (hi : Inv c s) (w : Nat) : Step c v [w] s (s.assign w) := by
   · exact (Step.refl hi).mono (by simp)
 theorem step_declare (hi : Inv c s) (w : Nat) : Step c v [] s (s.declare w) := by
   unfold DefUse.declare; split
-  · exact ⟨⟨hi.dol, hi.pool⟩, id, .inl, fun _ => .inl⟩
+  · exact ⟨⟨hi.pool⟩, id, .inl, fun _ => .inl⟩
   · exact .refl hi
 
 /-! ### Good paths -/
@@ -826,7 +824,7 @@ def Fresh (s : DefUse) (S : List Nat) : Prop := ∀ w ∈ s.seen, w ∉ S
 theorem Fresh.head {e : Syn} {es : List Syn} (h : Fresh s (startsL (e :: es))) :
     Fresh s (startsE e) := fun w hw hs => h w hw (by simp [startsL, hs])
 theorem Fresh.tail {e : Syn} {es : List Syn} (h : Fresh s (startsL (e :: es)))
-    (hf : Fit c v (e :: es)) (hs : Step c v (assignsE e) s s') : Fresh s' (startsL es) := by
+    (hf : Fit o c v (e :: es)) (hs : Step c v (assignsE e) s s') : Fresh s' (startsL es) := by
   intro w hw hs'
   rcases hs.seen w hw with hw | hw
   · exact h w hw (by simp [startsL, hs'])
@@ -840,10 +838,10 @@ def Vis (env : DuEnv) (c : List Nat) (v : Nat) (full : Prop)
   ∀ s h s', Inv c s → Fresh s (startsE e) → f e s = some (h, s') → h = false ∧ ∀ m,
     Ok env.args c v full (assignsE e) s s' (fun p => ∃ ch, exec env m e ch = some p)
 
-theorem seqE_within {cs : List Syn} (hf : Fit c v cs) {m ch p}
+theorem seqE_within {cs : List Syn} (hf : Fit straightH c v cs) {m ch p}
     (h : seqE (exec env m) cs ch = some p) : Within v (assignsL cs) (startsL cs) p.1 :=
   (seqE_sub h).within fun e he ch p hp => (exec_within env v m e (hf.mem he) ch p hp).1
-theorem termsE_within {cs : List Syn} (hf : Fit c v cs) {m ch p}
+theorem termsE_within {cs : List Syn} (hf : Fit straightH c v cs) {m ch p}
     (h : termsE (exec env m) cs ch = some p) : Within v (assignsL cs) (startsL cs) p.1 :=
   (termsE_sub h).within fun e he ch p hp => (exec_within env v m e (hf.mem he) ch p hp).1
 
@@ -851,7 +849,7 @@ theorem ok_refl (hi : Inv c s) (hr : ∀ p, R p → p.1 = []) : Ok args c v full
   ⟨.refl hi, fun _ _ p hp => by rw [hr p hp]; exact good_nil, fun _ h h' => absurd h' h⟩
 
 /-- Forms in a row, as statements and as the terms of `&&`. -/
-theorem list_ok (hc : v ∈ c) : ∀ cs, Fit c v cs → (∀ e ∈ cs, Vis env c v True f e) →
+theorem list_ok (hc : v ∈ c) : ∀ cs, Fit straightH c v cs → (∀ e ∈ cs, Vis env c v True f e) →
     ∀ hl s h s', Inv c s → Fresh s (startsL cs) → duList f cs hl s = some (h, s') → h = hl ∧ ∀ m,
       Ok env.args c v True (assignsL cs) s s' (fun p => ∃ ch, seqE (exec env m) cs ch = some p) ∧
       Ok env.args c v False (assignsL cs) s s' (fun p => ∃ ch, termsE (exec env m) cs ch = some p) := by
@@ -891,7 +889,7 @@ theorem list_ok (hc : v ∈ c) : ∀ cs, Fit c v cs → (∀ e ∈ cs, Vis env c
 
 /-- Statements in a row where the last one is a condition. -/
 theorem list_test_ok (hc : v ∈ c) {l : Syn} {g : Syn → DefUse → Option (Bool × DefUse)}
-    (hl : Vis env c v False g l) : ∀ cs, Fit c v (cs ++ [l]) → (∀ e ∈ cs, Vis env c v True f e) →
+    (hl : Vis env c v False g l) : ∀ cs, Fit straightH c v (cs ++ [l]) → (∀ e ∈ cs, Vis env c v True f e) →
     ∀ hl s h1 s1 h2 s2, Inv c s → Fresh s (startsL (cs ++ [l])) → duList f cs hl s = some (h1, s1) →
       g l s1 = some (h2, s2) → h1 = hl ∧ h2 = false ∧ ∀ m,
       Ok env.args c v False (assignsL (cs ++ [l])) s s2
@@ -931,11 +929,11 @@ theorem list_test_ok (hc : v ∈ c) {l : Syn} {g : Syn → DefUse → Option (Bo
 theorem Ok.restore (hi : Inv c s) (h : Ok args c v full A s.kill s' R) :
     Ok args c v True A s (s'.kill.restore s.live) R where
   step := by simpa using Step.restore hi (((Step.refl hi).kill.trans h.step).kill)
-  good hl ha := h.good (by simp [DefUse.kill]) (alive_kill.1 (alive_restore h.step.kill.inv hl ha))
-  live _ hl hv := by rw [restore_live h.step.kill.inv] at hv; exact absurd hv hl
+  good hl ha := h.good (by simp [DefUse.kill]) (alive_kill.1 (alive_restore hl ha))
+  live _ hl hv := absurd (restore_live hv) hl
 
 /-- The terms of `&&` and `||` after the first one. -/
-theorem terms_ok (hc : v ∈ c) : ∀ ts, Fit c v ts → (∀ e ∈ ts, Vis env c v True f e) →
+theorem terms_ok (hc : v ∈ c) : ∀ ts, Fit straightH c v ts → (∀ e ∈ ts, Vis env c v True f e) →
     ∀ prevs0 hl s prevs h s2, Inv c s → Fresh s (startsL ts) →
       duTerms f ts prevs0 hl s = some (prevs, h, s2) → h = hl ∧ ∃ q, prevs = q ++ prevs0 ∧
       (v ∈ (duUnwind false q s2).live → v ∈ s.live) ∧ ∀ m,
@@ -975,13 +973,12 @@ theorem terms_ok (hc : v ∈ c) : ∀ ts, Fit c v ts → (∀ e ∈ ts, Vis env 
         · exact .inl ⟨q, ⟨ch, hp⟩, h3, h4, .inl id⟩
         · exact .inr ⟨_, q, ⟨ch, h1⟩, rfl, ⟨ch'', h2⟩, h3, h4⟩
       refine ⟨by simp, q ++ [s.live], by simp, ?_, key⟩
-      have hr := (o2 0).step.kill.inv
       simp only [duUnwind, List.foldl_append, List.foldl_cons, List.foldl_nil, Bool.false_eq_true,
-        ite_false] at hr ⊢
-      rw [restore_live hr]; exact id
+        ite_false]
+      exact restore_live
 
 /-- Branches: on one path any of them can run or not. -/
-theorem branches_ok (hc : v ∈ c) : ∀ cs, Fit c v cs → (∀ e ∈ cs, Vis env c v True f e) →
+theorem branches_ok (hc : v ∈ c) : ∀ cs, Fit straightH c v cs → (∀ e ∈ cs, Vis env c v True f e) →
     ∀ hl s h s', Inv c s → Fresh s (startsL cs) → duBranches f cs hl s = some (h, s') → h = hl ∧
       Step c v (assignsL cs) s s' ∧ (v ∉ s.live → v ∉ s'.live) ∧ ∀ m, v ∉ s.live → Alive v s' →
       ∀ evs, Sub (exec env m) cs evs → Good env.args v evs := by
@@ -1103,7 +1100,7 @@ theorem ok_dead (st : Step c v A s s') (hl : v ∉ s.live → v ∉ s'.live)
   ⟨st, hg, fun _ h h' => absurd h' (hl h)⟩
 
 /-- Forms after `x`, when `x` has no effect on the path. -/
-theorem skip_ok (hc : v ∈ c) {x : Syn} {xs : List Syn} (hf : Fit c v (x :: xs))
+theorem skip_ok (hc : v ∈ c) {x : Syn} {xs : List Syn} (hf : Fit straightH c v (x :: xs))
     (hvis : ∀ e ∈ x :: xs, Vis env c v True f e) (hx : assignsE x = [])
     {hl s h s'} (hi : Inv c s) (hfr : Fresh s (startsL (x :: xs)))
     (hv : duList f (x :: xs) hl s = some (h, s')) : h = hl ∧ ∀ m,
@@ -1128,7 +1125,7 @@ theorem clean_one {evs ch p} (hp : one evs ch = some p) (h : Clean args v evs) :
   rw [one_eq hp]; exact .inl h
 
 /-- The visitor is right about every form of the fragment. -/
-theorem visit_ok (hc : v ∈ c) : ∀ n e, Fit c v [e] →
+theorem visit_ok (hc : v ∈ c) : ∀ n e, Fit straightH c v [e] →
     Vis env c v True (duVisit env n) e ∧ Vis env c v False (duVisitTest env n) e := by
   intro n
   induction n with
@@ -1482,9 +1479,9 @@ theorem visit_ok (hc : v ∈ c) : ∀ n e, Fit c v [e] →
           obtain ⟨rfl, rfl⟩ := hv
           have stt := st.trans st2
           refine ⟨rfl, exec_succ fun m => ok_dead ((stt.restore hi).mono (by
-              simpa [assignsL] using hA)) (by rw [restore_live stt.inv]; exact id) ?_⟩
+              simpa [assignsL] using hA)) (fun h h' => h (restore_live h')) ?_⟩
           rintro hl ha p ⟨ch, hp⟩
-          have ha := alive_restore stt.inv hl ha
+          have ha := alive_restore hl ha
           simp only [exec, head_mk, children_mk] at hp
           have g1 := (o1 m).good hl (alive_kill.1 (st2.alive ha))
           rcases thenE_cases hp with ⟨hp, -⟩ | ⟨ev, ch', q, h1, h2, h3, -⟩
@@ -1517,9 +1514,9 @@ theorem visit_ok (hc : v ∈ c) : ∀ n e, Fit c v [e] →
         obtain ⟨rfl, st, -, g⟩ := branches_ok hc cs hf hvis _ s h s1 hi hfrc hb
         simp only [Bool.false_eq_true, ite_false]
         refine ⟨trivial, exec_succ fun m => ok_dead ((st.restore hi).mono hA)
-          (by rw [restore_live st.inv]; exact id) ?_⟩
+          (fun h h' => h (restore_live h')) ?_⟩
         rintro hl ha p ⟨ch, hp⟩
-        refine g m hl (alive_restore st.inv hl ha) _ ?_
+        refine g m hl (alive_restore hl ha) _ ?_
         exact try_sub hsh hp (by simp)
       | block =>
         simp only [duVisit, head_mk, children_mk] at hv
@@ -1597,11 +1594,11 @@ theorem claimed_good {i : Input} (hw : i.wf straightH = true) (hcl : i.claimed) 
   simp only [Input.wf, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.contains_eq_mem,
     decide_eq_false_iff_not] at hw
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hw
-  have hf : Fit i.cands i.v i.body := ⟨mem_wfL.1 h1, h2, h4, h5⟩
+  have hf : Fit straightH i.cands i.v i.body := ⟨mem_wfL.1 h1, h2, h4, h5⟩
   obtain ⟨n, h, s, hd, -, hl⟩ := hcl
   obtain ⟨m, ch, x, ch', hr⟩ := hr
   obtain ⟨-, o⟩ := list_ok h3 i.body hf (fun e he => (visit_ok h3 n e (hf.mem he)).1) _ _ h s
-    ⟨rfl, by simp [DefUse.init]⟩ (by simp [Fresh, DefUse.init]) hd
+    ⟨by simp [DefUse.init]⟩ (by simp [Fresh, DefUse.init]) hd
   exact (o m).1.good (by simp [DefUse.init]) hl.symm _ ⟨ch, hr⟩
 
 /-- Without jumps, a local that is marked as always defined has a value at every read. -/

@@ -17,7 +17,8 @@ A closure is created at its `:function_decl`, and its name is assigned at the en
 
 A list of choices picks the path. One choice is read by each condition, by each `&&` or `||`
 between two terms, by each round of a loop, and by each call, which may throw. So both branches of
-every condition count as possible, also when the condition is a constant.
+every condition count as possible, also when the condition is a constant. The body of
+`while a && b` only runs when all terms ran.
 
 `@goto l` is followed when `@label l` is a statement of a block around it. A jump into a nested
 form is not followed: the path stops there. So a path that `exec` lists is a path of the program,
@@ -109,6 +110,29 @@ def thenE (r : Option Path) (k : List Bool → Option Path) : Option Path :=
 
 def one (evs : List Ev) (ch : List Bool) : Option Path := some (evs, .normal, ch)
 
+/-- The terms of an `&&` condition. It is true when all of them are. -/
+def andE (f : Syn → List Bool → Option Path) : List Syn → List Bool → Option (Bool × Path)
+  | [], ch => some (true, [], .normal, ch)
+  | e :: es, ch =>
+    match f e ch with
+    | none => none
+    | some (_, .normal, []) => none
+    | some (ev, .normal, false :: ch) => some (false, ev, .normal, ch)
+    | some (ev, .normal, true :: ch) =>
+      match andE f es ch with
+      | none => none
+      | some (b, ev', x, ch) => some (b, ev ++ ev', x, ch)
+    | some r => some (false, r)
+
+/-- The condition of a `while` loop. -/
+def condE (f : Syn → List Bool → Option Path) (n : Nat) (c : Syn) (ch : List Bool) :
+    Option (Bool × Path) :=
+  if c.head = .and then
+    match flattenEx .and n c.children with
+    | none => none
+    | some ts => andE f ts ch
+  else andE f [c] ch
+
 /-- One path through `e`. -/
 def exec (env : DuEnv) : Nat → Syn → List Bool → Option Path
   | 0, _, _ => none
@@ -162,12 +186,9 @@ def exec (env : DuEnv) : Nat → Syn → List Bool → Option Path
         | some (ev', .normal, ch) => some (ev ++ ev', x, ch)
         | some (ev', y, ch) => some (ev ++ ev', y, ch)
     | .while_, c :: cs => loopE (fun ch =>
-        match run c ch with
-        | none => none
-        | some (ev, .normal, true :: ch) => (thenE (one ev ch) (seqE run cs)).map (true, ·)
-        | some (_, .normal, []) => none
-        | some (ev, .normal, false :: ch) => some (false, ev, .normal, ch)
-        | some r => some (false, r)) n ch
+        match condE run n c ch with
+        | some (true, r) => (thenE (some r) (seqE run cs)).map (true, ·)
+        | r => r) n ch
     | .doWhile, cs => loopE (fun ch =>
         match seqE run cs ch with
         | none => none

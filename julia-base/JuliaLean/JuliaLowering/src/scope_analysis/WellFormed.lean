@@ -53,13 +53,18 @@ def ordered (cands : List Nat) : List Syn → Bool
   | e :: es => (assignsE e).all (fun w => !cands.contains w || !(startsL es).contains w) &&
       ordered cands es
 
-/-- The number of children that the passes before give to a node. -/
+/-- The children that the passes before give to a node. A `while` loop whose condition is a block is
+left out: `exec` does not know which value such a condition has. -/
 def shape (h : H) (cs : List Syn) : Bool :=
   match h with
   | .assign | .decl => cs.length == 2
   | .return_ => decide (cs.length ≤ 1)
   | .functionType => cs.length == 1
-  | .trycatchelse | .while_ => decide (2 ≤ cs.length)
+  | .trycatchelse => decide (2 ≤ cs.length)
+  | .while_ => match cs with
+    | c :: _ :: _ => c.head != .block
+    | _ => false
+  | .symboliclabel | .label => cs.isEmpty
   | .tryfinally | .if_ | .elseif | .lambda | .functionDecl | .noMethodDefs
   | .break_ | .symbolicblock => decide (1 ≤ cs.length)
   | .method => match cs with
@@ -80,6 +85,7 @@ def wfL (ok : H → Bool) (cands : List Nat) : List Syn → Bool
   | e :: es => wfE ok cands e && wfL ok cands es
 end
 
+def noBreakH (h : H) : Bool := h != .break_
 /-- Heads that make control jump. -/
 def jumps : H → Bool
   | .symboliclabel | .label | .break_ | .symbolicgoto | .while_ | .doWhile | .symbolicblock => true
