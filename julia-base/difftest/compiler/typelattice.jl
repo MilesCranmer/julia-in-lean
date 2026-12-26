@@ -43,6 +43,17 @@ struct HalfInit          # an immutable struct whose second field may be left un
     HalfInit(a, b) = new(a, b)
 end
 
+mutable struct MutInit   # a mutable struct with a const field and fields that may be undefined
+    a::Any               # always set by the constructor
+    const b
+    c
+    d::Union{}
+    e::Int
+    MutInit(a) = new(a)
+    MutInit(a, b) = new(a, b)
+    MutInit(a, b, c) = new(a, b, c)
+end
+
 struct Pt{T}
     x::T
     y::T
@@ -90,6 +101,9 @@ const VALUES = Any[
     HalfInit(1), HalfInit(1, :x), HalfInit(2, nothing), (Int, 1), Core, Ref(1),
     TypeVar(:Q), FREE_T,
 ]
+const MUTABLES = Any[MutInit(1), MutInit(2), MutInit(1, :x), MutInit(:a, :x), MutInit(1, :x, 3),
+    MutInit(2, nothing, 3), Ref(1), Ref(2), Ref{Any}(1), Ref{Any}(), Ref{Any}(:a)]
+append!(VALUES, MUTABLES)
 # A Method and a CodeInstance, which is_const_prop_profitable_arg treats as profitable constants.
 let m = first(methods(sin, (Float64,)))
     push!(VALUES, m)
@@ -173,13 +187,13 @@ function simple_elt(g::Gen, depth)
     end
 end
 
-function partial_struct(g::Gen, depth)
+function partial_struct(g::Gen, depth, T=nothing)
     rng = g.rng
     for _ in 1:10
-        typ = rand(rng, (Some{Int}, Some{Any}, Some{Union{Int,Nothing}}, Pair{Int,Symbol},
+        typ = T !== nothing ? T : rand(rng, (Some{Int}, Some{Any}, Some{Union{Int,Nothing}}, Pair{Int,Symbol},
             Pair{Any,Any}, Complex{Int}, Pt{Int}, Pt{Any}, HalfInit, Tuple{Int,Symbol},
             Tuple{Any,Any}, Tuple{Int,Vararg{Int}}, Tuple{Any}, Tuple{Int,Int}, Tuple{Nothing,Any},
-            Tuple{Bool,Vararg{Any}}, Base.RefValue{Any}))
+            Tuple{Bool,Vararg{Any}}, Base.RefValue{Any}, Base.RefValue{Int}, MutInit, MutInit))
         typ isa DataType || continue
         isva = Base.isvatuple(typ)
         n = isva ? length(typ.parameters) : fieldcount(typ)
@@ -245,6 +259,10 @@ end
 function related(g::Gen, @nospecialize(a))
     rng = g.rng
     r = rand(rng)
+    if a isa Core.Const && a.val isa Union{MutInit,Base.RefValue} && r < 0.5
+        T = typeof(a.val)
+        return r < 0.4 ? partial_struct(g, 1, T) : Core.Const(rand(rng, filter(v -> v isa T, VALUES)))
+    end
     if r < 0.2
         return a
     elseif r < 0.4
@@ -339,6 +357,7 @@ function main(args=ARGS)
     n = parse(Int, opts["cases"]); seed = parse(Int, opts["seed"])
     rng = Random.Xoshiro(seed)
     g = Gen(rng); s = Ser()
+    foreach(x -> regmutable!(s, x), MUTABLES)
     dir = mktempdir()
     casefile = joinpath(dir, "cases.jsonl")
     ops = Dict{Int,String}()

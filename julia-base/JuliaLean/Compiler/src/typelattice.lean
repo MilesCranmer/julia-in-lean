@@ -446,31 +446,61 @@ def isalreadyconst (n : Nat) (E : CEnv) (t : LElt) : CM Bool := do
   if ← issingletontype n E t then return true
   return isconstType t
 
-/-- `n_initialized(t::Const)` and `n_initialized(pstruct::PartialStruct)`, which the `⊑` of
-`PartialsLattice` calls.
+/-- `field_undef(c::Const, i)`. The method for a `PartialStruct` reads `undefs[i]`.
 
-Julia source: Compiler/src/typelimits.jl:372-381 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:870-880 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+# What is known about whether the `i`-th field is defined, encoded as in `undefs`
+field_undef(p::PartialStruct, i::Int) = _getundefs(p)[i]
+function field_undef(c::Const, i::Int)
+    t = typeof(c.val)
+    isconst(t, i) && return !isdefined(c.val, i)
+    # Any other field can be assigned later, and precompiled code can run in a process where an
+    # earlier assignment didn't happen. So only its type counts, not whether it is defined now.
+    i ≤ datatype_min_ninitialized(t) && return false
+    ft = fieldtype(t, i)
+    return ft === Union{} ? true : isbitstype(ft) ? false : nothing
+end
+```
+All fields of an immutable object are `const`, and so is an index out of bounds. -/
+def fieldUndefConst (n : Nat) (E : CEnv) (val : Val) (i : Nat) : CM (Option Bool) := do
+  let .mutableRef t _ := val | return some (!isdefinedField val i)
+  let flags := match t with | .datatype name _ => (E.constFlags.lookup name).getD [] | _ => []
+  if flags.getD (i - 1) false then return some (!isdefinedAt E val i)
+  let some (_, fieldtypes, minInit) := E.structs.find? (·.1 == t)
+    | unmodelled s!"fieldtype of {repr t}"
+  if i ≤ minInit then return some false
+  let some ft := fieldtypes[i - 1]? | return some (!isdefinedAt E val i)
+  if ft == .bottom then return some true
+  if ← pure ft.isDatatype <&&> isBits n E.types ft then return some false
+  return none
+
+/-- `n_initialized(pstruct::PartialStruct)`, quoted below. -/
+def nInitializedPartialStruct (undefs : List (Option Bool)) : Nat :=
+  let nf := undefs.length
+  let first := (List.range nf).find? (fun i => undefs[i]! != some false)
+  (first.map (· + 1)).getD (nf + 1) - 1
+
+/-- `n_initialized(t::Const)` and `n_initialized(pstruct::PartialStruct)`.
+
+Julia source: Compiler/src/typelimits.jl:372-381 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function n_initialized(t::Const)
     nf = nfields(t.val)
-    return something(findfirst(i::Int->!isdefined(t.val,i), 1:nf), nf+1)-1
+    return something(findfirst(i::Int->field_undef(t,i)!==false, 1:nf), nf+1)-1
 end
 function n_initialized(pstruct::PartialStruct)
     undefs = _getundefs(pstruct)
     nf = length(undefs)
     return something(findfirst(i::Int->undefs[i]!==false, 1:nf), nf+1)-1
 end
+
 ```
 -/
-def nInitializedConst (E : CEnv) (val : Val) : CM Nat := do
+def nInitializedConst (n : Nat) (E : CEnv) (val : Val) : CM Nat := do
   let nf ← nfieldsOf E val
-  let first := (List.range nf).find? (fun i => !isdefinedField val (i + 1))
-  return (first.map (· + 1)).getD (nf + 1) - 1
-
-def nInitializedPartialStruct (undefs : List (Option Bool)) : Nat :=
-  let nf := undefs.length
-  let first := (List.range nf).find? (fun i => undefs[i]! != some false)
-  (first.map (· + 1)).getD (nf + 1) - 1
+  let undefs ← (List.range nf).mapM fun i => fieldUndefConst n E val (i + 1)
+  return nInitializedPartialStruct undefs
 
 /-- `v[i]` (1-based) with Julia's `BoundsError`. -/
 def jlIndex {α : Type} [Inhabited α] (v : List α) (i : Nat) : CM α :=
@@ -622,7 +652,7 @@ Julia source: Compiler/src/typelattice.jl:446-457 @ 66a914b83c971861d1ff16973295
 end
 ```
 
-Julia source: Compiler/src/typelattice.jl:459-544 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typelattice.jl:459-537 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer function ⊑(lattice::PartialsLattice, @nospecialize(a), @nospecialize(b))
     if isa(a, PartialStruct)
@@ -667,19 +697,12 @@ Julia source: Compiler/src/typelattice.jl:459-544 @ fde6b21ac586989298989da029d6
                 nfields(a.val) == length(b.fields) || return false
             else
                 widea <: wideb || return false
-                # for structs we need to check that `a` does not have less information than `b` that may be partially initialized
-                n_initialized(a) ≥ n_initialized(b) || return false
             end
             nf = nfields(a.val)
             for i in 1:nf
-                if !isdefined(a.val, i)
-                    _getundefs(b)[i] === false && return false # conflicting defined-ness information
-                    continue # since ∀ T Union{} ⊑ T
-                end
-                i > length(b.fields) && break # `a` has more information than `b` that is partially initialized struct
-                if _getundefs(b)[i] === true
-                    return false # conflicting defined-ness information
-                end
+                bundefᵢ = _getundefs(b)[i]
+                bundefᵢ === nothing || field_undef(a, i) === bundefᵢ || return false
+                isdefined(a.val, i) || continue # since ∀ T Union{} ⊑ T
                 bfᵢ = b.fields[i]
                 if i == nf
                     bfᵢ = unwrapva(bfᵢ)
@@ -826,20 +849,16 @@ def sqsub (n : Nat) (E : CEnv) (L : Lattice) (a b : LElt) : CM Bool :=
             if (← nfieldsOf E aval) != bfields.length then return false
           else
             if !(← issub n E widea wideb) then return false
-            if !(decide ((← nInitializedConst E aval) ≥ nInitializedPartialStruct bundefs)) then
-              return false
           let nf ← nfieldsOf E aval
           for i in [1:nf+1] do
-            if !isdefinedField aval i then
-              if (← jlIndex bundefs i) == some false then return false
-              continue
-            if i > bfields.length then break
-            if (← jlIndex bundefs i) == some true then
-              return false
+            let bundef ← jlIndex bundefs i
+            if bundef != none then
+              if (← fieldUndefConst n E aval i) != bundef then return false
+            if !isdefinedAt E aval i then continue
             let mut bfi ← jlIndex bfields i
             if i == nf then
               bfi := match bfi with | .ty t => .ty (unwrapva t) | x => x
-            if !(← le L (.const (← getfieldVal aval i)) bfi) then return false
+            if !(← le L (.const (← getfieldAt E aval i)) bfi) then return false
           return true
         return a.isBottom
       if let .partialOpaque atyp aenv apar asrc := a then

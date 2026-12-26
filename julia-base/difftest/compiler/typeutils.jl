@@ -326,7 +326,7 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
         args = [selt(s, init), svals(s, ct)]
         exp = expected(s, :val, () -> CC.tuple_tail_elem(CC.fallback_lattice, init, ct))
     else
-        op = rand(rng, ("isnotbrokensubtype", "compatibleVatuple", "isknownlength", "isTypeDataType",
+        op = rand(rng, ("isnotbrokensubtype", "compatibleVatuple", "isknownlength",
                         "hasExtendedInfo", "validTypeofTparam", "validTparam", "unionallDepth",
                         "unwraptvUb", "typename", "isImmutableArgtype",
                         "hasConcreteSubtype"))
@@ -346,13 +346,12 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
             a = rand(rng) < 0.15 ? Base.unwrap_unionall(a) : a
             args = [sval(s, a)]
             exp = expected(s, :bool, () -> CC.isknownlength(a))
-        elseif op == "isTypeDataType" || op == "unionallDepth" || op == "typename"
+        elseif op == "unionallDepth" || op == "typename"
             t = rand(rng) < 0.3 ? rand(rng, ABSTRACT) : rand(rng) < 0.3 ? rand(rng, UNIONALLS) : randtype(rng, 2)
             rand(rng) < 0.1 && (t = TypeVar(:S, Integer))
             rand(rng) < 0.05 && (t = Vararg{Int})
             args = [sval(s, t)]
-            exp = op == "isTypeDataType" ? expected(s, :bool, () -> CC.isTypeDataType(t)) :
-                  op == "unionallDepth" ? expected(s, :val, () -> CC.unionall_depth(t)) :
+            exp = op == "unionallDepth" ? expected(s, :val, () -> CC.unionall_depth(t)) :
                   expected(s, :val, () -> typename_sym(t))
         elseif op == "hasExtendedInfo" || op == "isImmutableArgtype"
             x = rand(rng) < 0.7 ? rand_arg(g; allow_va=true) : rand(rng, (TypeVar(:S, Int), Union{T,Int} where T,

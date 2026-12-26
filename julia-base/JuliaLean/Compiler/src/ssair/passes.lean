@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.inferencestate
 
 /-!
 Model of one loop of `cfg_simplify!` (`Compiler/src/ssair/passes.jl`) at
-fde6b21ac586989298989da029d63d1825c4ae6a: the loop that gives the blocks their new numbers.
+66a914b83c971861d1ff169732955a965a517586: the loop that gives the blocks their new numbers.
 
 This is a simplification, not a mirror of the whole function. No block is merged into another one
 (`merge_into` and `merged_succ` are 0), and a visited block schedules a given list of blocks, where

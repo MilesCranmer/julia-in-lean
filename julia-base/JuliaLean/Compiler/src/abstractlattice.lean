@@ -17,7 +17,7 @@ open JuliaLean.C
 
 /-- `widenlattice(𝕃)`
 
-Julia source: Compiler/src/abstractlattice.jl:12,21,32,43,54,65,76,95 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:12,21,32,43,54,65,76,95 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 widenlattice(::JLTypeLattice) = error("Type lattice is the least-precise lattice available")
 widenlattice(::ConstsLattice) = JLTypeLattice()
@@ -43,7 +43,7 @@ def Lattice.parent : Lattice → Lattice
 
 /-- `is_valid_lattice_norec(𝕃, elem)`
 
-Julia source: Compiler/src/abstractlattice.jl:13,22,33,44,55,66,77,96 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:13,22,33,44,55,66,77,96 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 is_valid_lattice_norec(::JLTypeLattice, @nospecialize(elem)) = isa(elem, Type)
 is_valid_lattice_norec(::ConstsLattice, @nospecialize(elem)) = isa(elem, Const) || isa(elem, PartialTypeVar)
@@ -244,23 +244,22 @@ def isForwardableArgtype : Lattice → LElt → Bool
 
 /-- `is_valid_lattice(𝕃, elem)`
 
-Julia source: Compiler/src/abstractlattice.jl:281-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:281-283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer is_valid_lattice(𝕃::AbstractLattice, @nospecialize(elem)) =
-    is_valid_lattice_norec(𝕃, elem) && is_valid_lattice(widenlattice(𝕃), elem)
+    is_valid_lattice_norec(𝕃, elem) || is_valid_lattice(widenlattice(𝕃), elem)
 @nospecializeinfer is_valid_lattice(𝕃::JLTypeLattice, @nospecialize(elem)) = is_valid_lattice_norec(𝕃, elem)
 ```
-For every element, `is_valid_lattice_norec` holds for at most one layer, so this is false for any
-lattice above `JLTypeLattice`. -/
+-/
 def isValidLattice : Lattice → LElt → Bool
   | .jlType, e => isValidLatticeNorec .jlType e
-  | .consts, e => isValidLatticeNorec .consts e && isValidLatticeNorec .jlType e
-  | .partials p, e => isValidLatticeNorec (.partials p) e && isValidLattice p e
-  | .conditionals p, e => isValidLatticeNorec (.conditionals p) e && isValidLattice p e
-  | .interConditionals p, e => isValidLatticeNorec (.interConditionals p) e && isValidLattice p e
-  | .mustAliases p, e => isValidLatticeNorec (.mustAliases p) e && isValidLattice p e
-  | .interMustAliases p, e => isValidLatticeNorec (.interMustAliases p) e && isValidLattice p e
-  | .inference p, e => isValidLatticeNorec (.inference p) e && isValidLattice p e
+  | .consts, e => isValidLatticeNorec .consts e || isValidLatticeNorec .jlType e
+  | .partials p, e => isValidLatticeNorec (.partials p) e || isValidLattice p e
+  | .conditionals p, e => isValidLatticeNorec (.conditionals p) e || isValidLattice p e
+  | .interConditionals p, e => isValidLatticeNorec (.interConditionals p) e || isValidLattice p e
+  | .mustAliases p, e => isValidLatticeNorec (.mustAliases p) e || isValidLattice p e
+  | .interMustAliases p, e => isValidLatticeNorec (.interMustAliases p) e || isValidLattice p e
+  | .inference p, e => isValidLatticeNorec (.inference p) e || isValidLattice p e
 
 /-- `has_conditional`, `has_mustalias`, `has_extended_unionsplit`
 

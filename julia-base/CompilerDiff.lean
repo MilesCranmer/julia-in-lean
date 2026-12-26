@@ -428,7 +428,6 @@ def typeutilsCase (E : CEnv) (n : Nat) (L : Lattice) (op : String) (args : Array
   | "compatibleVatuple" => do
     let a ← val 0; let b ← val 1; pure (run E next (.bool <$> compatibleVatuple n E a b))
   | "isknownlength" => do let t ← val 0; pure (run E next (.bool <$> isknownlength t))
-  | "isTypeDataType" => do let t ← val 0; pure (run E next (pure (.bool (isTypeDataType t))))
   | "hasExtendedInfo" => do let x ← elt 0; pure (run E next (pure (.bool (hasExtendedInfo x))))
   | "validTypeofTparam" => do
     let t ← val 0; pure (run E next (.bool <$> validTypeofTparam n E t))
@@ -1132,8 +1131,21 @@ def decodeUniverse (E : CEnv) (u : Json) : Except String CEnv := do
         let fts ← p[1]!.getArr?
         pure (← decodeVal p[0]!, ← fts.toList.mapM decodeVal, ← p[2]!.getNat?)
     | .error _ => pure []
+  -- `constflags` and `mutables` (the field values of mutable `Const`s) are optional too.
+  let rows (k : String) : Except String (List (Array Json)) :=
+    match u.getObjVal? k with
+    | .ok a => do (← a.getArr?).toList.mapM Json.getArr?
+    | .error _ => pure []
+  let constFlags ← (← rows "constflags").mapM fun p => do
+    pure (← p[0]!.getStr?, ← (← p[1]!.getArr?).toList.mapM Json.getBool?)
+  let mutables ← (← rows "mutables").mapM fun p => do
+    let fs ← (← p[1]!.getArr?).toList.mapM fun f =>
+      if f.isNull then pure none else some <$> decodeVal f
+    pure (UInt64.ofNat (← p[0]!.getNat?), fs)
   return { E with
     structs := E.structs ++ structs
+    constFlags := E.constFlags ++ constFlags
+    mutables := E.mutables ++ mutables
     types := { names := E.types.names ++ names, layouts := E.types.layouts ++ layouts }
     nfields := E.nfields ++ nfields
     instances := E.instances ++ instances
