@@ -11,13 +11,17 @@
 # test/specificity.jl, records every pair of types they compare, and draws half of the cases from
 # those pairs. Prints `AGREE k/n`.
 #
-# Two kinds of answers depend on object identity, which the model does not have. They count as
+# Three kinds of answers depend on object identity, which the model does not have. They count as
 # agreement and are also counted on their own:
 #   TYPECACHE: the type cache returned an older type whose parameter is `==` to the requested one
 #     but not egal, e.g. `Vector{Core.TypeofBottom}` for `Vector{Type{Union{}}}` (`adoptCached`
 #     in CompilerDiff.lean).
 #   COPIES: `ty.obv` found egal parts that are different objects, so C's pointer check failed and
 #     it answered "unknown" where the model answers "true".
+#   SWITCH: `switch_union_tuple` joins the tuples `A where S<:B` and `C where S1<:B`. It uses one
+#     variable for both only if the bounds `B` are the same object. When Julia's result has two
+#     such variables with egal bounds that are different objects, the case runs again, and the
+#     model must agree with Julia's result after S1 is replaced by S (`merge_copies`).
 #
 # NOLAYOUT cases are not agreement: the model reached a concrete type that is in neither the
 # arguments nor the result, so its layout was not recorded, and it gave no answer.
@@ -391,8 +395,10 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
         sum(length, args) > 6000 && continue
         op == "ty.inst" && register_instances(s, a.var, a.body, b)
         kind, f = RESULTS[op]
-        write_case(io, s, id, op, "typeinf", args, expected(s, kind, Call(f, a, b)))
-        return op, (a, b)
+        exp = expected(s, kind, Call(f, a, b))
+        write_case(io, s, id, op, "typeinf", args, exp)
+        op == "ty.isect" || return op, (a, b), exp, exp
+        return op, (a, b), exp, expected(s, kind, () -> merge_copies(f(a, b)))
     end
 end
 
@@ -414,6 +420,58 @@ function has_copies(@nospecialize(a), @nospecialize(b))
     end
     walk(x -> (parts[x] = address(x); false), a)
     return walk(x -> haskey(parts, x) && parts[x] != address(x), b)
+end
+
+# `t` with one variable for all leading `where` variables that have the same name and egal bounds, if
+# the bounds are different objects.
+function merge_copies(@nospecialize(t))
+    vars = TypeVar[]
+    while t isa UnionAll
+        push!(vars, t.var); t = t.body
+    end
+    address(@nospecialize(x)) = ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), x)
+    i = 1
+    while i < length(vars)
+        v = vars[i]
+        j = findnext(w -> w.name === v.name && w.lb === v.lb && w.ub === v.ub &&
+            (address(w.lb), address(w.ub)) != (address(v.lb), address(v.ub)), vars, i + 1)
+        if j === nothing
+            i += 1; continue
+        end
+        t = UnionAll(vars[j], t){v}
+        for k in j+1:length(vars)
+            w = vars[k]
+            Base.has_typevar(w.lb, vars[j]) || Base.has_typevar(w.ub, vars[j]) || continue
+            lb, ub = UnionAll(vars[j], w.lb){v}, UnionAll(vars[j], w.ub){v}
+            vars[k] = TypeVar(w.name, lb, ub)
+            t = UnionAll(w, t){vars[k]}
+        end
+        deleteat!(vars, j)
+    end
+    return foldr(UnionAll, vars; init=t)
+end
+
+# Run the cases `ids` again with `alt[id] = (exp, new)`: the expected answer `new` instead of `exp`.
+# Returns the ids that agree now.
+function rerun(exe, casefile, alt)
+    isempty(alt) && return Set{Int}()
+    again = tempname()
+    open(again, "w") do io
+        cases = String[]
+        for line in eachline(casefile)
+            m = match(r"\"id\":(\d+),\"op\"", line)
+            m === nothing && (println(io, line); continue)
+            id = parse(Int, m[1])
+            haskey(alt, id) || continue
+            exp, new = alt[id]
+            push!(cases, replace(line, "\"exp\":" * exp => "\"exp\":" * new))
+        end
+        foreach(l -> println(io, l), cases)
+    end
+    out = read(pipeline(`$exe`, stdin=again), String)
+    rm(again)
+    return Set(parse(Int, match(r"\"id\":(\d+)", l)[1]) for l in split(out, '\n'; keepempty=false)
+               if occursin("\"agree\":true", l))
 end
 
 function main(args=ARGS)
@@ -458,6 +516,13 @@ function main(args=ARGS)
             push!(bad, id); lines[id] = line; st[2] += 1
         end
     end
+    alt = Dict(id => cases[id][3:4] for id in bad if cases[id][3] != cases[id][4])
+    switched = rerun(opts["exe"], casefile, alt)
+    filter!(!in(switched), bad)
+    agree += length(switched)
+    for id in switched
+        perop[cases[id][1]] += [1, -1]
+    end
     for (op, st) in sort(collect(perop))
         println(rpad(op, 12), " agree=", st[1], " disagree=", st[2])
     end
@@ -467,7 +532,7 @@ function main(args=ARGS)
         println("DISAGREE ", id, " ", op, "\n    a = ", a, "\n    b = ", b, "\n    ", lines[id])
     end
     println("SEED $seed CASES $n ANSWERED $seen")
-    println("TYPECACHE $cached COPIES $copies NOLAYOUT $nolayout")
+    println("TYPECACHE $cached COPIES $copies SWITCH $(length(switched)) NOLAYOUT $nolayout")
     println("AGREE $agree/$(n - nolayout)")
     rm(dir; recursive=true)
     return isempty(bad) && seen == n ? 0 : 1

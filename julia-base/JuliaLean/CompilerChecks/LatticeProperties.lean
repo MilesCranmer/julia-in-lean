@@ -218,7 +218,7 @@ private theorem bool_bits_not_bottom_mem (T : Types) (bits : Int) :
   · cases hn
   · cases hn
   · cases hn
-  · have hob : obviousSubtype (n + 1) T boolType .bottom .bottom =
+  · have hob : obviousSubtype (n + 1) T boolType .bottom =
         if n = 0 then outOfBudget else pure (some false) := by
       cases n <;> rw [obviousSubtype] <;>
         simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
