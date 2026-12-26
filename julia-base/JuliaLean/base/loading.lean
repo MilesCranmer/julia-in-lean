@@ -43,7 +43,7 @@ import JuliaLean.Registry.Types
 /-!
 # Model of `base/loading.jl`
 
-Typed model of Julia's code-loading logic at Julia `fde6b21ac586989298989da029d63d1825c4ae6a`.
+Typed model of Julia's code-loading logic at Julia `66a914b83c971861d1ff169732955a965a517586`.
 OS predicates select platform-specific loading methods through the installed `base/osinfo.jl`
 model; project and manifest lookup, environment stacks, `identify_package`/`locate_package`,
 implicit and explicit environments, and manifest formats are represented directly.
@@ -1337,7 +1337,7 @@ def stringTOMLKeyOps {S : Type} (o : LOps X Y E D CI CF V) (memory : TOMLMemory 
     let parsed := if current.require_parsed.contains key then current.require_parsed else current.require_parsed ++ [key]
     tomlWriteField o cache { current with require_parsed := parsed }
 
--- Source: base/loading.jl:323 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:323 @ 66a914b83c971861d1ff169732955a965a517586
 def parsed_toml (o : LOps X Y E D CI CF V) (project_file : Bytes) : LM o TOMLDictRef :=
   parsed_toml_explicit o (globalTOMLMemory o) (stringTOMLKeyOps o (globalTOMLMemory o))
     project_file globalTOMLCache globalTOMLLock
@@ -1713,7 +1713,7 @@ ext_may_load_weakdep(exts::Vector{String}, name::String) = name in exts
 
 ```
 -/
--- Source: base/loading.jl:866 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:866 @ 66a914b83c971861d1ff169732955a965a517586
 def ext_may_load_weakdep_string (exts name : Bytes) : Bool :=
   exts == name
 
@@ -2312,7 +2312,7 @@ dep_stanza_get(stanza::Nothing, name::String) = nothing
 
 ```
 -/
--- Source: base/loading.jl:1238 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:1238 @ 66a914b83c971861d1ff169732955a965a517586
 def dep_stanza_get_Nothing (_name : Bytes) : Option PkgId := none
 
 /-- A `deps` stanza: `Dict{String, Any}`, `Vector{String}` or `nothing`. -/
@@ -5805,7 +5805,7 @@ Julia source: base/loading.jl:5035-5035 @ 66a914b83c971861d1ff169732955a965a5175
 record_reason(::Nothing, ::Symbol) = nothing
 ```
 -/
--- Source: base/loading.jl:5035 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5035 @ 66a914b83c971861d1ff169732955a965a517586
 def record_reason_nothing (_reason : Bytes) : Unit := ()
 
 /--
@@ -5897,7 +5897,7 @@ Julia source: base/loading.jl:5108-5108 @ 66a914b83c971861d1ff169732955a965a5175
 list_reasons(::Nothing; full::Bool=false) = ""
 ```
 -/
--- Source: base/loading.jl:5108 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:5108 @ 66a914b83c971861d1ff169732955a965a517586
 def list_reasons_nothing (_full : Bool := false) : Bytes := []
 
 /--
@@ -8648,7 +8648,7 @@ Julia source: base/loading.jl:3046-3046 @ 66a914b83c971861d1ff169732955a965a5175
 precompilableerror(ex::PrecompilableError) = true
 ```
 -/
--- Source: base/loading.jl:3046 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3046 @ 66a914b83c971861d1ff169732955a965a517586
 def precompilableerror_precompilable (_ex : PrecompilableError) : Bool := true
 
 /--
@@ -8667,7 +8667,7 @@ Julia source: base/loading.jl:3048-3048 @ 66a914b83c971861d1ff169732955a965a5175
 precompilableerror(@nospecialize ex) = false
 ```
 -/
--- Source: base/loading.jl:3048 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3048 @ 66a914b83c971861d1ff169732955a965a517586
 def precompilableerror_other {Exception : Type} (_ex : Exception) : Bool := false
 
 /--
@@ -8755,7 +8755,7 @@ Julia source: base/loading.jl:3944-3944 @ 66a914b83c971861d1ff169732955a965a5175
 _pkg_str(_pkg::Nothing) = "nothing"
 ```
 -/
--- Source: base/loading.jl:3944 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: base/loading.jl:3944 @ 66a914b83c971861d1ff169732955a965a517586
 def pkg_str_nothing (_nothing : Unit := ()) : Bytes := lit "nothing"
 
 /--
@@ -10917,7 +10917,7 @@ structure CacheStalenessOps (o : LOps X Y E D CI CF V)
   /-- `jl_cache_flags()`, read by the `CacheFlags()` keyword defaults. -/
   runtimeFlags : CacheFlagsRuntimeOps o
 
-/-- Julia source: base/loading.jl:5270-5495 @ fde6b21ac586989298989da029d63d1825c4ae6a (quoted
+/-- Julia source: base/loading.jl:5270-5495 @ 66a914b83c971861d1ff169732955a965a517586 (quoted
 above). A stale verdict is `stale := true`; a fresh one carries `depmods`, `ocachefile` and
 `id_build`. -/
 def stale_cachefile {Stream Mod Reason PrefValue : Type}
@@ -11106,7 +11106,7 @@ def stale_cachefile {Stream Mod Reason PrefValue : Type}
              buildId := buildId, reasons := reasons }
     ) (ops.io.close stream)
 
-/-- Julia source: base/loading.jl:5267-5269 @ fde6b21ac586989298989da029d63d1825c4ae6a (quoted
+/-- Julia source: base/loading.jl:5267-5269 @ 66a914b83c971861d1ff169732955a965a517586 (quoted
 above). `requestedFlags := none` is the `CacheFlags()` default. -/
 def stale_cachefile_modspec {Stream Mod Reason PrefValue : Type}
     (o : LOps X Y E D CI CF V)
@@ -11122,7 +11122,7 @@ def stale_cachefile_modspec {Stream Mod Reason PrefValue : Type}
   stale_cachefile o ops ({ uuid := none, name := lit "" } : PkgId) (JInt.wrap .u128 0) modspec cachefile ignoreLoaded
     flags reasons true verifyChecksums true
 
-/-- Julia source: base/loading.jl:5264-5266 @ fde6b21ac586989298989da029d63d1825c4ae6a (quoted
+/-- Julia source: base/loading.jl:5264-5266 @ 66a914b83c971861d1ff169732955a965a517586 (quoted
 above). The keyword arguments are forwarded unchanged. -/
 def stale_cachefile_modpath {Stream Mod Reason PrefValue : Type}
     (o : LOps X Y E D CI CF V)
@@ -17356,7 +17356,7 @@ def liftIO {X Y D CI CF V A : Type}
     | some (.error (error, nextWorld)) => some (.error (.ext error), nextWorld)
 
 /-- Read the build identifier and package UUID from a cache file.
-Julia source: base/loading.jl:2489-2506 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:2489-2506 @ 66a914b83c971861d1ff169732955a965a517586.
 The IOStream skip call reuses the installed `base.iostream.skip`, including its
 lock protocol, signed offset conversion, status checks and exception classes.
 `access`, `locks`, `runtime` and `systemerror` are precisely that installed
@@ -17424,7 +17424,7 @@ open JuliaLean
 open JuliaLean.base.loading
 
 /-- Declare whether the current file permits any kind of precompilation.
-Julia source: base/loading.jl:3058-3063 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:3058-3063 @ 66a914b83c971861d1ff169732955a965a517586.
 Calls the installed generating_output wrapper with its actual default `nothing`.
 The two input actions are the existing runtime_internals.generatingOutput
 boundary: the C query and the JLOptions observation. The latter is never
@@ -17504,7 +17504,7 @@ abbrev OriginM {X Y E D CI CF V : Type}
   ExceptT (LErr E) (StateT (OriginState X D CI CF V) Option) A
 
 /-- Allocate a fresh mutable PkgOrigin whose four fields are nothing.
-Julia source: base/loading.jl:3299 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:3299 @ 66a914b83c971861d1ff169732955a965a517586.
 The installed PkgOrigin_new supplies the four field initializers. This
 additive constructor gives each allocation its own cell and returns that
 identity, preserving Julia mutable-struct semantics from
@@ -17527,7 +17527,7 @@ open JuliaLean
 open JuliaLean.base.loading
 
 /-- Register a root module, applying the installed incremental-output predicate.
-Julia source: base/loading.jl:3323-3342 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:3323-3342 @ 66a914b83c971861d1ff169732955a965a517586.
 The existing module reflection, dictionary state, locking, build-ID and logging
 interfaces remain explicit boundaries. Presence and indexed value are observed
 separately; a failed indexed read raises KeyError. The Julia-level
@@ -17581,7 +17581,7 @@ def register_root_module {X Y D CI CF V Mod : Type}
   return ()
 
 /-- Register a reused module only when its root-package key is absent.
-Julia source: base/loading.jl:3346-3350 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:3346-3350 @ 66a914b83c971861d1ff169732955a965a517586.
 The installed key constructor and locked lookup are reused. The registration
 call is the group-specific implementation with a concrete generating_output
 callee; an already-present module returns false without observing either
@@ -17612,7 +17612,7 @@ open JuliaLean.base.loading
 open JuliaLean.base.pkgid (PkgId)
 
 /-- Remove a registered module while retaining the source's returned value.
-Julia source: base/loading.jl:3381-3389 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:3381-3389 @ 66a914b83c971861d1ff169732955a965a517586.
 The outer lock contains the membership check and conditional pop. An existing
 entry returns the popped module, because the final assignment is the value of
 Julia's if expression; an absent entry returns nothing. No operation touches
@@ -17657,7 +17657,7 @@ structure TraceEvalRuntime {X Y E D CI CF V : Type}
   optionTraceEval : LM o (JInt .i8)
 
 /-- Select the explicit trace setting, or use the Int8 command-line option.
-Julia source: base/loading.jl:3699-3708 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:3699-3708 @ 66a914b83c971861d1ff169732955a965a517586.
 Every read of mutable TRACE_EVAL occurs in source order. In particular, a first
 observation of :no/:loc/:full causes a second observation to be returned, which
 may now be any Symbol or nothing; the model makes no atomic-snapshot promise.
@@ -17712,7 +17712,7 @@ open JuliaLean.base.loading
 
 /-- The local `list()` closure reads `precompilation_stack` when called.
 Julia source: base/loading.jl:4065, within base/loading.jl:4062-4068
-@ fde6b21ac586989298989da029d63d1825c4ae6a.
+@ 66a914b83c971861d1ff169732955a965a517586.
 The existing `NestedPrecompOps.stack` is the global-ref read boundary.
 Names are joined by the installed concrete `joinWithBytes`; the unrelated
 `NestedPrecompOps.join` interface is not used. -/
@@ -17738,7 +17738,7 @@ abbrev FileIdentity :=
   JuliaLean.base.float.FV .f64
 
 /-- Convert the three integral stat fields to Float64 and retain both timestamps.
-Julia source: base/loading.jl:4380 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:4380 @ 66a914b83c971861d1ff169732955a965a517586.
 Unsigned device/inode conversion and signed file-size conversion call the
 installed floating-point constructors, including their rounding behavior. -/
 -- Source: base/loading.jl:4380-4380 @ 66a914b83c971861d1ff169732955a965a517586
@@ -17751,7 +17751,7 @@ def file_identity (st : CacheFileStat) : FileIdentity :=
    st.mtime, st.ctime)
 
 /-- Build a stream/object cache identity, observing object stat before stream stat.
-Julia source: base/loading.jl:4382-4385 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:4382-4385 @ 66a914b83c971861d1ff169732955a965a517586.
 The missing-object identity is the source's five positive Float64 zero literals.
 Both `stat` operations retain the existing `CacheIOOps` filesystem boundary;
 no new callback is introduced for field conversion or identity construction. -/
@@ -17849,7 +17849,7 @@ def recordChecksumReason {X Y E D CI CF V : Type} {reasonSlots : Nat}
 
 /-- Validate the serialized-cache checksum, optionally its native-image checksum,
 and mutate the caller's shared reason dictionary when a checksum is rejected.
-Julia source: base/loading.jl:4389-4402 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:4389-4402 @ 66a914b83c971861d1ff169732955a965a517586.
 The early exit applies only when split checks are disabled AND an object cache
 exists. A ji-only cache is always checked. Existing isvalid_file_crc and
 isvalid_pkgimage_crc implement both validations at the existing CacheIOOps
@@ -18144,7 +18144,7 @@ def checksumForgetKey {X Y E D CI CF V : Type} {reasonSlots : Nat}
 
 /-- Check a driver-accepted cache now, preserving source exception and cleanup
 scope. Julia source: base/loading.jl:4438-4455
-@ fde6b21ac586989298989da029d63d1825c4ae6a.
+@ 66a914b83c971861d1ff169732955a965a517586.
 Path derivation and isfile follow the header check inside the try; the object
 file counts only for a split image. After that, object stat precedes
 stream stat; the completed checksum gate runs with reasons=nothing and its
@@ -18210,7 +18210,7 @@ open JuliaLean
 open JuliaLean.base.loading
 
 /-- Request compilation of a signature and optionally warn about an inactive hint.
-Julia source: base/loading.jl:5581-5587 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:5581-5587 @ 66a914b83c971861d1ff169732955a965a517586.
 The existing `CompilerMethodOps` fields are the established C compiler,
 global warning-ref, and logging boundaries. Explicit nested conditionals
 preserve Julia's short-circuit order: a successful hint never reads the

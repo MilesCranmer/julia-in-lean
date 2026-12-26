@@ -185,32 +185,32 @@ def entries : List Entry := [
   { id := "loading-missing-dependency-stanza", juliaFile := "base/loading.jl"
     juliaFns := ["dep_stanza_get(::Nothing, ::String)"]
     statement := "An absent dependency stanza never resolves a package name."
-    source := "base/loading.jl:1238 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:1238 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``MissingDependencyStanza, thm := some ``missingDependencyStanza_proven },
   { id := "loading-missing-package-literal", juliaFile := "base/loading.jl"
     juliaFns := ["_pkg_str(::Nothing)"]
     statement := "Serializing an absent package produces the Julia literal nothing."
-    source := "base/loading.jl:3944 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3944 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``MissingPackageLiteral, thm := some ``missingPackageLiteral_proven },
   { id := "loading-string-trigger-exact", juliaFile := "base/loading.jl"
     juliaFns := ["ext_may_load_weakdep(::String, ::String)"]
     statement := "A single String extension trigger authorizes exactly the package with that name."
-    source := "base/loading.jl:866 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:866 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``StringTriggerExact, thm := some ``stringTriggerExact_proven },
   { id := "loading-file-macro-source-information", juliaFile := "base/loading.jl"
     juliaFns := ["@__FILE__"]
     statement := "The file macro retains the parser's filename, including an empty filename, and returns nothing when source information is absent."
-    source := "base/loading.jl:5505-5508 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5505-5508 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``FileMacroSourceInformation, thm := some ``fileMacroSourceInformation_proven },
   { id := "loading-rejection-counter-increment", juliaFile := "base/loading.jl"
     juliaFns := ["record_reason(::Dict{Symbol,Int}, ::Symbol)"]
     statement := "Recording a reason increments and returns its native wrapping Int64 count, starting at one, while preserving other counters."
-    source := "base/loading.jl:5032-5034 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5032-5034 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, thm := some ``rejectionCounterIncrement_proven, prop := ``RejectionCounterIncrement },
   { id := "loading-preference-recording-set-semantics", juliaFile := "base/loading.jl"
     juliaFns := ["record_compiletime_preference(::UUID, ::String)"]
     statement := "Recording a compile-time preference inserts the key, preserves other packages' observations, and is idempotent."
-    source := "base/loading.jl:4944-4948 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4944-4948 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, thm := some ``preferenceRecordingSetSemantics_proven, prop := ``PreferenceRecordingSetSemantics }
 ]
 
@@ -308,12 +308,12 @@ def entries : List Entry := [
   { id := "loading-object-without-module", juliaFile := "base/loading.jl"
     juliaFns := ["object_build_id"]
     statement := "An object outside a module has no module build identifier."
-    source := "base/loading.jl:4306-4312 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4306-4312 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``ObjectWithoutModule, thm := some ``objectWithoutModule_proven },
   { id := "loading-empty-root-module-registry", juliaFile := "base/loading.jl"
     juliaFns := ["root_module", "root_module_exists"]
     statement := "An empty module registry reports absence and raises KeyError, with lock cleanup on both paths."
-    source := "base/loading.jl:3368,3374 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3368,3374 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``EmptyRegistryQueries, thm := some ``emptyRegistryQueries_proven }
 ]
 
@@ -351,7 +351,7 @@ def ShaOrderBindings {X Y E D CI CF V : Type}
 
 /-- SHA1 and SHA256 equality compares the complete represented digest value.
 Julia source: base/loading.jl:120-149 @ 66a914b83c971861d1ff169732955a965a517586
-Julia documentation: base/operators.jl:109-118 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia documentation: base/operators.jl:109-118 @ 66a914b83c971861d1ff169732955a965a517586
 The length hypotheses are the NTuple{20,UInt8}/NTuple{32,UInt8} field invariants;
 they exclude values the model's unconstrained List field admits but Julia cannot.
 -/
@@ -363,7 +363,7 @@ def ShaEqualityCorrect : Prop :=
 /-- SHA1 and SHA256 ordering agrees with the strict order of their complete
 big-endian digest values, hence is a strict total order on each digest type.
 Julia source: base/loading.jl:120-147 @ 66a914b83c971861d1ff169732955a965a517586
-Julia documentation: base/operators.jl:205-225; base/tuple.jl:655-668 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia documentation: base/operators.jl:205-225; base/tuple.jl:655-668 @ 66a914b83c971861d1ff169732955a965a517586
 Both actual digest widths are included, so the short-tuple and Any32-tuple paths
 are both in scope; no arithmetic on unbounded Julia lengths occurs here.
 -/
@@ -914,7 +914,7 @@ def entries : List Entry := [
   { id := "loading-stdlib-project-dep-missing-project", juliaFile := "base/loading.jl"
     juliaFns := ["identify_stdlib_project_dep(stdlib::PkgId, depname::String)"]
     statement := "identify_stdlib_project_dep returns nothing when the stdlib directory has no project file."
-    source := "base/loading.jl:465-486 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:465-486 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .refuted, prop := ``JuliaLean.Proofs.base.loading.StdlibProjectDepMissingProject
     thm := some ``stdlibProjectDepMissingProject_refuted
     rprop := some ``StdlibProjectDepMissingProjectReasonable
@@ -4705,7 +4705,7 @@ value and both Bool arguments. The options action is arbitrary, so a model
 that wrongly filters by incremental mode fails this statement. This binds
 an existing runtime observation; it assumes no callee-correctness law.
 Julia documentation: base/loading.jl:3050-3063;
-base/runtime_internals.jl:1867-1885 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+base/runtime_internals.jl:1875-1893 @ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompileAdmission : Prop :=
   ∀ (X Y D CI CF V : Type)
       (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -4724,7 +4724,7 @@ def PrecompileAdmission : Prop :=
 that would otherwise mutate state, fail, or diverge. Every world and runtime
 action is quantified; there is no successful-run premise.
 Julia source/documentation: base/loading.jl:3319-3330
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompilePermittedDoesNotObserveRuntime : Prop :=
   ∀ (X Y D CI CF V : Type)
       (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -4740,7 +4740,7 @@ from the established C/runtime observation boundary, and does not turn a
 nonterminating observation into a terminating result. This is an effect
 invariant over all supplied primitive behaviors, not a law assumed of them.
 Julia source: base/loading.jl:3325-3330
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompileRuntimeFailurePreserved : Prop :=
   ∀ (X Y D CI CF V : Type)
       (o : LOps X Y JuliaLean.base.io.Error D CI CF V)
@@ -4775,7 +4775,7 @@ and whether normal termination is required. No compiler-success guarantee
 or callee-correctness law is assumed.
 Julia source/invariant: base/loading.jl:5581-5587;
 Julia documentation: base/loading.jl:5571-5578
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompileHintFlagResult : Prop :=
   ∀ (X Y E D CI CF V Function FunctionType ArgTypes Signature
       Method StaticParams MethodInstance : Type)
@@ -4797,7 +4797,7 @@ throw, or diverge. The premise is the actual result of the existing runtime
 boundary, not a supplied correctness law; every signature, state and action
 is quantified. This invariant detects eager lifting of a monadic RHS under &&.
 Julia source/invariant: base/loading.jl:5582-5586
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompileHintSuccessSkipsWarnings : Prop :=
   ∀ (X Y E D CI CF V Function FunctionType ArgTypes Signature
       Method StaticParams MethodInstance : Type)
@@ -4818,7 +4818,7 @@ read's post-state, return false, and skip an arbitrary logger. All original
 operations remain in place, so resetting state after the hint is detectable.
 Mutating, throwing and nonterminating loggers remain in the quantified domain.
 Julia source/invariant: base/loading.jl:5583-5586
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompileHintDisabledWarningsSkipLogger : Prop :=
   ∀ (X Y E D CI CF V Function FunctionType ArgTypes Signature
       Method StaticParams MethodInstance : Type)
@@ -4857,7 +4857,7 @@ its final world and return false. This covers mutation sequencing in both
 successful and failing diagnostic paths without substituting fixture actions,
 replaying a second wrapper body, or assuming any callee correctness law.
 Julia source/invariant: base/loading.jl:5581-5587
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def PrecompileHintFailureEffects : Prop :=
   ∀ (X Y E D CI CF V Function FunctionType ArgTypes Signature
       Method StaticParams MethodInstance : Type)
@@ -5155,7 +5155,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-admission", juliaFile := "base/loading.jl"
     juliaFns := ["__precompile__(::Bool)"]
     statement := "The declaration accepts permitted files and ordinary evaluation, and rejects a non-precompilable file during either package or system-image output generation, without filtering on incremental mode."
-    source := "base/loading.jl:3050-3063; base/runtime_internals.jl:1867-1885 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3050-3063; base/runtime_internals.jl:1875-1893 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileAdmission
     thm := some ``JuliaLean.Proofs.base.loading.precompileAdmission_proven
@@ -5163,7 +5163,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-permitted-no-query", juliaFile := "base/loading.jl"
     juliaFns := ["__precompile__(::Bool)"]
     statement := "Declaring a file precompilable returns nothing with unchanged state and does not execute either runtime observation, even if those observations would fail or diverge."
-    source := "base/loading.jl:3050-3063 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3050-3063 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompilePermittedDoesNotObserveRuntime
     thm := some ``JuliaLean.Proofs.base.loading.precompilePermittedNoQuery_proven
@@ -5171,7 +5171,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-runtime-effects", juliaFile := "base/loading.jl"
     juliaFns := ["__precompile__(::Bool)"]
     statement := "For a file that refuses precompilation, the runtime query determines admission; its errors, nontermination, and post-action state are preserved, and nonzero output-generation status raises PrecompilableError."
-    source := "base/loading.jl:3058-3063; base/runtime_internals.jl:1879-1885 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3058-3063; base/runtime_internals.jl:1887-1893 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileRuntimeFailurePreserved
     thm := some ``JuliaLean.Proofs.base.loading.precompileRuntimeFailurePreserved_proven
@@ -5179,7 +5179,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-hint-flag", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "For all original runtime operations and signatures, whenever the compiler hint and wrapper return normally, the returned Bool is true exactly when the observed Int32 status is nonzero."
-    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintFlagResult
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintFlagResult_proven
@@ -5187,7 +5187,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-hint-success", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "A successful compile-hint observation returns true in its actual post-hint world without reading the warning flag or invoking the logger, including when those unused actions would mutate, fail or diverge."
-    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintSuccessSkipsWarnings
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintSuccessSkipsWarnings_proven
@@ -5195,7 +5195,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-hint-disabled", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "After an actual zero-status hint, a warning read in the actual post-hint world that returns false causes the wrapper to return false in the post-read world without invoking an arbitrary logger."
-    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintDisabledWarningsSkipLogger
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintDisabledWarningsSkipLogger_proven
@@ -5203,7 +5203,7 @@ def entriesModels1Group10 : List Entry := [
   { id := "loading-precompile-hint-failures", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(::Type)"]
     statement := "The wrapper preserves exceptions, post-error worlds and nontermination from each reached operation in the state produced by its predecessors; a successful enabled diagnostic returns false and retains the diagnostic final world."
-    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5581-5587 (wrapper invariant); base/loading.jl:5571-5578 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.PrecompileHintFailureEffects
     thm := some ``JuliaLean.Proofs.base.loading.precompileHintFailureEffects_proven
@@ -5729,7 +5729,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-cache-buildid-open-failure", juliaFile := "base/loading.jl"
     juliaFns := ["parse_cache_buildid(cachepath::String)"]
     statement := "Opening a cache that fails or diverges does not execute reads or cleanup and preserves its failure state."
-    source := "base/loading.jl:2489-2506 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:2489-2506 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.CacheBuildIdOpenFailure
     thm := some ``JuliaLean.Proofs.base.loading.cacheBuildIdOpenFailure_proven
@@ -5737,7 +5737,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-origin-allocation-fresh", juliaFile := "base/loading.jl"
     juliaFns := ["PkgOrigin()"]
     statement := "Constructing PkgOrigin allocates a fresh all-nothing cell, preserves all existing cells and leaves registry and loading state unchanged."
-    source := "base/loading.jl:3299-3299 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3299-3299 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.OriginAllocationFresh
     thm := some ``JuliaLean.Proofs.base.loading.originAllocationFresh_proven
@@ -5745,7 +5745,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-root-registration-lookup-failure", juliaFile := "base/loading.jl"
     juliaFns := ["register_root_module(m::Module)"]
     statement := "A failing first registry lookup escapes unchanged except for releasing the acquired lock."
-    source := "base/loading.jl:3323-3342 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3323-3342 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.RootRegistrationLookupFailure
     thm := some ``JuliaLean.Proofs.base.loading.rootRegistrationLookupFailure_proven
@@ -5753,7 +5753,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-reused-module-present", juliaFile := "base/loading.jl"
     juliaFns := ["register_reused_module(m::Module)"]
     statement := "An already present reused module returns false without attempting registration and retains the lookup post-state."
-    source := "base/loading.jl:3346-3350 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3346-3350 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.ReusedModulePresentSkipsRegistration
     thm := some ``JuliaLean.Proofs.base.loading.reusedModulePresentSkipsRegistration_proven
@@ -5761,7 +5761,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-unreference-absent", juliaFile := "base/loading.jl"
     juliaFns := ["unreference_module(key::PkgId)"]
     statement := "An absent module returns nothing without a pop or module-order access, preserving the lookup post-state apart from unlocking."
-    source := "base/loading.jl:3381-3389 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3381-3389 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.UnreferenceAbsentSkipsPop
     thm := some ``JuliaLean.Proofs.base.loading.unreferenceAbsentSkipsPop_proven
@@ -5769,7 +5769,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-trace-observation-failure", juliaFile := "base/loading.jl"
     juliaFns := ["current_trace_eval_level()"]
     statement := "Failure or divergence of the first TRACE_EVAL observation cannot be replaced by a default trace setting."
-    source := "base/loading.jl:3699-3708 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3699-3708 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.TraceObservationFailurePreserved
     thm := some ``JuliaLean.Proofs.base.loading.traceObservationFailurePreserved_proven
@@ -5777,7 +5777,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-empty-nested-precomp-list", juliaFile := "base/loading.jl"
     juliaFns := ["list()"]
     statement := "An empty live precompilation stack formats as empty bytes with the actual stack-read post-state."
-    source := "base/loading.jl:4065-4065 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4065-4065 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.EmptyNestedPrecompList
     thm := some ``JuliaLean.Proofs.base.loading.emptyNestedPrecompList_proven
@@ -5785,7 +5785,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-identity-timestamps", juliaFile := "base/loading.jl"
     juliaFns := ["file_identity(st::StatStruct)"]
     statement := "File identities retain both timestamp values exactly, including NaNs and signed zeros."
-    source := "base/loading.jl:4380-4380 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4380-4380 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.IdentityTimestampsPreserved
     thm := some ``JuliaLean.Proofs.base.loading.identityTimestampsPreserved_proven
@@ -5793,7 +5793,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-checksum-object-stat-failure", juliaFile := "base/loading.jl"
     juliaFns := ["checksum_key(io::IOStream, ocachefile::Union{Nothing, String})"]
     statement := "An object-stat failure occurs before stream stat and escapes with its original error and post-state."
-    source := "base/loading.jl:4382-4385 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4382-4385 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.ChecksumObjectStatFailure
     thm := some ``JuliaLean.Proofs.base.loading.checksumObjectStatFailure_proven
@@ -5801,7 +5801,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-combined-checksum-skip", juliaFile := "base/loading.jl"
     juliaFns := ["checksums_invalid(io::IOStream, cachefile::String, ocachefile::Union{Nothing, String}, reasons; split_checksums::Bool=true)"]
     statement := "Combined-checksum mode with a native image skips all validations and returns false without any state changes."
-    source := "base/loading.jl:4389-4402 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4389-4402 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.CombinedChecksumSkip
     thm := some ``JuliaLean.Proofs.base.loading.combinedChecksumSkip_proven
@@ -5809,7 +5809,7 @@ def entriesModels1Group10Coverage : List Entry := [
   { id := "loading-checksum-now-path-failure", juliaFile := "base/loading.jl"
     juliaFns := ["checksums_valid_now(cachefile::String)"]
     statement := "Once the cache is open and its header is read, a failure of the object-cache path derivation closes the stream and escapes, unless it is an IO or system error, and its divergence is kept."
-    source := "base/loading.jl:4438-4455 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:4438-4455 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven
     prop := ``JuliaLean.Proofs.base.loading.Models1Group10.ChecksumNowPathFailure
     thm := some ``JuliaLean.Proofs.base.loading.checksumNowPathFailure_proven
@@ -5908,7 +5908,7 @@ def WindowsTrace {P Long Left Right : Type} (selection : AccessibleFileSelection
 /-- Full untyped domain, including arbitrary successful values, all errors,
 mutations and divergence; exactly one isdir call uses the original argument.
 No callee-correctness law is assumed.
-Julia source: base/loading.jl:92-99 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:92-99 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:790-832; base/loading.jl:90. -/
 def AccessibleDirCorrect : Prop :=
   ∀ (E W P Other : Type) (ops : FsDispatchOps (ObservationM E W) P Other)
@@ -5924,7 +5924,7 @@ def AccessibleDirCorrect : Prop :=
 /-- Full untyped domain, including arbitrary successful values, all errors,
 mutations and divergence; exactly one isfile call uses the original argument.
 No callee-correctness law is assumed.
-Julia source: base/loading.jl:101-108 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:101-108 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:790-832; base/loading.jl:90. -/
 def AccessibleFileCorrect : Prop :=
   ∀ (E W P Other : Type) (ops : FsDispatchOps (ObservationM E W) P Other)
@@ -5940,7 +5940,7 @@ def AccessibleFileCorrect : Prop :=
 /-- Full untyped domain, including arbitrary successful values, all errors,
 mutations and divergence; exactly one ispath call uses the original argument.
 No callee-correctness law is assumed.
-Julia source: base/loading.jl:110-117 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:110-117 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:790-832; base/loading.jl:90. -/
 def AccessiblePathCorrect : Prop :=
   ∀ (E W P Other : Type) (ops : FsDispatchOps (ObservationM E W) P Other)
@@ -5957,7 +5957,7 @@ def AccessiblePathCorrect : Prop :=
 method's entire observation, including IOError, passes through unchanged.
 All types, callees and worlds are quantified without laws. This registration
 also covers the actual selectedAccessibleFile helper.
-Julia source: base/loading.jl:8-10,101-108 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:8-10,101-108 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:790-832. -/
 def UnixCaseSensitiveCorrect : Prop :=
   ∀ (E W P Other : Type) (ops : AccessibleFileOps (ObservationM E W) P Other)
@@ -5979,7 +5979,7 @@ including arbitrary non-Bool values and all failure worlds. Accessibility false
 prevents all path calls; non-Bool accessibility raises the documented condition
 TypeError; custom errors are not caught again. No correctness law is imposed on
 an arbitrary custom method or on a native longpath instantiation.
-Julia source: base/loading.jl:13-22 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:13-22 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:182-193,326-335,790-832. -/
 def WindowsCaseSensitiveCorrect : Prop :=
   ∀ (E W P Other Long Left Right : Type)
@@ -6095,7 +6095,7 @@ def genericStage {L : Type} : GenericEvent L → Nat
 values and their final worlds. This registered internal invariant covers the
 adapter on every action, not merely successful destructuring.
 Julia source: base/loading.jl:91 (destructuring); base/tuple.jl:161-172
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 def CoreAdapterCorrect : Prop :=
   ∀ (W L A : Type) (action : JuliaLean.base.boot.CoreM W L A) (world : W),
     (action world = none ↔ observe (liftCoreAction action) world = none) ∧
@@ -6110,7 +6110,7 @@ stage order, use native indices 1 and 2, forward the first iteration state, and
 preserve the final any result/error. Materialization precedes any. All primitive
 records and dispatch actions are quantified without correctness assumptions.
 Julia source: base/loading.jl:89-93; base/tuple.jl:161-172
-@ fde6b21ac586989298989da029d63d1825c4ae6a.
+@ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:182-193,326-335;
 doc/src/manual/functions.md (destructuring assignment). -/
 def GenericCaseSensitiveCorrect : Prop :=
@@ -6241,7 +6241,7 @@ def ArgumentFilterInvariant {E W Other : Type}
 and same SHA type identity through arbitrary Base recursion, and preserve all decoder
 errors/effects/divergence. All custom AbstractString/decoded/result carriers and
 all callbacks are universally quantified without correctness laws.
-Julia source: base/loading.jl:120-130 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:120-130 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/methods.md (multiple dispatch);
 base/strings/util.jl:1220-1240 (hex2bytes). -/
 def DigestStringCorrect : Prop :=
@@ -6260,7 +6260,7 @@ def DigestStringCorrect : Prop :=
 /-- Generated parse preserves selected constructor dispatch and its complete return
 value. The Base constructor body is exercised rather than replaced by a callback;
 a selected custom constructor remains a single uncoerced call.
-Julia source: base/loading.jl:120-131 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:120-131 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/methods.md (multiple dispatch). -/
 def ParseDigestCorrect : Prop :=
   ∀ (E W S Decoded Other : Type)
@@ -6278,7 +6278,7 @@ def ParseDigestCorrect : Prop :=
 state effects, returns nothing for that class only, and preserves every other
 result/error and divergence. The trace also prevents skipped/repeated dispatch
 stages and checks unchanged constructor/type/string arguments.
-Julia source: base/loading.jl:120-141 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:120-141 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md:790-832 (selective catch/rethrow). -/
 def TryParseDigestCorrect : Prop :=
   ∀ (E W S Decoded Other : Type)
@@ -6313,7 +6313,7 @@ def traceParsedTomlDefault {E W S Cache Lock Result : Type}
 once with its original argument and the exact global cache/lock identities.
 Every observed outcome and final world, including failure or divergence, passes
 through. No parser/cache correctness assumption is made.
-Julia source: base/loading.jl:323 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:323 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/methods.md (multiple dispatch);
 base/loading.jl:315-323 (constant default objects). -/
 def ParsedTomlDefaultCorrect : Prop :=
@@ -6332,7 +6332,7 @@ def ParsedTomlDefaultCorrect : Prop :=
 other value reaches first exactly once with its identity intact, and retains its
 complete observed result. This covers non-iterable inputs and custom first methods
 without imposing a correctness law or inventing a package-loading guarantee.
-Julia source: base/loading.jl:487 @ fde6b21ac586989298989da029d63d1825c4ae6a.
+Julia source: base/loading.jl:487 @ 66a914b83c971861d1ff169732955a965a517586.
 Julia documentation: doc/src/manual/control-flow.md (conditional evaluation). -/
 def NothingOrFirstCorrect : Prop :=
   ∀ (E W A B : Type) (ops : FirstDispatchOps (ObservationM E W) A B) (world : W),
@@ -6352,7 +6352,7 @@ def NothingOrFirstCorrect : Prop :=
 /-- Protected terminal observations of the package callees. Before/after worlds
 make mutation continuity and failure-state preservation independently observable;
 open dispatch cannot edit the separate event log.
-Julia source: base/loading.jl:851-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:851-864 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:851-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
@@ -6384,7 +6384,7 @@ inductive PackageEvent (E W P U Other Proj CompareOther : Type) where
 
 /-- Instrument the two independently selected package_get_here callees, retaining
 all original arguments and terminal effects. No result law is imposed.
-Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
@@ -6409,7 +6409,7 @@ def tracePackageHere {E W P U Other Proj CompareOther : Type}
 
 /-- Retain Base versus custom selection while protecting the observations of
 either branch. The Base branch still executes package_get_here itself.
-Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
@@ -6433,7 +6433,7 @@ def tracePackageHereDispatch {E W P U Other Proj CompareOther : Type}
 
 /-- Instrument the identity/comparison guard and the complete selected here path.
 The comparison records the exact concrete PkgId and no Boolean coercion.
-Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
@@ -6464,7 +6464,7 @@ are the requested name, with no further world change. Otherwise the terminal
 constructor or custom observation is passed through, including arbitrary errors.
 These are independent field, identity and continuity constraints; this relation
 does not call the implementation or its installed PkgId constructor.
-Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
@@ -6491,7 +6491,7 @@ def PackageHereTrace {E W P U Other Proj CompareOther : Type}
 /-- Divergence can originate only in a reached open callee: the dependency lookup
 or, after a returned non-nothing value, its selected constructor. This liveness
 condition assumes no termination or correctness law for either callee.
-Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
@@ -6517,7 +6517,7 @@ spuriously nonterminating implementation. The String bound is carried by JStr;
 all other values, worlds and effects are universally quantified without laws.
 Julia documentation: doc/src/manual/control-flow.md:326-335;
 base/pkgid.jl:3-10 (PkgId fields and nothing constructor).
-Julia source: base/loading.jl:851-856 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:851-856 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get_here(project_file, name::String)
 --     # if `where` matches the project, use [deps] section as manifest, and stop searching
@@ -6542,7 +6542,7 @@ the selected here trace. Contextual runs use the stored context name first,
 forward that identity result to comparison with the original PkgId, and cannot
 reach the here lookup after a failed or rejecting guard. The relation records
 all intermediate worlds and terminal outcomes independently of executable code.
-Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
@@ -6585,7 +6585,7 @@ The property also covers selectedPackageGetHere through both Base and custom
 selection, including the concrete nothing constructor fields.
 Julia documentation: doc/src/manual/control-flow.md:182-193,326-335;
 base/pkgid.jl:3-10 (stored fields and nothing constructor).
-Julia source: base/loading.jl:858-864 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:858-864 @ 66a914b83c971861d1ff169732955a965a517586
 -- function package_get(project_file, where::Union{Nothing, PkgId}, name::String)
 --     if where !== nothing
@@ -6694,7 +6694,7 @@ def WorkspaceManifestCorrect : Prop :=
 /-- Protected observations of each selected find_source_file call, retaining
 its arguments, input world, complete result or exception, and output world.
 Selected callees receive W and cannot edit the separate event log.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586
 -- function find_source_file(path::AbstractString)
 --     (isabspath(path) || isfile(path)) && return path
@@ -6717,7 +6717,7 @@ inductive FindSourceEvent (E W S Joined PredicateOther ResultOther : Type) where
 /-- Instrument all five independently selected calls without constraining their
 results, mutations, exceptions, or divergence. Native globals and all five
 joinpath arguments are retained separately, including the exact original S.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 def traceFindSource {E W S Joined PredicateOther ResultOther : Type}
     (ops : FindSourceOps (ObservationM E W) S Joined PredicateOther ResultOther) :
     FindSourceOps
@@ -6750,7 +6750,7 @@ The literal constraints state code units directly, without calling the model's
 literal definitions. Arbitrary normpath results and all reached errors are
 terminal observations, including their mutations. This is a Prop relation on
 observations, not an executable expected-result implementation.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 inductive FindSourceTrace {E W S Joined PredicateOther ResultOther : Type}
     (bindir datarootdir : JuliaLean.Strings.JStr) (path : S) :
     W → Except (DispatchError E) (FindSourceValue S ResultOther) → W →
@@ -6832,7 +6832,7 @@ inductive FindSourceTrace {E W S Joined PredicateOther ResultOther : Type}
 
 /-- The five source call positions, including the exact joined value used by
 the final check and normalization. No implementation result is computed here.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 inductive FindSourcePoint (Joined : Type) where
   | absolute
   | pathFile
@@ -6844,7 +6844,7 @@ inductive FindSourcePoint (Joined : Type) where
 Only false predicates reach the joined-path construction; only a true final
 predicate reaches normalization. Failed or non-Bool observations have no next
 position. The relation makes no callee-correctness or termination assumption.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 inductive FindSourceReachable {E W S Joined PredicateOther ResultOther : Type}
     (ops : FindSourceOps (ObservationM E W) S Joined PredicateOther ResultOther)
     (path : S) (initial : W) : FindSourcePoint Joined → W → Prop where
@@ -6872,7 +6872,7 @@ inductive FindSourceReachable {E W S Joined PredicateOther ResultOther : Type}
 /-- Nontermination requires a diverging selected call at a source-reachable
 position, with the exact intermediate argument and world. This relation never
 calls findSourceFile and computes no expected successful result.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 def FindSourceDiverges {E W S Joined PredicateOther ResultOther : Type}
     (ops : FindSourceOps (ObservationM E W) S Joined PredicateOther ResultOther)
     (path : S) (world : W) : Prop :=
@@ -6896,7 +6896,7 @@ callee. Every carrier, state, selected callee, and effect is universally
 quantified; the final normpath observation may be nothing, any S, any other
 value, any exception, or divergence.
 Julia documentation: doc/src/manual/control-flow.md:180-205,259-272,326-335.
-Julia source: base/loading.jl:1442-1446 @ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+Julia source: base/loading.jl:1442-1446 @ 66a914b83c971861d1ff169732955a965a517586. -/
 def FindSourceFileCorrect : Prop :=
   findSourceJuliaLiteral.bytes = [106, 117, 108, 105, 97] ∧
   findSourceBaseLiteral.bytes = [98, 97, 115, 101] ∧
@@ -6915,7 +6915,7 @@ def FindSourceFileCorrect : Prop :=
 constructor. Raw Core errors retain their values, while dispatch errors retain
 the existing tagged classes; every event includes its input and output worlds.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -6949,7 +6949,7 @@ inductive SortByEvent (W L I : Type) where
 result, final world or divergence. The separate log is unavailable to that
 action. This is the Core counterpart of recordPackageStep.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -6986,7 +6986,7 @@ splatnew. The first three remain the original pure representation operations;
 the two effectful operations are observed. All unused fields of otherCore remain
 universally quantified and are never called.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7027,7 +7027,7 @@ type is used, and the primitive outcome/world passes through. No field-access
 law is assumed of an arbitrary Core record, and the expected output does not
 call NamedTuple_names or sortBy.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7064,7 +7064,7 @@ def SortByConstructionTrace {W L I : Type} (core : JuliaLean.base.boot.CoreOps W
 one of its reached primitive operations diverges. Errors are terminating
 outcomes, not an artificial lack of progress.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7099,7 +7099,7 @@ terminates with its unchanged exception/world; successful values reach the
 fixed-field constructor in order. No native index or result specialization is
 assumed by this observation language.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7144,7 +7144,7 @@ correctness law is imposed on dispatch or Core operations.
 Julia documentation: doc/src/manual/functions.md:377-393 (named tuple fields);
 base/boot.jl:1070-1072 (fixed-name constructor).
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7186,7 +7186,7 @@ def SortByCorrect : Prop :=
 events, including the second reads of pkgimage after a true inequality. Their
 values can differ because getters and comparison can mutate the world.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7216,7 +7216,7 @@ inductive SortLtEvent (E W V Other : Type) where
 caller sees only its own world; result/error and before/after worlds are recorded
 without assuming that property access or comparison is pure.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7247,7 +7247,7 @@ def traceSortLt {E W V Other : Type} (ops : SortLtOps (ObservationM E W) V Other
 less-than receives those fresh results and its entire terminal observation is
 returned. An earlier getter failure prevents all later calls.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7283,7 +7283,7 @@ a non-Bool raises at that guard and no branch getter runs. A true result require
 two new pkgimage reads, whereas false requires the mtime reads. Final less-than
 results remain arbitrary values rather than becoming another Boolean guard.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7323,7 +7323,7 @@ def SortLtTrace {E W V Other : Type} (a b : V) (world : W)
 property reads or its final less-than call diverges; all error outcomes remain
 terminating observations.
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -7360,7 +7360,7 @@ correctness law is assumed for getproperty, != or <.
 Julia documentation: doc/src/manual/control-flow.md:182-193 (Boolean conditions);
 doc/src/manual/interfaces.md (custom property access).
 Julia source: base/loading.jl:1606-1612 (captured context 1401-1415)
-@ fde6b21ac586989298989da029d63d1825c4ae6a. -/
+@ 66a914b83c971861d1ff169732955a965a517586. -/
 -- Source: base/loading.jl:1501-1515 @ 66a914b83c971861d1ff169732955a965a517586
 -- function sort_cachefile_candidates!(paths::Vector{String}, pkgimages::Vector{Bool})
 --     length(paths) > 1 || return paths
@@ -20764,37 +20764,37 @@ def entries : List Entry := [
   { id := "loading-direct-precompilable-recognized", juliaFile := "base/loading.jl"
     juliaFns := ["precompilableerror(::PrecompilableError)"]
     statement := "A direct PrecompilableError is recognized as a precompilation refusal."
-    source := "base/loading.jl:3046 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3046 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``DirectPrecompilableRecognized, thm := some ``directPrecompilableRecognized_proven },
   { id := "loading-unrelated-exception-not-precompilable", juliaFile := "base/loading.jl"
     juliaFns := ["precompilableerror(@nospecialize ex)"]
     statement := "The catch-all precompilableerror method returns false for every exception passed to that method."
-    source := "base/loading.jl:3048 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:3048 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``UnrelatedExceptionNotPrecompilable, thm := some ``unrelatedExceptionNotPrecompilable_proven },
   { id := "loading-absent-reason-collector", juliaFile := "base/loading.jl"
     juliaFns := ["record_reason(::Nothing, ::Symbol)"]
     statement := "An absent reason collector accepts any rejection reason and returns nothing."
-    source := "base/loading.jl:5035 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5035 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``AbsentReasonCollector, thm := some ``absentReasonCollector_proven },
   { id := "loading-absent-reasons-no-message", juliaFile := "base/loading.jl"
     juliaFns := ["list_reasons(::Nothing; full::Bool=false)"]
     statement := "An absent reason collector produces an empty message for either verbosity setting."
-    source := "base/loading.jl:5108 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5108 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``AbsentReasonsHaveNoMessage, thm := some ``absentReasonsHaveNoMessage_proven },
   { id := "loading-cache-edition-consecutive", juliaFile := "base/loading.jl"
     juliaFns := ["cache_edition(::Tuple{Int,Int})"]
     statement := "Syntax editions 13 through 268 have consecutive cache codes 0 through 255, independently of major version."
-    source := "base/loading.jl:5207-5209 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5207-5209 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``CacheEditionConsecutive, thm := some ``cacheEditionConsecutive_proven },
   { id := "loading-compilability-runtime-result", juliaFile := "base/loading.jl"
     juliaFns := ["isprecompilable(@nospecialize(argt::Type))"]
     statement := "Zero C admission status means false and every nonzero status means true; query errors, state and nontermination are preserved."
-    source := "base/loading.jl:5567-5569 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5567-5569 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``CompilabilityRuntimeResult, thm := some ``compilabilityRuntimeResult_proven },
   { id := "loading-explicit-method-world-success", juliaFile := "base/loading.jl"
     juliaFns := ["precompile(mi::MethodInstance, world::UInt=get_world_counter())"]
     statement := "With an explicit world, the MethodInstance overload returns true after successful C compilation and retains that call's post-state."
-    source := "base/loading.jl:5590-5591 @ fde6b21ac586989298989da029d63d1825c4ae6a"
+    source := "base/loading.jl:5590-5591 @ 66a914b83c971861d1ff169732955a965a517586"
     status := .proven, prop := ``ExplicitMethodWorldSuccess, thm := some ``explicitMethodWorldSuccess_proven }
 ]
 
