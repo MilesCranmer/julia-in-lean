@@ -398,6 +398,8 @@ import JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact
 import JuliaLean.Proofs.Compiler.src.ssair.irinterp
 import JuliaLean.Proofs.Compiler.src.ssair.passes
 import JuliaLean.Proofs.JuliaLowering.src.linear_ir
+import JuliaLean.Proofs.JuliaLowering.src.binding_analysis
+import JuliaLean.Proofs.JuliaLowering.src.scope_analysis
 
 namespace JuliaLean.MemSafety.G1
 
@@ -1414,4 +1416,6 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.Compiler.src.ssair.irinterp.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.passes.entries
     ++ JuliaLean.Proofs.JuliaLowering.src.linear_ir.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.binding_analysis.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.scope_analysis.entries
 end JuliaLean.Registry
