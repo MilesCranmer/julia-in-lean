@@ -16,6 +16,7 @@ import JuliaLean.Compiler.src.typeinfer
 import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
+import JuliaLean.Compiler.src.abstractinterpretation
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -945,6 +946,206 @@ def cacheresultCase (T : TEnv) (j : Json) : Except String (Outcome × Outcome) :
       let c ← bool 5; let cs ← bool 6; let drops ← bool 7
       pure (longOut (match maybeCompressCodeinfo isM d inl own g c (fun _ => cs) (fun _ => drops) with
         | .nothing_ => 0 | .codeinfo => 1 | .compressed => 2))
+    | op => throw s!"unknown op {op}"
+  return (got, exp)
+
+/-! ## `Compiler/src/abstractinterpretation.jl` (`difftest/compiler/abstractinterpretation.jl`) -/
+
+/-- A `VarState` is `[typ, ssadef, undef]`. -/
+def decodeVarState (j : Json) : Except String VarState := do
+  let a ← j.getArr?
+  return ⟨← decodeElt a[0]!, ← a[1]!.getInt?, ← a[2]!.getBool?⟩
+
+def varStateOut (v : VarState) : Outcome := .list [.elt v.typ, longOut v.ssadef, .bool v.undef]
+
+/-- An operand is `["s", n]` (slot), `["v", n]` (SSA value), `["a", n]` (argument) or `null`. -/
+def decodeSlotExpr (j : Json) : Except String SlotExpr := do
+  if j.isNull then return .other
+  let a ← j.getArr?
+  let n ← a[1]!.getNat?
+  match ← a[0]!.getStr? with
+  | "s" => return .slot n
+  | "v" => return .ssa n
+  | "a" => return .arg n
+  | k => throw s!"bad operand {k}"
+
+/-- A statement is `["=", slot, operand]`, `["new", slot]`, `["e", operand]` or `null`. -/
+def decodeSlotStmt (j : Json) : Except String SlotStmt := do
+  if j.isNull then return .other
+  let a ← j.getArr?
+  match ← a[0]!.getStr? with
+  | "=" => return .assign (← a[1]!.getNat?) (← decodeSlotExpr a[2]!)
+  | "new" => return .newvar (← a[1]!.getNat?)
+  | "e" => return .val (← decodeSlotExpr a[1]!)
+  | k => throw s!"bad statement {k}"
+
+def absintCase (T : TEnv) (j : Json) : Except String (Outcome × Outcome) := do
+  let E := T.E
+  let op ← (← getK j "op").getStr?
+  let L ← decodeLattice ((getK j "L" >>= Json.getStr?).toOption.getD "typeinf")
+  let args ← (← getK j "a").getArr?
+  let next ← getNat j "next"
+  let exp ← decodeExpected (← getK j "exp")
+  let list {α} (i : Nat) (f : Json → Except String α) : Except String (List α) := do
+    (← args[i]!.getArr?).toList.mapM f
+  let opt {α} (i : Nat) (f : Json → Except String α) : Except String (Option α) :=
+    if args[i]!.isNull then pure none else some <$> f args[i]!
+  let elt (i : Nat) : Except String LElt := decodeElt args[i]!
+  let elts (i : Nat) := list i decodeElt
+  let vt (i : Nat) := list i decodeVarState
+  let nats (i : Nat) := list i Json.getNat?
+  let ints (i : Nat) := list i Json.getInt?
+  let bool (i : Nat) : Except String Bool := args[i]!.getBool?
+  let nat (i : Nat) : Except String Nat := args[i]!.getNat?
+  let int (i : Nat) : Except String Int := args[i]!.getInt?
+  let optInt (i : Nat) := list i fun x => if x.isNull then pure none else some <$> x.getInt?
+  let n := fuel
+  let ops := tfuncTmeetOps n T
+  let vtOut (v : List VarState) : Outcome := .list (v.map varStateOut)
+  let natsOut (v : List Nat) : Outcome := .list (v.map fun (k : Nat) => longOut k)
+  let cond (c : Option ConditionalTypes) : Outcome := match c with
+    | none => .none_
+    | some c => .list [.elt c.thentype, .elt c.elsetype]
+  let refOut (r : Option StateRefinement) : Outcome := match r with
+    | none => .none_
+    | some r => .list [longOut r.slot, .elt r.newtyp, .bool r.undef]
+  let info (i : Nat) : Except String BestguessInfo := do
+    let a ← args[i]!.getArr?
+    return ⟨← decodeElt a[0]!, ← a[1]!.getNat?, ← (← a[2]!.getArr?).toList.mapM decodeElt,
+      ← (← a[3]!.getArr?).toList.mapM decodeVarState⟩
+  let natOut (r : Option Nat) : Outcome := match r with
+    | none => .none_
+    | some k => longOut k
+  let got ← match op with
+    | "ai.propagate" => do
+      let r ← elt 0; let c ← elt 1
+      pure (run E next (.elt <$> propagateConditional r c))
+    | "ai.canPropagate" => do
+      let r ← elt 0; let a ← elts 1
+      pure (run E next (.bool <$> canPropagateConditional r a))
+    | "ai.argtypeByIndex" => do
+      let a ← elts 0; let i ← nat 1
+      pure (run E next (.elt <$> argtypeByIndex a i))
+    | "ai.argtypeTail" => do
+      let a ← elts 0; let i ← nat 1
+      pure (run E next ((fun l => .list (l.map Outcome.elt)) <$> argtypeTail a i))
+    | "ai.condArgtype" => do
+      let r ← elt 0; let sig ← decodeVal args[1]!; let a ← elts 2; let i ← nat 3
+      pure (run E next (.elt <$> conditionalArgtype ops n E L r sig a i))
+    | "ai.fromInter" => do
+      let r ← elt 0; let slots ← opt 1 fun _ => optInt 1
+      let a ← elts 2
+      let info ← if args[3]!.isNull then do pure (CondInfo.refined (← elts 5) (← elts 6))
+        else CondInfo.sig <$> decodeVal args[3]!
+      let v ← vt 4
+      pure (run E next (.elt <$> fromInterconditional ops n E L r slots a info v))
+    | "ai.fromAlias" => do
+      let r ← elt 0; let slots ← opt 1 fun _ => optInt 1
+      let a ← elts 2; let v ← vt 3
+      pure (run E next (.elt <$> fromIntermustalias n E L r slots a v))
+    | "ai.isaCond" => do
+      let x ← elt 0; let t ← elt 1; let m ← int 2; let r ← opt 3 decodeElt
+      pure (run E next (cond <$> match r with
+        | none => isaCondition n E x t m
+        | some r => isaConditionRt n E x t m r))
+    | "ai.egalCond" => do
+      let c ← decodeVal args[0]!; let x ← elt 1; let m ← int 2; let r ← opt 3 decodeElt
+      pure (run E next ((cond ∘ some) <$> match r with
+        | none => egalCondition n E c x m
+        | some r => egalConditionRt n E c x m r))
+    | "ai.aliasCond" => do
+      let a ← elt 0; let t ← elt 1; let e ← elt 2
+      pure (run E next (.elt <$> formMustaliasConditional n E a t e))
+    | "ai.builtin" => do
+      let f ← args[0]!.getStr?; let r ← elt 1; let a ← elts 2; let slots ← optInt 3
+      let v ← vt 4; let m ← int 5
+      pure (run E next (.elt <$> builtinConditional n E L f r a slots v m))
+    | "ai.widenStale" => do
+      let t ← elt 0; let v ← opt 1 fun _ => vt 1
+      pure (run E next (.elt <$> widenStaleSlotwrapper t v))
+    | "ai.condChange" => do
+      let v ← vt 0; let c ← elt 1; let b ← bool 2
+      pure (run E next (refOut <$> conditionalChange n E L v c b))
+    | "ai.condObject" => do
+      let v ← vt 0; let c ← elt 1; let k ← int 2; let b ← bool 3
+      pure (run E next ((refOut ∘ some) <$> conditionObjectChange v c k b))
+    | "ai.applyRefinement" => do
+      let k ← nat 0; let t ← elt 1; let v ← vt 2; let c ← opt 3 Json.getNat?; let al ← nats 4
+      pure (run E next (vtOut <$> applyRefinement n E L k t v c al))
+    | "ai.propagateAliased" => do
+      let v ← vt 0; let c ← elt 1; let b ← bool 2; let al ← nats 3
+      pure (run E next (vtOut <$> propagateAliasedCondition n E L v c b al))
+    | "ai.updateBbstate" => do
+      let e ← opt 0 fun _ => do return (← vt 0, ← nats 1)
+      let s ← bool 2; let v ← vt 3; let al ← nats 4; let s' ← bool 5; let pc ← nat 6
+      pure (run E next ((fun (st, c) => .list [.bool c, .bool st.sawLatestworld,
+        match st.entry with
+        | none => .none_
+        | some (v, al) => .list [vtOut v, natsOut al]]) <$>
+          updateBbstate n E (tmerge n E) L ⟨e, s⟩ v al s' pc))
+    | "ai.boolRt" => do
+      let r ← elt 0; let i ← info 1
+      pure (run E next (.elt <$> boolRtToConditional n E L r i))
+    | "ai.widenreturn" => do
+      let r ← elt 0; let i ← info 1
+      pure (run E next (.elt <$> widenreturnNative n E r i))
+    | "ai.clearAliases" => do
+      let al ← nats 0; let k ← nat 1
+      pure (natsOut (clearSlotAliases al k))
+    | "ai.intersectAliases" => do
+      let a ← nats 0; let b ← nats 1
+      let (r, c) := intersectAliasTables a b
+      pure (.list [natsOut r, .bool c])
+    | "ai.updateAliases" => do
+      let al ← nats 0; let code ← list 1 decodeSlotStmt; let d ← ints 2; let bb ← nat 3; let pc ← nat 4
+      pure (run E next (do natsOut <$> updateAliasTable al (← jlIndex code pc) code d bb pc))
+    | "ai.slots" => do
+      let code ← list 0 decodeSlotStmt
+      let uses ← list 1 fun x => do (← x.getArr?).toList.mapM Json.getNat?
+      let blocks ← list 2 fun x => do
+        let a ← x.getArr?
+        let e ← if a[2]!.isNull then pure none
+          else some <$> (← a[2]!.getArr?).toList.mapM Json.getInt?
+        return (← a[0]!.getNat?, ← a[1]!.getNat?, e)
+      let sv : SlotView := ⟨code, uses, blocks, ← nat 3⟩
+      let q ← args[4]!.getArr?
+      match ← q[0]!.getStr? with
+      | "before" => do
+        let s ← q[1]!.getNat?; let pc ← q[2]!.getNat?
+        pure (run E next (longOut <$> slotSsadefBefore sv s pc))
+      | "sources" => do
+        let a ← decodeSlotExpr q[1]!
+        pure (run E next ((fun l => .list (l.map fun (s, d) =>
+          .list [longOut s, match d with | none => .none_ | some d => longOut d])) <$>
+            slotSources sv a))
+      | "holds" => do
+        let a ← decodeSlotExpr q[1]!; let s ← q[2]!.getNat?; let d ← q[3]!.getInt?
+        pure (run E next (.bool <$> holdsSlotValue a s d sv))
+      | "def" => do
+        let a ← decodeSlotExpr q[1]!
+        let d ← if q[2]!.isNull then pure none
+          else some <$> (← q[2]!.getArr?).toList.mapM Json.getInt?
+        pure (run E next (natOut <$> ssaDefSlot a d sv))
+      | "constrained" => do
+        let s ← q[1]!.getNat?; let d ← q[2]!.getInt?
+        let fargs ← (← q[3]!.getArr?).toList.mapM decodeSlotExpr
+        pure (run E next (natOut <$> findConstrainedArg s d sv fargs 1))
+      | k => throw s!"unknown slot query {k}"
+    | "ai.recursed" => do
+      let frames ← list 0 fun x => do
+        let a ← x.getArr?
+        return (⟨← a[0]!.getNat?, ← a[1]!.getNat?, none, ← a[2]!.getBool?⟩ : FrameView)
+      let mi ← nat 1; let m ← nat 2; let c ← bool 3; let l ← bool 4
+      pure (.list [.bool (isConstpropEdgeRecursed mi frames),
+        .bool (isConstpropMethodRecursed m frames), .bool (isConstpropRecursed c l mi m frames),
+        .list ((frames.zip (frames.drop 1)).map fun (a, b) => .bool (matchesSv a b))])
+    | "ai.rettypeHeuristic" => do
+      let r ← elt 0; let c ← bool 1; let u ← bool 2; let t ← bool 3; let f ← bool 4
+      pure (.bool (constPropRettypeHeuristic r c u t f))
+    | "ai.collectLimitations" => do
+      let t ← elt 0; let lim ← nats 1
+      let (t, lim) := collectLimitations t lim
+      pure (.list [.elt t, natsOut (lim.mergeSort (· ≤ ·))])
     | op => throw s!"unknown op {op}"
   return (got, exp)
 
@@ -2381,6 +2582,7 @@ def main : IO UInt32 := do
           else (fun (g, e) => (g, e, ([] : List String))) <$>
             (if isTf then tfuncsCase { E, tns } j
              else if op.startsWith "e." then EdgesDiff.edgesCase j
+             else if op.startsWith "ai." then absintCase { E, tns } j
              else if isCr then cacheresultCase { E, tns } j else runCase E j)
         match res with
         | .error e => stdout.putStrLn (Json.mkObj [("id", id), ("error", e)]).compress
