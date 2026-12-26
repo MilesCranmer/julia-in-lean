@@ -56,6 +56,9 @@ possible_fix: |
   Visit the children after the label before du_kill!.
 duplicates:
   issues:
+  - number: 66150
+    state: open
+    relation: duplicate
   - number: 62323
     state: merged
     relation: related

@@ -59,6 +59,9 @@ possible_fix: |
   it after the block when a break to its label was found.
 duplicates:
   issues:
+  - number: 66150
+    state: open
+    relation: duplicate
   - number: 60481
     state: merged
     relation: related

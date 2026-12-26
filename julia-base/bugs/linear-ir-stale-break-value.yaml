@@ -50,6 +50,7 @@ possible_fix: |
   assign `nothing` to it.
 duplicates:
   issues:
+    - {number: 66151, state: open, relation: duplicate}
     - {number: 61148, state: closed, relation: related}
     - {number: 61129, state: closed, relation: related}
     - {number: 60481, state: closed, relation: related}

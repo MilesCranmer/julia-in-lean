@@ -53,6 +53,9 @@ possible_fix: |
   Give up the claim for variables that are assigned between a @label and a later @goto to it.
 duplicates:
   issues:
+  - number: 66150
+    state: open
+    relation: duplicate
   - number: 37690
     state: open
     relation: duplicate

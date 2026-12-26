@@ -45,6 +45,7 @@ possible_fix: |
   in a slot when its body has a label.
 duplicates:
   issues:
+    - {number: 66152, state: open, relation: duplicate}
     - {number: 46408, state: closed, relation: related}
     - {number: 61148, state: closed, relation: related}
     - {number: 61129, state: closed, relation: related}

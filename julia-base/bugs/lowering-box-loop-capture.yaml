@@ -61,6 +61,9 @@ possible_fix: |
   assigned inside it and captured. A variable that is not captured can keep its status.
 duplicates:
   issues:
+  - number: 66150
+    state: open
+    relation: duplicate
   - number: 37690
     state: open
     relation: related
