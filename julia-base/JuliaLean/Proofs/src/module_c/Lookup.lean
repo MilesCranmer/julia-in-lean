@@ -564,6 +564,14 @@ theorem safe_hasBinding {N : Nat} (b : BId) : Safe N (hasBinding b) := fun _ h =
 theorem safe_freshId {N : Nat} : Safe N freshId := fun _ h => freshId_spec h fun _ _ a _ _ => a
 theorem safe_cAssert {N : Nat} (c : Bool) (m : String) : Safe N (cAssert c m) :=
   fun _ h => cAssert_spec h fun _ a _ _ => a
+theorem safe_jlAssert {N : Nat} (c : Bool) (m : String) : Safe N (jlAssert c m) :=
+  Safe.ite (fun _ => Safe.pure _) fun _ => Safe.throw _
+
+theorem Spec.jlAssert {α : Type} {N : Nat} {s : St} {c : Bool} {msg : String} {m : M α}
+    {Q : α → St → Prop} (hs : Inv N s) (h : Spec s m Q (Inv N)) :
+    Spec s (jlAssert c msg >>= fun _ => m) Q (Inv N) :=
+  Spec.bind (fun _ s' => s' = s) (Spec.ite (fun _ => rfl) fun _ => hs) fun _ _ e => e ▸ h
+
 theorem safe_modifyMod {N : Nat} (m : Nat) (f : Mod → Mod) : Safe N (modifyMod m f) :=
   Safe.modify fun _ => ⟨rfl, rfl⟩
 theorem safe_allocBinding {N : Nat} (b : BId) : Safe N (allocBinding b) :=
@@ -593,6 +601,7 @@ macro "safe_step" : tactic => `(tactic| with_reducible first
   | exact safe_freshId
   | exact safe_cAssert _ _
   | exact safe_modifyMod _ _
+  | exact safe_jlAssert _ _
   | exact safe_allocBinding _
   | exact safe_live _ _
   | exact safe_getPartition (by omega) (by omega) _ _
@@ -697,6 +706,7 @@ theorem walkLoop_spec {N w : Nat} (hN : N ≤ typemaxWorld) (hwN : w ≤ N) :
     split
     · refine Spec.bind _ (getPartition_spec (Nat.le_trans hwN hN) hwN _ _ s hs) ?_
       rintro p' s' ⟨a, c, _⟩
+      refine Spec.jlAssert a ?_
       exact ih _ _ _ _ _ _ s' a (by omega)
     · exact hs
 
@@ -732,7 +742,8 @@ theorem rangeLoop_safe {N : Nat} (hN : N ≤ typemaxWorld) (b : BId) (wmin this 
     dsimp only
     have tail : ∀ (p : Part) s, Inv N s → p.minW ≤ r.minW - 1 → Spec s
         (walkBindingPartition (fuel + 1) b p (r.minW - 1) write >>= fun x =>
-          if bindingAccessKey x.2 = bindingAccessKey r.leaf then
+          jlAssert (x.1.1 ≤ r.minW - 1 ∧ r.minW - 1 ≤ x.1.2) "lookup_world in this_partition_validity" >>=
+          fun _ => if bindingAccessKey x.2 = bindingAccessKey r.leaf then
             bindingAccessRangeLoop b wmin this write fuel
               { r with minW := min r.minW x.1.1, maxW := max r.maxW x.1.2, part := p }
           else if r.minW ≤ this then pure { r with part := p }
@@ -743,6 +754,7 @@ theorem rangeLoop_safe {N : Nat} (hN : N ≤ typemaxWorld) (b : BId) (wmin this 
       refine Spec.bind _ (walkBindingPartition_spec hN (by omega) _ b p write s a c) ?_
       rintro ⟨⟨lo, hi⟩, leaf⟩ s ⟨a, d⟩
       dsimp only at d ⊢
+      refine Spec.jlAssert a ?_
       exact Spec.ite (fun _ => ih _ (by show min _ _ ≤ N; omega) s a) fun _ =>
         Spec.ite (fun _ => a) fun _ => ih _ (by show lo ≤ N; omega) s a
     refine Spec.bind _ (live_spec hs b r.part) ?_
@@ -761,6 +773,7 @@ theorem bindingAccessRange_safe {N w : Nat} (hN : N ≤ typemaxWorld) (hwN : w �
   refine Spec.bind _ (walkBindingPartition_spec hN hwN _ b p write s a c) ?_
   rintro ⟨⟨lo, hi⟩, leaf⟩ s ⟨a, d⟩
   dsimp only at d ⊢
+  refine Spec.jlAssert a ?_
   exact Spec.ite (fun _ => a) fun _ => Safe.bind (rangeLoop_safe hN b wmin this write _ _
     (by show lo ≤ N; omega)) (fun _ => Safe.pure _) s a
 

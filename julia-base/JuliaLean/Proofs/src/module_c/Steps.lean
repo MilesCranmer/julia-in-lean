@@ -229,7 +229,7 @@ theorem Op'.get {α : Type} {N : Nat} {f : St → M α} (h : ∀ s, s.world + 1 
 
 /-- The world advances at the end of an operation. -/
 theorem setWorld_op {N : Nat} : Op' N (modify fun s => { s with world := N }) :=
-  fun s hs => ⟨.inr rfl, fun b v h => hs.2 b v h⟩
+  fun _ hs => ⟨.inr rfl, fun b v h => hs.2 b v h⟩
 
 theorem setWorld_op' {α : Type} {N : Nat} (a : α) :
     Op' N (do modify fun s => { s with world := N }; Pure.pure a) := setWorld_op.last

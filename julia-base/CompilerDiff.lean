@@ -2408,6 +2408,7 @@ def run (j : Json) : Except String Json := do
     match op.run fuel s with
     | .ok v s' => s := s'; out := out.push (.arr #[v, s'.world])
     | .error (.jl _) s' => s := s'; out := out.push (.arr #["error", s'.world])
+    | .error (.assertion _) s' => s := s'; out := out.push (.arr #["AssertionError", s'.world])
     | .error e s' => s := s'; out := out.push (.arr #[reprStr e, s'.world])
   return (encSt n (← (← getK j "k").getNat?) s).mergeObj (.mkObj [("r", .arr out)])
 

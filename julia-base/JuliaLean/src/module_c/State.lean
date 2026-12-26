@@ -343,6 +343,9 @@ inductive Err where
   | badAccess (msg : String)
   /-- `jl_errorf` -/
   | jl (msg : String)
+  /-- The `AssertionError` of a failed `@assert` in the compiler. Unlike `assert` in C, every build of
+  Julia checks these. -/
+  | assertion (msg : String)
   deriving DecidableEq, Repr, Inhabited
 
 /-- C code keeps its effects when it throws, so the state survives an error. -/
@@ -376,6 +379,9 @@ def modifyMod (m : Nat) (f : Mod → Mod) : M Unit :=
 /-- `assert(c)` -/
 def cAssert (c : Bool) (msg : String) : M Unit :=
   modify fun s => if c then s else { s with failedAsserts := msg :: s.failedAsserts }
+
+/-- `@assert c` in Julia code -/
+def jlAssert (c : Bool) (msg : String) : M Unit := if c then pure () else throw (.assertion msg)
 
 /-- The id of a new partition. -/
 def freshId : M Nat := fun s => .ok s.nextId { s with nextId := s.nextId + 1 }
