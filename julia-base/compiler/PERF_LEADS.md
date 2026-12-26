@@ -1066,3 +1066,25 @@ registry refutations with reproducers; the others are hypotheses only.
   sysimage-wide count of the shapes in optimized IR (`Core.ifelse` with two identical
   GlobalRef operands; calls whose inferred type is a non-inlineable `Const`). Drop if fewer
   than a handful.
+
+## SROA walks (ssair/passes.jl), from the model of `sroa_pass!`
+
+Lines are at `66a914b83c971861d1ff169732955a965a517586`. No registry entry states these; the model
+`JuliaLean/Compiler/src/ssair/passes/Immutable.lean` does the same as Julia in both.
+
+### `simple_walk_constraint` drops the type that it narrowed
+
+- **Source:** `Compiler/src/ssair/passes.jl:259-268`.
+- **What:** the walk intersects the type constraint with the type of each π-node, in a copy that it
+  does not return. The caller goes on with the constraint of the use, so `walk_to_defs` can keep
+  φ-node entries that the π-nodes rule out.
+- **How often real inference hits it (guess):** rare. It needs a π-node between the use and the
+  φ-node with a type that is narrower than the one of the use.
+
+### `walk_to_defs` visits a φ-node twice
+
+- **Source:** `Compiler/src/ssair/passes.jl:270-341`.
+- **What:** when a φ-node or a `Core.ifelse` uses the same φ-node twice, the worklist gets it twice.
+  `perform_lifting!` then inserts two lifted φ-nodes, and only the last one is used. The next
+  compaction deletes the other one.
+- **How often real inference hits it (guess):** some loops. The cost is one dead φ-node.

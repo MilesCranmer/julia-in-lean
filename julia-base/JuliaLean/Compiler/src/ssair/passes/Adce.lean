@@ -376,6 +376,19 @@ def phiCycles : Nat → AM Unit
     let changed ← adceWorklist (opCount c + unsafePhis.length + 1) unsafePhis.reverse false
     if changed then phiCycles fuel
 
+/-- `adce_pass!` between the `IncrementalCompact` and `complete`. -/
+def adceBody : AM Unit := do
+  adceLoop (← getThe Compact).iterFuel
+  nonDceFinish
+  (← get).allPhis.forM countPhiUses
+  (← get).unionphis.forM fun (phi, t) => narrowPhi phi t
+  let c ← getThe Compact
+  let worklist ← (irange 1 (c.resultIdx - 1)).foldlM (init := []) fun worklist idx => do
+    if (← aget (← getThe Compact).usedSsas idx) == 0 then return (← adceErase idx false worklist).2
+    else return worklist
+  let _ ← adceWorklist (opCount c + 1) worklist false
+  phiCycles ((← get).allPhis.length + 2)
+
 /-- `adce_pass!(ir)`. Returns the new IR and whether it made changes.
 
 Julia source: Compiler/src/ssair/passes.jl:2199-2335 @ 66a914b83c971861d1ff169732955a965a517586
@@ -521,19 +534,8 @@ end
 -/
 def adcePass (ir : IRCode) : JM (IRCode × Bool) := do
   let c ← Compact.new ir true
-  let body : AM IRCode := do
-    adceLoop c.iterFuel
-    nonDceFinish
-    (← get).allPhis.forM countPhiUses
-    (← get).unionphis.forM fun (phi, t) => narrowPhi phi t
-    let c ← getThe Compact
-    let worklist ← (irange 1 (c.resultIdx - 1)).foldlM (init := []) fun worklist idx => do
-      if (← aget (← getThe Compact).usedSsas idx) == 0 then return (← adceErase idx false worklist).2
-      else return worklist
-    let _ ← adceWorklist (opCount c + 1) worklist false
-    phiCycles ((← get).allPhis.length + 2)
-    (← getThe Compact).complete
-  let ((ir, s), _) ← (body.run { phiUses := Array.replicate (ir.stmts.size + ir.newNodes.size) 0 }).run c
+  let state : AdceState := { phiUses := Array.replicate (ir.stmts.size + ir.newNodes.size) 0 }
+  let ((ir, s), _) ← ((do adceBody; (← getThe Compact).complete : AM IRCode).run state).run c
   return (ir, s.madeChanges)
 
 end JuliaLean.Compiler.ssair.passes.Adce

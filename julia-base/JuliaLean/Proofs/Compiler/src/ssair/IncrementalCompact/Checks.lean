@@ -110,6 +110,9 @@ def litVal : Lit → Val
   | .bool true => [1, 1]
   | .int n => [2, n]
   | .big n => [3, n]
+  | .pr a b => 10 :: litVal a ++ litVal b
+  | .pr1 a => 11 :: litVal a
+  | .token u => [12, if u then 1 else 0]
 
 /-- `undef` is an unassigned φ value, and `missing` is a φ-node without an entry for the edge. -/
 def undefVal : Val := [4]

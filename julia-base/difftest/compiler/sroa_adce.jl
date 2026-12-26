@@ -18,7 +18,9 @@
 # * `verify_ir` accepts the result, and it does the same opaque calls with the same values as before.
 # * Each value is in the type of its statement. The exception is a φ-node that `adce_pass!` narrowed: other
 #   values can reach it, but then none of its uses may run.
-# It also counts, without failing, the results that a second run of the pass changes.
+# It also counts, without failing, the results that a second run of the pass changes, and those where
+# `Core.ifelse` gets an undefined value that it does not take. Such code can crash: see
+# bugs/compiler-passes-sroa-ifelse-phi-undef.yaml.
 #
 # Runs (seed, cases, agreement):
 # * 1, 60000 programs: 170466 of 170466
@@ -59,6 +61,7 @@ same(a, b) = length(a) == length(b) && all(i -> a[i] === b[i], eachindex(a))
 mutable struct Run
     events::Vector{Any}
     undef::Bool     # an undefined value was used
+    loose::Bool     # the value that a `Core.ifelse` did not take was undefined
     seen            # callback for the value of each statement
 end
 
@@ -78,7 +81,7 @@ end
 
 """Run `ir` (without new nodes). The k-th ask gives `inputs[k]`."""
 function trace(code, blocks, inputs, seen=(i, v, args) -> nothing)
-    env = Dict{Int,Any}(); r = Run(Any[], false, seen)
+    env = Dict{Int,Any}(); r = Run(Any[], false, false, seen)
     asked = 0; bb = 1; prev = 0; steps = 0
     raw(@nospecialize x) = istoken(x) ? UNDEF : x isa SSAValue ? get(env, x.id, UNDEF) : x isa QuoteNode ? x.value : x isa Argument ? inputs[x.n] : x
     value(@nospecialize x) = (v = raw(x); v === UNDEF && (r.undef = true); v)
@@ -116,6 +119,7 @@ function trace(code, blocks, inputs, seen=(i, v, args) -> nothing)
                     c = value(s.args[2])
                     r.undef && return r
                     c isa Bool || (seen(i, UNDEF, nothing); return finish(TypeError))
+                    raw(s.args[c ? 4 : 3]) === UNDEF && (r.loose = true)
                     env[i] = v = raw(s.args[c ? 3 : 4]); v === UNDEF || seen(i, v, nothing)
                     continue
                 end
@@ -419,7 +423,7 @@ narrowed(ir, i) = ir.stmts.stmt[i] isa PhiNode && CC.has_flag(ir.stmts.flag[i], 
 "The first difference between the runs before and `ir`, or `nothing`."
 function differs(runs, ir)
     ok(ir) || return "verify_ir: $(verify_error(ir))"
-    c = CC.compact!(copy_ir(ir)); rs = ranges(c)
+    c = CC.compact!(copy_ir(ir)); rs = ranges(c); loose = false
     for (inp, r) in runs
         badtype = 0
         q = trace(c.stmts.stmt, rs, inp, (i, @nospecialize(v), args) -> v === UNDEF || c.stmts.stmt[i] === nothing || hastype(v, c.stmts.type[i]) || narrowed(c, i) || (badtype = i))
@@ -428,7 +432,9 @@ function differs(runs, ir)
             same(r.events[1:n], q.events[1:n]) && continue)
         q.undef && return "undef used"
         same(r.events, q.events) || return "another trace"
+        q.loose && !r.loose && (loose = true)
     end
+    loose && count!("Core.ifelse gets an undefined value")
     return nothing
 end
 
