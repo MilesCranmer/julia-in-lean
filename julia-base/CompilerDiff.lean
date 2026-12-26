@@ -17,6 +17,7 @@ import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
 import JuliaLean.Compiler.src.ssair.passes
+import JuliaLean.Compiler.src.ssair.passes.Mutable
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -2408,7 +2409,36 @@ def decSBlock (j : Json) : Except String SBlock := do
 
 def encSBlock (b : SBlock) : Json := Json.arr #[jint b.first, jint b.last, jints b.preds, jints b.succs]
 
+/-- The parts of SROA for mutable objects: `"ps"` is `mut` or `fin`. -/
+def runMutable (j : Json) (what : String) : Except String Json := do
+  let blocks ← (← (← getK j "b").getArr?).mapM decSBlock
+  let nothrow ← decodeInts (← getK j "nt")
+  let mut stmts : Array Inst := #[]
+  for s in ← (← getK j "s").getArr? do
+    let flag := if nothrow.contains (stmts.size + 1) then Optimize.IR_FLAG_NOTHROW else 0
+    stmts := stmts.push { stmt := ← decStmt s, flag }
+  let cfg : SCFG := ⟨blocks, (blocks.extract 1 blocks.size).map (·.first)⟩
+  let ir : IRCode := { stmts, argtypes := #[.any, .any, .any], cfg }
+  let uses ← (← (← getK j "u").getArr?).toList.mapM fun u => do
+    let a ← u.getArr?
+    let kind ← match ← a[0]!.getStr? with
+      | "getfield" => pure passes.Mutable.UseKind.getfield
+      | "isdefined" => pure .isdefined
+      | "finalizer" => pure .finalizer
+      | k => throw s!"unknown use {k}"
+    return (kind, ← a[1]!.getInt?)
+  let du : passes.Mutable.DefUse := ⟨uses, (← decodeInts (← getK j "d")).toList⟩
+  let alloc ← (← getK j "a").getInt?
+  let enc := fun (ir : IRCode) => Json.mkObj [("s", Json.arr (ir.stmts.map (encStmt ·.stmt))),
+    ("n", Json.arr (ir.newNodes.map fun n =>
+      Json.arr #[jint n.info.pos, Json.bool n.info.attachAfter, encStmt n.inst.stmt]))]
+  if what == "mut" then
+    return ofJM enc (passes.Mutable.sroaMutables ir (← (← getK j "nf").getNat?) alloc du)
+  return ofJM enc (passes.Mutable.tryResolveFinalizer ir alloc (← (← getK j "f").getInt?) du)
+
 def run (j : Json) : Except String Json := do
+  let what ← (← getK j "ps").getStr?
+  if what != "cfg" then return (← runMutable j what)
   let blocks ← (← (← getK j "b").getArr?).mapM decSBlock
   let bottoms ← decodeInts (← getK j "t")
   let mut stmts : Array Inst := #[]

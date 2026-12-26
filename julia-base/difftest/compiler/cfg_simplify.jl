@@ -20,6 +20,7 @@
 #   pinned  seed 2  39999 of 39999 agree, 1 skipped; 21616 valid IR return, 2796 hang
 #   fixed   seed 1  39999 of 39999 agree, 1 skipped; 24322 valid IR return, 0 hang
 #   fixed   seed 2  39999 of 39999 agree, 1 skipped; 24387 valid IR return, 0 hang
+#   both    seed 3  20000 of 20000 agree each (cases come in batches of 10000)
 
 include("cfg_simplify_props.jl")
 

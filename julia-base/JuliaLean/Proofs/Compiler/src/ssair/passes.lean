@@ -1,6 +1,7 @@
 import JuliaLean.Registry.Types
 import JuliaLean.Proofs.Compiler.src.ssair.passes.Refuted
 import JuliaLean.Proofs.Compiler.src.ssair.passes.Number
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Mutable
 
 /-! The properties of `cfg_simplify!`, for the pinned code and for the fix of JuliaLang/julia#66136. -/
 
@@ -59,7 +60,25 @@ def entries : List Entry := [
     juliaFns := ["cfg_simplify!(ir::IRCode)"],
     statement := "With the change of JuliaLang/julia#66136, a φ node has at most one edge from each block after cfg_simplify!, for every valid IR.",
     source := "invariant: verify_ir refuses a φ node with two edges from one block",
-    status := .todo, prop := ``PhiEdgesUniqueFixed }
+    status := .todo, prop := ``PhiEdgesUniqueFixed },
+  { id := "compiler-passes-finalizer-runs-in-loop", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["try_resolve_finalizer!", "_update_finalizer_insert!", "reachable_blocks"],
+    statement := "On every path that returns, a finalizer that SROA inlines runs as often as it was registered.",
+    source := "docstring of finalizer: f(x) is called when there are no more references to x",
+    status := .refuted, prop := ``Mutable.FinalizerRunsOnce, thm := some ``Mutable.finalizerRunsOnce_refuted,
+    issue := "66088, 65809",
+    notes := "The place is the nearest block that post-dominates all uses. When that block is in a loop and the registration is before the loop, the finalizer runs once per turn. JuliaLang/julia#66088 (open) changes this. The driver difftest/compiler/sroa_mutables.jl also finds paths where it runs without a registration, too early, or never." },
+  { id := "compiler-passes-sroa-load-reads-last-store", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["sroa_mutables!", "compute_value_for_use", "compute_value_for_block", "has_safe_def"],
+    statement := "A load of a mutable field that SROA replaces gets the value of the last store to that field, on every path.",
+    source := "invariant: an optimization keeps the result",
+    status := .todo, prop := ``Mutable.LoadReadsLastStore,
+    notes := "Needs that the iterated dominance frontier has every join of two stores. difftest/compiler/sroa_mutables.jl runs the IR before and after the pass on random paths and finds no difference." },
+  { id := "compiler-passes-sroa-same-block-store", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["find_def_for_use", "find_curblock"],
+    statement := "find_def_for_use gives the last store before the use when the block of the use has one.",
+    source := "comment: Find the last def before our use",
+    status := .proven, prop := ``Mutable.SameBlockStore, thm := some ``Mutable.sameBlockStore }
 ]
 
 end JuliaLean.Proofs.Compiler.src.ssair.passes
