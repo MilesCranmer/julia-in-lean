@@ -16,6 +16,7 @@ import JuliaLean.Compiler.src.typeinfer
 import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
+import JuliaLean.src.module_c
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -2330,6 +2331,84 @@ def run (j : Json) : Except String Json := do
 
 end InfState
 
+/-! ## `src/module.c`: scripts over binding partitions (`difftest/compiler/module.jl`) -/
+
+namespace ModuleDiff
+open JuliaLean.C.Module
+
+def world (n : Nat) : Json := if n = typemaxWorld then (-1 : Int) else n
+
+def kindBits (p : Part) : Nat :=
+  let k := match p.kind with
+    | .const => 0 | .constImport => 1 | .global => 2 | .implicitGlobal => 3 | .implicitConst => 4
+    | .explicit => 5 | .imported => 6 | .failed => 7 | .declared => 8 | .guard => 9
+    | .undefConst => 10 | .backdatedConst => 11 | .cyclicExplicit => 12 | .cyclicImported => 13
+  let f := p.flags
+  k + (if f.exported then 0x10 else 0) + (if f.deprecated then 0x20 else 0)
+    + (if f.depwarn then 0x40 else 0) + (if f.implExported then 0x80 else 0)
+    + (if f.implDeprecated then 0x100 else 0)
+
+def encBId (b : BId) : Json := .arr #[b.mod, b.name]
+
+def encRestr : Restr → Json
+  | .null => .null
+  | .val v => v
+  | .type t => s!"t{t}"
+  | .binding b => encBId b
+
+def encPart (p : Part) : Json := .arr #[kindBits p, encRestr p.restr, world p.minW, world p.maxW]
+
+def encBinding (b : BId) (v : Binding) : Json :=
+  .arr #[encBId b, v.publicp, (v.value.map Lean.toJson).getD .null, .arr (v.parts.map encPart).toArray,
+    .arr (v.backedges.map fun
+      | .binding e => encBId e | .method _ => "m" | .code _ _ => "c").toArray]
+
+def encSt (n k : Nat) (s : St) : Json :=
+  .mkObj [("b", .arr ((List.range n).flatMap fun m => (List.range k).filterMap fun x =>
+      (s.find? ⟨m, x⟩).map (encBinding ⟨m, x⟩)).toArray),
+    ("m", .arr (s.methods.map fun m => Json.bool m.valid).toArray)]
+
+def decOp (j : Json) : Except String Op := do
+  let a ← j.getArr?
+  let nat (i : Nat) : Except String Nat := a[i]!.getNat?
+  let bool (i : Nat) : Except String Bool := a[i]!.getBool?
+  let bid (i : Nat) : Except String BId := do return ⟨← nat i, ← nat (i + 1)⟩
+  let opt (i : Nat) : Except String (Option Nat) :=
+    if a[i]!.isNull then pure none else some <$> nat i
+  match ← a[0]!.getStr? with
+  | "using" => return .addUsing (← nat 1) (← nat 2) (← bool 3)
+  | "import" => return .importName (← nat 1) (← nat 2) (← nat 3) (← nat 4) (← bool 5) (← bool 6)
+  | "module" => return .importMod (← bid 1) (← nat 3)
+  | "const" => return .constant (← bid 1) (← opt 3)
+  | "global" => return .declGlobal (← bid 1) (← opt 3) (← bool 4)
+  | "assign" => return .assign (← bid 1) (← nat 3)
+  | "public" => return .declPublic (← nat 1) (← (← a[2]!.getArr?).toList.mapM Json.getNat?) (← bool 3)
+  | "visibility" => return .visibility (← bid 1) (← nat 3)
+  | "deprecate" => return .deprecate (← bid 1) (← nat 3)
+  | "delete" => return .delete (← bid 1)
+  | "lookup" => return .lookupName (← bid 1) (← nat 3)
+  | "isdefined" => return .isdefined (← bid 1) (← bool 3) (← nat 4)
+  | "moduleof" => return .moduleOf (← bid 1)
+  | "method" => return .method (← nat 1) (← bid 2)
+  | "call" => return .call (← nat 1)
+  | s => throw s!"bad op {s}"
+
+def fuel : Nat := 200
+
+def run (j : Json) : Except String Json := do
+  let n ← (← getK j "n").getNat?
+  let ops ← (← (← getK j "ops").getArr?).toList.mapM decOp
+  let mut s := St.init n (← (← getK j "w").getNat?)
+  let mut out := #[]
+  for op in ops do
+    match op.run fuel s with
+    | .ok v s' => s := s'; out := out.push (.arr #[v, s'.world])
+    | .error (.jl _) s' => s := s'; out := out.push (.arr #["error", s'.world])
+    | .error e s' => s := s'; out := out.push (.arr #[reprStr e, s'.world])
+  return (encSt n (← (← getK j "k").getNat?) s).mergeObj (.mkObj [("r", .arr out)])
+
+end ModuleDiff
+
 end CompilerDiff
 
 open CompilerDiff in
@@ -2346,10 +2425,11 @@ def main : IO UInt32 := do
     match Json.parse line with
     | .error e => stdout.putStrLn (Json.mkObj [("error", s!"parse: {e}")]).compress
     | .ok j =>
-      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" then
+      if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         match (if hasK j "ea" then Escape.run j else if hasK j "s2s" then S2S.run j
             else if hasK j "is" then InfState.run j
+            else if hasK j "mod" then ModuleDiff.run j
             else Domtree.run j), getK j "exp" with
         | .ok got, .ok exp =>
           if got == exp then
