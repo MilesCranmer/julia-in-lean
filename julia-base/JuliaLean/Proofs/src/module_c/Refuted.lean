@@ -14,7 +14,7 @@ def runClean (fuel : Nat) : List Op → St → Option St
   | [], s => some s
   | op :: ops, s =>
     match op.run fuel s with
-    | .ok _ s | .error (.jl _) s => runClean fuel ops s
+    | .ok _ s | .error (.jl _) s | .error (.assertion _) s => runClean fuel ops s
     | .error _ _ => none
 
 /-- What a user sees when reading a name. -/
@@ -201,5 +201,36 @@ theorem assertsHold_refuted : ¬ AssertsHold := by
   have := h 8 3 1 assertOps (getD (runClean 8 assertOps (St.init 3 1)))
     (by decide +kernel) (by decide +kernel)
   exact absurd this (by decide +kernel)
+
+/-- No operation fails with an `AssertionError`. -/
+def NoAssertionError : Prop :=
+  ∀ (fuel n w : Nat) (ops : List Op) (op : Op) (s s' : St) (msg : String),
+    w + ops.length + 1 < typemaxWorld → runClean fuel ops (St.init n w) = some s →
+    op.run fuel s ≠ .error (.assertion msg) s'
+
+/-- Module 1 defines `x` (name 0). Module 0 imports it as `y` (name 1) and exports that. Module 1 uses
+module 0. -/
+def throwOps : List Op :=
+  [.declGlobal ⟨1, 0⟩ none true, .importName 0 1 1 0 false false, .declPublic 0 [1] true,
+   .addUsing 1 0 false]
+
+def assertionOf {α : Type} : EStateM.Result Err St α → Option (String × St)
+  | .error (.assertion m) s => some (m, s)
+  | _ => none
+
+theorem eq_assertion {α : Type} {r : EStateM.Result Err St α} (h : (assertionOf r).isSome = true) :
+    ∃ m s, r = .error (.assertion m) s := by
+  unfold assertionOf at h
+  split at h
+  · exact ⟨_, _, rfl⟩
+  · cases h
+
+/-- `export x, y` in module 1 fails. -/
+theorem noAssertionError_refuted : ¬ NoAssertionError := by
+  intro h
+  let s := getD (runClean 8 throwOps (St.init 2 1))
+  obtain ⟨m, s', e⟩ := eq_assertion
+    (show (assertionOf ((Op.declPublic 1 [0, 1] true).run 8 s)).isSome = true by decide +kernel)
+  exact h 8 2 1 throwOps _ s s' m (by decide +kernel) (by decide +kernel) e
 
 end JuliaLean.Proofs.src.module_c
