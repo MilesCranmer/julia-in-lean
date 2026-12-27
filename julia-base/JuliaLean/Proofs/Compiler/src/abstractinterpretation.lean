@@ -90,17 +90,20 @@ def entries : List Entry := [
     juliaFns := ["update_bbstate!(𝕃ᵢ, frame, bb::Int, vartable::VarTable, saw_latestworld::Bool)"],
     statement := "When update_bbstate! reports no change, the block's latestworld flag is what it was.",
     source := "invariant: a block is inferred again when its entry state changes",
-    status := .refuted, prop := ``UpdateBbstateReportsLatestworld, thm := some ``updateBbstateReportsLatestworld_refuted },
+    status := .refuted, prop := ``UpdateBbstateReportsLatestworld, thm := some ``updateBbstateReportsLatestworld_refuted,
+    issue := "none found (queries: latestworld loop, bb_saw_latestworld, update_bbstate)" },
   { id := "compiler-absint-opaque-closure-self", juliaFile := "Compiler/src/abstractinterpretation.jl",
     juliaFns := ["abstract_call_unknown(interp, ft, arginfo::ArgInfo, si, vtypes, sv, max_methods)"],
     statement := "The argument types that abstract_call_unknown passes on for an opaque closure are the types of the slots that the argument expressions read.",
     source := "invariant: ArgInfo.argtypes[i] is the type of ArgInfo.fargs[i]",
-    status := .refuted, prop := ``OpaqueClosureArgsPaired, thm := some ``opaqueClosureArgsPaired_refuted },
+    status := .refuted, prop := ``OpaqueClosureArgsPaired, thm := some ``opaqueClosureArgsPaired_refuted,
+    issue := "66141" },
   { id := "compiler-absint-assigned-argument-condition", juliaFile := "Compiler/src/abstractinterpretation.jl",
     juliaFns := ["bool_rt_to_conditional(rt, slot_id::Int, info::BestguessInfo)"],
     statement := "A Bool result becomes an InterConditional only about a slot that still holds the argument at the return.",
     source := "invariant: an InterConditional is about an argument (the ssadef == 0 check in widenreturn)",
-    status := .refuted, prop := ``BoolRtToConditionalAboutArgument, thm := some ``boolRtToConditionalAboutArgument_refuted }
+    status := .refuted, prop := ``BoolRtToConditionalAboutArgument, thm := some ``boolRtToConditionalAboutArgument_refuted,
+    issue := "66154" }
 ]
 
 end JuliaLean.Proofs.Compiler.src.abstractinterpretation

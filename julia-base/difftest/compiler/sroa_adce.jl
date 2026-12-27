@@ -581,7 +581,7 @@ function main()
     end
     foreach(((k, v),) -> println("COUNT ", rpad(k, 60), v), sort(collect(counts)))
     println("SEED $SEED ", LEAN ? "AGREE $agree of $n" : "no model")
-    return 0
+    return LEAN && agree != n ? 1 : 0
 end
 
 abspath(PROGRAM_FILE) == @__FILE__() && exit(main())
