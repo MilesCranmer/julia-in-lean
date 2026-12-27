@@ -31,6 +31,7 @@ import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
 import JuliaLean.JuliaLowering.src.desugaring.functions.Rules
 import JuliaLean.JuliaLowering.src.desugaring.calls
+import JuliaLean.JuliaLowering.src.desugaring.structs
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3775,6 +3776,49 @@ def run (j : Json) : Except String Json := do
   return .arr #[j (nt.map fun (x, v) => (.arr #[j x, j v] : Json)), j vs, j [s.env 0, s.env 1, s.env 2], j s.log]
 end CallDiff
 
+/-! ### `new` in constructors (JuliaLowering/src/desugaring.jl, difftest/compiler/desugar_structs.jl)
+
+`{"sn":["any"|"int"|"float", ...],"news":[[semi, [[n, v] | [n, [v, ...]], ...]], ...]}`. A value is
+`{"i":n}`, `{"h":n}` or `{"s":n}`. -/
+namespace StructDiff
+open Lean (Json)
+open JuliaLean.JuliaLowering.structs
+open FunctionDiff (nat arr lst)
+
+def val (j : Json) : Except String V := do
+  if hasK j "i" then return .int (← (← getK j "i").getInt?)
+  if hasK j "h" then return .half (← (← getK j "h").getInt?)
+  return .str (← nat (← getK j "s"))
+def encV : V → Json
+  | .int n => Json.mkObj [("i", Lean.toJson n)]
+  | .half n => Json.mkObj [("h", Lean.toJson n)]
+  | .str n => Json.mkObj [("s", n)]
+def arg : Json → Except String Arg
+  | .arr #[n, .arr vs] => return .splat (← n.getInt?) (← vs.toList.mapM val)
+  | .arr #[n, v] => return .one (← n.getInt?) (← val v)
+  | j => throw s!"arg {j.compress}"
+def new : Json → Except String New
+  | .arr #[s, as] => return { semi := ← s.getBool?, args := ← (← arr as).mapM arg }
+  | j => throw s!"new {j.compress}"
+def fty : Json → Except String FTy
+  | .str "any" => return .any
+  | .str "int" => return .int
+  | .str "float" => return .float
+  | j => throw s!"type {j.compress}"
+
+def run (j : Json) : Except String Json := do
+  let fields ← (← arr (← getK j "sn")).mapM fty
+  let news ← (← arr (← getK j "news")).mapM new
+  let rs := (List.finRange news.length).map fun i =>
+    let (r, log) := (construct fields news i).run []
+    (.arr #[match r with
+      | .ok vs => lst (vs.map encV)
+      | .error e => match e with
+        | .many => "many" | .few => "few" | .inexact => "inexact" | .method => "method" | .alloc => "alloc",
+      Lean.toJson log] : Json)
+  return .arr #[minInitialized fields news, lst rs]
+end StructDiff
+
 end CompilerDiff
 
 open CompilerDiff in
@@ -3796,7 +3840,7 @@ def main : IO UInt32 := do
         stdout.putStrLn (Json.mkObj [("id", id), match LinIR.run j with
           | .ok r => ("r", r)
           | .error e => ("error", e)]).compress
-      else if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" || hasK j "ii" || hasK j "sc" || hasK j "fd" || hasK j "cl" then
+      else if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" || hasK j "ii" || hasK j "sc" || hasK j "fd" || hasK j "cl" || hasK j "sn" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         match (if hasK j "ea" then Escape.run j else if hasK j "s2s" then S2S.run j
             else if hasK j "is" then InfState.run j
@@ -3805,6 +3849,7 @@ def main : IO UInt32 := do
             else if hasK j "ps" then PassesDiff.run j
             else if hasK j "ii" then IrInterp.run j
             else if hasK j "sc" then ScopeDiff.run j
+            else if hasK j "sn" then StructDiff.run j
             else if hasK j "cl" then CallDiff.run j
             else if hasK j "fd" then FunctionDiff.run j
             else Domtree.run j), getK j "exp" with
