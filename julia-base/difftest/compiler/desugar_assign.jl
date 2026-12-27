@@ -520,7 +520,8 @@ function main(args)
             more = "before $spec $speclog\nafter  $out $outlog\nfixed  $fixed $fixedlog"
             q == 2 ? note("MODEL ok") : q == 1 ? report("ORDER", c, more) :
             qf > 0 ? report("MODEL known (gone with the fixes)", c, more) :
-            occursin("()...", c.src) && occursin("end", c.src) ? report("MODEL known (empty splat)", c, more) : report("MODEL", c, more)
+            occursin("()...", c.src) && occursin("end", c.src) ? report("MODEL known (empty splat)", c, more) :
+            occursin(r"\.\.\.[^\[\]=]*\] = ", c.src) ? report("ORDER (value)", c, more) : report("MODEL", c, more)
             qf == 0 && q > 0 && report("FIXES", c, more)
         end
         (out == "fuel" || out == "stuck") && given === nothing && continue

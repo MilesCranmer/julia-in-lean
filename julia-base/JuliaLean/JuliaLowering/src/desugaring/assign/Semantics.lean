@@ -46,9 +46,14 @@ inductive V where
   | linear (h : Nat)
   deriving Repr, Inhabited
 
-/-- Mutable objects. `ofInt` is an array with element type `Int`. -/
+/-- The element type of an array: `Any`, `Int`, or the type that its first elements gave it. -/
+inductive El where
+  | any | int | auto
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Mutable objects. -/
 inductive Obj where
-  | arr (dims : List Nat) (data : List V) (ofInt : Bool)
+  | arr (dims : List Nat) (data : List V) (el : El)
   | box (v : V)
   /-- An iterator without a length, which each step makes shorter. -/
   | itr (vs : List V)
@@ -110,7 +115,7 @@ def objAt (h : Nat) : Run Obj := do
   | some o => return o
   | none => stuck
 def setObj (h : Nat) (o : Obj) : Run Unit := modW fun w => { w with heap := w.heap.set h o }
-def newArr (vs : List V) : Run V := alloc (.arr [vs.length] vs false)
+def newArr (el : El) (vs : List V) : Run V := alloc (.arr [vs.length] vs el)
 
 /-- A `Bool` is a number too. -/
 def V.num? : V → Option Int
@@ -122,6 +127,18 @@ def V.num? : V → Option Int
 def toInt (v : V) : Run V := match v.num? with
   | some n => return .int n
   | none => thr
+
+/-- `convert(eltype(a), x)` for an array `a` with the elements `old` -/
+def convertTo (el : El) (old : List V) (x : V) : Run V := match el with
+  | .any => return x
+  | .int => toInt x
+  | .auto =>
+    let isInt : V → Bool := fun | .int _ => true | _ => false
+    let isBool : V → Bool := fun | .bool _ => true | _ => false
+    if (x :: old).all isInt || (x :: old).all isBool then return x else stuck
+
+/-- An element of a new array. The type `auto` takes everything. -/
+def elem (el : El) (x : V) : Run V := if el = .int then toInt x else pure x
 
 def newCell (ofInt : Bool := false) (v : Option V := none) : Run Nat := fun w =>
   (.val w.cells.length, { w with cells := w.cells ++ [{ val := v, ofInt }] })
@@ -290,7 +307,7 @@ def materialize (ap : Apply) (v : V) : Run V := do
   match style, vs with
   | .scalar, [v] => return v
   | .tuple, vs => return .tup vs
-  | .array, vs => alloc (.arr dims vs false)
+  | .array, vs => alloc (.arr dims vs .auto)
   | _, _ => stuck
 
 /-- `materialize!(dest, bc)` -/
@@ -303,13 +320,12 @@ def materializeInto (ap : Apply) (dest v : V) : Run V := do
     return dest
   match dest with
   | .obj h => match ← objAt h with
-    | .arr dims _ ofInt => store dims fun vs => do
-      let vs ← if ofInt then vs.mapM toInt else pure vs
-      setObj h (.arr dims vs ofInt)
+    | .arr dims data el => store dims fun vs => do
+      setObj h (.arr dims (← vs.mapM (convertTo el data)) el)
     | _ => stuck
   | .view h is => match ← objAt h with
-    | .arr _ _ ofInt => store [is.length] fun vs => do
-      let vs ← if ofInt then vs.mapM toInt else pure vs
+    | .arr _ data el => store [is.length] fun vs => do
+      let vs ← vs.mapM (convertTo el data)
       match ← objAt h with
       | .arr dims data o => setObj h (.arr dims ((is.zip vs).foldl (fun d (i, v) => d.set i v) data) o)
       | _ => stuck
@@ -346,10 +362,10 @@ def indexList (v : V) : Run (Option (List Int)) := do
 def getindex (v : V) (is : List V) (view : Bool := false) : Run V := do
   match v with
   -- `T[x, y]`
-  | .fn .tyInt => do alloc (.arr [is.length] (← is.mapM toInt) true)
-  | .fn .tyAny => newArr is
+  | .fn .tyInt => do alloc (.arr [is.length] (← is.mapM toInt) .int)
+  | .fn .tyAny => newArr .any is
   | .obj h => match ← objAt h with
-    | .arr dims data _ => match ints is with
+    | .arr dims data el => match ints is with
       | some is => match (elemNumber dims is).bind (data[·]?) with
         | some v => return v
         | none => thr
@@ -357,7 +373,7 @@ def getindex (v : V) (is : List V) (view : Bool := false) : Run V := do
         | [i] => match ← indexList i, dims with
           | some js, [_] =>
             match js.mapM (elemNumber dims [·]) with
-            | some js => if view then return .view h js else newArr (js.filterMap (data[·]?))
+            | some js => if view then return .view h js else newArr el (js.filterMap (data[·]?))
             | none => thr
           | _, _ => stuck
         | _ => stuck
@@ -378,11 +394,10 @@ def getindex (v : V) (is : List V) (view : Bool := false) : Run V := do
 def setindex (v x : V) (is : List V) : Run V := do
   match v with
   | .obj h => match ← objAt h with
-    | .arr dims data ofInt => match ints is with
+    | .arr dims data el => match ints is with
       | some is => match elemNumber dims is with
         | some i => do
-          let x ← if ofInt then toInt x else pure x
-          setObj h (.arr dims (data.set i x) ofInt)
+          setObj h (.arr dims (data.set i (← convertTo el data x)) el)
           return v
         | none => thr
       | none => stuck
@@ -414,7 +429,7 @@ def restOf (v : V) (i : Nat) : Run V := do
   match v with
   | .tup vs => return .tup (vs.drop (i - 1))
   | .obj h => match ← objAt h with
-    | .arr [_] data _ => newArr (data.drop (i - 1))
+    | .arr [_] data el => newArr el (data.drop (i - 1))
     | _ => stuck
   | .nothing | .fn _ | .sym _ => thr
   | _ => stuck
@@ -428,7 +443,7 @@ def splitRest (v : V) (n i : Nat) : Run V := do
   match v with
   | .tup vs => split vs fun vs => return .tup vs
   | .obj h => match ← objAt h with
-    | .arr [_] data _ => split data newArr
+    | .arr [_] data el => split data (newArr el)
     | _ => stuck
   | .nothing | .fn _ | .sym _ => thr
   | _ => stuck
@@ -478,8 +493,9 @@ def stateOf : List V → Nat
 def callF (f : F) (args : List V) : Run V :=
   match f, args with
   | .lg, [x] => do modW fun w => { w with log := x.code :: w.log }; return x
-  | .arr, vs | .vect, vs => newArr vs
-  | .mat, [a, b, c, d] => alloc (.arr [2, 2] [a, b, c, d] false)
+  | .arr, vs => newArr .any vs
+  | .vect, vs => newArr .auto vs
+  | .mat, [a, b, c, d] => alloc (.arr [2, 2] [a, b, c, d] .any)
   | .box, [x] => alloc (.box x)
   | .itr, vs => alloc (.itr vs)
   | .kf, vs => return .tup [.tup vs, .nt [] []]
@@ -532,17 +548,16 @@ def callF (f : F) (args : List V) : Run V :=
   | .iteratorSize, [it] => return .size (← shapeOf it).isNone
   | .isa, [.size b, .fn .sizeUnknown] => return .bool b
   | .arrayFor, [t, it, _] => do
-    let ofInt := match t with | .fn .tyInt => true | _ => false
+    let el : El := match t with | .fn .tyInt => .int | _ => .any
     match ← shapeOf it with
-    | some dims => alloc (.arr dims (List.replicate (dims.foldl (· * ·) 1) .nothing) ofInt)
-    | none => alloc (.arr [0] [] ofInt)
+    | some dims => alloc (.arr dims (List.replicate (dims.foldl (· * ·) 1) .nothing) el)
+    | none => alloc (.arr [0] [] el)
   | .linearIndices, [.obj h] => return .linear h
   | .first, [.linear _] => return .int 1
   | .addInt, [.int a, .int b] => return .int (a + b)
   | .push, [.obj h, x] => do match ← objAt h with
-    | .arr [n] data ofInt => do
-      let x ← if ofInt then toInt x else pure x
-      setObj h (.arr [n + 1] (data ++ [x]) ofInt)
+    | .arr [n] data el => do
+      setObj h (.arr [n + 1] (data ++ [← convertTo el data x]) el)
       return .obj h
     | _ => stuck
   | .isempty, [.nt names _] => return .bool names.isEmpty
@@ -570,13 +585,12 @@ def apply (ev : Eval) : Nat → Apply
     | .fn .materialize, [v] => materialize (apply ev n) v
     | .fn .materializeB, [d, v] => materializeInto (apply ev n) d v
     | .fn .collect, it :: rest => do
-      let (ofInt, it) := match it, rest with
-        | .fn .tyInt, [it] => (true, it)
-        | .fn .tyAny, [it] => (false, it)
-        | it, _ => (false, it)
-      let vs ← forEach (apply ev n) 20 it (fun x acc => return acc ++ [x]) []
-      let vs ← if ofInt then vs.mapM toInt else pure vs
-      alloc (.arr ((← shapeOf it).getD [vs.length]) vs ofInt)
+      let (el, it) : El × V := match it, rest with
+        | .fn .tyInt, [it] => (.int, it)
+        | .fn .tyAny, [it] => (.any, it)
+        | it, _ => (.auto, it)
+      let vs ← forEach (apply ev n) 20 it (fun x acc => return acc ++ [← elem el x]) []
+      alloc (.arr ((← shapeOf it).getD [vs.length]) vs el)
     | .fn f, args => callF f args
     | .ntTy names, [.tup vs] => if names.length = vs.length then return .nt names vs else thr
     | .clo x body vars, [v] => fun w => match (do
@@ -694,7 +708,7 @@ def takeValues (v : V) (n : Nat) (slurp : Option Nat) : Run (List V) := do
     let (vs, mk) ← match v with
       | .tup vs => pure (vs, fun vs => (return .tup vs : Run V))
       | .obj h => match ← objAt h with
-        | .arr [_] data _ => pure (data, newArr)
+        | .arr [_] data el => pure (data, newArr el)
         | _ => stuck
       | .nothing | .fn _ | .sym _ => thr
       | _ => stuck
@@ -793,8 +807,8 @@ def evalFor (ev : Eval) (body : Ex) : Env → List Nm → List Ex → Run Unit
   | _, _, _ => stuck
 
 /-- The values of a comprehension, one list of `for`s after the other. -/
-def evalComp (ev : Eval) (body : Ex) : Env → List Ex → List V → Run (List V)
-  | env, [], acc => do return acc ++ [← inScope ev env [body]]
+def evalComp (ev : Eval) (el : El) (body : Ex) : Env → List Ex → List V → Run (List V)
+  | env, [], acc => do return acc ++ [← elem el (← inScope ev env [body])]
   | env, spec :: specs, acc => do
     let (spec, cond) := splitFilter spec
     let its ← spec.cs.mapM fun s => ev env (s.cs.getLastD default)
@@ -804,7 +818,7 @@ def evalComp (ev : Eval) (body : Ex) : Env → List Ex → List V → Run (List 
       (targets.zip xs).forM fun (t, x) => assignTo ev 20 env t x
       test e env acc
     -- The filter sees its own variables.
-    let next (xs acc : List V) := round (fun _ env acc => evalComp ev body env specs acc) body xs acc
+    let next (xs acc : List V) := round (fun _ env acc => evalComp ev el body env specs acc) body xs acc
     let step (xs acc : List V) : Run (List V) := do
       match cond with
       | none => next xs acc
@@ -821,18 +835,17 @@ def evalComp (ev : Eval) (body : Ex) : Env → List Ex → List V → Run (List 
       tuples.foldlM (fun acc xs => step xs acc) acc
 
 /-- A comprehension in the source: its array. -/
-def evalComprehension (ev : Eval) (env : Env) (ofInt : Bool) (cs : List Ex) : Run V := do
+def evalComprehension (ev : Eval) (env : Env) (el : El) (cs : List Ex) : Run V := do
   match cs with
   | body :: specs =>
-    let vs ← evalComp ev body env specs []
-    let vs ← if ofInt then vs.mapM toInt else pure vs
+    let vs ← evalComp ev el body env specs []
     let dims ← match specs with
       | [.mk .iteration ss] => fun w => match (do
           shapeOf (.prod (← ss.mapM fun s => ev env (s.cs.getLastD default))) : Run _) w with
         | (.val d, _) => (.val d, w)
         | _ => (.stuck, w)
       | _ => pure none
-    alloc (.arr (dims.getD [vs.length]) vs ofInt)
+    alloc (.arr (dims.getD [vs.length]) vs el)
   | [] => stuck
 
 /-- `x op= y` and `x .op= y` -/
@@ -946,7 +959,7 @@ def evalNode (n : Nat) (ev : Eval) (tail : Env) (e : Ex) : Run V :=
       let (names, vs) := kws.getD ([], [])
       return .nt names vs
     | none => return .tup (← evalArgs ev env cs).1
-  | .mk .vect cs => do newArr (← evalArgs ev env cs).1
+  | .mk .vect cs => do newArr .auto (← evalArgs ev env cs).1
   | .mk .ref cs => do
     let (a, is) ← evalRef ev env cs
     getindex a is
@@ -991,11 +1004,11 @@ def evalNode (n : Nat) (ev : Eval) (tail : Env) (e : Ex) : Run V :=
         let _ ← ev env (nd .local_ [b])
         return env) env
     inScope ev { env with used := tail.used } [body]
-  | .mk .comprehension [.mk .generator cs] => evalComprehension ev env false cs
+  | .mk .comprehension [.mk .generator cs] => evalComprehension ev env .auto cs
   | .mk .typedComprehension [t, .mk .generator cs] => do
     match ← ev env t with
-    | .fn .tyInt => evalComprehension ev env true cs
-    | .fn .tyAny => evalComprehension ev env false cs
+    | .fn .tyInt => evalComprehension ev env .int cs
+    | .fn .tyAny => evalComprehension ev env .any cs
     | _ => stuck
   | _ => stuck
 where
