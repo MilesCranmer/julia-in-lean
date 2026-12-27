@@ -4,7 +4,7 @@ import JuliaLean.src.subtype_c
 Partial-correctness rules for the two monads of the subtyping model.
 
 `PostC m P` says that every answer of `m` satisfies `P`. A run that ends in an error, such as an
-exhausted recursion budget, gives no answer, so it satisfies every `PostC`. `PostS` is the same for
+exhausted recursion budget, gives no answer, so it satisfies every `PostC`. `PostE` is the same for
 the environment monad `STM`, started without type variables; it also says that no variable is added.
 -/
 
