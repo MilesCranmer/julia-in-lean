@@ -67,10 +67,15 @@ modid!(I, m) = get!(() -> length(I.mods), I.mods, m)
 
 const FLAGS = (:is_destructured_arg => 'd', :is_called => 'c', :nospecialize => 'n',
     :specialize => 's', :is_kwcall_self => 'k', :thisfunction_original => 't')
+# What the model keeps of a leaf: closure_conversion.jl adds methods
+leafstr(v) = ""
+leafstr(v::Union{String,Bool}) = string(v)
+leafmod(e, v) = e.mod
 # [head, string value, id, [layer, mod, flags], children]
 function tree(I, e)
     v = e.value
-    str = v isa String ? v : v isa Bool ? string(v) : ""
+    str = leafstr(v)
+    mod = leafmod(e, v)
     id = JL.head(e) === :bindingid ? v : JL.head(e) === :lambdabindings ? v.scope_id : 0
     self = JL.head(e) === :lambdabindings ? v.self : 0
     fl = String(Char[c for (k, c) in FLAGS if JL.getmeta(e, k, false) === true])
@@ -79,14 +84,14 @@ function tree(I, e)
     l isa Base.ScopeLayer && JL.head(e) === :identifier && push!(I.names, (l.mod, v))
     cs = e.children === nothing ? nothing : Raw[tree(I, c) for c in e.children]
     Raw(js((string(JL.head(e)), str, id, self, l === nothing ? -1 : layer!(I, l),
-        e.mod === nothing ? nothing : modid!(I, e.mod), fl, cs)))
+        mod === nothing ? nothing : modid!(I, mod), fl, cs)))
 end
 # The output tree, without the attributes that no later comparison needs
 function outtree(e)
     h = JL.head(e); v = e.value
     h === :lambdabindings && return Raw(js((string(h), v.scope_id, v.self)))
     h === :bindingid && return Raw(js((string(h), v)))
-    e.children === nothing && return Raw(js((string(h), v isa String ? v : v isa Bool ? string(v) : "")))
+    e.children === nothing && return Raw(js((string(h), leafstr(v))))
     Raw(js((string(h), Raw[outtree(c) for c in e.children])))
 end
 const BFLAGS = (:is_const, :is_ssa, :is_internal, :is_ambiguous_local, :unboxed, :is_nospecialize,
@@ -157,31 +162,35 @@ expand(m, ex) = JL.expand_forms_1(JL.rebase_layers(ex isa Expr ? JL.expr_to_est(
 
 include("scope_analysis_gen.jl")
 
-function difftest()
+function difftest(case=(i, st1, soft) -> Main.case(i, st1, soft; op=OP), programs=programs)
     Random.seed!(SEED)
     out = tempname(joinpath(ROOT, ".lake"))
-    n = 0; bad = 0
+    n = 0; bad = 0; unanswered = 0
     proc = open(`$EXE`, "r+")
     srcs = Dict{Int,Any}()
     reader = @async for line in eachline(proc)
         if occursin("\"agree\":true", line)
             n += 1
+        elseif occursin("\"error\":", line)
+            unanswered += 1
+            unanswered <= 3 && println("NO ANSWER ", first(line, 300))
         else
             bad += 1
-            bad <= 3 && println("MISMATCH ", line)
+            bad <= 3 && println("MISMATCH ", first(line, 6000))
             m = match(r"\"id\":(\d+)", line)
             bad <= 3 && m !== nothing && println("  source: ", first(string(get(srcs, parse(Int, m[1]), "?")), 3000))
         end
     end
     for (i, (m, ex, soft)) in enumerate(programs())
         st1 = try expand(m, ex) catch; bump("expansion error"); continue end
-        c = case(i, st1, soft; op=OP)
+        c = case(i, st1, soft)
         c === nothing && continue
         srcs[i] = ex; delete!(srcs, i - 5000)
         println(proc, c)
     end
     close(proc.in); wait(reader)
     for (k, v) in sort!(collect(STATS)); println("  ", k, ": ", v); end
-    println("mode $MODE seed $SEED: $n agree, $bad differ")
+    println("mode $MODE seed $SEED: $n agree, $bad differ, $unanswered not answered")
+    exit(n > 0 && bad == 0 && unanswered == 0 ? 0 : 1)
 end
 abspath(PROGRAM_FILE) == @__FILE__() && difftest()

@@ -1,0 +1,70 @@
+id: closures-method-in-inner-scope
+title: "UndefVarError if a method of a local function captures a variable of an inner scope"
+priority: P2
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/closure_conversion.jl
+- src/julia-syntax.scm
+functions:
+- convert_local_function_decl
+- is_boxed
+summary: |
+  A local function gets a second method in a `let` block, and that method uses a variable of the
+  block. The closure is made at the first method and copies the variable, which has no value yet.
+  So the function that defines the methods throws UndefVarError. Both lowerings do this, in 1.13,
+  1.14 and master.
+likelihood: |
+  Low. It needs methods of one local function in different scopes.
+maybe_intended: ''
+reproducer: |
+  function t()
+      f(x) = 1
+      let c = 2
+          f() = c
+      end
+      return (f(1), f())
+  end
+  t()
+output:
+  release: |
+    (f(1), f()) = UndefVarError: `c` not defined in local scope
+    REPRODUCED closures-method-in-inner-scope
+  nightly: |
+    (f(1), f()) = UndefVarError: `c` not defined in local scope
+    REPRODUCED closures-method-in-inner-scope
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  (1, 2): the method uses the variable c of the let block, which has the value 2 when it is called.
+promised_by: |
+  doc/src/manual/variables-and-scoping.md:570: variables can outlive their scope via closures. The
+  same code without the let block works.
+cause: |
+  convert_local_function_decl makes the closure at the first method, with the captured variables of
+  all methods. The box analysis looks at the place where each method is defined, so it leaves out
+  the Core.Box because c has its only value before the second method.
+possible_fix: |
+  Treat the first declaration of the function as the place where all its variables are captured. A
+  variable of an inner scope that starts later then needs a box that is made at that place.
+duplicates:
+  issues:
+  - number: 30417
+    state: open
+    relation: duplicate
+  queries:
+  - "local function methods different scopes"
+  - "add method to local function in let block"
+  - "closure method defined in inner scope captures variable UndefVarError"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.closure_conversion.noWrongClaim
+  theorem: JuliaLean.Proofs.JuliaLowering.src.closure_conversion.noWrongClaim_refuted
+  notes: |
+    Counterexample: `local f; f(x) = 1; let c = 2; f() = c; end; 3`.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    (f(1), f()) = UndefVarError: `c` not defined in local scope
+    REPRODUCED closures-method-in-inner-scope

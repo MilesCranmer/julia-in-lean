@@ -33,6 +33,8 @@ import JuliaLean.JuliaLowering.src.desugaring.functions.Rules
 import JuliaLean.JuliaLowering.src.desugaring.calls
 import JuliaLean.JuliaLowering.src.desugaring.structs
 import JuliaLean.JuliaLowering.src.desugaring.assign.Semantics
+import JuliaLean.JuliaLowering.src.closure_conversion.Semantics
+import JuliaLean.Proofs.JuliaLowering.src.closure_conversion
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3464,6 +3466,7 @@ end LinIR
 
 namespace ScopeDiff
 open JuliaLean.JuliaLowering.scope
+open JuliaLean.Proofs.JuliaLowering.src.closure_conversion (covered resolved)
 
 def heads : List (String × H) := [
   ("identifier", .identifier), ("placeholder", .placeholder), ("bindingid", .bindingid),
@@ -3604,6 +3607,24 @@ def wellFormed (st : St) (out : Syn) : Bool :=
         Input.wf (fun _ => true) { env := st.duEnv lbs.attr.id [], cands, body, v }
     | _ => false
 
+/-- A tree after closure conversion (`difftest/compiler/closure_conversion.jl`). -/
+partial def ccTree (e : Syn) : Json :=
+  let h := headName e.head
+  if e.head == .lambdabindings then Json.arr #[h, e.attr.id, e.attr.self]
+  else if e.head == .bindingid then Json.arr #[h, e.attr.id]
+  else if e.attr.leaf then Json.arr #[h, e.attr.str, oNat e.attr.mod]
+  else Json.arr #[h, Json.arr (e.children.map ccTree).toArray]
+
+/-- What `convert_closures` leaves behind: the bindings, the variables of each lambda, the tree. -/
+def ccState (s : St) (out : Syn) : Json :=
+  let bs := s.bindings.map fun b => match binding { b with type := none }, b.type with
+    | .arr a, some t => Json.arr (a.set! 5 (ccTree t))
+    | j, _ => j
+  let scopes := s.scopes.map fun c => match c.localsCapt with
+    | none => .null
+    | some l => pairs ((sortBy (fun a b => decide (a.1 < b.1)) l).map fun (k, v) => Json.arr #[k, v])
+  Json.arr #[pairs bs, pairs scopes, ccTree out]
+
 def run (j : Json) : Except String Json := do
   let layers ← (← (← getK j "layers").getArr?).toList.mapM fun p => do
     let a ← p.getArr?; return (← a[0]!.getNat?, ← a[1]!.getBool?)
@@ -3617,6 +3638,44 @@ def run (j : Json) : Except String Json := do
     if (← (← getK j "sc").getStr?) == "rules" then
       let l := Rules.wrong env { bindings := init, layers } s defaultFuel t
       return if l.isEmpty then .bool true else .str (reprStr l)
+    if (← (← getK j "sc").getStr?) == "closures" then
+      let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
+      return match (convertClosures mod out).run { st := s } with
+        | .ok (out, s) => if resolved s.st 0 out then ccState s.st out else "unresolved binding"
+        | .error (.lowering c) => Json.arr #["err", c]
+        | .error .internal => Json.arr #["err", "internal"]
+        | .error .fuel => Json.arr #["err", "fuel"]
+    if (← (← getK j "sc").getStr?) == "validate" then
+      let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
+      let some (raw, cs) := convertRaw mod s out | throw "closure conversion failed"
+      return .bool (covered s out cs raw)
+    if (← (← getK j "sc").getStr?) == "behaviour" then
+      -- `exp` has what Julia did for each oracle. `evalT` has to do the same, and `evalS` too unless
+      -- it finds a wrong claim of the box analysis (`bad`, which counts as an answer if not `strict`).
+      let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
+      let strict ← getBool j "strict"
+      let show_ (r : Option Seen) : Json := match r with
+        | some r => Json.arr #[r.out, Lean.toJson r.log]
+        | none => "out of fuel"
+      match (convertClosures mod out).run { st := s } with
+      | .error _ => throw "closure conversion failed"
+      | .ok (conv, cs) =>
+        let exps ← (← getK j "exp").getArr?
+        let runs ← ((← (← getK j "oracles").getArr?).zip exps).mapM fun (o, exp) => do
+          let o ← (← o.getArr?).mapM (·.getBool?)
+          let a := runS 400 s out o.toList
+          let b := runT 400 cs conv o.toList
+          let bad := a.any (·.out == "bad")
+          -- After `bad` two captured variables can be undefined. Which one is read first is up to
+          -- linear_ir.jl, so only the kind of the error counts.
+          let undef (r : Json) := match r with
+            | .arr #[.str r, _] => r.startsWith "UndefVarError"
+            | _ => false
+          let logOf (r : Json) := match r with | .arr #[_, l] => l | _ => .null
+          return if bad && !strict then
+              if undef exp && undef (show_ b) && logOf exp == logOf (show_ b) then exp else show_ b
+            else if a == b then show_ b else Json.mkObj [("S", show_ a), ("T", show_ b)]
+        return Json.arr runs
     if (← (← getK j "sc").getStr?) == "wf" then return .bool (wellFormed s out)
     if (← (← getK j "sc").getStr?) == "paths" then
       return Lean.toJson (!(violations s out (← getNat j "tries")).isEmpty)
