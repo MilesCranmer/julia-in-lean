@@ -17,7 +17,7 @@
 # `CACHED != DIRECT` counts the calls of Julia where the cached lookup finds another method.
 #
 # Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
-#   seeds 1, 2, 25000 cases each: AGREE 25000/25000 each (NOLAYOUT 0, no `CACHED != DIRECT`)
+#   seeds 1, 2, 3, 25000 cases each: AGREE 25000/25000 each (NOLAYOUT 0, no `CACHED != DIRECT`)
 include(joinpath(@__DIR__, "typemap.jl"))
 
 const MT = Core.methodtable
