@@ -29,6 +29,7 @@ import JuliaLean.JuliaLowering.src.linear_ir.Semantics
 import JuliaLean.JuliaLowering.src.linear_ir.Check
 import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
+import JuliaLean.JuliaLowering.src.closure_conversion
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3599,6 +3600,24 @@ def wellFormed (st : St) (out : Syn) : Bool :=
         Input.wf (fun _ => true) { env := st.duEnv lbs.attr.id [], cands, body, v }
     | _ => false
 
+/-- A tree after closure conversion (`difftest/compiler/closure_conversion.jl`). -/
+partial def ccTree (e : Syn) : Json :=
+  let h := headName e.head
+  if e.head == .lambdabindings then Json.arr #[h, e.attr.id, e.attr.self]
+  else if e.head == .bindingid then Json.arr #[h, e.attr.id]
+  else if e.attr.leaf then Json.arr #[h, e.attr.str, oNat e.attr.mod]
+  else Json.arr #[h, Json.arr (e.children.map ccTree).toArray]
+
+/-- What `convert_closures` leaves behind: the bindings, the variables of each lambda, the tree. -/
+def ccState (s : St) (out : Syn) : Json :=
+  let bs := s.bindings.map fun b => match binding { b with type := none }, b.type with
+    | .arr a, some t => Json.arr (a.set! 5 (ccTree t))
+    | j, _ => j
+  let scopes := s.scopes.map fun c => match c.localsCapt with
+    | none => .null
+    | some l => pairs ((sortBy (fun a b => decide (a.1 < b.1)) l).map fun (k, v) => Json.arr #[k, v])
+  Json.arr #[pairs bs, pairs scopes, ccTree out]
+
 def run (j : Json) : Except String Json := do
   let layers ← (← (← getK j "layers").getArr?).toList.mapM fun p => do
     let a ← p.getArr?; return (← a[0]!.getNat?, ← a[1]!.getBool?)
@@ -3612,6 +3631,13 @@ def run (j : Json) : Except String Json := do
     if (← (← getK j "sc").getStr?) == "rules" then
       let l := Rules.wrong env { bindings := init, layers } s defaultFuel t
       return if l.isEmpty then .bool true else .str (reprStr l)
+    if (← (← getK j "sc").getStr?) == "closures" then
+      let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
+      return match (convertClosures mod out).run { st := s } with
+        | .ok (out, s) => ccState s.st out
+        | .error (.lowering c) => Json.arr #["err", c]
+        | .error .internal => Json.arr #["err", "internal"]
+        | .error .fuel => Json.arr #["err", "fuel"]
     if (← (← getK j "sc").getStr?) == "wf" then return .bool (wellFormed s out)
     if (← (← getK j "sc").getStr?) == "paths" then
       return Lean.toJson (!(violations s out (← getNat j "tries")).isEmpty)
