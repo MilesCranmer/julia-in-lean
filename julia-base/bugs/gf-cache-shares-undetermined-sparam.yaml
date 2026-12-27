@@ -39,9 +39,10 @@ cause: |
   matches calls that determine them. `jl_recache_method_by_type` (src/gf.c:2020-2028) has a check for this
   case. `promote_cache_method` has none, for dispatch and for `invoke`.
 possible_fix: |
-  Move the loop over `sparam_vals` from `jl_recache_method_by_type` into `recache_method`, to skip only the entry for the compilation signature.
+  #66171: Move the loop over `sparam_vals` from `jl_recache_method_by_type` into `recache_method`.
 duplicates:
   issues:
+    - {number: 66171, state: open, relation: duplicate}
     - {number: 63844, state: closed, relation: related}
     - {number: 63845, state: merged, relation: related}
     - {number: 64919, state: merged, relation: related}

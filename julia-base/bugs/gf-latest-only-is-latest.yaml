@@ -52,9 +52,10 @@ cause: |
   still holds in the newest world, and uses it for max_world of the cache entry. The condition
   should_set_dispatch_status does not use it.
 possible_fix: |
-  Add `unconstrained_max &&` to should_set_dispatch_status. Not built or tested in Julia.
+  #66171: Set the mark only if the result holds in the latest world (`unconstrained_max`).
 duplicates:
   issues:
+    - {number: 66171, state: open, relation: duplicate}
     - {number: 64952, state: closed, relation: related}
   queries:
     - "LATEST_ONLY"

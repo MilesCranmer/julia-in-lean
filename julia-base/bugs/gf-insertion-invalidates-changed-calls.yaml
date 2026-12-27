@@ -62,11 +62,10 @@ cause: |
   the old winner m. It does not ask whether m beats m2. Replaced methods stay in the typemap, have
   a signature equal to that of m, and so count as "not less specific".
 possible_fix: |
-  Skip every m2 that m beats, including older methods with an equal signature. The Lean theorem
-  replacingWithoutBeaten_proven shows for the algorithm that no changed call is then missed. Not
-  built or tested in Julia.
+  #66171: Skip every m2 that m already beats.
 duplicates:
   issues:
+    - {number: 66171, state: open, relation: duplicate}
     - {number: 62396, state: closed, relation: related}
     - {number: 64952, state: closed, relation: related}
     - {number: 63224, state: closed, relation: related}

@@ -57,11 +57,10 @@ cause: |
   two. But a third method that beats m can have been dropped only because it was ambiguous with
   the deleted one, and then the caller has an edge to m alone.
 possible_fix: |
-  Visit the methods that are more specific than the deleted one too, at least when they do not
-  beat every other method there. In the Lean model this ends the validity of the caller. Not
-  built or tested in Julia, and it can invalidate more than needed.
+  #66171: Also visit a more specific method if a third one beats it and did not beat the deleted one.
 duplicates:
   issues:
+    - {number: 66171, state: open, relation: duplicate}
     - {number: 64952, state: closed, relation: related}
     - {number: 63227, state: closed, relation: related}
     - {number: 63224, state: closed, relation: related}
