@@ -580,11 +580,14 @@ def Out.shown : Out → String
   | .brk _ _ => "break"
 
 /-- Evaluate the top-level tree, call the function that it returns, and then `callall()`. -/
+def mainRes (eval : Syn → Sta φ → Res φ) (app : Val → List Val → Sta φ → Res φ) (body : Syn)
+    (s : Sta φ) : Res φ :=
+  bindV (eval body s) fun f s => bindV (app f [] s) fun v s =>
+    bindV (app (.fn "callall") [] s) fun _ s => some (.val v, s)
+
 def runMain (eval : Syn → Sta φ → Res φ) (app : Val → List Val → Sta φ → Res φ) (body : Syn)
     (s : Sta φ) : Option Seen :=
-  let r := bindV (eval body s) fun f s => bindV (app f [] s) fun v s =>
-    bindV (app (.fn "callall") [] s) fun _ s => some (.val v, s)
-  r.map fun (o, s) => { out := o.shown, log := s.w.log.reverse }
+  (mainRes eval app body s).map fun (o, s) => { out := o.shown, log := s.w.log.reverse }
 
 def ProgS.of (st : St) (ex : Syn) : ProgS where
   bindings := st.bindings
@@ -599,6 +602,17 @@ def ProgT.of (s : CSt) (out : Syn) : ProgT where
   methods := methodsT out
   fields := fun ty => (s.infos.find? fun (_, ci) => ci.typeName.attr.id == ty).map fun (_, ci) =>
     ci.fieldNames.map (·.attr.str)
+
+/-- The pass without its last step, `flatten_blocks`. -/
+def convertRaw (mod : Nat) (st : St) (ex : Syn) (fuel : Nat := defaultFuel) : Option (Syn × CSt) :=
+  match ex.children with
+  | lbs :: _ :: sps :: _ =>
+    let lb := lambdaBindings lbs
+    let c : CCtx := { mod, top := lb, lam := lb, toplevel := false, lifted := true, toplevelPure := true }
+    match (closureConvertLambda (convertClosuresRec fuel) c ex sps.children).run { st } with
+    | .ok r => some r
+    | .error _ => none
+  | _ => none
 
 /-- Run the tree that `resolve_scopes` returned. -/
 def runS (fuel : Nat) (st : St) (ex : Syn) (oracle : List Bool) : Option Seen :=

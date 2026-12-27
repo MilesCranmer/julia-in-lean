@@ -64,25 +64,25 @@ theorem acc_field (ok : CtxOk G Γ) (hv : Var G Γ.self) (c : Γ.caps x = true) 
   exact .prim (.core _) (by decide) (.cons (.slot (by rw [hv.info]; exact hv.kind) h) (.cons (.sym _) .nil))
     (primT_field _ G rfl _ _ _ hf)
 
-theorem acc_box (ok : CtxOk G Γ) (hs : Var G Γ.self) (hr : Rel G Γ β s t) (hx : Var G x)
+theorem acc_box (ok : CtxOk G Γ) (hs : Γ.caps x = true → Var G Γ.self) (hr : Rel G Γ β s t) (hx : Var G x)
     (hb : G.boxed x = true) (hc : look s.fr.cells x = some a) :
     ∃ b, EvT G.T (acc Γ x) t (.val (.box b)) t ∧ β a = some (b, x) := by
   by_cases c : Γ.caps x = true
   · obtain ⟨v, b, h1, h2, h3⟩ := hr.fr.captBox x a c hc hb
-    exact ⟨b, acc_field ok hs c h1 h2, h3⟩
+    exact ⟨b, acc_field ok (hs c) c h1 h2, h3⟩
   · have c : Γ.caps x = false := by simpa using c
     obtain ⟨b, h1, h2⟩ := hr.fr.box x a hx.le c hc hb
     refine ⟨b, ?_, h2⟩
     simp only [acc, c]
     exact .slot (by rw [hx.info]; exact hx.kind) h1
 
-theorem acc_cell (ok : CtxOk G Γ) (hs : Var G Γ.self) (hr : Rel G Γ β s t) (hx : Var G x)
+theorem acc_cell (ok : CtxOk G Γ) (hs : Γ.caps x = true → Var G Γ.self) (hr : Rel G Γ β s t) (hx : Var G x)
     (hb : G.boxed x = false) (hc : look s.fr.cells x = some a) (hv : s.w.load a = some v) :
     ∃ v', EvT G.T (acc Γ x) t (.val v') t ∧ VRw G β s.w v v' := by
   by_cases c : Γ.caps x = true
   · obtain ⟨v₀, u, u', h1, h2, h3, h4, h5⟩ := hr.fr.captCell x a c hc hb
     rw [hv] at h4; cases h4
-    exact ⟨u', acc_field ok hs c h1 h2, h5⟩
+    exact ⟨u', acc_field ok (hs c) c h1 h2, h5⟩
   · have c : Γ.caps x = false := by simpa using c
     obtain ⟨_, h2, _⟩ := hr.fr.slot x a hx.le c hc hb
     obtain ⟨v', h3, h4⟩ := h2 v hv

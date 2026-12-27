@@ -213,6 +213,12 @@ inductive Stmts (G : Glob) (Γ : Ctx) (Cv : Syn → Syn → Prop) : List Syn →
   | cons : Cv e e' → Stmts G Γ Cv (c :: cs) (c' :: cs') → Stmts G Γ Cv (e :: c :: cs) (e' :: c' :: cs')
   | localBox : LocalBox G Γ a → Stmts G Γ Cv (c :: cs) (c' :: cs') → Stmts G Γ Cv (.mk .local_ b [var a] :: c :: cs)
       (node .assign [var a, callN (coreL "Box") []] :: c' :: cs')
+  /-- `:method_defs` at the top level, where the definitions stay in place. The value of this
+  statement is the closure, which no code uses. -/
+  | methodDefs {a r b tvs defs pre} : Var G a.id → a.id ≠ Γ.self →
+      (G.T.info (G.cl ⟨a.id, Γ.lam⟩)).kind ≠ .global → Asg G Γ a.id (bindingEx (G.cl ⟨a.id, Γ.lam⟩)) r →
+      (∀ i ∈ pre, ∀ t, EvT G.T i t (.val .nothing) t) → Stmts G Γ Cv (c :: cs) (c' :: cs') →
+      Stmts G Γ Cv (.mk .methodDefs b [var a, tvs, defs] :: c :: cs) (node .block (pre ++ [r]) :: c' :: cs')
 
 /-- Closure conversion in the function `Γ` turns the first tree into the second one. -/
 inductive Conv (G : Glob) (Γ : Ctx) : Syn → Syn → Prop
@@ -229,7 +235,7 @@ inductive Conv (G : Glob) (Γ : Ctx) : Syn → Syn → Prop
         (callN (coreL "typeassert") [callN (coreL "getfield") [bindingEx b, symL "contents"], ty']))
   | ctrl : ctrl h = true → (h = .call → ∀ f l, cs' = f :: l → f.attr.str ≠ "eval_closure_type") →
       All2 (Conv G Γ) cs cs' → Conv G Γ (.mk h a cs) (.mk h a cs')
-  | block {a cs cs'} : Stmts G Γ (Conv G Γ) cs cs' → Conv G Γ (.mk .block a cs) (.mk .block a cs')
+  | block {a a' cs cs'} : Stmts G Γ (Conv G Γ) cs cs' → Conv G Γ (.mk .block a cs) (.mk .block a' cs')
   | sblock {e e' a l} : Conv G Γ e e' → Conv G Γ (.mk .symbolicblock a [l, e]) (.mk .symbolicblock a [l, e'])
   | brk : Conv G Γ (.mk .break_ a [l]) (.mk .break_ a [l])
   | brkVal {e e' a l} : Conv G Γ e e' → Conv G Γ (.mk .break_ a [l, e]) (.mk .break_ a [l, e'])
@@ -268,5 +274,7 @@ inductive Conv (G : Glob) (Γ : Ctx) : Syn → Syn → Prop
   | methodDefs {a r b tvs defs} : Var G a.id → a.id ≠ Γ.self → (G.T.info (G.cl ⟨a.id, Γ.lam⟩)).kind ≠ .global →
       Asg G Γ a.id (bindingEx (G.cl ⟨a.id, Γ.lam⟩)) r →
       Conv G Γ (.mk .methodDefs b [var a, tvs, defs]) (node .block [r, tomb])
+  | later {b cs pre} : (∀ i ∈ pre, ∀ t, EvT G.T i t (.val .nothing) t) →
+      Conv G Γ (.mk (.other "later_method_defs") b cs) (node .block pre)
 
 end JuliaLean.Proofs.JuliaLowering.src.closure_conversion

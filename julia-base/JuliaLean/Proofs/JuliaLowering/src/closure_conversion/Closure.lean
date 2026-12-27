@@ -15,7 +15,7 @@ structure Wf (G : Glob) : Prop where
   cl : ∀ ck, G.N < G.cl ck
 
 structure Fn (G : Glob) (Γ : Ctx) : Prop extends CtxOk G Γ where
-  var : Var G Γ.self
+  var : ∀ x, Γ.caps x = true → Var G Γ.self
 
 theorem primT_isdef : primT P (.fn "isdefined") [.box b, .sym "contents"] w = some (.val (.bool (w.load b).isSome), w) := rfl
 
@@ -31,7 +31,7 @@ theorem boxRead_run (hf : Fn G Γ) (hr : Rel G Γ β s t) (hx : Var G x) (hb : G
       (∀ o t'', EvT G.T access t' o t'' → EvT G.T (boxRead b u (acc Γ x) access) t o t'')) ∨
     (s.w.load a = none ∧ ∃ t', Rel G Γ β s t' ∧
       EvT G.T (boxRead b u (acc Γ x) access) t (.thr (.undef (G.S.info x).name)) t') := by
-  obtain ⟨d, ha, hβ⟩ := acc_box hf.toCtxOk hf.var hr hx hb hc
+  obtain ⟨d, ha, hβ⟩ := acc_box hf.toCtxOk (hf.var _) hr hx hb hc
   let t1 : StT := { t with fr := put t.fr b (.box d) }
   have r1 : EvT G.T (node .assign [bindingEx b, acc Γ x]) t (.val (.box d)) t1 := .assign rfl ha
   have h1 : Rel G Γ β s t1 := hr.same hf.toCtxOk (Same.put tb _) rfl

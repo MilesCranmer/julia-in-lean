@@ -30,6 +30,7 @@ import JuliaLean.JuliaLowering.src.linear_ir.Check
 import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
 import JuliaLean.JuliaLowering.src.closure_conversion.Semantics
+import JuliaLean.Proofs.JuliaLowering.src.closure_conversion.Check
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3460,6 +3461,7 @@ end LinIR
 
 namespace ScopeDiff
 open JuliaLean.JuliaLowering.scope
+open JuliaLean.Proofs.JuliaLowering.src.closure_conversion (accepted prepS prepT)
 
 def heads : List (String × H) := [
   ("identifier", .identifier), ("placeholder", .placeholder), ("bindingid", .bindingid),
@@ -3638,6 +3640,10 @@ def run (j : Json) : Except String Json := do
         | .error (.lowering c) => Json.arr #["err", c]
         | .error .internal => Json.arr #["err", "internal"]
         | .error .fuel => Json.arr #["err", "fuel"]
+    if (← (← getK j "sc").getStr?) == "validate" then
+      let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
+      let some (raw, cs) := convertRaw mod s out | throw "closure conversion failed"
+      return .bool (accepted s (prepS out) cs (prepT raw))
     if (← (← getK j "sc").getStr?) == "behaviour" then
       -- `exp` has what Julia did for each oracle. `evalT` has to do the same, and `evalS` too unless
       -- it finds a wrong claim of the box analysis (`bad`, which counts as an answer if not `strict`).

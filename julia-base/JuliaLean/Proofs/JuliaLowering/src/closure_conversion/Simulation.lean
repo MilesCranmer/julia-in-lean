@@ -49,12 +49,12 @@ theorem functionDecl_sim (hf : Fn G Γ) (wf : Wf G) (hr : Rel G Γ β s t) (ck :
         have hy := hv y m
         cases hb : G.boxed y with
         | true =>
-          obtain ⟨b, h1, h2⟩ := acc_box hf.toCtxOk hf.var hr₁ hy hb l
+          obtain ⟨b, h1, h2⟩ := acc_box hf.toCtxOk (hf.var _) hr₁ hy hb l
           exact ⟨.box b, fun _ => ⟨a, l, h1, fun _ => ⟨b, rfl, h2⟩, fun h => by cases h⟩⟩
         | false =>
           obtain ⟨m', q⟩ := q hb
           obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 q
-          obtain ⟨w, h1, h2⟩ := acc_cell hf.toCtxOk hf.var hr₁ hy hb l hv
+          obtain ⟨w, h1, h2⟩ := acc_cell hf.toCtxOk (hf.var _) hr₁ hy hb l hv
           exact ⟨w, fun _ => ⟨a, l, h1, fun h => (by cases h), fun _ => ⟨m', v, hv, h2⟩⟩⟩
       · exact ⟨.nothing, fun h => absurd h m⟩
     -- the type
@@ -175,17 +175,20 @@ theorem functionDecl_sim (hf : Fn G Γ) (wf : Wf G) (hr : Rel G Γ β s t) (ck :
             exact e (by injection this)
 
 /-- The first method definition assigns the closure to its name. -/
-theorem methodDefs_sim (hf : Fn G Γ) (wf : Wf G) (hr : Rel G Γ β s t) (hx : Var G x) (hs : x ≠ Γ.self)
-    (hk : (G.T.info (G.cl ⟨x, Γ.lam⟩)).kind ≠ .global) (ha : Asg G Γ x (bindingEx (G.cl ⟨x, Γ.lam⟩)) r) :
-    Sim G Γ β s (match look s.fr.pending x with
+theorem methodDefs_core (hf : Fn G Γ) (wf : Wf G) (hr : Rel G Γ β s t) (hx : Var G x) (hs : x ≠ Γ.self)
+    (hk : (G.T.info (G.cl ⟨x, Γ.lam⟩)).kind ≠ .global) (ha : Asg G Γ x (bindingEx (G.cl ⟨x, Γ.lam⟩)) r)
+    (e : (match look s.fr.pending x with
       | none => some (.bad, s)
       | some f => match assignS G.S x f { s with fr := { s.fr with
           pending := s.fr.pending.filter (·.1 != x) } } with
         | (.val _, s) => some (.val .nothing, s)
-        | r => some r) fun k => evalT G.T k (node .block [r, tomb]) t := by
+        | r => some r) = some (o, s')) (g : Good o = true) :
+    ∃ β' o' t', EvT G.T r t o' t' ∧ Step G Γ β s β' s' ∧ Rel G Γ β' s' t' ∧
+      ((o = .val .nothing ∧ ∃ w, o' = .val w) ∨ (done o' = true ∧ OR (VRw G β' s'.w) o o')) := by
   cases hp : look s.fr.pending x with
-  | none => intro o s' e g; cases e; simp [Good] at g
+  | none => rw [hp] at e; cases e; simp [Good] at g
   | some f =>
+    rw [hp] at e
     let s1 : StS := { s with fr := { s.fr with pending := s.fr.pending.filter (·.1 != x) } }
     obtain ⟨f', h1, h2⟩ := hr.fr.pend x f hp
     have hr1 : Rel G Γ β s1 t := by
@@ -198,8 +201,7 @@ theorem methodDefs_sim (hf : Fn G Γ) (wf : Wf G) (hr : Rel G Γ β s t) (hx : V
       · cases h
       · exact hh.pend y v h
     have st : Step G Γ β s β s1 := ⟨.refl, fun _ _ _ _ => rfl, fun _ _ _ _ _ h => .inl h⟩
-    refine .step st fun o s' e g => ?_
-    have main := asg_val hf.toCtxOk hf.var hr1 wf.cl hx hs h2 (.slot hk h1) ha
+    have main := asg_val hf.toCtxOk (hf.var _) hr1 wf.cl hx hs h2 (.slot hk h1) ha
     match q : assignS G.S x f s1 with
     | (o₁, s₁) =>
       have e : (match (o₁, s₁) with
@@ -209,12 +211,10 @@ theorem methodDefs_sim (hf : Fn G Γ) (wf : Wf G) (hr : Rel G Γ β s t) (hx : V
         cases o₁ <;> simp at e <;> first | rfl | (rw [← e.1] at g; exact g)
       obtain ⟨β', o', t', h3, h4, h5, h6⟩ := main o₁ s₁ (by rw [q]) g₁
       cases h6 with
-      | val hv =>
-        cases e
-        exact ⟨β', .val .nothing, t', EvT.block (.cons h3 .nil) .tomb, h4, h5, .val (.atom rfl)⟩
-      | brk hv => cases e; exact ⟨β', _, t', EvT.blockEnd (es := []) .nil h3 rfl, h4, h5, .brk hv⟩
-      | ret hv => cases e; exact ⟨β', _, t', EvT.blockEnd (es := []) .nil h3 rfl, h4, h5, .ret hv⟩
-      | thr => cases e; exact ⟨β', _, t', EvT.blockEnd (es := []) .nil h3 rfl, h4, h5, .thr⟩
+      | val hv => cases e; exact ⟨β', _, t', h3, st.trans h4, h5, .inl ⟨rfl, _, rfl⟩⟩
+      | brk hv => cases e; exact ⟨β', _, t', h3, st.trans h4, h5, .inr ⟨rfl, .brk hv⟩⟩
+      | ret hv => cases e; exact ⟨β', _, t', h3, st.trans h4, h5, .inr ⟨rfl, .ret hv⟩⟩
+      | thr => cases e; exact ⟨β', _, t', h3, st.trans h4, h5, .inr ⟨rfl, .thr⟩⟩
 
 /-! ### Calls -/
 
@@ -338,7 +338,7 @@ theorem call_sim (L : Linked G) (hr : Rel G Γ β s t) (hv : VRw G β s.w f f') 
       simp only [hp']
       let Γ' := methCtx G ck m.lam self
       have hself' := hps self (by rw [e1]; exact List.mem_cons_self ..)
-      have hf : Fn G Γ' := ⟨⟨hself'.1.le, hself'.2.1⟩, hself'.1⟩
+      have hf : Fn G Γ' := ⟨⟨hself'.1.le, hself'.2.1⟩, fun _ _ => hself'.1⟩
       let f := Val.clo ck cells
       let f' := Val.obj (G.ty ck) vs
       have hv : VRw G β s.w f f' := .clo ck cells vs v w dom box cell val
@@ -531,6 +531,36 @@ theorem applyV_sim (hc : ∀ {β s t f f' as as'}, Rel G Γ β s t → VRw G β 
       refine (hc hr (.atom hat) ha).congr fun k => ?_
       rw [primT_notfn (by simp)]
       rfl
+
+theorem primT_none (hv : VRw G β s.w f f') (e : applyV arS callS' f as s = some (o, s')) (g : Good o = true) (as' : List Val) (w : W) :
+    primT G.T f' as' w = none := by
+  cases hv with
+  | clo => exact primT_notfn (by simp)
+  | atom hat =>
+    cases f with
+    | fn name =>
+      have : name = "call" ∨ name = "callall" ∨ Good (prim name as s.w).1 = true := by
+        unfold applyV at e
+        split at e
+        · next h => injection h with h; exact .inl h
+        · next h => injection h with h; exact .inr (.inl h)
+        · next h _ _ => injection h with h; subst h; cases e; exact .inr (.inr g)
+        · exact absurd rfl (‹∀ n, Val.fn name = .fn n → False› name)
+      rcases this with rfl | rfl | h
+      · simp [primT]
+      · simp [primT]
+      · rcases prim_names h with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [primT]
+    | _ => first | exact primT_notfn (by simp) | simp [Val.atom] at hat
+
+/-- `applyV_sim` without the functions of `Core`. -/
+theorem applyV_sim' (hc : ∀ {β s t f f' as as'}, Rel G Γ β s t → VRw G β s.w f f' → All2 (VRw G β s.w) as as' →
+      Sim G Γ β s (callS' f as s) fun k => callT' k f' as' t)
+    (har : ∀ {β w f f'}, VRw G β w f f' → arS f = arT f') (hr : Rel G Γ β s t) (hv : VRw G β s.w f f')
+    (ha : All2 (VRw G β s.w) as as') :
+    Sim G Γ β s (applyV arS callS' f as s) fun k => applyV arT (callT' k) f' as' t := by
+  intro o s' e g
+  have := applyV_sim hc har hr hv ha o s' e g
+  simpa only [primT_none hv e g] using this
 
 end
 
@@ -783,7 +813,7 @@ theorem acc_val (hf : Fn G Γ) (hr : Rel G Γ β s t) (hx : Var G x) (hb : G.box
       intro o s' e g
       have e : some (Out.val v, s) = some (o, s') := by simpa [hl] using e
       cases e
-      obtain ⟨v', h1, h2⟩ := acc_cell hf.toCtxOk hf.var hr hx hb hc hl
+      obtain ⟨v', h1, h2⟩ := acc_cell hf.toCtxOk (hf.var _) hr hx hb hc hl
       exact ⟨β, _, t, h1, .refl, hr, .val h2⟩
     | none =>
       intro o s' e g
@@ -901,6 +931,44 @@ theorem stmts_sim {Cv : Syn → Syn → Prop} (hf : Fn G Γ) (wf : Wf G) (H : Si
       refine ⟨β₂, o₂, t₂, ?_, q2, q3, q4⟩
       exact Ev.bind (f := fun k => evalT G.T k _ t) (g := fun k r => bindV r fun v s => seqV (evalT G.T k) (c' :: cs') v s)
         h1 (by cases cs' <;> exact q1)
+  | @methodDefs c cs c' cs' a r b tvs defs pre hx hs hk ha hp h ih =>
+    cases n with
+    | zero => intro o s' e; cases e
+    | succ n =>
+      intro o s' e g
+      have key : ∀ o₁ s₁, evalS G.S (n + 1) (.mk .methodDefs b [var a, tvs, defs]) s = some (o₁, s₁) → Good o₁ = true → _ :=
+        fun o₁ s₁ e g => methodDefs_core hf wf hr hx hs hk ha e g
+      cases hb : evalS G.S (n + 1) (.mk .methodDefs b [var a, tvs, defs]) s with
+      | none =>
+        have : bindV (evalS G.S (n + 1) (.mk .methodDefs b [var a, tvs, defs]) s) _ = some (o, s') := e
+        rw [hb] at this; cases this
+      | some p =>
+        obtain ⟨o₁, s₁⟩ := p
+        have e : bindV (evalS G.S (n + 1) (.mk .methodDefs b [var a, tvs, defs]) s)
+            (fun v s => seqV (evalS G.S (n + 1)) (c :: cs) v s) = some (o, s') := e
+        rw [hb] at e
+        have g₁ : Good o₁ = true := by
+          cases o₁ <;> first | rfl | (cases e; exact g)
+        obtain ⟨β', o', t', h1, h2, h3, h4⟩ := key o₁ s₁ hb g₁
+        have run := EvT.block (runs_pre hp t) h1
+        rcases h4 with ⟨rfl, w, rfl⟩ | ⟨h4, h5⟩
+        · obtain ⟨β₂, o₂, t₂, q1, q2, q3, q4⟩ := ih (v := .nothing) (v' := .nothing) h3 (.atom rfl) o s' e g
+          refine ⟨β₂, o₂, t₂, ?_, h2.trans q2, q3, q4⟩
+          exact Ev.bind (f := fun k => evalT G.T k _ t) (g := fun k r => bindV r fun v s => seqV (evalT G.T k) (c' :: cs') v s)
+            run (by cases cs' <;> exact q1)
+        · have e : o₁ = o ∧ s₁ = s' := by
+            cases h5 <;> first | (simp [done] at h4; done) | (cases e; exact ⟨rfl, rfl⟩)
+          obtain ⟨rfl, rfl⟩ := e
+          refine ⟨β', o', t', ?_, h2, h3, h5⟩
+          exact Ev.bind (f := fun k => evalT G.T k _ t) (g := fun k r => bindV r fun v s => seqV (evalT G.T k) (c' :: cs') v s)
+            run ((Ev.const _).congr fun k => bindV_done h4)
+
+theorem runs_nothing {pre : List Syn} (h : ∀ i ∈ pre, ∀ t, EvT G.T i t (.val .nothing) t) (t : StT) :
+    Ev (fun k => seqV (evalT G.T k) pre .nothing t) (some (.val .nothing, t)) := by
+  rcases List.eq_nil_or_concat pre with rfl | ⟨l, a, rfl⟩
+  · exact .const _
+  · rw [List.concat_eq_append] at h ⊢
+    exact (runs_pre (fun i m => h i (by simp [m])) t).seq (l := []) _ (fun _ => h a (by simp) t) .nothing
 
 /-- One step of `evalS`, when the simulation holds for the parts. -/
 theorem step_sim (L : Linked G) (hf : Fn G Γ)
@@ -1001,7 +1069,7 @@ theorem step_sim (L : Linked G) (hf : Fn G Γ)
           | box _ _ _ => exact EvT.blockEnd (es := []) .nil (.assignEnd q1 hd) hd
         cases q4 with
         | val hv =>
-          obtain ⟨β₂, o₂, t₂, h1, h2, h3⟩ := asg_val hf.toCtxOk hf.var q3 wf.cl hx hs hv q1 ha o s' eq g
+          obtain ⟨β₂, o₂, t₂, h1, h2, h3⟩ := asg_val hf.toCtxOk (hf.var _) q3 wf.cl hx hs hv q1 ha o s' eq g
           exact ⟨β₂, o₂, t₂, h1, q2.trans h2, h3⟩
         | brk hv => cases eq; exact ⟨β', _, t', pass rfl, q2, q3, .brk hv⟩
         | ret hv => cases eq; exact ⟨β', _, t', pass rfl, q2, q3, .ret hv⟩
@@ -1049,7 +1117,7 @@ theorem step_sim (L : Linked G) (hf : Fn G Γ)
       cases hl : look s.fr.cells a.id with
       | none => rw [hl] at e; cases e; simp [Good] at g
       | some c =>
-        obtain ⟨d, h1, h2⟩ := acc_box hf.toCtxOk hf.var hr hx hb hl
+        obtain ⟨d, h1, h2⟩ := acc_box hf.toCtxOk (hf.var _) hr hx hb hl
         obtain ⟨-, -, h3, -⟩ := hr.w.box c d a.id h2
         have run : EvT G.T (callN (coreL "isdefined") [acc Γ a.id, symL "contents"]) t
             (.val (.bool (t.w.load d).isSome)) t :=
@@ -1119,7 +1187,17 @@ theorem step_sim (L : Linked G) (hf : Fn G Γ)
       rw [← hr.fr.lam] at h1
       subst h1
       exact this
-    | methodDefs hx hs hk ha => exact methodDefs_sim hf wf hr hx hs hk ha
+    | methodDefs hx hs hk ha =>
+      intro o s' e g
+      obtain ⟨β', o', t', h1, h2, h3, h4⟩ := methodDefs_core hf wf hr hx hs hk ha e g
+      rcases h4 with ⟨rfl, w, rfl⟩ | ⟨h4, h5⟩
+      · exact ⟨β', _, t', EvT.block (.cons h1 .nil) .tomb, h2, h3, .val (.atom rfl)⟩
+      · exact ⟨β', _, t', EvT.blockEnd (es := []) .nil h1 h4, h2, h3, h5⟩
+    | later hp =>
+      intro o s' e g
+      cases e
+      refine ⟨β, .val .nothing, t, Ev.succ ?_, .refl, hr, .val (.atom rfl)⟩
+      exact runs_nothing hp t
 
 /-- What `evalS` does, `evalT` does on the converted tree. -/
 theorem sim (L : Linked G) : ∀ n Γ, Fn G Γ → SimEv G Γ (Conv G Γ) (evalS G.S n) (evalT G.T)

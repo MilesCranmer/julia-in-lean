@@ -281,7 +281,7 @@ theorem frozen_lt (h : WR G β w w') : ∀ a ∈ w.frozen, a < w.heap.length := 
   exact load_lt hv
 
 /-- An assignment, when the value is known. `rhs` runs from `t₀` to `t`. -/
-theorem asg_val {t₀ t : StT} {rhs r : Syn} (ok : CtxOk G Γ) (hself : Var G Γ.self) (hr : Rel G Γ β s t)
+theorem asg_val {t₀ t : StT} {rhs r : Syn} (ok : CtxOk G Γ) (hself : Γ.caps x = true → Var G Γ.self) (hr : Rel G Γ β s t)
     (hN : ∀ ck, G.N < G.cl ck) (hx : Var G x) (hs : x ≠ Γ.self) (hv : VRw G β s.w v v')
     (he : EvT G.T rhs t₀ (.val v') t) (ha : Asg G Γ x rhs r) :
     Sim G Γ β s (some (assignS G.S x v s)) fun k => evalT G.T k r t₀ := by
