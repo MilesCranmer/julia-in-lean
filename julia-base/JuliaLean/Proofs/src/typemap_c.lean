@@ -1,8 +1,8 @@
 import JuliaLean.Registry.Types
-import JuliaLean.Proofs.src.typemap_c.Lookup
+import JuliaLean.Proofs.src.typemap_c.Insert
 
 /-!
-Properties of the lookups of `src/typemap.c`. They hold for every map and for every answer of the
+Properties of insertion and lookup in `src/typemap.c`. They hold for every map and for every answer of the
 subtype functions `ops`.
 -/
 
@@ -33,8 +33,22 @@ theorem lookupByTypeSound_proven : LookupByTypeSound :=
   fun n T ops map search offs subtype s s' e _ h =>
     (assocByType_res n T ops map search offs subtype s _ s' h).1 e rfl
 
+/-- After any sequence of insertions, the typemap holds exactly the entries that were inserted. -/
+def InsertKeepsEntries : Prop :=
+  ∀ (n : Nat) (T : Types) (ops : GfOps) (offs : Nat) (es : List TypemapEntry) (s s' : Nat) (map : Typemap),
+    (insertAll n T ops offs es (.entries [])).run s = .ok (map, s') → ∀ e, Mem e map ↔ e ∈ es
+
+theorem insertKeepsEntries_proven : InsertKeepsEntries := fun n T ops offs es s s' map h e => by
+  simpa [mem_entries] using insertAll_mem n T ops offs es (.entries []) s map s' h e
+
 /-- Registry entries of `src/typemap.c`. -/
 def entries : List Entry := [
+  { id := "typemap-insert-keeps-entries", juliaFile := "src/typemap.c",
+    juliaFns := ["jl_typemap_insert", "jl_typemap_insert_generic", "jl_typemap_memory_insert_",
+      "jl_typemap_level_insert_", "jl_method_convert_list_to_cache", "jl_typemap_list_insert_"],
+    statement := "After any sequence of insertions, with any signatures and any split into levels, the typemap holds exactly the entries that were inserted.",
+    source := "invariant (no method or cache entry is lost when a list becomes a level)",
+    status := .proven, prop := ``InsertKeepsEntries, thm := some ``insertKeepsEntries_proven },
   { id := "typemap-lookup-values-sound", juliaFile := "src/typemap.c",
     juliaFns := ["jl_typemap_assoc_exact", "jl_typemap_level_assoc_exact", "jl_typemap_entry_assoc_exact"],
     statement := "An entry that a lookup by argument values finds, in any map, is an entry of the map, is valid in the world of the lookup, accepts the arguments by its own test, and has no guard signature that matches them.",
