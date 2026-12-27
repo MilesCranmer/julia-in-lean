@@ -249,6 +249,10 @@ source version: `commit` is the full 40-character commit, `reproduced` is a
 boolean, and `output` is the verbatim runtime output. When `reproduced` is
 false, `proof` names the theorem proving the same formerly refuted property.
 
+An optional `next` mapping records a run on the `next` branch of JuliaLang/julia#66149,
+which holds many fixes that are not in master yet. It has `commit`, `reproduced` and
+`output`, as above. It needs no proof, because the models follow master.
+
 Priority scale (be conservative; do not inflate):
 
 - **P0**: crash, hang, memory unsafety, or a silently wrong result on inputs
