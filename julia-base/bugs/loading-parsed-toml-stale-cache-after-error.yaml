@@ -54,7 +54,8 @@ possible_fix: |
   Publish the new fingerprint and dictionary only after parsing succeeds, or
   remove the cached entry when parsing fails.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia parsed_toml"
     - "JuliaLang/julia TOML cache parse error"

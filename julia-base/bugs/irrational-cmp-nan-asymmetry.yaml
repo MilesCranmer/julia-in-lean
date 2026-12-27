@@ -51,7 +51,8 @@ possible_fix: |
   Implement the cross-type methods using the total `isless` ordering, including
   the NaN case, or remove the specializations and use the generic `cmp` fallback.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66174, state: open, relation: duplicate}
   prs: []
   queries:
     - 'gh issue list -R JuliaLang/julia --search "Irrational cmp NaN" --state all'

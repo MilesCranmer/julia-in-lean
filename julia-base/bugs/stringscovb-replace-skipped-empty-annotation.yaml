@@ -48,7 +48,8 @@ cause: |
 possible_fix: |
   Insert the replacement's annotations only when `newbytes > 0` (or when _replace_once reports that it wrote).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries:
   - 'issues: replace AnnotatedString'
   - 'prs: replace AnnotatedString'

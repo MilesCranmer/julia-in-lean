@@ -56,7 +56,8 @@ possible_fix: |
   Remove the Expr restriction from args and let inlineanonymous handle the pre and post
   arguments according to their documented forms.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries:
     - "issues: Cartesian @nloops body MethodError"
     - "prs: Cartesian @nloops body MethodError"

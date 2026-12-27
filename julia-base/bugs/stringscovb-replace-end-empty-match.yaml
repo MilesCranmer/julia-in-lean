@@ -51,7 +51,8 @@ cause: |
 possible_fix: |
   Break only when `first(xspan) > e1`, or record the replacement before breaking when the match is empty at e1.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries:
   - 'issues: replace AnnotatedString'
   - 'prs: replace AnnotatedString'

@@ -63,6 +63,7 @@ possible_fix: |
   `w = transcode(UInt16, bytes); 0 in w && throw(...); push!(w, 0)`.
 duplicates:
   issues:
+    - {number: 66173, state: open, relation: duplicate}
     - {number: 25452, state: closed, relation: related}
     - {number: 56795, state: closed, relation: related}
   queries:

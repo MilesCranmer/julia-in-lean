@@ -43,7 +43,8 @@ possible_fix: |
   After a backslash, skip spaces and tabs; if a newline follows, treat it as a line
   continuation, otherwise report the invalid escape.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66174, state: open, relation: duplicate}
   queries: ["TOML line continuation", "TOML backslash", "TOML multiline string", "TOML escape"]
   notes: |
     stdlib/TOML/test/toml_test.jl:87 marks toml-test's

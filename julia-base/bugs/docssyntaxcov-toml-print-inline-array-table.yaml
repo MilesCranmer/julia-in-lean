@@ -49,7 +49,8 @@ possible_fix: |
     Treat an array as an array of tables only if none of its elements is in `inline_tables`;
     otherwise print it as an ordinary value (`a = [{c = 1}]`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66174, state: open, relation: duplicate}
   queries: ["TOML print", "TOML print inline_tables", "TOML print array of tables inline", "TOML inline table"]
 lean:
   property: JuliaLean.DocsSyntaxCov.TomlPrint.InlineArrayTableValid

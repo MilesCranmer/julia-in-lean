@@ -69,6 +69,7 @@ possible_fix: |
   larger than typemax(eltype(i)) cannot hold.
 duplicates:
   issues:
+    - {number: 66172, state: open, relation: duplicate}
     - {number: 54100, state: open, relation: related}
     - {number: 47644, state: closed, relation: related}
   queries:

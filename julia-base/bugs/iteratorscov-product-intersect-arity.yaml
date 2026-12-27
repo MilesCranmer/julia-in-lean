@@ -57,6 +57,7 @@ possible_fix: |
   or route that case to a generic intersection implementation.
 duplicates:
   issues:
+    - {number: 66172, state: open, relation: duplicate}
     - number: 39943
       state: closed
       relation: related

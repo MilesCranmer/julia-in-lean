@@ -48,7 +48,8 @@ possible_fix: |
   Exclude backslash from the two double-quote character classes, so that backslashes are
   always emitted inside single quotes; the output stays correct for csh.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries:
     - "issues/prs: shell_escape_csh"
     - "issues/prs: csh escape"

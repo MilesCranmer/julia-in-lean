@@ -61,6 +61,7 @@ possible_fix: |
   Add `latex(io, x)`/`latexinline(io, x)` fallbacks (escaped `repr`), and methods that skip or verbatim raw HTML.
 duplicates:
   issues:
+    - {number: 66176, state: open, relation: duplicate}
     - {number: 13760, state: closed, relation: related}
   queries: ["Markdown latex", "Markdown.latex", "latexinline MethodError", "Markdown latex MethodError", "Markdown interpolation latex"]
 lean:

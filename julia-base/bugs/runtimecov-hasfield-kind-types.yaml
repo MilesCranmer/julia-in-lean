@@ -48,7 +48,8 @@ possible_fix: |
   (returning 0 or throwing per `err`), or have `hasfield` return `false` when
   `fieldindex` has no applicable method.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66174, state: open, relation: duplicate}
   queries: ["hasfield Union{}", "hasfield MethodError", "fieldindex TypeEq", "hasfield Type", "TypeEgal hasfield", "Type{Int} fieldindex"]
 lean:
   property: JuliaLean.Proofs.base.runtime_internals.LegacyRuntime.HasfieldTotal

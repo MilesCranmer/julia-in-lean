@@ -49,7 +49,8 @@ cause: |
 possible_fix: |
   In the closed-stream branch, choose level < Warn ? stdout : stderr.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries: ["SimpleLogger closed stream stdout stderr", "Logging SimpleLogger below Warn stdout", "SimpleLogger Info stderr"]
 lean:
   property: ""

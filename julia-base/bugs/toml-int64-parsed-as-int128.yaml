@@ -61,7 +61,8 @@ possible_fix: |
   Try `Base.tryparse(Int64, s)` (or `UInt64`) first and widen only when it returns
   `nothing` because of overflow.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66176, state: open, relation: duplicate}
   queries: ["TOML Int128", "TOML integer type", "TOML large integer", "TOML BigInt", "TOML integer"]
   notes: |
     PR #47903 (merged) introduced the length thresholds; JuliaLang/TOML.jl#46 (closed)
