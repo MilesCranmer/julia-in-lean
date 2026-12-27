@@ -19,6 +19,9 @@
 # `--oracle 1` also compares Julia's tree with a linear scan of the same entries, in Julia only, and
 # prints the cases where the tree misses an entry (`MISSED`) or where the lookup by values and the
 # lookup by types find different things (`EXACTSUB`). These lines do not change the exit code.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seeds 1, 2, 3, 25000 cases each: AGREE 25000/25000 each (NOLAYOUT 0)
 
 include(joinpath(@__DIR__, "methodmatch.jl"))
 using Libdl
