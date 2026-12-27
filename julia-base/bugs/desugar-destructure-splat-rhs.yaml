@@ -1,0 +1,84 @@
+id: desugar-destructure-splat-rhs
+title: "Destructuring with a splat on the right reads the splatted value after the first assignment"
+priority: P2
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+functions:
+- tuple_to_assignments
+summary: |
+  `(x[1], y) = (1, x...)` assigns to x[1] and then iterates x, so y is the new x[1]. The value of
+  the assignment iterates the splat once more, which is wrong for an iterator that can run once.
+  The slurp of `(a, b...) = (1, x...)` also has the type of x or a lazy wrapper, not a tuple, with
+  JuliaLowering.
+likelihood: |
+  Needs a splat on the right and a target on the left that changes the splatted value, for example
+  `(a[1], rest...) = (new, a...)`. Rare, but silent. That example was right in 1.13 and is wrong
+  with JuliaLowering.
+maybe_intended: ""
+reproducer: |
+  # With a splat on the right, the right side is read again after the first assignment.
+  function f()
+      x = [5, 6]
+      (x[1], y) = (1, x...)
+      return y
+  end
+  function g()
+      a = [1, 2, 3]
+      (a[1], b...) = (7, a...)
+      return b
+  end
+  y = f()
+  b = g()
+  println("(x[1], y) = (1, x...) with x = [5, 6]: y = ", y)
+  println("(a[1], b...) = (7, a...) with a = [1, 2, 3]: b = ", b)
+  y == 5 && b == (1, 2, 3) || println("REPRODUCED desugar-destructure-splat-rhs")
+output:
+  release: |
+    (x[1], y) = (1, x...) with x = [5, 6]: y = 1
+    (a[1], b...) = (7, a...) with a = [1, 2, 3]: b = (1, 2, 3)
+    REPRODUCED desugar-destructure-splat-rhs
+  nightly: |
+    (x[1], y) = (1, x...) with x = [5, 6]: y = 1
+    (a[1], b...) = (7, a...) with a = [1, 2, 3]: b = (7, 2, 3)
+    REPRODUCED desugar-destructure-splat-rhs
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  y = 5 and b = (1, 2, 3).
+promised_by: |
+  JuliaLowering/src/desugaring.jl:157-160: tuple elimination must act as if the right hand side
+  tuple was first constructed.
+cause: |
+  tuple_to_assignments (desugaring.jl:161-266) puts the expression inside `...` in a temporary,
+  not its elements. The elements are read by the last assignment and again by the tuple that is
+  the value.
+possible_fix: |
+  Build the tuple when the right side has a splat, or put `(x...,)` in a temporary before the
+  first assignment.
+duplicates:
+  issues:
+  - {number: 66178, state: open, relation: duplicate}
+  - number: 40574
+    state: closed
+    relation: related
+  queries:
+  - "splat right-hand side destructuring"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.SplatOnTheRight
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.splatOnTheRight_refuted
+  notes: |
+    Counterexample: the value of `(a, b) = (0, x...)` for an iterator that can run once. No
+    matching commit in refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    (x[1], y) = (1, x...) with x = [5, 6]: y = 1
+    (a[1], b...) = (7, a...) with a = [1, 2, 3]: b = (7, 2, 3)
+    REPRODUCED desugar-destructure-splat-rhs

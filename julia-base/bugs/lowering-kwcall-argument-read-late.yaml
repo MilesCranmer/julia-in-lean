@@ -65,6 +65,7 @@ possible_fix: |
   In expand_kw_call, also copy an identifier to a temporary, unless it is never assigned.
 duplicates:
   issues:
+  - {number: 66178, state: open, relation: duplicate}
   - number: 49067
     state: open
     relation: related

@@ -1,0 +1,68 @@
+id: desugar-chain-rhs-variable
+title: "`w = (x, y) = x` gives `w` the new value of `x`"
+priority: P2
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_assignment
+summary: |
+  In a chain of assignments whose last right side is a variable, that variable is read again for
+  each target. If a target on the right side of the chain changes it, the targets on the left get
+  the new value.
+likelihood: |
+  Needs a chain that destructures a variable into itself. Rare, but silent.
+maybe_intended: ""
+reproducer: |
+  # `w = (x, y) = x` gives `w` the new `x`.
+  function f()
+      x = (1, 2)
+      w = (x, y) = x
+      return w
+  end
+  w = f()
+  println("w = (x, y) = x with x = (1, 2): w = ", w)
+  w == (1, 2) || println("REPRODUCED desugar-chain-rhs-variable")
+output:
+  release: |
+    w = (x, y) = x with x = (1, 2): w = 1
+    REPRODUCED desugar-chain-rhs-variable
+  nightly: |
+    w = (x, y) = x with x = (1, 2): w = 1
+    REPRODUCED desugar-chain-rhs-variable
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  w = (1, 2), the right side of the assignment.
+promised_by: |
+  doc/src/manual/variables.md:174: the value of an assignment is the value of the right-hand side.
+cause: |
+  expand_assignment makes a temporary for the last right side only if it is not a variable. The
+  flisp lowering has the same rule.
+possible_fix: |
+  Always use a temporary when a target of the chain can assign the variable.
+duplicates:
+  issues:
+  - {number: 66178, state: open, relation: duplicate}
+  - number: 44013
+    state: closed
+    relation: related
+  queries:
+  - "chained assignment destructuring wrong value"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.Chain
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.chain_refuted
+  notes: |
+    Counterexample: `z = (x, y) = x`. No matching commit in refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    w = (x, y) = x with x = (1, 2): w = 1
+    REPRODUCED desugar-chain-rhs-variable

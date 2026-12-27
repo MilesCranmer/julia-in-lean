@@ -54,6 +54,7 @@ possible_fix: |
   Compute `sp_known_by` with select_used_typevars, which follows the bounds.
 duplicates:
   issues:
+  - {number: 66178, state: open, relation: duplicate}
   - number: 23926
     state: open
     relation: related

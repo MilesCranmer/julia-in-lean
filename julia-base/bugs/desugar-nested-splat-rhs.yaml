@@ -1,0 +1,70 @@
+id: desugar-nested-splat-rhs
+title: "`(a, b) = ((xs...)...,)` fails with an internal lowering error"
+priority: P3
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- tuple_to_assignments
+- expand_tuple_destruct
+summary: |
+  A nested splat works in a call and in a tuple, but not in a tuple that is destructured directly.
+  JuliaLowering reports an internal error, and the flisp lowering an unrelated syntax error.
+likelihood: |
+  Very low: nested splats are rare.
+maybe_intended: ""
+reproducer: |
+  # `(a, b) = ((xs...)...,)` does not lower, although the tuple alone does.
+  xs = [[1, 2]]
+  println("((xs...)...,) = ", ((xs...)...,))
+  r = try
+      include_string(Main, "let; (a, b) = ((xs...)...,); (a, b) end")
+  catch e
+      e isa LoadError ? e.error : e
+  end
+  println("(a, b) = ((xs...)...,) gives ", r)
+  r == (1, 2) || println("REPRODUCED desugar-nested-splat-rhs")
+output:
+  release: |
+    ((xs...)...,) = (1, 2)
+    (a, b) = ((xs...)...,) gives ErrorException("syntax: \"...\" expression outside call around string:1")
+    REPRODUCED desugar-nested-splat-rhs
+  nightly: |
+    ((xs...)...,) = (1, 2)
+    (a, b) = ((xs...)...,) gives Base.JuliaLowering.LoweringError("unrecognized form out of desugaring", Base.Syntax[(... xs)], Union{Nothing, String}[nothing], true)
+    REPRODUCED desugar-nested-splat-rhs
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  (1, 2)
+promised_by: |
+  The same tuple is accepted when it is not destructured.
+cause: |
+  tuple_to_assignments takes the child of the outer `...` as the expression for a temporary. The
+  child is a splat too.
+possible_fix: |
+  Do not use the shortcut for nested splats.
+duplicates:
+  issues:
+  - {number: 66178, state: open, relation: duplicate}
+  queries:
+  - "nested splat tuple assignment"
+  - "unrecognized form out of desugaring"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.OutputIsDesugared
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.outputIsDesugared_refuted
+  notes: |
+    Counterexample: `(a, b) = ((xs...)...,)`. No matching commit in refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    ((xs...)...,) = (1, 2)
+    (a, b) = ((xs...)...,) gives Base.JuliaLowering.LoweringError("unrecognized form out of desugaring", Base.Syntax[(... xs)], Union{Nothing, String}[nothing], true)
+    REPRODUCED desugar-nested-splat-rhs

@@ -1,0 +1,74 @@
+id: desugar-typed-comprehension-soft-scope
+title: "In the REPL, an assignment in a typed comprehension changes a global variable"
+priority: P3
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_comprehension_to_loops
+summary: |
+  A typed comprehension becomes plain for loops, whose scope is soft. So in the REPL `Int[(s = i)
+  for i in 1:3]` assigns the global s. The untyped comprehension does not.
+likelihood: |
+  Low: needs the REPL or a notebook, an assignment in a comprehension, and a global of the same
+  name.
+maybe_intended: ""
+reproducer: |
+  # In the REPL, an assignment in a typed comprehension changes a global variable.
+  using REPL
+  repl(code) = Core.eval(Main, REPL.softscope(Meta.parseall(code)))
+  repl("s = 0")
+  repl("[(s = i) for i in 1:3]")
+  untyped = repl("s")
+  repl("s = 0")
+  repl("Int[(s = i) for i in 1:3]")
+  typed = repl("s")
+  println("s after [(s = i) for i in 1:3]: ", untyped)
+  println("s after Int[(s = i) for i in 1:3]: ", typed)
+  typed == 0 || println("REPRODUCED desugar-typed-comprehension-soft-scope")
+output:
+  release: |
+    s after [(s = i) for i in 1:3]: 0
+    s after Int[(s = i) for i in 1:3]: 3
+    REPRODUCED desugar-typed-comprehension-soft-scope
+  nightly: |
+    s after [(s = i) for i in 1:3]: 0
+    s after Int[(s = i) for i in 1:3]: 3
+    REPRODUCED desugar-typed-comprehension-soft-scope
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  s stays 0.
+promised_by: |
+  doc/src/manual/variables-and-scoping.md:70 lists comprehensions under local (hard) scope, and
+  line 174 names them as a hard scope construct.
+cause: |
+  expand_comprehension_to_loops (desugaring.jl:994) wraps the body in neutral scope blocks, as for
+  a `for` loop.
+possible_fix: |
+  Use a hard scope block for the body.
+duplicates:
+  issues:
+  - {number: 66179, state: open, relation: duplicate}
+  queries:
+  - "typed comprehension scope"
+  - "comprehension soft scope REPL"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.ComprehensionScopeIsHard
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.comprehensionScopeIsHard_refuted
+  notes: |
+    The Lean property is about the scope blocks in the output. No matching commit in
+    refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    s after [(s = i) for i in 1:3]: 0
+    s after Int[(s = i) for i in 1:3]: 3
+    REPRODUCED desugar-typed-comprehension-soft-scope

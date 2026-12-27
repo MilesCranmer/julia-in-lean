@@ -193,6 +193,7 @@ def entries : List Entry := [
     statement := "Every `new` in an inner constructor that returns an object initializes at least the number of fields that the type promises, and at most all fields. The values have the declared types, and the runtime never rejects the allocation.",
     source := "invariant: Base.datatype_min_ninitialized is a lower bound for every object", status := .refuted,
     prop := ``newKeepsPromise, thm := some ``newKeepsPromise_refuted,
+    issue := "none found; related #62558 (queries in bugs/lowering-new-semicolon-min-initialized.yaml)",
     notes := "Counterexample: X(1) for struct X; a; b; X(a) = new(a;); end." },
   { id := "lowering-new-min-initialized", juliaFile := src, juliaFns := fns,
     statement := "The same, when no `new` has a semicolon.",

@@ -55,6 +55,7 @@ possible_fix: |
   Assign an argument of type Any to a temporary too.
 duplicates:
   issues:
+  - {number: 66179, state: open, relation: duplicate}
   - number: 57931
     state: closed
     relation: related

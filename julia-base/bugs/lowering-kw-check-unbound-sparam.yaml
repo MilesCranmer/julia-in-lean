@@ -62,6 +62,7 @@ possible_fix: |
   Guard the check with `@isdefined(T)`, and leave the decision to the body method when T has no value.
 duplicates:
   issues:
+  - {number: 66179, state: open, relation: duplicate}
   - number: 23926
     state: open
     relation: related

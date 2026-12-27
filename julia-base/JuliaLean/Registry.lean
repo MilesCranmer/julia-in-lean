@@ -407,6 +407,7 @@ import JuliaLean.Proofs.JuliaLowering.src.scope_analysis
 import JuliaLean.Proofs.JuliaLowering.src.desugaring.functions
 import JuliaLean.Proofs.JuliaLowering.src.desugaring.calls
 import JuliaLean.Proofs.JuliaLowering.src.desugaring.structs
+import JuliaLean.Proofs.JuliaLowering.src.desugaring.assign
 
 namespace JuliaLean.MemSafety.G1
 
@@ -1432,4 +1433,5 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.entries
     ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.calls.entries
     ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.structs.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.entries
 end JuliaLean.Registry

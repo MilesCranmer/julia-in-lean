@@ -1,0 +1,75 @@
+id: desugar-slurp-not-declared
+title: "`for (a, b...) in v` and `let (a, b...) = v` overwrite an outer variable `b`"
+priority: P1
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- foreach_lhs_name
+summary: |
+  The slurped name in a destructuring pattern of a loop, let block or comprehension is not a new
+  variable. It assigns a variable of the same name outside, or makes one that is shared by the
+  rest of the function.
+likelihood: |
+  Plausible: `for (first, rest...) in lines` in a function that has another `rest`. The result is
+  silently wrong.
+maybe_intended: ""
+reproducer: |
+  # The slurped variable of a `for` loop or `let` changes the variable of the same name outside.
+  function f()
+      b = 0
+      for (a, b...) in [(1, 2, 3)]
+      end
+      return b
+  end
+  function g()
+      b = 0
+      let (a, b...) = (1, 2, 3)
+      end
+      return b
+  end
+  println("b after the loop: ", f())
+  println("b after the let block: ", g())
+  f() == 0 && g() == 0 || println("REPRODUCED desugar-slurp-not-declared")
+output:
+  release: |
+    b after the loop: (2, 3)
+    b after the let block: (2, 3)
+    REPRODUCED desugar-slurp-not-declared
+  nightly: |
+    b after the loop: (2, 3)
+    b after the let block: (2, 3)
+    REPRODUCED desugar-slurp-not-declared
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  0 in both cases: the loop and the let block have their own b.
+promised_by: |
+  doc/src/manual/variables-and-scoping.md: loop variables and let bindings are new variables.
+cause: |
+  foreach_lhs_name (desugaring.jl:2352) does not look inside `...`, so the name is not declared.
+  The flisp lowering has the same gap.
+possible_fix: |
+  Visit the child of `...` too. Commit 8dbbcd80a2 in refs/keno/* does this.
+duplicates:
+  issues: []
+  queries:
+  - "slurp local variable"
+  - "slurp for loop scope"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.SlurpInLoop
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.slurpInLoop_refuted
+  notes: |
+    Counterexample: a loop over ((1, 2, 3),). Fixed on the next branch by 8dbbcd80a2.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: false
+  output: |
+    b after the loop: 0
+    b after the let block: 0

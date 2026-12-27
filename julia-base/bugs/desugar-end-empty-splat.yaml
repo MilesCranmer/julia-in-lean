@@ -1,0 +1,62 @@
+id: desugar-end-empty-splat
+title: "`a[xs..., end]` with an empty `xs` is not `a[end]`"
+priority: P3
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- process_indices
+- replace_beginend
+summary: |
+  For a matrix and an empty splat, `end` in a[xs..., end] and a[end, xs...] is the size of the
+  first dimension. It should be the last linear index, because it is the only index.
+likelihood: |
+  Very low: needs an empty splat next to `end` in an array with more than one dimension.
+maybe_intended: |
+  Lowering cannot see the length of xs, so it always passes a dimension.
+reproducer: |
+  # `end` next to an empty splat is the size of the first dimension, not the last linear index.
+  a = [1 2; 3 4]
+  xs = ()
+  r = (a[end], a[xs..., end], a[end, xs...])
+  println("a[end], a[xs..., end], a[end, xs...] = ", r)
+  allequal(r) || println("REPRODUCED desugar-end-empty-splat")
+output:
+  release: |
+    a[end], a[xs..., end], a[end, xs...] = (4, 3, 3)
+    REPRODUCED desugar-end-empty-splat
+  nightly: |
+    a[end], a[xs..., end], a[end, xs...] = (4, 3, 3)
+    REPRODUCED desugar-end-empty-splat
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  (4, 4, 4)
+promised_by: |
+  doc/src/manual/arrays.md: with one index, end is the last linear index.
+cause: |
+  replace_beginend uses lastindex(a, n) as soon as there are two index expressions, also if a
+  splat turns out to be empty.
+possible_fix: ""
+duplicates:
+  issues: []
+  queries:
+  - "end in index with empty splat"
+  - "lastindex splat"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.EndAfterSplat
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.endAfterSplat_refuted
+  notes: |
+    Counterexample: `a[x..., end]` with x = (). No matching commit in refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    a[end], a[xs..., end], a[end, xs...] = (4, 3, 3)
+    REPRODUCED desugar-end-empty-splat

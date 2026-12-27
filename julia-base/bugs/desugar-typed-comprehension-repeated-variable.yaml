@@ -1,0 +1,63 @@
+id: desugar-typed-comprehension-repeated-variable
+title: "`Int[i for i in 1:2, i in 3:4]` uses the first `i`, the untyped comprehension the last"
+priority: P3
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_comprehension_to_loops
+summary: |
+  If two loops of a comprehension have the same variable, a typed comprehension gives the body the
+  value of the first loop, and an untyped comprehension or a generator the value of the last.
+likelihood: |
+  Very low: nobody names two loops the same on purpose.
+maybe_intended: |
+  The manual does not say what a repeated name means.
+reproducer: |
+  # With one name for two loops, a typed comprehension uses the first value and others the last.
+  typed = Int[i for i in 1:2, i in 3:4]
+  untyped = [i for i in 1:2, i in 3:4]
+  println("Int[i for i in 1:2, i in 3:4] = ", typed)
+  println("[i for i in 1:2, i in 3:4] = ", untyped)
+  typed == untyped || println("REPRODUCED desugar-typed-comprehension-repeated-variable")
+output:
+  release: |
+    Int[i for i in 1:2, i in 3:4] = [1 1; 2 2]
+    [i for i in 1:2, i in 3:4] = [3 4; 3 4]
+    REPRODUCED desugar-typed-comprehension-repeated-variable
+  nightly: |
+    Int[i for i in 1:2, i in 3:4] = [1 1; 2 2]
+    [i for i in 1:2, i in 3:4] = [3 4; 3 4]
+    REPRODUCED desugar-typed-comprehension-repeated-variable
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  [3 4; 3 4] in both cases.
+promised_by: |
+  Agreement with the untyped comprehension.
+cause: |
+  The loops are nested with the first one inside, so its variable shadows the other.
+possible_fix: |
+  Reject a repeated name, or rename it in the outer loop.
+duplicates:
+  issues: []
+  queries:
+  - "typed comprehension repeated variable"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.TypedComprehension
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.typedComprehension_refuted
+  notes: |
+    Counterexample: `Int[i for i in 1:2, i in 3:4]`. No matching commit in refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    Int[i for i in 1:2, i in 3:4] = [1 1; 2 2]
+    [i for i in 1:2, i in 3:4] = [3 4; 3 4]
+    REPRODUCED desugar-typed-comprehension-repeated-variable
