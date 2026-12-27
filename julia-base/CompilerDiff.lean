@@ -29,6 +29,7 @@ import JuliaLean.JuliaLowering.src.linear_ir.Semantics
 import JuliaLean.JuliaLowering.src.linear_ir.Check
 import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
+import JuliaLean.JuliaLowering.src.desugaring.assign.Semantics
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -41,6 +42,7 @@ Reads JSON lines on stdin and prints one JSON line per case on stdout.
   `slot2ssa.jl` case and compare its JSON result with `exp` (see the sections at the end).
   So does `{"id": k, "ic": "<op>", ...}` for `IncrementalCompact`.
 * `{"id": k, "lin": "lambda", ...}` lowers and runs a lambda (`LinIR`), and prints the result.
+* `{"id": k, "da": tree}` desugars a program and runs it before and after (`DesugarAssign`).
 * `{"id": k, "op": "...", "L": "...", "a": [...], "next": N, "exp": {...}}` runs one operation
   with fresh `TypeVar`/object ids starting at `N`, compares the result with the expected one
   (`exp`, computed by the pinned Julia), and prints `{"id": k, "agree": true}` or the two results.
@@ -3624,6 +3626,125 @@ def run (j : Json) : Except String Json := do
 
 end ScopeDiff
 
+/-! ### Desugaring of assignments (`difftest/compiler/desugar_assign.jl`)
+
+A case is `{"id": k, "da": tree}`. The answer has the tree after the pass or its error, and what the
+program does before and after the pass. -/
+
+namespace DesugarAssign
+
+open JuliaLean.JuliaLowering.desugar
+
+def allF : List F := [
+    .lg, .arr, .add, .mul, .lt, .eq, .pairArrow, .colon, .tyInt, .tyAny, .kf, .mat, .box, .itr,
+    .setindex, .getindex, .firstindex, .lastindex, .length, .indexedIterate, .rest, .splitRest,
+    .iterate, .getproperty, .setproperty, .broadcasted, .broadcastedKwsyntax, .andand, .oror,
+    .dotview, .dotgetproperty, .identity, .materialize, .materializeB, .band, .first,
+    .linearIndices, .addInt, .iteratorSize, .sizeUnknown, .arrayFor, .push, .product, .filter,
+    .generator, .flatten, .collect, .notInt, .vect, .hcat, .typedHcat, .vcat, .typedVcat, .hvcat,
+    .typedHvcat, .hvcatRows, .typedHvcatRows, .hvncat, .typedHvncat, .merge, .isempty, .string,
+    .convert, .broadcastFunction, .getfield, .tuple, .applyIterate, .kwcall, .namedTuple,
+    .typeassert, .isa, .egal, .applyType]
+
+/-- The last part of the name of a constructor. -/
+def shortName [Repr α] (x : α) : String := ((reprStr x).splitOn ".").getLast!
+
+def fTable : Std.HashMap String F := .ofList (allF.map fun f => (shortName f, f))
+
+/-- The heads without a value. -/
+def heads : List (String × K) := [
+  ("placeholder", .placeholder), ("nothing", .nothing), ("hard_scope", .hardScope),
+  ("neutral_scope", .neutralScope), ("require_existing_locals", .requireExistingLocals),
+  ("call", .call), ("block", .block), ("=", .assign), ("local", .local_), ("decl", .decl),
+  ("always_defined", .alwaysDefined), ("removable", .removable), ("if", .if_), ("&&", .and),
+  ("||", .or), ("scope_block", .scopeBlock), ("_while", .while_), ("_do_while", .doWhile),
+  ("assert", .assert), ("->", .arrow), ("dotcall", .dotcall), ("tuple", .tuple), ("...", .splat),
+  ("ref", .ref), (".", .dot), ("dotop", .dotop), ("parameters", .parameters), ("kw", .kw),
+  ("::", .dcl), ("comparison", .comparison), (".&&", .dotand), (".||", .dotor), ("op=", .update),
+  (".op=", .dotupdate), (".=", .dotassign), ("let", .let_), ("for", .for_), ("while", .whileSrc),
+  ("iteration", .iteration), ("in", .in_), ("filter", .filter), ("outer", .outer),
+  ("generator", .generator), ("comprehension", .comprehension),
+  ("typed_comprehension", .typedComprehension), ("break", .break_), ("continue", .continue_),
+  ("vect", .vect), ("hcat", .hcat), ("typed_hcat", .typedHcat), ("vcat", .vcat),
+  ("typed_vcat", .typedVcat), ("row", .row), ("nrow", .nrow), ("ncat", .ncat),
+  ("typed_ncat", .typedNcat), ("curly", .curly), ("string", .string)]
+
+def headTable : Std.HashMap String K := .ofList heads
+
+def decNm (n : Int) : Nm := if n = -1 then .begin_ else if n = -2 then .end_ else .user n.toNat
+
+/-- Trees are `["head", value?, children...]`. -/
+partial def decEx (j : Json) : Except String Ex := do
+  let a ← j.getArr?
+  let arg := a.getD 1 Json.null
+  let decF (o : Orig) : Except String Ex := do
+    let s ← arg.getStr?
+    let some f := fTable[s]? | throw s!"unknown function {s}"
+    return lf (.fn o f)
+  match ← (a.getD 0 Json.null).getStr? with
+  | "x" => return lf (.ident (decNm (← arg.getInt?)))
+  | "symbol" => return lf (.symbol (decNm (← arg.getInt?)))
+  | "int" => return lf (.int (← arg.getInt?))
+  | "bool" => return lf (.bool (← arg.getBool?))
+  | "ident" => decF .ident | "top" => decF .top | "core" => decF .core
+  | h =>
+    let some k := headTable[h]? | throw s!"unknown head {h}"
+    return .mk k (← (a.toList.drop 1).mapM decEx)
+
+/-- New names get the numbers of the order in which they are in the tree. -/
+abbrev Num := StateM (List Nat × List Nat)
+
+def numNew (n : Nat) : Num Nat := do
+  let (a, b) ← get
+  match a.idxOf? n with
+  | some i => return i
+  | none => set (a ++ [n], b); return a.length
+def numSsa (n : Nat) : Num Nat := do
+  let (a, b) ← get
+  match b.idxOf? n with
+  | some i => return i
+  | none => set (a, b ++ [n]); return b.length
+
+partial def encEx (e : Ex) : Num String := do
+  let nm : Nm → Num String
+    | .user n => return s!"\"x\",{n}"
+    | .begin_ => return "\"x\",-1"
+    | .end_ => return "\"x\",-2"
+    | .new n => return s!"\"new\",{← numNew n}"
+  let node (h : String) : Num String := do
+    return "[" ++ ",".intercalate (s!"\"{h}\"" :: (← e.cs.mapM encEx)) ++ "]"
+  let lab : Lab → String
+    | .loopExit => "loop-exit" | .loopCont => "loop-cont" | .name n => s!"b{n}"
+  match e.k with
+  | .ident x => return s!"[{← nm x}]"
+  | .symbol x => return s!"[\"symbol\",{((← nm x).splitOn ",").getLast!}]"
+  | .ssa n => return s!"[\"ssa\",{← numSsa n}]"
+  | .int n => return s!"[\"int\",{n}]"
+  | .bool b => return s!"[\"bool\",{b}]"
+  | .fn o f => return s!"[\"{shortName o}\",\"{shortName f}\"]"
+  | .symbolicblock l => node s!"symbolicblock {lab l}"
+  | .brk l => node s!"break {lab l}"
+  | k => match heads.find? (·.2 == k) with
+    | some (h, _) => node h
+    | none => return "?"
+
+def encResult (r : Result) : Json :=
+  Json.arr #[.str r.out, Json.arr (r.log.map fun n => Json.num (Lean.JsonNumber.fromInt n)).toArray]
+
+def run (j : Json) : Except String Json := do
+  let e ← decEx (← getK j "da")
+  let src := ("src", encResult (JuliaLean.JuliaLowering.desugar.run 2000 e))
+  match desugar 400 e with
+  | .error err => return Json.mkObj [("err", shortName err), src]
+  | .ok out =>
+    let fixed := match desugar 400 e (fixed := true) with
+      | .ok out => JuliaLean.JuliaLowering.desugar.run 2000 out
+      | .error _ => ⟨"error", []⟩
+    return Json.mkObj [("fixed", encResult fixed), ("tree", (encEx out).run' ([], []) |>.run), src,
+      ("out", encResult (JuliaLean.JuliaLowering.desugar.run 2000 out))]
+
+end DesugarAssign
+
 end CompilerDiff
 
 open CompilerDiff in
@@ -3643,6 +3764,11 @@ def main : IO UInt32 := do
       if hasK j "lin" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         stdout.putStrLn (Json.mkObj [("id", id), match LinIR.run j with
+          | .ok r => ("r", r)
+          | .error e => ("error", e)]).compress
+      else if hasK j "da" then
+        let id := (j.getObjVal? "id").toOption.getD Json.null
+        stdout.putStrLn (Json.mkObj [("id", id), match DesugarAssign.run j with
           | .ok r => ("r", r)
           | .error e => ("error", e)]).compress
       else if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" || hasK j "ii" || hasK j "sc" then
