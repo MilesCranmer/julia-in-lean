@@ -153,6 +153,7 @@ def entries : List Entry := [
     statement := "a <: b and b <: c give a <: c, for all types.",
     source := "invariant (`<:` is a partial order)",
     status := .refuted, prop := ``SubtypeTrans, thm := some ``subtypeTrans_refuted,
+    issue := "none found; related #39099, #57754 (queries in bugs/csubtype-trans.yaml)",
     notes := "Fails when a parameter is bounded by a diagonal tuple type: Vector{<:(Tuple{T,T,Vector{T}} where T)} <: Vector{<:(Tuple{T,T,Any} where T)} is wrongly true. Compiled code then folds an isa test to true. Keno Fischer's ece9bdcee1 fixes it. See bugs/csubtype-trans.yaml." }]
 
 end JuliaLean.Proofs.src.subtype

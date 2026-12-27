@@ -79,7 +79,7 @@ lean:
   property: JuliaLean.Proofs.src.gf.InsertionInvalidatesChangedCalls
   theorem: JuliaLean.Proofs.src.gf.insertionInvalidatesChangedCalls_refuted
   notes: |
-    Prepared fix, not pushed: Julia commit 5af4afb6e1 on local branch ib/gf-missed-invalidations. It
+    Fix: JuliaLang/julia#66171. It
     skips every m2 that m beats or replaced, by the recorded interferences. Its test in
     test/ambiguous.jl fails on 1.10, 1.12, 1.13, 1.14 and master. The fault is from
     JuliaLang/julia#36733, moved by #57934.

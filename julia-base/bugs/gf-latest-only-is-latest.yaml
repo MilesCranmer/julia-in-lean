@@ -66,6 +66,6 @@ lean:
   property: JuliaLean.Proofs.src.gf.LatestOnlyIsLatest
   theorem: JuliaLean.Proofs.src.gf.latestOnlyIsLatest_refuted
   notes: |
-    Prepared fix, not pushed: local branch ib/gf-latest-only, with a test in test/precompile.jl.
+    Fix: JuliaLang/julia#66171, with a test in test/precompile.jl.
     Reproduced on 1.14 and master only. The condition is from JuliaLang/julia#58825, and #61997 made
     it reachable.
