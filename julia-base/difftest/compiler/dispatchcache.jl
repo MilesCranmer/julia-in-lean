@@ -18,6 +18,13 @@
 #
 # Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
 #   seeds 1, 2, 3, 25000 cases each: AGREE 25000/25000 each (NOLAYOUT 0, no `CACHED != DIRECT`)
+#   seed 606, 20000 cases: AGREE 19999/20000, one case skipped because `Base.delete_method` threw
+#   seed 707, 20000 cases: AGREE 20000/20000
+#
+# Known disagreement (seed 606, case 12890): `intersect_var` (src/subtype.c:4837) checks with a pointer
+# comparison if the bound is the type itself. `intersect` makes a new object for `Type{T}`, so Julia
+# returns `Tuple{Int, Type{T}} where T` where the model, which compares values, returns the equal type
+# `Tuple{Int, Type}`. Only the second form can be a guard entry, so Julia caches the call alone.
 include(joinpath(@__DIR__, "typemap.jl"))
 
 const MT = Core.methodtable
