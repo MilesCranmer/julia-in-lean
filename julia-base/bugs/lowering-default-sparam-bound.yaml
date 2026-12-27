@@ -1,0 +1,77 @@
+id: lowering-default-sparam-bound
+title: "A default value that uses a type variable from another one's bound gets a global"
+priority: P2
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- "optional_positional_defs"
+summary: |
+  `f(a, v::V=[1], t=S) where {S, V<:Vector{S}} = t` makes a method `f(a)` that calls
+  `f(a, [1], S)` before `S` has a value. `S` is then the global S, or an error without one. The call
+  `f(0, [1])` gives the right `S`. The old lowering and 1.13 throw UndefVarError for `f(0)` in all
+  cases.
+likelihood: |
+  Low. The type variable must occur only in the bound of another one, whose argument is optional too,
+  and a later default must use it. A global with the same name is needed for a silent wrong result.
+maybe_intended: ''
+reproducer: |
+  # A default value uses a type variable that only the bound of another type variable mentions.
+  # `f(0)` must do the same as `f(0, [1])`: `S` is `Int` in both.
+  const S = "global S"
+  f(a, v::V=[1], t=S) where {S, V<:Vector{S}} = t
+  r1 = try f(0) catch e; e end
+  r2 = f(0, [1])
+  println("f(0) = ", repr(r1 isa Exception ? typeof(r1) : r1))
+  println("f(0, [1]) = ", r2)
+  r1 !== r2 && r2 === Int && println("REPRODUCED lowering-default-sparam-bound")
+output:
+  release: |
+    f(0) = UndefVarError
+    f(0, [1]) = Int64
+    REPRODUCED lowering-default-sparam-bound
+  nightly: |
+    f(0) = "global S"
+    f(0, [1]) = Int64
+    REPRODUCED lowering-default-sparam-bound
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  `f(0)` does the same as `f(0, [1])` and returns Int64.
+promised_by: |
+  doc/src/manual/functions.md, "Evaluation Scope of Default Values" and "Optional Arguments": the
+  default values replace the missing arguments of the method, and only previous arguments are in scope.
+  Type variables of a default work when a declared type names them: optional_positional_defs has the
+  `deps` and `sp_known_by` analysis for this.
+cause: |
+  optional_positional_defs decides with `sp_known_by` when a type variable has a value. It looks for the
+  variable in the declared types of the arguments, but not in the bounds of the type variables that
+  these types use. S has the entry 0, so the default `S` does not wait for the argument `v`.
+possible_fix: |
+  Compute `sp_known_by` with select_used_typevars, which follows the bounds.
+duplicates:
+  issues:
+  - number: 23926
+    state: open
+    relation: related
+  queries:
+  - "default argument static parameter bound where"
+  - "optional argument type parameter UndefVarError"
+  - "sp_known_by"
+  - "keyword default static parameter global"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.defaultsByRules
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.defaultsByRules_refuted
+  notes: |
+    No fix in the branches of Keno's fork (searched for sp_known_by). defaultsByRulesSimple proves the
+    rule for functions where no bound names a type variable.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    f(0) = "global S"
+    f(0, [1]) = Int64
+    REPRODUCED lowering-default-sparam-bound

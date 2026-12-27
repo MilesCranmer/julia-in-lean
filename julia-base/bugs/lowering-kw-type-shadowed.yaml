@@ -1,0 +1,85 @@
+id: lowering-kw-type-shadowed
+title: "The type of a keyword argument is looked up among the arguments of the call"
+priority: P2
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- "keywords_method_def_expr"
+summary: |
+  The type of a keyword is evaluated once for the signature and once more in each call that gives the
+  keyword. The second time it runs in the scope of the arguments. With `f(; Color="red",
+  c::Color=Color("blue"))`, `f(c=Color("green"))` compares with the string "red" and throws a
+  TypeError. The name can be a positional argument, another keyword or, only with JuliaLowering, the
+  keyword itself.
+likelihood: |
+  Low. An argument must have the name of a type that a keyword declaration uses. Without the keyword in
+  the call, or in positional arguments, such names work.
+maybe_intended: |
+  A declared type cannot refer to an argument, so nobody gains from this scope. Positional arguments
+  work with such names: `f(Color, c::Color)`.
+reproducer: |
+  # The declared type of a keyword is evaluated again in each call, in the scope of the method. There an
+  # argument can have the name that the type uses.
+  struct Color; name::String; end
+  f(; Color="red", c::Color=Color("blue")) = c
+  g(Color; c::Color=Main.Color("blue")) = c
+  h(; Color::Color=Main.Color("blue")) = Color
+  val(f) = try f() catch e; typeof(e) end
+  r1 = val(() -> f(c=Color("green")))
+  r2 = val(() -> g(1; c=Color("green")))
+  r3 = val(() -> h(Color=Color("green")))
+  println("other keyword: ", r1)
+  println("positional argument: ", r2)
+  println("the keyword itself: ", r3)
+  (r1 isa Type || r2 isa Type || r3 isa Type) && println("REPRODUCED lowering-kw-type-shadowed")
+output:
+  release: |
+    other keyword: TypeError
+    positional argument: TypeError
+    the keyword itself: Color("green")
+    REPRODUCED lowering-kw-type-shadowed
+  nightly: |
+    other keyword: TypeError
+    positional argument: TypeError
+    the keyword itself: UndefVarError
+    REPRODUCED lowering-kw-type-shadowed
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  All three calls return Color("green").
+promised_by: |
+  doc/src/manual/functions.md, "Keyword Arguments": "The types of keyword arguments can be made explicit",
+  as for positional arguments. Method signatures are evaluated once, when the method is defined.
+cause: |
+  keywords_method_def_expr copies the type expression into the method of Core.kwcall, inside the `let`
+  or after the arguments that can have the same name. In JuliaLowering, the temporary of the keyword
+  itself has the same name too.
+possible_fix: |
+  Read the type from the signature: make the check use a type that is computed outside of the method, or
+  rename the arguments in the kwcall method.
+duplicates:
+  issues:
+  - number: 60195
+    state: merged
+    relation: related
+  queries:
+  - "keyword argument type shadowed by argument name"
+  - "keyword type annotation scope argument name"
+  - "keyword TypeError typeassert keyword same name as type"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.givenKeywordsPlain
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.givenKeywordsPlain_refuted
+  notes: |
+    The witness is `f(; Int=1, k::Int=2)`. The model covers the first two forms and the third one.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    other keyword: TypeError
+    positional argument: TypeError
+    the keyword itself: UndefVarError
+    REPRODUCED lowering-kw-type-shadowed

@@ -1,0 +1,82 @@
+id: lowering-ccall-argument-order
+title: "ccall evaluates arguments of type Any after all others"
+priority: P2
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- "expand_ccall"
+summary: |
+  `ccall(f, R, (Any, Csize_t), a(), b())` runs `b()` before `a()`. Arguments of type Any stay in the call,
+  and the others run first with cconvert. So `popfirst!(v)` in two arguments gives them in the wrong
+  order. `@ccall` does the same.
+likelihood: |
+  Low. Needs two arguments with side effects, and an argument of type Any before one with another type.
+  Calls into the Julia runtime have such types.
+maybe_intended: |
+  The manual does not state the order of evaluation (JuliaLang/julia#49067). For ccall it describes the
+  order of cconvert and unsafe_convert, but not the order of the arguments.
+reproducer: |
+  # `ccall` evaluates the arguments of type `Any` after all others.
+  getfield0(v) = ccall(:jl_get_nth_field, Any, (Any, Csize_t), popfirst!(v), popfirst!(v))
+  macrocall(v) = @ccall jl_get_nth_field(popfirst!(v)::Any, popfirst!(v)::Csize_t)::Any
+  val(f) = try f() catch e; typeof(e) end
+  r1 = val(() -> getfield0(Any[(10, 20, 30), 1]))
+  r2 = val(() -> macrocall(Any[(10, 20, 30), 1]))
+  order = Int[]
+  lg(n, x) = (push!(order, n); x)
+  ccall(:jl_get_nth_field, Any, (Any, Csize_t), lg(1, (10, 20, 30)), lg(2, 1))
+  println("popfirst! twice: ", r1, ", ", r2)
+  println("order of evaluation: ", order)
+  order == [2, 1] && r1 === MethodError && println("REPRODUCED lowering-ccall-argument-order")
+output:
+  release: |
+    popfirst! twice: MethodError, MethodError
+    order of evaluation: [2, 1]
+    REPRODUCED lowering-ccall-argument-order
+  nightly: |
+    popfirst! twice: MethodError, MethodError
+    order of evaluation: [2, 1]
+    REPRODUCED lowering-ccall-argument-order
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  The order is [1, 2], and both popfirst! calls return 20.
+promised_by: |
+  Calls evaluate their arguments from left to right. ccall has the syntax of a call, and keeps this order
+  when all types are Any or none is.
+cause: |
+  expand_ccall puts `cconvert(T, arg)` in a statement before the call. For the type Any it skips cconvert
+  and puts the argument expression itself in the foreigncall.
+possible_fix: |
+  Assign an argument of type Any to a temporary too.
+duplicates:
+  issues:
+  - number: 57931
+    state: closed
+    relation: related
+  - number: 49067
+    state: open
+    relation: related
+  - number: 24603
+    state: closed
+    relation: related
+  queries:
+  - "ccall argument evaluation order"
+  - "ccall Any argument order side effects"
+  - "ccall semantics cconvert order"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.calls.ccallByRules
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.calls.ccallByRules_refuted
+  notes: |
+    ccallByRulesSorted proves the order when the arguments of type Any come last.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    popfirst! twice: MethodError, MethodError
+    order of evaluation: [2, 1]
+    REPRODUCED lowering-ccall-argument-order
