@@ -1,0 +1,64 @@
+id: intersect-diagonal-type-argument
+title: "`typeintersect` of `Tuple{Type{T}, Any} where T<:Real` and `Tuple{R, R}` misses the calls with two different types"
+priority: P1
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["jl_type_intersection", "finish_unionall"]
+summary: |
+  `(Int, String)` matches both `Tuple{Type{<:Real}, Any}` and `Tuple{R, R} where R`, with
+  `R == DataType`. `typeintersect` returns only pairs of types that are below `Real`. Inference then
+  takes the second argument for a `Type{<:Real}`, and compiled code gives a wrong answer.
+likelihood: |
+  Low: a generic method `f(x::R, y::R) where R` must be called with a `Type{<:Bound}` and an unknown
+  value that is a type.
+maybe_intended: ""
+reproducer: |
+  @noinline second(x::R, y::R) where {R} = y
+  struct Pair1; x::Type{<:Real}; y::Any; end
+  f(p) = second(p.x, p.y) isa Type{<:Real}
+  f(Pair1(Int, String))    # true
+  typeintersect(Tuple{Type{T}, Any} where T<:Real, Tuple{R, R} where R)
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    typeintersect = Tuple{R, R} where {T<:Real, R<:Type{T}}
+    second(Int, String) isa Type{<:Real} = true in compiled code, false outside it
+    REPRODUCED intersect-diagonal-type-argument
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    typeintersect = Tuple{R, R} where {T<:Real, R<:Type{T}}
+    second(Int, String) isa Type{<:Real} = true in compiled code, false outside it
+    REPRODUCED intersect-diagonal-type-argument
+reproduced: {release: true, nightly: true}
+expected: |
+  `false`. The intersection must contain `Tuple{Type{Int}, Type{String}}`.
+promised_by: |
+  invariant: a value that `isa` A and `isa` B is in `typeintersect(A, B)`. Method lookup, method
+  definition and inference all rely on it.
+cause: |
+  The variable `R` keeps the bound `Type{T}` with a free `T`. `finish_unionall` widens a diagonal
+  variable from `Type{X}` to the kind of `X` only if `X` is not a variable (`widen_Type_to_union`,
+  src/subtype.c:1576).
+possible_fix: |
+  The next branch has the correction 186d3e58c6, "subtype: Keep matches with different `Type{X}` for one
+  variable" (Keno Fischer).
+duplicates:
+  issues: 
+    - {number: 60989, state: merged, relation: related}
+    - {number: 65629, state: open, relation: related}
+  queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "typeintersect diagonal Type{T} Any"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    An independent confirmation of 186d3e58c6. It also breaks IntersectSoundFixedLength. The Lean model
+    gives the same result as Julia.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    typeintersect = Tuple{Type{T}, R} where {T<:Real, R<:Core.AnyType}
+    second(Int, String) isa Type{<:Real} = false in compiled code, false outside it
+    NOT REPRODUCED intersect-diagonal-type-argument

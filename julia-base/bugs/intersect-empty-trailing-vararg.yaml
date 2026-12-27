@@ -1,0 +1,99 @@
+id: intersect-empty-trailing-vararg
+title: "`typeintersect` ignores that a trailing `Vararg` can be empty: compiled code reads any value as an `Int`"
+priority: P0
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["jl_type_intersection", "intersect_varargs"]
+summary: |
+  Two tuple types that end in a `Vararg` also meet where both are empty. Then the element types say
+  nothing about the variables. `typeintersect` tries this only if the element types have nothing in
+  common. For `first_of(x::T, ::T...) where T = x` and the call `first_of(r[], xs...)` with an empty
+  `xs::Vector{Int}`, inference says `Int`. The compiled code then reads the value as an `Int` without an
+  error: `"a"` gives 1, and 1.5 gives 4609434218613702656, the bits of 1.5.
+  Method lookup drops methods for the same reason. With `S = Tuple{Any, Any, Vararg{Real}}` and the
+  method signature `D = Tuple{Real, Vararg{T}} where T<:Union{Int64, String}`, the result is
+  `Tuple{Real, Int64, Vararg{Int64}}`, although `Tuple{Int64, String}` is below both. A more specific
+  method `(::Real, ::Int64...)` covers that result, so `D` is not in the list of matches. The compiled
+  call `g(1, "a")` then returns the result of the wrong method. Code compiled for the first method only is
+  not invalidated when `D` is defined.
+likelihood: |
+  Real: `f(x::T, ys::T...)` is a common signature, and a call that splats an empty vector is ordinary.
+maybe_intended: ""
+reproducer: |
+  @noinline first_of(x::T, ::T...) where {T} = x
+  f(r, xs) = first_of(r[], xs...)
+  f(Ref{Any}("a"), Int[]), f(Ref{Any}(1.5), Int[])
+
+  @noinline g(x::Real, y::Int64...) = 1
+  @noinline g(x::Real, y::T...) where {T<:Union{Int64, String}} = "second"
+  h(r, xs) = g(1, r[], xs...)
+  h(Ref{Any}("a"), Real[])
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    typeintersect = Tuple{Int64, Vararg{Int64}}
+    inferred Int64
+    first_of("a") = 1, first_of(1.5) = 4609434218613702656 in compiled code, "a" and 1.5 outside it
+    X <: S, D = (true, true), typeintersect(S, D) = Tuple{Real, Int64, Vararg{Int64}}
+    g(1, "a") = 1 in compiled code, "second" outside it
+    REPRODUCED intersect-empty-trailing-vararg
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    typeintersect = Tuple{Int64, Vararg{Int64}}
+    inferred Int64
+    first_of("a") = 1, first_of(1.5) = 4609434218613702656 in compiled code, "a" and 1.5 outside it
+    X <: S, D = (true, true), typeintersect(S, D) = Tuple{Real, Int64, Vararg{Int64}}
+    g(1, "a") = 1 in compiled code, "second" outside it
+    REPRODUCED intersect-empty-trailing-vararg
+reproduced: {release: true, nightly: true}
+expected: |
+  `("a", 1.5)` and `"second"`, as outside of compiled code.
+promised_by: |
+  invariant: a value that `isa` A and `isa` B is in `typeintersect(A, B)`. Method lookup, method
+  definition and inference all rely on it.
+cause: |
+  `intersect_tuple` (src/subtype.c:5781-5795) intersects the elements of two trailing `Vararg`s and
+  restores the environment only if the result is empty (`ii == jl_bottom_type`). If it is not empty, the
+  bounds that the elements gave to the variables stay, also for the tuples without such elements.
+  Both examples have this cause: with `Vararg{Char}` in the place of `Vararg{Real}`, or without the
+  `Vararg` in `S`, the result contains the missing call.
+possible_fix: |
+  JuliaLang/julia#65968 (open; 6ec98c84483e on Keno Fischer's branch fix/intersect-empty-varargs) tries the
+  empty `Vararg`s as one more choice. It is not in the next branch.
+duplicates:
+  issues: 
+    - {number: 63496, state: open, relation: duplicate}
+    - {number: 65968, state: open, relation: related}
+    - {number: 65669, state: closed, relation: related}
+    - {number: 63345, state: open, relation: related}
+  queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "vararg intersection", "typeintersect Vararg empty"]
+lean:
+  property: "JuliaLean.Proofs.src.intersect.IntersectSoundWithoutType"
+  theorem: "JuliaLean.Proofs.src.intersect.intersectSoundWithoutType_refuted"
+  notes: |
+    JuliaLang/julia#63496 reports the same `typeintersect` result, but not that compiled code reads a value
+    of the wrong type or calls the wrong method. The first example gives the same wrong numbers on 1.10.14,
+    1.11.9, 1.12.7, 1.13.4, 1.14.0-beta1, 1.14.0-rc1, master and next. The second one was run on 1.13.4,
+    master and next.
+    Five more pairs from the fuzzing of method lookup have the same cause. In each one the call has no
+    elements for the two trailing `Vararg`s, and the result contains the call if both types are written
+    without them (checked on 1.13.4, master and next). The result is `Union{}` for the second, third and
+    fourth pair, so two such methods are not compared.
+      Tuple{T,Signed,Vararg{T}} where T<:Integer, Tuple{T,Vararg{Int}} where T<:Signed: (Int8, Int)
+      Tuple{T,Vararg{Type{Int}}} where T<:Real, Tuple{Any,T,Vararg{Type{T}}} where T: (Bool, Type{Int})
+      Tuple{T,Vararg{Type{T}}} where T, Tuple{Vararg{Type{Int}}}: (Type{Int},)
+      Tuple{Union{Integer,String},Vararg{Type{T}}} where T, Tuple{T,Type{T},Vararg{T}} where T: (Int, Type{Int})
+      Tuple{T,Union{Bool,Int},Union{Integer,String},Vararg{Union{Bool,Int}}} where T,
+        Tuple{Union{Bool,Int},Union{Integer,String},Vararg{T}} where T: (Int, Int, Int8)
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    typeintersect = Tuple{Int64, Vararg{Int64}}
+    inferred Int64
+    first_of("a") = 1, first_of(1.5) = 4609434218613702656 in compiled code, "a" and 1.5 outside it
+    X <: S, D = (true, true), typeintersect(S, D) = Tuple{Real, Int64, Vararg{Int64}}
+    g(1, "a") = 1 in compiled code, "second" outside it
+    REPRODUCED intersect-empty-trailing-vararg
