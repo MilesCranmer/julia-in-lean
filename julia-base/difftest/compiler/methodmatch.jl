@@ -215,4 +215,5 @@ function table_main(args=ARGS)
     return isempty(bad) && seen == n ? 0 : 1
 end
 
-exit(table_main())
+# typemap.jl includes this file for its generator.
+abspath(PROGRAM_FILE) == @__FILE__() && exit(table_main())

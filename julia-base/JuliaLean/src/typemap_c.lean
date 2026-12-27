@@ -21,6 +21,15 @@ def worldMax : Nat := (1 <<< 64) - 1
 /-- `MAX_METHLIST_COUNT` (`src/typemap.c:12`). -/
 def maxMethlistCount : Nat := 6
 
+/-- `offs + 1` where `offs` is the `int8_t` argument of `typemap.c`, as the `size_t` that it is compared
+with. A negative `int8_t` is written here as that `size_t`, which is above `2^63`. -/
+def offsSucc (offs : Nat) : Nat := if offs == worldMax then 0 else offs + 1
+
+/-- `offs + 1` converted back to the `int8_t offs` of the callee, which wraps from 127 to -128.
+Without this wrap, more than `MAX_METHLIST_COUNT + 1` entries that all have `Any` from `offs` on
+would make `jl_typemap_level_insert_` add levels forever. -/
+def offsNext (offs : Nat) : Nat := if offs == 127 then worldMax - 127 else offsSucc offs
+
 /-- Operations from `subtype.c` used by `typemap.c` and `gf.c` (extending `Ops` from `jltypes.c`). -/
 structure GfOps extends Ops where
   /-- `jl_type_morespecific(a, b)` (`src/subtype.c:7856-7867`). -/
@@ -37,6 +46,8 @@ structure GfOps extends Ops where
   isTypeofbottomParam : Val → CM Bool
   /-- `jl_obviously_unequal(a, b)` (`src/subtype.c:643-725`). -/
   obviouslyUnequal : Val → Val → CM Bool
+  /-- `jl_tuple1_isa(child1, child, cl, pdt)` (`src/subtype.c:4277-4297`). -/
+  tuple1Isa : Val → List Val → Nat → Val → CM Bool
 
 /-- `jl_type_intersection_env(a, b, penv)` (`src/subtype.c:6887-6890`). -/
 def GfOps.typeIntersectionEnv (ops : GfOps) (a b : Val) : CM (Val × List Val) := do
@@ -2467,7 +2478,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
       let l := ttypes.nparams
       let mut isva := false
       let mut ty? : Option Val := none
-      if l ≤ offs + 1 then
+      if l ≤ offsSucc offs then
         if l > 0 then
           let last := ttypes.params[l - 1]!
           if last.isVararg then
@@ -2482,7 +2493,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
       if !subtype then
         if let some ty := ty? then
           if ← jlIsAny n ty then
-            return ← jlTypemapAssocByType n T ops any search (offs + 1) subtype
+            return ← jlTypemapAssocByType n T ops any search (offsNext offs) subtype
           if isva then
             ty? := none
       if let some ty := ty? then
@@ -2495,7 +2506,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
               if let .memory inner := ml then
                 ml ← mtcacheHashLookup n T inner (.val a0)
               if !(match ml with | .entries [] => true | _ => false) then
-                let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+                let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
                 search := s'
                 if li.isSome then return (li, search)
             if !subtype then return (none, search)
@@ -2506,7 +2517,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
             if let .memory inner := ml then
               ml ← mtcacheHashLookup n T inner (.val ty)
             if !(match ml with | .entries [] => true | _ => false) then
-              let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+              let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
               search := s'
               if li.isSome then return (li, search)
           if !subtype then return (none, search)
@@ -2526,7 +2537,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
               let some sup := super? | break
               let ml ← mtcacheHashLookup n T tname (.typename (sup.name?.getD ""))
               if !(match ml with | .entries [] => true | _ => false) then
-                let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+                let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
                 search := s'
                 if li.isSome then return (li, search)
               if !subtype then break
@@ -2540,7 +2551,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
             if checkTname then
               for (_, ml) in tname do
                 if !(match ml with | .entries [] => true | _ => false) then
-                  let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+                  let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
                   search := s'
                   if li.isSome then return (li, search)
         if !name1.isEmpty then
@@ -2555,7 +2566,7 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
                 let some sup := super? | break
                 let ml ← mtcacheHashLookup n T name1 (.typename (sup.name?.getD ""))
                 if !(match ml with | .entries [] => true | _ => false) then
-                  let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+                  let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
                   search := s'
                   if li.isSome then return (li, search)
                 if sup == anyType || !subtype then break
@@ -2563,14 +2574,14 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
           else
             for (_, ml) in name1 do
               if !(match ml with | .entries [] => true | _ => false) then
-                let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+                let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
                 search := s'
                 if li.isSome then return (li, search)
       if subtype then
         let (li, s') ← jlTypemapEntryAssocByType n T ops linear search
         search := s'
         if li.isSome then return (li, search)
-        jlTypemapAssocByType n T ops any search (offs + 1) subtype
+        jlTypemapAssocByType n T ops any search (offsNext offs) subtype
       else
         let li ← jlTypemapEntryLookupByType ops linear search
         return (li, search)
@@ -2583,10 +2594,427 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
     | .memory pairs =>
       let mut search := search
       for (_, ml) in pairs do
-        let (li, s') ← jlTypemapAssocByType n T ops ml search (offs + 1) subtype
+        let (li, s') ← jlTypemapAssocByType n T ops ml search (offsNext offs) subtype
         search := s'
         if li.isSome then return (li, search)
       return (none, search)
+
+/-! ### Lookup by argument values -/
+
+/-- `sig_match_leaf`
+
+Julia source: src/typemap.c:248-266 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+static inline int sig_match_leaf(jl_value_t *arg1, jl_value_t **args, jl_value_t **sig, size_t n)
+{
+    // NOTE: This function is a huge performance hot spot!!
+    size_t i;
+    if (jl_typeof(arg1) != sig[0])
+        return 0;
+    for (i = 1; i < n; i++) {
+        jl_value_t *decl = sig[i];
+        jl_value_t *a = args[i - 1];
+        if (jl_typeof(a) != decl) {
+            /*
+              we are only matching concrete types here, and those types are
+              hash-consed, so pointer comparison should work.
+            */
+            return 0;
+        }
+    }
+    return 1;
+}
+```
+-/
+def sigMatchLeaf (arg1 : Val) (args sig : List Val) (n : Nat) : Bool :=
+  if typeOf arg1 != sig[0]! then false
+  else (List.range' 1 (n - 1)).all fun i => typeOf args[i - 1]! == sig[i]!
+
+/-- `sig_match_slot`
+
+Julia source: src/typemap.c:271-290 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+STATIC_INLINE int sig_match_slot(jl_value_t *decl, jl_value_t *a) JL_CANSAFEPOINT
+{
+    if (jl_is_typeegal(decl)) // an egality key matches exactly its (`===`) instance
+        return jl_is_type(a) && jl_egal(a, jl_typeegal_T(decl));
+    if (jl_is_typeeq(decl)) {
+        if (!jl_is_type(a))
+            return 0;
+        jl_value_t *tp0 = jl_typeeq_T(decl);
+        if (a == tp0)
+            return 1;
+        jl_datatype_t *da = (jl_datatype_t*)jl_unwrap_unionall(a);
+        jl_datatype_t *dt = (jl_datatype_t*)jl_unwrap_unionall(tp0);
+        if (jl_is_datatype(da) && jl_is_datatype(dt) && da->name != dt->name)
+            return 0; // quick rejection test
+        return jl_types_equal(a, tp0);
+    }
+    if (decl == (jl_value_t*)jl_anytype_type || decl == (jl_value_t*)jl_type_type) // `Type == AnyType`
+        return jl_is_type(a);
+    return jl_isa(a, decl);
+}
+```
+-/
+def sigMatchSlot (n : Nat) (T : Types) (ops : GfOps) (decl a : Val) : CM Bool := do
+  if decl.isTypeegal then -- an egality key matches exactly its (`===`) instance
+    if a.isType then egal n T a decl.someTypeT else return false
+  else if decl.isTypeeq then
+    if !a.isType then
+      return false
+    let tp0 := decl.someTypeT
+    if a == tp0 then
+      return true
+    let da := a.unwrapUnionall
+    let dt := tp0.unwrapUnionall
+    if da.isDatatype && dt.isDatatype && da.name? != dt.name? then
+      return false -- quick rejection test
+    ops.typesEqual a tp0
+  else if decl == anytypeType || decl == (← mkTypeType) then -- `Type == AnyType`
+    return a.isType
+  else
+    ops.isa a decl
+
+/-- `sig_match_simple`
+
+Julia source: src/typemap.c:292-343 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+static inline int sig_match_simple(jl_value_t *arg1, jl_value_t **args, size_t n, jl_value_t **sig,
+                                   int va, size_t lensig) JL_CANSAFEPOINT
+{
+    // NOTE: This function is a performance hot spot!!
+    // Reject first by pointer comparison on the concrete slots, then `sig_match_slot` for the others.
+    size_t i;
+    if (va)
+        lensig -= 1;
+    size_t first = lensig; // the first slot that needs `sig_match_slot`, if any
+    for (i = 0; i < lensig; i++) {
+        jl_value_t *decl = sig[i];
+        jl_value_t *a = (i == 0 ? arg1 : args[i - 1]);
+        if (jl_typeof(a) != decl && decl != (jl_value_t*)jl_any_type) {
+            // concrete types are hash-consed, so pointer comparison is the full test
+            if (jl_is_concrete_type(decl))
+                return 0;
+            if (first == lensig)
+                first = i;
+        }
+    }
+    if (va) {
+        jl_value_t *decl = sig[i];
+        if (jl_vararg_kind(decl) == JL_VARARG_INT) {
+            if (n - i != jl_unbox_long(jl_tparam1(decl)))
+                return 0;
+        }
+        // the same tests as a slot, but chosen once for the whole tail
+        jl_value_t *t = jl_unwrap_vararg(decl);
+        if (t == (jl_value_t*)jl_any_type) {
+        }
+        else if (jl_is_concrete_type(t)) {
+            for (; i < n; i++) {
+                if (jl_typeof(i == 0 ? arg1 : args[i - 1]) != t)
+                    return 0;
+            }
+        }
+        else {
+            for (; i < n; i++) {
+                if (!sig_match_slot(t, i == 0 ? arg1 : args[i - 1]))
+                    return 0;
+            }
+        }
+    }
+    for (i = first; i < lensig; i++) {
+        jl_value_t *decl = sig[i];
+        jl_value_t *a = (i == 0 ? arg1 : args[i - 1]);
+        if (jl_typeof(a) != decl && decl != (jl_value_t*)jl_any_type && !jl_is_concrete_type(decl) &&
+                !sig_match_slot(decl, a))
+            return 0;
+    }
+    return 1;
+}
+```
+-/
+def sigMatchSimple (n : Nat) (T : Types) (ops : GfOps) (arg1 : Val) (args : List Val) (nargs : Nat)
+    (sig : List Val) (va : Bool) (lensig : Nat) : CM Bool := do
+  let arg (i : Nat) : Val := if i == 0 then arg1 else args[i - 1]!
+  let lensig := if va then lensig - 1 else lensig
+  let mut first := lensig -- the first slot that needs `sig_match_slot`, if any
+  for i in [0:lensig] do
+    let decl := sig[i]!
+    if typeOf (arg i) != decl && decl != anyType then
+      -- concrete types are hash-consed, so pointer comparison is the full test
+      if ← isConcreteType T decl then
+        return false
+      if first == lensig then
+        first := i
+  if va then
+    let decl := sig[lensig]!
+    if let .vararg _ (some (.long N)) := decl then
+      if ((nargs : Int) - (lensig : Int)) != N then
+        return false
+    -- the same tests as a slot, but chosen once for the whole tail
+    let t := decl.unwrapVararg
+    if t == anyType then
+      pure ()
+    else if ← isConcreteType T t then
+      for i in [lensig:nargs] do
+        if typeOf (arg i) != t then
+          return false
+    else
+      for i in [lensig:nargs] do
+        if !(← sigMatchSlot n T ops t (arg i)) then
+          return false
+  for i in [first:lensig] do
+    let decl := sig[i]!
+    let a := arg i
+    if typeOf a != decl && decl != anyType then
+      if !(← isConcreteType T decl) then
+        if !(← sigMatchSlot n T ops decl a) then
+          return false
+  return true
+
+/-- `jl_typemap_entry_assoc_exact`: the unrolled loop at the start gives the same answers as the main loop on
+those entries, so only the main loop is modelled.
+
+Julia source: src/typemap.c:1446-1510 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+jl_typemap_entry_t *jl_typemap_entry_assoc_exact(jl_typemap_entry_t *ml, jl_value_t *arg1, jl_value_t **args, size_t n, size_t world)
+{
+    // some manually-unrolled common special cases
+    while (ml->guardsigs == jl_emptysvec && ml->isleafsig) {
+        // use a tight loop for as long as possible
+        if (world >= jl_atomic_load_relaxed(&ml->min_world) && world <= jl_atomic_load_relaxed(&ml->max_world)) {
+            if (n == jl_nparams(ml->sig) && jl_typeof(arg1) == jl_tparam(ml->sig, 0)) {
+                if (n == 1)
+                    return ml;
+                if (n == 2) {
+                    if (jl_typeof(args[0]) == jl_tparam(ml->sig, 1))
+                        return ml;
+                }
+                else if (n == 3) {
+                    if (jl_typeof(args[0]) == jl_tparam(ml->sig, 1) &&
+                        jl_typeof(args[1]) == jl_tparam(ml->sig, 2))
+                        return ml;
+                }
+                else {
+                    if (sig_match_leaf(arg1, args, jl_svec_data(ml->sig->parameters), n))
+                        return ml;
+                }
+            }
+        }
+        ml = jl_atomic_load_relaxed(&ml->next);
+        if (ml == (void*)jl_nothing)
+            return NULL;
+    }
+
+    for (; ml != (void*)jl_nothing; ml = jl_atomic_load_relaxed(&ml->next)) {
+        if (world < jl_atomic_load_relaxed(&ml->min_world) || world > jl_atomic_load_relaxed(&ml->max_world))
+            continue; // ignore replaced methods
+        size_t lensig = jl_nparams(ml->sig);
+        if (lensig == n || (ml->va && lensig <= n+1)) {
+            if (ml->isleafsig) {
+                if (!sig_match_leaf(arg1, args, jl_svec_data(ml->sig->parameters), n))
+                    continue;
+            }
+            else if (ml->issimplesig) {
+                if (!sig_match_simple(arg1, args, n, jl_svec_data(ml->sig->parameters), ml->va, lensig))
+                    continue;
+            }
+            else {
+                if (!jl_tuple1_isa(arg1, args, n, ml->sig))
+                    continue;
+            }
+
+            size_t i, l;
+            if (ml->guardsigs != jl_emptysvec) {
+                for (i = 0, l = jl_svec_len(ml->guardsigs); i < l; i++) {
+                    // checking guard entries requires a more
+                    // expensive subtype check, since guard entries added for @nospecialize might be
+                    // abstract. this fixed issue #12967.
+                    if (jl_tuple1_isa(arg1, args, n, (jl_tupletype_t*)jl_svecref(ml->guardsigs, i))) {
+                        goto nomatch;
+                    }
+                }
+            }
+            return ml;
+nomatch:
+            continue;
+        }
+    }
+    return NULL;
+}
+```
+-/
+def jlTypemapEntryAssocExact (n : Nat) (T : Types) (ops : GfOps) (ml : List TypemapEntry)
+    (arg1 : Val) (args : List Val) (nargs world : Nat) : CM (Option TypemapEntry) := do
+  for entry in ml do
+    if world < entry.minWorld || world > entry.maxWorld then
+      continue -- ignore replaced methods
+    let lensig := entry.sig.nparams
+    if lensig == nargs || (entry.va && lensig ≤ nargs + 1) then
+      let ismatch ←
+        if entry.isleafsig then pure (sigMatchLeaf arg1 args entry.sig.params nargs)
+        else if entry.issimplesig then
+          sigMatchSimple n T ops arg1 args nargs entry.sig.params entry.va lensig
+        else ops.tuple1Isa arg1 args nargs entry.sig
+      if ismatch then
+        let mut guarded := false
+        for g in entry.guardsigs do
+          if ← ops.tuple1Isa arg1 args nargs g then
+            guarded := true
+            break
+        if !guarded then
+          return some entry
+  return none
+
+/-- `jl_typemap_level_assoc_exact` and `jl_typemap_assoc_exact` (`src/julia_internal.h:2517-2531`), which picks
+between a list and a level.
+
+Julia source: src/typemap.c:1512-1593 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+jl_typemap_entry_t *jl_typemap_level_assoc_exact(jl_typemap_level_t *cache, jl_value_t *arg1, jl_value_t **args, size_t n, int8_t offs, size_t world)
+{
+    if (n > offs) {
+        jl_value_t *a1 = (offs == 0 ? arg1 : args[offs - 1]);
+        jl_value_t *ty = jl_typeof(a1);
+        assert(jl_is_datatype(ty));
+        jl_genericmemory_t *targ = jl_atomic_load_relaxed(&cache->targ);
+        if (targ != (jl_genericmemory_t*)jl_an_empty_memory_any && is_cache_leaf(a1, 1)) {
+            jl_typename_t *name = a1 == jl_bottom_type ? jl_typeofbottom_type->name : ((jl_datatype_t*)a1)->name;
+            jl_value_t *ml_or_cache = mtcache_hash_lookup(targ, (jl_value_t*)name);
+            if (jl_is_genericmemory(ml_or_cache))
+                ml_or_cache = mtcache_hash_lookup((jl_genericmemory_t*)ml_or_cache, a1);
+            jl_typemap_entry_t *ml = jl_typemap_assoc_exact(ml_or_cache, arg1, args, n, offs+1, world);
+            if (ml) return ml;
+        }
+        jl_genericmemory_t *cachearg1 = jl_atomic_load_relaxed(&cache->arg1);
+        if (cachearg1 != (jl_genericmemory_t*)jl_an_empty_memory_any && is_cache_leaf(ty, 0)) {
+            jl_typename_t *name = ty == jl_bottom_type ? jl_typeofbottom_type->name : ((jl_datatype_t*)ty)->name;
+            jl_value_t *ml_or_cache = mtcache_hash_lookup(cachearg1, (jl_value_t*)name);
+            if (jl_is_genericmemory(ml_or_cache))
+                ml_or_cache = mtcache_hash_lookup((jl_genericmemory_t*)ml_or_cache, ty);
+            jl_typemap_entry_t *ml = jl_typemap_assoc_exact((jl_typemap_t*)ml_or_cache, arg1, args, n, offs+1, world);
+            if (ml) return ml;
+        }
+        jl_genericmemory_t *tname = jl_atomic_load_relaxed(&cache->tname);
+        if (jl_is_kind(ty) && tname != (jl_genericmemory_t*)jl_an_empty_memory_any) {
+            int precise = 1;
+            jl_value_t *name = jl_type_extract_name(a1, 1, 1, &precise);
+            if (name) {
+                jl_datatype_t *super = (jl_datatype_t*)jl_unwrap_unionall(((jl_typename_t*)name)->wrapper);
+                while (super != NULL) {
+                    tname = jl_atomic_load_relaxed(&cache->tname); // reload after tree descent (which may hit safepoints)
+                    jl_typemap_t *ml_or_cache = mtcache_hash_lookup(tname, (jl_value_t*)super->name);
+                    jl_typemap_entry_t *ml = jl_typemap_assoc_exact(ml_or_cache, arg1, args, n, offs+1, world);
+                    if (ml) return ml;
+                    super = tname_super(super);
+                }
+            }
+            else {
+                // couldn't figure out unique `name` initial point, so must scan all for matches
+                size_t i, l = tname->length;
+                _Atomic(jl_typemap_t*) *data = (_Atomic(jl_typemap_t*)*) jl_genericmemory_ptr_data(tname);
+                JL_GC_PUSH1(&tname);
+                for (i = 2; i < l; i += 2) { // values live on even slots >= 2 (slot 0 is the index)
+                    jl_typemap_t *ml_or_cache = jl_atomic_load_relaxed(&data[i]);
+                    if (ml_or_cache == NULL || ml_or_cache == jl_nothing)
+                        continue;
+                    jl_typemap_entry_t *ml = jl_typemap_assoc_exact(ml_or_cache, arg1, args, n, offs + 1, world);
+                    if (ml) {
+                        JL_GC_POP();
+                        return ml;
+                    }
+                }
+                JL_GC_POP();
+            }
+        }
+        jl_genericmemory_t *name1 = jl_atomic_load_relaxed(&cache->name1);
+        if (name1 != (jl_genericmemory_t*)jl_an_empty_memory_any) {
+            while (1) {
+                name1 = jl_atomic_load_relaxed(&cache->name1); // reload after tree descent (which may hit safepoints)
+                jl_typemap_t *ml_or_cache = mtcache_hash_lookup(
+                        name1, (jl_value_t*)((jl_datatype_t*)ty)->name);
+                jl_typemap_entry_t *ml = jl_typemap_assoc_exact(ml_or_cache, arg1, args, n, offs+1, world);
+                if (ml) return ml;
+                if (ty == (jl_value_t*)jl_any_type)
+                    break;
+                ty = (jl_value_t*)jl_typename_super(((jl_datatype_t*)ty)->name);
+                if (ty == NULL)
+                    break; // definition in progress
+            }
+        }
+    }
+    jl_typemap_entry_t *linear = jl_atomic_load_relaxed(&cache->linear);
+    if (linear != (jl_typemap_entry_t*)jl_nothing) {
+        jl_typemap_entry_t *ml = jl_typemap_entry_assoc_exact(linear, arg1, args, n, world);
+        if (ml) return ml;
+    }
+    jl_typemap_t *cacheany = jl_atomic_load_relaxed(&cache->any);
+    if (cacheany != (jl_typemap_t*)jl_nothing)
+        return jl_typemap_assoc_exact(cacheany, arg1, args, n, offs+1, world);
+    return NULL;
+}
+```
+-/
+def jlTypemapAssocExact (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typemap)
+    (arg1 : Val) (args : List Val) (nargs offs world : Nat) : CM (Option TypemapEntry) :=
+  match n with
+  | 0 => outOfBudget
+  | n + 1 => do
+    match mlOrCache with
+    | .memory _ => return none
+    | .entries es => jlTypemapEntryAssocExact n T ops es arg1 args nargs world
+    | .level cachearg1 targ name1 tname linear any =>
+      if nargs > offs then
+        let a1 := if offs == 0 then arg1 else args[offs - 1]!
+        let ty := typeOf a1
+        if !targ.isEmpty then
+          if ← isCacheLeaf T a1 true then
+            let name := if a1 == .bottom then "Core.TypeofBottom" else a1.name?.getD ""
+            let mut ml ← mtcacheHashLookup n T targ (.typename name)
+            if let .memory inner := ml then
+              ml ← mtcacheHashLookup n T inner (.val a1)
+            let li ← jlTypemapAssocExact n T ops ml arg1 args nargs (offsNext offs) world
+            if li.isSome then return li
+        if !cachearg1.isEmpty then
+          if ← isCacheLeaf T ty false then
+            let mut ml ← mtcacheHashLookup n T cachearg1 (.typename (ty.name?.getD ""))
+            if let .memory inner := ml then
+              ml ← mtcacheHashLookup n T inner (.val ty)
+            let li ← jlTypemapAssocExact n T ops ml arg1 args nargs (offsNext offs) world
+            if li.isSome then return li
+        if isKind ty && !tname.isEmpty then
+          match (← jlTypeExtractName n T ops a1 true true).1 with
+          | some name =>
+            let mut super? : Option Val := some (← typenameOf T name).wrapper.unwrapUnionall
+            let mut steps := n
+            while super?.isSome do
+              if steps == 0 then outOfBudget
+              steps := steps - 1
+              let some sup := super? | break
+              let ml ← mtcacheHashLookup n T tname (.typename (sup.name?.getD ""))
+              let li ← jlTypemapAssocExact n T ops ml arg1 args nargs (offsNext offs) world
+              if li.isSome then return li
+              super? ← tnameSuper T sup
+          | none =>
+            -- couldn't figure out unique `name` initial point, so must scan all for matches
+            for (_, ml) in tname do
+              let li ← jlTypemapAssocExact n T ops ml arg1 args nargs (offsNext offs) world
+              if li.isSome then return li
+        if !name1.isEmpty then
+          let mut super? : Option Val := some ty
+          let mut steps := n
+          while super?.isSome do
+            if steps == 0 then outOfBudget
+            steps := steps - 1
+            let some sup := super? | break
+            let ml ← mtcacheHashLookup n T name1 (.typename (sup.name?.getD ""))
+            let li ← jlTypemapAssocExact n T ops ml arg1 args nargs (offsNext offs) world
+            if li.isSome then return li
+            if sup == anyType then break
+            super? ← typenameSuper? T sup
+      let li ← jlTypemapEntryAssocExact n T ops linear arg1 args nargs world
+      if li.isSome then return li
+      jlTypemapAssocExact n T ops any arg1 args nargs (offsNext offs) world
 
 /-- `jl_typemap_list_count_locked`
 
@@ -2824,7 +3252,7 @@ def jlTypemapMemoryInsert (n : Nat) (T : Types) (ops : GfOps) (cache : List (MtK
       return mtcacheHashInsert cache key (.entries [newrec])
     | some idx =>
       let (k, oldVal) := cache[idx]!
-      let nextOffs := offs + (if doublesplit.isSome then 0 else 1)
+      let nextOffs := if doublesplit.isSome then offs else offsNext offs
       let newVal ← jlTypemapInsertGeneric n T ops oldVal newrec tparam nextOffs doublesplit
       return cache.set idx (k, newVal)
 
@@ -2920,7 +3348,7 @@ def jlTypemapLevelInsert (n : Nat) (T : Types) (ops : GfOps) (cache : Typemap)
     let l := ttypes.nparams
     let mut t1? : Option Val := none
     let mut isva := false
-    if l ≤ offs + 1 then
+    if l ≤ offsSucc offs then
       if l > 0 then
         let last := ttypes.params[l - 1]!
         if last.isVararg then
@@ -2935,7 +3363,7 @@ def jlTypemapLevelInsert (n : Nat) (T : Types) (ops : GfOps) (cache : Typemap)
     -- If the type at `offs` is Any, put it in the Any list
     if let some t1 := t1? then
       if ← jlIsAny n t1 then
-        let any' ← jlTypemapInsertGeneric n T ops any newrec false (offs + 1) none
+        let any' ← jlTypemapInsertGeneric n T ops any newrec false (offsNext offs) none
         return .level arg1 targ name1 tname linear any'
     -- Don't put Varargs in the optimized caches (too hard to handle in lookup and bp)
     if let some t1 := t1? then

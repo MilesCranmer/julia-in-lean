@@ -1225,6 +1225,46 @@ def methodCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String Outc
   | .ok (o, _) => return o
   | .error e => return classifyC e
 
+/-- The typemap cases of `difftest/compiler/typemap.jl` (`src/typemap.c`): insert the entries `es` in
+order, then do one lookup. An entry is written as its position in `es`, from 1. -/
+def typemapCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String Outcome := do
+  let T := withBuiltinTypes E.types
+  let es ← (← (← getK j "es").getArr?).toList.mapM fun e => do
+    return (← decodeVal (← getK e "sig"), ← (← (← getK e "g").getArr?).toList.mapM decodeVal,
+      ← getNat e "lo", ← getNat e "hi")
+  let q ← decodeVal (← (← getK j "a").getArr?)[0]!
+  let args ← (← (← getK j "args").getArr?).toList.mapM decodeVal
+  let offs ← getNat j "offs"
+  let world ← getNat j "w"
+  let bottom ← getBool j "bs"
+  let emptinessOnly ← getBool j "eo"
+  let op ← (← getK j "op").getStr?
+  let ops := gfOps n T
+  let run : CM Outcome := do
+    let mut map : Typemap := .entries []
+    let mut i := 0
+    for (sig, guards, lo, hi) in es do
+      i := i + 1
+      map ← jlTypemapInsert n T ops map (← jlTypemapAlloc T sig guards i lo hi) offs
+    let found : Option TypemapEntry → Outcome
+      | some e => .val (.long e.func)
+      | none => .none_
+    match op with
+    | "tm.exact" =>
+      return found (← jlTypemapAssocExact n T ops map args[0]! (args.drop 1) args.length offs world)
+    | "tm.isect" =>
+      let closure : TypemapIntersectionEnv :=
+        { type := q, va := sigVarargType q, minValid := world, maxValid := world, emptinessOnly }
+      let (_, _, out) ← jlTypemapIntersectionVisitor n T ops map offs closure ([] : List Outcome)
+        fun e c st => do
+          let c' ← if bottom then typemapBottomSearch n T ops e c else pure c
+          return (true, c', .bool c.issubty :: .val (.long e.func) :: st)
+      return .list out.reverse
+    | _ => return found (← jlTypemapAssocByType n T ops map { types := q, world } offs (op == "tm.sub")).1
+  match run.run next with
+  | .ok (o, _) => return o
+  | .error e => return classifyC e
+
 /-- Replace the parameters of the DataTypes in `got` by those of `exp` where the type cache may have
 returned an older type: `typekey_eq` (src/jltypes.c) accepts parameters that are `==` but not egal,
 except for `Type{T}` in a `Tuple`. Which type is older depends on the history of the process, which
@@ -1304,6 +1344,7 @@ def runCase (E : CEnv) (j : Json) : Except String (Outcome × Outcome) := do
       if op.startsWith "eff." then effectsCase op args
       else if op.startsWith "ty." then subtypeCase E fuel op args next
       else if op.startsWith "gf." then methodCase E fuel j next
+      else if op.startsWith "tm." then typemapCase E fuel j next
       else if op.startsWith "inl." then InlDiff.inliningCase op args
       else typelimitsCase E n L op args next
   return (got, exp)
@@ -3505,7 +3546,7 @@ def main : IO UInt32 := do
         match res with
         | .error e => stdout.putStrLn (Json.mkObj [("id", id), ("error", e)]).compress
         | .ok (got, exp, paths) =>
-          let isTy := op.startsWith "ty." || op.startsWith "gf."
+          let isTy := op.startsWith "ty." || op.startsWith "gf." || op.startsWith "tm."
           let adopt : Outcome × Outcome → Outcome
             | (.val a, .val b) => .val (adoptCached E.types 1000000000 a b)
             | (o, _) => o

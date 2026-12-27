@@ -2654,6 +2654,7 @@ def gfOps (n : Nat) (T : Types) : GfOps :=
     subtypeMatching := jlSubtypeMatching n T
     isa := jlIsa n T
     isTypeofbottomParam := fun t => jlIsTypeofbottomParam n (some t)
-    obviouslyUnequal := jlObviouslyUnequal n T }
+    obviouslyUnequal := jlObviouslyUnequal n T
+    tuple1Isa := jlTuple1Isa n T }
 
 end JuliaLean.C
