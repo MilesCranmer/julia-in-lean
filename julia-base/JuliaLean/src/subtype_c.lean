@@ -3,6 +3,11 @@ import JuliaLean.src.jltypes_c
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 
+/-!
+The loops of the subtyping and intersection code run over a range one longer than their step bound,
+not as `while` loops: the kernel cannot evaluate `while`, and the counterexamples need evaluation.
+-/
+
 namespace JuliaLean.C
 
 /-- `jl_bits_stack_t` and `jl_unionstate_t`; bits past `used` are overwritten before use.
@@ -2726,7 +2731,8 @@ static jl_datatype_t *super_named(jl_datatype_t *dt JL_PROPAGATES_ROOT, jl_typen
 def superNamed (n : Nat) (super : Val → CM Val) (dt : Val) (name : Option String) : CM Val := do
   let mut dt := dt
   let mut steps := n
-  while dt != anyType && dt.name? != name do
+  for _ in [0:n + 1] do
+    if !(dt != anyType && dt.name? != name) then break
     if steps == 0 then outOfBudget
     steps := steps - 1
     dt ← super dt
@@ -5291,7 +5297,8 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
     if icount > 0 then
       let mut i1 : Nat := 0
       let mut sortSteps := n
-      while i1 < allvars.size do
+      for _ in [0:n + 1] do
+        if !(i1 < allvars.size) then break
         if sortSteps == 0 then outOfBudget
         sortSteps := sortSteps - 1
         let ib1 := allvars[i1]!
@@ -5349,8 +5356,9 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
     let mut pos : Nat := 0
     for envIdx in [0:envVars.size] do
       let mut groupInners : Array Val := #[]
-      while pos < allvars.size && allvars[pos]!.rootIdx == some envIdx &&
-          allvars[pos]!.var.tvId != allvars[pos]!.rootVar.tvId do
+      for _ in [0:allvars.size + 1] do
+        if !(pos < allvars.size && allvars[pos]!.rootIdx == some envIdx &&
+          allvars[pos]!.var.tvId != allvars[pos]!.rootVar.tvId) then break
         groupInners := groupInners.push allvars[pos]!.var
         pos := pos + 1
       let revInners := groupInners.reverse
@@ -5371,7 +5379,8 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
               pure (some arrIdx)
         changeBinding envIdx fun b => { b with lb := rootEntry.lb, ub := rootEntry.ub, innervars := newPtr }
     let mut vbGroupInners : Array Val := #[]
-    while pos < allvars.size do
+    for _ in [0:allvars.size + 1] do
+      if !(pos < allvars.size) then break
       vbGroupInners := vbGroupInners.push allvars[pos]!.var
       pos := pos + 1
     let vbFinalInners := vbGroupInners.reverse
@@ -5380,7 +5389,8 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
       if let some vv := varval then
         let mut res? ← substituteVarNothrow n T (subOps n T) res vb.var vv 2
         let mut simpSteps := n
-        while res?.isSome do
+        for _ in [0:n + 1] do
+          if !(res?.isSome) then break
           if simpSteps == 0 then outOfBudget
           simpSteps := simpSteps - 1
           let some r := res? | break
@@ -7370,7 +7380,8 @@ def subtype (n : Nat) (T : Types) (x0 y0 : Val) (param : ParamPos) : STM Bool :=
         let mut yvar := y
         let mut ybIdxAndInner ← lookupBinding yvar
         let mut steps := n
-        while (← get).intersection do
+        for _ in [0:n + 1] do
+          if !((← get).intersection) then break
           if steps == 0 then outOfBudget
           steps := steps - 1
           let some i := ybIdxAndInner.1 | break
@@ -8153,7 +8164,8 @@ def intersectUnion (n : Nat) (T : Types) (x u : Val) (R : Bool) (param : ParamPo
         if ← obviouslyDisjoint n T x u false then return .bottom
         let mut choice := u
         let mut steps := n
-        while choice.isUnion do
+        for _ in [0:n + 1] do
+          if !(choice.isUnion) then break
           if steps == 0 then outOfBudget
           steps := steps - 1
           let .union a b := choice | break
@@ -9155,7 +9167,7 @@ def intersectTuple (n : Nat) (T : Types) (xd yd : Val) (param : ParamPos)
     let mut isy := true
     let mut res? : Option Val := none
     let mut steps := n
-    while true do
+    for _ in [0:n + 1] do
       if steps == 0 then outOfBudget
       steps := steps - 1
       let xi? : Option Val := if i < llxNat then some xd.params[if i < lx then i else lx - 1]! else none
@@ -10216,14 +10228,16 @@ def intersect (n : Nat) (T : Types) (x0 y0 : Val) (param : ParamPos)
         return .bottom
       let mut xd := x
       let mut steps := n
-      while xd != anyType && xd.name? != y.name? do
+      for _ in [0:n + 1] do
+        if !(xd != anyType && xd.name? != y.name?) then break
         if steps == 0 then outOfBudget
         steps := steps - 1
         xd ← superOf n T (subOps n T) xd
       let mut yd := y
       if xd == anyType then
         xd := x
-        while yd != anyType && yd.name? != xd.name? do
+        for _ in [0:n + 1] do
+          if !(yd != anyType && yd.name? != xd.name?) then break
           if steps == 0 then outOfBudget
           steps := steps - 1
           yd ← superOf n T (subOps n T) yd
@@ -10328,7 +10342,8 @@ def intersectAll (n : Nat) (T : Types) (x y : Val) (emptinessOnly : Bool)
         me := me'
         restoreEnv se true
     let mut steps := n
-    while ← nextUnionState true do
+    for _ in [0:n + 1] do
+      if !(← nextUnionState true) then break
       if steps == 0 then outOfBudget
       steps := steps - 1
       if emptinessOnly && is0 != .bottom then
@@ -11677,7 +11692,8 @@ def jlTypeIntersectionEnvS (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
     let mut envOut : List Val := []
     if withEnv && szb > 0 then
       let mut ub := b
-      while ub.isUnionall do
+      for _ in [0:szb + 1] do
+        if !(ub.isUnionall) then break
         let constrained ← constrainsParamStatic n T ub.uaVar ub.uaBody true
         envOut := envOut ++ [wrapTvarEnv ub.uaVar constrained]
         ub := ub.uaBody
