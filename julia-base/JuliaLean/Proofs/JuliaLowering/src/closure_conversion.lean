@@ -1,6 +1,6 @@
 import JuliaLean.Registry.Types
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
-import JuliaLean.Proofs.JuliaLowering.src.closure_conversion.Check
+import JuliaLean.Proofs.JuliaLowering.src.closure_conversion.Flatten
 import JuliaLean.Proofs.JuliaLowering.src.closure_conversion.Fields
 
 /-!
@@ -9,7 +9,8 @@ shares its variables with the scope around it.
 
 `closure_conversion/Relation.lean` relates the states of the two programs, and
 `closure_conversion/Simulation.lean` has the proof. `closure_conversion/Check.lean` decides if the
-proof covers a given program. `closure_conversion/Fields.lean` is about the fields of closure types.
+proof covers a given program, `closure_conversion/Flatten.lean` is about the last step of the pass,
+and `closure_conversion/Fields.lean` is about the fields of closure types.
 -/
 
 namespace JuliaLean.Proofs.JuliaLowering.src.closure_conversion
@@ -18,20 +19,15 @@ open JuliaLean.JuliaLowering.scope
 
 /-! ### Programs -/
 
-/-- A body of a function: `[bindings, params, static params, body]`. -/
-abbrev Four (e : Syn) : Prop := ∃ a b c d, e.children = [a, b, c, d]
-
 /-- The converted program gives the same result, error and log as the reference, for each series of
 random choices. The reference must not end with a wrong claim of the box analysis (`bad`), nor in
 something that the evaluators leave out (`stuck`). -/
-def runsLikeReference : Prop := ∀ (st : St) (ex : Syn) (cs : CSt) (out : Syn) (oracle : List Bool) (fuel : Nat)
-    (o : Out) (r : Seen), Four (prepS ex) → Four (prepT out) → accepted st (prepS ex) cs (prepT out) = true →
+def runsLikeReference : Prop := ∀ (st : St) (ex : Syn) (cs : CSt) (raw : Syn) (oracle : List Bool) (fuel : Nat)
+    (o : Out) (r : Seen), covered st ex cs raw = true →
     refRun fuel st (prepS ex) oracle = some (o, r) → Good o = true →
-    runS fuel st ex oracle = some r ∧ ∃ fuel', runT fuel' cs out oracle = some r
+    runS fuel st ex oracle = some r ∧ ∃ fuel', runT fuel' cs (flattenBlocks raw) oracle = some r
 
-theorem runsLikeReference_proven : runsLikeReference := by
-  rintro st ex cs out oracle fuel o r ⟨_, _, _, _, h1⟩ ⟨_, _, _, _, h2⟩ ha hr hg
-  exact runS_runT ha h1 h2 hr hg
+theorem runsLikeReference_proven : runsLikeReference := fun _ _ _ _ _ _ _ _ h hr hg => covered_runs h hr hg
 
 /-- A read of the captured variable `a` that has no value yet throws `UndefVarError` with its name,
 both in the function that has the variable and in a closure. `Rel` says that the states `s` of the
@@ -99,7 +95,7 @@ def Converts (env : Env) (init : St) (t : Syn) (mod : Nat) (ex : Syn) (st : St) 
 def allResolved : Prop := ∀ env init t mod ex st raw cs, Converts env init t mod ex st raw cs →
     resolved cs.st 0 (flattenBlocks raw) = true
 
-/-- `runsLikeReference` for each program that the two passes accept, with the blocks flattened. An
+/-- `runsLikeReference` for each program that the two passes accept. An
 argument with a declared type is left out: see JuliaLang/julia commit 19e6743a78 of `next`. -/
 def allRunLikeReference : Prop := ∀ env init t mod ex st raw cs, Converts env init t mod ex st raw cs →
     (∀ b ∈ st.bindings, b.kind = .argument → b.type = none) →
@@ -176,9 +172,9 @@ private def assumed : String := "The evaluators run the trees before and after t
 /-- Registry entries of `JuliaLowering/src/closure_conversion.jl`. -/
 def entries : List Entry := [
   { id := "closures-run-like-reference", juliaFile := src, juliaFns := ["convert_closures(ctx, ex)", "get_box_contents(ctx, var, box_ex)", "convert_assignment(ctx, ex)", "convert_local_function_decl(ctx, ex)", "closure_convert_lambda(ctx, ex)"],
-    statement := "A program and what the pass returns for it give the same result, error and log, where the program runs with one cell per variable that all closures share. It holds for every pair that the checker `accepted` takes, and for every series of random choices, if the reference does not find a wrong claim of the box analysis.",
+    statement := "A program and what the pass returns for it give the same result, error and log, where the program runs with one cell per variable that all closures share. It holds for every pair that the checker `covered` takes, and for every series of random choices, if the reference does not find a wrong claim of the box analysis.",
     source := rules, status := .proven, prop := ``runsLikeReference, thm := some ``runsLikeReference_proven,
-    notes := "`accepted` compares the program with the output of the model before the final flattening of blocks, and returns the premises of the simulation theorem. closure_behaviour.jl --validate runs it on random programs. " ++ assumed },
+    notes := "`covered` compares the program with the output of the model and returns the premises of the simulation theorem. closure_behaviour.jl --validate runs it on random programs. " ++ assumed },
   { id := "closures-undefined-throws", juliaFile := src, juliaFns := ["get_box_contents(ctx, var, box_ex)"],
     statement := "A read of a captured variable without a value throws UndefVarError with the name of the variable, in the function that has it and in a closure.",
     source := "docstring of UndefVarError", status := .proven, prop := ``undefinedThrows, thm := some ``undefinedThrows_proven,
@@ -196,9 +192,9 @@ def entries : List Entry := [
     source := "invariant", status := .todo, prop := ``allResolved,
     notes := "closure_conversion.jl checks this for every case that it runs, and found no exception. Open: a proof for all input trees, which may need a premise that the tree comes from desugaring." },
   { id := "closures-all-run-like-reference", juliaFile := src, juliaFns := ["convert_closures(ctx, ex)"],
-    statement := "closures-run-like-reference for every program that the passes accept, and with the blocks flattened. Arguments with a declared type are left out.",
+    statement := "closures-run-like-reference for every program that the passes accept. Arguments with a declared type are left out.",
     source := rules, status := .todo, prop := ``allRunLikeReference,
-    notes := "Missing: that the pass only returns trees that `accepted` takes, static parameters, opaque closures, and that flatten_blocks keeps what a tree does. All random programs of closure_behaviour.jl were accepted. " ++ assumed },
+    notes := "Missing: that `covered` takes all that the pass returns, static parameters and opaque closures. It took all random programs of closure_behaviour.jl. " ++ assumed },
   { id := "closures-method-in-inner-scope", juliaFile := src, juliaFns := ["convert_local_function_decl(ctx, ex)", "is_boxed(binfo::BindingInfo)"],
     statement := "In code without loops, @goto and labeled blocks each variable that a closure copies has a value when the closure is made, and is not assigned later, in every run of the reference.",
     source := rules, status := .refuted, prop := ``noWrongClaim, thm := some ``noWrongClaim_refuted,

@@ -7,7 +7,7 @@
 # closure conversion returns and has to do the same. `evalS`, the reference where a closure shares its
 # variables with the scope around it, runs the tree before closure conversion. It has to do the same
 # too, unless it finds a wrong claim of the box analysis. With `--strict` it has to do the same always.
-# With `--validate` nothing runs. Instead `accepted` has to take each program and its converted form,
+# With `--validate` nothing runs. Instead `covered` has to take each program and its converted form,
 # so the theorem `runsLikeReference` covers it.
 #
 # Programs: local functions and anonymous functions with zero to two arguments, defaults and several
@@ -107,7 +107,7 @@ end
 
 const STRICT = "--strict" in ARGS
 const VALIDATE = "--validate" in ARGS
-"The premises of the simulation theorem (`accepted` in `closure_conversion/Check.lean`) have to hold."
+"The premises of the simulation theorem (`covered` in `closure_conversion/Flatten.lean`) have to hold."
 function validcase(id, st1, soft)
     c = cccase(id, st1, false; op="validate")
     c === nothing && return nothing

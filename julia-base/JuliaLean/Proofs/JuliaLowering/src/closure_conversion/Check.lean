@@ -626,12 +626,4 @@ theorem accepted_runs (h : accepted st ex cs out = true) (hr : refRun fuel st ex
   rw [e]
   simp only [Option.map_some, ho.shown, hr'.w.log]
 
-/-- `accepted_runs` for the evaluators that the difftest compares with Julia. -/
-theorem runS_runT (h : accepted st (prepS ex) cs (prepT out) = true) (ha : (prepS ex).children = [a, b, c, e])
-    (ha' : (prepT out).children = [a', b', c', e']) (hr : refRun fuel st (prepS ex) oracle = some (o, r)) (hg : Good o = true) :
-    runS fuel st ex oracle = some r ∧ ∃ fuel', runT fuel' cs out oracle = some r := by
-  refine ⟨by rw [runS_eq ha, hr]; rfl, ?_⟩
-  obtain ⟨k, hk⟩ := accepted_runs h hr hg
-  exact ⟨k, by rw [runT_eq ha', hk]⟩
-
 end JuliaLean.Proofs.JuliaLowering.src.closure_conversion
