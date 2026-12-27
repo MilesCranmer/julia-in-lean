@@ -2531,7 +2531,8 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
             let tn ← typenameOf T a0
             let mut super? : Option Val := some tn.wrapper.unwrapUnionall
             let mut steps := n
-            while super?.isSome do
+            for _ in List.range (n + 2) do -- `while`; `steps` runs out first
+              if super?.isNone then break
               if steps == 0 then outOfBudget
               steps := steps - 1
               let some sup := super? | break
@@ -2560,7 +2561,8 @@ def jlTypemapAssocByType (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typema
               let tn ← typenameOf T a0
               let mut super? : Option Val := some tn.wrapper.unwrapUnionall
               let mut steps := n
-              while super?.isSome do
+              for _ in List.range (n + 2) do -- `while`; `steps` runs out first
+                if super?.isNone then break
                 if steps == 0 then outOfBudget
                 steps := steps - 1
                 let some sup := super? | break
@@ -2987,7 +2989,8 @@ def jlTypemapAssocExact (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typemap
           | some name =>
             let mut super? : Option Val := some (← typenameOf T name).wrapper.unwrapUnionall
             let mut steps := n
-            while super?.isSome do
+            for _ in List.range (n + 2) do -- `while`; `steps` runs out first
+              if super?.isNone then break
               if steps == 0 then outOfBudget
               steps := steps - 1
               let some sup := super? | break
@@ -3003,7 +3006,8 @@ def jlTypemapAssocExact (n : Nat) (T : Types) (ops : GfOps) (mlOrCache : Typemap
         if !name1.isEmpty then
           let mut super? : Option Val := some ty
           let mut steps := n
-          while super?.isSome do
+          for _ in List.range (n + 2) do -- `while`; `steps` runs out first
+            if super?.isNone then break
             if steps == 0 then outOfBudget
             steps := steps - 1
             let some sup := super? | break

@@ -47,8 +47,8 @@ duplicates:
     - {number: 64919, state: merged, relation: related}
   queries: ["static parameter wrong value cached specialization", "isdefined static parameter depends on call order", "promote_cache_method"]
 lean:
-  property: ""
-  theorem: ""
+  property: JuliaLean.Proofs.src.gf_cache_c.SharedCodeHasSparams
+  theorem: JuliaLean.Proofs.src.gf_cache_c.sharedCodeHasSparams_refuted
   notes: |
     Found with the end-to-end fuzzer and the typemap difftest of wave 6.
 current:
