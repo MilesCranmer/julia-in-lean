@@ -29,7 +29,7 @@ import JuliaLean.JuliaLowering.src.linear_ir.Semantics
 import JuliaLean.JuliaLowering.src.linear_ir.Check
 import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
-import JuliaLean.JuliaLowering.src.closure_conversion
+import JuliaLean.JuliaLowering.src.closure_conversion.Semantics
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3638,6 +3638,33 @@ def run (j : Json) : Except String Json := do
         | .error (.lowering c) => Json.arr #["err", c]
         | .error .internal => Json.arr #["err", "internal"]
         | .error .fuel => Json.arr #["err", "fuel"]
+    if (← (← getK j "sc").getStr?) == "behaviour" then
+      -- `exp` has what Julia did for each oracle. `evalT` has to do the same, and `evalS` too unless
+      -- it finds a wrong claim of the box analysis (`bad`, which counts as an answer if not `strict`).
+      let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
+      let strict ← getBool j "strict"
+      let show_ (r : Option Seen) : Json := match r with
+        | some r => Json.arr #[r.out, Lean.toJson r.log]
+        | none => "out of fuel"
+      match (convertClosures mod out).run { st := s } with
+      | .error _ => throw "closure conversion failed"
+      | .ok (conv, cs) =>
+        let exps ← (← getK j "exp").getArr?
+        let runs ← ((← (← getK j "oracles").getArr?).zip exps).mapM fun (o, exp) => do
+          let o ← (← o.getArr?).mapM (·.getBool?)
+          let a := runS 400 s out o.toList
+          let b := runT 400 cs conv o.toList
+          let bad := a.any (·.out == "bad")
+          -- After `bad` two captured variables can be undefined. Which one is read first is up to
+          -- linear_ir.jl, so only the kind of the error counts.
+          let undef (r : Json) := match r with
+            | .arr #[.str r, _] => r.startsWith "UndefVarError"
+            | _ => false
+          let logOf (r : Json) := match r with | .arr #[_, l] => l | _ => .null
+          return if bad && !strict then
+              if undef exp && undef (show_ b) && logOf exp == logOf (show_ b) then exp else show_ b
+            else if a == b then show_ b else Json.mkObj [("S", show_ a), ("T", show_ b)]
+        return Json.arr runs
     if (← (← getK j "sc").getStr?) == "wf" then return .bool (wellFormed s out)
     if (← (← getK j "sc").getStr?) == "paths" then
       return Lean.toJson (!(violations s out (← getNat j "tries")).isEmpty)

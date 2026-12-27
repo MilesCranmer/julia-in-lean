@@ -33,9 +33,9 @@ const FNS = [:f, :g]
 const LBL = Ref(0)
 const TOP = Ref(false)
 
-"`fn`: in a function, `sp`: static parameters in scope, `lp`: in a loop, `lbl`: labels of blocks, `args`: names that `local` cannot declare."
+"`fn`: in a function, `fin`: in a `finally` block, where labels are not allowed, `sp`: static parameters in scope, `lp`: in a loop, `lbl`: labels of blocks, `args`: names that `local` cannot declare."
 block(d, c) = Expr(:block, Any[stmt(d, c) for _ in 1:rand(1:3)]...)
-inner(c; sp=c.sp, args=Symbol[]) = (; c..., fn=true, lp=false, lbl=Symbol[], sp, args)
+inner(c; sp=c.sp, args=Symbol[]) = (; c..., fn=true, fin=false, lp=false, lbl=Symbol[], sp, args)
 scope(c; kw...) = (; c..., args=Symbol[], kw...)
 rv() = rand(VARS)
 
@@ -61,7 +61,7 @@ function method(name, d, c)
     c = inner(c; sp=union(c.sp, sp), args=Symbol[a isa Symbol ? a : a.args[1] for a in args])
     body = block(d - 1, c)
     push!(body.args, atom(c))
-    name !== nothing && rand() < 0.1 && (sig = Expr(:(::), sig, :Any))
+    name !== nothing && isempty(sp) && rand() < 0.1 && (sig = Expr(:(::), sig, :Any))
     Expr(name === nothing && rand(Bool) && isempty(sp) ? :-> : :function, sig, body)
 end
 lambda(d, c) = method(nothing, d, c)
@@ -90,8 +90,9 @@ function stmt(d, c)
             () -> Expr(:while, :(tick() && rnd()), block(d - 1, scope(c; lp=true))),
             () -> Expr(:for, rand((:($x = 1:2), Expr(:block, :($x = 1:2), :($(rv()) = 1:2)))), block(d - 1, scope(c; lp=true))),
             () -> Expr(:try, Expr(:block, block(d - 1, scope(c)), :(mt()), block(d - 1, scope(c))), rand((false, x)), block(d - 1, scope(c; args=[x]))),
-            () -> Expr(:try, block(d - 1, scope(c)), false, false, block(d - 1, scope(c; lp=false, lbl=Symbol[]))),
-            () -> (l = Symbol(:B, LBL[] += 1); :(@label $l $(block(d - 1, (; c..., lbl=[c.lbl; l]))))),
+            () -> Expr(:try, block(d - 1, scope(c)), false, false, block(d - 1, scope(c; lp=false, lbl=Symbol[], fin=true))))
+        c.fin || push!(o,
+            () -> (l = Symbol(:B, LBL[] += 1); :(@label $l $(block(d - 1, (; c..., lp=false, lbl=[c.lbl; l]))))),
             () -> (l = Symbol(:L, LBL[] += 1); Expr(:block, :(rnd() && @goto $l), block(d - 1, c).args..., :(@label $l), stmt(d - 1, c))),
             () -> (l = Symbol(:L, LBL[] += 1); Expr(:block, :(@label $l), block(d - 1, c).args..., :(tick() && rnd() && @goto $l))))
         rand() < 0.2 && push!(o, () -> :(keep(Base.Experimental.@opaque $(rand((:(()), x, :($x::Int)))) -> $(block(d - 1, inner(c; args=[x]))))))
@@ -102,7 +103,7 @@ function stmt(d, c)
     rand(o)()
 end
 
-const CTX = (fn=true, sp=Symbol[], lp=false, lbl=Symbol[], args=Symbol[])
+const CTX = (fn=true, fin=false, sp=Symbol[], lp=false, lbl=Symbol[], args=Symbol[])
 "A function to call without arguments, or top-level code in a `let`."
 function program()
     c = CTX
@@ -119,13 +120,14 @@ function program()
     Expr(:function, Expr(:where, Expr(:call, f, Expr(:kw, :(z::S), 0), args...), rand((:S, :(S <: Integer)))), body)
 end
 
+reset!(salt) = (empty!(LOG); empty!(CLS); BUDGET[] = 60; COUNT[] = 0; SALT[] = salt)
 "Run `f` with the random choices of `salt`: what it logs, and its value or exception."
 function observe(f, salt)
-    empty!(LOG); empty!(CLS); BUDGET[] = 60; COUNT[] = 0; SALT[] = salt
+    reset!(salt)
     r = try
         v = show_(Base.invokelatest(f)); callall(); v
     catch e
-        Symbol(nameof(typeof(e)), e isa UndefVarError ? replace(string(e.var), r"^#\d+#" => "") : "")
+        Symbol(nameof(typeof(e)), e isa UndefVarError ? replace(string(e.var), r"^#\d+#" => "", r"^.*#kw_body#\d+$|^\d+$" => "#kw") : "")
     end
     (copy(LOG), r)
 end
