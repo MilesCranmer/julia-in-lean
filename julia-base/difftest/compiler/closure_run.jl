@@ -5,6 +5,9 @@
 # The programs are those of closure_gen.jl. Each one runs with JuliaLowering, with JuliaLowering
 # after `unboxed` and `is_always_defined` are cleared (so every captured variable that is assigned
 # has a box), and with flisp, for five series of random choices.
+#
+# Runs with 6000 programs, seed 7: JuliaLowering does the same with and without the extra boxes on
+# `next` (6666d920c5). On master (66a914b83c) a few programs differ (known: lowering-box-loop-capture).
 
 include("scope_analysis.jl")
 include("closure_gen.jl")

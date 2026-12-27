@@ -13,6 +13,14 @@
 # Modes: `fn`, `top` and `real` as in scope_analysis.jl, and `clos` (programs with many closures:
 # nested, in loops, recursive, with several methods, keywords, typed captures, static parameters,
 # opaque closures, `@isdefined`, `@goto` and `try`).
+#
+# Each case also checks `resolved` of the output (`closures-all-resolved` in the registry).
+#
+# Runs, Julia 1.15.0-DEV.1496 (66a914b83c), 0 differ and 0 not answered in each:
+#   clos  seed 1 36000 agree; seed 4 36000 agree
+#   fn    seed 2 14984 agree
+#   top   seed 3 19545 agree
+#   real  42487 agree (--cases 100000)
 
 include("scope_analysis.jl")
 
