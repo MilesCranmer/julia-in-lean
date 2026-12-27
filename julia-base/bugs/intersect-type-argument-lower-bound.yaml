@@ -1,0 +1,86 @@
+id: intersect-type-argument-lower-bound
+title: "`typeintersect` takes `Type{X}` as a lower bound, and misses the calls where the variable is `DataType`"
+priority: P1
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["jl_type_intersection", "intersect_var", "intersect_unionall_"]
+summary: |
+  If one type has a variable `R` and the other has `Type{X}` in the same place, `typeintersect` gives
+  `R` the lower bound `Type{X}`. For the call, `R` is the kind of `X`, for example `DataType`, and
+  `Type{Int} <: DataType` is false since 1.15. So the call is not in the result, and compiled code takes
+  the wrong branch. If `X` is a variable too, the bound mentions itself, and the result is `Union{}`.
+  Then two methods that both match the call `f(Any, Any)` are not compared: the last one defined is
+  called, even if the other is more specific, and `Test.detect_ambiguities` does not see it.
+likelihood: |
+  Moderate for the order of definitions: a method with `(::Type{S}, ::S)` next to one with
+  `(::Type{S}, ::Type{S})` is enough, and a call with `S == Any`. The wrong branch needs a value that is
+  declared as `Type{X}` and a method that ties its type to another parameter.
+maybe_intended: ""
+reproducer: |
+  A = Tuple{Type{S}, S} where S
+  B = Tuple{Type{S}, Type{S}} where S
+  Tuple{Core.Typeof(Any), Core.Typeof(Any)} <: A   # true, and also <: B
+  typeintersect(A, B)                              # Union{}
+  f(::Type{S}, ::S) where {S} = "S"
+  f(::Type{S}, ::Type{S}) where {S} = "Type{S}"
+  g(::Type{S}, ::Type{S}) where {S} = "Type{S}"
+  g(::Type{S}, ::S) where {S} = "S"
+  f(Any, Any), g(Any, Any)
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    typeintersect = Tuple{Vector{R}, Type{Int64}} where R>:Type{Int64}
+    addto!(DataType[], Int) isa Vector{DataType} = true in compiled code, true outside it
+    typeintersect = Union{}
+    f(Any, Any) = Type{S}, g(Any, Any) = S
+    REPRODUCED intersect-type-argument-lower-bound
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    typeintersect = Tuple{Vector{R}, Type{Int64}} where R>:Type{Int64}
+    addto!(DataType[], Int) isa Vector{DataType} = false in compiled code, true outside it
+    typeintersect = Union{}
+    f(Any, Any) = Type{S}, g(Any, Any) = S
+    REPRODUCED intersect-type-argument-lower-bound
+reproduced: {release: true, nightly: true}
+expected: |
+  `typeintersect(Tuple{Vector{R}, R} where R, Tuple{Vector, Type{Int}})` contains
+  `Tuple{Vector{DataType}, Type{Int}}`. The second intersection is not empty, and `f(Any, Any)` does not
+  depend on the order of the two methods.
+promised_by: |
+  invariant: a value that `isa` A and `isa` B is in `typeintersect(A, B)`. Method lookup, method
+  definition and inference all rely on it.
+cause: |
+  `intersect_var` (src/subtype.c:4841) has `if (is_leaf_bound(ub)) set_bound(&bb->lb, ub, b, e);`, and
+  `is_leaf_bound` is true for `Type{X}`. A concrete type has no smaller type with values, so it is
+  a good lower bound. `Type{X}` has: the value `X` is also a `DataType`, and the variable is then
+  `DataType`. If the bound is `Type{S}` for the variable `S` itself, `intersect_unionall_` returns
+  `Union{}` for "circular constraints" (src/subtype.c:5394).
+  In the Lean model, leaving `Type{...}` out of that `if` corrects both parts.
+possible_fix: |
+  Do not set the lower bound for `Type{X}`. The result is then larger, which is allowed.
+duplicates:
+  issues: 
+    - {number: 62263, state: merged, relation: related}
+    - {number: 60989, state: merged, relation: related}
+    - {number: 62146, state: open, relation: related}
+  queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "definition order method Type{T}", "isambiguous false Type{T}", "typeintersect Vector{T} T Type{Int}", "typeintersect wrong empty Type{S}"]
+lean:
+  property: "JuliaLean.Proofs.src.intersect.IntersectSoundFixedLength"
+  theorem: "JuliaLean.Proofs.src.intersect.intersectSoundFixedLength_refuted"
+  notes: |
+    On 1.13 only the second part (the order of definitions) is wrong, because `Type{Int} <: DataType` was
+    true. No open issue has this case. #62146 is about `Type{T}` against `DataType` inside an invariant
+    parameter. #60989 corrected the diagonal rule for different `Type{X}`. No commit on the next branch or
+    on Keno Fischer's branches changes this line, as far as we found.
+covers: [intersect-type-argument-empty]
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    typeintersect = Tuple{Vector{R}, Type{Int64}} where R>:Type{Int64}
+    addto!(DataType[], Int) isa Vector{DataType} = false in compiled code, true outside it
+    typeintersect = Union{}
+    f(Any, Any) = Type{S}, g(Any, Any) = S
+    REPRODUCED intersect-type-argument-lower-bound
