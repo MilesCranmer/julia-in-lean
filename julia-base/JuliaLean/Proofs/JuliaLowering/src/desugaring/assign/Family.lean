@@ -76,30 +76,34 @@ theorem mem_part {e : Ex} (he : e ∈ small) : ∃ i, i < 8 ∧ e ∈ part i := 
   exact List.getElem_mem hlt
 
 /-- Each of these programs does the same before and after the pass. -/
-def DestructureSmall : Prop :=
-  ∀ e ∈ small, ∃ e', desugar 40 e = .ok e' ∧
-    Ended (run 60 e) ∧ run 60 e' = run 60 e
+def AllKept (es : List Ex) : Prop :=
+  ∀ e ∈ es, ∃ e', desugar 40 e = .ok e' ∧ Ended (run 60 e) ∧ run 60 e' = run 60 e
 
-theorem destructureSmall : DestructureSmall := by
+theorem allKept {es : List Ex} (h : es.all good = true) : AllKept es := by
   intro e he
-  have h : good e = true := by
-    obtain ⟨i, hi, he⟩ := mem_part he
-    suffices (part i).all good = true from List.all_eq_true.mp this e he
-    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact part0
-    · exact part1
-    · exact part2
-    · exact part3
-    · exact part4
-    · exact part5
-    · exact part6
-    · exact part7
+  have h := List.all_eq_true.mp h e he
   unfold good at h
   split at h
   · cases h
   · rename_i e' he'
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at h
     exact ⟨e', he', ⟨h.1.1, h.1.2⟩, h.2⟩
+
+def DestructureSmall : Prop := AllKept small
+
+theorem destructureSmall : DestructureSmall := by
+  refine allKept (List.all_eq_true.mpr fun e he => ?_)
+  obtain ⟨i, hi, he⟩ := mem_part he
+  suffices (part i).all good = true from List.all_eq_true.mp this e he
+  have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact part0
+  · exact part1
+  · exact part2
+  · exact part3
+  · exact part4
+  · exact part5
+  · exact part6
+  · exact part7
 
 end JuliaLean.Proofs.JuliaLowering.src.desugaring.assign

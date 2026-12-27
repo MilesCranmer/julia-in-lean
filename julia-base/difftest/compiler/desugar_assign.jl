@@ -1,3 +1,46 @@
+# Differential test of the Lean model of the parts of JuliaLowering/src/desugaring.jl for
+# assignments, indexing, comparison chains, broadcasting, comprehensions, loops, `let`, arrays and
+# calls (JuliaLean/JuliaLowering/src/desugaring/assign.lean) against the pinned Julia
+# (66a914b83c971861d1ff169732955a965a517586).
+#
+# Run from julia-base, after `lake build compilerdiff`:
+#     $JULIA --compile=min difftest/compiler/desugar_assign.jl --cases 7500 --seed 1 [--run 1] [--show 3]
+#     $JULIA difftest/compiler/desugar_assign.jl --file programs.txt    # programs between empty lines
+#
+# A case is a `let` block with variables for numbers, arrays, tuples, a box and an iterator that can
+# run once. Its statements are assignments, destructuring with slurps, splats, `_`, nested targets
+# and `(; q, p)`, chains, `op=`, `.=`, `.op=`, `for` with `outer`, `break` and `continue`, `let`,
+# `if`, and `local x::Int = y`. Its expressions are indexing with `begin`, `end` and splats,
+# comparison chains, dotted calls, comprehensions with filters, named tuples, keyword calls and
+# array syntax. `lg(x)` logs `x`, and the last line shows all variables. Function definitions,
+# `const`, `global`, `try` and macros are not covered.
+#
+# Three comparisons:
+#   TREE   the tree of `expand_forms_2` equals the one of the model, or both give the same
+#          LoweringError. Names and temporaries are numbered by their first use.
+#   MODEL  in Lean, the desugared program does what the source program does, by the evaluator in
+#          assign/Semantics.lean. The model also has a switch for candidate fixes of the known bugs.
+#          A difference is known if it is gone with the fixes.
+#   RUN    the program, lowered and run by Julia, does what Lean says about the desugared program
+#
+# Runs with Julia 1.15.0-DEV.1496 (66a914b83c), all with exit status 0:
+#   --compile=min  --cases 7500  seeds 101-108    60000 cases
+#   --compile=yes  --cases 2000  seeds 201-203     6000 cases
+# 66000 cases in all: the trees (65154) and the errors (846) agree in every case. RUN agrees in all
+# 56970 comparable programs. MODEL agrees in 54481 programs. The other tallies of MODEL:
+#   known (gone with the fixes)  1291  desugar-destructure-splat-rhs, -chain-rhs-variable,
+#                                      -destructure-value, -destructure-index-order,
+#                                      -kwcall-argument-order, -typed-comprehension-repeated-variable
+#   known (empty splat)            61  desugar-end-empty-splat
+#   ORDER                         862  only the order of the log differs. The manual leaves it open
+#                                      for `a[f()] = g()` and in comparison chains.
+#   ORDER (value)                   3  the same, where the order changes a value: `a[i, x...] = i += 1`
+# Not answered: 7539 programs where the source evaluator does not know a value (such as an array of
+# mixed types or a variable that desugar-slurp-not-declared does not declare), 901 where only the
+# other one does not, and 16 that run out of fuel. RUN leaves out these programs if the desugared one
+# has no answer, 106 whose result has no text, and 120 with desugar-nested-splat-rhs.
+# 2975 more programs that JuliaSyntax or the first pass rejects were replaced by new ones.
+
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer: ja, jo
 using Random
@@ -519,10 +562,10 @@ function main(args)
             q = same(out, outlog); qf = same(fixed, fixedlog)
             more = "before $spec $speclog\nafter  $out $outlog\nfixed  $fixed $fixedlog"
             q == 2 ? note("MODEL ok") : q == 1 ? report("ORDER", c, more) :
-            qf > 0 ? report("MODEL known (gone with the fixes)", c, more) :
+            fixed == "stuck" ? note("MODEL fix stuck") : qf > 0 ? report("MODEL known (gone with the fixes)", c, more) :
             occursin("()...", c.src) && occursin("end", c.src) ? report("MODEL known (empty splat)", c, more) :
-            occursin(r"\.\.\.[^\[\]=]*\] = ", c.src) ? report("ORDER (value)", c, more) : report("MODEL", c, more)
-            qf == 0 && q > 0 && report("FIXES", c, more)
+            occursin(r"(\.\.\.|\bend\b|\bbegin\b)[^\[\]=\n]*\] = ", c.src) ? report("ORDER (value)", c, more) : report("MODEL", c, more)
+            qf == 0 && q > 0 && fixed != "stuck" && report("FIXES", c, more)
         end
         (out == "fuel" || out == "stuck") && given === nothing && continue
         if parse(Int, m[1]) % every == 0

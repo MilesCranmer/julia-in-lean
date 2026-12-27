@@ -342,9 +342,8 @@ def elemNumber (dims : List Nat) (is : List Int) : Option Nat :=
   | _ => go dims is 1
 where
   go : List Nat → List Int → Nat → Option Nat
-    | [], [], _ => some 0
-    | d :: ds, [], s => if d = 1 then go ds [] s else none
-    | [], i :: is, s => if i = 1 then go [] is s else none
+    | [], is, _ => if is.all (· = 1) then some 0 else none
+    | ds, [], _ => if ds.all (· = 1) then some 0 else none
     | d :: ds, i :: is, s =>
       if 1 ≤ i ∧ i ≤ d then (go ds is (s * d)).map fun (r : Nat) => r + (i.toNat - 1) * s else none
 

@@ -53,6 +53,20 @@ def nested (e : Ex) : Bool := (nodes e).any fun
 /-- Destructuring without splats, chains, nested targets and indexing. -/
 def flatDestructure (e : Ex) : Bool := uses [.tuple] e && !chained e && !nested e
 
+/-- The dotted calls call `+`, `*` or `arr`, and their arguments change nothing. -/
+def pureBroadcast (e : Ex) : Bool := uses [.dotcall, .tuple] e && (nodes e).all fun
+  | e@(.mk .dotcall _) => (nodes e).all fun
+    | .mk (.fn _ f) _ => f == .add || f == .mul || f == .arr
+    | e => e.k != .assign
+  | _ => true
+
+/-! ### General promises, open -/
+
+/-- Destructuring without splats, chains, nested targets and indexing -/
+def DestructureRuns : Prop := KeepsMeaning flatDestructure
+/-- Fused dotted calls give the arrays of one loop for each call. -/
+def BroadcastRuns : Prop := KeepsMeaning pureBroadcast
+
 /-! ### The promises that fail -/
 
 /-- `(a, b) = (x, y...)`, and `f(x...)` -/
