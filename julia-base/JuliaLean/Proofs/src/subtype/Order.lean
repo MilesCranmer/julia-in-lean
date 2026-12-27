@@ -35,7 +35,7 @@ inductive Above (sup : Val → Val) : Val → Val → Prop
 * `super`: `superOf` (`jl_get_super`) computes `sup` whenever it answers.
 * `acyclic`: the type name of a type does not come back among its declared supertypes. Julia rejects
   such a declaration, because a supertype is declared before the type.
-* `wrapper`: a type name without parameters is its own wrapper. -/
+* `wrapper`: a type name without parameters, other than `Tuple`, is its own wrapper. -/
 structure Declared (T : Types) (sup : Val → Val) : Prop where
   super : ∀ n m x, Ground T x → PostC (superOf n T (subOps m T) x) (· = sup x)
   ground : ∀ x, Ground T x → Ground T (sup x)
@@ -44,8 +44,8 @@ structure Declared (T : Types) (sup : Val → Val) : Prop where
   tuple : ∀ ps, sup (tuple ps) = anyType
   acyclic : ∀ x y, Ground T x → Above sup x y → y.name? = x.name? → x = anyType
   anyParams : ∀ ps, Ground T (.datatype "Core.Any" ps) → ps = []
-  wrapper : ∀ name tn, T.names.find? name = some tn → tn.wrapper.isUnionall = false →
-    tn.wrapper = .datatype name []
+  wrapper : ∀ name tn, T.names.find? name = some tn → name ≠ tupleName →
+    tn.wrapper.isUnionall = false → tn.wrapper = .datatype name []
 
 /-- The subtype order on ground types: `Union{}` is least, `Any` is greatest, tuples of the same
 length are covariant, and any other type is below exactly itself and its declared supertypes. -/

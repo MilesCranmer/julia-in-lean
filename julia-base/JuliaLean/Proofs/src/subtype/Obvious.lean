@@ -401,7 +401,7 @@ theorem obviousSubtype_ground (D : Declared T sup) (n : Nat) : ∀ {x y : Val}, 
               refine PostC.bind (P := fun r => r = some true → Sub sup (.datatype na ps) (.datatype na qs)) ?_ fun r hr => ?_
               · by_cases hw : tn.wrapper.isUnionall = true
                 · exact (obvious_wrapper hw gy hy' n).mono fun r h h' => absurd h' h
-                · have hw := D.wrapper na tn htn (by simpa using hw)
+                · have hw := D.wrapper na tn htn ht (by simpa using hw)
                   obtain ⟨tn', htn', this⟩ := ara.resolve_left ht
                   cases htn.symm.trans htn'
                   rw [hw] at this ⊢
