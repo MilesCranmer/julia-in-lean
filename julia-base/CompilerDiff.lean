@@ -29,6 +29,8 @@ import JuliaLean.JuliaLowering.src.linear_ir.Semantics
 import JuliaLean.JuliaLowering.src.linear_ir.Check
 import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
+import JuliaLean.JuliaLowering.src.desugaring.functions.Rules
+import JuliaLean.JuliaLowering.src.desugaring.calls
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3624,6 +3626,155 @@ def run (j : Json) : Except String Json := do
 
 end ScopeDiff
 
+/-! ### Function definitions of JuliaLowering (`difftest/compiler/desugar_functions.jl`) -/
+namespace FunctionDiff
+open Lean (Json)
+open JuliaLean.JuliaLowering.functions
+
+def nat (j : Json) : Except String Nat := j.getNat?
+def arr (j : Json) : Except String (List Json) := return (← j.getArr?).toList
+
+partial def ty (j : Json) : Except String Ty :=
+  match j with
+  | .null => return .any
+  | .arr #["v", t] => return .vec (← ty t)
+  | .arr #["o", t] => return .orNothing (← ty t)
+  | _ => return .nm (← nat j)
+def cty : Json → Except String CTy
+  | .arr #["a", n] => return .atom (← nat n)
+  | .arr #["v", n] => return .vec (← nat n)
+  | j => throw s!"type {j.compress}"
+def val : Json → Except String V
+  | .arr #["i", n] => return .int (← n.getInt?)
+  | .arr #["f", n] => return .flt (← n.getInt?)
+  | .arr #["s", n] => return .str (← nat n)
+  | .arr #["n"] => return .nothing
+  | .arr #["v", n] => return .vec (← nat n)
+  | .arr #["t", c] => return .type (← cty c)
+  | j => throw s!"value {j.compress}"
+partial def ex : Json → Except String E
+  | .arr #["var", x] => return .var (← nat x)
+  | .arr #["call", n, es] => return .call (← n.getInt?) (← (← arr es).mapM ex)
+  | j => return .lit (← val j)
+def param (j : Json) : Except String Param := do
+  match ← arr j with
+  | n :: t :: _ => return { name := ← nat n, ty := ← ty t }
+  | _ => throw "param"
+def third (j : Json) : Json := (j.getArrVal? 2).toOption.getD .null
+def opt (f : Json → Except String α) : Json → Except String (Option α)
+  | .null => return none
+  | j => some <$> f j
+def nt (j : Json) : Except String NT := do
+  (← arr j).mapM fun p => match p with
+    | .arr #[n, v] => return (← nat n, ← val v)
+    | _ => throw "nt"
+def getDef (j : Json) : Except String Def := do
+  return {
+    sp := ← (← arr (← getK j "sp")).mapM fun p => do let p ← param p; return { name := p.name, ub := p.ty }
+    req := ← (← arr (← getK j "req")).mapM param
+    opt := ← (← arr (← getK j "opt")).mapM fun p => return (← param p, ← ex (third p))
+    va := ← opt param (← getK j "va")
+    kws := ← (← arr (← getK j "kws")).mapM fun p => return (← param p, ← opt ex (third p))
+    rest := ← getBool j "rest" }
+
+def encC : CTy → Json
+  | .atom n => .arr #["a", n]
+  | .vec n => .arr #["v", n]
+def encV : V → Json
+  | .int n => .arr #["i", Lean.toJson n]
+  | .flt n => .arr #["f", Lean.toJson n]
+  | .str n => .arr #["s", n]
+  | .nothing => .arr #["n"]
+  | .vec n => .arr #["v", n]
+  | .type c => .arr #["t", encC c]
+def lst (l : List Json) : Json := .arr l.toArray
+def encErr : Err → Json
+  | .undefVar x => .arr #["undefvar", x]
+  | .undefKw x => .arr #["undefkw", x]
+  | .method => .arr #["method"]
+  | .type => .arr #["type"]
+def encR (r : Except Err Out × List Int) : Json :=
+  let o := match r.1 with
+    | .ok o => lst [lst (o.args.map encV), lst (o.va.map encV),
+        lst (o.rest.map fun (n, v) => .arr #[n, encV v]),
+        lst (o.sp.map fun | none => .null | some c => encC c)]
+    | .error e => encErr e
+  .arr #[o, Lean.toJson r.2]
+
+/-- The methods: function, static parameters, number of arguments, vararg. -/
+def encMethods (d : Def) : Json :=
+  let one (m : JuliaLean.JuliaLowering.functions.Method) : Json :=
+    let extra := match m.fn with
+      | .main => 1 | .kwcall => 3 | .body => 2 + (if d.rest then 1 else 0)
+    .arr #[match m.fn with | .main => "main" | .kwcall => "kwcall" | .body => "body",
+      lst (m.sp.map fun t => (t.name : Json)),
+      Lean.toJson (m.ps.length + extra + (if m.va.isSome then 1 else 0)), m.va.isSome]
+  lst ((desugar d).map one)
+
+def run (j : Json) : Except String Json := do
+  let d ← getDef j
+  let g ← nt (← getK j "g")
+  -- With `"rules"`, the results of Julia: list the calls that differ from the manual. Calls that fail
+  -- by the manual are left out.
+  let rules ← arr (← getK j "rules")
+  let calls ← (← arr (← getK j "calls")).mapM fun c => do
+    match c with
+    | .arr #[kws, args] =>
+      let kws ← nt kws
+      let args ← (← arr args).mapM val
+      return encR (if rules.isEmpty then call d g kws args else Rules.call d g kws args)
+    | _ => throw "call"
+  if !rules.isEmpty then
+    let bad := (calls.zip rules).zipIdx.filter fun ((c, r), _) =>
+      c != r && (c.getArrVal? 0 >>= (·.getArrVal? 0) >>= (·.getArr?)).isOk
+    return lst (bad.map fun (_, i) => Lean.toJson (i + 1))
+  return .arr #[encMethods d, lst calls]
+
+end FunctionDiff
+
+/-! ### Calls with keywords and ccall (JuliaLowering/src/desugaring.jl, difftest/compiler/desugar_calls.jl)
+
+`{"cl":"kw","args":[[name or null, e], ...],"params":[["kw"|"pair", x, e] | ["splat", n, [[x, e], ...]], ...]}`
+and `{"cl":"c","args":[[isAny, e], ...]}`. An expression is an integer, `["var", x]`, `["set", x, e]` or
+`["log", n, e]`. The variables 0 to 2 start with 1 to 3. -/
+namespace CallDiff
+open Lean (Json)
+open JuliaLean.JuliaLowering.calls
+open FunctionDiff (nat arr)
+
+partial def ex : Json → Except String E
+  | .arr #["var", x] => return .var (← nat x)
+  | .arr #["set", x, e] => return .set (← nat x) (← ex e)
+  | .arr #["log", n, e] => return .log (← n.getInt?) (← ex e)
+  | j => return .lit (← j.getInt?)
+def kv : Json → Except String (Name × E)
+  | .arr #[x, e] => return (← nat x, ← ex e)
+  | j => throw s!"kv {j.compress}"
+def kw : Json → Except String Kw
+  | .arr #["kw", x, e] => return .kw (← nat x) (← ex e)
+  | .arr #["pair", x, e] => return .pair (← nat x) (← ex e)
+  | .arr #["splat", n, l] => return .splat (← n.getInt?) (← (← arr l).mapM kv)
+  | j => throw s!"kw {j.compress}"
+def arg : Json → Except String Arg
+  | .arr #[.null, e] => return .pos (← ex e)
+  | .arr #[x, e] => return .kw (← nat x) (← ex e)
+  | j => throw s!"arg {j.compress}"
+
+def run (j : Json) : Except String Json := do
+  let s : S := { env := fun x => x + 1 }
+  let args ← arr (← getK j "args")
+  let ((nt, vs), s) ← if (← (← getK j "cl").getStr?) == "kw" then
+      pure (expandCall { args := ← args.mapM arg, params := ← (← arr (← getK j "params")).mapM kw } s)
+    else do
+      let l ← args.mapM fun
+        | .arr #[b, e] => return (← b.getBool?, ← ex e)
+        | _ => throw "carg"
+      let (vs, s) := expandCcall l s
+      pure (([], vs), s)
+  let j := fun {α} [Lean.ToJson α] (a : α) => Lean.toJson a
+  return .arr #[j (nt.map fun (x, v) => (.arr #[j x, j v] : Json)), j vs, j [s.env 0, s.env 1, s.env 2], j s.log]
+end CallDiff
+
 end CompilerDiff
 
 open CompilerDiff in
@@ -3645,7 +3796,7 @@ def main : IO UInt32 := do
         stdout.putStrLn (Json.mkObj [("id", id), match LinIR.run j with
           | .ok r => ("r", r)
           | .error e => ("error", e)]).compress
-      else if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" || hasK j "ii" || hasK j "sc" then
+      else if hasK j "dt" || hasK j "ea" || hasK j "s2s" || hasK j "is" || hasK j "mod" || hasK j "ic" || hasK j "ps" || hasK j "ii" || hasK j "sc" || hasK j "fd" || hasK j "cl" then
         let id := (j.getObjVal? "id").toOption.getD Json.null
         match (if hasK j "ea" then Escape.run j else if hasK j "s2s" then S2S.run j
             else if hasK j "is" then InfState.run j
@@ -3654,6 +3805,8 @@ def main : IO UInt32 := do
             else if hasK j "ps" then PassesDiff.run j
             else if hasK j "ii" then IrInterp.run j
             else if hasK j "sc" then ScopeDiff.run j
+            else if hasK j "cl" then CallDiff.run j
+            else if hasK j "fd" then FunctionDiff.run j
             else Domtree.run j), getK j "exp" with
         | .ok got, .ok exp =>
           if got == exp then
