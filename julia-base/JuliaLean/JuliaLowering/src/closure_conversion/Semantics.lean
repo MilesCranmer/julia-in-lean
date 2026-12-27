@@ -317,6 +317,7 @@ def typeName (info : Nat → BindingInfo) (ty : Syn) : Option String :=
 def assignS (P : ProgS) (id : Nat) (v : Val) (s : StS) : Out × StS :=
   let b := P.info id
   if b.kind = .global then (.stuck, s) else
+  if (look s.fr.cells id).isNone && isBoxed b then (.bad, s) else
   let converted : Out := match b.type with
     | none => .val v
     | some ty => match typeName P.info ty with
@@ -324,7 +325,6 @@ def assignS (P : ProgS) (id : Nat) (v : Val) (s : StS) : Out × StS :=
       | none => .stuck
   match converted with
   | .val x =>
-    if (look s.fr.cells id).isNone && isBoxed b then (.bad, s) else
     let s := if (look s.fr.cells id).isSome then s else newCell id none s
     match look s.fr.cells id with
     | none => (.stuck, s)
