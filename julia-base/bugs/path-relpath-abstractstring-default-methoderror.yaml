@@ -56,7 +56,8 @@ possible_fix: |
   `relpath(path::AbstractString, startpath::AbstractString = ".") = relpath(String(path)::String, String(startpath)::String)`
   (or include `:relpath` in the forwarding loop at line 961).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66162, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia relpath SubString OR relpath AbstractString MethodError"
     - "JuliaLang/julia prs: relpath SubString"

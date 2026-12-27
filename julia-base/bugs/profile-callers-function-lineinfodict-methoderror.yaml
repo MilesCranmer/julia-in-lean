@@ -61,7 +61,8 @@ possible_fix: |
   Widen the method signature on `stdlib/Profile/src/Profile.jl:701` to
   `callers(func::Function, bt::Vector, lidict::Union{LineInfoDict, LineInfoFlatDict}; kwargs...) = callers(string(func), bt, lidict; kwargs...)`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66166, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia "Profile.callers" OR "callers" LineInfoDict'
   notes: |

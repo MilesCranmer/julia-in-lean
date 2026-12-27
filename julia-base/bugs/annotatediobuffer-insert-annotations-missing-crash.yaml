@@ -68,7 +68,8 @@ possible_fix: |
   `base/strings/annotated_io.jl:176` and `old.value != new.value` with
   `!isequal(old.value, new.value)` at `base/strings/annotated_io.jl:183`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66164, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia AnnotatedIOBuffer write clear OR _insert_annotations missing OR relpath SubString"
     - "JuliaLang/julia AnnotatedIOBuffer"

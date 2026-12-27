@@ -83,7 +83,8 @@ possible_fix: |
   `plength(ptrfmt(f, x), UInt64(x))`, or `max(f.width, (sizeof(x) == 8 ? 16 : max(8, ndigits(UInt64(x), base=16))) + 2 + (f.plus || f.space))`),
   and/or clear `plus`/`space` in `ptrfmt` if pointers are unsigned.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66159, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia Printf ptrfmt OR Printf plength Pointer OR sprintf %p BoundsError OR sprintf %+p"
   notes: |

@@ -74,7 +74,8 @@ possible_fix: |
   `unsafe_write` update `limiter.n += Base.unsafe_write(limiter.io, p, remaining)` (or set
   `limiter.n = limiter.maxbytes`) before throwing `LimitIOException(limiter.maxbytes)`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66169, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia LimitIO'
   notes: |

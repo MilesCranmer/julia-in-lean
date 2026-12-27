@@ -69,7 +69,8 @@ possible_fix: |
   at `stdlib/Printf/src/Printf.jl:287`), or convert `str = String(str)` in `fmt(::Spec{<:Strings})`
   and `plength(::Spec{<:Strings})`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66165, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia Printf AnnotatedString OR sprintf AnnotatedString OR sprintf styled"
   notes: |

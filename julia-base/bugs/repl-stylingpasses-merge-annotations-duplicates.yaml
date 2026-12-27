@@ -73,7 +73,8 @@ possible_fix: |
   or iterate `for source in @view annotated_strings[2:end]` after copying `annotated_strings[1]`
   (making sure `result` does not alias `annotated_strings[1].annotations`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66169, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia merge_annotations StylingPasses'
   notes: |

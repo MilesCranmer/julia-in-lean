@@ -93,7 +93,8 @@ possible_fix: |
   generally if `x` equals an `Int` `k` via `isequal`), delete `Int(x)`; otherwise leave `s`
   unchanged (for `delete!`) or throw `KeyError(x)` / return `default` (for `pop!`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66168, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "BitSet delete! OR BitSet setdiff MethodError"'
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "in:title BitSet"'

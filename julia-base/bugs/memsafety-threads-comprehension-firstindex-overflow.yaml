@@ -80,7 +80,8 @@ possible_fix: |
   Return typeof(first(result)) immediately when firstindex(result) == lastindex(result),
   or advance the index without overflowing before entering the unchecked scan.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66163, state: open, relation: duplicate}
   queries: ["threaded comprehension firstindex overflow", "_comprehension_widened_eltype", "typemax firstindex @threads", "prs: threaded comprehension firstindex overflow", "prs: _comprehension_widened_eltype", "prs: typemax firstindex @threads"]
 lean:
   property: JuliaLean.Proofs.base.threadingconstructs.ComprehensionWidenAccessesInBounds
