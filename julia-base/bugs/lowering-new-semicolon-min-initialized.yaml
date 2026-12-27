@@ -1,0 +1,66 @@
+id: lowering-new-semicolon-min-initialized
+title: "`new(a;)` in a constructor counts the semicolon as a field"
+priority: P2
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+functions:
+- "_constructor_min_initialized"
+summary: |
+  For `struct X; a; b; X(a) = new(a;); end`, the type promises that all objects have two fields set, but
+  the constructor sets one. `X(1)` fails with "invalid struct allocation".
+likelihood: |
+  Low. A `;` in `new` comes from code that passes on `kwargs...`, or from macros.
+maybe_intended: ''
+reproducer: |
+  # `new(a;)` sets one field, but lowering counts the empty list after the `;` as a second field.
+  r = try
+      include_string(Main, """
+      struct X; a; b; X(a) = new(a;); end
+      (Base.datatype_min_ninitialized(X), isdefined(X(1), :b))""")
+  catch e
+      e isa LoadError ? e.error : e
+  end
+  println(r isa Exception ? first(split(sprint(showerror, r), '\n')) : r)
+  r isa ErrorException && occursin("invalid struct allocation", r.msg) && println("REPRODUCED lowering-new-semicolon-min-initialized")
+output:
+  release: |
+    syntax: invalid syntax ; 
+  nightly: |
+    invalid struct allocation
+    REPRODUCED lowering-new-semicolon-min-initialized
+reproduced:
+  release: false
+  nightly: true
+expected: |
+  `X(1)` works and leaves `b` undefined, as `new(a)` does. 1.13 rejects the definition instead.
+promised_by: |
+  doc/src/manual/constructors.md, "Incomplete Initialization": new can be called with fewer than the
+  number of fields.
+cause: |
+  _constructor_min_initialized counts the children of the `new` call, and the `parameters` node is one of
+  them. _rewrite_ctor_new_calls removes this node.
+possible_fix: |
+  Do not count the parameters node. Commit 7b4d211184 in Keno's fork does this.
+duplicates:
+  issues:
+  - number: 62558
+    state: merged
+    relation: related
+  queries:
+  - "invalid struct allocation"
+  - "new keyword arguments constructor semicolon"
+  - "min_initialized"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.structs.newKeepsPromise
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.structs.newKeepsPromise_refuted
+  notes: |
+    Fixed by commit 7b4d211184 of Keno's fork ("Don't drop keywords in calls to `new`"), which is in the
+    next branch. Its message says that 1.14.0-rc1 returns an object with an unset field that the type claims
+    is always set.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: false
+  output: |
+    (1, false)
