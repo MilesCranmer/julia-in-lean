@@ -67,3 +67,15 @@ current:
     TypeError: got :a
     TypeError: got :a
     REPRODUCED subtype-value-parameter-bound-throws
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    Internal error: during type inference of
+    attempt(Main.var"#1#2")
+    Encountered unexpected error in runtime:
+    TypeError(func=:TypeVar, context="lower bound", expected=Type, got=:a)
+    ijl_type_error_rt at ~/Documents/GitHub/julia-next/src/rtutils.c:121:5
+    ...
+    TypeError: got :a
+    REPRODUCED subtype-value-parameter-bound-throws

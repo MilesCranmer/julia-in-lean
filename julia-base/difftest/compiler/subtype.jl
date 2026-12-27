@@ -3,6 +3,7 @@
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/subtype.jl --cases 50000 --seed 1 [--corpus 1] [--depth 3]
+#         [--signatures 0.7]
 #
 # The generator builds random types, heavy on edge cases: Vararg with free and fixed lengths,
 # nested UnionAlls with dependent bounds, diagonal variables, Type{T}, Type{Union{}}, TypeEgal,
@@ -42,6 +43,16 @@
 #   --corpus 1, seeds 1, 2, 3, 100000 cases each: AGREE 100000/100000 each
 #     (TYPECACHE 41, 37, 41; COPIES 36, 55, 53; SWITCH 0, 0, 0)
 #   --depth 4, seed 21, 60000 cases: AGREE 60000/60000 (TYPECACHE 22, COPIES 33)
+#
+# `--signatures 0.7` makes this share of the pairs from tuples whose elements share variables, like
+# the signatures of methods.
+#
+# Runs, 2026-12-26, same Julia, after the loops of subtype_c got their bounds from ranges and
+# `inst_type_w_` got the case of a variable that becomes `Union{}`:
+#   --signatures 0.7, seeds 81, 82, 83, 60000 cases each: AGREE 59999/59999, 60000/60000,
+#     60000/60000 (NOLAYOUT 1, 0, 0, not answered)
+#   --corpus 1 --signatures 0.4, seed 74, 60000 cases: AGREE 60000/60000
+#   seed 71, 50000 cases: AGREE 49999/49999 (NOLAYOUT 1, not answered)
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer
@@ -49,7 +60,8 @@ using Random
 
 function parse_args(args)
     opts = Dict("cases" => "2000", "seed" => "1", "exe" => joinpath(@__DIR__, "..", "..",
-                ".lake", "build", "bin", "compilerdiff"), "show" => "20", "corpus" => "0", "depth" => "3")
+                ".lake", "build", "bin", "compilerdiff"), "show" => "20", "corpus" => "0", "depth" => "3",
+                "signatures" => "0")
     i = 1
     while i <= length(args)
         startswith(args[i], "--") || error("unexpected argument $(args[i])")
@@ -152,7 +164,9 @@ const VALUES = Any[0, 1, 2, 3, :a, :b, true, nothing, (1,), (:a, :b), 1.5, sin, 
 struct Gen
     rng::Random.Xoshiro
     depth::Int       # of the random types
+    signatures::Float64  # the share of pairs that are method signatures
 end
+Gen(rng, depth) = Gen(rng, depth, 0.0)
 
 const NAMES = (:T, :S, :N, :R, :U)
 
@@ -341,9 +355,31 @@ function open_part(g::Gen, @nospecialize(t))
     return t
 end
 
+# Tuples whose slots share variables: the shape of method signatures.
+function signature(g::Gen)
+    rng = g.rng
+    env = TypeVar[]
+    for _ in 1:rand(rng, 0:3)
+        push!(env, tvar(g, rand(rng, 0:g.depth), env))
+    end
+    ps = Any[rt(g, rand(rng, 0:g.depth), env) for _ in 1:rand(rng, 1:3)]
+    r = rand(rng)
+    r < 0.2 && push!(ps, Vararg{rt(g, 1, env)})
+    0.2 < r < 0.3 && !isempty(env) && push!(ps, Vararg{rt(g, 1, env),rand(rng, env)})
+    t = Tuple{ps...}
+    for v in reverse(env)
+        (Base.has_typevar(t, v) || rand(rng) < 0.05) && (t = UnionAll(v, t))
+    end
+    return t
+end
+
 function gen_pair(g::Gen, op)
     rng = g.rng
-    if !isempty(Corpus.PAIRS) && rand(rng) < 0.5
+    if g.signatures > 0 && rand(rng) < g.signatures
+        a = signature(g)
+        b = rand(rng, Bool) ? signature(g) : related(g, a)
+        rand(rng, Bool) && ((a, b) = (b, a))
+    elseif !isempty(Corpus.PAIRS) && rand(rng) < 0.5
         a, b = rand(rng, Corpus.PAIRS)
         r = rand(rng)
         r < 0.3 && ((a, b) = (b, a))
@@ -489,7 +525,7 @@ function main(args=ARGS)
         Corpus.load()
         println("CORPUS $(length(Corpus.PAIRS)) pairs")
     end
-    g = Gen(Random.Xoshiro(seed), parse(Int, opts["depth"])); s = new_ser()
+    g = Gen(Random.Xoshiro(seed), parse(Int, opts["depth"]), parse(Float64, opts["signatures"])); s = new_ser()
     dir = mktempdir()
     casefile = joinpath(dir, "cases.jsonl")
     cases = Dict{Int,Any}()

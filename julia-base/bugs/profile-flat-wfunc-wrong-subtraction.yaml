@@ -75,7 +75,8 @@ possible_fix: |
   Change line 1000 of `stdlib/Profile/src/Profile.jl` from `wfunc = ntext - maxfunc` to
   `wfunc = ntext - wfile` (equivalently `ntext - maxfile`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66166, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia "ntext - maxfunc" OR "wfunc" Profile'
     - 'JuliaLang/julia Profile.print format flat truncate'

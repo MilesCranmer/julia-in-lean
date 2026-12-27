@@ -70,7 +70,8 @@ possible_fix: |
   interpolating), and reject an unescaped `$` at end-of-string (or where `Meta.parseatom`
   fails to parse a valid expression) with an error matching regular string interpolation.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66168, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia LazyString OR lazy_str'
     - 'JuliaLang/julia lazy_str OR "lazy\"" escape OR dollar'

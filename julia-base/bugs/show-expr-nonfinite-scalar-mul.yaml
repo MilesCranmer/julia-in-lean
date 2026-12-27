@@ -83,7 +83,8 @@ possible_fix: |
   symbol string is non-empty and excludes keywords/operators such as `:in` and `:+`) before
   entering the juxtaposed scalar-multiplication branch in `base/show.jl:2181-2186`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66162, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia show_unquoted "Inf" OR "Infx" OR "NaNx" OR show_unquoted hcat'
     - 'JuliaLang/julia show_unquoted "scalar multiplication" OR "juxtapose" show_unquoted OR "2in" OR "Infx" OR "NaNx"'

@@ -83,7 +83,8 @@ possible_fix: |
   just as `_escaped_call` does for binary `:call` expressions), recording only evaluated operands for
   failure display.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66167, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia "eval_test_comparison"'
     - 'JuliaLang/julia PRs "eval_test_comparison"'

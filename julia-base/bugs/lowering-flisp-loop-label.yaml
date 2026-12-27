@@ -71,3 +71,8 @@ lean:
   notes: |
     The property is proven for the pass of JuliaLowering. The flisp pass has no Lean model: this bug
     was found by comparing both lowerings on random programs (difftest/compiler/scope_paths.jl).
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    a, which was never assigned: undefined

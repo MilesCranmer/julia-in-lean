@@ -63,3 +63,9 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.Compiler.src.ssair.passes.NoAssertionPinned
   theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.noAssertionPinned_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    result: 4
+    NOT REPRODUCED compiler-passes-cfg-simplify-numbering-assertion

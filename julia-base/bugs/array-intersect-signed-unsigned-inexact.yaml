@@ -89,7 +89,8 @@ possible_fix: |
   `intersect!`, elements excluded from the intersection are never converted
   to `T`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66161, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "intersect InexactError"'
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "intersect promote_eltype"'

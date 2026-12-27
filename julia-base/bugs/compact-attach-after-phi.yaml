@@ -45,3 +45,9 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.PlainWellFormed
   theorem: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.plainWellFormed_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    value of the φ-node on the back edge: %3 = Core.typeof(%2)
+    the inserted call is still there: true

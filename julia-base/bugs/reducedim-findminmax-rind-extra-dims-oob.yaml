@@ -81,7 +81,8 @@ possible_fix: |
           axes(Rval, i) == axes(Rind, i) || throw(DimensionMismatch("Find-reduction: outputs must have the same indices"))
       end
 duplicates:
-  issues: []
+  issues:
+    - {number: 66168, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "findminmax! OR findmin! DimensionMismatch OR findmax! DimensionMismatch"'
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "findminmax! OR findmin! bounds OR findmax! bounds"'

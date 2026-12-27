@@ -60,3 +60,10 @@ current:
     compiled       signal 0, exit code 0, output ""
     --compile=min  signal 11, exit code 0, output ""
     REPRODUCED linear-ir-goto-undefined-ssa
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    compiled       signal 0, exit code 1, output ""
+    --compile=min  signal 0, exit code 1, output ""
+    NOT REPRODUCED linear-ir-goto-undefined-ssa

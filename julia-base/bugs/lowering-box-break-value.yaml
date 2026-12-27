@@ -74,3 +74,8 @@ lean:
   theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenBlock_refuted
   notes: |
     Counterexample: `local x; @label l begin c && break l (() -> x) end; x = 0` with c true.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    the closure reads x = 1 as: 1

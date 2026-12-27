@@ -726,20 +726,19 @@ def egal (n : Nat) (T : Types) (a b : Val) : CM Bool :=
       if !(← egal n T a1 b1) then return false
       egal n T a2 b2
     | .vararg ta na, .vararg tb nb => do
-      if !(← egalField n T ta tb) then return false
-      egalField n T na nb
+      -- One pointer field of `compare_fields`: equal pointers, or both set and `jl_egal`.
+      let field : Option Val → Option Val → CM Bool
+        | none, none => pure true
+        | some x, some y => if x == y then pure true else egal n T x y
+        | _, _ => pure false
+      if !(← field ta tb) then return false
+      field na nb
     | .datatype na pa, .datatype nb pb => do
       if na != nb then return false
       if na != tupleName && ((← isConcreteType T a) || (← isConcreteType T b)) then return false
       if pa.length != pb.length then return false
       (pa.zip pb).allM fun (x, y) => egal n T x y
     | _, _ => pure false
-
-/-- One pointer field of `compare_fields`: equal pointers, or both set and `jl_egal`. -/
-def egalField (n : Nat) (T : Types) : Option Val → Option Val → CM Bool
-  | none, none => pure true
-  | some x, some y => if x == y then pure true else egal n T x y
-  | _, _ => pure false
 end
 
 /-- `jl_types_struct_equiv`
@@ -1218,9 +1217,10 @@ def cmpNat (a b : Nat) : Int := if a < b then -1 else if a > b then 1 else 0
 /-- The module and type name of a qualified type name: `Main.U.A` is type `A` in module `U`
 (`datatype_module_name`, `jl_typename_str`). -/
 def moduleAndName (s : String) : String × String :=
-  match (s.splitOn ".").reverse with
-  | name :: m :: _ => (m, name)
-  | [name] => ("", name)
+  -- on characters, since the kernel cannot evaluate `String.splitOn`
+  match (s.toList.splitOn '.').reverse with
+  | name :: m :: _ => (.ofList m, .ofList name)
+  | [name] => ("", .ofList name)
   | [] => ("", "")
 
 /-- `is_value_param`
@@ -2019,9 +2019,12 @@ def instTypeW (n : Nat) (T : Types) (ops : Ops) (t : Val) (env : InstEnv) (check
         | return none
       let var ← match ← instTypeW n T ops uub env check nothrow with
         | none =>
-          if lb == .bottom then
-            throw "unrepresentable: UnionAll whose variable is replaced by Union{}"
-          return none
+          if lb != .bottom then return none
+          -- `Union{}` takes the place of the variable, and no type contains it as a variable
+          let some newbody ← instTypeW n T ops body ((uid, .bottom) :: env) check nothrow
+            | return none
+          if body.hasTypevar (.typevar uid nm ulb uub) then return some newbody
+          throw "unrepresentable: UnionAll whose variable is replaced by Union{}"
         | some ub =>
           if lb != ulb || ub != uub then newTypevar nm lb ub
           else pure (Val.typevar uid nm ulb uub)

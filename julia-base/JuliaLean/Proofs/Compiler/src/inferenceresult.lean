@@ -282,9 +282,6 @@ def disjT : TEnv where
 /-- `PartialStruct(Some{Any}, [Const(1)])`. -/
 def disjPS : LElt := .partialStruct someAny [some false] [.const (.long 1)] 1 2
 
-theorem disj_egal_some : JuliaLean.C.egal 19 disjT.E.types .bottom someAny = pure false := by
-  unfold JuliaLean.C.egal; rfl
-
 theorem disj_egal_long : JuliaLean.C.egal 19 disjT.E.types .bottom longType = pure false := by
   unfold JuliaLean.C.egal; rfl
 
@@ -295,9 +292,7 @@ theorem disj_tmeet :
       pure (.ty .bottom) := by
   unfold tmeet
   simp only [simpleInferenceLattice, disjPS]
-  rw [disj_intersect]
-  show (do if ← JuliaLean.C.egal 19 disjT.E.types .bottom someAny then _ else _ : CM LElt) = _
-  rw [disj_egal_some]; rfl
+  rw [disj_intersect]; rfl
 
 theorem disj_match :
     isArgtypeMatch 20 disjT.E simpleInferenceLattice disjPS (.ty longType) false = pure false := by rfl

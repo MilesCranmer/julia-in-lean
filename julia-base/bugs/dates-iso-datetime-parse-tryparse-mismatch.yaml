@@ -84,7 +84,8 @@ possible_fix: |
   digits (or call `tryparsenext_fraction(DatePart{'s'}(1, false), s, i, end_pos, 3)`) so the fast
   path matches `DatePart{'s'}` and `tryparse(DateTime, s)`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66169, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia "tryparse" "DateTime" "parse" OR "ISODateTimeFormat" "tryparsenext_fraction"'
     - 'JuliaLang/julia "DateTime" "microsecond" OR "nanosecond" "tryparse" OR "parse" "trailing zero"'

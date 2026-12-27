@@ -70,7 +70,8 @@ possible_fix: |
   resize/reallocate Aslice when its axes changed, or disable reuse once
   axes(Aslice) != expected_axes).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66163, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --search "mapslices pop!"'
     - 'gh issue list -R JuliaLang/julia --state all --search "mapslices push!"'

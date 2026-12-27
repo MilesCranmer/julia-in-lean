@@ -72,3 +72,9 @@ current:
             r += 1
             r < 4 && @goto again
     REPRODUCED linear-ir-label-in-finally
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    f() = 4
+    NOT REPRODUCED linear-ir-label-in-finally

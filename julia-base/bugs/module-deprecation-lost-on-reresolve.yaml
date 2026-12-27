@@ -99,3 +99,14 @@ lean:
   property: JuliaLean.Proofs.src.module_c.UsingKeepsDeprecation
   theorem: JuliaLean.Proofs.src.module_c.usingKeepsDeprecation_refuted
 covers: [module-asserts-hold]
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    deprecated before `using Other`: true
+    deprecated after `using Other`:  false
+    Pkg.old_name = 42
+    WARNING: Imported binding Owner.future_name was undeclared at import time during import to Importer.
+    deprecated before `import Owner: future_name`: true
+    deprecated after `import Owner: future_name`:  false
+    REPRODUCED module-deprecation-lost-on-reresolve

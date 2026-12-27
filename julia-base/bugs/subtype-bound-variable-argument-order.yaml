@@ -1,0 +1,78 @@
+id: subtype-bound-variable-argument-order
+title: "`f(::Vector{Vector{<:V}}, ::Vector{V}) where V` has no method for `V = Vector{<:Real}`, with the arguments swapped it has"
+priority: P2
+kind: wrong-exception
+area: Types
+files: [src/subtype.c]
+functions: ["subtype", "subtype_unionall", "var_lt"]
+summary: |
+  A signature that uses `<:V` before `V` does not match when `V` is a type with its own variable, such as
+  `Vector{<:Real}`. The call throws a `MethodError`. The same method with its two arguments swapped is
+  called without an error. The same happens to a struct with the fields `types::Vector{Type{<:V}}` and
+  `values::Vector{V}`, and to `Dict{Type{<:V},V}`.
+likelihood: |
+  Medium. It needs a parametric container that holds `<:V` before `V`, and an abstract `V` with a free
+  parameter (`Vector{<:Real}`, `AbstractArray{<:Any,2}`). Plain abstract types such as `Real` work.
+maybe_intended: ""
+reproducer: |
+  f(xs::Vector{Vector{<:V}}, x::Vector{V}) where V = V
+  f(Vector{<:Vector{<:Real}}[], Vector{<:Real}[])
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    g(x, xs) = Vector{<:Real}
+    f(xs, x) = MethodError
+    Registry of Vector{<:Real}: MethodError
+    Registry of Real: Registry{Real}
+    REPRODUCED subtype-bound-variable-argument-order
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    g(x, xs) = Vector{<:Real}
+    f(xs, x) = MethodError
+    Registry of Vector{<:Real}: MethodError
+    Registry of Real: Registry{Real}
+    REPRODUCED subtype-bound-variable-argument-order
+reproduced: {release: true, nightly: true}
+expected: |
+  `V = Vector{<:Real}` matches both arguments, so `f(xs, x)` returns it, as `g(x, xs)` does.
+promised_by: |
+  doc/src/manual/methods.md (a method applies when the argument types are a subtype of its signature).
+  Which variable is met first must not change that.
+cause: |
+  To check `S <: Vector{T} where T<:Real` for the variable `S <: V` of the left side, `subtype` opens the
+  UnionAll on the right first (`subtype_unionall`), and then replaces `S` by its bound `V`. `var_lt` then
+  records `Vector{T}` for this one inner `T` as the bound of `V`, and not `Vector{<:Real}`. The later
+  comparison of `V` with `Vector{<:Real}` fails. On MASTER and NEXT it works when both arguments hold the
+  same type object, because of a pointer shortcut, so the answer depends on object identity too.
+possible_fix: |
+  When the upper bound of the left variable is a variable of the right side, compare that variable with the
+  whole UnionAll before it is opened.
+duplicates:
+  issues: []
+  queries: ["typevar bound UnionAll MethodError Vector{<:V}", "subtype UnionAll existential typevar bound inner", "MethodError where V Vector{Vector{<:V}}", "same type parameter covariant invariant UnionAll no method matching", "subtyping argument order", "Vector{Vector{<:V}}", "Dict{Type{<:V},V} MethodError"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by a random search over types from ordinary code. No matching commit was found on the refs/keno
+    branches; fb1e31325f (undo bound changes when the first of two checks fails) is related.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    g(x, xs) = Vector{<:Real}
+    f(xs, x) = MethodError
+    Registry of Vector{<:Real}: MethodError
+    Registry of Real: Registry{Real}
+    REPRODUCED subtype-bound-variable-argument-order
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    g(x, xs) = Vector{<:Real}
+    f(xs, x) = MethodError
+    Registry of Vector{<:Real}: MethodError
+    Registry of Real: Registry{Real}
+    REPRODUCED subtype-bound-variable-argument-order

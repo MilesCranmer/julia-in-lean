@@ -90,7 +90,8 @@ possible_fix: |
   sample (avoiding `root.overhead += 1` before the first sample) and run the same finalization
   both before skipping a filtered-out block and after the loop terminates.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66166, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia Profile parse_flat OR "overhead" OR "flat_count"'
     - 'JuliaLang/julia Profile.print overhead OR parse_flat OR flat_count'

@@ -69,7 +69,8 @@ possible_fix: |
   ```
   (or construct the case-insensitive regex via `r""i * string`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66167, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia apropos "\\Q" OR "\\E"'
     - 'JuliaLang/julia apropos'

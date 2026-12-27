@@ -64,7 +64,8 @@ possible_fix: |
   `stdlib/Printf/src/Printf.jl:116`, and report `f[pos-1]` (the full `Char` at `pos - 1`, guarded
   with `isvalid`) instead of `Char(b)` at `Printf.jl:241`.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66165, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia InvalidFormatStringError"
     - "JuliaLang/julia Printf %a underflow OR Printf p-1 OR Printf InvalidFormatStringError StringIndexError"

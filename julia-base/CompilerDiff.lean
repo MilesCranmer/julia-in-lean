@@ -18,6 +18,7 @@ import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
 import JuliaLean.src.module_c
 import JuliaLean.src.gf_cache_c
+import JuliaLean.src.gf_invalidation_c
 import JuliaLean.Compiler.src.ssair.IncrementalCompact
 import JuliaLean.Compiler.src.ssair.passes
 import JuliaLean.Compiler.src.ssair.passes.Mutable
@@ -1266,6 +1267,80 @@ def typemapCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String Out
   | .ok (o, _) => return o
   | .error e => return classifyC e
 
+/-- The cases of `difftest/compiler/methodseq.jl`: a sequence of steps on one method table and the
+compiled code that depends on it (`src/gf.c`). A lookup prints its result. Each insertion and
+deletion prints the state of every method, `CodeInstance` and `MethodInstance`. Methods and
+instances are written as their position in order of creation, and worlds as the number of changes
+to the table so far. -/
+def methodSeqCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String Outcome := do
+  let T := E.types
+  let ops := gfOps n T
+  let nat (j : Json) (k : String) : Except String Nat := do (← getK j k).getNat?
+  let world (w : Nat) : Json := if w == worldMax then Json.str "max" else Lean.toJson (w - 1)
+  let bad {α : Type} (e : Except String α) : CM α := match e with
+    | .ok a => pure a
+    | .error e => throw s!"unmodelled: {e}"
+  let edge (e : Json) : Except String (List CallEdge) := do
+    let ty (k : String) := do decodeVal (← getK e k)
+    match ← (← getK e "k").getStr? with
+    | "ambig" => return [.possiblyAmbiguous]
+    | "count" => return [.count (← (← getK e "n").getInt?), .sig (← ty "s")]
+    | "invoke" => return [.sig (← ty "s"), .mi (← nat e "i")]
+    | "missing" => return [.sig (← ty "s"), .table]
+    | "mi" => return [.mi (← nat e "i")]
+    | "ci" => return [.ci (← nat e "i")]
+    | k => throw s!"unknown edge {k}"
+  let steps ← (← getK j "steps").getArr?
+  let run : CM Outcome := do
+    let mut mt : MethodTable := {}
+    let mut st : InvState := {}
+    let mut out : Array Json := #[]
+    for s in steps do
+      let kind ← bad do (← getK s "t").getStr?
+      match kind with
+      | "look" =>
+        let q ← bad do decodeVal (← getK s "q")
+        let lim ← bad do (← getK s "lim").getInt?
+        let amb ← bad (getBool s "amb")
+        let w ← bad (nat s "w")
+        let ((ms?, lo, hi, ambig), st') ← matchingMethodsCaching n T ops mt st q lim amb (w + 1)
+          (← bad (getBool s "dt"))
+        st := st'
+        out := out.push <| match ms? with
+          | none => Json.arr #[Json.null, world lo, world hi]
+          | some ms => Json.arr <| #[Json.bool ambig, world lo, world hi] ++
+              (ms.map fun m => Lean.toJson [m.method.uid, if m.fullyCovers then 1 else 0]).toArray
+        out := out.push (Lean.toJson (st.mis.map (·.dispatchStatus)))
+      | "caller" =>
+        let mis ← bad do (← (← getK s "mis").getArr?).toList.mapM fun m => do
+          let uid ← (← getK m "m").getInt?
+          return ({ method := if uid < 0 then none else some uid.toNat
+                    defSig := ← decodeVal (← getK m "d"), specTypes := ← decodeVal (← getK m "s")
+                    dispatchStatus := ← nat m "st" } : MethInst)
+        let edges ← bad do return (← (← (← getK s "edges").getArr?).toList.mapM edge).flatten
+        let mi ← bad (nat s "mi")
+        let ci := st.cis.size
+        st := { st with mis := st.mis ++ mis.toArray, cis := st.cis.push { mi := mi, edges := edges } }
+        st := storeBackedges st ci edges
+      | "latest" =>
+        let mi ← bad (nat s "mi")
+        st := { st with mis := st.mis.modify mi fun m => { m with dispatchStatus := methodSigLatestOnly } }
+      | _ =>
+        if kind == "def" then
+          let sig ← bad do decodeVal (← getK s "sig")
+          (mt, st) ← insertInvalidating n T ops mt st { sig := sig }
+        else
+          let m ← bad (nat s "m")
+          (mt, st) ← disableInvalidating n T ops mt st mt.methods[m]!
+        out := out.push <| Json.arr #[
+          Json.arr (mt.methods.map fun m => Lean.toJson (m.dispatchStatus :: m.interferences)),
+          Json.arr (st.cis.map fun c => world c.maxWorld),
+          Lean.toJson (st.mis.map (·.dispatchStatus))]
+    return .json (Json.arr out)
+  match run.run next with
+  | .ok (o, _) => return o
+  | .error e => return classifyC e
+
 /-- The cases of `difftest/compiler/dispatchcache.jl` (the dispatch caches of `src/gf.c`).
 `gc.sig` compares the signature of `jl_normalize_to_compilable_sig` and what `jl_isa_compileable_sig`
 says of it; `gc.ok` only the latter, for any signature. `gc.seq` inserts methods, then deletes methods
@@ -1413,6 +1488,7 @@ def runCase (E : CEnv) (j : Json) : Except String (Outcome × Outcome) := do
       else if op.startsWith "gf." then methodCase E fuel j next
       else if op.startsWith "tm." then typemapCase E fuel j next
       else if op.startsWith "gc." then cacheCase E fuel j next
+      else if op == "gfs.seq" then methodSeqCase E fuel j next
       else if op.startsWith "inl." then InlDiff.inliningCase op args
       else typelimitsCase E n L op args next
   return (got, exp)

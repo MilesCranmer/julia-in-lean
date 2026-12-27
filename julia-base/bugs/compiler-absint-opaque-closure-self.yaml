@@ -60,3 +60,10 @@ current:
     infer_return_type(f, (Any,)) = Nothing
     f(1) === nothing: true   (expected false)
     REPRODUCED compiler-absint-opaque-closure-self
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    infer_return_type(f, (Any,)) = Nothing
+    f(1) === nothing: true   (expected false)
+    REPRODUCED compiler-absint-opaque-closure-self

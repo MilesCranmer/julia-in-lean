@@ -68,3 +68,9 @@ current:
   output: |
     child printed "22\n" and was still compiling after 40 s
     REPRODUCED compiler-irinterp-terminates
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    child printed "22\n22\n" and ended
+    NOT REPRODUCED compiler-irinterp-terminates

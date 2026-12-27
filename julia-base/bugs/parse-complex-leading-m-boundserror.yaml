@@ -69,7 +69,8 @@ possible_fix: |
   Guard the lookup with `if iᵢ < i || s[iᵢ] != 'i'` (or `if iᵢ < firstindex(s) || s[iᵢ] != 'i'`)
   before indexing `s[iᵢ]` in base/parse.jl:306.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66160, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia tryparse Complex BoundsError"
     - 'JuliaLang/julia parse Complex "m" BoundsError'
