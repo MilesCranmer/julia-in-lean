@@ -91,80 +91,92 @@ theorem forRange (n : Nat) (init : σ) (f : Nat → σ → CM (ForInStep σ)) (I
 
 end PostC
 
-/-- An environment without type variables. -/
-def NoVars (e : StEnv) : Prop := e.vars = #[] ∧ e.typevars = []
+/-- If `m` answers from the environment `e`, its answer and the new environment satisfy `P`. -/
+def PostE {α : Type} (e : StEnv) (m : STM α) (P : α → StEnv → Prop) : Prop :=
+  PostC (m e) fun p => P p.1 p.2
 
-def PostS {α : Type} (m : STM α) (P : α → Prop) : Prop :=
-  ∀ e, NoVars e → PostC (m e) fun p => NoVars p.2 ∧ P p.1
+def StepE {σ : Type} (I Q : σ → StEnv → Prop) : ForInStep σ → StEnv → Prop
+  | .yield b, e => I b e
+  | .done b, e => Q b e
 
-namespace PostS
-variable {α β σ : Type}
+namespace PostE
+variable {α β σ : Type} {e : StEnv}
 
-theorem pure {a : α} {P : α → Prop} (h : P a) : PostS (pure a) P :=
-  fun _ he => PostC.pure ⟨he, h⟩
+theorem pure {a : α} {P : α → StEnv → Prop} (h : P a e) : PostE e (pure a) P := PostC.pure h
 
-theorem lift {m : CM α} {P : α → Prop} (h : PostC m P) : PostS (liftM m) P := by
-  intro e he
+theorem lift {m : CM α} {P : α → Prop} (h : PostC m P) :
+    PostE e (liftM m) fun a e' => P a ∧ e' = e := by
   change PostC (m >>= fun a => Pure.pure (a, e)) _
-  exact PostC.bind h fun a ha => PostC.pure (P := fun p : α × StEnv => NoVars p.2 ∧ P p.1) ⟨he, ha⟩
+  exact PostC.bind h fun a ha => PostC.pure (P := fun p : α × StEnv => P p.1 ∧ p.2 = e) ⟨ha, rfl⟩
 
-theorem error {e : String} {P : α → Prop} : PostS (throw e : STM α) P := by
-  intro e _ s r s' h
+theorem error {s : String} {P : α → StEnv → Prop} : PostE e (throw s : STM α) P := by
+  intro s r s' h
   cases h
 
-theorem budget {P : α → Prop} : PostS (liftM (outOfBudget : CM α)) P := lift PostC.budget
+theorem budget {P : α → StEnv → Prop} : PostE e (liftM (outOfBudget : CM α)) P :=
+  PostC.mono (lift (P := fun _ => False) PostC.budget) fun _ h => h.1.elim
 
-theorem bind {m : STM α} {f : α → STM β} {P : α → Prop} {Q : β → Prop} (hm : PostS m P)
-    (hf : ∀ a, P a → PostS (f a) Q) : PostS (m >>= f) Q :=
-  fun e he => PostC.bind (hm e he) fun p hp => hf p.1 hp.2 p.2 hp.1
+theorem bind {m : STM α} {f : α → STM β} {P : α → StEnv → Prop} {Q : β → StEnv → Prop}
+    (hm : PostE e m P) (hf : ∀ a e', P a e' → PostE e' (f a) Q) : PostE e (m >>= f) Q :=
+  PostC.bind hm fun p hp => hf p.1 p.2 hp
 
-theorem mono {m : STM α} {P Q : α → Prop} (h : PostS m P) (hpq : ∀ a, P a → Q a) : PostS m Q :=
-  fun e he => (h e he).mono fun p hp => ⟨hp.1, hpq p.1 hp.2⟩
+theorem bindLift {m : CM α} {f : α → STM β} {P : α → Prop} {Q : β → StEnv → Prop}
+    (hm : PostC m P) (hf : ∀ a, P a → PostE e (f a) Q) : PostE e (liftM m >>= f) Q :=
+  bind (lift hm) fun a _ h => h.2 ▸ hf a h.1
 
-theorem get : PostS (MonadState.get : STM StEnv) NoVars := fun _ he => PostC.pure ⟨he, he⟩
+theorem ret {a : α} {f : α → STM β} {Q : β → StEnv → Prop} (h : PostE e (f a) Q) :
+    PostE e (Pure.pure a >>= f) Q := h
 
-theorem modify {f : StEnv → StEnv} {P : Unit → Prop} (hf : ∀ e, NoVars e → NoVars (f e)) (h : P ()) :
-    PostS (_root_.modify f : STM Unit) P := fun e he => PostC.pure ⟨hf e he, h⟩
+theorem get {f : StEnv → STM β} {Q : β → StEnv → Prop} (h : PostE e (f e) Q) :
+    PostE e (MonadState.get >>= f) Q := h
 
-theorem ite {c : Prop} [Decidable c] {a b : STM α} {P : α → Prop} (ha : c → PostS a P)
-    (hb : ¬c → PostS b P) : PostS (if c then a else b) P := by
+theorem modify {g : StEnv → StEnv} {f : Unit → STM β} {Q : β → StEnv → Prop}
+    (h : PostE (g e) (f ()) Q) : PostE e (_root_.modify g >>= f) Q := h
+
+theorem mono {m : STM α} {P Q : α → StEnv → Prop} (h : PostE e m P) (hpq : ∀ a e, P a e → Q a e) :
+    PostE e m Q := PostC.mono h fun p hp => hpq p.1 p.2 hp
+
+theorem ite {c : Prop} [Decidable c] {a b : STM α} {P : α → StEnv → Prop} (ha : c → PostE e a P)
+    (hb : ¬c → PostE e b P) : PostE e (if c then a else b) P := by
   split
   · exact ha ‹_›
   · exact hb ‹_›
 
-theorem forList (l : List β) (k : Nat) (init : σ) (f : β → σ → STM (ForInStep σ)) (I : Nat → σ → Prop)
-    (Q : σ → Prop) (h0 : I k init)
-    (step : ∀ i (hi : i < l.length) b, I (k + i) b → PostS (f l[i] b) (StepPost (I (k + i + 1)) Q))
-    (last : ∀ b, I (k + l.length) b → Q b) : PostS (forIn l init f) Q := by
-  induction l generalizing k init with
-  | nil => exact PostS.pure (last init h0)
+theorem forList (l : List β) (k : Nat) (init : σ) (f : β → σ → STM (ForInStep σ))
+    (I : Nat → σ → StEnv → Prop) (Q : σ → StEnv → Prop) (h0 : I k init e)
+    (step : ∀ i (hi : i < l.length) b e, I (k + i) b e →
+      PostE e (f l[i] b) (StepE (I (k + i + 1)) Q))
+    (last : ∀ b e, I (k + l.length) b e → Q b e) : PostE e (forIn l init f) Q := by
+  induction l generalizing k init e with
+  | nil => exact pure (last init e h0)
   | cons x xs ih =>
     rw [List.forIn_cons]
-    refine bind (step 0 (by simp) init h0) ?_
-    intro r hr
+    refine bind (step 0 (by simp) init e h0) ?_
+    intro r e' hr
     cases r with
-    | done b => exact PostS.pure hr
+    | done b => exact pure hr
     | yield b =>
       refine ih (k + 1) b hr ?_ ?_
-      · intro i hi b' hb'
-        have := step (i + 1) (by simp; omega) b' (by simpa [Nat.add_assoc, Nat.add_comm 1 i] using hb')
+      · intro i hi b' e' hb'
+        have := step (i + 1) (by simp; omega) b' e' (by simpa [Nat.add_assoc, Nat.add_comm 1 i] using hb')
         simpa [Nat.add_assoc, Nat.add_comm 1 i] using this
-      · intro b' hb'
-        exact last b' (by simpa [Nat.add_assoc, Nat.add_comm 1] using hb')
+      · intro b' e' hb'
+        exact last b' e' (by simpa [Nat.add_assoc, Nat.add_comm 1] using hb')
 
-theorem forRange (n : Nat) (init : σ) (f : Nat → σ → STM (ForInStep σ)) (I : Nat → σ → Prop)
-    (Q : σ → Prop) (h0 : I 0 init)
-    (step : ∀ i, i < n → ∀ b, I i b → PostS (f i b) (StepPost (I (i + 1)) Q))
-    (last : ∀ b, I n b → Q b) : PostS (forIn [:n] init f) Q := by
+/-- A loop `for i in [0:n]`. -/
+theorem forRange (n : Nat) (init : σ) (f : Nat → σ → STM (ForInStep σ)) (I : Nat → σ → StEnv → Prop)
+    (Q : σ → StEnv → Prop) (h0 : I 0 init e)
+    (step : ∀ i, i < n → ∀ b e, I i b e → PostE e (f i b) (StepE (I (i + 1)) Q))
+    (last : ∀ b e, I n b e → Q b e) : PostE e (forIn [:n] init f) Q := by
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
   refine forList _ 0 init f I Q h0 ?_ ?_
-  · intro i hi b hb
+  · intro i hi b e hb
     simp [Std.Legacy.Range.size] at hi
-    have := step i hi b (by simpa using hb)
+    have := step i hi b e (by simpa using hb)
     simpa using this
-  · intro b hb
-    exact last b (by simpa [Std.Legacy.Range.size] using hb)
+  · intro b e hb
+    exact last b e (by simpa [Std.Legacy.Range.size] using hb)
 
-end PostS
+end PostE
 
 end JuliaLean.Proofs.src.subtype

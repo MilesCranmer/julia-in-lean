@@ -15,13 +15,13 @@ open JuliaLean.C
 
 def tuple (ps : List Val) : Val := .datatype tupleName ps
 
-/-- A ground type or parameter, with as many parameters as its type name has. -/
+/-- A ground type or parameter. Its type names are declared, and have as many parameters as declared. -/
 inductive Ground (T : Types) : Val → Prop
   | bottom : Ground T .bottom
   | long (n : Int) : Ground T (.long n)
   | symbol (s : String) : Ground T (.symbol s)
   | data (name : String) (ps : List Val)
-      (arity : name = tupleName ∨ ∀ tn, T.names.find? name = some tn →
+      (arity : name = tupleName ∨ ∃ tn, T.names.find? name = some tn ∧
         ps.length = (wrapperVars tn.wrapper).length)
       (params : ∀ p ∈ ps, Ground T p) : Ground T (.datatype name ps)
 

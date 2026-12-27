@@ -402,7 +402,8 @@ theorem obviousSubtype_ground (D : Declared T sup) (n : Nat) : ∀ {x y : Val}, 
               · by_cases hw : tn.wrapper.isUnionall = true
                 · exact (obvious_wrapper hw gy hy' n).mono fun r h h' => absurd h' h
                 · have hw := D.wrapper na tn htn (by simpa using hw)
-                  have := (ara.resolve_left ht) tn htn
+                  obtain ⟨tn', htn', this⟩ := ara.resolve_left ht
+                  cases htn.symm.trans htn'
                   rw [hw] at this ⊢
                   cases ps with
                   | nil => exact (ih gx gy).mono fun r h h' => (h true h').1 rfl
