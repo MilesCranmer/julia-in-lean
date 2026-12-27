@@ -19,6 +19,8 @@
 # Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
 #   seeds 1, 2, 3, 25000 cases each: AGREE 25000/25000, 24999/24999, 25000/25000
 #     (TYPECACHE 0, 2, 0; SWITCH 3, 1, 2; NOLAYOUT 0, 1, 0, not answered)
+#   after the loop change in subtype_c, seeds 11, 12, 25000 cases each: AGREE 24999/24999 each
+#     (TYPECACHE 1, 0; SWITCH 3, 0; NOLAYOUT 1, 1, not answered)
 
 include(joinpath(@__DIR__, "subtype.jl"))
 
