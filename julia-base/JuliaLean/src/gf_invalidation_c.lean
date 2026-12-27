@@ -9,8 +9,8 @@ which `MethodInstance`s lose `METHOD_SIG_LATEST_ONLY`.
 A `MethodInstance` or `CodeInstance` is an index into an array of `InvState`. The backedge arrays
 are lists without the deleted slots that C leaves in place until it compacts them.
 
-Left out: the dispatch caches (`mt->cache`, with its guard signatures) and the setting of
-`METHOD_SIG_LATEST_ONLY` by them, binding backedges, the
+Left out: the dispatch caches (`mt->cache`, with its guard signatures), except that a lookup
+sets `METHOD_SIG_LATEST_ONLY` when it adds to them, binding backedges, the
 invalidation log, `unspecialized`, the image records (`replaying`, `deferred`), and locks. Missing
 backedges are one list: C keys them by the top type name of the signature, only to skip entries
 that cannot intersect.
@@ -678,6 +678,90 @@ def disableInvalidating (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (
   let mt' ← jlMethodTableDisable n mt method
   let st ← jlMethodTableInvalidate n T ops mt' st method mt.worldCounter (some entry)
   return (mt', st)
+
+/-- The part of `cache_insert` that sets `METHOD_SIG_LATEST_ONLY`: a lookup of the dispatch tuple
+`cachett` in some world found only `definition`, valid from `minValid`, and its result goes into the
+dispatch cache for `newmeth`. `guards` is the number of guard signatures. No world is added
+meanwhile.
+
+Julia source: src/gf.c:1706-1753 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+static void cache_insert(
+        jl_methcache_t *mc, _Atomic(jl_typemap_t*) *cache, jl_value_t *parent JL_PROPAGATES_ROOT,
+        jl_method_t *definition,
+        size_t min_valid, size_t max_valid, size_t current_world,
+        jl_tupletype_t *cachett,
+        jl_svec_t *guardsigs,
+        jl_method_instance_t *newmeth,
+        int offs) JL_CANSAFEPOINT
+{
+    // exact-dispatch lookups (`jl_typemap_entry_assoc_exact`) require datatype sigs
+    assert(jl_is_datatype(cachett));
+    int unconstrained_max = max_valid == ~(size_t)0;
+    if (max_valid > current_world)
+        max_valid = current_world;
+    jl_typemap_entry_t *newentry = NULL;
+    JL_GC_PUSH1(&newentry);
+    newentry = jl_typemap_alloc(cachett, guardsigs, (jl_value_t*)newmeth, min_valid, max_valid);
+    jl_typemap_insert(cache, parent, newentry, offs);
+    if (mc) {
+        jl_method_cache_inserted();
+        JL_UNLOCK(&mc->writelock); // before acquiring world_counter_lock
+
+        // Only set METHOD_SIG_LATEST_ONLY on method instance if the method-level fact
+        // (an empty interference set) does not already cover it, no guards are required,
+        // and min_valid == primary_world
+        int should_set_dispatch_status = jl_atomic_load_relaxed(&definition->interferences)->length != 0 &&
+            (jl_value_t*)cachett == newmeth->specTypes && jl_svec_len(guardsigs) == 0 &&
+            min_valid == jl_atomic_load_relaxed(&definition->primary_world) &&
+            !(jl_atomic_load_relaxed(&newmeth->dispatch_status) & METHOD_SIG_LATEST_ONLY);
+
+        // Combined trylock for both dispatch_status setting and max_world restoration
+        if ((should_set_dispatch_status || unconstrained_max) &&
+            jl_atomic_load_relaxed(&jl_world_counter) == current_world) {
+            JL_LOCK(&world_counter_lock);
+            if (jl_atomic_load_relaxed(&jl_world_counter) == current_world) {
+                if (should_set_dispatch_status) {
+                    jl_atomic_store_relaxed(&newmeth->dispatch_status, METHOD_SIG_LATEST_ONLY);
+                }
+                if (unconstrained_max) {
+                    jl_atomic_store_relaxed(&newentry->max_world, ~(size_t)0);
+                }
+            }
+            JL_UNLOCK(&world_counter_lock);
+        }
+    }
+
+    JL_GC_POP();
+}
+```
+-/
+def cacheInsertStatus (definition : Method) (newmeth : MethInst) (cachett : Val) (minValid : Nat)
+    (guards : Nat := 0) : MethInst :=
+  let shouldSetDispatchStatus := !definition.interferences.isEmpty &&
+    cachett == newmeth.specTypes && guards == 0 &&
+    minValid == definition.primaryWorld &&
+    newmeth.dispatchStatus &&& methodSigLatestOnly == 0
+  if shouldSetDispatchStatus then { newmeth with dispatchStatus := methodSigLatestOnly } else newmeth
+
+/-- `jl_matching_methods` with the cache insertion at the end of `ml_matches` (`src/gf.c:6231-6246`):
+when the call type is a dispatch tuple with one match and no ambiguity, the MethodInstance `mi` of
+that match goes through `cache_insert`. The dispatch cache is empty before. With `lim = 0` C can
+add to the cache and then return no list, which is left out here. -/
+def matchingMethodsCaching (n : Nat) (T : Types) (ops : GfOps) (mt : MethodTable) (st : InvState)
+    (types : Val) (lim : Int) (includeAmbiguous : Bool) (world : Nat) (isdispatchtuple : Bool) :
+    CM ((Option (List MethodMatch) × Nat × Nat × Bool) × InvState) := do
+  let r ← jlMatchingMethods n T ops types mt lim includeAmbiguous world 0 worldMax
+  match r with
+  | (some [m], lo, _, false) =>
+    if isdispatchtuple then
+      let mis := st.mis.map fun mi =>
+        if mi.method == some m.method.uid && mi.specTypes == types then
+          cacheInsertStatus m.method mi types lo
+        else mi
+      return (r, { st with mis := mis })
+    return (r, st)
+  | _ => return (r, st)
 
 /-- Add the backedges of a new caller, as `store_backedges` (`Compiler/src/typeinfer.jl`) does with
 `ForwardToBackedgeIterator` (`Compiler/src/typeinfer.jl:930-982`). -/

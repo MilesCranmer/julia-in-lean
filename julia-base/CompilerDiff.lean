@@ -1262,12 +1262,14 @@ def methodSeqCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String O
         let lim ← bad do (← getK s "lim").getInt?
         let amb ← bad (getBool s "amb")
         let w ← bad (nat s "w")
-        let (ms?, lo, hi, ambig) ← jlMatchingMethods n T ops q mt lim amb (w + 1) 0 worldMax
-        -- C leaves `ambig` alone when it gives up on the limit
+        let ((ms?, lo, hi, ambig), st') ← matchingMethodsCaching n T ops mt st q lim amb (w + 1)
+          (← bad (getBool s "dt"))
+        st := st'
         out := out.push <| match ms? with
           | none => Json.arr #[Json.null, world lo, world hi]
           | some ms => Json.arr <| #[Json.bool ambig, world lo, world hi] ++
               (ms.map fun m => Lean.toJson [m.method.uid, if m.fullyCovers then 1 else 0]).toArray
+        out := out.push (Lean.toJson (st.mis.map (·.dispatchStatus)))
       | "caller" =>
         let mis ← bad do (← (← getK s "mis").getArr?).toList.mapM fun m => do
           let uid ← (← getK m "m").getInt?

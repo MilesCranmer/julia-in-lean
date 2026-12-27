@@ -386,6 +386,7 @@ import JuliaLean.Proofs.Compiler.src.ssair.slot2ssa
 import JuliaLean.Proofs.Compiler.src.typeutils
 import JuliaLean.Proofs.src.module_c
 import JuliaLean.Proofs.src.subtype
+import JuliaLean.Proofs.src.gf_c
 import JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis
 import JuliaLean.Proofs.Compiler.src.inferenceresult
 import JuliaLean.Proofs.Compiler.src.inferenceresult.Exact
@@ -1402,6 +1403,7 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.Compiler.src.typeutils.entries
     ++ JuliaLean.Proofs.src.module_c.entries
     ++ JuliaLean.Proofs.src.subtype.entries
+    ++ JuliaLean.Proofs.src.gf.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis.entries
     ++ JuliaLean.Proofs.Compiler.src.inferenceresult.entries
     ++ JuliaLean.Proofs.Compiler.src.inferenceresult.exactEntries

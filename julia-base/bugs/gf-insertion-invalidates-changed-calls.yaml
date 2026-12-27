@@ -1,0 +1,82 @@
+id: gf-insertion-invalidates-changed-calls
+title: "Defining a method that makes a compiled call ambiguous may not invalidate it: old result, or \"Unreachable reached\""
+priority: P1
+kind: crash
+area: Dispatch
+files: [src/gf.c]
+functions: ["is_replacing", "_invalidate_dispatch_backedges"]
+summary: |
+  A new method makes an existing call ambiguous, but compiled callers and the dispatch cache keep
+  the old method. This happens if a third method also applies to the call and loses to the old
+  one: an older definition with the same signature (a redefinition is enough), or a less specific
+  method that beats the new one. If inference then searches the table for a new caller, it finds
+  no method and emits `unreachable`, while the call at run time still reaches the old method. The
+  process dies with "Unreachable reached" (illegal instruction).
+likelihood: |
+  Low to medium. The program has to define an ambiguous method after the call ran, so it is wrong
+  already, but it should get a MethodError. Redefining methods is normal with Revise or in the
+  REPL. The crash needs a caller for which inference uses a wider signature than the call, such as
+  one that splats its arguments.
+maybe_intended: ""
+reproducer: |
+  g(::Any, ::Int) = 1
+  g(::Any, ::Int) = 2
+  g(1, 1)
+  g(::Int, ::Any) = 3
+  r(f, args...) = f(args...)
+  r(g, 1, 1)
+output:
+  release: |
+    JULIA 1.13.4
+    redefined: compiled caller and dispatch give (2, 2), after drop_all_caches (2, 2)
+    beaten:    compiled caller and dispatch give (2, 2), after drop_all_caches (2, 2)
+    new caller: exit code 0, signal 4: Unreachable reached at 0x...
+    wrong answers: false and false
+    REPRODUCED gf-insertion-invalidates-changed-calls
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    redefined: compiled caller and dispatch give (2, 2), after drop_all_caches ("MethodError", "MethodError")
+    beaten:    compiled caller and dispatch give (2, 2), after drop_all_caches ("MethodError", "MethodError")
+    new caller: exit code 0, signal 4: Unreachable reached at 0x...
+    wrong answers: true and true
+    REPRODUCED gf-insertion-invalidates-changed-calls
+reproduced: {release: true, nightly: true}
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    JULIA 1.15.0-DEV.3242 COMMIT b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    redefined: compiled caller and dispatch give (2, 2), after drop_all_caches ("MethodError", "MethodError")
+    beaten:    compiled caller and dispatch give (2, 2), after drop_all_caches ("MethodError", "MethodError")
+    new caller: exit code 0, signal 4: Unreachable reached at 0x...
+    wrong answers: true and true
+    REPRODUCED gf-insertion-invalidates-changed-calls
+expected: |
+  A MethodError for the ambiguous call, from old and new callers.
+promised_by: |
+  doc/src/manual/methods.md: a call with no most specific method is an ambiguity, and Julia raises
+  a MethodError. A control without the redefinition gives the MethodError.
+cause: |
+  is_replacing (src/gf.c:2435-2457 @ 66a914b83c9) looks at every other method m2 in the table that
+  applies to the call. It returns 0 if m2 beats the new method, or if m2 is not less specific than
+  the old winner m. It does not ask whether m beats m2. Replaced methods stay in the typemap, have
+  a signature equal to that of m, and so count as "not less specific".
+possible_fix: |
+  Skip every m2 that m beats, including older methods with an equal signature. The Lean theorem
+  replacingWithoutBeaten_proven shows for the algorithm that no changed call is then missed. Not
+  built or tested in Julia.
+duplicates:
+  issues:
+    - {number: 62396, state: closed, relation: related}
+    - {number: 64952, state: closed, relation: related}
+    - {number: 63224, state: closed, relation: related}
+  queries:
+    - "ambiguous invalidation"
+    - "Unreachable reached ambiguous"
+    - "stale ambiguous"
+    - "is_replacing ambig"
+    - "missing invalidation redefine"
+lean:
+  property: JuliaLean.Proofs.src.gf.InsertionInvalidatesChangedCalls
+  theorem: JuliaLean.Proofs.src.gf.insertionInvalidatesChangedCalls_refuted
+covers: [gf-insertion-invalidates-distinct]
