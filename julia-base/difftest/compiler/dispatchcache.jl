@@ -127,6 +127,14 @@ function write_with(io, s, id, op, arg, exp, extra)
     println(io, "{", extra, ",", SubString(lines[end], 2))
 end
 
+try_delete(m::Method) = try
+    Base.delete_method(m)
+    true
+catch e
+    e isa TypeError || rethrow()
+    false
+end
+
 function seq_case(g::Gen, s::Ser, id::Int, io::IO)
     rng = g.rng
     F = Core.eval(@__MODULE__, :(struct $(Symbol(:Callee, id)) end; $(Symbol(:Callee, id))))
@@ -139,7 +147,7 @@ function seq_case(g::Gen, s::Ser, id::Int, io::IO)
         m === nothing && continue
         mask!(g, m)
         # A redefined method is known to leave stale entries.
-        any(o -> o.sig == m.sig, ms) && return (foreach(Base.delete_method, push!(ms, m)); seq_case(g, s, id, io))
+        any(o -> o.sig == m.sig, ms) && return (foreach(try_delete, push!(ms, m)); seq_case(g, s, id, io))
         push!(ms, m)
     end
     isempty(ms) && return seq_case(g, s, id, io)
@@ -149,7 +157,13 @@ function seq_case(g::Gen, s::Ser, id::Int, io::IO)
     for _ in 1:rand(rng, 4:24)
         if length(alive) > 1 && rand(rng) < 0.06
             m = popat!(alive, rand(rng, eachindex(alive)))
-            Base.delete_method(m)
+            # Deleting can throw for a signature like Tuple{S,Vararg{S,S}}: see
+            # bugs/intersect-value-vararg-length-throws.yaml.
+            if !try_delete(m)
+                foreach(try_delete, alive)
+                tally("delete_method threw")
+                return seq_case(g, s, id, io)
+            end
             push!(steps, "{\"del\":$(uid[m])}"); push!(log, :del => uid[m])
             continue
         end
@@ -184,7 +198,7 @@ function seq_case(g::Gen, s::Ser, id::Int, io::IO)
         push!(steps, "{\"tt\":$(sval(s, tt)),\"cs\":$(sval(s, cs)),\"sh\":$shares}")
         push!(log, tt => (cs, shares))
     end
-    foreach(Base.delete_method, alive)
+    foreach(try_delete, alive)
     extra = "\"ms\":[" * join([sval(s, m.sig) for m in ms], ",") * "],\"st\":[" * join(steps, ",") * "]"
     exp = "{\"list\":[" * join(out, ",") * "]}"
     write_with(io, s, id, "gc.seq", sval(s, Tuple{}), exp, extra)
