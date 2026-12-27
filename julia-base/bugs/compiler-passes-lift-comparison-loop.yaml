@@ -51,7 +51,7 @@ possible_fix: |
   random programs that found the bug before.
 duplicates:
   issues:
-    - {number: 66143, state: open, relation: duplicate}
+    - {number: 66143, state: merged, relation: duplicate}
     - {number: 49882, state: merged, relation: related}
     - {number: 65458, state: merged, relation: related}
     - {number: 64183, state: closed, relation: related}

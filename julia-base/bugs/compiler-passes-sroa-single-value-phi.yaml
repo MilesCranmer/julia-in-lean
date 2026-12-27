@@ -40,7 +40,7 @@ possible_fix: |
   a local build. JuliaLang/julia#66144 makes the same change.
 duplicates:
   issues:
-    - {number: 66144, state: open, relation: duplicate}
+    - {number: 66144, state: merged, relation: duplicate}
     - {number: 54061, state: closed, relation: related}
   queries:
     - "NewSSAValue assertion"
