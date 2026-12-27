@@ -46,7 +46,8 @@ cause: |
   directly is widened to its kind.
 possible_fix: ""
 duplicates:
-  issues: 
+  issues:
+    - {number: 66177, state: open, relation: duplicate}
     - {number: 60989, state: merged, relation: related}
     - {number: 63345, state: open, relation: related}
   queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "typeintersect diagonal Type{T} Any"]

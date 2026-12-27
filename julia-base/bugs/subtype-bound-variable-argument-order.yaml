@@ -48,7 +48,8 @@ possible_fix: |
   When the upper bound of the left variable is a variable of the right side, compare that variable with the
   whole UnionAll before it is opened.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66177, state: open, relation: duplicate}
   queries: ["typevar bound UnionAll MethodError Vector{<:V}", "subtype UnionAll existential typevar bound inner", "MethodError where V Vector{Vector{<:V}}", "same type parameter covariant invariant UnionAll no method matching", "subtyping argument order", "Vector{Vector{<:V}}", "Dict{Type{<:V},V} MethodError"]
 lean:
   property: ""

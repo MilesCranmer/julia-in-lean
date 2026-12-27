@@ -48,7 +48,8 @@ possible_fix: |
   Intersect the union as a whole inside a `Vararg`. 64999f971c on the next branch does this for subtyping
   ("subtype: Compare a union in a `Vararg` as a whole"), but not for unions with variables.
 duplicates:
-  issues: 
+  issues:
+    - {number: 66177, state: open, relation: duplicate}
     - {number: 63345, state: open, relation: related}
     - {number: 62464, state: open, relation: related}
   queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "typeintersect Tuple Vararg Union order", "homogeneous tuple isa wrong Union Nothing Vararg", "Vararg Union{Nothing,T} intersection"]

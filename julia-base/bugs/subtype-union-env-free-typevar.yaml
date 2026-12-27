@@ -47,6 +47,7 @@ possible_fix: |
   Close the bound over the variables of the left side, or mark the parameter as undetermined, as for `x::T`.
 duplicates:
   issues:
+    - {number: 66177, state: open, relation: duplicate}
     - {number: 63845, state: merged, relation: related}
     - {number: 63844, state: closed, relation: related}
   queries: ["free typevar static parameter Union Nothing", "type intersection env unbound typevar Type{T}", "static parameter leaks TypeVar", "TypeEq static parameter wrong", "need_copy_to_mi_cache"]

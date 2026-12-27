@@ -60,7 +60,8 @@ cause: |
 possible_fix: |
   Do not set the lower bound for `Type{X}`. The result is then larger, which is allowed.
 duplicates:
-  issues: 
+  issues:
+    - {number: 66177, state: open, relation: duplicate}
     - {number: 62263, state: merged, relation: related}
     - {number: 60989, state: merged, relation: related}
     - {number: 62146, state: open, relation: related}
