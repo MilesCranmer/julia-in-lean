@@ -17,6 +17,7 @@ import JuliaLean.Compiler.src.ssair.inlining
 import JuliaLean.Compiler.src.inferencestate
 import JuliaLean.Compiler.src.ssair.tarjan
 import JuliaLean.src.module_c
+import JuliaLean.src.gf_cache_c
 import JuliaLean.Compiler.src.ssair.IncrementalCompact
 import JuliaLean.Compiler.src.ssair.passes
 import JuliaLean.Compiler.src.ssair.passes.Mutable
@@ -1265,6 +1266,72 @@ def typemapCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String Out
   | .ok (o, _) => return o
   | .error e => return classifyC e
 
+/-- The cases of `difftest/compiler/dispatchcache.jl` (the dispatch caches of `src/gf.c`).
+`gc.sig` compares the signature of `jl_normalize_to_compilable_sig` and what `jl_isa_compileable_sig`
+says of it; `gc.ok` only the latter, for any signature. `gc.seq` inserts methods, then deletes methods
+and makes calls in order. Each call gives the method that the cached lookup finds, the one that the
+uncached lookup finds, and the entry that serves the call afterwards. -/
+def cacheCase (E : CEnv) (n : Nat) (j : Json) (next : Nat) : Except String Outcome := do
+  let T := withBuiltinTypes E.types
+  let ops := gfOps n T
+  let op ← (← getK j "op").getStr?
+  let go (run : CM Outcome) : Except String Outcome :=
+    match run.run next with
+    | .ok (o, _) => return o
+    | .error e => return classifyC e
+  if op == "gc.seq" then
+    let sigs ← (← (← getK j "ms").getArr?).toList.mapM decodeVal
+    let steps ← (← (← getK j "st").getArr?).toList.mapM fun st => do
+      if hasK st "del" then return (Sum.inl (← getNat st "del") : Nat ⊕ (Val × Val × Bool))
+      return .inr (← decodeVal (← getK st "tt"), ← decodeVal (← getK st "cs"), ← getBool st "sh")
+    let uid (m? : Option Nat) : Outcome := match m? with
+      | some m => .val (.long m)
+      | none => .none_
+    go do
+      let mut mt : MethodTable := {}
+      for sig in sigs do
+        mt ← jlMethodTableInsert n T ops mt { sig := sig }
+      let mut c : GfCache.Cache := { mt, offs := 1 }
+      let mut out : List Outcome := []
+      for st in steps do
+        match st with
+        | .inl i => c ← GfCache.deleteMethod n c i
+        | .inr (tt, cs, shares) =>
+          let world := c.mt.worldCounter
+          let (found, c') ← GfCache.jlMtAssocByType n T ops c tt world
+          let (direct, lo, hi) ← jlGfInvokeLookupWorlds n T ops tt c.mt world 0 worldMax
+          c := c'
+          out := out ++ [uid found, uid (direct.map (·.method.uid))]
+          if let some m := found then
+            if shares && !c.origOnly.contains (m, cs) then
+              c ← GfCache.recacheMethod n T ops c tt m world lo hi cs cs
+            match ← GfCache.mtFindCacheEntry n T ops c tt world with
+            | some e => out := out ++ [uid e.func, .val e.sig, .val (.long e.guardsigs.length),
+                .bool (e.maxWorld == worldMax)]
+            | none => out := out ++ [.none_]
+      return .list out
+  else
+    let sig ← decodeVal (← getK j "sig")
+    let nargs ← getNat j "nargs"
+    let isva ← getBool j "isva"
+    let noSpec ← getNat j "nosp"
+    let calledMask ← getNat j "called"
+    let maxVarargs ← getNat j "maxva"
+    let info := GfCache.MethodInfo.mk sig nargs isva noSpec calledMask maxVarargs
+    let env ← (← (← getK j "env").getArr?).toList.mapM fun e => do
+      if hasK e "tv" then return GfCache.SParam.undetermined (← decodeVal (← getK e "tv"))
+      return .value (← decodeVal (← getK e "v"))
+    let heuristic ← getBool j "heur"
+    let tt ← decodeVal (← (← getK j "a").getArr?)[0]!
+    go do
+      if op == "gc.ok" then
+        return .bool (← GfCache.jlIsaCompileableSig n T ops tt env info heuristic)
+      let params? ← GfCache.jlCompilationSig n T ops tt.params env info
+      let res := match params? with
+        | some ps => Val.datatype tupleName ps
+        | none => tt
+      return .list [.val res, .bool (← GfCache.jlIsaCompileableSig n T ops res env info heuristic)]
+
 /-- Replace the parameters of the DataTypes in `got` by those of `exp` where the type cache may have
 returned an older type: `typekey_eq` (src/jltypes.c) accepts parameters that are `==` but not egal,
 except for `Type{T}` in a `Tuple`. Which type is older depends on the history of the process, which
@@ -1345,6 +1412,7 @@ def runCase (E : CEnv) (j : Json) : Except String (Outcome × Outcome) := do
       else if op.startsWith "ty." then subtypeCase E fuel op args next
       else if op.startsWith "gf." then methodCase E fuel j next
       else if op.startsWith "tm." then typemapCase E fuel j next
+      else if op.startsWith "gc." then cacheCase E fuel j next
       else if op.startsWith "inl." then InlDiff.inliningCase op args
       else typelimitsCase E n L op args next
   return (got, exp)
@@ -2224,8 +2292,8 @@ def decStmt (j : Json) : Except String Stmt := do
     let cc ← getK j "cc"
     let condConst ← if cc.isNull then pure none else some <$> cc.getBool?
     return .call (← decOpnds (← getK j "a"))
-      { fk, modint := ← getBool j "mi", onflds := ← decOptNat (← getK j "of"),
-        ofidx := ← decOptNat (← getK j "ox"), sfNothrow := ← getBool j "sn", condConst }
+      { fk, modint := (← getBool j "mi"), onflds := ← decOptNat (← getK j "of"),
+        ofidx := ← decOptNat (← getK j "ox"), sfNothrow := (← getBool j "sn"), condConst }
   | "inv" =>
     let c ← getK j "c"
     let cache ← match c.getBool? with
@@ -2412,7 +2480,7 @@ def decInputs (j : Json) : Except String SSAInputs := do
               needPi := ← v[3]!.getBool? } : VarIn)
   let sp ← (← (← getK j "sp").getArr?).mapM fun v =>
     if v.isNull then pure none else some <$> decIRV v
-  pure { nargs := ← getInt j "nargs",
+  pure { nargs := (← getInt j "nargs"),
          slotnames := ← (← (← getK j "names").getArr?).mapM Json.getStr?,
          bbStates := bbs, handler := ← decodeInts (← getK j "h"), sp }
 
@@ -3546,7 +3614,7 @@ def main : IO UInt32 := do
         match res with
         | .error e => stdout.putStrLn (Json.mkObj [("id", id), ("error", e)]).compress
         | .ok (got, exp, paths) =>
-          let isTy := op.startsWith "ty." || op.startsWith "gf." || op.startsWith "tm."
+          let isTy := op.startsWith "ty." || op.startsWith "gf." || op.startsWith "tm." || op.startsWith "gc."
           let adopt : Outcome × Outcome → Outcome
             | (.val a, .val b) => .val (adoptCached E.types 1000000000 a b)
             | (o, _) => o
