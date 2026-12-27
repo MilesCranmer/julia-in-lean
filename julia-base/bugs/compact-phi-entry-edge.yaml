@@ -50,3 +50,9 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.TransformKeepsRuns
   theorem: JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.transformKeepsRuns_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    r[] = 1 (expected 1)
+    φ-nodes with an entry edge: 2 before, 2 after compact!(ir, true)

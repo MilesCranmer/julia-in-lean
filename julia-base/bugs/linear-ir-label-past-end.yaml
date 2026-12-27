@@ -65,3 +65,10 @@ current:
     statements: 33, last label: 34
     code_typed throws BoundsError
     REPRODUCED linear-ir-label-past-end
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    statements: 34, last label: 34
+    code_typed throws nothing
+    NOT REPRODUCED linear-ir-label-past-end

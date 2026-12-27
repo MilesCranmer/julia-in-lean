@@ -52,3 +52,9 @@ current:
   output: |
     f(3) = 11   (expected 13)
     REPRODUCED compiler-absint-assigned-argument-condition
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    f(3) = 11   (expected 13)
+    REPRODUCED compiler-absint-assigned-argument-condition

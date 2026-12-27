@@ -97,3 +97,11 @@ lean:
   property: JuliaLean.Proofs.src.module_c.NoAssertionError
   theorem: JuliaLean.Proofs.src.module_c.noAssertionError_refuted
 covers: [module-walks-agree]
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    export x, y: AssertionError: ret.min_world <= ret.max_world
+    exported = true, isdefined(A, :y) = true, isdefined(U, :y) = false, U.f() = UndefVarError
+    with two statements: isdefined(U2, :y) = true
+    REPRODUCED module-export-several-names-throws

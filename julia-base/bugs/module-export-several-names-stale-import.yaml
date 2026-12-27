@@ -93,3 +93,12 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.src.module_c.ReadersInvalidated
   theorem: JuliaLean.Proofs.src.module_c.readersInvalidated_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    before the export: f() = 2
+    after the export:  isdefined(A, :x) = false, f() = 2
+    WARNING: Imported binding Q.y was undeclared at import time during import to P.
+    isdefined(P, :x) = true, isdefined(Q, :x) = false
+    REPRODUCED module-export-several-names-stale-import

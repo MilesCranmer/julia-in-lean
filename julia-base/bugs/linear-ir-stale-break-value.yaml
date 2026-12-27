@@ -64,3 +64,9 @@ current:
   output: |
     f() = Any[1, 1, 3]
     REPRODUCED linear-ir-stale-break-value
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    f() = Any[1, nothing, 3]
+    NOT REPRODUCED linear-ir-stale-break-value

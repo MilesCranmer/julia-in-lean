@@ -65,3 +65,9 @@ current:
   output: |
     code_typed(f, (Int, Int, Int)) throws UndefRefError: access to undefined reference
     REPRODUCED compiler-irinterp-dead-catch-return
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    code_typed(f, (Int, Int, Int)) throws nothing
+    NOT REPRODUCED compiler-irinterp-dead-catch-return

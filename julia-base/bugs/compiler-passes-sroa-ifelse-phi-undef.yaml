@@ -49,3 +49,9 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.SroaIfelseDefined
   theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.sroaIfelseDefined_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    JULIA 1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    segfault: ok

@@ -65,3 +65,9 @@ current:
   output: |
     visited [1, 3, 4, 5, 2, 5], scan! returned false
     REPRODUCED compiler-irinterp-scan-once
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    visited [1, 3, 4, 5, 2], scan! returned true
+    NOT REPRODUCED compiler-irinterp-scan-once

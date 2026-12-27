@@ -68,3 +68,10 @@ current:
     f(2.0) = false   (expected true)
     g(nothing) = true   (expected false)
     REPRODUCED compiler-passes-lift-comparison-loop
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    f(2.0) = true   (expected true)
+    g(nothing) = false   (expected false)
+    NOT REPRODUCED compiler-passes-lift-comparison-loop

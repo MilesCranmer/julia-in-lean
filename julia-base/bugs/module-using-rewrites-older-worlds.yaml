@@ -100,3 +100,12 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.src.module_c.UsingKeepsOldWorlds
   theorem: JuliaLean.Proofs.src.module_c.usingKeepsOldWorlds_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    isdefined(M, :x) before `using ..A`: false
+    isdefined(M, :x) after `using ..A`:  false
+    isdefined(M, :x) after `using ..B`:  true
+    a task started after `using ..A` reads UndefVarError(:x, 0x000000000000b8c7, Main.M)
+    REPRODUCED module-using-rewrites-older-worlds

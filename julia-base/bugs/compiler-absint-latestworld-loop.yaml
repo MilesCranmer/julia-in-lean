@@ -59,3 +59,9 @@ current:
   output: |
     (g(), invokelatest(g)) in each iteration: Any[(1, 1), (1, 2), (1, 2)]   (expected [(1, 1), (2, 2), (2, 2)])
     REPRODUCED compiler-absint-latestworld-loop
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    (g(), invokelatest(g)) in each iteration: Any[(1, 1), (1, 2), (1, 2)]   (expected [(1, 1), (2, 2), (2, 2)])
+    REPRODUCED compiler-absint-latestworld-loop

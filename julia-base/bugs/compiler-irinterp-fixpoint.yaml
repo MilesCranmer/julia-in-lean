@@ -63,3 +63,9 @@ current:
   output: |
     semi-concrete evaluation: Union{Nothing, Float64, Int64}, constant propagation: Int64
     REPRODUCED compiler-irinterp-fixpoint
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    semi-concrete evaluation: Union{Nothing, Float64, Int64}, constant propagation: Int64
+    REPRODUCED compiler-irinterp-fixpoint

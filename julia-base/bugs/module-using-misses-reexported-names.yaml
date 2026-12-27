@@ -83,3 +83,10 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.src.module_c.NoStaleImport
   theorem: JuliaLean.Proofs.src.module_c.noStaleImport_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    using Facade after a lookup:  isdefined = false
+    using Facade without a lookup: isdefined = true
+    REPRODUCED module-using-misses-reexported-names

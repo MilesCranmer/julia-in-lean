@@ -86,3 +86,8 @@ lean:
   theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenLoop_refuted
   notes: |
     Counterexample: `local x; while c; x = 0; () -> x; end` with two rounds.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    closures over one shared x: [3, 3, 3]
