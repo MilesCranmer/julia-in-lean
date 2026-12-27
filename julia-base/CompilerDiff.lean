@@ -30,7 +30,7 @@ import JuliaLean.JuliaLowering.src.linear_ir.Check
 import JuliaLean.JuliaLowering.src.scope_analysis.Rules
 import JuliaLean.JuliaLowering.src.scope_analysis.WellFormed
 import JuliaLean.JuliaLowering.src.closure_conversion.Semantics
-import JuliaLean.Proofs.JuliaLowering.src.closure_conversion.Check
+import JuliaLean.Proofs.JuliaLowering.src.closure_conversion
 
 /-!
 `compilerdiff`: differential-testing driver for the `Compiler/src` models.
@@ -3461,7 +3461,7 @@ end LinIR
 
 namespace ScopeDiff
 open JuliaLean.JuliaLowering.scope
-open JuliaLean.Proofs.JuliaLowering.src.closure_conversion (accepted prepS prepT)
+open JuliaLean.Proofs.JuliaLowering.src.closure_conversion (accepted prepS prepT resolved)
 
 def heads : List (String × H) := [
   ("identifier", .identifier), ("placeholder", .placeholder), ("bindingid", .bindingid),
@@ -3636,7 +3636,7 @@ def run (j : Json) : Except String Json := do
     if (← (← getK j "sc").getStr?) == "closures" then
       let some (mod, _) := layers[env.ctxLayer]? | throw "layer"
       return match (convertClosures mod out).run { st := s } with
-        | .ok (out, s) => ccState s.st out
+        | .ok (out, s) => if resolved s.st 0 out then ccState s.st out else "unresolved binding"
         | .error (.lowering c) => Json.arr #["err", c]
         | .error .internal => Json.arr #["err", "internal"]
         | .error .fuel => Json.arr #["err", "fuel"]

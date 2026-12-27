@@ -1,12 +1,14 @@
 # Differential test of the two evaluators in
 # JuliaLean/JuliaLowering/src/closure_conversion/Semantics.lean against running programs.
 #
-#     julia --compile=min -O0 difftest/compiler/closure_behaviour.jl [--cases N] [--seed S] [--strict]
+#     julia --compile=min -O0 difftest/compiler/closure_behaviour.jl [--cases N] [--seed S] [--strict | --validate]
 #
 # Each program runs in Julia for four series of random choices. `evalT` runs what the model of
 # closure conversion returns and has to do the same. `evalS`, the reference where a closure shares its
 # variables with the scope around it, runs the tree before closure conversion. It has to do the same
 # too, unless it finds a wrong claim of the box analysis. With `--strict` it has to do the same always.
+# With `--validate` nothing runs. Instead `accepted` has to take each program and its converted form,
+# so the theorem `runsLikeReference` covers it.
 #
 # Programs: local functions and anonymous functions with zero to two arguments, defaults and several
 # methods, recursion; captured arguments and locals, with declared types; assignment from both
@@ -104,6 +106,15 @@ function behaviour(ex, oracle, f=nothing)
 end
 
 const STRICT = "--strict" in ARGS
+const VALIDATE = "--validate" in ARGS
+"The premises of the simulation theorem (`accepted` in `closure_conversion/Check.lean`) have to hold."
+function validcase(id, st1, soft)
+    c = cccase(id, st1, false; op="validate")
+    c === nothing && return nothing
+    occursin("\"exp\":[\"err\"", c) && (bump("rejected"); return nothing)
+    i = last(findlast(",\"exp\":", c))
+    string(c[1:i], "true}")
+end
 function semcase(id, st1, soft)
     c = cccase(id, st1, false; op="behaviour")
     c === nothing && return nothing
@@ -121,4 +132,4 @@ end
 const SOURCE = Ref{Any}()
 newprogram() = SOURCE[] = Sem.program()
 semprograms() = ((Sem, newprogram(), false) for _ in 1:CASES)
-abspath(PROGRAM_FILE) == @__FILE__() && difftest(semcase, semprograms)
+abspath(PROGRAM_FILE) == @__FILE__() && difftest(VALIDATE ? validcase : semcase, semprograms)
