@@ -1,0 +1,67 @@
+id: csubtype-trans
+title: "`<:` is not transitive for `Vector{<:(Tuple{T,T,Any} where T)}`, and `isa` is folded wrongly"
+priority: P1
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["subtype_unionall", "jl_subtype"]
+summary: |
+  `A <: B` and `B <: C` are `true` and `A <: C` is `false`, for the types of the reproducer. `B <: C` is the
+  wrong answer: `A()` is a `B` and not a `C`. A function that tests `s.p isa C` for a field of type `B`
+  returns `true` for it.
+likelihood: |
+  Low: it needs a diagonal tuple type as the bound of a parameter.
+maybe_intended: ""
+reproducer: |
+  A = Vector{Tuple{Any,Any,Vector{Any}}}
+  B = Vector{<:(Tuple{T,T,Vector{T}} where T)}
+  C = Vector{<:(Tuple{T,T,Any} where T)}
+  A <: B, B <: C, A <: C
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    A <: B = true, B <: C = true, A <: C = false
+    A() isa C = false, S(A()).p isa C in a function = true
+    REPRODUCED csubtype-trans
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    A <: B = true, B <: C = true, A <: C = false
+    A() isa C = false, S(A()).p isa C in a function = true
+    REPRODUCED csubtype-trans
+reproduced: {release: true, nightly: true}
+expected: |
+  `B <: C` is `false`, as on NEXT, and `s.p isa C` is `false` in the function.
+promised_by: |
+  invariant: `<:` is a partial order, and when `x isa B` and `B <: C`, then `x isa C`.
+cause: |
+  The `T` of `C` occurs twice in covariant position, so it must be concrete (the diagonal rule). Its lower
+  bound becomes the `T` of `B`, which can be `Any`. The check waits for the end of the scope of that `T`, but
+  that scope has already ended when the scope of the `T` of `C` ends, so nothing is checked.
+possible_fix: |
+  Fixed on NEXT by ece9bdcee1 (subtype: Apply the diagonal rule after a variable's scope has ended).
+duplicates:
+  issues: [{number: 39099, state: open, relation: related}, {number: 57754, state: closed, relation: related}]
+  queries: ["subtype transitivity", "diagonal rule not transitive", "diagonal rule bound UnionAll subtype"]
+lean:
+  property: "JuliaLean.Proofs.src.subtype.SubtypeTrans"
+  theorem: "JuliaLean.Proofs.src.subtype.subtypeTrans_refuted"
+  notes: |
+    The Lean counterexample is the triple `Array{Tuple{Any,Any,Array{Any}}}`, `Array{<:(Tuple{T,T,Array{T}} where T)}`,
+    `Array{<:(Tuple{T,T,Any} where T)}`, with one parameter. On types without variables the law is proven
+    (`GroundTrans`).
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    A <: B = true, B <: C = true, A <: C = false
+    A() isa C = false, S(A()).p isa C in a function = true
+    REPRODUCED csubtype-trans
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    A <: B = true, B <: C = false, A <: C = false
+    A() isa C = false, S(A()).p isa C in a function = false
+    NOT REPRODUCED csubtype-trans
