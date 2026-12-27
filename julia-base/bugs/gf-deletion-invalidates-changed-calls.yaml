@@ -74,3 +74,8 @@ duplicates:
 lean:
   property: JuliaLean.Proofs.src.gf.DeletionInvalidatesChangedCalls
   theorem: JuliaLean.Proofs.src.gf.deletionInvalidatesChangedCalls_refuted
+  notes: |
+    Prepared fix, not pushed: Julia commit f32fef1d98 on local branch ib/gf-missed-invalidations. It
+    visits a more specific method only if a third method beats it and did not beat the deleted one.
+    No deletion measured (2000 methods) then invalidates more code. Reproduced on 1.10, 1.12, 1.13,
+    1.14 and master. The skip is from JuliaLang/julia#64952.
