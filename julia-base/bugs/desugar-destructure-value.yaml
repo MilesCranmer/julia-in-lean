@@ -1,0 +1,78 @@
+id: desugar-destructure-value
+title: "The value of `((v, a), b) = v` is the new `v`"
+priority: P2
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_tuple_destruct
+summary: |
+  If a nested target or a target with a type assigns the variable on the right, the value of the
+  whole assignment is the new value of that variable.
+likelihood: |
+  Needs the value of a destructuring assignment that changes its own right side. Rare: most often
+  the value is dropped, but it is also the return value of a function that ends with the
+  assignment.
+maybe_intended: ""
+reproducer: |
+  # The value of a destructuring assignment is read after the assignment changed the variable.
+  function f()
+      v = ((1, 2), 3)
+      z = begin
+          ((v, a), b) = v
+      end
+      return z
+  end
+  function g()
+      v = (1, 2)
+      return ((v::Any, b) = v)
+  end
+  z = f()
+  println("value of ((v, a), b) = v with v = ((1, 2), 3): ", z)
+  println("value of (v::Any, b) = v with v = (1, 2): ", g())
+  z == ((1, 2), 3) || println("REPRODUCED desugar-destructure-value")
+output:
+  release: |
+    value of ((v, a), b) = v with v = ((1, 2), 3): 1
+    value of (v::Any, b) = v with v = (1, 2): 1
+    REPRODUCED desugar-destructure-value
+  nightly: |
+    value of ((v, a), b) = v with v = ((1, 2), 3): 1
+    value of (v::Any, b) = v with v = (1, 2): 1
+    REPRODUCED desugar-destructure-value
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  The old v in both cases: ((1, 2), 3) and (1, 2).
+promised_by: |
+  doc/src/manual/variables.md:174: the value of an assignment is the value of the right-hand side.
+cause: |
+  expand_tuple_destruct copies the right side to a temporary only if a direct target is the same
+  variable. It does not look into nested targets or `x::T`.
+possible_fix: |
+  Look for the variable in all names that the left side assigns.
+duplicates:
+  issues:
+  - number: 44013
+    state: closed
+    relation: related
+  queries:
+  - "destructuring assignment value"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.NestedTargets
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.nestedTargets_refuted
+  notes: |
+    Counterexample: `z = begin ((x, y), w) = x end`. No matching commit in refs/keno/*.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    value of ((v, a), b) = v with v = ((1, 2), 3): 1
+    value of (v::Any, b) = v with v = (1, 2): 1
+    REPRODUCED desugar-destructure-value
