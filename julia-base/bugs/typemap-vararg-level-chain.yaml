@@ -1,0 +1,93 @@
+id: typemap-vararg-level-chain
+title: "Eight methods with a trailing `args...` make the method table nest 254 levels"
+priority: P3
+kind: performance
+area: Dispatch
+files: [src/typemap.c]
+functions: ["jl_typemap_insert_generic", "jl_typemap_level_insert_"]
+summary: |
+  Performance only. With 8 or more methods like `f(::AbstractVector{X}, args...)`, the method table splits the
+  same list again for each later argument. The splits separate nothing. They stop only when the `int8_t` argument
+  counter wraps to a negative number, after 254 levels. Every uncached lookup gets about six times slower.
+likelihood: |
+  Medium: several methods with the same container type and a trailing `args...` are common. Only uncached lookups pay.
+maybe_intended: ""
+reproducer: |
+  for T in (Int, Int8, Int16, Int32, Float64, Float32, String, Symbol)
+      @eval f(x::AbstractVector{$T}, args...) = 1
+  end
+  # Then follow `any` in Core.methodtable.defs.
+output:
+  release: |
+    2 methods: 5 levels, 140 ns per lookup
+    3 methods: 5 levels, 170 ns per lookup
+    4 methods: 5 levels, 190 ns per lookup
+    5 methods: 5 levels, 211 ns per lookup
+    6 methods: 5 levels, 240 ns per lookup
+    7 methods: 5 levels, 260 ns per lookup
+    8 methods: 5 levels, 350 ns per lookup
+    9 methods: 254 levels, 1723 ns per lookup
+    10 methods: 254 levels, 1723 ns per lookup
+    11 methods: 254 levels, 1763 ns per lookup
+    REPRODUCED typemap-vararg-level-chain
+  nightly: |
+    2 methods: 5 levels, 160 ns per lookup
+    3 methods: 5 levels, 190 ns per lookup
+    4 methods: 5 levels, 280 ns per lookup
+    5 methods: 5 levels, 300 ns per lookup
+    6 methods: 5 levels, 280 ns per lookup
+    7 methods: 5 levels, 300 ns per lookup
+    8 methods: 5 levels, 370 ns per lookup
+    9 methods: 254 levels, 2344 ns per lookup
+    10 methods: 254 levels, 2385 ns per lookup
+    11 methods: 254 levels, 2394 ns per lookup
+    REPRODUCED typemap-vararg-level-chain
+reproduced: {release: true, nightly: true}
+expected: |
+  No new level when all entries would go to its `any` list.
+promised_by: |
+  invariant: a level exists to split its entries (src/typemap.c, the comment on typemaps at the top).
+cause: |
+  `jl_typemap_insert_generic` turns a list longer than `MAX_METHLIST_COUNT` into a level at `offs`. Past the
+  fixed arguments, every entry has the type `Any` of its `Vararg`, so all go to `any`, where the same happens at
+  `offs + 1`. `offs` is an `int8_t`, so it wraps from 127 to -128 and the chain ends there.
+possible_fix: |
+  Do not split the list when `offs` is past the fixed arguments of every entry.
+duplicates:
+  issues: []
+  queries: ["typemap offs overflow", "jl_typemap_level nested vararg", "typemap slow method lookup Vararg many methods"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found with the end-to-end fuzzer and the typemap difftest of wave 6.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    2 methods: 5 levels, 160 ns per lookup
+    3 methods: 5 levels, 190 ns per lookup
+    4 methods: 5 levels, 280 ns per lookup
+    5 methods: 5 levels, 300 ns per lookup
+    6 methods: 5 levels, 280 ns per lookup
+    7 methods: 5 levels, 300 ns per lookup
+    8 methods: 5 levels, 370 ns per lookup
+    9 methods: 254 levels, 2344 ns per lookup
+    10 methods: 254 levels, 2385 ns per lookup
+    11 methods: 254 levels, 2394 ns per lookup
+    REPRODUCED typemap-vararg-level-chain
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    2 methods: 5 levels, 170 ns per lookup
+    3 methods: 5 levels, 200 ns per lookup
+    4 methods: 5 levels, 240 ns per lookup
+    5 methods: 5 levels, 260 ns per lookup
+    6 methods: 5 levels, 290 ns per lookup
+    7 methods: 5 levels, 310 ns per lookup
+    8 methods: 5 levels, 390 ns per lookup
+    9 methods: 254 levels, 2254 ns per lookup
+    10 methods: 254 levels, 2335 ns per lookup
+    11 methods: 254 levels, 2355 ns per lookup
+    REPRODUCED typemap-vararg-level-chain

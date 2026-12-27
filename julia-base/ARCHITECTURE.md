@@ -206,7 +206,7 @@ checks that every refuted registry id has one.
 id: ranges-reverse-typemin            # = registry id = repro/<id>.jl; model harnesses may remain non-claiming
 title: "reverse(r) overflows for ranges ending at typemin"   # as an upstream issue title
 priority: P1                          # P0 | P1 | P2 | P3 (scale below)
-kind: wrong-result                    # wrong-result | wrong-exception | missing-error | crash | hang | documentation | model-counterexample
+kind: wrong-result                    # wrong-result | wrong-exception | missing-error | crash | hang | performance | documentation | model-counterexample
 area: Ranges                          # Ranges | IntArith | Sort | Float | GC | ...
 files: [base/range.jl]
 functions: ["reverse(::StepRange)"]

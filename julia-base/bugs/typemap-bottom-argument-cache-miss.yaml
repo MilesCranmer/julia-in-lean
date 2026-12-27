@@ -1,0 +1,57 @@
+id: typemap-bottom-argument-cache-miss
+title: "A call with `Union{}` as an argument misses the dispatch cache every time"
+priority: P3
+kind: performance
+area: Dispatch
+files: [src/typemap.c]
+functions: ["jl_typemap_level_assoc_exact"]
+summary: |
+  Performance only. The cache entry `f(::Type{<:Vector}, ::Int)` covers `f(Union{}, 1)`, but the lookup by values does
+  not find it when the cache has levels. The right method runs, about eight times slower than a cache hit, on every call.
+likelihood: |
+  Low: `Union{}` is passed as a value mostly in inference and in `promote_type`-like code.
+maybe_intended: ""
+reproducer: |
+  f(@nospecialize(x::Type{<:Vector}), y) = 1
+  # Call it with 11 types of `y`, then time f(Union{}, 1) and f(Vector{Int}, 1).
+output:
+  release: |
+    Vector{Int}: 219 ns per call
+    Union{}:     66 ns per call
+  nightly: |
+    Vector{Int}: 52 ns per call
+    Union{}:     423 ns per call
+    REPRODUCED typemap-bottom-argument-cache-miss
+reproduced: {release: false, nightly: true}
+expected: |
+  Both calls take about the same time.
+promised_by: |
+  invariant: the lookup finds an entry when a scan of all entries finds one.
+cause: |
+  `Type{<:Vector}` is filed in `tname` under `Array`. For the argument `Union{}`,
+  `jl_typemap_level_assoc_exact` looks only under `TypeofBottom` and its supertypes. The lookup misses, and
+  nothing new is cached, since the lookup by types does find the entry.
+possible_fix: |
+  For `Union{}`, look in all of `tname`, as `jl_typemap_intersection_visitor` does.
+duplicates:
+  issues: []
+  queries: ["Union{} argument dispatch slow cache", "Type{Union{}} method cache miss"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found with the end-to-end fuzzer and the typemap difftest of wave 6.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    Vector{Int}: 52 ns per call
+    Union{}:     423 ns per call
+    REPRODUCED typemap-bottom-argument-cache-miss
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    Vector{Int}: 56 ns per call
+    Union{}:     488 ns per call
+    REPRODUCED typemap-bottom-argument-cache-miss

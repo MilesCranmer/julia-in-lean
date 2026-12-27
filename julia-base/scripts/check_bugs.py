@@ -8,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIORITIES = {"P0", "P1", "P2", "P3"}
-KINDS = {"wrong-result", "wrong-exception", "missing-error", "crash", "hang", "documentation", "model-counterexample"}
+KINDS = {"wrong-result", "wrong-exception", "missing-error", "crash", "hang", "performance", "documentation", "model-counterexample"}
 TEXT = ["title", "area", "summary", "likelihood", "maybe_intended", "reproducer",
         "expected", "promised_by", "cause", "possible_fix"]
 
