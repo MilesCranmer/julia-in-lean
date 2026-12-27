@@ -13,7 +13,16 @@
 #   latest:  METHOD_SIG_LATEST_ONLY on a MethodInstance is right.
 #   record:  `interferences` and METHOD_SIG_NO_LOSERS agree with `jl_type_morespecific`.
 #   range:   a lookup gives the same answer at both ends and in the middle of its world range.
-# With `--known 1` (the default) failures with one of the recorded causes are only counted.
+# With `--known 1` (the default) failures with one of the recorded causes are only counted: `-replaced`
+# and `-beaten` are the bug gf-insertion-invalidates-changed-calls. `-imprecise` means that a recorded
+# lookup changed, but no concrete call that was tried goes to a wrong method.
+#
+# Runs on 66a914b83c, 20000 cases each. Both exit with 1, since not every cause is filtered:
+#   seed 4, --current 1: known 94, edges-imprecise 32.
+#   seed 5, --current 0: known 133, edges-imprecise 24, latest 53 and latest-del 2 (the shortest are
+#     gf-latest-only-is-latest), edges 1 and order 1 (`typeintersect` loses a tuple that is in both
+#     types), range 5 (all with a variable `T<:Union{}`, a type without values).
+# gf-deletion-invalidates-changed-calls was not found here, but by calling compiled code.
 
 include(joinpath(@__DIR__, "methodseq.jl"))
 
