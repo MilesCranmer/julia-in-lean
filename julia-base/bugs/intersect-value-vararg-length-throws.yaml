@@ -1,0 +1,56 @@
+id: intersect-value-vararg-length-throws
+title: "`typeintersect` throws a `TypeError` for `Tuple{S, Vararg{S, S}} where S`"
+priority: P2
+kind: wrong-exception
+area: Types
+files: [src/subtype.c]
+functions: ["jl_type_intersection"]
+summary: |
+  `S` is used as a type and as a length. If the other type fixes the length to 1, `typeintersect` throws
+  `TypeError: in TypeVar, in upper bound, expected Type, got a value of type Int64`. The definition of a
+  method with such a signature throws too, and so did `Base.delete_method` for one in a random test.
+likelihood: |
+  Very low: no useful signature uses one variable in both places.
+maybe_intended: ""
+reproducer: |
+  typeintersect(Tuple{S, Vararg{S, S}} where S, Tuple{T, T} where T)
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    typeintersect(A, B) = TypeError: got 1
+    typeintersect(B, A) = Tuple{1, 1}
+    f(::R, ::Union{A, Vector{String}}) where R: TypeError: got 1
+    REPRODUCED intersect-value-vararg-length-throws
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    typeintersect(A, B) = TypeError: got 1
+    typeintersect(B, A) = Tuple{1, 1}
+    f(::R, ::Union{A, Vector{String}}) where R: TypeError: got 1
+    REPRODUCED intersect-value-vararg-length-throws
+reproduced: {release: true, nightly: true}
+expected: |
+  A result without an exception. The types have no common value, so `Union{}` is the best answer.
+promised_by: |
+  invariant: `typeintersect(A, B)` returns a type for all types `A` and `B`.
+cause: |
+  Not traced. The value 1 becomes a bound of a type variable, which only accepts types.
+possible_fix: |
+  The next branch does not throw. Which of its commits fixes this was not checked.
+duplicates:
+  issues:
+    - {number: 66109, state: merged, relation: related}
+  queries: ["typeintersect TypeVar expected Type Vararg", "typeintersect throws TypeError", "TypeError in TypeVar upper bound expected Type got a value of type Int64"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by difftest/compiler/dispatchcache.jl, seed 606, where `Base.delete_method` threw.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    typeintersect(A, B) = Tuple{1, 1}
+    typeintersect(B, A) = Tuple{1, 1}
+    f(::R, ::Union{A, Vector{String}}) where R: method defined
+    NOT REPRODUCED intersect-value-vararg-length-throws

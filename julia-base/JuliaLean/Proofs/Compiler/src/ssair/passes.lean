@@ -1,53 +1,193 @@
 import JuliaLean.Registry.Types
-import JuliaLean.Compiler.src.ssair.passes
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Refuted
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Number
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Mutable
+import JuliaLean.Proofs.Compiler.src.ssair.passes.AdceBounded
+import JuliaLean.Proofs.Compiler.src.ssair.passes.Types
 
-/-! The loop of `cfg_simplify!` that numbers the blocks does not end when an empty block that
-only jumps to itself is dropped. -/
+/-! The properties of `cfg_simplify!`, for the pinned code and for the fix of JuliaLang/julia#66136, of
+SROA, and of `adce_pass!`. -/
 
 namespace JuliaLean.Proofs.Compiler.src.ssair.passes
 
 open JuliaLean.Compiler.ssair JuliaLean.Compiler.ssair.passes JuliaLean.Registry
 
-/-- Every block has its successors in range, and a dropped block has exactly one, which
-`cfg_simplify!` checks (`length(bb.succs) == 1`) before it drops the block. Block 1 is not dropped. -/
-def InputOK (inp : RenameInput) : Prop :=
-  1 ≤ inp.succs.size ∧ 1 ∉ inp.dropped ∧
-  (∀ l ∈ inp.succs, ∀ x ∈ l, 1 ≤ x ∧ x ≤ inp.succs.size) ∧
-  ∀ d ∈ inp.dropped, 1 ≤ d ∧ d ≤ inp.succs.size ∧ (inp.succs.getD (d - 1).toNat []).length = 1
+def NumberingEndsPinned : Prop := NumberingEnds .pinned
+def NumberingEndsFixed : Prop := NumberingEnds .fixed
+def PhiEdgesUniquePinned : Prop := PhiEdgesUnique .pinned
+def PhiEdgesUniqueFixed : Prop := PhiEdgesUnique .fixed
+def NoAssertionPinned : Prop := NoAssertion .pinned
+def SimplifyEndsFixed : Prop := SimplifyEnds .fixed
 
-/-- The loop ends. -/
-def RenameLoopEnds : Prop :=
-  ∀ inp, InputOK inp → ∃ fuel, renameLoop inp fuel (renameStart inp.succs.size) ≠ .error "outOfBudget"
-
-/-- Block 1 goes to 2 and 3, and 2 is an empty block that jumps to itself. -/
-def selfLoop : RenameInput := ⟨[2], #[[2, 3], [2], []]⟩
-
-/-- The state after the first visit of block 2. The next visit gives it again. -/
-def stuck : RenameState := ⟨⟨[3], 2, true, 3⟩, #[1, -2, 0], 2⟩
-
-theorem stuck_step (fuel : Nat) : renameLoop selfLoop (fuel + 1) stuck = renameLoop selfLoop fuel stuck := rfl
-
-theorem stuck_forever : ∀ fuel, renameLoop selfLoop fuel stuck = .error "outOfBudget"
-  | 0 => rfl
-  | fuel + 1 => (stuck_step fuel).trans (stuck_forever fuel)
-
-theorem renameLoopEnds_refuted : ¬ RenameLoopEnds := by
-  intro h
-  obtain ⟨fuel, h1⟩ := h selfLoop (by unfold InputOK; decide)
-  match fuel, h1 with
-  | 0, h1 => exact h1 rfl
-  | 1, h1 => exact h1 rfl
-  | fuel + 2, h1 => exact h1 (stuck_forever fuel)
+theorem numberingEndsPinned_refuted : ¬ NumberingEndsPinned := numberingEnds_pinned_refuted
+theorem numberingEndsFixed : NumberingEndsFixed := numberingEnds_fixed
+theorem phiEdgesUniquePinned_refuted : ¬ PhiEdgesUniquePinned := phiEdgesUnique_pinned_refuted
+theorem noAssertionPinned_refuted : ¬ NoAssertionPinned := noAssertion_refuted .pinned
 
 /-- Registry entries of `Compiler/src/ssair/passes.jl`. -/
 def entries : List Entry := [
   { id := "compiler-passes-cfg-simplify-self-loop-hang", juliaFile := "Compiler/src/ssair/passes.jl",
     juliaFns := ["cfg_simplify!(ir::IRCode)"],
-    statement := "The loop of cfg_simplify! that gives the blocks their new numbers (while !isempty(worklist)) ends for every CFG and every set of dropped blocks with one successor.",
+    statement := "The loops of cfg_simplify! that give the blocks their new numbers (while !isempty(worklist) and while !resolved_all) end for every valid IR.",
     source := "invariant: optimizing a method terminates",
-    status := .refuted, prop := ``RenameLoopEnds, thm := some ``renameLoopEnds_refuted,
+    status := .refuted, prop := ``NumberingEndsPinned, thm := some ``numberingEndsPinned_refuted,
+    issue := "66077, 66136",
+    notes := "An empty block that only jumps to itself is dropped when other blocks jump to it. When the loop pops it, it pushes its successor, which is the same block, so the state repeats." },
+  { id := "compiler-passes-cfg-simplify-double-phi-edge", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "After cfg_simplify!, a φ node has at most one edge from each block, for every valid IR.",
+    source := "invariant: verify_ir refuses a φ node with two edges from one block",
+    status := .refuted, prop := ``PhiEdgesUniquePinned, thm := some ``phiEdgesUniquePinned_refuted,
+    issue := "66136",
+    notes := "A branch reaches the φ node directly and through two empty blocks. The check for φ nodes does not look through the block that was dropped first. The conditional jump then becomes a plain one, and the compiled function returns a wrong result." },
+  { id := "compiler-passes-cfg-simplify-numbering-assertion", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "No assertion of cfg_simplify! fails, for every valid IR.",
+    source := "invariant: the @assert statements of the function",
+    status := .refuted, prop := ``NoAssertionPinned, thm := some ``noAssertionPinned_refuted,
     issue := "none found",
-    notes := "An empty block that only jumps to itself is dropped when other blocks jump to it. When the loop pops it, it pushes its successor, which is the same block, so the state repeats. The Lean model covers this loop alone, simplified (no merged blocks) and without a difftest. The evidence is repro/compiler-passes-cfg-simplify-self-loop-hang.jl, which hangs the compiler on 1.13.4 and at fde6b21ac5; the SIGQUIT backtrace points into this loop (passes.jl:2523)." }
+    notes := "@assert bb_rename_succ[curr] == 0 fails when a jump numbered a block before the block that falls through to it. The fix of JuliaLang/julia#66136 does not change this: noAssertion_refuted holds for both versions." },
+  { id := "compiler-passes-cfg-simplify-fixed-numbering-ends", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "With the change of JuliaLang/julia#66136, the loops of cfg_simplify! that give the blocks their new numbers end for every valid IR.",
+    source := "invariant: optimizing a method terminates",
+    status := .proven, prop := ``NumberingEndsFixed, thm := some ``numberingEndsFixed,
+    notes := "The model of the proposed code, not of the pinned one. The statement covers the numbering loops, when the first loop gives a result." },
+  { id := "compiler-passes-cfg-simplify-fixed-ends", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "With the change of JuliaLang/julia#66136, every loop of cfg_simplify! ends within the fuel of the model, for every valid IR.",
+    source := "invariant: optimizing a method terminates",
+    status := .todo, prop := ``SimplifyEndsFixed,
+    notes := "The numbering loops are done. The walks over predecessors in the first loop and after the numbering are open." },
+  { id := "compiler-passes-cfg-simplify-fixed-phi-edges", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["cfg_simplify!(ir::IRCode)"],
+    statement := "With the change of JuliaLang/julia#66136, a φ node has at most one edge from each block after cfg_simplify!, for every valid IR.",
+    source := "invariant: verify_ir refuses a φ node with two edges from one block",
+    status := .todo, prop := ``PhiEdgesUniqueFixed },
+  { id := "compiler-passes-finalizer-runs-in-loop", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["try_resolve_finalizer!", "_update_finalizer_insert!", "reachable_blocks"],
+    statement := "On every path that returns, a finalizer that SROA inlines runs as often as it was registered.",
+    source := "docstring of finalizer: f(x) is called when there are no more references to x",
+    status := .refuted, prop := ``Mutable.FinalizerRunsOnce, thm := some ``Mutable.finalizerRunsOnce_refuted,
+    issue := "66088, 65809",
+    notes := "The place is the nearest block that post-dominates all uses. When that block is in a loop and the registration is before the loop, the finalizer runs once per turn. JuliaLang/julia#66088 (open) changes this. The driver difftest/compiler/sroa_mutables.jl also finds paths where it runs without a registration, too early, or never." },
+  { id := "compiler-passes-sroa-load-reads-last-store", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["sroa_mutables!", "compute_value_for_use", "compute_value_for_block", "has_safe_def"],
+    statement := "A load of a mutable field that SROA replaces gets the value of the last store to that field, on every path.",
+    source := "invariant: an optimization keeps the result",
+    status := .todo, prop := ``Mutable.LoadReadsLastStore,
+    notes := "Needs that the iterated dominance frontier has every join of two stores. difftest/compiler/sroa_mutables.jl runs the IR before and after the pass on random paths and finds no difference." },
+  { id := "compiler-passes-sroa-same-block-store", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["find_def_for_use", "find_curblock"],
+    statement := "find_def_for_use gives the last store before the use when the block of the use has one.",
+    source := "comment: Find the last def before our use",
+    status := .proven, prop := ``Mutable.SameBlockStore, thm := some ``Mutable.sameBlockStore },
+  { id := "compiler-passes-lift-comparison-loop", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["lift_comparison!", "lift_comparison_leaves!", "finish_phi_nest!"],
+    statement := "sroa_pass! does not change what valid IR does, on every path that uses no undefined value.",
+    source := "invariant: an optimization keeps the result",
+    status := .refuted, prop := ``Lifting.SroaKeepsRuns, thm := some ``Lifting.sroaKeepsRuns_refuted,
+    issue := "66143",
+    notes := "The bug is in bugs/compiler-passes-lift-comparison-loop.yaml. In x = x isa Bool in a loop, lift_comparison_leaves! replaces the comparison before finish_phi_nest! reads it as a value of the φ-node, so the edge from the loop is lost. JuliaLang/julia#66143 makes the change of compiler-passes-sroa-keeps-runs-swapped." },
+  { id := "compiler-passes-sroa-keeps-runs-swapped", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["sroa_pass!", "lift_leaves", "perform_lifting!", "finish_phi_nest!", "lifted_value"],
+    statement := "When lift_comparison_leaves! calls finish_phi_nest! first, sroa_pass! does not change what valid IR does, on every path that uses no undefined value.",
+    source := "invariant: an optimization keeps the result",
+    status := .todo, prop := ``Lifting.SroaKeepsRunsSwapped,
+    notes := "The model of the changed code, not of the pinned one. difftest/compiler/sroa_adce.jl finds no difference with --swap true. See compiler-passes-sroa-small for the bounded form." },
+  { id := "compiler-passes-sroa-small", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["sroa_pass!", "lift_leaves", "perform_lifting!", "finish_phi_nest!", "lifted_value"],
+    statement := "With that change, sroa_pass! keeps the runs of every IR in a family of 95: a lifted getfield, === or isa has the value of the original on every path where its use runs.",
+    source := "invariant: an optimization keeps the result",
+    status := .proven, prop := ``Lifting.SroaSmall, thm := some ``Lifting.sroaSmall,
+    notes := "By kernel evaluation. The family is 95 small IR: a branch, a Core.ifelse, a loop and a loop with two φ-nodes, over structs with and without an undefined field, constants and nothing, read by getfield, === and isa, and loops where a comparison uses its own last result. An IR where an assertion fails counts as kept, because Julia then does not use the result: exactly five do (Lifting.assertionsSmall)." },
+  { id := "compiler-passes-sroa-counts-small", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["sroa_pass!", "lift_leaves", "perform_lifting!", "finish_phi_nest!", "lifted_value"],
+    statement := "With that change, the use counts after the loop of sroa_pass! are the numbers of uses, for every IR in the family of compiler-passes-sroa-small.",
+    source := "invariant: oracle_check",
+    status := .proven, prop := ``Lifting.SroaCountsSmall, thm := some ``Lifting.sroaCountsSmall,
+    notes := "By kernel evaluation. The five IR where an assertion fails are left out." },
+  { id := "compiler-passes-sroa-ifelse-phi-undef", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["finish_phi_nest!", "walk_to_defs", "sroa_pass!"],
+    statement := "With the change of compiler-passes-sroa-small, no Core.ifelse in the result of sroa_pass! evaluates an undefined value, if none does in the valid input.",
+    source := "invariant: Core.ifelse evaluates both values",
+    status := .refuted, prop := ``Lifting.SroaIfelseDefined, thm := some ``Lifting.sroaIfelseDefined_refuted,
+    issue := "none found",
+    notes := "b.x for b = ifelse(c, d ? nothing : S(1), S(2)): the lifted φ-node has no value for nothing. Real programs crash. The other properties of runs here allow an undefined value that Core.ifelse does not take. Keno Fischer's branch fix/phi-nest-ifelse-undef fixes it." },
+  { id := "compiler-passes-sroa-ifelse-undef-field", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["finish_phi_nest!", "lift_leaves"],
+    statement := "No assertion of sroa_pass! fails for valid IR.",
+    source := "invariant: the @assert statements of the function",
+    status := .refuted, prop := ``Lifting.SroaNoAssertion, thm := some ``Lifting.sroaNoAssertion_refuted,
+    issue := "none found",
+    notes := "ifelse(c, S(x, y), S(x)).b, where S(x) leaves b undefined. finish_phi_nest! asserts that both values of the ifelse are defined. Keno Fischer's branch fix/phi-nest-ifelse-undef fixes it." },
+  { id := "compiler-passes-sroa-single-value-phi", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["finish_phi_nest!", "process_node!"],
+    statement := "No assertion of sroa_pass! fails for valid IR without Core.ifelse.",
+    source := "invariant: the @assert statements of the function",
+    status := .refuted, prop := ``Lifting.SroaNoAssertionPhi, thm := some ``Lifting.sroaNoAssertionPhi_refuted,
+    issue := "66144",
+    notes := "process_node! asserts that the only value of a φ-node is no NewSSAValue, but a lifted φ-node can have a value that was inserted into a compacted block. JuliaLang/julia#66144 fixes it." },
+  { id := "compiler-passes-egal-leaf", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["lift_comparison!", "lift_comparison_leaves!"],
+    statement := "The type that egal_tfunc gives for a leaf has the result of ===, for all values of the two types.",
+    source := "invariant: a Const result replaces the comparison",
+    status := .proven, prop := ``Types.EgalLeaf, thm := some ``Types.egalLeaf,
+    notes := "For the types of the model." },
+  { id := "compiler-passes-isa-leaf", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["lift_comparison!", "lift_comparison_leaves!"],
+    statement := "The type that isa_tfunc gives for a leaf has the result of isa, for all values of the type.",
+    source := "invariant: a Const result replaces the comparison",
+    status := .proven, prop := ``Types.IsaLeaf, thm := some ``Types.isaLeaf,
+    notes := "For the types of the model." },
+  { id := "compiler-passes-adce-keeps-runs", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "adce_erase!", "kill_phi!", "mark_phi_cycles!"],
+    statement := "adce_pass! does not change what valid IR without typeassert does, on every path that uses no undefined value.",
+    source := "invariant: an optimization keeps the result",
+    status := .todo, prop := ``Lifting.AdceKeepsRuns,
+    notes := "difftest/compiler/sroa_adce.jl finds no difference. JuliaLang/julia#66042 is about exceptions of this pass, which the statement leaves out. See compiler-passes-adce-small for the bounded form." },
+  { id := "compiler-passes-adce-small", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "adce_erase!", "kill_phi!", "mark_phi_cycles!"],
+    statement := "adce_pass! keeps the runs of every IR in the family of compiler-passes-sroa-small.",
+    source := "invariant: an optimization keeps the result",
+    status := .proven, prop := ``Lifting.AdceSmall, thm := some ``Lifting.adceSmall,
+    notes := "By kernel evaluation." },
+  { id := "compiler-passes-sroa-adce-small", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "adce_erase!", "kill_phi!", "mark_phi_cycles!"],
+    statement := "sroa_pass! with the change of compiler-passes-sroa-small and then adce_pass! keep the runs of every IR in its family.",
+    source := "invariant: an optimization keeps the result",
+    status := .proven, prop := ``Lifting.BothSmall, thm := some ``Lifting.bothSmall,
+    notes := "By kernel evaluation. The five IR where an assertion of sroa_pass! fails are left out." },
+  { id := "compiler-passes-adce-counts-small", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "adce_erase!", "kill_phi!", "mark_phi_cycles!"],
+    statement := "The use counts at the end of adce_pass! are the numbers of uses, for every IR in the family of compiler-passes-sroa-small.",
+    source := "invariant: oracle_check",
+    status := .proven, prop := ``Lifting.AdceCountsSmall, thm := some ``Lifting.adceCountsSmall,
+    notes := "By kernel evaluation." },
+  { id := "compiler-passes-adce-twice-small", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "adce_erase!", "kill_phi!", "mark_phi_cycles!"],
+    statement := "A second adce_pass! gives the same statements, for every IR in the family of compiler-passes-sroa-small.",
+    source := "invariant: one run removes everything that is unused",
+    status := .proven, prop := ``Lifting.AdceTwiceSmall, thm := some ``Lifting.adceTwiceSmall,
+    notes := "By kernel evaluation. This is false for every IR: difftest/compiler/sroa_adce.jl counts random IR where a second run changes something, about one in a hundred." },
+  { id := "compiler-passes-adce-phi-cycles", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "mark_phi_cycles!"],
+    statement := "adce_pass! deletes two φ-nodes that only use each other, and keeps them when a return uses one.",
+    source := "comment: Go back and erase any phi cycles",
+    status := .proven, prop := ``Lifting.PhiCycles, thm := some ``Lifting.phiCycles,
+    notes := "One example of each kind." },
+  { id := "compiler-passes-adce-narrowed-phi-type", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "is_union_phi"],
+    statement := "The type that adce_pass! collects for a φ-node from its uses has every value that a use can have.",
+    source := "invariant: the type of a statement has its values",
+    status := .proven, prop := ``Types.NarrowedPhiType, thm := some ``Types.narrowedPhiType,
+    notes := "For any list of uses. A value outside of the new type can still reach the φ-node, but then no use runs." },
+  { id := "compiler-passes-adce-dropped-phi-entries", juliaFile := "Compiler/src/ssair/passes.jl",
+    juliaFns := ["adce_pass!", "kill_phi!"],
+    statement := "When adce_pass! drops an entry of a φ-node because the types do not intersect, no value of the entry is in the new type.",
+    source := "invariant: a dropped edge is never needed",
+    status := .proven, prop := ``Types.DroppedEntries, thm := some ``Types.droppedEntries,
+    notes := "For the types of the model." }
 ]
 
 end JuliaLean.Proofs.Compiler.src.ssair.passes

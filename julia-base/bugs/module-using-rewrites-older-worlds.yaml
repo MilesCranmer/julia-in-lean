@@ -1,0 +1,111 @@
+id: module-using-rewrites-older-worlds
+title: "using changes what a name means in older worlds that are still running"
+priority: P2
+kind: wrong-result
+area: Modules
+files: [src/module.c]
+functions: ["jl_module_using", "jl_replace_binding_locked"]
+summary: |
+  A name of a module has a cached partition that ended in an older world. A `using` that exports the name
+  then takes this partition for the newest one and extends it up to the present. All worlds in between
+  get the old answer. A task that runs in one of these worlds gets an UndefVarError for a defined name.
+likelihood: |
+  It needs three steps: a `using` that defines the name, a lookup of the name only from an older world, and
+  a second `using` of a module that exports the same name. The reader must be a task that keeps an older
+  world, such as a server loop.
+maybe_intended: |
+  No. A partition of an older world describes the past, which cannot change.
+reproducer: |
+  # A second `using` changes what a name means in a world that a running task still uses.
+  module A
+  export x
+  global x = 1
+  end
+
+  module B
+  export x   # exported, but not defined
+  end
+
+  module M end
+
+  requests = Channel{Nothing}(0)
+  answers = Channel{Any}(2)
+  function serve()
+      for _ in requests
+          put!(answers, try getglobal(M, :x) catch err; err end)
+      end
+  end
+
+  w1 = Base.get_world_counter()
+  @eval M using ..A
+  w2 = Base.get_world_counter()
+  task = @async serve()   # runs in world w2
+
+  # Code that still runs in the world before `using ..A` asks for the name.
+  old = Base.invoke_in_world(w1, isdefined, M, :x)
+  @eval M using ..B       # changes nothing for `M.x`
+  w3 = Base.get_world_counter()
+  put!(requests, nothing)
+  in_task = take!(answers)
+  close(requests)
+  in_w2 = Base.invoke_in_world(w2, isdefined, M, :x)
+  in_w3 = Base.invoke_in_world(w3, isdefined, M, :x)
+  println("isdefined(M, :x) before `using ..A`: ", old)
+  println("isdefined(M, :x) after `using ..A`:  ", in_w2)
+  println("isdefined(M, :x) after `using ..B`:  ", in_w3)
+  println("a task started after `using ..A` reads ", repr(in_task))
+
+  if !old && !in_w2 && in_w3 && in_task isa UndefVarError
+      println("REPRODUCED module-using-rewrites-older-worlds")
+  end
+output:
+  release: |
+    JULIA 1.13.4 COMMIT c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    isdefined(M, :x) before `using ..A`: false
+    isdefined(M, :x) after `using ..A`:  false
+    isdefined(M, :x) after `using ..B`:  true
+    a task started after `using ..A` reads UndefVarError(:x, 0x00000000000099a2, Main.M)
+    REPRODUCED module-using-rewrites-older-worlds
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    isdefined(M, :x) before `using ..A`: false
+    isdefined(M, :x) after `using ..A`:  false
+    isdefined(M, :x) after `using ..B`:  true
+    a task started after `using ..A` reads UndefVarError(:x, 0x000000000000b38e, Main.M)
+    REPRODUCED module-using-rewrites-older-worlds
+reproduced: {release: true, nightly: true}
+expected: |
+  The task reads 1, and isdefined(M, :x) stays true in the world after `using ..A`.
+promised_by: |
+  Pinned source 66a914b83c971861d1ff169732955a965a517586.
+  doc/src/manual/worldage.md:238 says "Binding resolution is a stateless function of the `import` and
+  `using` definitions visible in the current world age".
+cause: |
+  src/module.c:1741 takes `tob->partitions` without a check that its `max_world` is still open. The
+  replacement then sets `max_world` of this partition to `new_world-1` (src/module.c:2066). The first
+  partition can have ended because a lookup in an older world creates only the partition for that world.
+possible_fix: |
+  Skip a partition whose `max_world` is not `~(size_t)0`: the next lookup resolves the name.
+  The rewrite in JuliaLang/julia#65962 has this check, but its text does not mention the problem. The reproducer passes on a
+  build of that PR (407fd4c48f).
+duplicates:
+  issues:
+    - {number: 65962, state: open, relation: related}
+  queries:
+    - 'using ends partition older world'
+    - 'jl_module_using partitions max_world'
+    - 'invoke_in_world using binding undefined'
+    - 'UndefVarError older world using'
+    - 'binding partition stale world age task'
+lean:
+  property: JuliaLean.Proofs.src.module_c.UsingKeepsOldWorlds
+  theorem: JuliaLean.Proofs.src.module_c.usingKeepsOldWorlds_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    isdefined(M, :x) before `using ..A`: false
+    isdefined(M, :x) after `using ..A`:  false
+    isdefined(M, :x) after `using ..B`:  true
+    a task started after `using ..A` reads UndefVarError(:x, 0x000000000000b8c7, Main.M)
+    REPRODUCED module-using-rewrites-older-worlds

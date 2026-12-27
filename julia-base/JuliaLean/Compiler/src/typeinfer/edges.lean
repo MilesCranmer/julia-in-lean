@@ -13,7 +13,7 @@ open JuliaLean.Compiler.Reinfer
 /-- `ForwardToBackedgeIterator`: the `(invokesig, item)` pairs that get a backedge, for the items
 of an edge list from some index on. An item is a binding, a method instance or the method table.
 
-Julia source: Compiler/src/typeinfer.jl:943-981 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:943-981 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function Base.iterate(it::ForwardToBackedgeIterator, i::Int = 1)
     edges = it.forward_edges
@@ -82,7 +82,7 @@ def seenHashes (env : EdgeEnv) (edges : List Edge) : List Nat :=
 `STORE_BACKEDGES_SCAN_LIMIT`. The model leaves out the edges a generated function gives
 (`sv.src.edges`), which are appended last.
 
-Julia source: Compiler/src/typeinfer.jl:1076-1109 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:1076-1109 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compute_edges!(sv::InferenceState)
     edges = sv.edges

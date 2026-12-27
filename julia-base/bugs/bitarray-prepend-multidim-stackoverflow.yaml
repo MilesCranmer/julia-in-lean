@@ -58,7 +58,8 @@ possible_fix: |
   Vector's _prepend! on arbitrary iterables), and avoid self-dispatching on
   non-1D BitArray.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66161, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --search "prepend! BitVector"'
     - 'gh issue list -R JuliaLang/julia --state all --search "prepend! BitMatrix"'

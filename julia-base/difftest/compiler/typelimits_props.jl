@@ -31,6 +31,11 @@
 # Union{} identity on the three default lattices, is_derived_type reflexivity, type_more_complex
 # irreflexivity, union_count_abstract ≤ unionlen, issimpleenoughtype ⇒ unionlen ≤ 3,
 # issimplertype reflexivity, typeinf = JLTypeLattice on types, valid PartialStruct merges.
+#
+# Runs, 2026-12-26, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 1500 rounds: no violation of tmerge commutativity, nor of idempotence and upper bound on
+#   valid elements. "tmerge_fast_path sound" has one, on the invalid element
+#   LimitedAccuracy(Union{}).
 
 let src = read(joinpath(@__DIR__, "typelimits.jl"), String)
     src = replace(src, r"\nexit\(main\(\)\)\s*$" => "\n")

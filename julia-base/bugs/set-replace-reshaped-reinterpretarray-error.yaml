@@ -61,6 +61,7 @@ possible_fix: |
   `eachindex(A)`.
 duplicates:
   issues:
+    - {number: 66172, state: open, relation: duplicate}
     - {number: 52925, state: closed, relation: related}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --search "SCartesianIndex2"'

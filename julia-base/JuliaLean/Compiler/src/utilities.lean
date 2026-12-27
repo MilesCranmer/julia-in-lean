@@ -64,7 +64,7 @@ def fieldOf (C : ConstLayout) (x : Val) (i : Nat) : CM (Option Val) :=
 
 /-- `count_const_size(x, count_self)`
 
-Julia source: Compiler/src/utilities.jl:32-72 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/utilities.jl:32-72 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function count_const_size(@nospecialize(x), count_self::Bool = true)
     (x isa Type || x isa Core.TypeName || x isa Symbol) && return 0
@@ -144,7 +144,7 @@ def countConstSize (n : Nat) (E : CEnv) (C : ConstLayout) (x : Val) (countSelf :
 
 /-- `is_inlineable_constant(x)`
 
-Julia source: Compiler/src/utilities.jl:74-76 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/utilities.jl:74-76 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function is_inlineable_constant(@nospecialize(x))
     return count_const_size(x) <= MAX_INLINE_CONST_SIZE

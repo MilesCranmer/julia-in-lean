@@ -1,0 +1,93 @@
+file	line	endline	name	signature	status	entry	note
+Compiler/src/ssair/passes.jl	3	6	is_known_call	is_known_call(@nospecialize(x), @nospecialize(func), ir::Union{IRCode,IncrementalCompact})	todo		
+Compiler/src/ssair/passes.jl	8	14	is_known_invoke_or_call	is_known_invoke_or_call(@nospecialize(x), @nospecialize(func), ir::Union{IRCode,IncrementalCompact})	todo		
+Compiler/src/ssair/passes.jl	20	20	GetfieldUse	GetfieldUse(idx::Int)	todo		
+Compiler/src/ssair/passes.jl	21	21	PreserveUse	PreserveUse(idx::Int)	todo		
+Compiler/src/ssair/passes.jl	22	22	NoPreserve	NoPreserve()	todo		
+Compiler/src/ssair/passes.jl	23	23	IsdefinedUse	IsdefinedUse(idx::Int)	todo		
+Compiler/src/ssair/passes.jl	24	24	FinalizerUse	FinalizerUse(idx::Int)	todo		
+Compiler/src/ssair/passes.jl	45	45	SSADefUse	SSADefUse()	todo		
+Compiler/src/ssair/passes.jl	47	54	compute_live_ins	compute_live_ins(cfg::CFG, du::SSADefUse)	todo		
+Compiler/src/ssair/passes.jl	56	71	try_compute_field	try_compute_field(ir::Union{IncrementalCompact,IRCode}, @nospecialize(field))	todo		modelled as Mutable.tryComputeField; no property of its own
+Compiler/src/ssair/passes.jl	74	77	try_compute_fieldidx_stmt	try_compute_fieldidx_stmt(ir::Union{IncrementalCompact,IRCode}, stmt::Expr, @nospecialize(typ))	todo		modelled as Mutable.tryComputeFieldidxStmt; no property of its own
+Compiler/src/ssair/passes.jl	79	86	find_curblock	find_curblock(domtree::DomTree, allblocks::BitSet, curblock::Int)	modelled	compiler-passes-sroa-same-block-store	modelled as Mutable.findCurblock
+Compiler/src/ssair/passes.jl	88	96	val_for_def_expr	val_for_def_expr(ir::IRCode, def::Int, fidx::Int)	todo		modelled as Mutable.valForDefExpr; no property of its own
+Compiler/src/ssair/passes.jl	98	107	compute_value_for_block	compute_value_for_block(ir::IRCode, domtree::DomTree, allblocks::BitSet, du::SSADefUse, phinodes::IdDict{Int, SSAValue}, fidx::Int, curblock::Int)	todo		modelled as Mutable.computeValueForBlock; no property of its own
+Compiler/src/ssair/passes.jl	109	123	compute_value_for_use	compute_value_for_use(ir::IRCode, domtree::DomTree, allblocks::BitSet, du::SSADefUse, phinodes::IdDict{Int, SSAValue}, fidx::Int, use::Int)	todo		modelled as Mutable.computeValueForUse; no property of its own
+Compiler/src/ssair/passes.jl	127	159	has_safe_def	has_safe_def( ir::IRCode, domtree::DomTree, allblocks::BitSet, du::SSADefUse, newidx::Int, idx::Int)	todo		modelled as Mutable.hasSafeDef; no property of its own
+Compiler/src/ssair/passes.jl	162	183	find_def_for_use	find_def_for_use( ir::IRCode, domtree::DomTree, allblocks::BitSet, du::SSADefUse, use::Int, inclusive::Bool=false)	modelled	compiler-passes-sroa-same-block-store	modelled as Mutable.findDefForUse
+Compiler/src/ssair/passes.jl	185	191	collect_leaves	collect_leaves(compact::IncrementalCompact, @nospecialize(val), @nospecialize(typeconstraint), 𝕃ₒ::AbstractLattice, predecessors::Pre = ((@nospecialize(def), _compact::IncrementalCompact) -> isa(def, PhiNode) ? def.values : nothing)) where {Pre}	modelled	compiler-passes-sroa-small	modelled as Immutable.collectLeaves
+Compiler/src/ssair/passes.jl	196	196	(::TrivialWalker)	(::TrivialWalker)(@nospecialize(_def), @nospecialize(_defssa::AnySSAValue))	todo		
+Compiler/src/ssair/passes.jl	199	204	(::PiWalker)	(::PiWalker)(@nospecialize(def), @nospecialize(_defssa::AnySSAValue))	todo		
+Compiler/src/ssair/passes.jl	206	245	simple_walk	simple_walk(compact::IncrementalCompact, @nospecialize(defssa::AnySSAValue), walker_callback::WalkerCallback=TrivialWalker())	modelled	compiler-passes-sroa-small	modelled as Immutable.simpleWalk
+Compiler/src/ssair/passes.jl	249	249	TypeConstrainingWalker	TypeConstrainingWalker(@nospecialize(typeconstraint::Any))	todo		
+Compiler/src/ssair/passes.jl	251	258	(walker_callback::TypeConstrainingWalker)	(walker_callback::TypeConstrainingWalker)(@nospecialize(def), @nospecialize(_defssa::AnySSAValue))	todo		
+Compiler/src/ssair/passes.jl	259	263	simple_walk_constraint	simple_walk_constraint(compact::IncrementalCompact, @nospecialize(val::AnySSAValue), @nospecialize(typeconstraint))	modelled	compiler-passes-sroa-small	modelled as Immutable.simpleWalkConstraint
+Compiler/src/ssair/passes.jl	274	346	walk_to_defs	walk_to_defs(compact::IncrementalCompact, @nospecialize(defssa), @nospecialize(typeconstraint), predecessors::Pre, 𝕃ₒ::AbstractLattice) where {Pre}	modelled	compiler-passes-sroa-small	modelled as Immutable.walkToDefs
+Compiler/src/ssair/passes.jl	348	356	record_immutable_preserve!	record_immutable_preserve!(new_preserves::Vector{Any}, def::Expr, compact::IncrementalCompact)	todo		
+Compiler/src/ssair/passes.jl	358	360	already_inserted	already_inserted(compact::IncrementalCompact, old::OldSSAValue)	modelled	compiler-passes-sroa-small	modelled as Immutable.inserted
+Compiler/src/ssair/passes.jl	362	376	_already_inserted_ssa	_already_inserted_ssa(compact::IncrementalCompact, processed_idx::Int, phi_arg::Int, old::OldSSAValue)	todo		
+Compiler/src/ssair/passes.jl	378	381	already_inserted_ssa	already_inserted_ssa(compact::IncrementalCompact, processed_idx::Int)	todo		
+Compiler/src/ssair/passes.jl	383	385	is_pending	is_pending(compact::IncrementalCompact, old::OldSSAValue)	modelled	compiler-passes-sroa-small	modelled as Immutable.isPending
+Compiler/src/ssair/passes.jl	387	396	is_getfield_captures	is_getfield_captures(@nospecialize(def), compact::IncrementalCompact, 𝕃ₒ::AbstractLattice)	todo		
+Compiler/src/ssair/passes.jl	400	400	LiftedValue	LiftedValue(@nospecialize val)	todo		
+Compiler/src/ssair/passes.jl	407	499	lift_leaves	lift_leaves(compact::IncrementalCompact, field::Int, leaves::Vector{Any}, 𝕃ₒ::AbstractLattice)	modelled	compiler-passes-sroa-small,compiler-passes-sroa-ifelse-undef-field	modelled as Immutable.liftLeaves, without :new_opaque_closure and PartialStruct
+Compiler/src/ssair/passes.jl	501	521	lift_arg!	lift_arg!( compact::IncrementalCompact, @nospecialize(leaf), @nospecialize(cache_key), stmt::Expr, argidx::Int, lifted_leaves::LiftedLeaves)	modelled	compiler-passes-sroa-small	modelled as Immutable.liftArg
+Compiler/src/ssair/passes.jl	523	543	walk_to_def	walk_to_def(compact::IncrementalCompact, @nospecialize(leaf))	modelled	compiler-passes-sroa-small	modelled as Immutable.walkToDef
+Compiler/src/ssair/passes.jl	558	558	lift_comparison!	lift_comparison!	modelled	compiler-passes-lift-comparison-loop,compiler-passes-egal-leaf,compiler-passes-isa-leaf	modelled as Immutable.liftEgal, liftIsa and liftIsdefined
+Compiler/src/ssair/passes.jl	560	585	lift_comparison!	lift_comparison!(::typeof(===), compact::IncrementalCompact, idx::Int, stmt::Expr, 𝕃ₒ::AbstractLattice)	modelled	compiler-passes-lift-comparison-loop,compiler-passes-egal-leaf,compiler-passes-isa-leaf	modelled as Immutable.liftEgal, liftIsa and liftIsdefined
+Compiler/src/ssair/passes.jl	587	595	lift_comparison!	lift_comparison!(::typeof(isa), compact::IncrementalCompact, idx::Int, stmt::Expr, 𝕃ₒ::AbstractLattice)	modelled	compiler-passes-lift-comparison-loop,compiler-passes-egal-leaf,compiler-passes-isa-leaf	modelled as Immutable.liftEgal, liftIsa and liftIsdefined
+Compiler/src/ssair/passes.jl	597	605	lift_comparison!	lift_comparison!(::typeof(isdefined), compact::IncrementalCompact, idx::Int, stmt::Expr, 𝕃ₒ::AbstractLattice)	modelled	compiler-passes-lift-comparison-loop,compiler-passes-egal-leaf,compiler-passes-isa-leaf	modelled as Immutable.liftEgal, liftIsa and liftIsdefined
+Compiler/src/ssair/passes.jl	607	611	phi_or_ifelse_predecessors	phi_or_ifelse_predecessors(@nospecialize(def), compact::IncrementalCompact)	todo		
+Compiler/src/ssair/passes.jl	613	646	lift_comparison_leaves!	lift_comparison_leaves!(@specialize(tfunc), compact::IncrementalCompact, @nospecialize(val), @nospecialize(cmp), idx::Int, 𝕃ₒ::AbstractLattice)	modelled	compiler-passes-lift-comparison-loop	modelled as Immutable.liftComparisonLeaves
+Compiler/src/ssair/passes.jl	662	690	lifted_value	lifted_value(compact::IncrementalCompact, @nospecialize(old_node_ssa::AnySSAValue), @nospecialize(old_value), lifted_philikes::Vector{LiftedPhilike}, lifted_leaves::Union{LiftedLeaves, LiftedDefs}, reverse_mapping::IdDict{AnySSAValue, Int}, walker_callback::WalkerCallback)	modelled	compiler-passes-sroa-small	modelled as Immutable.liftedValue
+Compiler/src/ssair/passes.jl	692	697	is_old	is_old(compact, @nospecialize(old_node_ssa))	modelled	compiler-passes-sroa-small	modelled as Immutable.isOld
+Compiler/src/ssair/passes.jl	707	767	finish_phi_nest!	finish_phi_nest!(compact::IncrementalCompact, nest::PhiNest)	modelled	compiler-passes-lift-comparison-loop,compiler-passes-sroa-ifelse-undef-field,compiler-passes-sroa-ifelse-phi-undef	modelled as Immutable.finishPhiNest
+Compiler/src/ssair/passes.jl	773	777	LiftedLeaveWalker	LiftedLeaveWalker(@nospecialize(lifted_leaves::Union{LiftedLeaves, LiftedDefs}), @nospecialize(reverse_mapping::IdDict{AnySSAValue, Int}), inner_walker_callback::C) where C<:WalkerCallback	todo		
+Compiler/src/ssair/passes.jl	779	786	(walker_callback::LiftedLeaveWalker)	(walker_callback::LiftedLeaveWalker)(@nospecialize(def), @nospecialize(defssa::AnySSAValue))	todo		
+Compiler/src/ssair/passes.jl	788	906	perform_lifting!	perform_lifting!(compact::IncrementalCompact, visited_philikes::Vector{AnySSAValue}, @nospecialize(cache_key), lifting_cache::Union{IdDict{Pair{AnySSAValue,Pair{Any,Any}}, AnySSAValue}, Nothing}, @nospecialize(result_t), lifted_leaves::Union{LiftedLeaves, LiftedDefs}, @nospecialize(stmt_val), lazydomtree::Union{LazyDomtree,Nothing}, walker_callback::WalkerCallback = TrivialWalker())	modelled	compiler-passes-sroa-small,compiler-passes-sroa-single-value-phi	modelled as Immutable.performLifting
+Compiler/src/ssair/passes.jl	908	917	resolve_lifted_stmt_val	resolve_lifted_stmt_val(@nospecialize(stmt_val), lifted_leaves::LiftedLeaves, reverse_mapping::IdDict{AnySSAValue, Int}, lifted_philikes::Vector{LiftedPhilike})	modelled	compiler-passes-sroa-small	modelled as Immutable.resolveStmtVal
+Compiler/src/ssair/passes.jl	918	926	resolve_lifted_stmt_val	resolve_lifted_stmt_val(@nospecialize(stmt_val), lifted_defs::LiftedDefs, reverse_mapping::IdDict{AnySSAValue, Int}, lifted_philikes::Vector{LiftedPhilike})	modelled	compiler-passes-sroa-small	modelled as Immutable.resolveStmtVal
+Compiler/src/ssair/passes.jl	930	969	lift_apply_args!	lift_apply_args!(compact::IncrementalCompact, idx::Int, stmt::Expr)	todo		
+Compiler/src/ssair/passes.jl	971	997	lift_svec_ref!	lift_svec_ref!(compact::IncrementalCompact, idx::Int, stmt::Expr)	todo		
+Compiler/src/ssair/passes.jl	999	1033	lift_leaves_keyvalue	lift_leaves_keyvalue(compact::IncrementalCompact, @nospecialize(key), leaves::Vector{Any}, 𝕃ₒ::AbstractLattice)	todo		
+Compiler/src/ssair/passes.jl	1035	1063	keyvalue_predecessors	keyvalue_predecessors(@nospecialize(key), 𝕃ₒ::AbstractLattice)	todo		
+Compiler/src/ssair/passes.jl	1068	1074	(walker_callback::KeyValueWalker)	(walker_callback::KeyValueWalker)(@nospecialize(def), @nospecialize(_defssa::AnySSAValue))	todo		
+Compiler/src/ssair/passes.jl	1076	1117	lift_keyvalue_get!	lift_keyvalue_get!(compact::IncrementalCompact, idx::Int, stmt::Expr, 𝕃ₒ::AbstractLattice)	todo		
+Compiler/src/ssair/passes.jl	1123	1188	_lift_svec_ref	_lift_svec_ref(def::Expr, compact::IncrementalCompact)	todo		
+Compiler/src/ssair/passes.jl	1141	1143	has_typevar_closure	has_typevar_closure(j::Int)	todo		
+Compiler/src/ssair/passes.jl	1192	1192	IsEgal	IsEgal(@nospecialize(x))	todo		
+Compiler/src/ssair/passes.jl	1194	1194	(x::IsEgal)	(x::IsEgal)(@nospecialize(y))	todo		
+Compiler/src/ssair/passes.jl	1202	1219	pattern_match_typeof	pattern_match_typeof(compact::IncrementalCompact, typ::DataType, fidx::Int, @nospecialize(Targ), @nospecialize(farg))	todo		
+Compiler/src/ssair/passes.jl	1221	1236	refine_new_effects!	refine_new_effects!(𝕃ₒ::AbstractLattice, compact::IncrementalCompact, idx::Int, stmt::Expr)	todo		
+Compiler/src/ssair/passes.jl	1238	1255	fold_ifelse!	fold_ifelse!(compact::IncrementalCompact, idx::Int, stmt::Expr, 𝕃ₒ::AbstractLattice)	todo		
+Compiler/src/ssair/passes.jl	1264	1272	(walker_callback::IntermediaryCollector)	(walker_callback::IntermediaryCollector)(@nospecialize(def), @nospecialize(defssa::AnySSAValue))	todo		
+Compiler/src/ssair/passes.jl	1274	1288	update_scope_mapping!	update_scope_mapping!(scope_mapping, bb, val)	todo		
+Compiler/src/ssair/passes.jl	1294	1302	narrow_forwarded_value	narrow_forwarded_value(@nospecialize(val), @nospecialize(val_t), @nospecialize(read_t))	modelled	compiler-passes-sroa-small	modelled as Immutable.narrowForwardedValue
+Compiler/src/ssair/passes.jl	1322	1651	sroa_pass!	sroa_pass!(ir::IRCode, inlining::Union{Nothing,InliningState}=nothing)	modelled	compiler-passes-sroa-small,compiler-passes-sroa-counts-small	modelled as Immutable.sroaPass, without the collection of uses for sroa_mutables!
+Compiler/src/ssair/passes.jl	1655	1703	try_inline_finalizer!	try_inline_finalizer!(ir::IRCode, argexprs::Vector{Any}, idx::Int, code::CodeInstance, @nospecialize(info::CallInfo), inlining::InliningState, attach_after::Bool)	todo		
+Compiler/src/ssair/passes.jl	1705	1705	is_nothrow	is_nothrow(ir::IRCode, ssa::SSAValue)	todo		
+Compiler/src/ssair/passes.jl	1707	1725	reachable_blocks	reachable_blocks(cfg::CFG, from_bb::Int, to_bb::Int)	modelled	compiler-passes-finalizer-runs-in-loop	modelled as Mutable.reachableBlocks
+Compiler/src/ssair/passes.jl	1715	1720	visit!	visit!(bb::Int)	todo		
+Compiler/src/ssair/passes.jl	1727	1744	_update_finalizer_insert!	_update_finalizer_insert!(ir::IRCode, lazypostdomtree::LazyPostDomtree, finalizer_idx::Int, insert_bb::Int, insert_idx::Union{Int,Nothing}, x::Union{Int,SSAUse})	modelled	compiler-passes-finalizer-runs-in-loop	modelled as Mutable.updateFinalizerInsert
+Compiler/src/ssair/passes.jl	1746	1830	try_resolve_finalizer!	try_resolve_finalizer!(ir::IRCode, alloc_idx::Int, finalizer_idx::Int, defuse::SSADefUse, inlining::InliningState, lazydomtree::LazyDomtree, lazypostdomtree::LazyPostDomtree, @nospecialize(info::CallInfo))	modelled	compiler-passes-finalizer-runs-in-loop	modelled as Mutable.finalizerPlace and Mutable.tryResolveFinalizer, without the inlined body
+Compiler/src/ssair/passes.jl	1781	1787	check_range_nothrow	check_range_nothrow(s::Int, e::Int)	todo		
+Compiler/src/ssair/passes.jl	1832	2076	sroa_mutables!	sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}, used_ssas::Vector{Int}, lazydomtree::LazyDomtree, inlining::Union{Nothing,InliningState})	todo		modelled as Mutable.sroaMutables; no property of its own
+Compiler/src/ssair/passes.jl	1835	1848	find_finalizer_useidx	find_finalizer_useidx(defuse::SSADefUse)	todo		
+Compiler/src/ssair/passes.jl	2078	2096	form_new_preserves	form_new_preserves(origex::Expr, intermediaries::Union{Vector{Int},SPCSet}, new_preserves::Vector{Any})	todo		
+Compiler/src/ssair/passes.jl	2109	2117	canonicalize_typeassert!	canonicalize_typeassert!(compact::IncrementalCompact, idx::Int, stmt::Expr)	modelled	compiler-passes-sroa-small	modelled as Immutable.canonicalizeTypeassert
+Compiler/src/ssair/passes.jl	2119	2128	adce_erase!	adce_erase!(phi_uses::Vector{Int}, extra_worklist::Vector{Int}, compact::IncrementalCompact, idx::Int, in_worklist::Bool)	modelled	compiler-passes-adce-small	modelled as Adce.adceErase
+Compiler/src/ssair/passes.jl	2130	2144	mark_phi_cycles!	mark_phi_cycles!(compact::IncrementalCompact, safe_phis::SPCSet, phi::Int)	modelled	compiler-passes-adce-phi-cycles	modelled as Adce.markPhiCycles
+Compiler/src/ssair/passes.jl	2146	2148	is_some_union	is_some_union(@nospecialize(t))	todo		
+Compiler/src/ssair/passes.jl	2150	2154	is_union_phi	is_union_phi(compact::IncrementalCompact, idx::Int)	modelled	compiler-passes-adce-narrowed-phi-type	modelled as Adce.isUnionPhi
+Compiler/src/ssair/passes.jl	2156	2178	kill_phi!	kill_phi!(compact::IncrementalCompact, phi_uses::Vector{Int}, to_drop::Union{Vector{Int}, UnitRange{Int}}, ssa::SSAValue, phi::PhiNode, delete_inst::Bool = false)	modelled	compiler-passes-adce-small,compiler-passes-adce-dropped-phi-entries	modelled as Adce.killPhi
+Compiler/src/ssair/passes.jl	2199	2335	adce_pass!	adce_pass!(ir::IRCode, inlining::Union{Nothing,InliningState}=nothing)	modelled	compiler-passes-adce-small,compiler-passes-adce-counts-small,compiler-passes-adce-twice-small	modelled as Adce.adcePass
+Compiler/src/ssair/passes.jl	2337	2344	is_bb_empty	is_bb_empty(ir::IRCode, bb::BasicBlock)	todo		modelled as isBBEmpty; no property of its own
+Compiler/src/ssair/passes.jl	2347	2354	is_legal_bb_drop	is_legal_bb_drop(_ir::IRCode, bbidx::Int, bb::BasicBlock)	todo		modelled as isLegalBBDrop; no property of its own
+Compiler/src/ssair/passes.jl	2356	2388	legalize_bb_drop_pred!	legalize_bb_drop_pred!(ir::IRCode, bb::BasicBlock, bbidx::Int, bbs::Vector{BasicBlock}, dropped_bbs::Vector{Int})	todo		modelled as legalizeBBDropPred; no property of its own
+Compiler/src/ssair/passes.jl	2390	2395	follow_map	follow_map(map::Vector{Int}, idx::Int)	todo		modelled as followMap; no property of its own
+Compiler/src/ssair/passes.jl	2397	2403	ascend_eliminated_preds	ascend_eliminated_preds(bbs::Vector{BasicBlock}, pred::Int)	todo		modelled as ascendEliminatedPreds; no property of its own
+Compiler/src/ssair/passes.jl	2406	2409	compute_succs	compute_succs(merged_succ::Vector{Int}, bbs::Vector{BasicBlock}, result_bbs::Vector{Int}, bb_rename_succ::Vector{Int}, i::Int)	todo		modelled as computeSuccs; no property of its own
+Compiler/src/ssair/passes.jl	2411	2431	compute_preds	compute_preds(bbs::Vector{BasicBlock}, result_bbs::Vector{Int}, bb_rename_pred::Vector{Int}, i::Int)	todo		modelled as computePreds; no property of its own
+Compiler/src/ssair/passes.jl	2433	2448	add_preds!	add_preds!(all_new_preds::Vector{Int32}, bbs::Vector{BasicBlock}, bb_rename_pred::Vector{Int}, old_edge::Int32)	todo		modelled as addPreds; no property of its own
+Compiler/src/ssair/passes.jl	2450	2798	cfg_simplify!	cfg_simplify!(ir::IRCode)	modelled	compiler-passes-cfg-simplify-self-loop-hang,compiler-passes-cfg-simplify-double-phi-edge,compiler-passes-cfg-simplify-numbering-assertion	modelled as cfgSimplify, with the pinned and the fixed version

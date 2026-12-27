@@ -24,7 +24,7 @@ def MAX_INLINE_COST : Nat := 65535
 /-- `is_result_constabi_eligible(result)`, on the fields it reads: `result.result` and
 `result.ipo_effects`.
 
-Julia source: Compiler/src/typeinfer.jl:578-581 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:578-581 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function is_result_constabi_eligible(result::InferenceResult)
     result_type = result.result
@@ -40,7 +40,7 @@ def isResultConstabiEligible (n : Nat) (E : CEnv) (C : ConstLayout) (resultType 
 
 /-- `result_is_constabi(interp, result)`, with `mayDiscardTrees = may_discard_trees(interp)`.
 
-Julia source: Compiler/src/typeinfer.jl:1709-1710 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:1709-1710 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 result_is_constabi(interp::AbstractInterpreter, result::InferenceResult) =
     may_discard_trees(interp) && is_result_constabi_eligible(result)
@@ -54,7 +54,7 @@ def resultIsConstabi (n : Nat) (E : CEnv) (C : ConstLayout) (mayDiscardTrees : B
 /-- `keep_source_for_output(mi)`, with `generatingOutput = jl_generating_output() != 0` and
 `compileableSig = isa_compileable_sig(mi)` (only read when generating output).
 
-Julia source: Compiler/src/typeinfer.jl:684-689 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:684-689 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The source of every compileable signature is kept while generating output, so that
 # collecting the code for the image does not infer it again. A cache without native
@@ -69,7 +69,7 @@ def keepSourceForOutput (generatingOutput : Bool) (compileableSig : Unit → Boo
 
 /-- `discard_optimized_result(interp, mi, inlining_cost)`
 
-Julia source: Compiler/src/typeinfer.jl:677-682 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:677-682 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function discard_optimized_result(interp::AbstractInterpreter, mi::MethodInstance, inlining_cost::InlineCostType)
     may_discard_trees(interp) || return false
@@ -98,7 +98,7 @@ inductive CompressResult where
 `inlineable = is_inlineable(ci)`, `ownerIsNothing = cache_owner(interp) === nothing` and
 `imageDropsSource = jl_image_drops_source(def, encode_effects(ipo_effects)) != 0`.
 
-Julia source: Compiler/src/typeinfer.jl:691-711 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/typeinfer.jl:691-711 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function maybe_compress_codeinfo(interp::AbstractInterpreter, mi::MethodInstance, ci::CodeInfo,
                                  ipo_effects::Effects)

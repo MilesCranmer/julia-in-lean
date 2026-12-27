@@ -41,6 +41,7 @@ possible_fix: |
   Test isempty(r) or first(r) == last(r) instead of length(r) <= 1.
 duplicates:
   issues:
+    - {number: 66172, state: open, relation: duplicate}
     - {number: 45389, state: open, relation: related}
   queries: ["issues: issorted range overflow", "issues: sort range typemin typemax", "prs: issorted range overflow", "prs: sort range typemin typemax"]
 lean:

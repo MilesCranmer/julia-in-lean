@@ -1,0 +1,61 @@
+id: desugar-index-splat-before-array
+title: "`f()[g()...]` evaluates `g()` before `f()`"
+priority: P3
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_ref_components
+- process_indices
+summary: |
+  With a splat in an index, the indices are evaluated before the array. Without a splat, the array
+  is first.
+likelihood: |
+  Low: needs effects in both the array and the index.
+maybe_intended: |
+  The manual does not promise an order for indexing.
+reproducer: |
+  # With a splat, `f()[g()...]` runs `g` before `f`.
+  order = []
+  lg(x) = (push!(order, x); x)
+  lg([4, 5])[(lg(1),)...]
+  println("order of evaluation: ", order)
+  order == [[4, 5], 1] || println("REPRODUCED desugar-index-splat-before-array")
+output:
+  release: |
+    order of evaluation: Any[1, [4, 5]]
+    REPRODUCED desugar-index-splat-before-array
+  nightly: |
+    order of evaluation: Any[1, [4, 5]]
+    REPRODUCED desugar-index-splat-before-array
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  The array first: Any[[4, 5], 1].
+promised_by: |
+  Agreement with f()[g()] and getindex(f(), g()...).
+cause: |
+  expand_ref_components makes a temporary for the array only if an index contains begin or end,
+  but process_indices moves the indices to temporaries if there is a splat.
+possible_fix: |
+  Commit 45899e7817 in refs/keno/* evaluates the array first.
+duplicates:
+  issues: []
+  queries:
+  - "splat index evaluation order"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.IndexSplat
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.indexSplat_refuted
+  notes: |
+    Counterexample: `f()[(g(),)...]`. Fixed on the next branch by 45899e7817.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: false
+  output: |
+    order of evaluation: Any[[4, 5], 1]

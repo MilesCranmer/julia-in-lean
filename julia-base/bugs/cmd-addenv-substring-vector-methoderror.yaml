@@ -66,7 +66,8 @@ possible_fix: |
   Widen `splitenv(e::AbstractString)` at `base/cmd.jl:364` (and `addenv(cmd::Cmd, env::AbstractDict; ...)`
   at `base/cmd.jl:385` and `env::AbstractVector{<:AbstractString}` at line 410).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66164, state: open, relation: duplicate}
   queries:
     - "JuliaLang/julia addenv splitenv OR addenv SubString OR addenv AbstractDict"
     - "JuliaLang/julia prs: addenv splitenv OR addenv AbstractDict"

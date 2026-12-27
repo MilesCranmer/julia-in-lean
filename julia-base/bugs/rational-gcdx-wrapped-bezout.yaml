@@ -54,6 +54,7 @@ possible_fix: |
   rather than allowing the component-type multiplication to wrap.
 duplicates:
   issues:
+    - {number: 66175, state: open, relation: duplicate}
     - {number: 27039, state: closed, relation: related}
     - {number: 64141, state: closed, relation: related}
   prs:

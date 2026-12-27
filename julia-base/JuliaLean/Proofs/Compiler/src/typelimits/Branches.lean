@@ -738,7 +738,7 @@ def IssimplertypePartialStruct : Prop :=
     b.isLimited = false → Gives (eltEgal n E (.partialStruct atyp us fs ui fi) b) false →
     Gives (widenconst n E b) w → Gives (issimplertype n E L (.ty atyp) (.ty w)) true →
     (b.isConst || b.isPartialStruct) = true →
-    Gives (nInitialized E (.partialStruct atyp us fs ui fi)) k1 → Gives (nInitialized E b) k2 → k1 ≤ k2 →
+    Gives (nInitialized n E (.partialStruct atyp us fs ui fi)) k1 → Gives (nInitialized n E b) k2 → k1 ≤ k2 →
     (∀ i ∈ List.range' 1 fs.length,
       Gives (fieldtypeIdx E atyp i) (B1 i) ∧
       Gives (isLatticeEqual n E L (unwrapvaElt fs[i - 1]!) (.ty (B1 i))) (E1 i) ∧

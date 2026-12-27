@@ -14,14 +14,14 @@ variable {W : Type}
 
 /-- `binding_access_range_at(b, world)`
 
-Julia source: Compiler/src/reinfer.jl:101-104 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:101-104 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function binding_access_range_at(b::Core.Binding, world::UInt)
     wr, _ = binding_access_range(b, WorldWithRange(world, WorldRange(get_require_world(), world)), false)
     return wr
 end
 ```
-`binding_access_range` (`Compiler/src/abstractinterpretation.jl:4305-4349`) is the oracle's
+`binding_access_range` (`Compiler/src/abstractinterpretation.jl:4306-4350`) is the oracle's
 `bindingAccessRange`. `WorldWithRange` throws an `ErrorException` when `world` is outside
 `[require_world, world]`, that is when `world < require_world`.
 -/
@@ -32,7 +32,7 @@ def bindingAccessRangeAt (O : Oracle) (b : Nat) (world : Nat) : RM W WorldRange 
 
 /-- `binding_changed_since_require_world(b, world)`
 
-Julia source: Compiler/src/reinfer.jl:106-119 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:106-119 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Whether an access to `b` can resolve differently now than it did in any process that serialized code against it.
 function binding_changed_since_require_world(b::Core.Binding, world::UInt)

@@ -15,6 +15,9 @@
 #   statement_or_branch_cost on CodeInfo 75 and on IRCode 497, statement_costs! 12.
 #   2026-12-24, pinned Julia 1.15.0-DEV.1444 fde6b21ac5: PROPS OK, no failures, same cases except
 #   statement_cost branches 26 (three _apply_iterate cases added).
+#
+# Runs, 2026-12-26, Julia 1.15.0-DEV.1496 66a914b83c:
+#   PROPS OK, no failures, same cases as in the run above.
 
 const CC = Base.Compiler
 using Random

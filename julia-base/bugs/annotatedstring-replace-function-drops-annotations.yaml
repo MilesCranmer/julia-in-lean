@@ -69,6 +69,7 @@ possible_fix: |
   `AnnotatedString`/`AnnotatedChar` are inserted at `destoff` into `newannots`.
 duplicates:
   issues:
+    - {number: 66173, state: open, relation: duplicate}
     - {number: 55401, state: open, relation: related}
   queries:
     - "JuliaLang/julia AnnotatedString replace function"

@@ -1,0 +1,92 @@
+id: module-using-misses-reexported-names
+title: "using a module that reexports names does not define a name that was looked up before"
+priority: P1
+kind: wrong-result
+area: Modules
+files: [src/module.c]
+functions: ["jl_module_using"]
+summary: |
+  A name is looked up in a module where it is not defined. Then the module does `using Facade`, where Facade
+  reexports the name from Lib. The name stays undefined. Without the first lookup it is defined.
+  The same happens if Facade adds the `@reexport using Lib` later.
+likelihood: |
+  A lookup before the `using` is common at the REPL (a typo, tab completion, `isdefined`) and in packages
+  that check `isdefined`. The macro is experimental and is not in a release yet.
+maybe_intended: |
+  No. A `using` of a module that exports the name itself does define it.
+reproducer: |
+  # `using Facade` does not make a reexported name visible if the name was looked up before.
+  module Lib
+  export answer
+  const answer = 42
+  end
+
+  module Facade
+  Base.Experimental.@reexport using ..Lib
+  end
+
+  module Asked end
+  module NotAsked end
+
+  @assert !isdefined(Asked, :answer)
+  @eval Asked using ..Facade
+  @eval NotAsked using ..Facade
+
+  # `Asked` goes first, because reading the name in `NotAsked` would change the answer.
+  asked = isdefined(Asked, :answer)
+  not_asked = isdefined(NotAsked, :answer)
+  println("using Facade after a lookup:  isdefined = ", asked)
+  println("using Facade without a lookup: isdefined = ", not_asked)
+
+  if !asked && not_asked
+      println("REPRODUCED module-using-misses-reexported-names")
+  end
+output:
+  release: |
+    JULIA 1.13.4 COMMIT c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    ERROR: LoadError: UndefVarError: `@reexport` not defined in `Base.Experimental`
+    Suggestion: check for spelling errors or missing imports.
+    Stacktrace:
+     [1] fl_lower(ex::Expr, mod::Module, filename::String, lineno::UInt64, world::UInt64, warn::Bool)
+       @ Base ./flfrontend.jl:24
+     [2] include(mod::Module, _path::String)
+       @ Base ./Base.jl:309
+     [3] exec_options(opts::Base.JLOptions)
+       @ Base ./client.jl:344
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    using Facade after a lookup:  isdefined = false
+    using Facade without a lookup: isdefined = true
+    REPRODUCED module-using-misses-reexported-names
+reproduced: {release: false, nightly: true}
+expected: |
+  isdefined(Asked, :answer) is true after `using Facade`.
+promised_by: |
+  Pinned source 66a914b83c971861d1ff169732955a965a517586.
+  doc/src/manual/worldage.md:238 says "Binding resolution is a stateless function of the `import` and
+  `using` definitions visible in the current world age".
+cause: |
+  jl_module_using goes over the bindings in the table of the used module and resolves the exported ones
+  again in the importing module (src/module.c:1729-1751). Facade has no binding for a reexported name until
+  somebody reads it through Facade, so the loop does not see the name. The old partition stays valid.
+possible_fix: |
+  Resolve every implicit partition of the importing module and of its users again when the used module has
+  reexports. JuliaLang/julia#65962 does that.
+duplicates:
+  issues:
+    - {number: 65962, state: open, relation: duplicate}
+  queries:
+    - 'reexport'
+    - 'using UndefVarError world age reexport'
+    - 'implicit import'
+    - 'binding partition'
+lean:
+  property: JuliaLean.Proofs.src.module_c.NoStaleImport
+  theorem: JuliaLean.Proofs.src.module_c.noStaleImport_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    using Facade after a lookup:  isdefined = false
+    using Facade without a lookup: isdefined = true
+    REPRODUCED module-using-misses-reexported-names

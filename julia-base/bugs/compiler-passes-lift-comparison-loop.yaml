@@ -1,0 +1,77 @@
+id: compiler-passes-lift-comparison-loop
+title: "`x = x isa T` or `x = x === c` in a loop keeps the result of the first iteration"
+priority: P1
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["lift_comparison_leaves!(tfunc, ir, compact, val, cmp, idx, 𝕃ₒ)"]
+summary: |
+  A loop that assigns the result of an `isa` or `===` test back to the tested variable
+  returns the wrong value. With `x = 2.0` before the loop, `x = x isa Bool` must be `false`
+  after one iteration and `true` after two. The compiled code never uses the value from the
+  earlier iteration, so it stays `false`.
+likelihood: |
+  The variable must be overwritten with a test of itself inside a loop. That is unusual but plain
+  code. It needs no flags, and the wrong answer is silent.
+maybe_intended: ""
+reproducer: |
+  function f(x)
+      for _ in 1:3
+          x = x isa Bool
+      end
+      return x
+  end
+  g(x) = (for _ in 1:3; x = x === nothing; end; x)
+  f(2.0)        # false, expected true
+  g(nothing)    # true, expected false
+output:
+  release: |                          # Julia 1.13.4
+    f(2.0) = false   (expected true)
+    g(nothing) = true   (expected false)
+    REPRODUCED compiler-passes-lift-comparison-loop
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    f(2.0) = false   (expected true)
+    g(nothing) = true   (expected false)
+    REPRODUCED compiler-passes-lift-comparison-loop
+reproduced: {release: true, nightly: true}
+expected: |
+  `f(2.0) === true` and `g(nothing) === false`, as on 1.10.14 and with `--compile=min`.
+  1.11.9 and 1.12.7 are wrong too.
+promised_by: |
+  Language semantics: optimization must not change results.
+cause: |
+  `lift_comparison_leaves!` pushes the comparison through the ϕ-node of the loop. It first
+  overwrites the comparison statement with the new ϕ-node (`compact[idx] = lifted_val.val`) and
+  then calls `finish_phi_nest!(compact, nest)` (Compiler/src/ssair/passes.jl:640-645). The
+  comparison is itself an incoming value of that ϕ-node. `finish_phi_nest!` no longer finds it, and
+  the ϕ-node loses the edge from the loop.
+possible_fix: |
+  Call `finish_phi_nest!(compact, nest)` before `compact[idx] = lifted_val.val`. With the two
+  statements swapped in a patched optimizer, both functions are right, and so were 48000 runs of
+  random programs that found the bug before.
+duplicates:
+  issues:
+    - {number: 66143, state: merged, relation: duplicate}
+    - {number: 49882, state: merged, relation: related}
+    - {number: 65458, state: merged, relation: related}
+    - {number: 64183, state: closed, relation: related}
+  queries: ["lift_comparison_leaves", "finish_phi_nest", "isa loop wrong result", "comparison lifting phi loop", "sroa phi backedge wrong"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.SroaKeepsRuns
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.sroaKeepsRuns_refuted
+  notes: |
+    Found by a fuzzer that compares compiled and interpreted runs of random loops. The model came later. JuliaLang/julia#66143 swaps the two statements.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    f(2.0) = false   (expected true)
+    g(nothing) = true   (expected false)
+    REPRODUCED compiler-passes-lift-comparison-loop
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    f(2.0) = true   (expected true)
+    g(nothing) = false   (expected false)
+    NOT REPRODUCED compiler-passes-lift-comparison-loop

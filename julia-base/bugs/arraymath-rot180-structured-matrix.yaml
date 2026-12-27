@@ -87,7 +87,8 @@ possible_fix: |
   (And optionally define specialized structure-preserving rot180 methods in
   LinearAlgebra, e.g. returning LowerTriangular for UpperTriangular.)
 duplicates:
-  issues: []
+  issues:
+    - {number: 66175, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --search "rot180"'
     - 'gh issue list -R JuliaLang/LinearAlgebra.jl --state all --search "rot180"'

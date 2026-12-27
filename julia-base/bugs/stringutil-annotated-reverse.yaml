@@ -73,7 +73,8 @@ possible_fix: |
   characters starting at a..b, the new region starts at
   ncodeunits(s) + 2 - nextind(s, b) and ends at ncodeunits(s) + 1 - a.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   queries: ["issues: reverse AnnotatedString", "prs: reverse AnnotatedString", "issues: AnnotatedString reverse annotations", "issues: reverse annotated", "issues: AnnotatedString region multibyte", "issues: AnnotatedString (30 most relevant titles read)"]
 lean:
   property: JuliaLean.StringUtil.ReverseKeepsChars

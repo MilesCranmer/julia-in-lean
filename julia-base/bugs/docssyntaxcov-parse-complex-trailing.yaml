@@ -49,7 +49,8 @@ possible_fix: |
     After locating `iᵢ` (and the `i` of `im`), require that `s[nextind(s, iᵢ or the m):e]` is
     whitespace, otherwise fail.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66175, state: open, relation: duplicate}
   queries: ["parse complex", "Complex parse im", "parse Complex trailing characters", "parse ComplexF64 garbage", "tryparse Complex invalid accepted"]
 lean:
   property: JuliaLean.DocsSyntaxCov.Parse.ComplexTrailingRejected

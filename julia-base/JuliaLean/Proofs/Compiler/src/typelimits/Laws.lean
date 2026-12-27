@@ -14,9 +14,8 @@ open JuliaLean.Compiler JuliaLean.C JuliaLean.Proofs.Compiler.Lattice
 
 /-! ## Evaluating counterexamples
 
-`jl_egal` (`JuliaLean.C.egal`) is defined by well-founded recursion, so neither `rfl` nor the
-kernel reduces it. The concrete counterexamples below are evaluated by `rfl` up to each `jl_egal`
-call, which is rewritten with a lemma proved by unfolding `jl_egal` once. -/
+The concrete counterexamples below are evaluated by `rfl` up to each call of `jl_egal`
+(`JuliaLean.C.egal`), which is rewritten with a lemma proved by unfolding `jl_egal` once. -/
 
 theorem eltEgal_ty_run (n : Nat) (E : CEnv) (x y : Val) (s : Nat) :
     eltEgal (n + 1) E (.ty x) (.ty y) s = JuliaLean.C.egal n E.types x y s := rfl

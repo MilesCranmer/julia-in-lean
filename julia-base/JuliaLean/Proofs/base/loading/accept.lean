@@ -2,7 +2,7 @@ import JuliaLean.Proofs.base.loading.cachefile
 
 /-!
 Acceptance and exact specifications for the cache-file checks of `base/loading.jl` (master
-fde6b21ac586). `cachefile.lean` shows that each check rejects; this file shows the other
+66a914b83c97). `cachefile.lean` shows that each check rejects; this file shows the other
 direction: when every check passes, `stale_cachefile` returns a fresh verdict, and
 `any_includes_stale` returns false on unchanged includes. These use `OkRun` (every run returns
 normally with the stated value), so a function that always rejects, always throws or never

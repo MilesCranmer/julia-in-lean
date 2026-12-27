@@ -11,7 +11,7 @@ export JuliaLean.src.support.hashing_c (byteAt load64 load32 int32hash int64hash
   memhash memhash_seed bitmix)
 end H
 
--- Source: src/builtins.c:103-111 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:103-111 @ 66a914b83c971861d1ff169732955a965a517586
 -- static inline size_t used_bytes(jl_datatype_t *dt) JL_NOTSAFEPOINT
 -- {
 --     return (jl_datatype_nbits(dt) + 7) / 8;
@@ -27,7 +27,7 @@ def used_bytes (dt : Datatype) : Nat := (dt.bits + 7) / 8
 def last_byte_mask (dt : Datatype) : UInt8 :=
   0xff >>> UInt8.ofNat (used_bytes dt * 8 - dt.bits)
 
--- Source: src/builtins.c:58-68 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:58-68 @ 66a914b83c971861d1ff169732955a965a517586
 -- static int bits_equal(const void *a, const void *b, int sz) JL_NOTSAFEPOINT
 -- {
 --     switch (sz) {
@@ -47,7 +47,7 @@ def bits_equal (a b : Word) (size : Nat) : M Bool := do
     if (← loadByte (a + UInt64.ofNat i)) != (← loadByte (b + UInt64.ofNat i)) then return false
   return true
 
--- Source: src/builtins.c:113-120 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:113-120 @ 66a914b83c971861d1ff169732955a965a517586
 -- static inline int primitive_bits_equal(const void *a, const void *b, jl_datatype_t *dt) JL_NOTSAFEPOINT
 -- {
 --     size_t nb = used_bytes(dt);
@@ -66,7 +66,7 @@ def primitive_bits_equal (a b : Word) (dt : Datatype) : M Bool := do
   let y ← loadByte (b + UInt64.ofNat (nb-1))
   return ((x ^^^ y) &&& last_byte_mask dt) == 0
 
--- Source: src/builtins.c:394-412 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:396-414 @ 66a914b83c971861d1ff169732955a965a517586
 -- static uintptr_t bits_hash(const void *b, size_t sz) JL_NOTSAFEPOINT
 -- {
 --     switch (sz) {
@@ -118,7 +118,7 @@ def masked_bits_hash (address : Word) (dt : Datatype) : M Word := do
   | some (.error error, _) => fail error
   | some (.ok hash, _) => pure hash
 
--- Source: src/julia_internal.h:1412-1417 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/julia_internal.h:1418-1423 @ 66a914b83c971861d1ff169732955a965a517586
 -- STATIC_INLINE jl_value_t *normalize_typeofbottom_layout_alias(jl_value_t *ty JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
 -- {
 --     if (jl_typeofbottom_type != NULL && jl_is_typeeq(ty) && jl_typeeq_T(ty) == jl_bottom_type)
@@ -137,7 +137,82 @@ abbrev TypeEnv := List (Word × Word)
 abbrev VarIndices := List Word
 
 mutual
--- Source: src/builtins.c:89-99 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/jltypes.c:302-331 @ 66a914b83c971861d1ff169732955a965a517586
+-- static int free_typevar_visit(jl_value_t *v, int pos, jl_typeenv_t *binders, void *ctx) JL_NOTSAFEPOINT
+-- {
+--     if (jl_is_typevar(v))
+--         return !typeenv_has(binders, (jl_tvar_t*)v);
+--     if (jl_is_typeapp(v))
+--         return 1;
+--     // a datatype's flag, and a UnionAll's memo, are authoritative unless an
+--     // enclosing binder may bind one of the free typevars; outside every
+--     // binder, a UnionAll's memo is computed (once) instead of walking it here
+--     if (jl_is_datatype(v)) {
+--         if (!((jl_datatype_t*)v)->hasfreetypevars)
+--             return -1;
+--         if (binders == NULL)
+--             return 1;
+--     }
+--     else if (jl_is_unionall(v)) {
+--         if (binders == NULL)
+--             return unionall_has_free_typevars((jl_unionall_t*)v) ? 1 : -1;
+--         if (jl_is_known_closed(v))
+--             return -1;
+--     }
+--     return 0;
+-- }
+-- 
+-- JL_TYPE_WALKER(free_typevars_walk, free_typevar_visit)
+-- 
+-- JL_DLLEXPORT int jl_has_free_typevars(jl_value_t *v) JL_NOTSAFEPOINT
+-- {
+--     return free_typevars_walk(v, 0, NULL, NULL);
+-- }
+-- /Source
+  /-- `JL_TYPE_WALKER` calls the visitor on a type and then on its parts. The memo of a closed
+  UnionAll gives the same answer as the walk, so it is not read here. -/
+  def free_typevars_walk (value : Word) (binders : VarIndices) : M Bool := do
+    let kind := tagKind (← typetag value)
+    if kind == .tvar then return !binders.contains value
+    if kind == .datatype then
+      let dt ← datatypeAt value
+      if !dt.hasFreeTypevars then return false
+      if binders.isEmpty then return true
+      return ← free_typevars_parameters dt.parameters (← objectAt dt.parameters).length 0 binders
+    if kind == .unionall then
+      let ua ← objectAt value
+      let var ← objectAt ua.variable
+      if ← free_typevars_walk var.lower binders then return true
+      if ← free_typevars_walk var.upper binders then return true
+      return ← free_typevars_walk ua.body (ua.variable :: binders)
+    if kind == .uniontype then
+      let u ← objectAt value
+      if ← free_typevars_walk u.left binders then return true
+      return ← free_typevars_walk u.right binders
+    if kind == .typeegal || kind == .typeeq then
+      return ← free_typevars_walk (← objectAt value).typeArgument binders
+    if kind == .vararg then
+      let vm ← objectAt value
+      if vm.typeArgument == 0 then return false
+      if ← free_typevars_walk vm.typeArgument binders then return true
+      if vm.countArgument == 0 then return false
+      return ← free_typevars_walk vm.countArgument binders
+    return false
+  partial_fixpoint
+
+  def free_typevars_parameters (parameters : Word) (length index : Nat) (binders : VarIndices) :
+      M Bool := do
+    if index ≥ length then return false
+    let x ← loadWord (parameters + 8 + UInt64.ofNat (8*index))
+    if ← free_typevars_walk x binders then pure true
+    else free_typevars_parameters parameters length (index+1) binders
+  partial_fixpoint
+end
+
+def jl_has_free_typevars (value : Word) : M Bool := free_typevars_walk value []
+
+mutual
+-- Source: src/builtins.c:89-99 @ 66a914b83c971861d1ff169732955a965a517586
 -- static int NOINLINE compare_svec(jl_svec_t *a, jl_svec_t *b) JL_NOTSAFEPOINT
 -- {
 --     size_t i, l = jl_svec_len(a);
@@ -165,7 +240,7 @@ mutual
     else compare_svec_loop a b length (index+1)
   partial_fixpoint
 
--- Source: src/builtins.c:123-193 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:123-193 @ 66a914b83c971861d1ff169732955a965a517586
 -- static int NOINLINE compare_fields(const jl_value_t *a, const jl_value_t *b, jl_datatype_t *dt) JL_NOTSAFEPOINT
 -- {
 --     size_t nf = jl_datatype_nfields(dt);
@@ -275,10 +350,10 @@ mutual
     return true
   partial_fixpoint
 
--- Source: src/builtins.c:195-266 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:195-268 @ 66a914b83c971861d1ff169732955a965a517586
 -- static int egal_types(const jl_value_t *a, const jl_value_t *b, jl_typeenv_t *env, int tvar_names) JL_NOTSAFEPOINT
 -- {
---     if (a == b)
+--     if (a == b && (env == NULL || !jl_has_free_typevars((jl_value_t*)a)))
 --         return 1;
 --     uintptr_t dtag = jl_typetagof(a);
 --     if (dtag != jl_typetagof(b))
@@ -300,11 +375,11 @@ mutual
 --     if (dtag == jl_tvar_tag << 4) {
 --         jl_typeenv_t *pe = env;
 --         while (pe != NULL) {
---             if (pe->var == (jl_tvar_t*)a)
---                 return pe->val == b;
+--             if (pe->var == (jl_tvar_t*)a || pe->val == b)
+--                 return pe->var == (jl_tvar_t*)a && pe->val == b;
 --             pe = pe->prev;
 --         }
---         return 0;
+--         return a == b;
 --     }
 --     if (dtag == jl_unionall_tag << 4) {
 --         jl_unionall_t *ua = (jl_unionall_t*)a;
@@ -313,6 +388,8 @@ mutual
 --             return 0;
 --         if (!(egal_types(ua->var->lb, ub->var->lb, env, tvar_names) && egal_types(ua->var->ub, ub->var->ub, env, tvar_names)))
 --             return 0;
+--         if (env == NULL && ua->var == ub->var)
+--             return egal_types(ua->body, ub->body, NULL, tvar_names);
 --         jl_typeenv_t e = { ua->var, (jl_value_t*)ub->var, env };
 --         return egal_types(ua->body, ub->body, &e, tvar_names);
 --     }
@@ -350,7 +427,9 @@ mutual
 -- }
 -- /Source
   def egal_types (a b : Word) (env : TypeEnv) (tvarNames : Bool) : M Bool := do
-    if a == b then return true
+    if a == b then
+      if env.isEmpty then return true
+      if !(← jl_has_free_typevars a) then return true
     let tag ← typetag a
     if tag != (← typetag b) then return false
     let kind := tagKind tag
@@ -364,8 +443,8 @@ mutual
       return ← egal_parameters da.parameters db.parameters pa.length 0 env tvarNames
     if kind == .tvar then
       for (typeVar, value) in env do
-        if typeVar == a then return value == b
-      return false
+        if typeVar == a || value == b then return typeVar == a && value == b
+      return a == b
     if kind == .unionall then
       let ua ← objectAt a
       let ub ← objectAt b
@@ -374,6 +453,8 @@ mutual
       if tvarNames && va.name != vb.name then return false
       if !(← egal_types va.lower vb.lower env tvarNames) then return false
       if !(← egal_types va.upper vb.upper env tvarNames) then return false
+      if env.isEmpty && ua.variable == ub.variable then
+        return ← egal_types ua.body ub.body [] tvarNames
       return ← egal_types ua.body ub.body ((ua.variable,ub.variable)::env) tvarNames
     if kind == .uniontype then
       let ua ← objectAt a
@@ -407,7 +488,7 @@ mutual
     else egal_parameters a b length (index+1) env tvarNames
   partial_fixpoint
 
--- Source: src/julia.h:2096-2116 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/julia.h:2107-2127 @ 66a914b83c971861d1ff169732955a965a517586
 -- STATIC_INLINE int jl_egal__unboxed_(const jl_value_t *a JL_MAYBE_UNROOTED, const jl_value_t *b JL_MAYBE_UNROOTED, uintptr_t dtag) JL_NOTSAFEPOINT
 -- {
 --     if (dtag < jl_max_tags << 4) {
@@ -445,7 +526,7 @@ mutual
     jl_egal__bitstag a b tag
   partial_fixpoint
 
--- Source: src/builtins.c:288-390 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:290-392 @ 66a914b83c971861d1ff169732955a965a517586
 -- JL_DLLEXPORT int jl_egal__bitstag(const jl_value_t *a JL_MAYBE_UNROOTED, const jl_value_t *b JL_MAYBE_UNROOTED, uintptr_t dtag) JL_NOTSAFEPOINT
 -- {
 --     if (dtag < jl_max_tags << 4) {
@@ -586,7 +667,7 @@ mutual
     else compare_fields a b dt
   partial_fixpoint
 
--- Source: src/builtins.c:414-424 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:416-426 @ 66a914b83c971861d1ff169732955a965a517586
 -- static uintptr_t NOINLINE hash_svec(jl_svec_t *v) JL_NOTSAFEPOINT
 -- {
 --     uintptr_t h = 0;
@@ -611,7 +692,7 @@ mutual
     hash_svec_loop value length (index+1) (H.bitmix hash u)
   partial_fixpoint
 
--- Source: src/builtins.c:433-493 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:435-495 @ 66a914b83c971861d1ff169732955a965a517586
 -- static uintptr_t type_object_id_(jl_value_t *v, jl_varidx_t *env) JL_NOTSAFEPOINT
 -- {
 --     if (v == NULL)
@@ -729,7 +810,7 @@ mutual
     | some hash => pure hash
     | none => fail (.undefinedBehavior "jl_typename_t.hash" name)
 
--- Source: src/builtins.c:495-548 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:497-550 @ 66a914b83c971861d1ff169732955a965a517586
 -- static uintptr_t immut_id_(jl_datatype_t *dt, jl_value_t *v, uintptr_t h) JL_NOTSAFEPOINT
 -- {
 --     size_t sz = jl_datatype_size(dt);
@@ -813,7 +894,7 @@ mutual
     return hash
   partial_fixpoint
 
--- Source: src/builtins.c:550-602 @ fde6b21ac586989298989da029d63d1825c4ae6a
+-- Source: src/builtins.c:552-604 @ 66a914b83c971861d1ff169732955a965a517586
 -- static uintptr_t NOINLINE jl_object_id__cold(uintptr_t tv, jl_value_t *v) JL_NOTSAFEPOINT
 -- {
 --     jl_datatype_t *dt = (jl_datatype_t*)jl_to_typeof(tv);

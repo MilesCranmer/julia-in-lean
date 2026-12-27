@@ -1,0 +1,81 @@
+id: codegen-licm-barrier-null-parent
+title: "`x isa M && (x.g = a)` in a loop crashes when an earlier loop replaced `x`"
+priority: P1
+kind: crash
+area: Compiler
+files: [src/llvm-julia-licm.cpp]
+functions: ["JuliaLICM::runOnLoop"]
+summary: |
+  A function that sets `x = nothing` in one loop and does `x isa M && (x.g = a)` in the next one
+  crashes with a segmentation fault. With assertions, the garbage collector's invariant verifier
+  stops first ("Field write barrier requires non-null slots").
+likelihood: |
+  Plain code without unsafe calls or flags. The variable must be a small union of a mutable
+  type and something else, and the guarded store must be in a loop with the same stored value in
+  each iteration. It works at `-O0` and `-O1`, and if `x` is returned.
+maybe_intended: ""
+reproducer: |
+  mutable struct M; g::Any; end
+  function f(a, n)
+      x = a
+      i = 0
+      while i < n
+          i += 1
+          x = nothing
+      end
+      j = 0
+      while j < n
+          j += 1
+          x isa M && (x.g = a)
+      end
+      return nothing
+  end
+  f(M(1), 3)    # crash
+output:
+  release: |                          # Julia 1.13.4
+    f(M(1), 3) === nothing:    (expected true)
+    exit code 0, signal 11   (expected 0 and 0)
+    REPRODUCED codegen-licm-barrier-null-parent
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    f(M(1), 3) === nothing:    (expected true)
+    exit code 0, signal 6   (expected 0 and 0)
+    REPRODUCED codegen-licm-barrier-null-parent
+reproduced: {release: true, nightly: true}
+expected: |
+  `f(M(1), 3) === nothing`. 1.10, 1.11, 1.12 and 1.14.0-rc1 crash too.
+promised_by: |
+  Language semantics: safe code must not crash.
+cause: |
+  `JuliaLICM` moves a write barrier with loop-invariant operands to the loop preheader
+  (src/llvm-julia-licm.cpp:277-318). It does not check that the barrier runs in every iteration.
+  The pointer for the `M` part of `x` is null when `x` is `nothing`, and the barrier reads
+  the type tag in front of the object.
+possible_fix: |
+  Hoist a write barrier only if its block dominates the loop exits (guaranteed to execute), or if its
+  parent is known to be non-null.
+duplicates:
+  issues:
+    - {number: 66027, state: open, relation: duplicate}
+    - {number: 65995, state: open, relation: related}
+    - {number: 62737, state: merged, relation: related}
+    - {number: 59547, state: closed, relation: related}
+  queries: ["write barrier LICM", "write_barrier hoisted", "non-null slots", "write barrier null pointer", "segfault setfield! isa loop"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by the same fuzzer as compiler-passes-lift-comparison-loop. Codegen has no model.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    f(M(1), 3) === nothing:    (expected true)
+    exit code 0, signal 6   (expected 0 and 0)
+    REPRODUCED codegen-licm-barrier-null-parent
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    f(M(1), 3) === nothing:    (expected true)
+    exit code 0, signal 6   (expected 0 and 0)
+    REPRODUCED codegen-licm-barrier-null-parent

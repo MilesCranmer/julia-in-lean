@@ -1,0 +1,78 @@
+id: subtype-union-env-free-typevar
+title: "A static parameter gets a value with a free type variable for a `Union{T,Nothing}` argument"
+priority: P2
+kind: wrong-result
+area: Dispatch
+files: [src/subtype.c, src/gf.c]
+functions: ["jl_type_intersection_env_s", "subtype_unionall", "copy_to_mi_cache"]
+summary: |
+  For `g(x::Union{T,Nothing}) where {T} = T`, `g(Type{Type{Int}})` returns `Type{T}` with a free `T`,
+  which is not a valid type. `Vector{T}()` in the body throws a `TypeError`. The expected value is the
+  type of the argument, as `x::T` gives. It is a regression from 1.13.
+likelihood: |
+  Low: a call must be compiled for `::Type`, which a type like `Type{Type{Int}}` as argument does.
+maybe_intended: ""
+reproducer: |
+  g(x::Union{T,Nothing}) where {T} = T
+  v(x::Union{T,Nothing}) where {T} = Vector{T}()
+  g(Type{Type{Int}})
+  v(Type{Type{Int}})
+output:
+  release: |
+    typeof(x):           DataType
+    x::T:                DataType
+    x::Union{T,Nothing}: DataType
+    x isa T:             true
+    Vector{T}():         DataType[]
+  nightly: |
+    typeof(x):           TypeEq
+    x::T:                TypeEq
+    x::Union{T,Nothing}: Type{T} with a free variable
+    x isa T:             false
+    Vector{T}():         TypeError
+    REPRODUCED subtype-union-env-free-typevar
+reproduced: {release: false, nightly: true}
+expected: |
+  `Core.TypeEq`, and an empty vector.
+promised_by: |
+  invariant: a static parameter of a call with closed types is a closed type that contains the argument.
+cause: |
+  Matching `Tuple{typeof(g), Type}` against the method signature gives `svec(Type{T})` as static parameters, with
+  a free `T` and marked as determined. `x::T` gives an undetermined `T<:Type` instead. The union takes `Type` apart into
+  `Type{T}` before `T` of the method gets its bound (src/subtype.c, seen through `jl_type_intersection_env_s`).
+  The call is compiled for `g(::Type)`, so this value is a constant in the code. `need_copy_to_mi_cache`
+  (src/gf.c:1809) sees that the call has other static parameters (`Core.TypeEq`), but `copy_to_mi_cache`
+  (src/gf.c:4336) copies the compiled code anyway.
+possible_fix: |
+  Close the bound over the variables of the left side, or mark the parameter as undetermined, as for `x::T`.
+duplicates:
+  issues:
+    - {number: 66177, state: open, relation: duplicate}
+    - {number: 63845, state: merged, relation: related}
+    - {number: 63844, state: closed, relation: related}
+  queries: ["free typevar static parameter Union Nothing", "type intersection env unbound typevar Type{T}", "static parameter leaks TypeVar", "TypeEq static parameter wrong", "need_copy_to_mi_cache"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found with the end-to-end fuzzer and the typemap difftest of wave 6.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    typeof(x):           TypeEq
+    x::T:                TypeEq
+    x::Union{T,Nothing}: Type{T} with a free variable
+    x isa T:             false
+    Vector{T}():         TypeError
+    REPRODUCED subtype-union-env-free-typevar
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    typeof(x):           TypeEq
+    x::T:                TypeEq
+    x::Union{T,Nothing}: Type{T} with a free variable
+    x isa T:             false
+    Vector{T}():         TypeError
+    REPRODUCED subtype-union-env-free-typevar

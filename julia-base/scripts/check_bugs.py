@@ -8,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PRIORITIES = {"P0", "P1", "P2", "P3"}
-KINDS = {"wrong-result", "wrong-exception", "missing-error", "crash", "hang", "documentation", "model-counterexample"}
+KINDS = {"wrong-result", "wrong-exception", "missing-error", "crash", "hang", "performance", "documentation", "model-counterexample"}
 TEXT = ["title", "area", "summary", "likelihood", "maybe_intended", "reproducer",
         "expected", "promised_by", "cause", "possible_fix"]
 
@@ -106,6 +106,15 @@ def check(path: Path, theorems: set[str], warnings: list[str],
     covers = bug.get("covers", [])
     need(isinstance(covers, list) and all(isinstance(c, str) for c in covers),
          "covers must be a list of registry ids")
+    if "next" in bug:
+        nxt = bug["next"]
+        need(isinstance(nxt, dict) and set(nxt) == {"commit", "reproduced", "output"},
+             "next must have exactly commit, reproduced and output")
+        if isinstance(nxt, dict):
+            need(bool(re.fullmatch(r"[0-9a-f]{40}", str(nxt.get("commit", "")))),
+                 "next.commit must be a full lowercase commit SHA")
+            need(isinstance(nxt.get("reproduced"), bool), "next.reproduced must be a bool")
+            need(isinstance(nxt.get("output"), str), "next.output must be a string")
     if "current" in bug:
         current = bug["current"]
         need(isinstance(current, dict), "current must be a mapping")
@@ -123,7 +132,7 @@ def check(path: Path, theorems: set[str], warnings: list[str],
             need(not (set(current) - {"commit", "reproduced", "output", "proof"}),
                  "current has unknown keys")
     unknown = set(bug) - set(TEXT) - {"id", "priority", "kind", "files", "functions",
-                                      "output", "reproduced", "duplicates", "lean", "covers", "current"}
+                                      "output", "reproduced", "duplicates", "lean", "covers", "current", "next"}
     need(not unknown, f"unknown keys {sorted(unknown)}")
     need((ROOT / "repro" / f"{path.stem}.jl").exists(), f"missing repro/{path.stem}.jl")
     return problems

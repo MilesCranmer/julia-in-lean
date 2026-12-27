@@ -71,10 +71,11 @@ lean:
   theorem: JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis.sqsubTransitive_refuted
 covers: [compiler-escape-sqsub-join-agree, compiler-escape-join-upper-bound]
 current:
-  commit: fde6b21ac586989298989da029d63d1825c4ae6a
-  reproduced: true
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: false
+  proof: JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis.sqsubTransitive_proven
   output: |
-    transitivity: x ⊑ₑ y = true, y ⊑ₑ z = true, x ⊑ₑ z = false
-    join agreement: w ⊑ₑ z = true, (w ⊔ₑ z) == z = false, (w ⊔ₑ z) ⊑ₑ z = false
-    upper bound: e ⊑ₑ (e ⊔ₑ z) = BoundsError: attempt to access 0-element Vector{IdSet{Any}} at index [0]
-    REPRODUCED compiler-escape-sqsub-transitive
+    transitivity: x ⊑ₑ y = true, y ⊑ₑ z = false, x ⊑ₑ z = false
+    join agreement: w ⊑ₑ z = false, (w ⊔ₑ z) == z = false, (w ⊔ₑ z) ⊑ₑ z = false
+    upper bound: e ⊑ₑ (e ⊔ₑ z) = true
+    NOT REPRODUCED compiler-escape-sqsub-transitive

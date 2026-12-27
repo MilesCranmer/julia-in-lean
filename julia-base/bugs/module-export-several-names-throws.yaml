@@ -1,0 +1,107 @@
+id: module-export-several-names-throws
+title: "export of several names in one statement throws an AssertionError and leaves importing modules stale"
+priority: P2
+kind: wrong-exception
+area: Modules
+files: [Compiler/src/bindinginvalidations.jl, Compiler/src/abstractinterpretation.jl, src/module.c]
+functions: ["Base.invalidate_code_for_globalref!", "Base.walk_binding_partition", "Base.intersect(::WorldRange, ::WorldRange)", "jl_module_public"]
+summary: |
+  `export x, y` changes two names of a module in the same world. If `y` comes from a module that is `using`d,
+  which imports it from `x`, the statement throws `AssertionError: ret.min_world <= ret.max_world`. Both names
+  are exported after the error, but the modules that are `using` this one are not updated: `y` stays
+  undefined in a module that asked for it before. With `export y, x` or two statements the result is
+  right.
+likelihood: |
+  The module must get back one of its own names under another name, through `using` a module that imports it
+  (such as a module with old names for compatibility), and must export both names in one statement, in this
+  order, after that `using`. That is rare. The error is at least visible.
+maybe_intended: |
+  No. The statement is correct, and the message is that of an internal check.
+reproducer: |
+  # `export x, y` throws an AssertionError and leaves a module that is `using` this one without `y`.
+  module A; x = 1; end
+  module Compat; import ..A: x as y; export y; end
+  module U
+  using ..A
+  f() = y
+  end
+  isdefined(U, :y)                    # the lookup caches that `U.y` is not defined yet
+
+  @eval A using ..Compat
+  err = try @eval(A, export x, y); nothing catch e; e end
+  println("export x, y: ", err === nothing ? "ok" : first(split(sprint(showerror, err), "\n")))
+  exported = Base.isexported(A, :x) && Base.isexported(A, :y)
+  inA, inU = isdefined(A, :y), isdefined(U, :y)
+  call = try U.f() catch e; e end
+  println("exported = ", exported, ", isdefined(A, :y) = ", inA, ", isdefined(U, :y) = ", inU,
+          ", U.f() = ", call isa Exception ? typeof(call) : call)
+
+  # The same with two statements works.
+  module A2; x = 1; end
+  module Compat2; import ..A2: x as y; export y; end
+  module U2; using ..A2; end
+  isdefined(U2, :y)
+  @eval A2 using ..Compat2
+  @eval A2 export x
+  @eval A2 export y
+  println("with two statements: isdefined(U2, :y) = ", isdefined(U2, :y))
+
+  if err !== nothing && exported && inA && !inU && call isa UndefVarError && isdefined(U2, :y)
+      println("REPRODUCED module-export-several-names-throws")
+  end
+output:
+  release: |
+    JULIA 1.13.4 COMMIT c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    export x, y: MethodError: no method matching string(::Expr)
+    exported = true, isdefined(A, :y) = true, isdefined(U, :y) = false, U.f() = UndefVarError
+    with two statements: isdefined(U2, :y) = true
+    REPRODUCED module-export-several-names-throws
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    export x, y: AssertionError: ret.min_world <= ret.max_world
+    exported = true, isdefined(A, :y) = true, isdefined(U, :y) = false, U.f() = UndefVarError
+    with two statements: isdefined(U2, :y) = true
+    REPRODUCED module-export-several-names-throws
+reproduced: {release: true, nightly: true}
+expected: |
+  The export succeeds, isdefined(U, :y) is true and U.f() is 1, as with two statements.
+promised_by: |
+  Pinned source 66a914b83c971861d1ff169732955a965a517586.
+  doc/src/manual/worldage.md:238 says "Binding resolution is a stateless function of the `import` and
+  `using` definitions visible in the current world age".
+cause: |
+  The export of `x` invalidates `y`, which gives `A.y` a partition that starts in the new world. The export of
+  `y` replaces this partition in the same world, so it is left with an empty range of worlds
+  (`min_world == max_world + 1`). Compiler/src/bindinginvalidations.jl:113 then walks this partition for the
+  world before. In walk_binding_partition (Compiler/src/abstractinterpretation.jl:4202) the intersection of its
+  worlds with those of `A.x` is empty, and the `@assert` in `intersect` (Compiler/src/cicache.jl:18) fails.
+  The rest of the invalidation does not run.
+  On 1.13.4 the same check fails, but the user sees a MethodError for `string(::Expr)` instead, probably
+  from building the message of the assertion.
+possible_fix: |
+  If the replaced partition is empty, use the partition of `b` in the world `new_max_world` in its place, as
+  #65992 does for the modules that are `using` this one. A build of JuliaLang/julia#65962 (407fd4c48f) fails
+  in the same way, so that rewrite does not fix it.
+duplicates:
+  issues:
+    - {number: 66148, state: open, relation: duplicate}
+    - {number: 65992, state: merged, relation: related}
+    - {number: 65955, state: merged, relation: related}
+    - {number: 65962, state: open, relation: related}
+  queries:
+    - 'ret.min_world <= ret.max_world'
+    - 'AssertionError export WorldRange intersect'
+    - 'export AssertionError invalidate_code_for_globalref'
+    - 'walk_binding_partition AssertionError'
+lean:
+  property: JuliaLean.Proofs.src.module_c.NoAssertionError
+  theorem: JuliaLean.Proofs.src.module_c.noAssertionError_refuted
+covers: [module-walks-agree]
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    export x, y: AssertionError: ret.min_world <= ret.max_world
+    exported = true, isdefined(A, :y) = true, isdefined(U, :y) = false, U.f() = UndefVarError
+    with two statements: isdefined(U2, :y) = true
+    REPRODUCED module-export-several-names-throws

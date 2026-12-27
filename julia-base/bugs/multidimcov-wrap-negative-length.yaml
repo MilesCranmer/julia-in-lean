@@ -49,7 +49,8 @@ possible_fix: |
   In _wrap, reject len < 0 (or call a checked variant of checked_dims for one
   dimension) before constructing the Array.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66168, state: open, relation: duplicate}
   queries: ["wrap Array negative", "Base.wrap negative dims", "wrap Memory negative length", "wrap checked_dims", "issues: wrap (title scan)"]
 lean:
   property: JuliaLean.Proofs.base.array.WrapDocumented

@@ -48,6 +48,7 @@ possible_fix: |
   Return the widened sum for integer element types (e.g. convert to Base.promote_sys_size_add(eltype(r)) or reduce_first semantics).
 duplicates:
   issues:
+    - {number: 66175, state: open, relation: duplicate}
     - {number: 64133, state: open, relation: related}
   queries: ["issues: sum StepRangeLen InexactError", "issues: sum range Int8", "prs: sum StepRangeLen InexactError", "prs: sum range Int8"]
 lean:

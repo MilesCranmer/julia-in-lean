@@ -1,0 +1,70 @@
+id: gf-cache-shares-undetermined-sparam
+title: "The value of a static parameter depends on which call came first"
+priority: P2
+kind: wrong-result
+area: Dispatch
+files: [src/gf.c]
+functions: ["promote_cache_method", "recache_method"]
+summary: |
+  A call that leaves a static parameter undetermined fills the cache with an entry for the wider
+  signature `g(::Type)`. Later calls that do determine the parameter find this entry and run
+  code where it is undetermined: `@isdefined(T)` is false, or `T` throws. If such a call comes first, it is correct.
+likelihood: |
+  Low: the slot needs a `Union` with one part that sets the parameter and one that does not, called
+  with a `Type{Type{...}}` first.
+maybe_intended: ""
+reproducer: |
+  g(x::Union{Type{T}, Type{Type{Type{Int}}}}) where {T<:Number} = @isdefined(T) ? T : :undef
+  g(Type{Type{Int}})
+  g(Int)
+output:
+  release: |
+    f(Int) first:                   Int64
+    g(Type{Type{Int}}):             undef
+    g(Int) after it:                undef
+    REPRODUCED gf-cache-shares-undetermined-sparam
+  nightly: |
+    f(Int) first:                   Int64
+    g(Type{Type{Int}}):             undef
+    g(Int) after it:                undef
+    REPRODUCED gf-cache-shares-undetermined-sparam
+reproduced: {release: true, nightly: true}
+expected: |
+  `g(Int)` is `Int64`, whichever call came first.
+promised_by: |
+  invariant: a method and its static parameters depend on the arguments, not on earlier calls.
+cause: |
+  `promote_cache_method` (src/gf.c:1966-2003) caches the compilation signature when the call and the
+  MethodInstance have equal static parameters. Two undetermined parameters are equal too, but the entry also
+  matches calls that determine them. `jl_recache_method_by_type` (src/gf.c:2020-2028) has a check for this
+  case. `promote_cache_method` has none, for dispatch and for `invoke`.
+possible_fix: |
+  #66171: Move the loop over `sparam_vals` from `jl_recache_method_by_type` into `recache_method`.
+duplicates:
+  issues:
+    - {number: 66171, state: open, relation: duplicate}
+    - {number: 63844, state: closed, relation: related}
+    - {number: 63845, state: merged, relation: related}
+    - {number: 64919, state: merged, relation: related}
+  queries: ["static parameter wrong value cached specialization", "isdefined static parameter depends on call order", "promote_cache_method"]
+lean:
+  property: JuliaLean.Proofs.src.gf_cache_c.SharedCodeHasSparams
+  theorem: JuliaLean.Proofs.src.gf_cache_c.sharedCodeHasSparams_refuted
+  notes: |
+    Found with the end-to-end fuzzer and the typemap difftest of wave 6.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    f(Int) first:                   Int64
+    g(Type{Type{Int}}):             undef
+    g(Int) after it:                undef
+    REPRODUCED gf-cache-shares-undetermined-sparam
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    f(Int) first:                   Int64
+    g(Type{Type{Int}}):             undef
+    g(Int) after it:                undef
+    REPRODUCED gf-cache-shares-undetermined-sparam

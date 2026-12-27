@@ -1,0 +1,104 @@
+id: module-export-several-names-stale-import
+title: "export of several names in one statement leaves stale compiled code and stale imports"
+priority: P2
+kind: wrong-result
+area: Modules
+files: [Compiler/src/bindinginvalidations.jl, src/module.c]
+functions: ["Base.invalidate_code_for_globalref!", "jl_module_public"]
+summary: |
+  `export x, y` changes two names of a module in the same world. If `x` is an import that depends on `y`
+  through another module, the change of `y` does not reach `x`. Compiled code that reads `x` keeps the old
+  value, and modules that use the module keep the old answer for `x`. With `export y, x` or two
+  statements the result is right.
+likelihood: |
+  The module must import one of its own names back under another name, through a module that is `using`
+  it, and must export both names in one statement after the import was used. That is rare.
+maybe_intended: |
+  No. JuliaLang/julia#65992 fixed the same problem for names that come through `using`.
+reproducer: |
+  # `export x, y` in one statement leaves old answers behind. `export x; export y` does not.
+  module C; export y; const y = 2; end
+  module A; const y = 1; end
+  module B; using ..A, ..C; end
+  @eval A import ..B: y as x      # `B.y` is `C.y`
+
+  module Reader
+  import ..A
+  f() = A.x
+  end
+  before = Reader.f()
+
+  @eval A export x, y             # now `B.y` is ambiguous, so `A.x` is not defined anymore
+  name = isdefined(A, :x)
+  code = try Reader.f() catch err; err end
+  println("before the export: f() = ", before)
+  println("after the export:  isdefined(A, :x) = ", name, ", f() = ", repr(code))
+
+  # The same for a name that should become defined.
+  module P; const y = 1; end
+  module Q; end
+  @assert !isdefined(Q, :x)
+  @eval Q using ..P
+  @eval P import ..Q: y as x      # `Q.y` is not defined yet
+  @eval P export x, y
+  println("isdefined(P, :x) = ", isdefined(P, :x), ", isdefined(Q, :x) = ", isdefined(Q, :x))
+
+  if before === 2 && !name && code === 2 && isdefined(P, :x) && !isdefined(Q, :x)
+      println("REPRODUCED module-export-several-names-stale-import")
+  end
+output:
+  release: |
+    JULIA 1.13.4 COMMIT c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    ERROR: LoadError: MethodError: no method matching string(::Expr)
+    The applicable method may be too new: running in world age 11440, while current world is 39328.
+
+    Closest candidates are:
+      string(::Any...) (method too new to be called from this world context.)
+       @ Base strings/io.jl:186
+      string(!Matched::Base.JuliaSyntax.Kind) (method too new to be called from this world context.)
+       @ Base /cache/build/linux-amdci4-3/julialang/julia-ci/base/JuliaSyntax/src/julia/kinds.jl:52
+      string(!Matched::Bool) (method too new to be called from this world context.)
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    before the export: f() = 2
+    after the export:  isdefined(A, :x) = false, f() = 2
+    isdefined(P, :x) = true, isdefined(Q, :x) = false
+    REPRODUCED module-export-several-names-stale-import
+    WARNING: Imported binding Q.y was undeclared at import time during import to P.
+reproduced: {release: false, nightly: true}
+expected: |
+  Reader.f() throws an UndefVarError as reading A.x does, and isdefined(Q, :x) is true.
+promised_by: |
+  Pinned source 66a914b83c971861d1ff169732955a965a517586.
+  doc/src/manual/worldage.md:238 says "Binding resolution is a stateless function of the `import` and
+  `using` definitions visible in the current world age".
+cause: |
+  Compiler/src/bindinginvalidations.jl:159 skips an importing binding whose partition starts in the new
+  world, because "it has been handled already". The partition can also be from an earlier name of the same
+  `export`, and then the present change was not handled. The line came with JuliaLang/julia#65955.
+possible_fix: |
+  Skip only the partitions in `visited`, or compare with the partition of the world before, as #65992 does for
+  the modules that are `using` this one. The version of this loop in the open JuliaLang/julia#65962 has no
+  such skip.
+duplicates:
+  issues:
+    - {number: 65992, state: merged, relation: related}
+    - {number: 65955, state: merged, relation: related}
+    - {number: 65962, state: open, relation: related}
+  queries:
+    - 'export several names same world import invalidation'
+    - 'invalidate_code_for_globalref min_world new_max_world'
+    - 'export two names stale import binding'
+    - 'created during this invalidation'
+lean:
+  property: JuliaLean.Proofs.src.module_c.ReadersInvalidated
+  theorem: JuliaLean.Proofs.src.module_c.readersInvalidated_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    before the export: f() = 2
+    after the export:  isdefined(A, :x) = false, f() = 2
+    WARNING: Imported binding Q.y was undeclared at import time during import to P.
+    isdefined(P, :x) = true, isdefined(Q, :x) = false
+    REPRODUCED module-export-several-names-stale-import

@@ -22,7 +22,7 @@ modulo `2^n`, and `x % UInt32` of a `UInt8` is `x.toUInt32` (zero extension). Ev
 here is by a constant below the width, where Lean's `<<<`/`>>>` (shift modulo the width) and
 Julia's `<<`/`>>` agree. `Bool % UInt32` is `0` or `1`.
 
-All sources are at master `fde6b21ac586989298989da029d63d1825c4ae6a`.
+All sources are at master `66a914b83c971861d1ff169732955a965a517586`.
 -/
 
 namespace JuliaLean.Compiler
@@ -567,7 +567,7 @@ def decodeStatementEffectsOverride (ssaflag : UInt32) : EffectsOverride :=
 /-- `override_effects(effects, override)`: the call-site (`@assume_effects` on an expression)
 and `ccall` override application.
 
-Julia source: Compiler/src/abstractinterpretation.jl:4088-4100
+Julia source: Compiler/src/abstractinterpretation.jl:4089-4101
 ```julia
 function override_effects(effects::Effects, override::EffectsOverride)
     return Effects(effects;
@@ -665,11 +665,11 @@ member `j` is bit `j` of `bits`. -/
 def purityBit (j : Nat) : UInt16 := (1 : UInt16) <<< j.toUInt16
 
 /-- What the `Expr(:purity, ...)` arguments of a function's `:meta` nodes make of
-`Method.purity` (a `CodeInfo`'s `purity.bits`, copied to the method at src/method.c:1005).
+`Method.purity` (a `CodeInfo`'s `purity.bits`, copied to the method at src/method.c:1011).
 Each argument list of length `NUM_EFFECTS_OVERRIDES` sets the bits of its `true` arguments and
-never clears one; `bits` starts at `0` (src/method.c:756).
+never clears one; `bits` starts at `0` (src/method.c:762).
 
-Julia source: src/method.c:553-580
+Julia source: src/method.c:559-586
 ```c
 else if (jl_is_expr(ma) && ((jl_expr_t*)ma)->head == jl_purity_sym) {
     if (jl_expr_nargs(ma) == NUM_EFFECTS_OVERRIDES) {
@@ -696,7 +696,7 @@ def methodPurityBits (exprs : List (List Bool)) : UInt16 :=
 `exprs` (the open regions, outermost first): argument `j` of each sets bit
 `NUM_IR_FLAGS + j`.
 
-Julia source: src/method.c:624-639
+Julia source: src/method.c:630-645
 ```c
 else if (jl_is_expr(st) && ((jl_expr_t*)st)->head == jl_purity_sym) {
     is_flag_stmt = 1;
@@ -715,7 +715,7 @@ else if (jl_is_expr(st) && ((jl_expr_t*)st)->head == jl_purity_sym) {
     }
     bd[j] = jl_nothing;
 ```
-Julia source: src/method.c:669-671
+Julia source: src/method.c:675-677
 ```c
 // apply all purity overrides
 for (size_t i = 0; i < purity_flags->len; i++)

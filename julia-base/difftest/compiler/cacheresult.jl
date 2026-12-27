@@ -2,7 +2,7 @@
 # (JuliaLean/Compiler/src/inferenceresult.lean), of the result-caching decisions of
 # Compiler/src/typeinfer.jl (JuliaLean/Compiler/src/typeinfer.lean) and of `count_const_size` /
 # `is_inlineable_constant` (JuliaLean/Compiler/src/utilities.lean) against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a).
+# (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/cacheresult.jl --cases 20000 --seed 1
@@ -82,6 +82,10 @@
 #   seed 2, 30000 cases: AGREE 30000/30000, 0 unmodelled (cr.rehit 1722)
 #   cr.rehit: about 1200 flagged keys were found again and 245 missed. Every missed key has a
 #   `Union{}`: the generator drew an argument type that is disjoint from the signature.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 30000 cases: AGREE 30000/30000, 0 unmodelled
+#   seed 2, 30000 cases: AGREE 30000/30000, 0 unmodelled
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer

@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/tfuncs.jl (JuliaLean/Compiler/src/tfuncs.lean)
-# against the pinned Julia (fde6b21ac586989298989da029d63d1825c4ae6a), plus a soundness smoke test
+# against the pinned Julia (66a914b83c971861d1ff169732955a965a517586), plus a soundness smoke test
 # that calls the builtins on sampled values.
 #
 # Run from julia-base, after `lake build compilerdiff`:
@@ -57,6 +57,10 @@
 #   seed 1, 30000 cases: AGREE 29915/29915, 85 unmodelled; SOUND checked=16437 violations=0
 #   seed 2, 30000 cases: AGREE 29899/29899, 101 unmodelled; SOUND checked=16536 violations=0
 #   The three bugs above are fixed on master. Unmodelled: getfield, isdefined, current_scope.
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 60000 cases: AGREE 59648/59648, 352 unmodelled; SOUND checked=33786 violations=0
+#   seed 2, 60000 cases: AGREE 59651/59651, 349 unmodelled; SOUND checked=34269 violations=0
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer
@@ -85,11 +89,28 @@ mutable struct MB
     x::Int
 end
 
+mutable struct MA        # a mutable struct with an atomic and a plain field
+    @atomic x::Int
+    y::Int
+end
+
+struct EgalField{T}
+    x::T
+end
+
 struct Wrap{T<:Integer}
     v::T
 end
 
 const TF_FREE_T = TypeVar(:T, Integer)
+
+# `Type`s whose values can be types of several kinds, for the fields of type objects.
+const TF_KIND_TYPES = Any[
+    Type, Type{<:Tuple}, Type{Vector}, Type{Union{Int,String}}, Type{Type{T}} where T, Type{Int},
+    Type{Tuple{Any}}, Type{Tuple{Union{Int,Float64}}}, Type{Core.TypeofBottom}, Type{Type{Int}},
+    Core.TypeEgal{Union{Int,String}}, Core.TypeEgal{Tuple{Int}}, Core.TypeEgal{Vector},
+    Core.TypeEgal{Core.TypeofBottom}, Core.TypeEgal{Type{Int}},
+]
 
 const TF_TYPES = Any[
     Any, Union{}, Int, Int8, Bool, Float64, Nothing, Symbol, Integer, Real, Signed,
@@ -107,7 +128,8 @@ const TF_TYPES = Any[
     NTuple{N,Int} where N, Tuple{Vararg{T,N}} where {T,N},
     Pt{T} where T, Pt{Int}, Pt{Any}, Pt{<:Real}, Wrap, Wrap{Int}, Wrap{T} where T<:Signed,
     HalfInit, MC, MB, Module, Task, Function, typeof(sin), Missing,
-    TF_FREE_T, Pt{TF_FREE_T}, Type{TF_FREE_T},
+    TF_FREE_T, Pt{TF_FREE_T}, Type{TF_FREE_T}, MA, Union{MA,MB},
+    TF_KIND_TYPES...,
 ]
 
 const TF_VALUES = Any[
@@ -118,13 +140,15 @@ const TF_VALUES = Any[
     Int, Union{}, Any, Bool, Nothing, Integer, Vector{Int}, Some{T} where T, Type{Int},
     Tuple{Int}, Union{Int,Nothing}, Pt, Pt{Int}, Tuple{Vararg{Int}}, NTuple{N,Any} where N,
     Core.TypeEgal{Int}, DataType, Core, Main, sin, missing, 1.5, 0x01, Int8(3), TypeVar(:Q),
-    TF_FREE_T,
+    TF_FREE_T, MA(1, 2), Tuple{Union{Int,Float64}}, Union{Tuple{Int},Tuple{Float64}},
+    Tuple{S} where S<:Union{Int,Float64}, Union{Int,String}, Vector, Core.TypeofBottom, Type{Union{}},
 ]
 
 const TF_NAMES = Any[
     Core.Const(1), Core.Const(2), Core.Const(3), Core.Const(0), Core.Const(-1), Core.Const(4),
     Core.Const(:a), Core.Const(:b), Core.Const(:x), Core.Const(:y), Core.Const(:v), Core.Const(:z),
     Core.Const(:name), Core.Const(:super), Core.Const(:types), Core.Const(:parameters),
+    Core.Const(:T), Core.Const(:var), Core.Const(:body), Core.Const(:foo),
     Core.Const(true), Core.Const(1.0), Core.Const(Int8(1)), Core.Const(nothing),
     Int, Symbol, Bool, Union{Int,Symbol}, Any, Integer, Union{}, Int8,
 ]
@@ -278,9 +302,14 @@ end
 function arg_for(g::Gen, name, i)
     rng = g.rng
     rand(rng) < 0.25 && return rand_elt(g)
-    if name in ("getfield", "isdefined") && i == 2
+    if name == "getfield" && i == 1 && rand(rng) < 0.3
+        t = rand(rng, Any[TF_KIND_TYPES; MA; MB; MC; Union{MA,MB}])
+        rand(rng) < 0.8 && return t
+        return CC.MustAlias(rand(rng, 1:2), 0, EgalField{t}, 1, t)
+    elseif name in ("getfield", "isdefined") && i == 2
         return rand(rng) < 0.85 ? rand(rng, TF_NAMES) : rand_elt(g, 1)
     elseif name == "getfield" && i == 3
+        rand(rng) < 0.4 && return Core.Const(:not_atomic)
         return rand(rng, Any[Core.Const(true), Core.Const(false), Bool, Core.Const(:not_atomic),
                              Core.Const(:monotonic), Symbol, Any, Int, Core.Const(1)])
     elseif name == "getfield" && i == 4
@@ -504,6 +533,8 @@ function check_sound(g::Gen, f, name, argtypes, rt, nothrow, bad)
     if va !== nothing
         vapool = isdefined(va, :T) ? samples(g, va.T) : samples(g, Any)
         vapool === nothing && return 0
+        # `Vararg{T,N}` needs `N` values, and there may be no sample of `T`
+        isempty(vapool) && isdefined(va, :N) && return 0
     end
     checked = 0
     for _ in 1:3

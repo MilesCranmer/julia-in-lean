@@ -37,7 +37,8 @@ possible_fix: |
   Select the required sign without evaluating the unused negative unsigned
   rational branch.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66172, state: open, relation: duplicate}
   prs:
     - {number: 34658, state: closed, relation: related, url: "https://github.com/JuliaLang/julia/pull/34658"}
   queries:

@@ -69,7 +69,8 @@ possible_fix: |
   Handle `isempty(dims)` early (returning `reshape(A, axes(A))`) or relax `_foldoneto` to allow
   `N == 0` (returning `acc` immediately when `N == 0`, with `@assert N >= 0`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66161, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --limit 15 --search "dropdims dims=() OR insertdims dims=() OR _foldoneto"'
     - 'gh pr list -R JuliaLang/julia --state all --limit 15 --search "dropdims OR insertdims _foldoneto"'

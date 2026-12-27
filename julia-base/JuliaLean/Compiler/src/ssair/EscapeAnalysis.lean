@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.disjoint_set
 
 /-!
 Source-mirrored model of `Compiler/src/ssair/EscapeAnalysis.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a: the `EscapeInfo` lattice (`==`, `⊑ₑ`, `⊏ₑ`, `⋤ₑ`,
+66a914b83c971861d1ff169732955a965a517586: the `EscapeInfo` lattice (`==`, `⊑ₑ`, `⊏ₑ`, `⋤ₑ`,
 `⊔ₑ`, `merge_alias_info`, `merge_to_unindexable`), the escape queries, the `ignore_*`
 constructors, `ArgEscapeInfo`/`from_interprocedural`/`ArgEscapeCache`, the alias-set queries,
 the change propagation, every statement transfer function (`escape_call!` with the builtin
@@ -315,7 +315,7 @@ def mergeToUnindexable (info : AInfo) (infos : List AInfo) : AInfo :=
 
 /-- `merge_alias_info(xa, ya)`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:358-395 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:358-395 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function merge_alias_info(@nospecialize(xa), @nospecialize(ya))
     if xa === true || ya === true
@@ -445,11 +445,9 @@ def eqE (h : Heap) (x y : EscapeInfo) : Bool := Id.run do
   else if !IntSet.seteq (h.get x.live) (h.get y.live) then return false
   return true
 
-/-- `x ⊑ₑ y`. In the `IndexableFields`/`Unindexable` case the source loops over
-`for i = length(xinfos)`, which is the single index `length(xinfos)`; the model does the same,
-including the `BoundsError` when `xinfos` is empty.
+/-- `x ⊑ₑ y`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:244-296 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:244-296 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 x::EscapeInfo ⊑ₑ y::EscapeInfo = begin
     # fast path: better to avoid top comparison
@@ -481,7 +479,7 @@ x::EscapeInfo ⊑ₑ y::EscapeInfo = begin
             end
         elseif isa(ya, Unindexable)
             xinfos, yinfo = xa.infos, ya.info
-            for i = length(xinfos)
+            for i = 1:length(xinfos)
                 xinfos[i] ⊆ yinfo || return false
             end
         else
@@ -524,8 +522,7 @@ def sqsub (h : Heap) (x y : EscapeInfo) : JM Bool := do
       if xinfos.length > yinfos.length then return false
       if !((xinfos.zip yinfos).all fun (a, b) => IntSet.subset a b) then return false
     | .unindexable yinfo =>
-      let xi ← aget xinfos.toArray xinfos.length
-      if !IntSet.subset xi yinfo then return false
+      if !(xinfos.all fun xi => IntSet.subset xi yinfo) then return false
     | .bool b => if !b then return false
   | .unindexable xinfo =>
     match y.alias with
@@ -825,7 +822,7 @@ structure IR where
 shares, and the entries of its other elements are stale. `nextalias` links the elements of each
 alias set in a circle.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:406-415 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:406-415 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct EscapeState
     # `escapes[root]` is the escape information of the alias set rooted at `root`,
@@ -848,7 +845,7 @@ structure EscapeState where
 
 /-- `EscapeState(nargs, nstmts)`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:416-423 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:416-423 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function EscapeState(nargs::Int, nstmts::Int)
     n = nargs+nstmts
@@ -869,7 +866,7 @@ def EscapeState.new (nargs nstmts : Nat) : EscapeState :=
 /-- `escapeinfo(xidx, estate)`, which `estate[x]` also reads (`getindex`). `find_root!` compresses
 the path from `xidx`, so the state changes.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:425-426 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:425-426 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # the escape information of the alias set that `xidx` belongs to
 escapeinfo(xidx::Int, estate::EscapeState) = estate.escapes[find_root!(estate.aliasset, xidx)]
@@ -923,7 +920,7 @@ def getaliasesLoop (nextalias : Array Int) (xidx : Nat) : Nat → Int → List N
 /-- `getaliases(xidx, estate)`: `none` for a singleton set, else its elements in the order of the
 circular list, `xidx` first. The circle has at most `length(nextalias)` elements.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:482-493 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:482-493 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function getaliases(xidx::Int, estate::EscapeState)
     nextalias = estate.nextalias
@@ -958,7 +955,7 @@ def isaliased (estate : EscapeState) (xidx yidx : Nat) : JM (EscapeState × Bool
 
 /-- `ArgEscapeCache(estate)`: the argument summaries and the aliased argument pairs.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:528-543 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:528-543 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
     function ArgEscapeCache(estate::EscapeState)
         nargs = estate.nargs
@@ -1060,7 +1057,7 @@ def isNothrow (ir : IR) (pc : Nat) : JM Bool := do return (← aget ir.insts pc)
 
 /-- `propagate_escape_change!(⊔ₑ, estate, change)`, on the information shared by the alias set.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:719-735 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:719-735 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @inline propagate_escape_change!(estate::EscapeState, change::EscapeChange) =
     propagate_escape_change!(⊔ₑ, estate, change)
@@ -1092,7 +1089,7 @@ def propagateEscapeChange (xidx : Nat) (xinfo : EscapeInfo) : EM Bool := do
 
 /-- `propagate_liveness_change!`: a constant set is copied, any other is mutated in place.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:738-756 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:738-756 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @inline function propagate_liveness_change!(estate::EscapeState, change::LivenessChange)
     (; xidx, livepc) = change
@@ -1132,7 +1129,7 @@ def propagateLivenessChange (xidx : Nat) (livepc : Int) : EM Bool := do
 /-- `propagate_alias_change!`: merges the two alias sets, their escape information and their
 circular lists. Swapping the `nextalias` of one element of each circle joins the circles.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:758-774 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:758-774 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @inline function propagate_alias_change!(estate::EscapeState, change::AliasChange)
     (; xidx, yidx) = change
@@ -1249,7 +1246,7 @@ def addLivenessChange (ir : IR) (x : Opnd) (livepc : Int) : EM Unit := do
 
 /-- `add_alias_change!`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:798-812 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:798-812 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_alias_change!(astate::AnalysisState, @nospecialize(x), @nospecialize(y))
     if isa(x, GlobalRef) || isa(x, Core.BindingPartition)
@@ -1283,7 +1280,7 @@ def addAliasChange (ir : IR) (x y : Opnd) : EM Unit := do
 
 /-- `add_alias_escapes!`, visiting `ainfo` in insertion order.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:821-827 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:821-827 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function add_alias_escapes!(astate::AnalysisState, @nospecialize(v), ainfo::AInfo)
     for x in ainfo
@@ -1436,7 +1433,7 @@ def escapeUnanalyzableObj (ir : IR) (obj : Opnd) (objinfo : EscapeInfo) : EM Esc
 
 /-- `escape_exception!`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:934-955 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:934-955 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function escape_exception!(astate::AnalysisState, tryregions::Vector{UnitRange{Int}})
     estate = astate.estate
@@ -1565,7 +1562,7 @@ def escapeInvoke (ir : IR) (pc : Nat) (args : Array Opnd) (cache : Cache) (mnarg
 
 /-- `escape_foreignglobal!`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1038-1051 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1038-1051 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function escape_foreignglobal!(astate::AnalysisState, pc::Int, args::Vector{Any})
     nargs = length(args)
@@ -1855,7 +1852,7 @@ def reanalyzeFields (infos : List AInfo) (nflds fidx : Option Nat) : AliasInfo �
 
 /-- `escape_builtin!(::typeof(getfield), ...)`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1282-1328 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1282-1328 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function escape_builtin!(::typeof(getfield), astate::AnalysisState, pc::Int, args::Vector{Any})
     length(args) ≥ 3 || return false
@@ -1935,7 +1932,7 @@ def escapeGetfield (ir : IR) (pc : Nat) (args : Array Opnd) (ci : CallInfo) : EM
 
 /-- `escape_builtin!(::typeof(setfield!), ...)`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1330-1400 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1330-1400 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function escape_builtin!(::typeof(setfield!), astate::AnalysisState, pc::Int, args::Vector{Any})
     length(args) ≥ 4 || return false
@@ -2050,7 +2047,7 @@ def escapeSetfield (ir : IR) (pc : Nat) (args : Array Opnd) (ci : CallInfo) : EM
 
 /-- The `escape_builtin!` methods: `none` for `missing` (no method), else the returned `Bool`.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1129-1166 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1129-1166 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 escape_builtin!(@nospecialize(f), _...) = missing
 
@@ -2092,7 +2089,7 @@ function escape_builtin!(::typeof(typeassert), astate::AnalysisState, pc::Int, a
 end
 ```
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1235-1238 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1235-1238 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function escape_builtin!(::typeof(tuple), astate::AnalysisState, pc::Int, args::Vector{Any})
     escape_new!(astate, pc, args)
@@ -2100,7 +2097,7 @@ function escape_builtin!(::typeof(tuple), astate::AnalysisState, pc::Int, args::
 end
 ```
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1402-1408 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:1402-1408 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function escape_builtin!(::typeof(Core.finalizer), astate::AnalysisState, pc::Int, args::Vector{Any})
     if length(args) ≥ 3
@@ -2359,7 +2356,7 @@ def escapeLoop (ir : IR) (tryregions : Option (List (Int × Int))) : Nat → EM 
 /-- `analyze_escapes(ir, nargs, 𝕃ₒ, get_escape_cache)`: the final `EscapeState` and the
 `Liveness` heap it refers to.
 
-Julia source: Compiler/src/ssair/EscapeAnalysis.jl:581-675 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/EscapeAnalysis.jl:581-675 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function analyze_escapes(ir::IRCode, nargs::Int, 𝕃ₒ::AbstractLattice, get_escape_cache)
     stmts = ir.stmts

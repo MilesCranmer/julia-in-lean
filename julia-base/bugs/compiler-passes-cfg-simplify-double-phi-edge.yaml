@@ -1,0 +1,75 @@
+id: compiler-passes-cfg-simplify-double-phi-edge
+title: "Wrong result: cfg_simplify! makes a conditional jump unconditional when both ways lead to one φ node"
+priority: P1
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["cfg_simplify!(ir::IRCode)"]
+summary: |
+  A branch reaches a φ node directly, and on its other side through two empty blocks.
+  cfg_simplify! drops both empty blocks. The φ node then has two edges from the block with the
+  branch, and the conditional jump becomes a plain one. The value for one side is lost, so the
+  function returns a wrong result without an error.
+likelihood: |
+  Low to moderate. The code needs two empty blocks in a row on one side of a branch, and
+  inlining with constant propagation to run the pass on it. No extreme values are needed. The
+  reproducer uses @goto, so this is P1 and not P0.
+maybe_intended: |
+  No. The same code gives 4 when it is not inlined.
+reproducer: |
+  @noinline ask(x) = Base.inferencebarrier(x)::Bool
+  Base.@constprop :aggressive @inline function f(a, b, c, d, n)
+      r = 1
+      if ask(a)
+          ask(b) && @goto e1
+          ask(c) && @goto e2
+          return 0
+      end
+      if ask(d)
+          @label j
+          return r + n
+      else
+          @label e1
+          n + 1          # not used, so this block becomes empty
+          @label e2
+          r = 2
+          @goto j
+      end
+  end
+  g(a, b, c, d) = f(a, b, c, d, 3)
+  g(false, false, false, true)
+output:
+  release: |                          # Julia 1.13.4
+    g(false, false, false, true) = 5, without the inlining: 4
+    REPRODUCED compiler-passes-cfg-simplify-double-phi-edge
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    g(false, false, false, true) = 5, without the inlining: 4
+    REPRODUCED compiler-passes-cfg-simplify-double-phi-edge
+reproduced: {release: true, nightly: true}
+expected: |
+  g(false, false, false, true) returns 4: r is 1 and n is 3.
+promised_by: |
+  Optimizing a method keeps its result. verify_ir also refuses a φ node with two edges from one
+  block.
+cause: |
+  Compiler/src/ssair/passes.jl:2484-2497: the check for φ nodes compares the predecessors of the
+  empty block with the edges of the φ node, through ascend_eliminated_preds. That function does
+  not look through a block that is already in dropped_bbs and has more than one predecessor. Lean:
+  phiEdgesUniquePinned_refuted, on a model of the whole pass.
+possible_fix: |
+  Look through the blocks that are already dropped, on both sides of the comparison.
+  JuliaLang/julia#66136 does this.
+duplicates:
+  issues: []
+  prs:
+    - {number: 66136, state: open, relation: duplicate}
+  queries: ["cfg_simplify", "cfg_simplify phi", "cfg_simplify miscompile", "is_legal_bb_drop", "ascend_eliminated_preds", "duplicate edge phi"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.PhiEdgesUniquePinned
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.phiEdgesUniquePinned_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    g(false, false, false, true) = 4, without the inlining: 4
+    NOT REPRODUCED compiler-passes-cfg-simplify-double-phi-edge

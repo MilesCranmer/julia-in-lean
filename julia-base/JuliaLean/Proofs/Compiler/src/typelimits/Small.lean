@@ -326,24 +326,72 @@ theorem nInitializedPartialStructSpec_proven : NInitializedPartialStructSpec := 
   · have := h2 i hi; simpa using this
   · have := h3 hk; simpa using this
 
-/-- `n_initialized(::Const)` is the number of leading defined fields of the value: whenever it
-returns `k`, `nfields(val)` returned some `nf ≥ k`, fields `1..k` are defined, and field `k + 1`
-(if `k < nf`) is not. -/
+/-- Each result of a successful `mapM` is the result of one successful run of the function. -/
+theorem mapM_run_ok {α β : Type} (f : α → CM β) : ∀ (l : List α) s us s',
+    (l.mapM f).run s = .ok (us, s') →
+    us.length = l.length ∧ ∀ i (h : i < l.length) (h' : i < us.length),
+      ∃ s₁ s₂, (f l[i]).run s₁ = .ok (us[i], s₂)
+  | [], s, us, s', h => by
+    obtain ⟨rfl, -⟩ := pure_ok_inv (by simpa using h)
+    exact ⟨rfl, fun i h => absurd h (by simp)⟩
+  | a :: l, s, us, s', h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨u, s₁, hu, h⟩ := bind_ok_inv h
+    obtain ⟨us', s₂, hus, h⟩ := bind_ok_inv h
+    obtain ⟨rfl, -⟩ := pure_ok_inv h
+    obtain ⟨hl, hi⟩ := mapM_run_ok f l s₁ us' s₂ hus
+    refine ⟨by simp [hl], fun i h h' => ?_⟩
+    cases i with
+    | zero => exact ⟨s, s₁, hu⟩
+    | succ i => exact hi i (by simpa using h) (by simpa using h')
+
+/-- `n_initialized(::Const)` is the number of leading fields known to be defined: whenever it
+returns `k`, `nfields(val)` returned some `nf ≥ k`, `field_undef` answered `false` for fields
+`1..k` and something else for field `k + 1` (if `k < nf`). For an immutable value these are its
+leading defined fields: fields `1..k` are defined and field `k + 1` is not. -/
 def NInitializedConstSpec : Prop :=
-  ∀ E (v : Val) s k s', (nInitializedConst E v).run s = .ok (k, s') →
+  ∀ n E (v : Val) s k s', (nInitializedConst n E v).run s = .ok (k, s') →
     ∃ nf s₁, (nfieldsOf E v).run s = .ok (nf, s₁) ∧ k ≤ nf ∧
-      (∀ i < k, isdefinedField v (i + 1) = true) ∧ (k < nf → isdefinedField v (k + 1) = false)
+      (∀ i < k, ∃ s₂ s₃, (fieldUndefConst n E v (i + 1)).run s₂ = .ok (some false, s₃)) ∧
+      (k < nf → ∃ u s₂ s₃, u ≠ some false ∧ (fieldUndefConst n E v (k + 1)).run s₂ = .ok (u, s₃)) ∧
+      ((∀ t id, v ≠ .mutableRef t id) →
+        (∀ i < k, isdefinedField v (i + 1) = true) ∧ (k < nf → isdefinedField v (k + 1) = false))
+
+theorem fieldUndefConst_immutable {n E v i s u s'} (hv : ∀ t id, v ≠ .mutableRef t id)
+    (h : (fieldUndefConst n E v i).run s = .ok (u, s')) : u = some (!isdefinedField v i) := by
+  unfold fieldUndefConst at h
+  split at h
+  · exact absurd rfl (hv _ _)
+  · exact (pure_ok_inv h).1
 
 theorem nInitializedConstSpec_proven : NInitializedConstSpec := by
-  intro E v s k s' h
+  intro n E v s k s' h
   unfold nInitializedConst at h
   obtain ⟨nf, s₁, hnf, h⟩ := bind_ok_inv h
-  obtain ⟨h1, -⟩ := pure_ok_inv h
-  obtain ⟨a1, a2, a3⟩ := firstK_spec (fun i => !isdefinedField v (i + 1)) nf
-  unfold firstK at a1 a2 a3
-  rw [← h1] at a1 a2 a3
-  refine ⟨nf, s₁, hnf, a1, fun i hi => ?_, fun hk => ?_⟩
-  · have := a2 i hi; simpa using this
-  · have := a3 hk; simpa using this
+  obtain ⟨us, s₂, hus, h⟩ := bind_ok_inv h
+  obtain ⟨rfl, -⟩ := pure_ok_inv h
+  obtain ⟨hl, hi⟩ := mapM_run_ok _ _ _ _ _ hus
+  rw [List.length_range] at hl
+  obtain ⟨a1, a2, a3⟩ := nInitializedPartialStructSpec_proven us
+  have run : ∀ i, i < nf → ∃ s₂ s₃, (fieldUndefConst n E v (i + 1)).run s₂ = .ok (us[i]!, s₃) := by
+    intro i h
+    obtain ⟨s₂, s₃, h2⟩ := hi i (by simpa using h) (by omega)
+    refine ⟨s₂, s₃, ?_⟩
+    rw [getElem!_pos us i (by omega)]
+    simpa using h2
+  refine ⟨nf, s₁, hnf, by omega, fun i hlt => ?_, fun hlt => ?_, fun hv => ⟨fun i hlt => ?_, fun hlt => ?_⟩⟩
+  · obtain ⟨s₂, s₃, h2⟩ := run i (by omega)
+    exact ⟨s₂, s₃, by rw [h2, a2 i hlt]⟩
+  · obtain ⟨s₂, s₃, h2⟩ := run _ hlt
+    exact ⟨_, s₂, s₃, a3 (by omega), h2⟩
+  · obtain ⟨s₂, s₃, h2⟩ := run i (by omega)
+    have := fieldUndefConst_immutable hv h2
+    rw [a2 i hlt] at this
+    simpa using this
+  · obtain ⟨s₂, s₃, h2⟩ := run _ hlt
+    have h3 := fieldUndefConst_immutable hv h2
+    have h4 := a3 (by omega)
+    rw [h3] at h4
+    simpa using h4
 
 end JuliaLean.Proofs.Compiler.src.typelimits

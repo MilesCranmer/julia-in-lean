@@ -1,0 +1,80 @@
+id: subtype-parameter-normalization-diagonal
+title: "`Vector{Tuple{T,S} where {T,S<:T}}` changes its parameter to `Tuple{T,T} where T`, which has fewer instances"
+priority: P2
+kind: wrong-exception
+area: Types
+files: [src/jltypes.c]
+functions: ["may_substitute_ub", "normalize_unionalls"]
+summary: |
+  `(1, "a") isa P` is `true` for `P = Tuple{T,S} where {T,S<:T}`. As the parameter of another type `P` is
+  replaced by `Tuple{T,T} where T`, which is diagonal and does not have this value. A method `f(x::P)`
+  throws a `MethodError` for it, and `P[x]` and `Dict{Int,P}(1 => x)` throw a `TypeError`.
+likelihood: |
+  Low: a tuple type where one variable is the bound of another is unusual.
+maybe_intended: ""
+reproducer: |
+  P = Tuple{T,S} where {T, S<:T}
+  f(x::P) = 1
+  (1, "a") isa P, f((1, "a"))
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    x isa P = true
+    Vector{P} = Vector{Tuple{T, T} where T}
+    eltype(Vector{P}) == P = false
+    f(x) = MethodError
+    P[x] = TypeError
+    Dict{Int,P}(1 => x) = TypeError
+    REPRODUCED subtype-parameter-normalization-diagonal
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    x isa P = true
+    Vector{P} = Vector{Tuple{T, T} where T}
+    eltype(Vector{P}) == P = false
+    f(x) = MethodError
+    P[x] = TypeError
+    Dict{Int,P}(1 => x) = TypeError
+    REPRODUCED subtype-parameter-normalization-diagonal
+reproduced: {release: true, nightly: true}
+expected: |
+  `f(x)` returns `1`, and `eltype(Vector{P}) == P`.
+promised_by: |
+  doc/src/manual/methods.md: a method applies to each argument that is an instance of its declared type.
+cause: |
+  `normalize_unionalls` replaces a variable that occurs once by its upper bound when `may_substitute_ub`
+  allows it. When the bound is a variable that occurs once more in covariant position, it then occurs
+  twice and becomes diagonal.
+possible_fix: |
+  Fixed by 159c9c7693 on Keno Fischer's branch fix/subtype-bounded-by-variable, which is not in NEXT.
+duplicates:
+  issues: [{number: 61861, state: merged, relation: related}]
+  queries: ["may_substitute_ub", "Tuple{T,S} where {T,S<:T} diagonal", "normalize_unionalls diagonal", "where S<:T where T eltype MethodError tuple diagonal"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Found by a random search. An independent confirmation of the bug that 159c9c7693 fixes.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    x isa P = true
+    Vector{P} = Vector{Tuple{T, T} where T}
+    eltype(Vector{P}) == P = false
+    f(x) = MethodError
+    P[x] = TypeError
+    Dict{Int,P}(1 => x) = TypeError
+    REPRODUCED subtype-parameter-normalization-diagonal
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    x isa P = true
+    Vector{P} = Vector{Tuple{T, T} where T}
+    eltype(Vector{P}) == P = false
+    f(x) = MethodError
+    P[x] = TypeError
+    Dict{Int,P}(1 => x) = TypeError
+    REPRODUCED subtype-parameter-normalization-diagonal

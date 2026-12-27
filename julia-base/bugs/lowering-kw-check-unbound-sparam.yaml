@@ -1,0 +1,89 @@
+id: lowering-kw-check-unbound-sparam
+title: "A keyword argument throws UndefVarError when the positional arguments leave its type variable open"
+priority: P2
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- "keywords_method_def_expr"
+summary: |
+  `f(x::Union{T,Nothing}; init::T=0) where {T}` works as `f(nothing)`, but `f(nothing; init=1)` throws
+  UndefVarError for `T`. The same happens for `g(xs::T...; init::T=0) where {T}` and `g(; init=1)`. So
+  giving the keyword the value of its default makes the call fail.
+likelihood: |
+  Moderate. A vararg `xs::T...` or `Union{T,Nothing}` with a keyword of type `T` is a natural signature.
+  The call with no varargs or with `nothing` fails only when it also gives the keyword.
+maybe_intended: |
+  A type variable that the arguments do not fix is an error in other places. But here the body method
+  accepts the call and gives T the type of the keyword, as the call without the keyword shows.
+reproducer: |
+  # The type of a keyword uses a type variable that the positional arguments of this call do not fix.
+  f(x::Union{T,Nothing}; init::T=0) where {T} = (x, init, T)
+  g(xs::T...; init::T=0) where {T} = (xs, init, T)
+  println("f(nothing) = ", f(nothing))
+  println("g() = ", g())
+  r1 = try f(nothing; init=1) catch e; e end
+  r2 = try g(; init=1) catch e; e end
+  println("f(nothing; init=1) = ", r1 isa Exception ? sprint(showerror, r1) : r1)
+  println("g(; init=1) = ", r2 isa Exception ? sprint(showerror, r2) : r2)
+  r1 isa UndefVarError && r2 isa UndefVarError && println("REPRODUCED lowering-kw-check-unbound-sparam")
+output:
+  release: |
+    f(nothing) = (nothing, 0, Int64)
+    g() = ((), 0, Int64)
+    f(nothing; init=1) = UndefVarError: `T` not defined in static parameter matching
+    Suggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.
+    g(; init=1) = UndefVarError: `T` not defined in static parameter matching
+    Suggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.
+    REPRODUCED lowering-kw-check-unbound-sparam
+  nightly: |
+    f(nothing) = (nothing, 0, Int64)
+    g() = ((), 0, Int64)
+    f(nothing; init=1) = UndefVarError: `T` not defined in static parameter matching
+    Suggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.
+    g(; init=1) = UndefVarError: `T` not defined in static parameter matching
+    Suggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.
+    REPRODUCED lowering-kw-check-unbound-sparam
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  `f(nothing; init=1)` returns `(nothing, 1, Int64)`, and `g(; init=1)` returns `((), 1, Int64)`.
+promised_by: |
+  doc/src/manual/functions.md, "Keyword Arguments": a default is used when the keyword is not passed. So
+  passing the value of the default must give the same result.
+cause: |
+  The method of Core.kwcall checks `init isa T`. keywords_method_def_expr leaves the check out only when
+  no positional argument type names T (`keyword_only_spnames`, `keyword-sparams` in the old lowering).
+  Here x::Union{T,Nothing} names T, but does not give it a value for every call.
+possible_fix: |
+  Guard the check with `@isdefined(T)`, and leave the decision to the body method when T has no value.
+duplicates:
+  issues:
+  - {number: 66179, state: open, relation: duplicate}
+  - number: 23926
+    state: open
+    relation: related
+  queries:
+  - "keyword argument UndefVarError static parameter"
+  - "keyword type parameter vararg empty"
+  - "keyword Union{T,Nothing} not defined in static parameter matching"
+  - "keyword_only_spnames"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.givenKeywords
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.givenKeywords_refuted
+  notes: |
+    No fix in the branches of Keno's fork (searched for keyword_only_spnames).
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    f(nothing) = (nothing, 0, Int64)
+    g() = ((), 0, Int64)
+    f(nothing; init=1) = UndefVarError: `T` not defined in static parameter matching
+    Suggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.
+    g(; init=1) = UndefVarError: `T` not defined in static parameter matching
+    Suggestion: run Test.detect_unbound_args to detect method arguments that do not fully constrain a type parameter.
+    REPRODUCED lowering-kw-check-unbound-sparam

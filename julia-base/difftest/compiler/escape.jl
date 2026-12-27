@@ -1,6 +1,6 @@
 # Differential test of the Lean model of Compiler/src/ssair/EscapeAnalysis.jl (and the union-find
 # of Compiler/src/ssair/disjoint_set.jl) against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a).
+# (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/escape.jl --cases 20000 --seed 1
@@ -61,6 +61,10 @@
 #   EscapeAnalysis.jl:1011: a random `ArgEscapeCache` for a vararg callee aliases the vararg
 #   slot, and the `:invoke` passes fewer arguments than the method's `nargs` (a lead, not yet
 #   shown with a cache the native interpreter makes).
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 30000 cases: AGREE 30000/30000 (real 3547 of which 15 throw)
+#   seed 2, 30000 cases: AGREE 30000/30000 (real 3614 of which 24 throw)
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer: ja, jo, errj

@@ -1,0 +1,68 @@
+id: subtype-vararg-length-offset
+title: "`Tuple{Tuple{Int,Vararg{Int,N}},NTuple{N,Int}} where N <: Tuple{NTuple{N,Int},NTuple{N,Int}} where N` is true, and `isa` is folded wrongly"
+priority: P1
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["subtype_tuple", "var_lt", "var_gt"]
+summary: |
+  `X <: Z` is `true` for a tuple pair with lengths `N+1` and `N`, and one with equal lengths. `((1, 2), (1,))`
+  is an `X` and not a `Z`. The compiler uses `X <: Z`, so a function that tests `s.p isa Z` returns `true`
+  for it. Outside a function the test is `false`.
+likelihood: |
+  Low. Tuple types that relate two lengths by an offset are rare, but the wrong `isa` is silent.
+maybe_intended: ""
+reproducer: |
+  X = Tuple{Tuple{Int,Vararg{Int,N}}, NTuple{N,Int}} where N
+  Z = Tuple{NTuple{N,Int}, NTuple{N,Int}} where N
+  X <: Z, ((1, 2), (1,)) isa X, ((1, 2), (1,)) isa Z
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    X <: Z = true
+    p isa X = true, p isa Z = false
+    S(p).p isa Z in a function = true
+    REPRODUCED subtype-vararg-length-offset
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    X <: Z = true
+    p isa X = true, p isa Z = false
+    S(p).p isa Z in a function = true
+    REPRODUCED subtype-vararg-length-offset
+reproduced: {release: true, nightly: true}
+expected: |
+  `X <: Z` is `false`, and `s.p isa Z` is `false` in the function too.
+promised_by: |
+  doc/src/manual/types.md (`isa`), and invariant: when `x isa X` and `X <: Z`, then `x isa Z`.
+cause: |
+  `subtype_tuple` compares the lengths `N` with the offset `Loffset`. `var_lt` and `var_gt` use the offset
+  only for an integer. For a variable they record the bound without the offset, so `N+1 == N` passes.
+possible_fix: |
+  Keep the offset in the bound, or let the match fail when it is not zero. PR #48555 changes this.
+duplicates:
+  issues: [{number: 39099, state: open, relation: duplicate}, {number: 48555, state: open, relation: related}]
+  queries: ["subtype vararg length offset", "Loffset", "non-transitivity varargs"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    Same bug as #39099. New here is that compiled code returns a wrong value.
+    The model `jlSubtype` also answers `true`, but the kernel can't check the run.
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    X <: Z = true
+    p isa X = true, p isa Z = false
+    S(p).p isa Z in a function = true
+    REPRODUCED subtype-vararg-length-offset
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    X <: Z = true
+    p isa X = true, p isa Z = false
+    S(p).p isa Z in a function = true
+    REPRODUCED subtype-vararg-length-offset

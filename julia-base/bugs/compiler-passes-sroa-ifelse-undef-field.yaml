@@ -1,0 +1,63 @@
+id: compiler-passes-sroa-ifelse-undef-field
+title: "SROA fails an assertion for a field that is undefined in one branch of ifelse"
+priority: P2
+kind: crash
+area: Compiler
+files: [Compiler/src/ssair/passes.jl]
+functions: ["finish_phi_nest!(compact::IncrementalCompact, nest::PhiNest)"]
+summary: |
+  For ifelse(c, S(x, y), S(x)).b, where S(x) leaves b undefined, SROA fails an assertion.
+  Inference prints an internal error, and the function runs without optimization.
+likelihood: |
+  Any type with an incomplete inner constructor whose objects are chosen by ifelse, after
+  inlining. The result is right, but the call prints a long error and is slow.
+maybe_intended: |
+  No. The assertions guard against an internal mistake, not against these programs.
+reproducer: |
+  See repro/compiler-passes-sroa-ifelse-undef-field.jl.
+output:
+  release: |
+    JULIA 1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    optimizing f: MethodError: no method matching string(::Expr)
+    The applicable method may be too new: running in worl
+    REPRODUCED compiler-passes-sroa-ifelse-undef-field
+  nightly: |
+    JULIA 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    optimizing f: AssertionError: else_result !== SKIP_TOKEN && else_result !== UNDEF_TOKEN
+    REPRODUCED compiler-passes-sroa-ifelse-undef-field
+reproduced: {release: true, nightly: true}
+expected: |
+  code_typed works, and the read becomes :throw_undef_if_not and the lifted value.
+promised_by: |
+  sroa_pass! has code for fields that can be undefined: it puts :throw_undef_if_not before
+  the read, and an undefined φ entry stays unassigned.
+cause: |
+  Compiler/src/ssair/passes.jl:755-756 @ 66a914b83c9 asserts that both values of a lifted
+  Core.ifelse are defined. lift_leaves accepts leaves with an undefined field. If the other
+  value is SKIP_TOKEN, the branch before the assertions stores the token in the IR. Since
+  JuliaLang/julia#50403.
+possible_fix: |
+  Keno Fischer has a fix that is not in a PR yet: fd8f06ad40 on his branch
+  fix/phi-nest-ifelse-undef. It does not lift the read. Using the value of the other branch is not
+  enough: a build with that change crashed on a nested ifelse, for the reason in
+  compiler-passes-sroa-field-read-unreachable.
+duplicates:
+  issues:
+    - {number: 50276, state: closed, relation: related}
+    - {number: 50403, state: closed, relation: related}
+    - {number: 49882, state: closed, relation: related}
+  queries:
+    - "SKIP_TOKEN"
+    - "UNDEF_TOKEN ifelse"
+    - "sroa ifelse undef"
+    - "finish_phi_nest"
+    - "ifelse getfield undef internal error"
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.SroaNoAssertion
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.sroaNoAssertion_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    JULIA 1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    optimizing f: ok

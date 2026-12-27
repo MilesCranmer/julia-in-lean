@@ -1,0 +1,74 @@
+id: linear-ir-label-past-end
+title: "Internal BoundsError in inference: `try` with no normal end and a `finally` that ends in an `if`"
+priority: P2
+kind: crash
+area: Lowering
+files: [JuliaLowering/src/linear_ir.jl, src/julia-syntax.scm]
+functions: ["compile_try(ctx::LinearIRContext, ex, needs_value, in_tail_pos)"]
+summary: |
+  When a `try ... finally` is the last expression of a function, its body never ends normally, and
+  the `finally` block ends in an `if` without `else` (or a loop), lowering returns a jump to the
+  statement after the last one. Inference prints "Internal error: during type inference" with a
+  BoundsError and the method runs without inferred code. `code_typed` throws the BoundsError.
+  Julia 1.10 crashed with a segmentation fault when it compiled such a method.
+likelihood: |
+  Low. The body of the `try` must loop with `@goto`, or otherwise have no end that lowering can see,
+  and the `try` must be in tail position.
+maybe_intended: |
+  No.
+reproducer: |
+  function f(n=3, r=Ref(0))
+      try
+          @label again
+          n -= 1
+          n < 0 && error("done")
+          @goto again
+      finally
+          if r[] == 0
+              r[] += 1
+          end
+      end
+  end
+  code_typed(f, (Int, Base.RefValue{Int}))   # BoundsError
+output:
+  release: |                          # Julia 1.13.4
+    statements: 34, last label: 35
+    code_typed throws BoundsError
+    REPRODUCED linear-ir-label-past-end
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    statements: 33, last label: 34
+    code_typed throws BoundsError
+    REPRODUCED linear-ir-label-past-end
+reproduced: {release: true, nightly: true}
+expected: |
+  All labels are statement numbers, and code_typed returns the inferred code.
+promised_by: |
+  The invariant that a CodeInfo ends in a terminator and that jumps go to statements. Compiler/src/ssair/ir.jl:132 reads the statement at each label.
+cause: |
+  JuliaLowering/src/linear_ir.jl:648-685: the second copy of the `finally` block is followed only by
+  the exit actions. With no action, nothing is emitted after it, so a label at its end is one past
+  the last statement. Lean: jumpsStayInside_refuted.
+possible_fix: |
+  In tail position, emit an unreachable `return nothing` after the exit actions when the statement list would end with a label.
+duplicates:
+  issues:
+    - {number: 65625, state: open, relation: related}
+    - {number: 55876, state: closed, relation: related}
+  queries: ["compute_basic_blocks BoundsError", "goto try finally segfault", "JuliaLowering finally", "goto finally"]
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.linear_ir.JumpsStayInside
+  theorem: JuliaLean.Proofs.JuliaLowering.src.linear_ir.jumpsStayInside_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    statements: 33, last label: 34
+    code_typed throws BoundsError
+    REPRODUCED linear-ir-label-past-end
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    statements: 34, last label: 34
+    code_typed throws nothing
+    NOT REPRODUCED linear-ir-label-past-end

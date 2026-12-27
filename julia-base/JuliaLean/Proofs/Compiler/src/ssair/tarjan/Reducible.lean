@@ -268,7 +268,8 @@ theorem killSucc_spec (hdt : DomtreeOK E₀ dt) (h01 : ∀ x y, E₁ x y → E�
     {todo : List Int} {log : Array KillEvent}
     (I : Inv E₀ E₁ dt N blocks reach (some (node, succ :: todo)) none) :
     ∃ s', killSucc! node ⟨reach, blocks, log⟩ succ = .ok s' ∧
-      Inv E₀ E₁ dt N s'.blocks s'.reach (some (node, todo)) none ∧ work s'.reach = work reach := by
+      Inv E₀ E₁ dt N s'.blocks s'.reach (some (node, todo)) none ∧ work s'.reach = work reach ∧
+      ∀ c, .block c ∈ s'.log → .block c ∈ log := by
   have hnode : at? reach.scc node = some 0 := I.dead node (.inr ⟨_, rfl⟩)
   have hn0 : node ≠ 0 := by have := at?_range hnode; omega
   have hnl : ¬ Live reach node := fun h => (live_iff hnode).mp h rfl
@@ -344,37 +345,39 @@ theorem killSucc_spec (hdt : DomtreeOK E₀ dt) (h01 : ∀ x y, E₁ x y → E�
   · subst h0
     simp only [beq_self_eq_true, ite_true]
     refine ⟨_, rfl, ⟨I1.dom, I1.size, I1.total, I1.match_, I1.nodupP, I1.nodupS, I1.sub, I1.keep, I1.from_,
-      fun c hl h1 _ => I1.fwd c hl h1 ?_, I1.live, I1.orig, I1.dead, I1.loops⟩, rfl⟩
+      fun c hl h1 _ => I1.fwd c hl h1 ?_, I1.live, I1.orig, I1.dead, I1.loops⟩, rfl, fun _ h => h⟩
     intro h; cases h
     exact (live_iff hs).mp hl rfl
   · have : (s == 0) = false := by simpa using h0
     obtain ⟨reach', r, h3, I2, hw⟩ := enqueue_spec hdt h01 ⟨s, hs, h0⟩ I1
     simp only [this, Bool.false_eq_true, ite_false, h3]
     cases r with
-    | true => exact ⟨_, rfl, I2, hw⟩
-    | false => exact ⟨_, rfl, I2, hw⟩
+    | true => exact ⟨_, rfl, I2, hw, fun _ h => h⟩
+    | false => exact ⟨_, rfl, I2, hw, fun _ h => by simpa using h⟩
 
 theorem killSuccs_spec (hdt : DomtreeOK E₀ dt) (h01 : ∀ x y, E₁ x y → E₀ x y) {node : Int} :
     ∀ (todo : List Int) (s : KillState), Inv E₀ E₁ dt N s.blocks s.reach (some (node, todo)) none →
     ∃ s', todo.foldlM (killSucc! node) s = .ok s' ∧
-      Inv E₀ E₁ dt N s'.blocks s'.reach (some (node, [])) none ∧ work s'.reach = work s.reach
-  | [], s, I => ⟨s, rfl, I, rfl⟩
+      Inv E₀ E₁ dt N s'.blocks s'.reach (some (node, [])) none ∧ work s'.reach = work s.reach ∧
+      ∀ c, .block c ∈ s'.log → .block c ∈ s.log
+  | [], s, I => ⟨s, rfl, I, rfl, fun _ h => h⟩
   | succ :: todo, ⟨reach, blocks, log⟩, I => by
-    obtain ⟨s1, h1, I1, w1⟩ := killSucc_spec (log := log) hdt h01 I
-    obtain ⟨s2, h2, I2, w2⟩ := killSuccs_spec hdt h01 todo s1 I1
-    exact ⟨s2, by simp only [List.foldlM_cons, h1, bind, Except.bind]; exact h2, I2, w2.trans w1⟩
+    obtain ⟨s1, h1, I1, w1, l1⟩ := killSucc_spec (log := log) hdt h01 I
+    obtain ⟨s2, h2, I2, w2, l2⟩ := killSuccs_spec hdt h01 todo s1 I1
+    exact ⟨s2, by simp only [List.foldlM_cons, h1, bind, Except.bind]; exact h2, I2, w2.trans w1, fun c h => l1 c (l2 c h)⟩
 
+/-- `block_callback` only runs for blocks that the edges left do not reach. -/
 theorem killLoop_spec (hdt : DomtreeOK E₀ dt) (h01 : ∀ x y, E₁ x y → E₀ x y) :
     ∀ (fuel : Nat) (s : KillState), work s.reach ≤ fuel → Inv E₀ E₁ dt N s.blocks s.reach none none →
     ∃ s', killLoop! fuel s = .ok s' ∧ Inv E₀ E₁ dt N s'.blocks s'.reach none none ∧
-      s'.reach.worklist = #[]
+      s'.reach.worklist = #[] ∧ ∀ c, .block c ∈ s'.log → .block c ∈ s.log ∨ ¬ Path E₁ c
   | 0, s, hw, I => by
     have : s.reach.worklist = #[] := by
       apply Array.eq_empty_of_size_eq_zero; simp only [work] at hw; omega
-    exact ⟨s, by simp only [killLoop!, this]; rfl, I, this⟩
+    exact ⟨s, by simp only [killLoop!, this]; rfl, I, this, fun _ h => .inl h⟩
   | fuel + 1, s, hw, I => by
     by_cases he : s.reach.worklist = #[]
-    · exact ⟨s, by simp only [killLoop!, he]; rfl, I, he⟩
+    · exact ⟨s, by simp only [killLoop!, he]; rfl, I, he, fun _ h => .inl h⟩
     have hne : s.reach.worklist.isEmpty = false := by simpa using he
     have hpos : 0 < s.reach.worklist.size := by
       rcases Nat.eq_zero_or_pos s.reach.worklist.size with h | h
@@ -424,7 +427,7 @@ theorem killLoop_spec (hdt : DomtreeOK E₀ dt) (h01 : ∀ x y, E₁ x y → E�
       · exact (I.from_ x y h hl).imp id (cv x).mp
       · exact I.orig c (hc.imp id (cv c).mpr)
       · exact I.dead c ((cv c).mpr hc)
-    obtain ⟨s1, h1, I2, w1⟩ := killSuccs_spec hdt h01 b.succs.toList
+    obtain ⟨s1, h1, I2, w1, l1⟩ := killSuccs_spec hdt h01 b.succs.toList
       ⟨{ s.reach with worklist := s.reach.worklist.pop }, s.blocks, s.log.push (.block node)⟩ I1
     have hdead2 := I2.dead node (.inr ⟨_, rfl⟩)
     obtain ⟨b2, hb2⟩ := at?_of_range (a := s1.blocks) (i := node)
@@ -463,8 +466,16 @@ theorem killLoop_spec (hdt : DomtreeOK E₀ dt) (h01 : ∀ x y, E₁ x y → E�
       · exact I2.dead c (hc.imp id (cv c))
     have hw1 : work s1.reach ≤ fuel := by
       rw [w1]; simp only [work, Array.size_pop] at hw ⊢; omega
-    obtain ⟨s2, h2, I4, e4⟩ := killLoop_spec hdt h01 fuel { s1 with blocks := blocks' } hw1 I3
-    refine ⟨s2, ?_, I4, e4⟩
+    obtain ⟨s2, h2, I4, e4, l2⟩ := killLoop_spec hdt h01 fuel { s1 with blocks := blocks' } hw1 I3
+    refine ⟨s2, ?_, I4, e4, fun c hc => ?_⟩
+    rotate_left
+    · rcases l2 c hc with h | h
+      · have := l1 c h
+        simp only [Array.mem_push, KillEvent.block.injEq] at this
+        rcases this with h | rfl
+        · exact .inl h
+        · exact .inr fun p => (live_iff hdead).mp (I.live _ p) rfl
+      · exact .inr h
     have hnb : (node == 1) = false := by simpa using hn1
     simp only [killLoop!, hne, Bool.false_eq_true, ite_false, aget_some hn, bind, Except.bind,
       aget_some hdead, bne_self_eq_false, hnb, Bool.or_self, aget_some hb, h1, aget_some hb2, e1, h2]
@@ -595,7 +606,8 @@ theorem killEdge_step {E₀ E : Int → Int → Prop} {dt : GenericDomTree} {N :
     {reach : CFGReachability} (hdt : DomtreeOK E₀ dt) (hr : Reducible E₀)
     (B : Between E₀ E dt N blocks reach) {f t : Int} (hft : E f t) :
     ∃ s, reachKillEdge! reach blocks f t = .ok s ∧
-      Between E₀ (fun x y => E x y ∧ ¬ (x = f ∧ y = t)) dt N s.blocks s.reach := by
+      Between E₀ (fun x y => E x y ∧ ¬ (x = f ∧ y = t)) dt N s.blocks s.reach ∧
+      ∀ c, .block c ∈ s.log → ¬ Path (fun x y => E x y ∧ ¬ (x = f ∧ y = t)) c := by
   have L : ∀ {b}, Live reach b ↔ Path (Edge blocks) b := B.state.live' B.ok.nonempty
   obtain ⟨sf, hsf⟩ := at?_of_range (a := reach.scc) (i := f)
     (by rw [B.state.size, B.total]; exact B.range _ _ hft)
@@ -605,7 +617,7 @@ theorem killEdge_step {E₀ E : Int → Int → Prop} {dt : GenericDomTree} {N :
     have hnf : ¬ Path (Edge blocks) f := fun p => (live_iff hsf).mp (L.mpr p) rfl
     refine ⟨⟨reach, blocks, #[]⟩, by simp only [reachKillEdge!, aget_some hsf, bind, Except.bind]; rfl,
       ⟨B.ok, B.state, B.dom, B.total, B.sub₀, fun x y e p => ⟨B.sub x y e p, ?_⟩,
-        fun x y p e => B.keep x y p e.1, fun x y e => B.range x y e.1, B.noDead⟩⟩
+        fun x y p e => B.keep x y p e.1, fun x y e => B.range x y e.1, B.noDead⟩, by simp⟩
     rintro ⟨rfl, -⟩; exact hnf p
   have pf : Path (Edge blocks) f := L.mp ⟨sf, hsf, h0⟩
   have eft := B.keep f t pf hft
@@ -632,14 +644,20 @@ theorem killEdge_step {E₀ E : Int → Int → Prop} {dt : GenericDomTree} {N :
       · exact (nw b hb).elim
   have h01 : ∀ x y, Edge b1 x y → E₀ x y := fun x y e => B.sub₀ _ _ (sub1 _ _ e)
   obtain ⟨r1, q, h1, I1, w1⟩ := enqueue_spec hdt h01 ⟨st, hst, hst0⟩ I
-  obtain ⟨s, h2, I2, hw⟩ := killLoop_spec hdt h01 b1.size
+  obtain ⟨s, h2, I2, hw, hl⟩ := killLoop_spec hdt h01 b1.size
     ⟨r1, b1, if q then #[] else #[.edge f t]⟩
     (by
       show work r1 ≤ _
       rw [w1]; have := work_le B.state.idle; rw [B.state.size] at this; omega) I1
   have ex : ∀ {b}, Live s.reach b ↔ Path (Edge s.blocks) b := fun {b} =>
     ⟨I2.exact hr h01 hw, fun p => I2.live b (p.mono I2.sub)⟩
-  refine ⟨s, ?_, ⟨⟨by rw [I2.total, ← B.total]; exact B.ok.nonempty, I2.match_, I2.nodupP, I2.nodupS⟩,
+  suffices H : reachKillEdge! reach blocks f t = .ok s ∧
+      Between E₀ (fun x y => E x y ∧ ¬ (x = f ∧ y = t)) dt N s.blocks s.reach by
+    refine ⟨s, H.1, H.2, fun c hc p => ?_⟩
+    rcases hl c hc with h | h
+    · revert h; cases q <;> simp
+    · exact h (((path_iff H.2.sub H.2.keep c).mpr p).mono I2.sub)
+  refine ⟨?_, ⟨⟨by rw [I2.total, ← B.total]; exact B.ok.nonempty, I2.match_, I2.nodupP, I2.nodupS⟩,
     ⟨I2.size, fun b s' h => (live_iff h).symm.trans ex, fun b p => I2.loops b (ex.mpr p), hw⟩,
     I2.dom, I2.total, fun x y e => h01 _ _ (I2.sub _ _ e), fun x y e p => ?_, fun x y p e => ?_,
     fun x y e => B.range x y e.1, fun x y e p => ?_⟩⟩
@@ -665,7 +683,7 @@ theorem killAll_spec {E₀ : Int → Int → Prop} {dt : GenericDomTree} {N : Na
   | [], E, blocks, reach, B, _, _ => ⟨blocks, reach, rfl, by simpa using B⟩
   | (f, t) :: ks, E, blocks, reach, B, hnd, hE => by
     simp only [List.nodup_cons] at hnd
-    obtain ⟨s, h1, B1⟩ := killEdge_step hdt hr B (hE (f, t) (List.mem_cons_self ..))
+    obtain ⟨s, h1, B1, -⟩ := killEdge_step hdt hr B (hE (f, t) (List.mem_cons_self ..))
     obtain ⟨b', r', h2, B2⟩ := killAll_spec hdt hr ks _ _ _ B1 hnd.2 (by
       rintro ⟨x, y⟩ hk
       refine ⟨hE _ (List.mem_cons_of_mem _ hk), ?_⟩

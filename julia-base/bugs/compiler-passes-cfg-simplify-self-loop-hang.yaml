@@ -42,18 +42,20 @@ promised_by: |
 cause: |
   Compiler/src/ssair/passes.jl:2521-2525: push!(worklist, succ) for a dropped block i with
   succ == i. A SIGQUIT backtrace of the hanging process points to line 2523. Lean:
-  renameLoopEnds_refuted, on a model of this loop alone.
+  numberingEndsPinned_refuted, on a model of the whole pass.
 possible_fix: |
-  Do not drop a block whose only successor is the block itself.
+  Keep one block of a cycle of empty blocks. JuliaLang/julia#66136 does this.
 duplicates:
   issues:
     - {number: 66077, state: open, relation: duplicate}
+  prs:
+    - {number: 66136, state: open, relation: duplicate}
   queries: ["cfg_simplify hang", "cfg_simplify infinite loop", "cfg_simplify self loop empty block", "compile hang @goto infinite loop", "dropped_bbs worklist", "bb_rename_succ"]
 lean:
-  property: JuliaLean.Proofs.Compiler.src.ssair.passes.RenameLoopEnds
-  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.renameLoopEnds_refuted
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.NumberingEndsPinned
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.numberingEndsPinned_refuted
 current:
-  commit: fde6b21ac586989298989da029d63d1825c4ae6a
+  commit: 66a914b83c971861d1ff169732955a965a517586
   reproduced: true
   output: |
     child printed "start\n" and was still compiling after 40 s

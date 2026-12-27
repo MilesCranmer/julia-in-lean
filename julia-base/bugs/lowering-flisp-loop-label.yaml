@@ -1,0 +1,78 @@
+id: lowering-flisp-loop-label
+title: "flisp lowering: an assignment in a loop with a label counts as done when the loop never runs"
+priority: P3
+kind: wrong-result
+area: lowering
+files:
+- src/julia-syntax.scm
+functions:
+- lambda-optimize-vars!
+summary: |
+  With JULIA_USE_FLISP_LOWERING=1, a variable whose only assignment is in a while loop after a
+  @label gets no Core.Box, although the loop may not run. A closure over it then returns the
+  value that was never assigned, instead of throwing UndefVarError. JuliaLowering, the default since
+  1.14, is right, and so are 1.10 and 1.13.
+likelihood: |
+  Rare: only with the older lowering switched on, and needs a label inside a loop and a closure.
+maybe_intended: ''
+reproducer: |
+  # The older flisp lowering takes `a = 1` in a loop with a label as done, also when the loop never runs.
+  isdefined(Base, :JuliaLowering) && isdefined(Base.JuliaLowering, :activate!) &&
+      Base.JuliaLowering.activate!(false)
+  include_string(Main, """
+  function loop_label(n)
+      local a
+      i = 0
+      while i < n
+          i += 1
+          i == 2 && @goto skip
+          i += 1
+          @label skip
+          a = 1
+      end
+      f = () -> a
+      return f()
+  end""")
+  r = try Base.invokelatest(loop_label, 0) catch e; e isa UndefVarError ? :undefined : e end
+  println("a, which was never assigned: ", r)
+  r === 1 && println("REPRODUCED lowering-flisp-loop-label")
+output:
+  release: |
+    a, which was never assigned: undefined
+  nightly: |
+    a, which was never assigned: 1
+    REPRODUCED lowering-flisp-loop-label
+reproduced:
+  release: false
+  nightly: true
+expected: |
+  :undefined
+promised_by: |
+  doc/src/manual/variables-and-scoping.md: a local variable that was never assigned is undefined.
+cause: |
+  The _while branch of lambda-optimize-vars! returns #t without (kill) when the loop has a label in
+  it, so the variables assigned in the body stay in `live`. The `if` branch does call (kill). Before
+  PR 60597, leave-loop! removed these variables.
+possible_fix: |
+  Call (kill) before returning #t, as the _while branch of du_visit! in JuliaLowering does.
+duplicates:
+  issues:
+  - number: 60597
+    state: merged
+    relation: related
+  queries:
+  - "JULIA_USE_FLISP_LOWERING"
+  - "leave-loop"
+  - "lambda-optimize-vars"
+  - "flisp lowering undefined variable loop label"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.Jumps.definedNoBreak
+  theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.Jumps.definedNoBreak_proven
+  notes: |
+    The property is proven for the pass of JuliaLowering. The flisp pass has no Lean model: this bug
+    was found by comparing both lowerings on random programs (difftest/compiler/scope_paths.jl).
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    a, which was never assigned: undefined

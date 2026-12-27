@@ -1,0 +1,80 @@
+id: linear-ir-label-in-finally
+title: "A label in a `finally` block is reported as defined twice"
+priority: P2
+kind: wrong-exception
+area: Lowering
+files: [JuliaLowering/src/linear_ir.jl, src/julia-syntax.scm]
+functions: ["compile_try(ctx::LinearIRContext, ex, needs_value, in_tail_pos)", "compile(ctx::LinearIRContext, ex, needs_value, in_tail_pos)"]
+summary: |
+  A `finally` block with `@label name`, a labeled block or a labeled loop does not compile: the
+  error says that the label is defined multiple times. Julia 1.10 and 1.11 accept it, and 1.12 and
+  later do not. Both lowerings do it.
+likelihood: |
+  Low. It needs a label in a `finally` block, such as a retry loop with `@goto` in cleanup code.
+maybe_intended: |
+  No. The message is wrong, since the source has one definition.
+reproducer: |
+  function f()
+      r = 0
+      try
+          r = 1
+      finally
+          @label again
+          r += 1
+          r < 4 && @goto again
+      end
+      return r
+  end
+output:
+  release: |                          # Julia 1.13.4
+    f() = syntax: label "again" defined multiple times
+    REPRODUCED linear-ir-label-in-finally
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    f() = syntax: label `again` defined multiple times
+    @ string:6
+            r = 1
+        finally
+            @label again
+    #              └───┘
+            r += 1
+            r < 4 && @goto again
+    REPRODUCED linear-ir-label-in-finally
+reproduced: {release: true, nightly: true}
+expected: |
+  f() returns 4, as on Julia 1.10.
+promised_by: |
+  The docstring of `@label`: "Labels a statement with the symbolic label `name`." Nothing excludes
+  `finally` blocks.
+cause: |
+  JuliaLowering/src/linear_ir.jl:644 and 649 compile the `finally` block twice, once for the
+  exception path. The second time the label is already in the context, and lines 805 and 851 throw.
+  Upstream PR 55876 introduced this for the old lowering. Lean: duplicateLabelsAreReal_refuted.
+possible_fix: |
+  Rename the labels in the second copy, as renumber_assigned_ssavalues does for SSA values.
+duplicates:
+  issues:
+    - {number: 55876, state: closed, relation: related}
+    - {number: 63717, state: closed, relation: related}
+  queries: ["label defined multiple times finally", "label finally duplicate", "JuliaLowering label"]
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.linear_ir.DuplicateLabelsAreReal
+  theorem: JuliaLean.Proofs.JuliaLowering.src.linear_ir.duplicateLabelsAreReal_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    f() = syntax: label `again` defined multiple times
+    @ string:6
+            r = 1
+        finally
+            @label again
+    #              └───┘
+            r += 1
+            r < 4 && @goto again
+    REPRODUCED linear-ir-label-in-finally
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    f() = 4
+    NOT REPRODUCED linear-ir-label-in-finally

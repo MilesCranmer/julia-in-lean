@@ -1,0 +1,99 @@
+id: lowering-kwcall-argument-read-late
+title: "With a keyword in the call, a variable argument is read after the later arguments ran"
+priority: P1
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- "expand_kw_call"
+- "remove_argument_side_effects"
+summary: |
+  `f(n, next(); k=1)` passes the value that `n` has after `next()` ran, when `next` changes `n`. The call
+  `f(n, next())` passes the earlier value. So the presence of a keyword changes the positional
+  arguments. The same happens for an assignment in the argument list or in a keyword.
+likelihood: |
+  Moderate. A closure that changes a captured counter or a global, next to a use of the variable in the
+  same call, is enough. Nothing reports the wrong value.
+maybe_intended: |
+  The manual does not state the order of evaluation (JuliaLang/julia#49067). But the same call without
+  a keyword gives another result.
+reproducer: |
+  # With a keyword in the call, a variable that is an argument is read after the later arguments ran.
+  plain(a, b) = (a, b)
+  withkw(a, b; k=0) = (a, b)
+  function run()
+      n = 1
+      next() = (n += 1)
+      r1 = plain(n, next())
+      n = 1
+      r2 = withkw(n, next())
+      n = 1
+      r3 = withkw(n, next(); k=1)
+      return r1, r2, r3
+  end
+  r1, r2, r3 = run()
+  println("plain(n, next()) = ", r1)
+  println("withkw(n, next()) = ", r2)
+  println("withkw(n, next(); k=1) = ", r3)
+  r1 == r2 == (1, 2) && r3 == (2, 2) && println("REPRODUCED lowering-kwcall-argument-read-late")
+output:
+  release: |
+    plain(n, next()) = (1, 2)
+    withkw(n, next()) = (1, 2)
+    withkw(n, next(); k=1) = (2, 2)
+    REPRODUCED lowering-kwcall-argument-read-late
+  nightly: |
+    plain(n, next()) = (1, 2)
+    withkw(n, next()) = (1, 2)
+    withkw(n, next(); k=1) = (2, 2)
+    REPRODUCED lowering-kwcall-argument-read-late
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  All three calls pass (1, 2).
+promised_by: |
+  Calls without keywords evaluate the arguments from left to right in both lowerings, which copy a variable
+  to a temporary when a later argument could change it.
+cause: |
+  expand_kw_call moves the arguments into temporaries with remove_argument_side_effects, to run them before
+  the keywords. This leaves identifiers in place, because is_effect_free is true for them. The call reads
+  them at the end, but the temporaries ran before.
+possible_fix: |
+  In expand_kw_call, also copy an identifier to a temporary, unless it is never assigned.
+duplicates:
+  issues:
+  - {number: 66178, state: open, relation: duplicate}
+  - number: 49067
+    state: open
+    relation: related
+  - number: 24603
+    state: closed
+    relation: related
+  - number: 9535
+    state: closed
+    relation: related
+  - number: 60195
+    state: merged
+    relation: related
+  queries:
+  - "keyword call argument evaluation order"
+  - "evaluation order arguments variable reassigned"
+  - "remove_argument_side_effects"
+  - "kwcall order of evaluation"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.calls.kwCallByRules
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.calls.kwCallByRules_refuted
+  notes: |
+    kwCallByRulesPure proves the order for calls where no argument assigns to a variable argument. In the
+    model the change is an assignment in the argument list, `f(x, (x = 2); k=1)`.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    plain(n, next()) = (1, 2)
+    withkw(n, next()) = (1, 2)
+    withkw(n, next(); k=1) = (2, 2)
+    REPRODUCED lowering-kwcall-argument-read-late

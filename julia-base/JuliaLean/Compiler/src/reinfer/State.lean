@@ -146,7 +146,7 @@ def callees (c : CIR) : Array Edge := c.edges.getD #[]
 end CIR
 
 /-- `PARTITION_KIND_*`, `PARTITION_FLAG_*` and `PARTITION_MASK_*`
-(`base/runtime_internals.jl:248-269`). -/
+(`base/runtime_internals.jl:248-271`). -/
 def partitionKindConst : Nat := 0x0
 def partitionKindConstImport : Nat := 0x1
 def partitionKindGlobal : Nat := 0x2
@@ -159,39 +159,47 @@ def partitionKindDeclared : Nat := 0x8
 def partitionKindGuard : Nat := 0x9
 def partitionKindUndefConst : Nat := 0xa
 def partitionKindBackdatedConst : Nat := 0xb
+def partitionKindCyclicExplicit : Nat := 0xc
+def partitionKindCyclicImported : Nat := 0xd
 def partitionFlagExported : Nat := 0x10
 def partitionFlagDeprecated : Nat := 0x20
 def partitionFlagDepwarn : Nat := 0x40
 def partitionMaskKind : Nat := 0x0f
 def partitionMaskFlag : Nat := 0x1f0
 
-/-- `BINDING_FLAG_ANY_IMPLICIT_EDGES` (`base/runtime_internals.jl:271`). -/
+/-- `BINDING_FLAG_ANY_IMPLICIT_EDGES` (`base/runtime_internals.jl:273`). -/
 def bindingFlagAnyImplicitEdges : Nat := 0x8
 
 /-- `binding_kind(bpart)` (`base/runtime_internals.jl:313`). -/
 def bindingKind (kind : Nat) : Nat := kind &&& partitionMaskKind
 
-/-- `is_some_imported` (`base/runtime_internals.jl:277`). -/
+/-- `is_some_cyclic_imported` (`base/runtime_internals.jl:286`): an explicit import that is
+undefined because it is part of a cycle of imports. -/
+def isSomeCyclicImported (k : Nat) : Bool :=
+  k == partitionKindCyclicExplicit || k == partitionKindCyclicImported
+
+/-- `is_some_imported` (`base/runtime_internals.jl:280`). -/
 def isSomeImported (k : Nat) : Bool :=
   k == partitionKindImplicitGlobal || k == partitionKindImplicitConst ||
-  k == partitionKindExplicit || k == partitionKindImported
+  k == partitionKindExplicit || k == partitionKindImported || isSomeCyclicImported k
 
-/-- `is_some_implicit` (`base/runtime_internals.jl:278`). -/
+/-- `is_some_implicit` (`base/runtime_internals.jl:281`). -/
 def isSomeImplicit (k : Nat) : Bool :=
   k == partitionKindImplicitGlobal || k == partitionKindImplicitConst ||
   k == partitionKindGuard || k == partitionKindFailed
 
-/-- `is_some_explicit_imported` (`base/runtime_internals.jl:279`). -/
+/-- `is_some_explicit_imported` (`base/runtime_internals.jl:283`). -/
 def isSomeExplicitImported (k : Nat) : Bool :=
   k == partitionKindExplicit || k == partitionKindImported
 
-/-- `is_some_binding_imported` (`base/runtime_internals.jl:280`). -/
+/-- `is_some_binding_imported` (`base/runtime_internals.jl:284`). -/
 def isSomeBindingImported (k : Nat) : Bool :=
   isSomeExplicitImported k || k == partitionKindImplicitGlobal
 
-/-- `is_some_guard` (`base/runtime_internals.jl:281`). -/
+/-- `is_some_guard` (`base/runtime_internals.jl:288`). -/
 def isSomeGuard (k : Nat) : Bool :=
-  k == partitionKindGuard || k == partitionKindFailed || k == partitionKindUndefConst
+  k == partitionKindGuard || k == partitionKindFailed || k == partitionKindUndefConst ||
+  isSomeCyclicImported k
 
 /-- A binding partition: `min_world`, `max_world`, the full `kind` word (kind and flags) and,
 for an imported kind, the binding id of `partition_restriction(bpart)`. -/

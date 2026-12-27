@@ -42,7 +42,8 @@ possible_fix: |
   Choose a signed step type capable of representing the product's direction
   before multiplying range and index steps.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66168, state: open, relation: duplicate}
   queries: ["issues: range indexing unsigned negative step", "issues: StepRange UInt reverse indexing", "PRs: StepRange getindex unsigned"]
 lean:
   property: JuliaLean.Ranges.stepSliceAgreementProp

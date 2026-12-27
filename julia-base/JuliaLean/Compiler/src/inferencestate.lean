@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.ir
 
 /-!
 Source-mirrored model of parts of `Compiler/src/inferencestate.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a:
+66a914b83c971861d1ff169732955a965a517586:
 
 * `ComputeTryCatch`, which computes the current handler and the current exception of every
   statement, and `gethandler`;
@@ -47,7 +47,7 @@ structure TCBlock where
 
 /-- `struct HandlerInfo`
 
-Julia source: Compiler/src/inferencestate.jl:255-258 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:255-258 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct HandlerInfo{T<:Handler}
     handlers::Vector{T}
@@ -62,7 +62,7 @@ structure HandlerInfo where
 
 /-- `gethandler(handler_info, pc)`, as the `:enter` statement of the handler.
 
-Julia source: Compiler/src/inferencestate.jl:520-524 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:520-524 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function gethandler(handler_info::HandlerInfo, pc::Int)
     handler_idx = handler_info.handler_at[pc][1]
@@ -216,7 +216,7 @@ def drain (code : Array TCStmt) (bbs : Option (Array TCBlock)) (handlers : Array
 
 /-- `(::ComputeTryCatch{Handler})(code, bbs)`
 
-Julia source: Compiler/src/inferencestate.jl:560-681 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:560-681 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function (::ComputeTryCatch{Handler})(code::Vector{Any}, bbs::Union{Vector{BasicBlock},Nothing}=nothing) where Handler
     # The goal initially is to record the frame like this for the state at exit:
@@ -361,7 +361,7 @@ def bitsetInsert (x : Int) : List Int → List Int
 
 /-- `mutable struct BitSetBoundedMinPrioritySet`
 
-Julia source: Compiler/src/inferencestate.jl:6-13 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:6-13 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 mutable struct BitSetBoundedMinPrioritySet <: AbstractSet{Int}
     elems::BitSet
@@ -382,7 +382,7 @@ structure BSBMP where
 
 /-- `BitSetBoundedMinPrioritySet(max)`
 
-Julia source: Compiler/src/inferencestate.jl:15-19 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:15-19 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function BitSetBoundedMinPrioritySet(max::Int)
     bs = BitSet()
@@ -396,7 +396,7 @@ def BSBMP.new (max : Int) : BSBMP := ⟨[], max + 1, true, max⟩
 /-- `_advance_bsbmp!(bsbmp)`. `_bits_findnext(bits, m)` is the least element that is at least
 `m`, or -1.
 
-Julia source: Compiler/src/inferencestate.jl:21-28 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:21-28 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @noinline function _advance_bsbmp!(bsbmp::BitSetBoundedMinPrioritySet)
     @assert !bsbmp.min_exact
@@ -416,7 +416,7 @@ def BSBMP.advance (s : BSBMP) : JM BSBMP := do
 
 /-- `isempty(bsbmp)`
 
-Julia source: Compiler/src/inferencestate.jl:30-37 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:30-37 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function isempty(bsbmp::BitSetBoundedMinPrioritySet)
     if bsbmp.min > bsbmp.max
@@ -436,7 +436,7 @@ def BSBMP.isempty (s : BSBMP) : JM (Bool × BSBMP) := do
 
 /-- `popfirst!(bsbmp)`
 
-Julia source: Compiler/src/inferencestate.jl:39-46 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:39-46 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function popfirst!(bsbmp::BitSetBoundedMinPrioritySet)
     bsbmp.min_exact || _advance_bsbmp!(bsbmp)
@@ -456,7 +456,7 @@ def BSBMP.popfirst (s : BSBMP) : JM (Int × BSBMP) := do
 
 /-- `push!(bsbmp, idx)`
 
-Julia source: Compiler/src/inferencestate.jl:48-59 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:48-59 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function push!(bsbmp::BitSetBoundedMinPrioritySet, idx::Int)
     if idx <= bsbmp.min
@@ -481,7 +481,7 @@ def BSBMP.push (s : BSBMP) (idx : Int) : BSBMP :=
 
 /-- `in(idx, bsbmp)`
 
-Julia source: Compiler/src/inferencestate.jl:61-66 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:61-66 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function in(idx::Int, bsbmp::BitSetBoundedMinPrioritySet)
     if bsbmp.min_exact && idx == bsbmp.min
@@ -496,7 +496,7 @@ def BSBMP.mem (s : BSBMP) (idx : Int) : Bool :=
 
 /-- `iterate(bsbmp, s...)`, as the list of the values a `for` loop sees.
 
-Julia source: Compiler/src/inferencestate.jl:68-68 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:68-68 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 iterate(bsbmp::BitSetBoundedMinPrioritySet, s...) = iterate(bsbmp.elems, s...)
 ```
@@ -505,7 +505,7 @@ def BSBMP.iterated (s : BSBMP) : List Int := s.elems
 
 /-- `append!(bsbmp, itr)`
 
-Julia source: Compiler/src/inferencestate.jl:70-74 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:70-74 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function append!(bsbmp::BitSetBoundedMinPrioritySet, itr)
     for val in itr
@@ -521,7 +521,7 @@ def BSBMP.append (s : BSBMP) (itr : List Int) : BSBMP := itr.foldl BSBMP.push s
 /-- `mutable struct TwoPhaseVectorView`. `range` is kept as its first element, the only part the
 methods read. `data` is shared with the map in Julia, so `TPDUM.push` writes it back.
 
-Julia source: Compiler/src/inferencestate.jl:76-80 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:76-80 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 mutable struct TwoPhaseVectorView <: AbstractVector{Int}
     const data::Vector{Int}
@@ -538,7 +538,7 @@ structure TPView where
 
 /-- `getindex(tpvv, i)`. The `@inbounds` read is checked in the model.
 
-Julia source: Compiler/src/inferencestate.jl:82-85 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:82-85 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function getindex(tpvv::TwoPhaseVectorView, i::Int)
     checkbounds(tpvv, i)
@@ -555,7 +555,7 @@ def TPView.getindex (v : TPView) (i : Int) : JM Int :=
 
 /-- `push!(tpvv, v)`
 
-Julia source: Compiler/src/inferencestate.jl:86-90 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:86-90 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function push!(tpvv::TwoPhaseVectorView, v::Int)
     tpvv.count += 1
@@ -570,7 +570,7 @@ def TPView.push (t : TPView) (v : Int) : JM TPView := do
 
 /-- `mutable struct TwoPhaseDefUseMap`
 
-Julia source: Compiler/src/inferencestate.jl:110-114 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:110-114 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 mutable struct TwoPhaseDefUseMap <: AbstractVector{TwoPhaseVectorView}
     ssa_uses::Vector{Int}
@@ -587,7 +587,7 @@ structure TPDUM where
 
 /-- `TwoPhaseDefUseMap(nssas)`
 
-Julia source: Compiler/src/inferencestate.jl:128-133 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:128-133 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function TwoPhaseDefUseMap(nssas::Int)
     ssa_uses = zeros(Int, nssas)
@@ -606,7 +606,7 @@ def completeStarts (cumsum : Int) : List Int → List Int × Int
 
 /-- `complete!(tpdum)`. A negative total would make `resize!` throw.
 
-Julia source: Compiler/src/inferencestate.jl:116-126 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:116-126 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function complete!(tpdum::TwoPhaseDefUseMap)
     cumsum = 0
@@ -628,7 +628,7 @@ def TPDUM.complete! (t : TPDUM) : JM TPDUM := do
 
 /-- `count!(tpdum, arg)`
 
-Julia source: Compiler/src/inferencestate.jl:135-138 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:135-138 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function count!(tpdum::TwoPhaseDefUseMap, arg::SSAValue)
     @assert !tpdum.complete
@@ -665,7 +665,7 @@ def shiftUses (last : Int) : Nat → Int → Array Int → JM (Int × Array Int)
 
 /-- `kill_def_use!(tpdum, def, use)`
 
-Julia source: Compiler/src/inferencestate.jl:140-157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:140-157 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function kill_def_use!(tpdum::TwoPhaseDefUseMap, def::Int, use::Int)
     if !tpdum.complete
@@ -705,7 +705,7 @@ def countUses (data : Array Int) : List Int → JM Int
 
 /-- `getindex(tpdum, idx)`
 
-Julia source: Compiler/src/inferencestate.jl:161-171 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/inferencestate.jl:161-171 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function getindex(tpdum::TwoPhaseDefUseMap, idx::Int)
     @assert tpdum.complete
@@ -726,7 +726,7 @@ def TPDUM.getindex (t : TPDUM) (idx : Int) : JM TPView := do
   return ⟨t.data, ← countUses t.data (irange first last), first⟩
 
 /-- `push!(tpdum[def], use)`, the call of `populate_def_use_map!`
-(`Compiler/src/ssair/irinterp.jl:348`). -/
+(`Compiler/src/ssair/irinterp.jl:349`). -/
 def TPDUM.push (t : TPDUM) (d use : Int) : JM TPDUM := do
   return { t with data := (← (← t.getindex d).push use).data }
 

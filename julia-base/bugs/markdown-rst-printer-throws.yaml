@@ -57,7 +57,8 @@ cause: |
 possible_fix: |
   Add rst methods for Image, Strikethrough and raw HTML, and a text/plain fallback.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66176, state: open, relation: duplicate}
   queries: ["Markdown rst", "Markdown.rst", "rst Image", "text/rst", "rstinline"]
 lean:
   property: JuliaLean.Markdown.RstTotal

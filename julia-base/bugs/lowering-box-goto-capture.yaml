@@ -1,0 +1,76 @@
+id: lowering-box-goto-capture
+title: "Closures in a `@goto` loop keep old values of the variable"
+priority: P1
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/binding_analysis.jl
+- src/julia-syntax.scm
+functions:
+- du_visit!
+- lambda-optimize-vars!
+summary: |
+  The same as lowering-box-loop-capture with a loop made from @label and @goto. Wrong in every
+  version from 1.10 to master, with both lowerings.
+likelihood: |
+  Rare: @goto loops with closures.
+maybe_intended: |
+  Known: issue 37690 has this example, and PR 60567 says that @goto loops stay undetected.
+reproducer: |
+  # A closure in a `@goto` loop keeps an old value of the variable.
+  function f()
+      local x
+      fs = []
+      i = 0
+      @label start
+      i += 1
+      x = i
+      push!(fs, () -> x)
+      i < 3 && @goto start
+      return [g() for g in fs]
+  end
+  r = f()
+  println("closures over one shared x: ", r)
+  r == [1, 2, 3] && println("REPRODUCED lowering-box-goto-capture")
+output:
+  release: |
+    closures over one shared x: [1, 2, 3]
+    REPRODUCED lowering-box-goto-capture
+  nightly: |
+    closures over one shared x: [1, 2, 3]
+    REPRODUCED lowering-box-goto-capture
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  [3, 3, 3]
+promised_by: |
+  doc/src/manual/variables-and-scoping.md: a closure captures the variable, not its value, and
+  `local x` outside a loop makes one variable for all iterations.
+cause: |
+  The pass does not look for back edges. An assignment and a capture in one line of statements count as done once.
+possible_fix: |
+  Give up the claim for variables that are assigned between a @label and a later @goto to it.
+duplicates:
+  issues:
+  - number: 66150
+    state: open
+    relation: duplicate
+  - number: 37690
+    state: open
+    relation: duplicate
+  queries:
+  - "leave-loop"
+  - "captured variable loop"
+  - "lambda-optimize-vars"
+  - "Core.Box optimization"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenGoto
+  theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.frozenGoto_refuted
+  notes: |
+    Counterexample: `@label l; x = 0; () -> x; c && @goto l` with c true once.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    closures over one shared x: [3, 3, 3]

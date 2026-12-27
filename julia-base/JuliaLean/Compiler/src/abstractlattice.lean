@@ -17,7 +17,7 @@ open JuliaLean.C
 
 /-- `widenlattice(𝕃)`
 
-Julia source: Compiler/src/abstractlattice.jl:12,21,32,43,54,65,76,95 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:12,21,32,43,54,65,76,95 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 widenlattice(::JLTypeLattice) = error("Type lattice is the least-precise lattice available")
 widenlattice(::ConstsLattice) = JLTypeLattice()
@@ -43,7 +43,7 @@ def Lattice.parent : Lattice → Lattice
 
 /-- `is_valid_lattice_norec(𝕃, elem)`
 
-Julia source: Compiler/src/abstractlattice.jl:13,22,33,44,55,66,77,96 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:13,22,33,44,55,66,77,96 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 is_valid_lattice_norec(::JLTypeLattice, @nospecialize(elem)) = isa(elem, Type)
 is_valid_lattice_norec(::ConstsLattice, @nospecialize(elem)) = isa(elem, Const) || isa(elem, PartialTypeVar)
@@ -67,7 +67,7 @@ def isValidLatticeNorec : Lattice → LElt → Bool
 
 /-- `tmeet(::JLTypeLattice, a::AnyType, b::AnyType)`
 
-Julia source: Compiler/src/abstractlattice.jl:110-114 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:110-114 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function tmeet(::JLTypeLattice, @nospecialize(a::AnyType), @nospecialize(b::AnyType))
     ti = typeintersect(a, b)
@@ -88,7 +88,7 @@ def tmeetJLType (n : Nat) (E : CEnv) (a : LElt) (b : Val) : CM LElt := do
 In this file, a call on `widenlattice(ConstsLattice())` is written as the `JLTypeLattice` result,
 so that the recursion on the layer is structural.
 
-Julia source: Compiler/src/abstractlattice.jl:139-142 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:139-142 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function tmerge_field(𝕃::AbstractLattice, @nospecialize(a), @nospecialize(b))
     return tmerge_field(widenlattice(𝕃), a, b)
@@ -104,7 +104,7 @@ def tmergeField : Lattice → LElt → LElt → CM (Option LElt)
 
 /-- `⊑(::JLTypeLattice, a::AnyType, b::AnyType)`
 
-Julia source: Compiler/src/abstractlattice.jl:153-153 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:153-153 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer ⊑(::JLTypeLattice, @nospecialize(a::AnyType), @nospecialize(b::AnyType)) = a <: b
 ```
@@ -117,7 +117,7 @@ def sqsubJLType (n : Nat) (E : CEnv) (a b : LElt) : CM Bool :=
 
 /-- `has_nontrivial_extended_info(𝕃, t)`
 
-Julia source: Compiler/src/abstractlattice.jl:189-207 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:189-207 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer has_nontrivial_extended_info(𝕃::AbstractLattice, @nospecialize t) =
     has_nontrivial_extended_info(widenlattice(𝕃), t)
@@ -161,7 +161,7 @@ def codeInstanceType : Val := .datatype "Core.CodeInstance" []
 
 /-- `is_const_prop_profitable_arg(𝕃, t)`
 
-Julia source: Compiler/src/abstractlattice.jl:215-242 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:215-242 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer is_const_prop_profitable_arg(𝕃::AbstractLattice, @nospecialize t) =
     is_const_prop_profitable_arg(widenlattice(𝕃), t)
@@ -208,7 +208,7 @@ def isConstPropProfitableArg (E : CEnv) : Lattice → LElt → CM Bool
 
 /-- `is_forwardable_argtype(𝕃, x)`
 
-Julia source: Compiler/src/abstractlattice.jl:244-264 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:244-264 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer is_forwardable_argtype(𝕃::AbstractLattice, @nospecialize(x)) =
     is_forwardable_argtype(widenlattice(𝕃), x)
@@ -244,27 +244,26 @@ def isForwardableArgtype : Lattice → LElt → Bool
 
 /-- `is_valid_lattice(𝕃, elem)`
 
-Julia source: Compiler/src/abstractlattice.jl:281-283 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:281-283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 @nospecializeinfer is_valid_lattice(𝕃::AbstractLattice, @nospecialize(elem)) =
-    is_valid_lattice_norec(𝕃, elem) && is_valid_lattice(widenlattice(𝕃), elem)
+    is_valid_lattice_norec(𝕃, elem) || is_valid_lattice(widenlattice(𝕃), elem)
 @nospecializeinfer is_valid_lattice(𝕃::JLTypeLattice, @nospecialize(elem)) = is_valid_lattice_norec(𝕃, elem)
 ```
-For every element, `is_valid_lattice_norec` holds for at most one layer, so this is false for any
-lattice above `JLTypeLattice`. -/
+-/
 def isValidLattice : Lattice → LElt → Bool
   | .jlType, e => isValidLatticeNorec .jlType e
-  | .consts, e => isValidLatticeNorec .consts e && isValidLatticeNorec .jlType e
-  | .partials p, e => isValidLatticeNorec (.partials p) e && isValidLattice p e
-  | .conditionals p, e => isValidLatticeNorec (.conditionals p) e && isValidLattice p e
-  | .interConditionals p, e => isValidLatticeNorec (.interConditionals p) e && isValidLattice p e
-  | .mustAliases p, e => isValidLatticeNorec (.mustAliases p) e && isValidLattice p e
-  | .interMustAliases p, e => isValidLatticeNorec (.interMustAliases p) e && isValidLattice p e
-  | .inference p, e => isValidLatticeNorec (.inference p) e && isValidLattice p e
+  | .consts, e => isValidLatticeNorec .consts e || isValidLatticeNorec .jlType e
+  | .partials p, e => isValidLatticeNorec (.partials p) e || isValidLattice p e
+  | .conditionals p, e => isValidLatticeNorec (.conditionals p) e || isValidLattice p e
+  | .interConditionals p, e => isValidLatticeNorec (.interConditionals p) e || isValidLattice p e
+  | .mustAliases p, e => isValidLatticeNorec (.mustAliases p) e || isValidLattice p e
+  | .interMustAliases p, e => isValidLatticeNorec (.interMustAliases p) e || isValidLattice p e
+  | .inference p, e => isValidLatticeNorec (.inference p) e || isValidLattice p e
 
 /-- `has_conditional`, `has_mustalias`, `has_extended_unionsplit`
 
-Julia source: Compiler/src/abstractlattice.jl:285-295 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/abstractlattice.jl:285-295 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 has_conditional(𝕃::AbstractLattice) = has_conditional(widenlattice(𝕃))
 has_conditional(::AnyConditionalsLattice) = true

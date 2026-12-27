@@ -1,0 +1,77 @@
+id: desugar-destructure-index-order
+title: "`(x[i], i) = v` uses the new `i` as the index"
+priority: P2
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_tuple_destruct
+summary: |
+  If the right side is not a tuple literal, a later variable target is assigned before the target
+  x[i]. So x[i] uses the new i. With a tuple literal, JuliaLowering assigns in order.
+likelihood: |
+  Plausible but rare: an index that is a target of the same assignment.
+maybe_intended: |
+  The manual does not promise an order in which targets are assigned.
+reproducer: |
+  # `(x[i], i) = v` uses the new `i` as the index. With a tuple on the right it uses the old one.
+  function f(v)
+      x = [1, 2]
+      i = 1
+      (x[i], i) = v
+      return x
+  end
+  function g()
+      x = [1, 2]
+      i = 1
+      (x[i], i) = (9, 2)
+      return x
+  end
+  println("(x[i], i) = v:      x = ", f((9, 2)))
+  println("(x[i], i) = (9, 2): x = ", g())
+  f((9, 2)) == g() == [9, 2] || println("REPRODUCED desugar-destructure-index-order")
+output:
+  release: |
+    (x[i], i) = v:      x = [1, 9]
+    (x[i], i) = (9, 2): x = [1, 9]
+    REPRODUCED desugar-destructure-index-order
+  nightly: |
+    (x[i], i) = v:      x = [1, 9]
+    (x[i], i) = (9, 2): x = [9, 2]
+    REPRODUCED desugar-destructure-index-order
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  [9, 2] in both cases.
+promised_by: |
+  Agreement with (x[i], i) = (9, 2).
+cause: |
+  expand_tuple_destruct assigns variable targets while it iterates the right side, and other
+  targets after the loop.
+possible_fix: |
+  JuliaLang/julia#63421 assigns all targets in order.
+duplicates:
+  issues:
+  - number: 63421
+    state: open
+    relation: duplicate
+  queries:
+  - "x[i], i destructuring order"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.IndexInTarget
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.indexInTarget_refuted
+  notes: |
+    Counterexample: `(a[i], i) = v`. Known upstream, found again by the model.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    (x[i], i) = v:      x = [1, 9]
+    (x[i], i) = (9, 2): x = [9, 2]
+    REPRODUCED desugar-destructure-index-order

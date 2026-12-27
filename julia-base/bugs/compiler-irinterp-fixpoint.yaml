@@ -1,0 +1,71 @@
+id: compiler-irinterp-fixpoint
+title: "Semi-concrete evaluation gives a wider type than constant propagation when a loop ends in its first iteration"
+priority: P2
+kind: wrong-result
+area: Compiler
+files: [Compiler/src/ssair/irinterp.jl]
+functions: ["update_phi!(irsv, from, to)", "ir_abstract_constant_propagation(interp, irsv; externally_refined)"]
+summary: |
+  When a back edge is removed, the φ-nodes of the loop header lose a value, but nothing
+  computes their types again. They keep the wide type of the loop. The result is correct but
+  less precise, so a function marked :foldable infers worse than one without the mark.
+likelihood: |
+  Medium. Loops that a constant argument ends early are common, but few of them are evaluated
+  semi-concretely, and the type only matters when it is not a constant or already exact.
+maybe_intended: |
+  Perhaps not known. update_phi! pushes the φ-node to ssa_refined, which shows the intent to
+  visit it again.
+reproducer: |
+  body = quote
+      s = nothing
+      i = 0
+      while i < k
+          i += 1
+          s = s === nothing ? x : s + 0.5
+          once && break
+      end
+      return s
+  end
+  @eval Base.@assume_effects :foldable h1(x::Int, k::Int, once::Bool) = $body
+  @eval Base.@constprop :aggressive h2(x::Int, k::Int, once::Bool) = $body
+  f1(x) = h1(x, 5, true)
+  f2(x) = h2(x, 5, true)
+  Base.return_types(f1, (Int,)), Base.return_types(f2, (Int,))
+output:
+  release: |                          # Julia 1.13.4
+    semi-concrete evaluation: Union{Nothing, Float64, Int64}, constant propagation: Int64
+    REPRODUCED compiler-irinterp-fixpoint
+  nightly: |                          # 1.15.0-DEV.1477 b32474cc0ae3757a1eed828f54ad0ce2fcb5657e
+    semi-concrete evaluation: Union{Nothing, Float64, Int64}, constant propagation: Int64
+    REPRODUCED compiler-irinterp-fixpoint
+reproduced: {release: true, nightly: true}
+expected: |
+  Both calls infer as Int64.
+promised_by: |
+  Comments at Compiler/src/ssair/irinterp.jl:378-380 and 463: the passes converge.
+cause: |
+  Compiler/src/ssair/irinterp.jl:126 pushes the φ-node to ssa_refined. The scan has already
+  passed the φ-node, and the start of phase 2 only looks at the uses of ssa_refined, not at the
+  statements in it. Phase 2 itself never reads ssa_refined again.
+possible_fix: |
+  Put a φ-node that lost an edge on the worklist of phase 2.
+duplicates:
+  issues:
+    - {number: 66086, state: merged, relation: related}
+    - {number: 63137, state: merged, relation: related}
+  queries: ["irinterp", "semi-concrete", "semi-concrete hang", "infinite loop inference", "inference hangs", "invoke_modify", "UndefRefError inference", "assume_effects foldable", "foldable try catch", "TwoPhaseDefUseMap", "BBScanner", "noub irinterp", "unhandled expression found", "reprocess_instruction", "ir_abstract_constant_propagation", "irinterp phi", "irinterp backedge"]
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.irinterp.Fixpoint
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.irinterp.fixpoint_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    semi-concrete evaluation: Union{Nothing, Float64, Int64}, constant propagation: Int64
+    REPRODUCED compiler-irinterp-fixpoint
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    semi-concrete evaluation: Union{Nothing, Float64, Int64}, constant propagation: Int64
+    REPRODUCED compiler-irinterp-fixpoint

@@ -66,7 +66,8 @@ possible_fix: |
   _unsafe_setindex!(B::BitArray, X::AbstractArray, I::BitArray) in
   base/bitarray.jl:707.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66163, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --search "BitArray unalias"'
     - 'gh issue list -R JuliaLang/julia --state all --search "BitVector setindex! view"'

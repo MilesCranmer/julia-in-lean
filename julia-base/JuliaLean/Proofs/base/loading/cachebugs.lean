@@ -1,7 +1,7 @@
 import JuliaLean.Proofs.base.loading.accept
 
 /-!
-Two open bugs of the cache-file checks in `base/loading.jl` (master fde6b21ac586), as refuted
+Two open bugs of the cache-file checks in `base/loading.jl` (master 66a914b83c97), as refuted
 properties of the model. Each property fixes what every callee returns, so that only the reported
 behaviour can break it. Each counterexample evaluates `stale_cachefile` on one concrete cache.
 

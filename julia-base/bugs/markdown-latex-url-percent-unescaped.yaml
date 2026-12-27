@@ -55,7 +55,8 @@ possible_fix: |
   writing the argument. At minimum, `%`, `#`, braces, and backslashes must not be emitted as active
   LaTeX syntax.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66176, state: open, relation: duplicate}
   prs: []
   queries:
     - 'gh issue list --repo JuliaLang/julia --state all --search "Markdown latex href percent URL"'

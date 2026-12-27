@@ -92,7 +92,8 @@ possible_fix: |
           return s, s
       end
 duplicates:
-  issues: []
+  issues:
+    - {number: 66161, state: open, relation: duplicate}
   queries:
     - 'gh issue list -R JuliaLang/julia --state all --limit 20 --search "make_scratch OR \"partialsort!\" scratch"'
     - 'gh pr list -R JuliaLang/julia --state all --limit 20 --search "make_scratch"'

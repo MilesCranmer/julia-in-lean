@@ -1,0 +1,78 @@
+id: desugar-kwcall-argument-order
+title: "A keyword argument that assigns a variable changes an earlier positional argument"
+priority: P3
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+- src/julia-syntax.scm
+functions:
+- expand_kw_call
+summary: |
+  In f(x; k = v), v is evaluated before the positional variable x is read. If v assigns x, f gets
+  the new x. A call with positional arguments passes the old one.
+likelihood: |
+  Very low: a keyword value has to assign a variable that is also a positional argument.
+maybe_intended: |
+  The manual does not say in which order positional and keyword arguments are evaluated.
+reproducer: |
+  # A keyword argument that assigns a variable changes an earlier positional argument.
+  f(x; k) = (x, k)
+  g(x, k) = (x, k)
+  function test()
+      x = 1
+      p = g(x, begin x = 2 end)
+      x = 1
+      q = f(x; k = begin x = 2 end)
+      return p, q
+  end
+  p, q = test()
+  println("g(x, begin x = 2 end) = ", p)
+  println("f(x; k = begin x = 2 end) = ", q)
+  p == q || println("REPRODUCED desugar-kwcall-argument-order")
+output:
+  release: |
+    g(x, begin x = 2 end) = (1, 2)
+    f(x; k = begin x = 2 end) = (2, 2)
+    REPRODUCED desugar-kwcall-argument-order
+  nightly: |
+    g(x, begin x = 2 end) = (1, 2)
+    f(x; k = begin x = 2 end) = (2, 2)
+    REPRODUCED desugar-kwcall-argument-order
+reproduced:
+  release: true
+  nightly: true
+expected: |
+  (1, 2) in both calls.
+promised_by: |
+  Agreement with the positional call.
+cause: |
+  expand_kw_call puts the keywords in a temporary first and leaves the positional arguments in the
+  call that follows.
+possible_fix: |
+  Put positional arguments that are variables in temporaries if a keyword value contains an
+  assignment.
+duplicates:
+  issues:
+  - {number: 66178, state: open, relation: duplicate}
+  - number: 9535
+    state: closed
+    relation: related
+  queries:
+  - "keyword argument evaluation order"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.KeywordOrder
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.keywordOrder_refuted
+  notes: |
+    Counterexample: `f(x; k = begin x = 2 end)`. No matching commit in refs/keno/*.
+    Same cause as lowering-kwcall-argument-read-late, found by another model.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: true
+  output: |
+    g(x, begin x = 2 end) = (1, 2)
+    f(x; k = begin x = 2 end) = (2, 2)
+    REPRODUCED desugar-kwcall-argument-order

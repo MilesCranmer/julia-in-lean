@@ -373,6 +373,7 @@ import JuliaLean.Proofs.base.permuteddimsarray.copy_linear_length
 import JuliaLean.Proofs.base.set.replacement_key_swap
 import JuliaLean.Proofs.Compiler.src.abstractlattice
 import JuliaLean.Proofs.Compiler.src.typelattice
+import JuliaLean.Proofs.Compiler.src.abstractinterpretation
 import JuliaLean.Proofs.Compiler.src.typelimits
 import JuliaLean.Proofs.Compiler.src.effects
 import JuliaLean.Proofs.Compiler.src.tfuncs
@@ -383,7 +384,12 @@ import JuliaLean.Proofs.Compiler.src.stmtinfo
 import JuliaLean.Proofs.Compiler.src.ssair.domtree
 import JuliaLean.Proofs.Compiler.src.ssair.slot2ssa
 import JuliaLean.Proofs.Compiler.src.typeutils
+import JuliaLean.Proofs.src.gf_cache_c
+import JuliaLean.Proofs.src.module_c
 import JuliaLean.Proofs.src.subtype
+import JuliaLean.Proofs.src.typemap_c
+import JuliaLean.Proofs.src.intersect
+import JuliaLean.Proofs.src.gf_c
 import JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis
 import JuliaLean.Proofs.Compiler.src.inferenceresult
 import JuliaLean.Proofs.Compiler.src.inferenceresult.Exact
@@ -392,7 +398,17 @@ import JuliaLean.Proofs.Compiler.src.optimize.Exact
 import JuliaLean.Proofs.Compiler.src.ssair.inlining
 import JuliaLean.Proofs.Compiler.src.inferencestate
 import JuliaLean.Proofs.Compiler.src.ssair.tarjan
+import JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact
+import JuliaLean.Proofs.Compiler.src.ssair.irinterp
 import JuliaLean.Proofs.Compiler.src.ssair.passes
+import JuliaLean.Proofs.JuliaLowering.src.linear_ir
+import JuliaLean.Proofs.JuliaLowering.src.binding_analysis
+import JuliaLean.Proofs.JuliaLowering.src.scope_analysis
+import JuliaLean.Proofs.JuliaLowering.src.desugaring.functions
+import JuliaLean.Proofs.JuliaLowering.src.desugaring.calls
+import JuliaLean.Proofs.JuliaLowering.src.desugaring.structs
+import JuliaLean.Proofs.JuliaLowering.src.desugaring.assign
+import JuliaLean.Proofs.JuliaLowering.src.closure_conversion
 
 namespace JuliaLean.MemSafety.G1
 
@@ -1382,6 +1398,7 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.ExtendedRegistryBitAbstract.bitAbstractExtendedEntries
     ++ JuliaLean.Proofs.Compiler.src.abstractlattice.entries
     ++ JuliaLean.Proofs.Compiler.src.typelattice.entries
+    ++ JuliaLean.Proofs.Compiler.src.abstractinterpretation.entries
     ++ JuliaLean.Proofs.Compiler.src.typelimits.entries
     ++ JuliaLean.Proofs.Compiler.src.effects.entries
     ++ JuliaLean.Proofs.Compiler.src.tfuncs.entries
@@ -1392,7 +1409,12 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.Compiler.src.ssair.domtree.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.slot2ssa.entries
     ++ JuliaLean.Proofs.Compiler.src.typeutils.entries
+    ++ JuliaLean.Proofs.src.gf_cache_c.entries
+    ++ JuliaLean.Proofs.src.module_c.entries
     ++ JuliaLean.Proofs.src.subtype.entries
+    ++ JuliaLean.Proofs.src.typemap_c.entries
+    ++ JuliaLean.Proofs.src.intersect.entries
+    ++ JuliaLean.Proofs.src.gf.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.EscapeAnalysis.entries
     ++ JuliaLean.Proofs.Compiler.src.inferenceresult.entries
     ++ JuliaLean.Proofs.Compiler.src.inferenceresult.exactEntries
@@ -1403,5 +1425,15 @@ def all : List Entry :=
     ++ JuliaLean.Proofs.Compiler.src.ssair.inlining.entries
     ++ JuliaLean.Proofs.Compiler.src.inferencestate.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.tarjan.entries
+    ++ JuliaLean.Proofs.Compiler.src.ssair.IncrementalCompact.entries
+    ++ JuliaLean.Proofs.Compiler.src.ssair.irinterp.entries
     ++ JuliaLean.Proofs.Compiler.src.ssair.passes.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.linear_ir.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.binding_analysis.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.scope_analysis.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.functions.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.calls.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.structs.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.entries
+    ++ JuliaLean.Proofs.JuliaLowering.src.closure_conversion.entries
 end JuliaLean.Registry

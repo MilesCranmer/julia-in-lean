@@ -41,7 +41,7 @@ def irange (a b : Int) : List Int :=
 
 /-- `struct BasicBlock`
 
-Julia source: Compiler/src/ssair/basicblock.jl:18-22 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/basicblock.jl:18-22 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct BasicBlock
     stmts::StmtRange
@@ -66,7 +66,7 @@ def findfirstInt (xs : Array Int) (v : Int) : JM Nat :=
 
 /-- `cfg_insert_edge!(cfg, from, to)`
 
-Julia source: Compiler/src/ssair/ir.jl:14-19 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/ir.jl:14-19 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function cfg_insert_edge!(cfg::CFG, from::Int, to::Int)
     # Assumes that this edge does not already exist
@@ -84,7 +84,7 @@ def cfgInsertEdge (blocks : Blocks) (frm to : Int) : JM Blocks := do
 
 /-- `cfg_delete_edge!(cfg, from, to)`
 
-Julia source: Compiler/src/ssair/ir.jl:21-28 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/ir.jl:21-28 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function cfg_delete_edge!(cfg::CFG, from::Int, to::Int)
     preds = cfg.blocks[to].preds
@@ -107,7 +107,7 @@ def cfgDeleteEdge (blocks : Blocks) (frm to : Int) : JM Blocks := do
 /-- `kill_edge!(bbs, from, to, callback)`, with the callback a state transformer that sees the
 blocks at the time Julia calls it. `callback === nothing` is `fun _ _ _ s => pure s`.
 
-Julia source: Compiler/src/ssair/ir.jl:1479-1492 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/ir.jl:1484-1497 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Used in inlining before we start compacting - Only works at the CFG level
 function kill_edge!(bbs::Vector{BasicBlock}, from::Int, to::Int, callback=nothing)

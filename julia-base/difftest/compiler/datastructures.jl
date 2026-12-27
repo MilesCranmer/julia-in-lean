@@ -1,6 +1,6 @@
 # Differential test of the Lean models of `BitSetBoundedMinPrioritySet` and `TwoPhaseDefUseMap`
 # (Compiler/src/inferencestate.jl) against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a), and of Julia against a plain set and plain lists.
+# (66a914b83c971861d1ff169732955a965a517586), and of Julia against a plain set and plain lists.
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA difftest/compiler/datastructures.jl --cases 30000 --seed 1
@@ -19,6 +19,11 @@
 #           popfirst! 402/49384, uses 0/68797, uses after a kill 191/14275
 #   seed 2  60000 of 60000 agree; in 465/27203, isempty 147/17920, iterate 10049/18125,
 #           popfirst! 391/49716, uses 0/67614, uses after a kill 173/14410
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1: 60000 of 60000 agree
+#   seed 2: 60000 of 60000 agree
+#   The SPEC counts are the same as in the run above.
 
 include(joinpath(@__DIR__, "common.jl"))
 using .CFGSer

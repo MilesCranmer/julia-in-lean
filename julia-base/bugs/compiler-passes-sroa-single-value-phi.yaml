@@ -1,0 +1,58 @@
+id: compiler-passes-sroa-single-value-phi
+title: "Compaction fails an assertion for a lifted φ-node with one value"
+priority: P2
+kind: crash
+area: Compiler
+files: [Compiler/src/ssair/ir.jl, Compiler/src/ssair/passes.jl]
+functions: ["process_node!(compact::IncrementalCompact, result_idx::Int, inst::Instruction, idx::Int, processed_idx::Int, active_bb::Int, do_rename_ssa::Bool)", "finish_phi_nest!(compact::IncrementalCompact, nest::PhiNest)"]
+summary: |
+  When SROA lifts a comparison through a φ-node that has one edge, and its value is a φ-node of
+  a block that is already compacted, process_node! fails an assertion. Inference prints an
+  internal error, and the function runs without optimization.
+likelihood: |
+  Needs a loop that compares two variables, where one gets the other through inlined code with
+  a dead loop or branch. Rare. The result is right, but the call prints a long error.
+maybe_intended: |
+  No. The assertions guard against an internal mistake, not against these programs.
+reproducer: |
+  See repro/compiler-passes-sroa-single-value-phi.jl.
+output:
+  release: |
+    JULIA 1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    optimizing f: MethodError: no method matching string(::Expr)
+    The applicable method may be too new: running in worl
+    REPRODUCED compiler-passes-sroa-single-value-phi
+  nightly: |
+    JULIA 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    optimizing f: AssertionError: !(v isa NewSSAValue)
+    REPRODUCED compiler-passes-sroa-single-value-phi
+reproduced: {release: true, nightly: true}
+expected: |
+  code_typed works.
+promised_by: |
+  renumber_ssa2 and fixup_node support a rename to a NewSSAValue with a negative number.
+cause: |
+  Compiler/src/ssair/ir.jl:1811 @ 66a914b83c9. The value of the lifted φ-node is a node that
+  insert_node! put into new_new_nodes. φ-nodes with one edge stay in the IR since
+  JuliaLang/julia#54061, when their type is not the type of the value.
+possible_fix: |
+  Replace the assertion and the change of used_ssas by kill_current_use!(compact, v). Tested in
+  a local build. JuliaLang/julia#66144 makes the same change.
+duplicates:
+  issues:
+    - {number: 66144, state: merged, relation: duplicate}
+    - {number: 54061, state: closed, relation: related}
+  queries:
+    - "NewSSAValue assertion"
+    - "!(v isa NewSSAValue)"
+    - "process_node! AssertionError"
+    - "single predecessor phi sroa NewSSAValue"
+lean:
+  property: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.SroaNoAssertionPhi
+  theorem: JuliaLean.Proofs.Compiler.src.ssair.passes.Lifting.sroaNoAssertionPhi_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    JULIA 1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    optimizing f: ok

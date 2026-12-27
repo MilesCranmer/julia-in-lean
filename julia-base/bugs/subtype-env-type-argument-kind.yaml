@@ -1,0 +1,60 @@
+id: subtype-env-type-argument-kind
+title: "Inference gives the static parameter `T` the value `Type{Int}` for `x::T` with a `Type{Int}` argument"
+priority: P1
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["jl_subtype_env", "subtype_unionall_envout_value"]
+summary: |
+  In a call of `isdt(x::T) where T` with the argument `Int`, `T` is `DataType`. If the argument is known
+  as `Type{Int}`, the match has the static parameter `Type{Int}`, and inference takes this as the exact
+  value. So `T === DataType` is false in compiled code and true outside of it.
+likelihood: |
+  Low to moderate: a method must compare or use the static parameter `T` of an argument that is a type.
+  It is a regression: 1.13 is right.
+maybe_intended: ""
+reproducer: |
+  @noinline isdt(x::T) where {T} = T === DataType
+  f(r) = isdt(r[])
+  f(Ref{Type{Int}}(Int)), isdt(Int)
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    static parameters of the match = svec(DataType)
+    isdt(Int) = true in compiled code, true outside it
+    NOT REPRODUCED subtype-env-type-argument-kind
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    static parameters of the match = svec(Type{Int64})
+    isdt(Int) = false in compiled code, true outside it
+    REPRODUCED subtype-env-type-argument-kind
+reproduced: {release: false, nightly: true}
+expected: |
+  `(true, true)`.
+promised_by: |
+  invariant: the static parameters of a method match are the ones that the call has at run time.
+cause: |
+  `subtype_unionall_envout_value` (src/subtype.c:1898) returns the lower bound as the exact value if
+  `is_leaf_bound(lb)`. That is true for `Type{Int}`, which is no longer the type of a value. The match
+  must say that the parameter is `DataType`, or only that it is a variable.
+possible_fix: |
+  Keno Fischer has 57e0e15dac, "subtype: Bind a covariant var to the tags of a `Type{X}` argument's keys",
+  on the branch kf/63514-alt. It is not in the next branch.
+duplicates:
+  issues: 
+    - {number: 62263, state: merged, relation: related}
+  queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "static parameter DataType Type{Int} inferred wrong", "wrong static parameter Type{Int}"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    The Lean model of subtype.c does not have the static parameters of a match, so this was found by the
+    property search difftest/compiler/intersect_props.jl.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    static parameters of the match = svec(Type{Int64})
+    isdt(Int) = false in compiled code, true outside it
+    REPRODUCED subtype-env-type-argument-kind

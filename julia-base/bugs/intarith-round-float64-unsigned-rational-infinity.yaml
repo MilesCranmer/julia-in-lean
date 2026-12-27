@@ -38,7 +38,8 @@ possible_fix: |
   Avoid the unnecessary unsigned rational negation in the sign-selection step
   before converting to the floating target.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66172, state: open, relation: duplicate}
   prs:
     - {number: 34658, state: closed, relation: related, url: "https://github.com/JuliaLang/julia/pull/34658"}
   queries:

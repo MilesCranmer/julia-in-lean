@@ -28,7 +28,7 @@ open JuliaLean.C JuliaLean.Compiler.CICache
 
 /-- `image_deps_unreplaced(image)`
 
-Julia source: Compiler/src/reinfer.jl:20-22 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:20-22 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Check whether `image` and its dependencies have no replaced bindings, allowing
 # fast validation. For an unknown image, check all images.
@@ -40,7 +40,7 @@ def imageDepsUnreplaced (O : Oracle) (image : Nat) : Except String Bool := do
 
 /-- The memoized lookup `VerifyMethodLookup`.
 
-Julia source: Compiler/src/reinfer.jl:45-54 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:45-54 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # A memoized `_methods_by_ftype` lookup: the same callee signature is verified once per
 # caller, and the answer is the same for every query world inside its validity range.
@@ -65,7 +65,7 @@ structure Lookup where
 
 /-- `VerifyMethodInitialState`; `codeinst`, `mi`, `def` are ids.
 
-Julia source: Compiler/src/reinfer.jl:24-30 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:24-30 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct VerifyMethodInitialState
     codeinst::CodeInstance
@@ -94,7 +94,7 @@ inductive Stage where
 
 /-- `VerifyMethodWorkState`
 
-Julia source: Compiler/src/reinfer.jl:32-37 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:32-37 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct VerifyMethodWorkState
     depth::Int
@@ -113,7 +113,7 @@ structure WorkState where
 
 /-- `VerifyMethodResultState`
 
-Julia source: Compiler/src/reinfer.jl:39-43 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:39-43 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct VerifyMethodResultState
     child_cycle::Int
@@ -133,7 +133,7 @@ structure ResultState where
 and the `RefValue`s are locals of the model's functions; `backedge_scratch` only serves
 `store_backedges`.
 
-Julia source: Compiler/src/reinfer.jl:56-82 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:56-82 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Container for all the work arrays
 struct VerifyMethodWorkspace
@@ -187,7 +187,7 @@ def assert' (c : Bool) (msg : String) : VM Unit :=
 /-- `VerifyMethodInitialState(codeinst)`, `VerifyMethodWorkState(dummy_cause)`,
 `VerifyMethodResultState()`. `mi.def::Method` holds for every method instance in the heap.
 
-Julia source: Compiler/src/reinfer.jl:84-98 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:84-98 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Helper functions to create default states
 function VerifyMethodInitialState(codeinst::CodeInstance)
@@ -218,7 +218,7 @@ def mkResultState : ResultState := ⟨0, 0, 0⟩
 /-- `needs_instrumentation(codeinst, mi, def, validation_world)` without coverage or allocation
 logging; with either on it is `unmodelled`.
 
-Julia source: Compiler/src/reinfer.jl:194-229 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:194-229 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function needs_instrumentation(codeinst::CodeInstance, mi::MethodInstance, def::Method, validation_world::UInt)
     # foreign CIs (owner !== nothing) aren't run as native code here, so instrumenting them is moot
@@ -268,7 +268,7 @@ def needsInstrumentation (ci : Nat) : VM Bool := do
 /-- `get_method_from_edge(t)`: `t` is a `Method`, `CodeInstance` or `MethodInstance`
 (`t::MethodInstance` throws a `TypeError` otherwise).
 
-Julia source: Compiler/src/reinfer.jl:524-535 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:524-535 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function get_method_from_edge(@nospecialize t)
     if t isa Method
@@ -294,7 +294,7 @@ def getMethodFromEdge (t : Edge) : VM Nat := do
 
 /-- `get_mi_from_edge(t)`
 
-Julia source: Compiler/src/reinfer.jl:537-542 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:537-542 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The MethodInstance behind an edge, or `nothing` for a bare Method edge
 function get_mi_from_edge(@nospecialize t)
@@ -313,7 +313,7 @@ def getMiFromEdge (t : Edge) : VM (Option Nat) := do
 
 /-- `expected_dominates_sig(meth, mi)`
 
-Julia source: Compiler/src/reinfer.jl:544-553 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:544-553 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The single expected match provably dominates the queried signature, so the result of
 # `ml_matches` is already known to be just this method (only valid when `fully_covers`)
@@ -335,7 +335,7 @@ def expectedDominatesSig (meth : MethodR) (mi : Option MIR) : Bool :=
 
 /-- `method_in_expecteds(m, expected)`
 
-Julia source: Compiler/src/reinfer.jl:555-563 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:555-563 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Check if `m` is one of the expected methods of this run
 function method_in_expecteds(m::Method, expected::Vector{Method})
@@ -352,7 +352,7 @@ def methodInExpecteds (m : Nat) (expected : List Nat) : Bool := expected.contain
 
 /-- `eachinterference(m)` iterated to the end: the assigned entries.
 
-Julia source: Compiler/src/reinfer.jl:565-576 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:565-576 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Iterate a method's `interferences` set. The set is an idset used append-only,
 # so iteration stops at the first unassigned slot.
@@ -373,7 +373,7 @@ def eachinterference (H : Heap) (m : MethodR) : Except String (List MethodR) :=
 
 /-- `method_in_interferences(method2, method1)`: `method2` is in `method1`'s set.
 
-Julia source: Compiler/src/reinfer.jl:578-587 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:578-587 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Check if method2 is in method1's interferences set
 # Returns true if method2 is found (meaning !morespecific(method1, method2))
@@ -392,7 +392,7 @@ def methodInInterferences (H : Heap) (method2 method1 : MethodR) : Except String
 
 /-- `method_morespecific_recorded(method1, method2)`
 
-Julia source: Compiler/src/reinfer.jl:589-594 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:589-594 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Check if method1 is more specific than method2 via the interference graph
 # equivalent to: morespecific(method1, method2) && typeintersect(method1.sig, method2.sig) !== Union{}
@@ -409,7 +409,7 @@ def methodMorespecificRecorded (H : Heap) (method1 method2 : MethodR) : Except S
 
 /-- `method_is_latest_which(m)`
 
-Julia source: Compiler/src/reinfer.jl:596-599 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:596-599 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The fast-path `dispatch_status` bit is set: `which` would return this method when
 # invoking `method.sig` in the current latest world. False indicates unknown, so callers
@@ -421,7 +421,7 @@ def methodIsLatestWhich (m : MethodR) : Bool := hasBit m.dispatchStatus methodSi
 
 /-- `method_in_image_deps(m, image)`
 
-Julia source: Compiler/src/reinfer.jl:601-607 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:601-607 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return true if `m` was already present when `image` was precompiled.
 function method_in_image_deps(m::Method, image::UInt)
@@ -440,7 +440,7 @@ def methodInImageDeps (O : Oracle) (m : MethodR) (image : Nat) : Except String B
 
 /-- `sig_contributors_world(sig, mt, image)`
 
-Julia source: Compiler/src/reinfer.jl:609-615 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:609-615 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return the world since which every method in `mt` that could match `sig` has been present,
 # if all of them were already present when `image` was precompiled, else 0.
@@ -461,7 +461,7 @@ def sigContributorsWorld (O : Oracle) (sig : Val) (image : Nat) : Except String 
 is nonempty, `minworld` is its `primary_world` and the instance lacks `METHOD_SIG_LATEST_ONLY`,
 the instance's `dispatch_status` becomes exactly `METHOD_SIG_LATEST_ONLY`.
 
-Julia source: Compiler/src/reinfer.jl:617-622 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:617-622 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function promote_mi_to_current(mi::Union{Nothing,MethodInstance}, minworld::UInt, world::UInt)
     if mi isa MethodInstance
@@ -488,7 +488,7 @@ def verifyInterfCap : Nat := 8
 
 /-- `expected_is_minmax(meth, interference_method, sig, expected)`
 
-Julia source: Compiler/src/reinfer.jl:689-700 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:689-700 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function expected_is_minmax(meth::Method, interference_method::Method, @nospecialize(sig),
                             expected::Vector{Method})
@@ -516,7 +516,7 @@ def expectedIsMinmax (O : Oracle) (H : Heap) (meth im : MethodR) (sig : Val)
 
 /-- `has_empty_set_cover(interference_method, ti, expected)`
 
-Julia source: Compiler/src/reinfer.jl:702-727 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:702-727 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Look for an expected method that covers the removed `interference_method` over their
 # intersection `ti` and provably certifies the removal as silent: only an expected with an
@@ -556,7 +556,7 @@ def hasEmptySetCover (O : Oracle) (H : Heap) (im : MethodR) (ti : Val)
 
 /-- `morespecific_cannot_cycle(interference_method)`
 
-Julia source: Compiler/src/reinfer.jl:729-751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:729-751 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Require every strictly morespecific method of the removed `interference_method` to have an empty
 # interference set itself: like the cover found by `has_empty_set_cover`, such a method
@@ -591,7 +591,7 @@ def morespecificCannotCycle (H : Heap) (im : MethodR) : Except String Bool := do
 
 /-- `newmethod_removed_silently(meth, interference_method, ti, sig, expected)`
 
-Julia source: Compiler/src/reinfer.jl:629-661 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:629-661 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # The unexpected `interference_method` (the new method), recorded in expected method
 # `meth`'s interference set, intersects the queried `sig` over the nonempty `ti`. Decide
@@ -637,7 +637,7 @@ def newmethodRemovedSilently (O : Oracle) (H : Heap) (meth im : MethodR) (ti sig
 
 /-- `verify_call_lookup(sig, lim, world, workspace, memoize)`
 
-Julia source: Compiler/src/reinfer.jl:753-777 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:753-777 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # `_methods_by_ftype` for `sig`, memoized in `workspace` unless the debug log is on (the log
 # path mutates the result vector). A cached answer is reused when its validity range covers
@@ -692,7 +692,7 @@ def svecRef (es : Array Edge) (k : Nat) : VM Edge :=
 image)`: the world range over which the matches of `sig` are the `n` expected methods at
 `expecteds[i:i+n-1]`.
 
-Julia source: Compiler/src/reinfer.jl:779-937 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:779-937 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Return true if a call to `sig` was the same matches as `expecteds` when run in `world` as it was in `image`.
 # `image` is the linkage blob owning the code instance for the caller of this edge
@@ -945,7 +945,7 @@ def verifyCall (O : Oracle) (sig : Sig) (expecteds : Array Edge) (i n : Nat) (wo
 /-- `verify_invokesig(invokesig, expected, world, matches, image)`. The scratch `matches` is
 only read by the debug log and is not modelled.
 
-Julia source: Compiler/src/reinfer.jl:939-973 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:939-973 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function verify_invokesig(@nospecialize(invokesig), expected::Method, world::UInt, matches::Vector{Any}, image::UInt)
     @assert invokesig isa Type "corrupt edges list"
@@ -1012,7 +1012,7 @@ def setAt {α : Type} (a : Array α) (k : Nat) (x : α) : Array α := a.set! (k 
 
 /-- One `:init_and_process_callees` step for the state at `currentDepth`.
 
-Julia source: Compiler/src/reinfer.jl:247-379 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:247-379 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
         if work.stage == :init_and_process_callees
             # Initialize state and handle early returns
@@ -1258,7 +1258,7 @@ def initAndProcessCallees (O : Oracle) (validationWorld currentDepth : Nat) : VM
 
 /-- One `:recursive_phase` step.
 
-Julia source: Compiler/src/reinfer.jl:381-436 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:381-436 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
         elseif work.stage == :recursive_phase
             # Find next CodeInstance edge that needs processing
@@ -1369,7 +1369,7 @@ def recursivePhase (currentDepth : Nat) : VM Nat := do
 /-- One `:cleanup` step: the root of a strongly connected component (or a failed node) writes
 its result into every code instance above it on the Tarjan stack.
 
-Julia source: Compiler/src/reinfer.jl:438-469 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:438-469 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
         elseif work.stage == :cleanup
             # If we are the top of the current cycle, now mark all other parts of
@@ -1445,7 +1445,7 @@ def cleanup (validationWorld currentDepth : Nat) : VM Unit := do
 /-- One `:return_to_parent` step: pops the state at `currentDepth` and merges its result into
 the parent. Returns the new depth, and the root's result when the walk is done.
 
-Julia source: Compiler/src/reinfer.jl:471-511 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:471-511 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
         elseif work.stage == :return_to_parent
             # Pass results to parent and process them
@@ -1533,7 +1533,7 @@ def returnToParent (currentDepth : Nat) : VM (Nat × Option (Nat × Nat × Nat))
 maxworld)`. The `while true` loop runs at most `fuel` steps; running out is a model failure,
 never a Julia outcome.
 
-Julia source: Compiler/src/reinfer.jl:231-246 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:231-246 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Test all edges relevant to a method:
 # - Visit the entire call graph, starting from `codeinst` to determine if that method is valid
@@ -1575,7 +1575,7 @@ def verifyMethod (O : Oracle) (fuel : Nat) (codeinst validationWorld : Nat) :
 
 /-- `verify_method_graph(codeinst, validation_world, workspace)`
 
-Julia source: Compiler/src/reinfer.jl:163-177 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:163-177 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function verify_method_graph(codeinst::CodeInstance, validation_world::UInt, workspace::VerifyMethodWorkspace)
     @assert isempty(workspace.stack) "workspace corrupted"
@@ -1626,7 +1626,7 @@ def jlPromoteCiToCurrent (fuel : Nat) (ci validatedWorld : Nat) : VM Unit := do
 
 /-- `scan_new_code!(internal_methods, workspace)`
 
-Julia source: Compiler/src/reinfer.jl:142-161 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:142-161 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function scan_new_code!(internal_methods::Vector{Any}, workspace::VerifyMethodWorkspace)
     lookup_world = get_world_counter()
@@ -1663,7 +1663,7 @@ def scanNewCode (O : Oracle) (fuel : Nat) (internal : List InternalItem) : VM Un
 
 /-- `insert_backedges(internal_methods)`
 
-Julia source: Compiler/src/reinfer.jl:121-140 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/reinfer.jl:121-140 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 # Restore backedges to external targets
 # `internal_methods` = [caller1, ...], the list of worklist-owned code instances internally

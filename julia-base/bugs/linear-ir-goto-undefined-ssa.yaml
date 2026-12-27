@@ -1,0 +1,69 @@
+id: linear-ir-goto-undefined-ssa
+title: "`@goto` into call arguments or a `for` body reads SSA values that were never computed"
+priority: P2
+kind: crash
+area: Lowering
+files: [JuliaLowering/src/linear_ir.jl, src/julia-syntax.scm]
+functions: ["compile_body(ctx, ex)", "compile_args(ctx, args)"]
+summary: |
+  Lowering accepts a `@goto` to a label inside the arguments of a call, and to a label in the body
+  of a `for` loop from outside the loop. The jump skips statements whose SSA values are used after
+  the label. Compiled code then ends silently or crashes, and the interpreter crashes.
+likelihood: |
+  Low. It needs a `@goto` into a `for` loop or into a call. It is unsafe without `@inbounds` or
+  `ccall` and without a warning.
+maybe_intended: |
+  Jumping there has no useful meaning, but lowering rejects other jumps of this kind (into `try`
+  and `catch` blocks) with an error.
+reproducer: |
+  g(x) = x > 0
+  function f(a)
+      g(a) && @goto L
+      print(string("one", a), begin; @label L; " two"; end, "\n")
+  end
+  f(1)   # prints nothing; crashes with --compile=min
+output:
+  release: |                          # Julia 1.13.4
+    compiled       signal 0, exit code 0, output ""
+    --compile=min  signal 11, exit code 0, output ""
+    REPRODUCED linear-ir-goto-undefined-ssa
+  nightly: |                          # 1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    compiled       signal 0, exit code 0, output ""
+    --compile=min  signal 11, exit code 0, output ""
+    REPRODUCED linear-ir-goto-undefined-ssa
+reproduced: {release: true, nightly: true}
+expected: |
+  A syntax error, as for a jump into a `try` block.
+promised_by: |
+  The invariant that the statement of an SSA value runs before each use of it.
+cause: |
+  JuliaLowering/src/linear_ir.jl:380-400 puts arguments in SSA values before the call, and the state
+  of a `for` loop is an SSA value too. compile_body only checks the `try` and `catch` nesting of a
+  jump. Lean: ssaDefinedBeforeUse_refuted.
+possible_fix: |
+  Reject a jump to a label that has an unfinished call around it, and keep the state of a `for` loop
+  in a slot when its body has a label.
+duplicates:
+  issues:
+    - {number: 66152, state: open, relation: duplicate}
+    - {number: 46408, state: closed, relation: related}
+    - {number: 61148, state: closed, relation: related}
+    - {number: 61129, state: closed, relation: related}
+  queries: ["@goto into for loop", "goto jump into loop body", "goto for loop segfault undefined", "non-dominated SSAValue goto", "goto ssavalue iterate undefined"]
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.linear_ir.SsaDefinedBeforeUse
+  theorem: JuliaLean.Proofs.JuliaLowering.src.linear_ir.ssaDefinedBeforeUse_refuted
+current:
+  commit: 66a914b83c971861d1ff169732955a965a517586
+  reproduced: true
+  output: |
+    compiled       signal 0, exit code 0, output ""
+    --compile=min  signal 11, exit code 0, output ""
+    REPRODUCED linear-ir-goto-undefined-ssa
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    compiled       signal 0, exit code 1, output ""
+    --compile=min  signal 0, exit code 1, output ""
+    NOT REPRODUCED linear-ir-goto-undefined-ssa

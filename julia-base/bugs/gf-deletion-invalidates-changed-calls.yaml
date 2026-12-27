@@ -1,0 +1,80 @@
+id: gf-deletion-invalidates-changed-calls
+title: "delete_method leaves compiled callers valid when it resolves an ambiguity: wrong method, and a String read as an Int"
+priority: P1
+kind: wrong-result
+area: Dispatch
+files: [src/gf.c]
+functions: ["invalidate_deleted_dispatch"]
+summary: |
+  A caller with an abstract argument type is compiled while some of its calls are ambiguous.
+  Inference leaves the ambiguous methods out, since such a call throws. Deleting one of them makes
+  the other one callable, but the compiled caller stays valid. It then uses the return type, or
+  the constant result, of the wrong method. In the reproducer it reads a String as an Int.
+likelihood: |
+  Low. It takes an ambiguity among the methods of a call, a caller that was compiled with an
+  abstract argument type, and Base.delete_method, which Revise uses when a definition is removed.
+  Removing one of two ambiguous methods is a normal way to fix an ambiguity in such a session.
+maybe_intended: ""
+reproducer: |
+  See repro/gf-deletion-invalidates-changed-calls.jl. With C1 <: TB <: TA:
+    f(::TB) = X[]                                  # an Int
+    f(::TA, ::Vararg{Int}) = 2
+    f(::C1, ::Vararg{Any}) = "three"
+    add(box) = f(box[]) + 1                        # box::RefValue{TB} holds a C1
+  Call add(box), delete the second method, and call add(box) again.
+output:
+  release: |
+    JULIA 1.13.4
+    ambiguous:       add MethodError, direct call MethodError
+    method deleted:  add 6, direct call "three"
+    caches dropped:  add MethodError, direct call "three"
+    REPRODUCED gf-deletion-invalidates-changed-calls
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    ambiguous:       add MethodError, direct call MethodError
+    method deleted:  add 6, direct call "three"
+    caches dropped:  add MethodError, direct call "three"
+    REPRODUCED gf-deletion-invalidates-changed-calls
+reproduced: {release: true, nightly: true}
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    JULIA 1.15.0-DEV.3242 COMMIT b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    ambiguous:       add MethodError, direct call MethodError
+    method deleted:  add 6, direct call "three"
+    caches dropped:  add MethodError, direct call "three"
+    REPRODUCED gf-deletion-invalidates-changed-calls
+expected: |
+  After the deletion, add(box) calls the third method and throws a MethodError for "three" + 1.
+promised_by: |
+  src/gf.c:3684-3685 @ 66a914b83c9: a caller whose lookup dropped the deleted method as ambiguous
+  "holds edges only to the methods that remained, so walk their backedges". JuliaLang/julia#64952
+  added this for the same kind of bug.
+cause: |
+  invalidate_deleted_dispatch (src/gf.c:3686-3706 @ 66a914b83c9) skips each method m that is more
+  specific than the deleted one, "otherwise m wins wherever both match". That holds between these
+  two. But a third method that beats m can have been dropped only because it was ambiguous with
+  the deleted one, and then the caller has an edge to m alone.
+possible_fix: |
+  #66171: Also visit a more specific method if a third one beats it and did not beat the deleted one.
+duplicates:
+  issues:
+    - {number: 66171, state: open, relation: duplicate}
+    - {number: 64952, state: closed, relation: related}
+    - {number: 63227, state: closed, relation: related}
+    - {number: 63224, state: closed, relation: related}
+  queries:
+    - "delete_method invalidation"
+    - "delete_method ambiguous"
+    - "deletion backedges"
+    - "invalidate_deleted_dispatch"
+    - "Base.delete_method stale"
+lean:
+  property: JuliaLean.Proofs.src.gf.DeletionInvalidatesChangedCalls
+  theorem: JuliaLean.Proofs.src.gf.deletionInvalidatesChangedCalls_refuted
+  notes: |
+    Fix: JuliaLang/julia#66171. It
+    visits a more specific method only if a third method beats it and did not beat the deleted one.
+    No deletion measured (2000 methods) then invalidates more code. Reproduced on 1.10, 1.12, 1.13,
+    1.14 and master. The skip is from JuliaLang/julia#64952.

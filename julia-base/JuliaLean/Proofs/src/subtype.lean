@@ -1,5 +1,6 @@
 import JuliaLean.Registry.Types
 import JuliaLean.src.subtype_c
+import JuliaLean.Proofs.src.subtype.Universe
 
 /-!
 Order laws of the entry points of `src/subtype.c`, for all types and type universes. The model has
@@ -116,6 +117,43 @@ def entries : List Entry := [
     juliaFns := ["jl_type_morespecific"],
     statement := "No type is more specific than itself.",
     source := "doc/src/devdocs/types.md:515 (Specificity is strict; if a is more specific than b, then a does not equal b)",
-    status := .proven, prop := ``MorespecificIrrefl, thm := some ``morespecificIrrefl_proven }]
+    status := .proven, prop := ``MorespecificIrrefl, thm := some ``morespecificIrrefl_proven },
+  { id := "csubtype-ground-order", juliaFile := "src/subtype.c",
+    juliaFns := ["jl_subtype", "jl_subtype_env"],
+    statement := "On types without variables and unions, jl_subtype(a, b) is the order that the declared supertypes, invariant parameters and covariant tuples give.",
+    source := "doc/src/manual/types.md (Parametric Types, Tuple Types)",
+    status := .proven, prop := ``GroundSubtype, thm := some ``groundSubtype_proven,
+    notes := "Ground types only: Union{}, declared types with the right number of ground, Int or Symbol parameters, and tuples of fixed length. No Union, UnionAll, Vararg or Type{...}. Says that each answer is right, not that each run ends. The universe satisfies `Declared`; `Simple.declared` shows this when every supertype is abstract and has no parameters." },
+  { id := "csubtype-ground-fast-slow", juliaFile := "src/subtype.c",
+    juliaFns := ["obvious_subtype", "obviously_unequal", "forall_exists_subtype"],
+    statement := "On types without variables and unions, an answer of obvious_subtype is the answer of the full algorithm, types that obviously_unequal tells apart are not mutual subtypes, and the answer does not depend on the union state that an earlier query left.",
+    source := "invariant (a fast path gives the answer of the slow path)",
+    status := .proven, prop := ``GroundFastSlow, thm := some ``groundFastSlow_proven,
+    notes := "Ground types only: Union{}, declared types with the right number of ground, Int or Symbol parameters, and tuples of fixed length. No Union, UnionAll, Vararg or Type{...}. Says that each answer is right, not that each run ends. Same universes as csubtype-ground-order." },
+  { id := "csubtype-ground-types-equal", juliaFile := "src/subtype.c",
+    juliaFns := ["jl_types_equal"],
+    statement := "On types without variables and unions, a == b holds if and only if a and b are identical, and if and only if a <: b and b <: a.",
+    source := "invariant (type equality is mutual subtyping)",
+    status := .proven, prop := ``GroundTypesEqual, thm := some ``groundTypesEqual_proven,
+    notes := "Ground types only: Union{}, declared types with the right number of ground, Int or Symbol parameters, and tuples of fixed length. No Union, UnionAll, Vararg or Type{...}. Says that each answer is right, not that each run ends. Same universes as csubtype-ground-order." },
+  { id := "csubtype-ground-trans", juliaFile := "src/subtype.c",
+    juliaFns := ["jl_subtype"],
+    statement := "On types without variables and unions, a <: b and b <: c give a <: c.",
+    source := "invariant (`<:` is a partial order)",
+    status := .proven, prop := ``GroundTrans, thm := some ``groundTrans_proven,
+    notes := "Ground types only: Union{}, declared types with the right number of ground, Int or Symbol parameters, and tuples of fixed length. No Union, UnionAll, Vararg or Type{...}. Says that each answer is right, not that each run ends. Same universes as csubtype-ground-order. The law for all types is csubtype-trans." },
+  { id := "csubtype-ground-isa", juliaFile := "src/subtype.c",
+    juliaFns := ["jl_isa"],
+    statement := "For a value that is not a type and not a tuple, jl_isa(x, t) is typeof(x) <: t, when t is a type without variables and unions.",
+    source := "docstring of isa",
+    status := .proven, prop := ``GroundIsa, thm := some ``groundIsa_proven,
+    notes := "Ground types only: Union{}, declared types with the right number of ground, Int or Symbol parameters, and tuples of fixed length. No Union, UnionAll, Vararg or Type{...}. Says that each answer is right, not that each run ends. The universe satisfies `Simple`: every supertype is abstract and has no parameters." },
+  { id := "csubtype-trans", juliaFile := "src/subtype.c",
+    juliaFns := ["jl_subtype"],
+    statement := "a <: b and b <: c give a <: c, for all types.",
+    source := "invariant (`<:` is a partial order)",
+    status := .refuted, prop := ``SubtypeTrans, thm := some ``subtypeTrans_refuted,
+    issue := "none found; related #39099, #57754 (queries in bugs/csubtype-trans.yaml)",
+    notes := "Fails when a parameter is bounded by a diagonal tuple type: Vector{<:(Tuple{T,T,Vector{T}} where T)} <: Vector{<:(Tuple{T,T,Any} where T)} is wrongly true. Compiled code then folds an isa test to true. Keno Fischer's ece9bdcee1 fixes it. See bugs/csubtype-trans.yaml." }]
 
 end JuliaLean.Proofs.src.subtype

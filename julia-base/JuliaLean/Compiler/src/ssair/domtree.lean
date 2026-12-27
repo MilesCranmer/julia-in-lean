@@ -2,7 +2,7 @@ import JuliaLean.Compiler.src.ssair.ir
 
 /-!
 Source-mirrored model of `Compiler/src/ssair/domtree.jl` at
-fde6b21ac586989298989da029d63d1825c4ae6a: the DFS numbering, Semi-NCA (`SNCA!`), the
+66a914b83c971861d1ff169732955a965a517586: the DFS numbering, Semi-NCA (`SNCA!`), the
 dominator and post-dominator trees, the dynamic edge insertion and deletion updates (DSNCA),
 `rename_nodes!`, `dominates`, `postdominates`, `dominated`, `nearest_common_dominator` and the
 reference `naive_idoms`.
@@ -40,7 +40,7 @@ abbrev Frame := Int × Int × Bool
 
 /-- `struct DFSTree`.
 
-Julia source: Compiler/src/ssair/domtree.jl:74-87 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:74-87 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 struct DFSTree
     # These map between BB number and pre- or postorder numbers
@@ -69,7 +69,7 @@ structure DFSTree where
 
 /-- `DFSTree(n_blocks)`
 
-Julia source: Compiler/src/ssair/domtree.jl:89-96 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:89-96 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function DFSTree(n_blocks::Int)
     return DFSTree(zeros(PreNumber, n_blocks),
@@ -88,7 +88,7 @@ def DFSTree.new (n : Nat) : DFSTree :=
 /-- `copy(D::DFSTree)`: the positional constructor applied to a copy of each field, in the
 order of the Julia call. Vectors are values, so `copy(v)` is `v`.
 
-Julia source: Compiler/src/ssair/domtree.jl:98-103 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:98-103 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 copy(D::DFSTree) = DFSTree(copy(D.to_pre),
                            copy(D.from_pre),
@@ -104,7 +104,7 @@ def DFSTree.copy (D : DFSTree) : DFSTree :=
 /-- `copy!(dst::DFSTree, src::DFSTree)`: `copy!` of each of the five vectors, which resizes
 `dst`'s vectors to `src`'s; `dst._worklist` is kept.
 
-Julia source: Compiler/src/ssair/domtree.jl:105-112 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:105-112 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function copy!(dst::DFSTree, src::DFSTree)
     copy!(dst.to_pre, src.to_pre)
@@ -125,7 +125,7 @@ def DFSTree.copyInto (dst src : DFSTree) : DFSTree :=
 
 /-- `resize!(D::DFSTree, n)`
 
-Julia source: Compiler/src/ssair/domtree.jl:113-119 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:113-119 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function resize!(D::DFSTree, n::Integer)
     resize!(D.to_pre, n)
@@ -207,7 +207,7 @@ def dfsFuel (blocks : Blocks) : Nat := 2 * (edgeCount blocks + blocks.size + 2) 
 
 /-- `DFS!(D, blocks, is_post_dominator)`
 
-Julia source: Compiler/src/ssair/domtree.jl:123-198 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:123-198 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function DFS!(D::DFSTree, blocks::Vector{BasicBlock}, is_post_dominator::Bool)
     resize!(D, length(blocks))
@@ -331,7 +331,7 @@ structure GenericDomTree where
 
 /-- `DomTree()` / `PostDomTree()`
 
-Julia source: Compiler/src/ssair/domtree.jl:237-239 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:237-239 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function (T::Type{<:GenericDomTree})()
     return T(DFSTree(0), SNCAData[], BBNumber[], DomTreeNode[])
@@ -350,7 +350,7 @@ structure DomTreeCache where
 
 /-- `DomTreeCache()`
 
-Julia source: Compiler/src/ssair/domtree.jl:257-257 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:257-257 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 DomTreeCache() = DomTreeCache(PreNumber[], PreNumber[], Tuple{Int, Int}[])
 ```
@@ -365,7 +365,7 @@ def domEdges (isPost : Bool) (blocks : Blocks) (idx : Int) : JM (Array Int) := d
 
 /-- `snca_compress!(state, ancestors, v, last_linked)`
 
-Julia source: Compiler/src/ssair/domtree.jl:450-462 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:450-462 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function snca_compress!(state::Vector{SNCAData}, ancestors::Vector{PreNumber},
                         v::PreNumber, last_linked::PreNumber)
@@ -421,7 +421,7 @@ def sncaCompressWorklistLoop : Nat → Array SNCAData → Array Int → Int → 
 
 /-- `snca_compress_worklist!(state, ancestors, v, last_linked, worklist)`
 
-Julia source: Compiler/src/ssair/domtree.jl:464-487 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:464-487 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function snca_compress_worklist!(
         state::Vector{SNCAData}, ancestors::Vector{PreNumber},
@@ -514,7 +514,7 @@ def idomsBBLoop (isPost : Bool) (D : DFSTree) (idomsPre : Array Int) :
 
 /-- `SNCA!(domtree, blocks, max_pre, cache)`
 
-Julia source: Compiler/src/ssair/domtree.jl:342-443 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:342-443 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function SNCA!(domtree::GenericDomTree{IsPostDom}, blocks::Vector{BasicBlock}, max_pre::PreNumber, cache::DomTreeCache) where {IsPostDom}
     D = domtree.dfs_tree
@@ -637,7 +637,7 @@ def updateLevelLoop : Nat → Array DomTreeNode → Array (Int × Int) → JM (A
 
 /-- `update_level!(nodes, node, level, worklist)`
 
-Julia source: Compiler/src/ssair/domtree.jl:318-329 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:318-329 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function update_level!(nodes::Vector{DomTreeNode}, node::BBNumber, level::Int,
                        worklist::Vector{Tuple{BBNumber, Int}})
@@ -658,7 +658,7 @@ def updateLevel! (nodes : Array DomTreeNode) (node level : Int) : JM (Array DomT
 
 /-- `compute_domtree_nodes!(domtree; cache)`
 
-Julia source: Compiler/src/ssair/domtree.jl:283-316 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:283-316 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function compute_domtree_nodes!(domtree::GenericDomTree{IsPostDom};
                                 cache::DomTreeCache=DomTreeCache()) where {IsPostDom}
@@ -720,7 +720,7 @@ def computeDomtreeNodes! (domtree : GenericDomTree) : JM GenericDomTree := do
 
 /-- `update_domtree!(blocks, domtree, recompute_dfs, max_pre; cache)`
 
-Julia source: Compiler/src/ssair/domtree.jl:267-281 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:267-281 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function update_domtree!(blocks::Vector{BasicBlock}, domtree::GenericDomTree{IsPostDom},
                          recompute_dfs::Bool, max_pre::PreNumber;
@@ -760,7 +760,7 @@ def constructPostdomtree (blocks : Blocks) : JM GenericDomTree :=
 
 /-- `bb_unreachable(domtree::DomTree, bb)`
 
-Julia source: Compiler/src/ssair/domtree.jl:643-643 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:643-643 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 bb_unreachable(domtree::DomTree, bb::BBNumber) = bb != 1 && domtree.dfs_tree.to_pre[bb] == 0
 ```
@@ -770,7 +770,7 @@ def bbUnreachable (domtree : GenericDomTree) (bb : Int) : JM Bool :=
 
 /-- `is_parent(dfs_tree, x, y)`
 
-Julia source: Compiler/src/ssair/domtree.jl:545-549 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:545-549 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function is_parent(dfs_tree::DFSTree, x::BBNumber, y::BBNumber)
     x_pre = dfs_tree.to_pre[x]
@@ -786,7 +786,7 @@ def isParent (D : DFSTree) (x y : Int) : JM Bool := do
 
 /-- `domtree_insert_edge!(domtree, blocks, from, to; cache)`
 
-Julia source: Compiler/src/ssair/domtree.jl:489-513 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:489-513 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 "Given updated blocks, update the given dominator tree with an inserted edge."
 function domtree_insert_edge!(domtree::DomTree, blocks::Vector{BasicBlock},
@@ -830,7 +830,7 @@ def domtreeInsertEdge! (domtree : GenericDomTree) (blocks : Blocks) (frm to : In
 
 /-- `_dominates(domtree, bb1, bb2)`; `dominates` and `postdominates` are this function.
 
-Julia source: Compiler/src/ssair/domtree.jl:618-641 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:618-641 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 dominates(domtree::DomTree, bb1::BBNumber, bb2::BBNumber) =
     _dominates(domtree, bb1, bb2)
@@ -861,7 +861,7 @@ def dominates (domtree : GenericDomTree) (bb1 bb2 : Int) : JM Bool := do
 
 /-- `domtree_delete_edge!(domtree, blocks, from, to; cache)`
 
-Julia source: Compiler/src/ssair/domtree.jl:515-542 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:515-542 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 "Given updated blocks, update the given dominator tree with a deleted edge."
 function domtree_delete_edge!(domtree::DomTree, blocks::Vector{BasicBlock},
@@ -905,7 +905,7 @@ def domtreeDeleteEdge! (domtree : GenericDomTree) (blocks : Blocks) (frm to : In
 
 /-- `rename_nodes!(D::DFSTree, rename_bb)`
 
-Julia source: Compiler/src/ssair/domtree.jl:585-608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:585-608 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function rename_nodes!(D::DFSTree, rename_bb::Vector{BBNumber})
     old_to_pre = copy(D.to_pre)
@@ -955,7 +955,7 @@ def renameNodesDFS! (D : DFSTree) (renameBB : Array Int) : JM DFSTree := do
 
 /-- `rename_nodes!(domtree::DomTree, rename_bb)`
 
-Julia source: Compiler/src/ssair/domtree.jl:555-579 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:555-579 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function rename_nodes!(domtree::DomTree, rename_bb::Vector{BBNumber})
     # Rename DFS tree
@@ -1027,7 +1027,7 @@ def dominatedLoop (domtree : GenericDomTree) : Nat → Array Int → Array Int �
 
 /-- `collect(dominated(domtree, root))`: the blocks the iterator yields, in order.
 
-Julia source: Compiler/src/ssair/domtree.jl:645-665 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:645-665 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 "Iterable data structure that walks through all dominated blocks"
 struct DominatedBlocks
@@ -1070,7 +1070,7 @@ def ncdLoop (idoms : Array Int) : Nat → Int → Int → JM (Int × Int)
 
 /-- `nearest_common_dominator(domtree, a, b)`
 
-Julia source: Compiler/src/ssair/domtree.jl:672-692 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:672-692 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function nearest_common_dominator(domtree::GenericDomTree, a::BBNumber, b::BBNumber)
     a == 0 && return a
@@ -1160,7 +1160,7 @@ def naivePick (dominators : Array (List Int)) (i : Int) (doms : List Int) :
 
 /-- `naive_idoms(blocks, is_post_dominator=false)`
 
-Julia source: Compiler/src/ssair/domtree.jl:694-741 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: Compiler/src/ssair/domtree.jl:694-741 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 function naive_idoms(blocks::Vector{BasicBlock}, is_post_dominator::Bool=false)
     nblocks = length(blocks)

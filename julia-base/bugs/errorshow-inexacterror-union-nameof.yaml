@@ -97,6 +97,7 @@ possible_fix: |
   so 0-arg, 1-arg, and multi-arg `InexactError`s all print cleanly without duplicating or crashing.
 duplicates:
   issues:
+    - {number: 66162, state: open, relation: duplicate}
     - number: 55756
       relation: related
   queries:

@@ -69,6 +69,7 @@ possible_fix: |
   platform branches. Keep the existing firstindex(paths)+1 loop bound.
 duplicates:
   issues:
+    - {number: 66173, state: open, relation: duplicate}
     - {number: 31368, state: closed, relation: related}
   queries:
     - 'repo:JuliaLang/julia joinpath offset array'

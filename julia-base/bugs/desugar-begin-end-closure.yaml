@@ -1,0 +1,65 @@
+id: desugar-begin-end-closure
+title: "`a[map(x -> x * end, y)]` fails to lower (regression with JuliaLowering)"
+priority: P2
+kind: wrong-exception
+area: lowering
+files:
+- JuliaLowering/src/desugaring.jl
+functions:
+- expand_ref_components
+- replace_beginend
+summary: |
+  `begin` or `end` inside a function, do block or comprehension in an index gives the internal
+  error `Found unexpected binding of kind local`. Julia 1.13 accepts it.
+likelihood: |
+  Plausible: `a[findall(i -> i < end, b)]` and the like. The error is loud.
+maybe_intended: ""
+reproducer: |
+  # `end` inside a function or a comprehension in an index does not lower.
+  r = try
+      include_string(Main, "let a = [3, 2, 1]; a[map(x -> x * end, [1])] end")
+  catch e
+      e isa LoadError ? e.error : e
+  end
+  println("a[map(x -> x * end, [1])] gives ", first(sprint(show, r), 300))
+  r == [1] || println("REPRODUCED desugar-begin-end-closure")
+output:
+  release: |
+    a[map(x -> x * end, [1])] gives [1]
+  nightly: |
+    a[map(x -> x * end, [1])] gives ErrorException("syntax: Found unexpected binding of kind local\n@ string:1\nlet a = [3, 2, 1]; a[map(x -> x * end, [1])] end\n#                  ⊔")
+    REPRODUCED desugar-begin-end-closure
+reproduced:
+  release: false
+  nightly: true
+expected: |
+  [1]
+promised_by: |
+  Julia 1.13 gives [1]. doc/src/manual/arrays.md: end is the last index in an indexing expression.
+cause: |
+  The array goes to an SSA temporary, and the closure reads it. Such a temporary belongs to one
+  function and cannot be captured.
+possible_fix: |
+  Use a local variable for the array if an index contains a function. Commit 9194193d34 in
+  refs/keno/* fixes this.
+duplicates:
+  issues:
+  - number: 64074
+    state: open
+    relation: related
+  queries:
+  - "Found unexpected binding of kind local"
+  - "end inside anonymous function index"
+  - "destructuring slurp"
+  - "destructuring assignment order"
+  - "tuple assignment splat"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.TempsStayInFunction
+  theorem: JuliaLean.Proofs.JuliaLowering.src.desugaring.assign.tempsStayInFunction_refuted
+  notes: |
+    Counterexample: `f(a)[g(x -> end)]`. Fixed on the next branch by 9194193d34.
+next:
+  commit: 6666d920c55f04a2b65240e4b31263499b1fb099
+  reproduced: false
+  output: |
+    a[map(x -> x * end, [1])] gives [1]

@@ -67,6 +67,7 @@ possible_fix: |
   CartesianIndex{N} with N != 1.
 duplicates:
   issues:
+    - {number: 66172, state: open, relation: duplicate}
     - {number: 50820, state: open, relation: related}
     - {number: 31392, state: open, relation: related}
   queries: ["mightalias CartesianIndex", "_indicesmightoverlap", "indicesmightoverlap", "aliasing view CartesianIndex", "unalias CartesianIndex", "mightalias SubArray", "mightalias", "view alias findall broadcast"]

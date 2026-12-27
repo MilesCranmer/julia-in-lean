@@ -1,0 +1,68 @@
+id: intersect-diagonal-bounded-type-variable
+title: "`typeintersect` of `Tuple{Any, T} where T<:Type{Int}` and `Tuple{R, R}` misses `(Any, Int)`"
+priority: P2
+kind: wrong-result
+area: Types
+files: [src/subtype.c]
+functions: ["jl_type_intersection", "widen_Type_to_union"]
+summary: |
+  `(Any, Int)` matches both types, with `R == DataType`. `typeintersect` returns
+  `Tuple{R, R} where R<:Type{Int}`, which does not contain it. If the second element is written as
+  `Type{Int}` and not as a variable below it, the result is right on master.
+likelihood: |
+  Very low: a signature with a variable `T<:Type{Int}` is unusual. We found no wrong dispatch from it.
+maybe_intended: |
+  A comment in `widen_Type_to_union` (src/subtype.c:1579) says that the result may miss members of other
+  kinds, "as intersection always could for diagonal variables". Here the missing call has the same kind.
+reproducer: |
+  A = Tuple{Any, T} where T<:Type{Int}
+  D = Tuple{R, R} where R
+  X = Tuple{Core.Typeof(Any), Core.Typeof(Int)}
+  X <: A && X <: D               # true
+  X <: typeintersect(A, D)       # false
+output:
+  release: |
+    1.13.4 c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    X <: A, D = (true, true)
+    typeintersect(A, D) = Tuple{R, R} where R<:Type{Int64}, X below it = false
+    typeintersect(D, A) = Tuple{Type{Int64}, Type{Int64}}, X below it = false
+    typeintersect(Tuple{Any, Type{Int}}, D) = Tuple{Type{Int64}, Type{Int64}}
+    REPRODUCED intersect-diagonal-bounded-type-variable
+  nightly: |
+    1.15.0-DEV.1496 66a914b83c971861d1ff169732955a965a517586
+    X <: A, D = (true, true)
+    typeintersect(A, D) = Tuple{R, R} where R<:Type{Int64}, X below it = false
+    typeintersect(D, A) = Tuple{Type{Int64}, Type{Int64}}, X below it = false
+    typeintersect(Tuple{Any, Type{Int}}, D) = Tuple{DataType, Type{Int64}}
+    REPRODUCED intersect-diagonal-bounded-type-variable
+reproduced: {release: true, nightly: true}
+expected: |
+  `true` for the last line.
+promised_by: |
+  invariant: a value that `isa` A and `isa` B is in `typeintersect(A, B)`. Method lookup, method
+  definition and inference all rely on it.
+cause: |
+  The upper bound of `R` becomes `Type{Int}` through the variable `T`. Only a bound that is `Type{X}`
+  directly is widened to its kind.
+possible_fix: ""
+duplicates:
+  issues:
+    - {number: 66177, state: open, relation: duplicate}
+    - {number: 60989, state: merged, relation: related}
+    - {number: 63345, state: open, relation: related}
+  queries: ["typeintersect", "typeintersect Type{T} T Union{}", "typeintersect too small", "type intersection unsound", "typeintersect lower bound Type{T} DataType", "typeintersect argument order", "typeintersect diagonal Type{T} Any"]
+lean:
+  property: ""
+  theorem: ""
+  notes: |
+    It also breaks IntersectSoundFixedLength. The Lean model gives the same result as Julia.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    1.15.0-DEV.3242 b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+    X <: A, D = (true, true)
+    typeintersect(A, D) = Tuple{R, R} where R<:Type{Int64}, X below it = false
+    typeintersect(D, A) = Tuple{Type{Int64}, Type{Int64}}, X below it = false
+    typeintersect(Tuple{Any, Type{Int}}, D) = Tuple{DataType, Type{Int64}}
+    REPRODUCED intersect-diagonal-bounded-type-variable

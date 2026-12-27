@@ -75,6 +75,7 @@ possible_fix: |
   multiplying its wrapped value, and retry a^(n-1) when appropriate.
 duplicates:
   issues:
+    - {number: 66160, state: open, relation: duplicate}
     - {number: 45880, state: open, relation: related}
     - {number: 59681, state: closed, relation: related}
     - {number: 43410, state: merged, relation: related}

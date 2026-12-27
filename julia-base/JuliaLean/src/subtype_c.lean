@@ -3,11 +3,16 @@ import JuliaLean.src.jltypes_c
 set_option maxHeartbeats 0
 set_option maxRecDepth 100000
 
+/-!
+The loops of the subtyping and intersection code run over a range one longer than their step bound,
+not as `while` loops: the kernel cannot evaluate `while`, and the counterexamples need evaluation.
+-/
+
 namespace JuliaLean.C
 
 /-- `jl_bits_stack_t` and `jl_unionstate_t`; bits past `used` are overwritten before use.
 
-Julia source: src/subtype.c:43-53 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:43-53 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct jl_bits_stack_t {
     uint32_t data[16];
@@ -31,7 +36,7 @@ structure UnionState where
 
 /-- `jl_saved_unionstate_t`.
 
-Julia source: src/subtype.c:55-60 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:55-60 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct {
     int16_t depth;
@@ -45,7 +50,7 @@ abbrev SavedUnionState := UnionState
 
 /-- `jl_bound_certainty_t`, ordered as the C enum.
 
-Julia source: src/subtype.c:66-75 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:66-75 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef enum {
     BOUND_NONE  = 0, // no (non-Bottom) lower-bound contribution yet
@@ -72,7 +77,7 @@ instance : Min BoundCertainty := ⟨fun a b => if a ≤ b then a else b⟩
 instance : Max BoundCertainty := ⟨fun a b => if a ≤ b then b else a⟩
 /-- `jl_varbinding_t`; an `innervars` pointer indexes the environment's array heap.
 
-Julia source: src/subtype.c:82-152 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:82-152 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct jl_varbinding_t {
     jl_tvar_t *var; // store NULL to "delete" this from env (temporarily)
@@ -178,7 +183,7 @@ structure VarBinding where
 
 /-- `jl_stenv_t` for `envout == NULL`; bindings are oldest first, pointers are indices.
 
-Julia source: src/subtype.c:174-225 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:174-224 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     // N.B.: varbindings are created on the stack and rooted there
@@ -217,7 +222,6 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
                               // canonical (type-tag-derived) spelling of the same
                               // binding (see `jl_varbinding_t.lb_spell`)
     int intersection;         // true iff subtype is being called from intersection
-    int emptiness_only;       // true iff intersection only needs to test for emptiness
     int triangular;           // when intersecting Ref{X} with Ref{<:Y}
     int ignore_lb_required;   // true while checking a variable's declared bound
     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
@@ -244,7 +248,6 @@ structure StEnv where
   valueDescent : Bool := false
   spellChannel : BoundCertainty := .egal
   intersection : Bool := false
-  emptinessOnly : Bool := false
   triangular : Nat := 0
   ignoreLbRequired : Bool := false
   closedInputs : Option Bool := some false
@@ -296,7 +299,7 @@ def resolveVal (n : Nat) (v : Val) : STM Val := do
 
 /-- `binding_has_innervar`.
 
-Julia source: src/subtype.c:230-239 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:229-238 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int binding_has_innervar(jl_varbinding_t *b, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
@@ -315,7 +318,7 @@ def bindingHasInnervar (b : VarBinding) (v : Val) : STM Bool := do
 
 /-- `push_innervar`.
 
-Julia source: src/subtype.c:241-249 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:240-248 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void push_innervar(jl_varbinding_t *b, jl_value_t *v) JL_CANSAFEPOINT
 {
@@ -342,7 +345,7 @@ def pushInnervar (i : Nat) (v : Val) : STM Unit := do
 
 /-- `lookup_binding`; the second result is the C `innervar` out-parameter.
 
-Julia source: src/subtype.c:252-275 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:251-274 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_varbinding_t *lookup_binding(jl_stenv_t *e, jl_tvar_t *v, int *innervar) JL_GLOBALLY_ROOTED JL_NOTSAFEPOINT
 {
@@ -380,7 +383,7 @@ def lookupBinding (v : Val) : STM (Option Nat × Bool) := do
 
 /-- `lookup`.
 
-Julia source: src/subtype.c:281-284 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:280-283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_varbinding_t *lookup(jl_stenv_t *e, jl_tvar_t *v) JL_GLOBALLY_ROOTED JL_NOTSAFEPOINT
 {
@@ -392,7 +395,7 @@ def lookup (v : Val) : STM (Option Nat) := return (← lookupBinding v).1
 
 /-- `statestack_get`.
 
-Julia source: src/subtype.c:288-300 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:287-299 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int statestack_get(jl_unionstate_t *st, int i) JL_NOTSAFEPOINT
 {
@@ -417,7 +420,7 @@ def statestackGet (st : UnionState) (i : Nat) : CM Bool := do
 
 /-- `statestack_set`; allocation and word packing have no observable role.
 
-Julia source: src/subtype.c:302-318 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:301-317 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void statestack_set(jl_unionstate_t *st, int i, int val) JL_NOTSAFEPOINT
 {
@@ -452,7 +455,7 @@ def setUnionState (R : Bool) (st : UnionState) : STM Unit :=
 
 /-- `next_union_state`.
 
-Julia source: src/subtype.c:322-331 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:321-330 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int next_union_state(jl_stenv_t *e, int8_t R) JL_NOTSAFEPOINT
 {
@@ -476,7 +479,7 @@ def nextUnionState (R : Bool) : STM Bool := do
 
 /-- `pick_union_decision`.
 
-Julia source: src/subtype.c:333-345 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:332-344 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int pick_union_decision(jl_stenv_t *e, int8_t R) JL_NOTSAFEPOINT
 {
@@ -506,7 +509,7 @@ def pickUnionDecision (R : Bool) : STM Bool := do
 
 /-- `pick_union_element`.
 
-Julia source: src/subtype.c:347-356 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:346-355 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *pick_union_element(jl_value_t *u JL_PROPAGATES_ROOT, jl_stenv_t *e, int8_t R) JL_NOTSAFEPOINT
 {
@@ -530,7 +533,7 @@ def pickUnionElement (n : Nat) (u : Val) (R : Bool) : STM Val := do
 
 /-- `push_unionstate`; all bits that can be read are copied.
 
-Julia source: src/subtype.c:358-374 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:357-373 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 #define push_unionstate(saved, src)                                  \
     do {                                                             \
@@ -556,7 +559,7 @@ def pushUnionstate (st : UnionState) : SavedUnionState :=
 
 /-- `pop_unionstate`; preserves the destination bits beyond the copied bytes.
 
-Julia source: src/subtype.c:376-391 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:375-390 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 #define pop_unionstate(dst, saved)                                  \
     do {                                                            \
@@ -581,7 +584,7 @@ def popUnionstate (dst : UnionState) (saved : SavedUnionState) : UnionState :=
 
 /-- `current_env_length`.
 
-Julia source: src/subtype.c:393-402 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:392-401 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int current_env_length(jl_stenv_t *e)
 {
@@ -599,7 +602,7 @@ def currentEnvLength : STM Nat := return (← get).vars.size
 
 /-- `cov_count`.
 
-Julia source: src/subtype.c:412-415 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:411-414 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 {
@@ -611,7 +614,7 @@ def covCount (vb : VarBinding) : Nat := max vb.occursCov vb.covDiag
 
 /-- `jl_savedenv_t`, including the nine saved bytes and optionally the three rooted slots.
 
-Julia source: src/subtype.c:417-423 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:416-422 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct {
     int8_t *buf;
@@ -629,7 +632,7 @@ structure SavedEnv where
 
 /-- `jl_param_pos_t`.
 
-Julia source: src/subtype.c:428-435 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:427-434 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef enum {
     PARAM_NONE      = 0,  // not inside a covariant/invariant context (top-level
@@ -646,7 +649,7 @@ inductive ParamPos | none | covariant | invariant
 
 /-- `re_save_env`; GC bookkeeping is omitted.
 
-Julia source: src/subtype.c:445-483 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:444-482 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
 {
@@ -694,7 +697,7 @@ def reSaveEnv : STM SavedEnv := do
 
 /-- `save_env`; allocation is handled by Lean.
 
-Julia source: src/subtype.c:516-520 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:515-519 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void save_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_CANSAFEPOINT
 {
@@ -707,7 +710,7 @@ def saveEnv : STM SavedEnv := reSaveEnv
 
 /-- `restore_env`; only the C-saved fields are restored. `envout` is NULL.
 
-Julia source: src/subtype.c:551-590 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:550-589 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPOINT
 {
@@ -766,7 +769,7 @@ def restoreEnv (se : SavedEnv) (root : Bool := true) : STM Unit := do
 
 /-- `is_bottom_bound`.
 
-Julia source: src/subtype.c:597-612 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:596-611 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_bottom_bound(jl_value_t *T) JL_NOTSAFEPOINT
 {
@@ -799,7 +802,7 @@ def isBottomBound (n : Nat) (t : Val) : CM Bool := do
 
 /-- `is_typeofbottom_typealias`.
 
-Julia source: src/subtype.c:615-624 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:614-623 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_typeofbottom_typealias(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -819,7 +822,7 @@ def isTypeofbottomTypealias (n : Nat) (t : Val) : CM Bool := do
 
 /-- `normalize_typeofbottom_typealias`.
 
-Julia source: src/subtype.c:626-629 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:625-628 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *normalize_typeofbottom_typealias(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -832,7 +835,7 @@ def normalizeTypeofbottomTypealias (n : Nat) (t : Val) : CM Val := do
 
 /-- `obviously_egal`.
 
-Julia source: src/subtype.c:632-673 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:631-672 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int obviously_egal(jl_value_t *a, jl_value_t *b) JL_NOTSAFEPOINT
 {
@@ -909,7 +912,7 @@ def obviouslyEgal (n : Nat) (T : Types) (a b : Val) : CM Bool := do
 
 /-- `in_union`.
 
-Julia source: src/subtype.c:758-763 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:757-762 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int in_union(jl_value_t *u, jl_value_t *x) JL_NOTSAFEPOINT
 {
@@ -930,7 +933,7 @@ def inUnion (n : Nat) (u x : Val) : CM Bool := do
 
 /-- `obviously_in_union`.
 
-Julia source: src/subtype.c:765-785 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:764-784 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int obviously_in_union(jl_value_t *u, jl_value_t *x)
 {
@@ -972,7 +975,7 @@ def obviouslyInUnion (n : Nat) (T : Types) (u x : Val) : CM Bool := do
 
 /-- `is_kind_or_anytype`.
 
-Julia source: src/subtype.c:789-792 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:788-791 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 STATIC_INLINE int is_kind_or_anytype(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -989,7 +992,7 @@ def typeType : Val :=
 
 /-- `is_leaf_bound`.
 
-Julia source: src/subtype.c:1479-1494 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1478-1493 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int is_leaf_bound(jl_value_t *v) JL_NOTSAFEPOINT
 {
@@ -1020,7 +1023,7 @@ def isLeafBound (_n : Nat) (T : Types) (v : Val) : CM Bool := do
 
 /-- `is_leaf_typevar`.
 
-Julia source: src/subtype.c:1496-1499 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1495-1498 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_leaf_typevar(jl_tvar_t *v) JL_NOTSAFEPOINT
 {
@@ -1032,7 +1035,7 @@ def isLeafTypevar (n : Nat) (T : Types) (v : Val) : CM Bool := isLeafBound n T v
 
 /-- `typeeq_varctx_t`, innermost first.
 
-Julia source: src/subtype.c:1501-1505 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1500-1504 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct _typeeq_varctx_t {
     jl_tvar_t *var;
@@ -1045,7 +1048,7 @@ abbrev TypeeqVarctx := List (Nat × Bool)
 
 /-- `typeeq_lookup_var`.
 
-Julia source: src/subtype.c:1507-1515 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1506-1514 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static typeeq_varctx_t *typeeq_lookup_var(typeeq_varctx_t *env, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
@@ -1063,7 +1066,7 @@ def typeeqLookupVar (env : TypeeqVarctx) (v : Val) : Option Bool :=
 
 /-- `var_occurs_inside`, also used by subtyping's static diagonal check.
 
-Julia source: src/subtype.c:4870-4895 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4857-4882 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct {
     jl_tvar_t *var;
@@ -1102,7 +1105,7 @@ def varOccursInside (v var : Val) (wantInv : Bool) : Bool :=
 
 /-- `var_occurs_invariant`.
 
-Julia source: src/subtype.c:1753-1756 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1752-1755 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int var_occurs_invariant(jl_value_t *v, jl_tvar_t *var) JL_NOTSAFEPOINT
 {
@@ -1114,7 +1117,7 @@ def varOccursInvariant (v var : Val) : Bool := varOccursInside v var true
 
 /-- `unionall_body_occurs_inv`; the memo is not modelled.
 
-Julia source: src/subtype.c:1758-1766 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1757-1765 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // `var_occurs_invariant(u->body, u->var)`, memoized in `u->flags`
 static int unionall_body_occurs_inv(jl_unionall_t *u) JL_NOTSAFEPOINT
@@ -1131,7 +1134,7 @@ def unionallBodyOccursInv (body var : Val) : Bool := varOccursInvariant body var
 
 /-- `vb_body_occurs_inv`.
 
-Julia source: src/subtype.c:1768-1773 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1767-1772 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int vb_body_occurs_inv(jl_varbinding_t *vb) JL_NOTSAFEPOINT
 {
@@ -1152,7 +1155,7 @@ def vbBodyOccursInv (i : Nat) : STM Bool := do
 
 /-- `has_existential_typevar`.
 
-Julia source: src/subtype.c:1805-1820 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1804-1819 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int has_existential_typevar(jl_value_t *x, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -1179,7 +1182,7 @@ def hasExistentialTypevar (x : Val) : STM Bool := do
 
 /-- `has_universal_typevar`.
 
-Julia source: src/subtype.c:1822-1846 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1821-1845 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int has_universal_typevar(jl_value_t *x, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -1219,7 +1222,7 @@ def hasUniversalTypevar (x : Val) : STM Bool := do
 
 /-- `has_env_typevar`.
 
-Julia source: src/subtype.c:1848-1852 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1847-1851 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int has_env_typevar(jl_value_t *x, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -1235,7 +1238,7 @@ def hasEnvTypevar (x : Val) : STM Bool := do
 
 /-- `record_var_pin`; `envsz == 0`, so C's condition is false.
 
-Julia source: src/subtype.c:1176-1181 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1175-1180 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void record_var_pin(jl_varbinding_t *vb, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t param) JL_NOTSAFEPOINT
 {
@@ -1249,7 +1252,7 @@ def recordVarPin (_i : Nat) (_a : Val) (_param : ParamPos) : STM Unit := pure ()
 
 /-- `record_var_occurrence`.
 
-Julia source: src/subtype.c:1183-1204 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1182-1203 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void record_var_occurrence(jl_varbinding_t *vb, jl_stenv_t *e, jl_param_pos_t param) JL_NOTSAFEPOINT
 {
@@ -1287,7 +1290,7 @@ def recordVarOccurrence (i : Option Nat) (param : ParamPos) : STM Unit := do
 
 /-- `push_consistency_scope`.
 
-Julia source: src/subtype.c:1219-1229 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1218-1228 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int push_consistency_scope(jl_stenv_t *e, int8_t *saved) JL_NOTSAFEPOINT
 {
@@ -1309,7 +1312,7 @@ def pushConsistencyScope : STM (Array Nat) := do
 
 /-- `pop_consistency_scope`.
 
-Julia source: src/subtype.c:1231-1241 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1230-1240 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void pop_consistency_scope(jl_stenv_t *e, const int8_t *saved, int nsaved) JL_NOTSAFEPOINT
 {
@@ -1331,7 +1334,7 @@ def popConsistencyScope (saved : Array Nat) : STM Unit := do
 
 /-- `push_forall_bound_scope`.
 
-Julia source: src/subtype.c:1251-1262 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1250-1261 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int push_forall_bound_scope(jl_stenv_t *e, int8_t *saved) JL_NOTSAFEPOINT
 {
@@ -1354,7 +1357,7 @@ def pushForallBoundScope : STM (Array Nat) := do
 
 /-- `pop_forall_bound_scope`.
 
-Julia source: src/subtype.c:1264-1277 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1263-1276 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void pop_forall_bound_scope(jl_stenv_t *e, const int8_t *saved, int nsaved) JL_NOTSAFEPOINT
 {
@@ -1380,7 +1383,7 @@ def popForallBoundScope (saved : Array Nat) : STM Unit := do
 
 /-- `get_occurs_cov`.
 
-Julia source: src/subtype.c:1279-1284 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1278-1283 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void get_occurs_cov(jl_stenv_t *e, int8_t *buf) JL_NOTSAFEPOINT
 {
@@ -1394,7 +1397,7 @@ def getOccursCov : STM (Array Nat) := return (← get).vars.map (·.occursCov)
 
 /-- `set_occurs_cov`.
 
-Julia source: src/subtype.c:1286-1291 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1285-1290 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void set_occurs_cov(jl_stenv_t *e, const int8_t *buf) JL_NOTSAFEPOINT
 {
@@ -1410,7 +1413,7 @@ def setOccursCov (saved : Array Nat) : STM Unit := do
 
 /-- `max_occurs_cov`.
 
-Julia source: src/subtype.c:1293-1300 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1292-1299 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void max_occurs_cov(jl_stenv_t *e, int8_t *buf) JL_NOTSAFEPOINT
 {
@@ -1427,7 +1430,7 @@ def maxOccursCov (saved : Array Nat) : STM (Array Nat) := do
 
 /-- `var_outside`.
 
-Julia source: src/subtype.c:1303-1312 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1302-1311 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int var_outside(jl_stenv_t *e, jl_tvar_t *x, jl_tvar_t *y)
 {
@@ -1450,7 +1453,7 @@ def varOutside (x y : Val) : STM Bool := do
 
 /-- `singleton_typevar_subtype`.
 
-Julia source: src/subtype.c:1318-1326 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1317-1325 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int singleton_typevar_subtype(jl_tvar_t *v, jl_value_t *a) JL_NOTSAFEPOINT
 {
@@ -1476,7 +1479,7 @@ def singletonTypevarSubtype (n : Nat) (v a : Val) : CM Bool := do
 
 /-- `subtype_singleton_typevar`.
 
-Julia source: src/subtype.c:1328-1336 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1327-1335 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_singleton_typevar(jl_value_t *a, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
@@ -1502,7 +1505,7 @@ def subtypeSingletonTypevar (n : Nat) (a v : Val) : CM Bool := do
 
 /-- `var_occurs_covariant_only`.
 
-Julia source: src/subtype.c:1861-1880 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1860-1879 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int var_occurs_noncovariant_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
 {
@@ -1537,7 +1540,7 @@ def varOccursCovariantOnly (t var : Val) : Bool :=
 
 /-- `may_capture_free_var`.
 
-Julia source: src/subtype.c:1959-1966 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1958-1965 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int may_capture_free_var(jl_value_t *t, jl_tvar_t *v, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -1558,7 +1561,7 @@ def mayCaptureFreeVar (t v : Val) : STM Bool := do
 
 /-- `count_occurs`, required by `typeeq_kind_mask1`.
 
-Julia source: src/subtype.c:7536-7565 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7518-7547 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int count_occurs(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
@@ -1612,7 +1615,7 @@ def countOccurs (n : Nat) (t v : Val) : CM Nat := do
 
 /-- `is_indefinite_length_tuple_type`.
 
-Julia source: src/subtype.c:3344-3351 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3359-3366 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_indefinite_length_tuple_type(jl_value_t *x)
 {
@@ -1630,7 +1633,7 @@ def isIndefiniteLengthTupleType (x : Val) : Bool :=
 
 /-- `is_definite_length_tuple_type`.
 
-Julia source: src/subtype.c:3353-3365 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3368-3380 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_definite_length_tuple_type(jl_value_t *x)
 {
@@ -1653,7 +1656,7 @@ def isDefiniteLengthTupleType (x : Val) : Bool :=
 
 /-- `is_existential_typevar`.
 
-Julia source: src/subtype.c:3367-3373 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3382-3388 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int is_existential_typevar(jl_value_t *x, jl_stenv_t *e)
 {
@@ -1672,7 +1675,7 @@ def isExistentialTypevar (x : Val) : STM Bool := do
 
 /-- `init_stenv` for NULL envout.
 
-Julia source: src/subtype.c:3644-3672 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3659-3686 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
 {
@@ -1689,7 +1692,6 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->spell_channel = BOUND_EGAL;
     e->value_descent = 0;
     e->intersection = 0;
-    e->emptiness_only = 0;
     e->triangular = 0;
     e->ignore_lb_required = 0;
     e->closed_inputs = 0;
@@ -1709,7 +1711,7 @@ def initStenv : StEnv := {}
 
 /-- `jl_subtype_env_size`.
 
-Julia source: src/subtype.c:3676-3684 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3690-3698 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_subtype_env_size(jl_value_t *t)
 {
@@ -1732,7 +1734,7 @@ def jlSubtypeEnvSize (n : Nat) (t : Val) : CM Nat := do
 
 /-- `concrete_min`.
 
-Julia source: src/subtype.c:3688-3726 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3702-3740 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int concrete_min(jl_value_t *t)
 {
@@ -1801,73 +1803,33 @@ def concreteMin (n : Nat) (T : Types) (t : Val) : CM Nat := do
       return c + (← concreteMin n T b)
     | _ => return 1
 
-/-- `find_var_body`.
+/-- `find_var_unionall`.
 
-Julia source: src/subtype.c:3728-3763 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3742-3751 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static jl_value_t *find_var_body(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
+// the innermost leading `where` of `t` that binds `v`, or NULL
+static jl_unionall_t *find_var_unionall(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
-    if (jl_is_unionall(t)) {
+    jl_unionall_t *ua = NULL;
+    for (; jl_is_unionall(t); t = ((jl_unionall_t*)t)->body) {
         if (((jl_unionall_t*)t)->var == v)
-            return ((jl_unionall_t*)t)->body;
-        jl_value_t *b = find_var_body(((jl_unionall_t*)t)->var->lb, v);
-        if (b) return b;
-        b = find_var_body(((jl_unionall_t*)t)->var->ub, v);
-        if (b) return b;
-        return find_var_body(((jl_unionall_t*)t)->body, v);
+            ua = (jl_unionall_t*)t;
     }
-    else if (jl_is_uniontype(t)) {
-        jl_value_t *b = find_var_body(((jl_uniontype_t*)t)->a, v);
-        if (b) return b;
-        return find_var_body(((jl_uniontype_t*)t)->b, v);
-    }
-    else if (jl_is_vararg(t)) {
-        jl_vararg_t *vm = (jl_vararg_t *)t;
-        if (vm->T) {
-            jl_value_t *b = find_var_body(vm->T, v);
-            if (b) return b;
-            if (vm->N) {
-                return find_var_body(vm->N, v);
-            }
-        }
-    }
-    else if (jl_is_datatype(t)) {
-        size_t i;
-        for (i=0; i < jl_nparams(t); i++) {
-            jl_value_t *b = find_var_body(jl_tparam(t, i), v);
-            if (b)
-                return b;
-        }
-    }
-    return NULL;
+    return ua;
 }
 ```
 -/
-def findVarBody (n : Nat) (t v : Val) : CM (Option Val) := do
-  match n with
-  | 0 => outOfBudget
-  | n + 1 =>
-    match t with
-    | .unionall id _ lb ub body =>
-      if some id == v.tvId then return some body
-      if let some b ← findVarBody n lb v then return some b
-      if let some b ← findVarBody n ub v then return some b
-      findVarBody n body v
-    | .union a b =>
-      if let some r ← findVarBody n a v then return some r
-      findVarBody n b v
-    | .vararg (some t) N =>
-      if let some b ← findVarBody n t v then return some b
-      match N with | some N => findVarBody n N v | none => return none
-    | .datatype _ ps =>
-      for p in ps do
-        if let some b ← findVarBody n p v then return some b
-      return none
-    | _ => return none
+def findVarUnionall (t v : Val) : Option Val :=
+  match t with
+  | .unionall id _ _ _ body =>
+    match findVarUnionall body v with
+    | some ua => some ua
+    | none => if some id == v.tvId then some t else none
+  | _ => none
 
 /-- `typeeq_splittable`.
 
-Julia source: src/subtype.c:2571-2608 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2586-2623 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_splittable(jl_value_t *p, typeeq_varctx_t *env) JL_NOTSAFEPOINT
 {
@@ -1928,7 +1890,7 @@ def typeeqSplittable (n : Nat) (T : Types) (p : Val) (env : TypeeqVarctx) : CM B
 
 /-- `typeeq_bottomable`.
 
-Julia source: src/subtype.c:2614-2645 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2629-2660 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_bottomable(jl_value_t *p, typeeq_varctx_t *env) JL_NOTSAFEPOINT
 {
@@ -1986,7 +1948,7 @@ def typeeqBottomable (n : Nat) (p : Val) (env : TypeeqVarctx) : CM Bool := do
 
 /-- `typeeq_union_arms_stable`.
 
-Julia source: src/subtype.c:2651-2657 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2666-2672 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_union_arms_stable(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -2009,7 +1971,7 @@ def typeeqUnionArmsStable (n : Nat) (t : Val) : CM Bool := do
 
 /-- `typeeq_all_tuplish`.
 
-Julia source: src/subtype.c:2662-2670 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2677-2685 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_all_tuplish(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -2034,7 +1996,7 @@ def typeeqAllTuplish (n : Nat) (t : Val) : CM Bool := do
 
 /-- `typeeq_kind_mask1`.
 
-Julia source: src/subtype.c:2672-2797 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2687-2812 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_kind_mask1(jl_value_t *t, typeeq_varctx_t *env) JL_NOTSAFEPOINT
 {
@@ -2230,7 +2192,7 @@ def typeeqKindMask1 (n : Nat) (T : Types) (t : Val) (env : TypeeqVarctx) : CM Na
 
 /-- `typeeq_kind_mask`.
 
-Julia source: src/subtype.c:2802-2807 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2817-2822 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_kind_mask(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -2246,7 +2208,7 @@ def typeeqKindMask (n : Nat) (T : Types) (t : Val) : CM Nat := do
 
 /-- `typeeq_kind_datatype`.
 
-Julia source: src/subtype.c:2829-2840 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2844-2855 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_datatype_t *typeeq_kind_datatype(int bit) JL_NOTSAFEPOINT
 {
@@ -2274,7 +2236,7 @@ def typeeqKindDatatype (bit : Nat) : CM Val :=
 
 /-- `typeeq_collect_closed_components`, capped at 32 in its only subtyping caller.
 
-Julia source: src/subtype.c:2890-2899 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2905-2914 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void typeeq_collect_closed_components(jl_value_t *y, jl_value_t **out, size_t *n, size_t cap) JL_NOTSAFEPOINT
 {
@@ -2300,7 +2262,7 @@ def typeeqCollectClosedComponents (n : Nat) (y : Val) (acc : Array Val) (cap : N
 
 /-- `union_has_kind_component`.
 
-Julia source: src/subtype.c:2934-2940 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2949-2955 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int union_has_kind_component(jl_value_t *y) JL_NOTSAFEPOINT
 {
@@ -2323,7 +2285,7 @@ def unionHasKindComponent (n : Nat) (y : Val) : CM Bool := do
 
 /-- `typeeq_vars_bound_in_env`.
 
-Julia source: src/subtype.c:2950-2976 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2965-2991 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 typedef struct {
     jl_stenv_t *e;
@@ -2366,7 +2328,7 @@ def typeeqVarsBoundInEnv (t : Val) (wenv : TypeeqVarctx) : STM Bool := do
 
 /-- `typeeq_is_dangling_key`.
 
-Julia source: src/subtype.c:2980-2983 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2995-2998 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_is_dangling_key(jl_value_t *t, jl_stenv_t *e, typeeq_varctx_t *wenv) JL_NOTSAFEPOINT
 {
@@ -2380,7 +2342,7 @@ def typeeqIsDanglingKey (t : Val) (wenv : TypeeqVarctx) : STM Bool := do
 
 /-- `widen_pinned_Type`.
 
-Julia source: src/subtype.c:1526-1538 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1525-1537 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *widen_pinned_Type(jl_value_t *t JL_PROPAGATES_ROOT, jl_stenv_t *e, typeeq_varctx_t *wenv) JL_NOTSAFEPOINT
 {
@@ -2408,7 +2370,7 @@ def widenPinnedType (t : Val) (wenv : TypeeqVarctx) : STM (Option Val) := do
 
 /-- `pins_typeof_static`.
 
-Julia source: src/subtype.c:1634-1665 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1633-1664 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int pins_typeof_static(jl_tvar_t *v, jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -2467,7 +2429,7 @@ def pinsTypeofStatic (n : Nat) (T : Types) (v t : Val) : CM Bool := do
 
 /-- `constrains_param_static`.
 
-Julia source: src/subtype.c:1675-1738 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1674-1737 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, int covariant) JL_NOTSAFEPOINT
 {
@@ -2569,7 +2531,7 @@ def constrainsParamStatic (n : Nat) (T : Types) (var typ : Val) (covariant : Boo
 
 /-- `mark_required_tuple_element`.
 
-Julia source: src/subtype.c:1740-1749 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1739-1748 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void mark_required_tuple_element(jl_stenv_t *e, jl_value_t *rhs) JL_NOTSAFEPOINT
 {
@@ -2593,7 +2555,7 @@ def markRequiredTupleElement (n : Nat) (T : Types) (rhs : Val) : STM Unit := do
 
 /-- `env_unchanged`.
 
-Julia source: src/subtype.c:1065-1096 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1064-1095 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
 {
@@ -2644,7 +2606,7 @@ def envUnchanged (n : Nat) (T : Types) (se : SavedEnv) : STM Bool := do
 
 /-- `jl_datatype_compute_super`: instantiate the declared supertype over wrapper variables.
 
-Julia source: src/jltypes.c:4169-4233 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/jltypes.c:4169-4233 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_datatype_t *jl_datatype_compute_super(jl_datatype_t *ndt JL_PROPAGATES_ROOT)
 {
@@ -2728,7 +2690,7 @@ def superOf (n : Nat) (T : Types) (ops : Ops) (dt : Val) : CM Val := do
 /-- `jl_typename_super(dt->name)`: the declared supertype, over the wrapper's variables. Only its
 type names are meaningful. `NULL` (a definition in progress) is not modelled.
 
-Julia source: src/julia_internal.h:1061-1069 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/julia_internal.h:1061-1069 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // The supertype declared for the wrapper of `tn`, which has the same type-name as the
 // supertype of every instantiation of `tn`, but is set at definition and never deferred:
@@ -2749,7 +2711,7 @@ def typenameSuper (T : Types) (dt : Val) : CM Val := do
 
 /-- `super_named`; `super` is `jl_typename_super` when `names`, else `jl_get_super`.
 
-Julia source: src/subtype.c:809-821 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:808-820 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // the supertype of `dt` named `name`, or `Any`; NULL if a definition is in
 // progress. A lazy supertype is computed, so the answer does not depend on
@@ -2769,7 +2731,8 @@ static jl_datatype_t *super_named(jl_datatype_t *dt JL_PROPAGATES_ROOT, jl_typen
 def superNamed (n : Nat) (super : Val → CM Val) (dt : Val) (name : Option String) : CM Val := do
   let mut dt := dt
   let mut steps := n
-  while dt != anyType && dt.name? != name do
+  for _ in [0:n + 1] do
+    if !(dt != anyType && dt.name? != name) then break
     if steps == 0 then outOfBudget
     steps := steps - 1
     dt ← super dt
@@ -2782,7 +2745,7 @@ def Val.tvUbChain : Val → Val
 
 /-- `params_never_equal`.
 
-Julia source: src/subtype.c:823-845 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:822-844 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // Whether the type parameters `x` and `y` (in the same invariant position) can never be
 // equal, as their bounds (a typevar's upper bound) have unrelated typenames.
@@ -2822,18 +2785,18 @@ def paramsNeverEqual (n : Nat) (T : Types) (x y : Val) : CM Bool := do
   if (← superNamed n (typenameSuper T) x y.name?) != anyType then return false
   return (← superNamed n (typenameSuper T) y x.name?) == anyType
 
-/-- `has_next_union_state(e, R)` (`src/subtype.c:320`). -/
+/-- `has_next_union_state(e, R)` (`src/subtype.c:319`). -/
 def hasNextUnionState (R : Bool) : STM Bool := do
   let st ← unionState R
   return st.more != 0
 
-/-- `flip_offset(e)` (`src/subtype.c:592`). -/
+/-- `flip_offset(e)` (`src/subtype.c:591`). -/
 def flipOffset : STM Unit :=
   modify fun e => { e with Loffset := -e.Loffset }
 
 /-- `flip_vars`
 
-Julia source: src/subtype.c:5884-5891 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5871-5878 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void flip_vars(jl_stenv_t *e)
 {
@@ -2851,7 +2814,7 @@ def flipVars : STM Unit :=
 /-- `wrap_tvar_env(tvar, constrained)`: in `Val`, represented by the `TypeVar` value `tvar`
 (matching `_jl_instantiate_type_in_env`'s unwrapping of `svec(tvar, constrained)`).
 
-Julia source: src/subtype.c:1624-1627 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1623-1626 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *wrap_tvar_env(jl_value_t *tvar, int constrained) JL_CANSAFEPOINT
 {
@@ -2865,7 +2828,7 @@ def wrapTvarEnv (tvar : Val) (_constrained : Bool) : Val :=
 
 /-- `jl_is_not_broken_subtype`
 
-Julia source: src/subtype.c:4283-4288 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4270-4275 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_is_not_broken_subtype(jl_value_t *a, jl_value_t *b)
 {
@@ -2881,7 +2844,7 @@ def jlIsNotBrokenSubtype (a b : Val) : Bool :=
 /-- `jl_has_intersect_type_not_kind`: return `true` if `t` may meet a type object by its identity
 (a `TypeEq{...}` or `TypeEgal{...}` component), rather than only through a kind it contains in full.
 
-Julia source: src/subtype.c:4327-4341 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4314-4328 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int jl_has_intersect_type_not_kind(jl_value_t *t)
 {
@@ -2918,7 +2881,7 @@ def jlHasIntersectTypeNotKind (n : Nat) (t : Val) : CM Bool :=
     return false
 
 
-/-- `jl_is_dispatch_tupletype` (`src/julia.h:2136-2139`, `src/jltypes.c:2779-2803`). -/
+/-- `jl_is_dispatch_tupletype` (`src/julia.h:2147-2150`, `src/jltypes.c:2779-2803`). -/
 def jlIsDispatchTupletype (T : Types) (v : Val) : CM Bool := do
   match v with
   | .datatype name ps =>
@@ -2943,7 +2906,7 @@ def jlIsDispatchTupletype (T : Types) (v : Val) : CM Bool := do
 
 /-- `set_var_to_const`: set a variable at binding index `bb` to a non-type constant.
 
-Julia source: src/subtype.c:4511-4538 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4498-4525 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *set_var_to_const(jl_varbinding_t *bb, jl_value_t *v JL_MAYBE_UNROOTED, jl_stenv_t *e, int R) JL_CANSAFEPOINT
 {
@@ -3002,7 +2965,7 @@ def setVarToConst (n : Nat) (T : Types) (bb : Nat) (v : Val) (R : Bool) : STM Va
 
 /-- `bound_var_below`
 
-Julia source: src/subtype.c:4540-4569 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4527-4556 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *bound_var_below(jl_tvar_t *tv, jl_varbinding_t *bb, jl_stenv_t *e, int R) JL_CANSAFEPOINT {
     if (!bb)
@@ -3061,7 +3024,7 @@ def boundVarBelow (tv : Val) (bb : Option Nat) (R : Bool) : STM Val := do
 
 /-- `compareto_var`
 
-Julia source: src/subtype.c:5987-6003 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5974-5990 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int compareto_var(jl_value_t *x, jl_tvar_t *y, jl_stenv_t *e, int cmp) JL_NOTSAFEPOINT
 {
@@ -3107,7 +3070,7 @@ def comparetoVar (n : Nat) (x y : Val) (cmp : Int) : STM Bool :=
 
 /-- `subtype_by_bounds`: check whether the environment already asserts `x <: y` via recorded bounds.
 
-Julia source: src/subtype.c:6008-6013 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5995-6000 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_by_bounds(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -3126,7 +3089,7 @@ def subtypeByBounds (n : Nat) (x y : Val) : STM Bool := do
 
 /-- `try_subtype_by_bounds`: similar to `subtype_by_bounds`, used to avoid stack-overflow caused by circular constraints.
 
-Julia source: src/subtype.c:4574-4595 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4561-4582 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int try_subtype_by_bounds(jl_value_t *a, jl_value_t *b, jl_stenv_t *e)
 {
@@ -3186,7 +3149,7 @@ def trySubtypeByBounds (n : Nat) (T : Types) (a b : Val) : STM Bool :=
 
 /-- `_reachable_var`: see if var `y` is reachable from `x` via bounds; used to avoid cycles.
 
-Julia source: src/subtype.c:4677-4700 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4664-4687 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int _reachable_var(jl_value_t *x, jl_tvar_t *y, jl_stenv_t *e, jl_typeenv_t *log) JL_NOTSAFEPOINT
 {
@@ -3246,7 +3209,7 @@ def reachableVar_ (n : Nat) (x y : Val) (log : List Nat) : STM Bool :=
 
 /-- `reachable_var`
 
-Julia source: src/subtype.c:4702-4705 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4689-4692 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int reachable_var(jl_value_t *x, jl_tvar_t *y, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -3259,7 +3222,7 @@ def reachableVar (n : Nat) (x y : Val) : STM Bool :=
 
 /-- `set_bound`
 
-Julia source: src/subtype.c:4625-4630 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4612-4617 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void set_bound(jl_value_t **bound, jl_value_t *val, jl_tvar_t *v, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -3281,7 +3244,7 @@ def setBoundUb (n : Nat) (idx : Nat) (val v : Val) : STM Unit := do
 
 /-- `check_unsat_bound`: check whether setting `v == t` implies `v == SomeType{v}`, which is unsatisfiable.
 
-Julia source: src/subtype.c:4708-4720 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4695-4707 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int check_unsat_bound(jl_value_t *t, jl_tvar_t *v, jl_stenv_t *e) JL_NOTSAFEPOINT
 {
@@ -3311,7 +3274,7 @@ def checkUnsatBound (t v : Val) : STM Bool := do
 
 /-- `always_occurs_cov`
 
-Julia source: src/subtype.c:5425-5456 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5412-5443 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int always_occurs_cov(jl_value_t *v, jl_tvar_t *var, jl_param_pos_t param) JL_NOTSAFEPOINT
 {
@@ -3378,7 +3341,7 @@ def alwaysOccursCov (n : Nat) (v var : Val) (param : ParamPos) : CM Bool :=
 
 /-- `never_occurs_in_inside_ub`
 
-Julia source: src/subtype.c:5458-5478 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5445-5465 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // does `var` occur in the upper bound of a binder nested in `v`?
 static int var_occurs_in_inner_ub_visit(jl_value_t *v, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
@@ -3414,7 +3377,7 @@ def neverOccursInInsideUb (v var : Val) : Bool :=
 
 /-- `unionall_always_cov`; the memo is not modelled.
 
-Julia source: src/subtype.c:5480-5493 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5467-5480 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // Setting constraintkind=1 for a covariant var is valid when it always occurs
 // covariantly and never in a triangular position (inside an inner binder's
@@ -3438,7 +3401,7 @@ def unionallAlwaysCov (n : Nat) (body var : Val) (param : ParamPos) : CM Bool :=
 
 /-- `snapshot_env_extra`: whether each variable is concrete, and how many inner variables it has.
 
-Julia source: src/subtype.c:5495-5504 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5482-5491 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // Record what `restore_env` does not reset: whether each variable is concrete,
 // and how many inner variables it has.
@@ -3458,7 +3421,7 @@ def snapshotEnvExtra : STM (Array (Bool × Nat)) := do
 /-- `env_unchanged_since`. C compares bounds by pointer. A bound rebuilt as an equal object counts
 as changed there and not here, which only decides whether the same pass is repeated.
 
-Julia source: src/subtype.c:5506-5525 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5493-5512 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // Whether every variable in `e` has the bounds `se` saved and is otherwise as
 // `snapshot_env_extra` found it.
@@ -3493,7 +3456,7 @@ def envUnchangedSince (se : SavedEnv) (extra : Array (Bool × Nat)) : STM Bool :
 
 /-- `has_typevar_via_env`
 
-Julia source: src/subtype.c:6100-6115 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6087-6102 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int has_typevar_via_env(jl_value_t *x, jl_tvar_t *t, jl_stenv_t *e)
 {
@@ -3526,7 +3489,7 @@ def hasTypevarViaEnv (x t : Val) : STM Bool := do
 
 /-- `var_always_occurs_as_parameter`: check if a type variable always occurs as a parameter in a datatype.
 
-Julia source: src/subtype.c:6118-6144 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6105-6131 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int var_always_occurs_as_parameter(jl_value_t *t, jl_tvar_t *var, int param) JL_NOTSAFEPOINT
 {
@@ -3597,7 +3560,7 @@ structure IVarEntry where
 
 /-- `has_typevar_via_flatten_env`
 
-Julia source: src/subtype.c:4951-4993 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4938-4980 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int has_typevar_via_flatten_env(jl_value_t *x, jl_tvar_t *t, jl_ivarbinding_t *allvars, int8_t *checked) JL_NOTSAFEPOINT
 {
@@ -3698,7 +3661,7 @@ def hasTypevarViaFlattenEnv (n : Nat) (x t : Val) (allvars : Array IVarEntry)
 
 /-- `jl_outer_unionall_vars`
 
-Julia source: src/subtype.c:6666-6678 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6652-6664 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_svec_t *jl_outer_unionall_vars(jl_value_t *u)
 {
@@ -3726,7 +3689,7 @@ def jlOuterUnionallVars (n : Nat) (u : Val) : CM (List Val) := do
 
 /-- `might_intersect_concrete`
 
-Julia source: src/subtype.c:6759-6786 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6745-6772 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int might_intersect_concrete(jl_value_t *a) JL_NOTSAFEPOINT
 {
@@ -3785,10 +3748,49 @@ def mightIntersectConcrete (n : Nat) (a : Val) : CM Bool :=
             return true
     return false
 
+/-- Is the error `e` a limit of the model, and not a Julia exception? -/
+def isModelFailure (e : String) : Bool :=
+  e == "recursion budget exhausted" || e.startsWith "no recorded layout for concrete type " ||
+    e.startsWith "unknown type name " || e.startsWith "unrepresentable: " ||
+    e.startsWith "unreachable"
+
+/-- `substitute_bound`. The second result is the new `*val`.
+
+A failure of the model itself is not a Julia exception, so it is thrown again.
+
+Julia source: src/subtype.c:1967-1981 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+// Replace `var` in the bound `t` by `*val`. If that makes an invalid type, `*val` becomes a new variable.
+static jl_value_t *substitute_bound(jl_value_t *t, jl_tvar_t *var, jl_value_t **val JL_REQUIRE_ROOTED_SLOT,
+                                    jl_varbinding_t *outermost) JL_CANSAFEPOINT
+{
+    jl_value_t *res = NULL;
+    JL_TRY {
+        res = jl_substitute_var(t, var, *val);
+    }
+    JL_CATCH {
+        *val = (jl_value_t*)jl_new_typevar(var->name, *val, *val);
+        push_innervar(outermost, *val);
+        res = jl_substitute_var(t, var, *val);
+    }
+    return res;
+}
+```
+-/
+def substituteBound (n : Nat) (T : Types) (ops : Ops) (t var val : Val) (outermost : Nat) :
+    STM (Val × Val) := do
+  let res? ← (try return some (← substituteVar n T ops t var val)
+    catch e => if isModelFailure e then throw e else return none : CM (Option Val))
+  if let some res := res? then return (res, val)
+  let .typevar _ nm _ _ := var | throw "substitute_bound: not a TypeVar"
+  let nv ← newTypevar nm val val
+  pushInnervar outermost nv
+  return (← substituteVar n T ops t var nv, nv)
+
 mutual
 /-- `obviously_unequal`.
 
-Julia source: src/subtype.c:675-751 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:674-750 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int obviously_unequal(jl_value_t *a, jl_value_t *b) JL_NOTSAFEPOINT
 {
@@ -3914,7 +3916,7 @@ termination_by structural n
 
 /-- `datatype_may_contain_types`.
 
-Julia source: src/subtype.c:795-807 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:794-806 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int datatype_may_contain_types(jl_datatype_t *d) JL_NOTSAFEPOINT
 {
@@ -3944,7 +3946,7 @@ termination_by structural n
 
 /-- `obviously_disjoint_`.
 
-Julia source: src/subtype.c:847-968 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:846-967 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 // `covariant`: `a` and `b` are compared as sets of values (not as invariant parameters),
 // so a typevar admits only the values of its upper bound
@@ -4145,7 +4147,7 @@ termination_by structural n
 
 /-- `obviously_disjoint`.
 
-Julia source: src/subtype.c:970-973 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:969-972 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int obviously_disjoint(jl_value_t *a, jl_value_t *b, int specificity) JL_CANSAFEPOINT
 {
@@ -4161,7 +4163,7 @@ termination_by structural n
 
 /-- `simple_join`.
 
-Julia source: src/subtype.c:976-1000 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:975-999 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *simple_join(jl_value_t *a, jl_value_t *b) JL_CANSAFEPOINT
 {
@@ -4209,7 +4211,7 @@ termination_by structural n
 
 /-- `simple_meet`.
 
-Julia source: src/subtype.c:1005-1032 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1004-1031 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *simple_meet(jl_value_t *a, jl_value_t *b, int overesi) JL_CANSAFEPOINT
 {
@@ -4261,7 +4263,7 @@ termination_by structural n
 
 /-- `widen_intersect`.
 
-Julia source: src/subtype.c:1041-1052 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1040-1051 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *widen_intersect(jl_value_t *t) JL_CANSAFEPOINT
 {
@@ -4292,7 +4294,7 @@ termination_by structural n
 
 /-- `typeeq_kind_le`.
 
-Julia source: src/subtype.c:2811-2822 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2826-2837 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_kind_le(jl_datatype_t *k, jl_value_t *y) JL_NOTSAFEPOINT
 {
@@ -4321,7 +4323,7 @@ termination_by structural n
 
 /-- `typeeq_mask_le`.
 
-Julia source: src/subtype.c:2865-2874 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2880-2889 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_mask_le(int mask, jl_value_t *y) JL_NOTSAFEPOINT
 {
@@ -4348,7 +4350,7 @@ termination_by structural n
 
 /-- `typeeq_unpin_tvar`.
 
-Julia source: src/subtype.c:2849-2862 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2864-2877 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *typeeq_unpin_tvar(jl_value_t *tp0 JL_PROPAGATES_ROOT) JL_CANSAFEPOINT
 {
@@ -4381,7 +4383,7 @@ termination_by structural n
 
 /-- `typeeq_subtype_kind_cover`.
 
-Julia source: src/subtype.c:2908-2930 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2923-2945 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_subtype_kind_cover(jl_value_t *tp0, jl_value_t *y) JL_CANSAFEPOINT
 {
@@ -4424,7 +4426,7 @@ termination_by structural n
 
 /-- `widen_Type_if_concrete`.
 
-Julia source: src/subtype.c:1547-1572 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1546-1571 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *widen_Type_if_concrete(jl_value_t *t JL_PROPAGATES_ROOT, jl_stenv_t *e, typeeq_varctx_t *wenv, int existential) JL_NOTSAFEPOINT
 {
@@ -4478,7 +4480,7 @@ termination_by structural n
 
 /-- `unalias_unionall`.
 
-Julia source: src/subtype.c:1775-1803 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1774-1802 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_unionall_t *unalias_unionall(jl_unionall_t *u, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -4529,7 +4531,7 @@ termination_by structural n
 
 /-- `typeeq_mask_meets`: does some kind in `mask` lie in `y`? (`Type{T} ∩ y` nonemptiness).
 
-Julia source: src/subtype.c:2877-2886 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2892-2901 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int typeeq_mask_meets(int mask, jl_value_t *y) JL_NOTSAFEPOINT
 {
@@ -4557,7 +4559,7 @@ termination_by structural n
 
 /-- `merge_env`
 
-Julia source: src/subtype.c:6477-6561 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6464-6548 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int count) JL_CANSAFEPOINT
 {
@@ -4703,7 +4705,7 @@ termination_by structural n
 
 /-- `omit_bad_union`
 
-Julia source: src/subtype.c:4897-4948 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4884-4935 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *omit_bad_union(jl_value_t *u, jl_tvar_t *t) JL_CANSAFEPOINT
 {
@@ -4797,7 +4799,7 @@ termination_by structural n
 
 /-- `finish_unionall`
 
-Julia source: src/subtype.c:4996-5344 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4983-5331 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbinding_t *vb, jl_unionall_t *u, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5295,7 +5297,8 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
     if icount > 0 then
       let mut i1 : Nat := 0
       let mut sortSteps := n
-      while i1 < allvars.size do
+      for _ in [0:n + 1] do
+        if !(i1 < allvars.size) then break
         if sortSteps == 0 then outOfBudget
         sortSteps := sortSteps - 1
         let ib1 := allvars[i1]!
@@ -5353,8 +5356,9 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
     let mut pos : Nat := 0
     for envIdx in [0:envVars.size] do
       let mut groupInners : Array Val := #[]
-      while pos < allvars.size && allvars[pos]!.rootIdx == some envIdx &&
-          allvars[pos]!.var.tvId != allvars[pos]!.rootVar.tvId do
+      for _ in [0:allvars.size + 1] do
+        if !(pos < allvars.size && allvars[pos]!.rootIdx == some envIdx &&
+          allvars[pos]!.var.tvId != allvars[pos]!.rootVar.tvId) then break
         groupInners := groupInners.push allvars[pos]!.var
         pos := pos + 1
       let revInners := groupInners.reverse
@@ -5375,7 +5379,8 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
               pure (some arrIdx)
         changeBinding envIdx fun b => { b with lb := rootEntry.lb, ub := rootEntry.ub, innervars := newPtr }
     let mut vbGroupInners : Array Val := #[]
-    while pos < allvars.size do
+    for _ in [0:allvars.size + 1] do
+      if !(pos < allvars.size) then break
       vbGroupInners := vbGroupInners.push allvars[pos]!.var
       pos := pos + 1
     let vbFinalInners := vbGroupInners.reverse
@@ -5384,7 +5389,8 @@ def finishUnionall (n : Nat) (T : Types) (res0 : Val) (vb0 : VarBinding) : STM V
       if let some vv := varval then
         let mut res? ← substituteVarNothrow n T (subOps n T) res vb.var vv 2
         let mut simpSteps := n
-        while res?.isSome do
+        for _ in [0:n + 1] do
+          if !(res?.isSome) then break
           if simpSteps == 0 then outOfBudget
           simpSteps := simpSteps - 1
           let some r := res? | break
@@ -5412,7 +5418,7 @@ termination_by structural n
 
 /-- `widen_Type_to_union`: map `Type{X}` to kind type over union only if the widened kind satisfies `bound`.
 
-Julia source: src/subtype.c:1578-1616 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1577-1615 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *widen_Type_to_union(jl_value_t *t, jl_value_t *bound, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5479,7 +5485,7 @@ termination_by structural n
 
 /-- `try_subtype_in_env_existential`
 
-Julia source: src/subtype.c:4599-4609 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4586-4596 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int try_subtype_in_env_existential(jl_value_t *a, jl_value_t *b, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5508,7 +5514,7 @@ termination_by structural n
 
 /-- `try_subtype_in_env_nonexistential`
 
-Julia source: src/subtype.c:4613-4623 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4600-4610 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int try_subtype_in_env_nonexistential(jl_value_t *a, jl_value_t *b, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5537,7 +5543,7 @@ termination_by structural n
 
 /-- `subtype_in_env_existential`: subtype, treating all vars as existential.
 
-Julia source: src/subtype.c:4633-4652 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4620-4639 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_in_env_existential(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5578,7 +5584,7 @@ termination_by structural n
 
 /-- `subtype_in_env_nonexistential`: subtype, treating all vars as nonexistential.
 
-Julia source: src/subtype.c:4655-4674 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4642-4661 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_in_env_nonexistential(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5617,9 +5623,9 @@ def subtypeInEnvNonexistential (n : Nat) (T : Types) (x y : Val) : STM Bool :=
     return issub
 termination_by structural n
 
-/-- `subtype_in_env` preserving `e.intersection` (`src/subtype.c:4172-4188`).
+/-- `subtype_in_env` preserving `e.intersection` (`src/subtype.c:4159-4175`).
 
-Julia source: src/subtype.c:4172-4188 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4159-4175 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5661,9 +5667,9 @@ def subtypeInEnv (n : Nat) (T : Types) (x y : Val) : STM Bool :=
     return ans
 termination_by structural n
 
-/-- `forall_exists_subtype` with intersection branches enabled (`src/subtype.c:3621-3642`).
+/-- `forall_exists_subtype` with intersection branches enabled (`src/subtype.c:3636-3657`).
 
-Julia source: src/subtype.c:3621-3642 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3636-3657 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
 {
@@ -5703,9 +5709,9 @@ def forallExistsSubtype (n : Nat) (T : Types) (x y : Val) (param : ParamPos) : S
     outOfBudget
 termination_by structural n
 
-/-- `exists_subtype` with intersection branches enabled (`src/subtype.c:3597-3619`).
+/-- `exists_subtype` with intersection branches enabled (`src/subtype.c:3612-3634`).
 
-Julia source: src/subtype.c:3597-3619 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3612-3634 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savedenv_t *se, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -5750,9 +5756,9 @@ def existsSubtype (n : Nat) (T : Types) (x y : Val) (se : SavedEnv) (param : Par
     outOfBudget
 termination_by structural n
 
-/-- `subtype_ccheck` with intersection branches enabled (`src/subtype.c:1102-1153`).
+/-- `subtype_ccheck` with intersection branches enabled (`src/subtype.c:1101-1152`).
 
-Julia source: src/subtype.c:1102-1153 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1101-1152 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_ccheck(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5832,9 +5838,9 @@ def subtypeCcheck (n : Nat) (T : Types) (x y : Val) : STM Bool :=
     return sub
 termination_by structural n
 
-/-- `subtype_left_var` with intersection branches enabled (`src/subtype.c:1155-1170`).
+/-- `subtype_left_var` with intersection branches enabled (`src/subtype.c:1154-1169`).
 
-Julia source: src/subtype.c:1155-1170 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1154-1169 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_left_var(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -5867,9 +5873,9 @@ def subtypeLeftVar (n : Nat) (T : Types) (x y : Val) (param : ParamPos) : STM Bo
     subtype n T x y param
 termination_by structural n
 
-/-- `var_lt` including `e.intersection` branches (`src/subtype.c:1339-1388`).
+/-- `var_lt` including `e.intersection` branches (`src/subtype.c:1338-1387`).
 
-Julia source: src/subtype.c:1339-1388 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1338-1387 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t param, jl_varbinding_t *bb, int innervar) JL_CANSAFEPOINT
 {
@@ -5958,9 +5964,9 @@ def varLt (n : Nat) (T : Types) (b a : Val) (param : ParamPos) (bb : Option Nat)
     return true
 termination_by structural n
 
-/-- `var_gt` including `e.intersection` branches (`src/subtype.c:1391-1449`).
+/-- `var_gt` including `e.intersection` branches (`src/subtype.c:1390-1448`).
 
-Julia source: src/subtype.c:1391-1449 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1390-1448 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t param, jl_varbinding_t *bb, int innervar) JL_CANSAFEPOINT
 {
@@ -6068,9 +6074,9 @@ def varGt (n : Nat) (T : Types) (b a : Val) (param : ParamPos) (bb : Option Nat)
     return true
 termination_by structural n
 
-/-- `subtype_var` including `e.intersection` branches (`src/subtype.c:1451-1474`).
+/-- `subtype_var` including `e.intersection` branches (`src/subtype.c:1450-1473`).
 
-Julia source: src/subtype.c:1451-1474 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1450-1473 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int R, jl_param_pos_t param, jl_varbinding_t *bb, int innervar) JL_CANSAFEPOINT
 {
@@ -6122,9 +6128,9 @@ def subtypeVar (n : Nat) (T : Types) (b a : Val) (R : Bool) (param : ParamPos) (
     if R then varGt n T b a param bb innervar else varLt n T b a param bb innervar
 termination_by structural n
 
-/-- `subtype_unionall` including `e.intersection` branches (`src/subtype.c:1968-2188`).
+/-- `subtype_unionall` including `e.intersection` branches (`src/subtype.c:1983-2203`).
 
-Julia source: src/subtype.c:1968-2188 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:1983-2203 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -6258,9 +6264,9 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                     push_innervar(outermost, new_tvar);
             }
             if (ub_has_var)
-                btemp->ub = jl_substitute_var(btemp->ub, old_tvar, (jl_value_t*)new_tvar);
+                btemp->ub = substitute_bound(btemp->ub, old_tvar, &new_tvar, outermost);
             if (lb_has_var)
-                btemp->lb = jl_substitute_var(btemp->lb, old_tvar, (jl_value_t*)new_tvar);
+                btemp->lb = substitute_bound(btemp->lb, old_tvar, &new_tvar, outermost);
         }
 
         if (new_tvar && btemp->innervars != NULL) {
@@ -6273,12 +6279,12 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                 JL_GC_PUSH2(&lb, &ub);
                 if (jl_has_typevar(ivar->lb, old_tvar)) {
                     lb = ivar->lb;
-                    lb = jl_substitute_var(lb, old_tvar, (jl_value_t*)new_tvar);
+                    lb = substitute_bound(lb, old_tvar, &new_tvar, outermost);
                     jl_gc_write((jl_value_t*)ivar, ivar->lb, jl_value_t, lb);
                 }
                 if (jl_has_typevar(ivar->ub, old_tvar)) {
                     ub = ivar->ub;
-                    ub = jl_substitute_var(ub, old_tvar, (jl_value_t*)new_tvar);
+                    ub = substitute_bound(ub, old_tvar, &new_tvar, outermost);
                     jl_gc_write((jl_value_t*)ivar, ivar->ub, jl_value_t, ub);
                 }
                 JL_GC_POP();
@@ -6404,30 +6410,40 @@ def subtypeUnionall (n : Nat) (T : Types) (t u : Val) (R : Bool) (param : ParamP
           let nv ← newTypevar nm vb.lb vb.ub
           newTvar := some nv
           if i > 0 then pushInnervar 0 nv
-        let some nv := newTvar | throw "unreachable: new_tvar is NULL"
+        let some nv0 := newTvar | throw "unreachable: new_tvar is NULL"
+        let mut nv := nv0
         if ubHasVar then
           let ub0 ← resolveVal n (← getBinding j).ub
-          let ub ← substituteVar n T (subOps n T) ub0 vb.var nv
+          let (ub, nv') ← substituteBound n T (subOps n T) ub0 vb.var nv 0
+          nv := nv'
           changeBinding j fun b => { b with ub := ub }
         if lbHasVar then
           let lb0 ← resolveVal n (← getBinding j).lb
-          let lb ← substituteVar n T (subOps n T) lb0 vb.var nv
+          let (lb, nv') ← substituteBound n T (subOps n T) lb0 vb.var nv 0
+          nv := nv'
           changeBinding j fun b => { b with lb := lb }
-      if let some nv := newTvar then
+        newTvar := some nv
+      if let some nv0 := newTvar then
+        let mut nv := nv0
         let inners ← innerVars (← getBinding j)
         for ivar in inners do
           let ivar ← resolveVal n ivar
           let .typevar id nm ilb iub := ivar | throw "innervars: not a TypeVar"
-          let lb ← if ilb.hasTypevar vb.var then substituteVar n T (subOps n T) ilb vb.var nv else pure ilb
-          let ub ← if iub.hasTypevar vb.var then substituteVar n T (subOps n T) iub vb.var nv else pure iub
+          let mut lb := ilb
+          let mut ub := iub
+          if ilb.hasTypevar vb.var then
+            (lb, nv) ← substituteBound n T (subOps n T) ilb vb.var nv 0
+          if iub.hasTypevar vb.var then
+            (ub, nv) ← substituteBound n T (subOps n T) iub vb.var nv 0
+          newTvar := some nv
           if lb != ilb || ub != iub then
             modify fun e => { e with typevars := (id, .typevar id nm lb ub) :: e.typevars }
     return ans
 termination_by structural n
 
-/-- `check_vararg_length` with intersection branches enabled (`src/subtype.c:2191-2206`).
+/-- `check_vararg_length` with intersection branches enabled (`src/subtype.c:2206-2221`).
 
-Julia source: src/subtype.c:2191-2206 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2206-2221 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int check_vararg_length(jl_value_t *v, ssize_t n, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -6460,9 +6476,9 @@ def checkVarargLength (n : Nat) (T : Types) (v : Val) (len : Int) : STM Bool :=
     return true
 termination_by structural n
 
-/-- `subtype_tuple_varargs` with intersection branches enabled (`src/subtype.c:2210-2361`).
+/-- `subtype_tuple_varargs` with intersection branches enabled (`src/subtype.c:2225-2376`).
 
-Julia source: src/subtype.c:2210-2361 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2225-2376 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_tuple_varargs(
     jl_vararg_t *vtx, jl_vararg_t *vty,
@@ -6708,9 +6724,9 @@ def subtypeTupleVarargs (n : Nat) (T : Types) (vtx vty : Val) (lastx lasty : Opt
     return ans
 termination_by structural n
 
-/-- `subtype_tuple_tail` with intersection branches enabled (`src/subtype.c:2363-2461`).
+/-- `subtype_tuple_tail` with intersection branches enabled (`src/subtype.c:2378-2476`).
 
-Julia source: src/subtype.c:2363-2461 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2378-2476 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_tuple_tail(jl_datatype_t *xd, jl_datatype_t *yd, int8_t R, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -6880,9 +6896,9 @@ def subtypeTupleTail (n : Nat) (T : Types) (xd yd : Val) (_R : Bool) (param : Pa
     return true
 termination_by structural n
 
-/-- `subtype_tuple` with intersection branches enabled (`src/subtype.c:2463-2525`).
+/-- `subtype_tuple` with intersection branches enabled (`src/subtype.c:2478-2540`).
 
-Julia source: src/subtype.c:2463-2525 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:2478-2540 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype_tuple(jl_datatype_t *xd, jl_datatype_t *yd, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -6988,9 +7004,9 @@ def subtypeTuple (n : Nat) (T : Types) (xd yd : Val) (param : ParamPos) : STM Bo
     subtypeTupleTail n T xd yd false (if param == .none then .covariant else param)
 termination_by structural n
 
-/-- `subtype` including `e.intersection` branches (`src/subtype.c:2985-3342`).
+/-- `subtype` including `e.intersection` branches (`src/subtype.c:3000-3357`).
 
-Julia source: src/subtype.c:2985-3342 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3000-3357 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
 {
@@ -7364,7 +7380,8 @@ def subtype (n : Nat) (T : Types) (x0 y0 : Val) (param : ParamPos) : STM Bool :=
         let mut yvar := y
         let mut ybIdxAndInner ← lookupBinding yvar
         let mut steps := n
-        while (← get).intersection do
+        for _ in [0:n + 1] do
+          if !((← get).intersection) then break
           if steps == 0 then outOfBudget
           steps := steps - 1
           let some i := ybIdxAndInner.1 | break
@@ -7552,9 +7569,9 @@ def subtype (n : Nat) (T : Types) (x0 y0 : Val) (param : ParamPos) : STM Bool :=
     egal n T x y
 termination_by structural n
 
-/-- `local_forall_exists_subtype` with intersection branches enabled (`src/subtype.c:3377-3475`).
+/-- `local_forall_exists_subtype` with intersection branches enabled (`src/subtype.c:3392-3490`).
 
-Julia source: src/subtype.c:3377-3475 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3392-3490 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param, int limit_slow)
 {
@@ -7739,9 +7756,9 @@ def localForallExistsSubtype (n : Nat) (T : Types) (x y : Val) (param : ParamPos
       return sub
 termination_by structural n
 
-/-- `equal_var` including `e.intersection` branches (`src/subtype.c:3477-3536`).
+/-- `equal_var` including `e.intersection` branches (`src/subtype.c:3492-3551`).
 
-Julia source: src/subtype.c:3477-3536 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3492-3551 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int equal_var(jl_tvar_t *v, jl_value_t *x, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -7862,9 +7879,9 @@ def equalVar (n : Nat) (T : Types) (v0 x : Val) : STM Bool :=
     return true
 termination_by structural n
 
-/-- `forall_exists_equal` including `e.intersection` branches (`src/subtype.c:3538-3595`).
+/-- `forall_exists_equal` including `e.intersection` branches (`src/subtype.c:3553-3610`).
 
-Julia source: src/subtype.c:3538-3595 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3553-3610 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int forall_exists_equal(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
 {
@@ -7965,7 +7982,7 @@ termination_by structural n
 
 /-- `intersect_aside`: intersect in nested union environment, similar to `subtype_ccheck`.
 
-Julia source: src/subtype.c:4416-4462 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4403-4449 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_aside(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int depth)
 {
@@ -8005,7 +8022,7 @@ static jl_value_t *intersect_aside(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, 
     jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
     int savedepth = e->invdepth;
     e->invdepth = depth;
-    jl_value_t *res = intersect_all(x, y, e);
+    jl_value_t *res = intersect_all(x, y, e, 0);
     e->invdepth = savedepth;
     pop_unionstate(&e->Runions, &oldRunions);
     if (bbprev) e->vars->prev = bbprev;
@@ -8057,7 +8074,7 @@ def intersectAside (n : Nat) (T : Types) (x0 y0 : Val) (depth : Nat)
     let oldR := pushUnionstate (← get).Runions
     let savedepth := (← get).invdepth
     modify fun e => { e with invdepth := depth }
-    let res ← intersectAll n T x y intersecting
+    let res ← intersectAll n T x y false intersecting
     modify fun e => { e with invdepth := savedepth, Runions := popUnionstate e.Runions oldR }
     if let some keepOpt := truncIdx? then
       match keepOpt with
@@ -8071,7 +8088,7 @@ termination_by structural n
 
 /-- `intersect_union`
 
-Julia source: src/subtype.c:4464-4508 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4451-4495 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_union(jl_value_t *x, jl_uniontype_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -8085,8 +8102,8 @@ static jl_value_t *intersect_union(jl_value_t *x, jl_uniontype_t *u, jl_stenv_t 
             e->vars = NULL;
         }
         jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
-        a = R ? intersect_all(x, u->a, e) : intersect_all(u->a, x, e);
-        b = R ? intersect_all(x, u->b, e) : intersect_all(u->b, x, e);
+        a = R ? intersect_all(x, u->a, e, 0) : intersect_all(u->a, x, e, 0);
+        b = R ? intersect_all(x, u->b, e, 0) : intersect_all(u->b, x, e, 0);
         pop_unionstate(&e->Runions, &oldRunions);
         if (vars) e->vars = vars;
         jl_value_t *i = simple_join(a,b);
@@ -8132,8 +8149,10 @@ def intersectUnion (n : Nat) (T : Types) (x u : Val) (R : Bool) (param : ParamPo
       if noFree then
         modify fun e => { e with vars := #[] }
       let oldR := pushUnionstate (← get).Runions
-      let a ← if R then intersectAll n T x ua intersecting else intersectAll n T ua x intersecting
-      let b ← if R then intersectAll n T x ub intersecting else intersectAll n T ub x intersecting
+      let a ← if R then intersectAll n T x ua false intersecting
+        else intersectAll n T ua x false intersecting
+      let b ← if R then intersectAll n T x ub false intersecting
+        else intersectAll n T ub x false intersecting
       modify fun e => { e with Runions := popUnionstate e.Runions oldR }
       if noFree then
         modify fun e => { e with vars := savedVars }
@@ -8145,7 +8164,8 @@ def intersectUnion (n : Nat) (T : Types) (x u : Val) (R : Bool) (param : ParamPo
         if ← obviouslyDisjoint n T x u false then return .bottom
         let mut choice := u
         let mut steps := n
-        while choice.isUnion do
+        for _ in [0:n + 1] do
+          if !(choice.isUnion) then break
           if steps == 0 then outOfBudget
           steps := steps - 1
           let .union a b := choice | break
@@ -8159,7 +8179,7 @@ termination_by structural n
 
 /-- `intersect_var`
 
-Julia source: src/subtype.c:4725-4868 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4712-4855 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -8415,7 +8435,7 @@ termination_by structural n
 
 /-- `intersect_unionall_`
 
-Julia source: src/subtype.c:5346-5423 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5333-5410 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_unionall_(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param, jl_varbinding_t *vb) JL_CANSAFEPOINT
 {
@@ -8555,7 +8575,7 @@ termination_by structural n
 
 /-- `intersect_unionall`
 
-Julia source: src/subtype.c:5526-5611 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5513-5598 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -8725,7 +8745,7 @@ termination_by structural n
 
 /-- `intersect_vararg_length`: check `n = (length of vararg type v)`.
 
-Julia source: src/subtype.c:5616-5629 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5603-5616 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int intersect_vararg_length(jl_value_t *v, ssize_t n, jl_stenv_t *e, int8_t R) JL_CANSAFEPOINT
 {
@@ -8761,7 +8781,7 @@ termination_by structural n
 
 /-- `intersect_varargs`
 
-Julia source: src/subtype.c:5631-5711 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5618-5698 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_varargs(jl_vararg_t *vmx, jl_vararg_t *vmy, ssize_t offset, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -8928,7 +8948,7 @@ termination_by structural n
 
 /-- `intersect_tuple`
 
-Julia source: src/subtype.c:5714-5882 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5701-5869 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_tuple(jl_datatype_t *xd, jl_datatype_t *yd, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -9147,7 +9167,7 @@ def intersectTuple (n : Nat) (T : Types) (xd yd : Val) (param : ParamPos)
     let mut isy := true
     let mut res? : Option Val := none
     let mut steps := n
-    while true do
+    for _ in [0:n + 1] do
       if steps == 0 then outOfBudget
       steps := steps - 1
       let xi? : Option Val := if i < llxNat then some xd.params[if i < lx then i else lx - 1]! else none
@@ -9248,7 +9268,7 @@ termination_by structural n
 
 /-- `intersect_sub_datatype`: intersection where `xd` nominally inherits from `yd`.
 
-Julia source: src/subtype.c:5894-5908 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5881-5895 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_sub_datatype(jl_datatype_t *xd, jl_datatype_t *yd, jl_stenv_t *e, int R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
@@ -9282,7 +9302,7 @@ termination_by structural n
 
 /-- `intersect_invariant`; `none` is `NULL`, `some .bottom` is `jl_bottom_type`.
 
-Julia source: src/subtype.c:5910-5947 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5897-5934 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_invariant(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
 {
@@ -9368,7 +9388,7 @@ termination_by structural n
 
 /-- `intersect_type_type`: intersection where `x == Type{...}` and `y` is not.
 
-Julia source: src/subtype.c:5950-5983 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:5937-5970 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_type_type(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int8_t R) JL_CANSAFEPOINT
 {
@@ -9429,7 +9449,7 @@ termination_by structural n
 
 /-- `intersect_var_ccheck_in_env`
 
-Julia source: src/subtype.c:6015-6098 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6002-6085 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int intersect_var_ccheck_in_env(jl_value_t *xlb, jl_value_t *xub, jl_value_t *ylb, jl_value_t *yub, jl_stenv_t *e, int flip)
 {
@@ -9599,7 +9619,7 @@ termination_by structural n
 
 /-- `intersect`
 
-Julia source: src/subtype.c:6146-6475 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6133-6462 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
 {
@@ -10208,14 +10228,16 @@ def intersect (n : Nat) (T : Types) (x0 y0 : Val) (param : ParamPos)
         return .bottom
       let mut xd := x
       let mut steps := n
-      while xd != anyType && xd.name? != y.name? do
+      for _ in [0:n + 1] do
+        if !(xd != anyType && xd.name? != y.name?) then break
         if steps == 0 then outOfBudget
         steps := steps - 1
         xd ← superOf n T (subOps n T) xd
       let mut yd := y
       if xd == anyType then
         xd := x
-        while yd != anyType && yd.name? != xd.name? do
+        for _ in [0:n + 1] do
+          if !(yd != anyType && yd.name? != xd.name?) then break
           if steps == 0 then outOfBudget
           steps := steps - 1
           yd ← superOf n T (subOps n T) yd
@@ -10230,9 +10252,9 @@ termination_by structural n
 
 /-- `intersect_all`
 
-Julia source: src/subtype.c:6563-6626 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6550-6613 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
+static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int emptiness_only)
 {
     e->Runions.depth = 0;
     e->Runions.more = 0;
@@ -10248,12 +10270,12 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
     if (is[0] == jl_bottom_type) {
         restore_env(e, &se, 1);
     }
-    else if (!e->emptiness_only && has_next_union_state(e, 1)) {
+    else if (!emptiness_only && has_next_union_state(e, 1)) {
         niter = merge_env(e, &me, &se, niter);
         restore_env(e, &se, 1);
     }
     while (next_union_state(e, 1)) {
-        if (e->emptiness_only && is[0] != jl_bottom_type)
+        if (emptiness_only && is[0] != jl_bottom_type)
             break;
         e->Runions.depth = 0;
         e->Runions.more = 0;
@@ -10262,7 +10284,7 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
         if (is[1] == jl_bottom_type) {
             restore_env(e, &se, 1);
         }
-        else if (niter > 0 || (!e->emptiness_only && has_next_union_state(e, 1))) {
+        else if (niter > 0 || (!emptiness_only && has_next_union_state(e, 1))) {
             niter = merge_env(e, &me, &se, niter);
             restore_env(e, &se, 1);
         }
@@ -10298,7 +10320,7 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
 }
 ```
 -/
-def intersectAll (n : Nat) (T : Types) (x y : Val)
+def intersectAll (n : Nat) (T : Types) (x y : Val) (emptinessOnly : Bool)
     (intersecting : List (Val × Val) := []) : STM Val :=
   match n with
   | 0 => outOfBudget
@@ -10313,17 +10335,18 @@ def intersectAll (n : Nat) (T : Types) (x y : Val)
     let mut is0 ← intersect n T x y .none intersecting
     if is0 == .bottom then
       restoreEnv se true
-    else if !(← get).emptinessOnly then
+    else if !emptinessOnly then
       if ← hasNextUnionState true then
         let (ni, me') ← mergeEnv n T me se niter
         niter := ni
         me := me'
         restoreEnv se true
     let mut steps := n
-    while ← nextUnionState true do
+    for _ in [0:n + 1] do
+      if !(← nextUnionState true) then break
       if steps == 0 then outOfBudget
       steps := steps - 1
-      if (← get).emptinessOnly && is0 != .bottom then
+      if emptinessOnly && is0 != .bottom then
         break
       modify fun e => { e with Runions := { e.Runions with depth := 0, more := 0 } }
       let is1 ← intersect n T x y .none intersecting
@@ -10332,7 +10355,7 @@ def intersectAll (n : Nat) (T : Types) (x y : Val)
       else do
         let doMerge ←
           if niter > 0 then pure true
-          else if !(← get).emptinessOnly then hasNextUnionState true
+          else if !emptinessOnly then hasNextUnionState true
           else pure false
         if doMerge then
           let (ni, me') ← mergeEnv n T me se niter
@@ -10357,7 +10380,7 @@ termination_by structural n
 
 /-- `intersect_types`
 
-Julia source: src/subtype.c:6630-6652 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6617-6638 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *intersect_types(jl_value_t *x, jl_value_t *y, int emptiness_only) JL_CANSAFEPOINT
 {
@@ -10374,11 +10397,10 @@ static jl_value_t *intersect_types(jl_value_t *x, jl_value_t *y, int emptiness_o
     }
     init_stenv(&e, NULL, 0);
     e.intersection = 1;
-    e.emptiness_only = emptiness_only;
     e.closed_inputs = -1;
     e.inputs[0] = x;
     e.inputs[1] = y;
-    jl_value_t *ans = intersect_all(x, y, &e);
+    jl_value_t *ans = intersect_all(x, y, &e, emptiness_only);
     free_stenv(&e);
     return ans;
 }
@@ -10401,16 +10423,15 @@ def intersectTypes (n : Nat) (T : Types) (x y : Val) (emptinessOnly : Bool) : CM
         return .bottom
     let e : StEnv := { initStenv with
       intersection := true
-      emptinessOnly := emptinessOnly
       closedInputs := none
       inputs := (x, y)
     }
-    return (← (intersectAll n T x y []).run e).1
+    return (← (intersectAll n T x y emptinessOnly []).run e).1
 termination_by structural n
 
 /-- `jl_has_empty_intersection`
 
-Julia source: src/subtype.c:6660-6663 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6646-6649 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_has_empty_intersection(jl_value_t *x, jl_value_t *y)
 {
@@ -10444,17 +10465,18 @@ termination_by structural n
 
 /-- `obvious_subtype`; `none` is the C return value 0 (undecided).
 
-Julia source: src/subtype.c:3770-4112 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:3758-4099 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *subtype) JL_CANSAFEPOINT
+static int obvious_subtype(jl_value_t *x, jl_value_t *y, int *subtype) JL_CANSAFEPOINT
 {
+    jl_value_t *y0 = y;
     if (x == y || y == (jl_value_t*)jl_any_type) {
         *subtype = 1;
         return 1;
     }
     while (jl_is_unionall(x)) {
         if (!jl_is_unionall(y)) {
-            if (obvious_subtype(jl_unwrap_unionall(x), y, y0, subtype) && !*subtype)
+            if (obvious_subtype(jl_unwrap_unionall(x), y, subtype) && !*subtype)
                 return 1;
             return 0;
         }
@@ -10497,12 +10519,12 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
     if (jl_is_intersecttype(y)) {
         jl_intersecttype_t *iy = (jl_intersecttype_t*)y;
         int sub_a, sub_b;
-        int known_a = obvious_subtype(x, iy->a, y0, &sub_a);
+        int known_a = obvious_subtype(x, iy->a, &sub_a);
         if (known_a && !sub_a) {
             *subtype = 0;
             return 1;
         }
-        int known_b = obvious_subtype(x, iy->b, y0, &sub_b);
+        int known_b = obvious_subtype(x, iy->b, &sub_b);
         if (known_b && !sub_b) {
             *subtype = 0;
             return 1;
@@ -10527,7 +10549,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
         }
         // `Type{B}` (equality) and unions are left for the full subtype check
         if (jl_is_datatype(y))
-            return obvious_subtype(jl_typeof(A), y, y0, subtype);
+            return obvious_subtype(jl_typeof(A), y, subtype);
         return 0;
     }
     if (jl_is_typeegal(y)) {
@@ -10539,17 +10561,17 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
         // TODO: consider handling more LHS unions, being wary of covariance
         jl_value_t *xa = ((jl_uniontype_t*)x)->a;
         jl_value_t *xb = ((jl_uniontype_t*)x)->b;
-        if (obvious_subtype(xa, y, y0, subtype) && *subtype) {
-            if (obvious_subtype(xb, y, y0, subtype) && *subtype)
+        if (obvious_subtype(xa, y, subtype) && *subtype) {
+            if (obvious_subtype(xb, y, subtype) && *subtype)
                 return 1;
         }
-        //if (obvious_subtype(((jl_uniontype_t*)x)->a, y, y0, subtype)) {
+        //if (obvious_subtype(((jl_uniontype_t*)x)->a, y, subtype)) {
         //    if (!*subtype)
         //        return 1;
-        //    if (obvious_subtype(((jl_uniontype_t*)x)->b, y, y0, subtype))
+        //    if (obvious_subtype(((jl_uniontype_t*)x)->b, y, subtype))
         //        return 1;
         //}
-        //else if (obvious_subtype(((jl_uniontype_t*)x)->b, y, y0, subtype)) {
+        //else if (obvious_subtype(((jl_uniontype_t*)x)->b, y, subtype)) {
         //    if (!*subtype)
         //        return 1;
         //}
@@ -10558,13 +10580,13 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
     if (jl_is_uniontype(y)) {
         jl_value_t *ya = ((jl_uniontype_t*)y)->a;
         jl_value_t *yb = ((jl_uniontype_t*)y)->b;
-        if (obvious_subtype(x, ya, y0, subtype)) {
+        if (obvious_subtype(x, ya, subtype)) {
             if (*subtype)
                 return 1;
-            if (obvious_subtype(x, yb, y0, subtype))
+            if (obvious_subtype(x, yb, subtype))
                 return 1;
         }
-        else if (obvious_subtype(x, yb, y0, subtype)) {
+        else if (obvious_subtype(x, yb, subtype)) {
             if (*subtype)
                 return 1;
         }
@@ -10620,7 +10642,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                         return 1;
                     }
                 }
-                if (obvious_subtype((jl_value_t*)temp, y, y0, subtype) && *subtype)
+                if (obvious_subtype((jl_value_t*)temp, y, subtype) && *subtype)
                     return 1;
                 return 0;
             }
@@ -10629,7 +10651,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 jl_value_t *wrapper = ((jl_datatype_t*)x)->name->wrapper;
                 int wrapper_sub = 0;
                 JL_GC_PUSH1(&wrapper);
-                wrapper_sub = obvious_subtype(wrapper, y, y0, subtype);
+                wrapper_sub = obvious_subtype(wrapper, y, subtype);
                 JL_GC_POP();
                 if (wrapper_sub && *subtype)
                     return 1;
@@ -10694,7 +10716,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 }
                 jl_value_t *b = jl_tparam(y, i);
                 if (iscov || jl_is_typevar(b)) {
-                    if (obvious_subtype(a, b, y0, subtype)) {
+                    if (obvious_subtype(a, b, subtype)) {
                         if (!*subtype)
                             return 1;
                         if (jl_has_free_typevars(b)) // b is actually more constrained that this
@@ -10706,7 +10728,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 }
                 else {
                     if (!obviously_egal(a, b)) {
-                        if (obvious_subtype(a, b, y0, subtype)) {
+                        if (obvious_subtype(a, b, subtype)) {
                             if (!*subtype)
                                 return 1;
                             if (jl_has_free_typevars(b)) // b is actually more constrained that this
@@ -10715,7 +10737,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                         else {
                             uncertain = 1;
                         }
-                        if (!jl_has_free_typevars(b) && obvious_subtype(b, a, y0, subtype)) {
+                        if (!jl_has_free_typevars(b) && obvious_subtype(b, a, subtype)) {
                             if (!*subtype)
                                 return 1;
                             if (jl_has_free_typevars(a)) // a is actually more constrained that this
@@ -10733,10 +10755,8 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 jl_value_t *a1 = (vx != JL_VARARG_NONE && i >= npx - 1) ? vxt : jl_tparam(x, i);
                 jl_value_t *b = jl_unwrap_vararg(jl_tparam(y, i));
                 if (jl_is_typevar(b)) {
-                    jl_value_t *body = find_var_body(y0, (jl_tvar_t*)b);
-                    if (body == NULL)
-                        body = y0;
-                    if (var_occurs_invariant(body, (jl_tvar_t*)b))
+                    jl_unionall_t *ub = find_var_unionall(y0, (jl_tvar_t*)b);
+                    if (ub == NULL || unionall_body_occurs_inv(ub))
                         return 0;
                 }
                 if (nparams_expanded_x > npy && jl_is_typevar(b) && is_leaf_typevar((jl_tvar_t *)b) && concrete_min(a1) > 1) {
@@ -10764,13 +10784,13 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                             a2 = jl_typeof(jl_some_Type_T(au));
                         }
                         if (!obviously_egal(a1, a2)) {
-                            if ((jl_is_concrete_type(a1) && obvious_subtype(a2, a1, y0, subtype) && !*subtype) ||
-                                (jl_is_concrete_type(a2) && obvious_subtype(a1, a2, y0, subtype) && !*subtype))
+                            if ((jl_is_concrete_type(a1) && obvious_subtype(a2, a1, subtype) && !*subtype) ||
+                                (jl_is_concrete_type(a2) && obvious_subtype(a1, a2, subtype) && !*subtype))
                                 return 1;
                             uncertain = 1;
                         }
                     }
-                    if (obvious_subtype(a, b, y0, subtype)) {
+                    if (obvious_subtype(a, b, subtype)) {
                         if (!*subtype)
                             return 1;
                         if (jl_has_free_typevars(b)) // b is actually more constrained that this
@@ -10791,7 +10811,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
 }
 ```
 -/
-def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) := do
+def obviousSubtype (n : Nat) (T : Types) (x0 y0 : Val) : CM (Option Bool) := do
   match n with
   | 0 => outOfBudget
   | n + 1 =>
@@ -10802,7 +10822,7 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
     for _ in [0:n] do
       if !x.isUnionall then finished := true; break
       if !y.isUnionall then
-        if (← obviousSubtype n T x.unwrapUnionall y yorig) == some false then return some false
+        if (← obviousSubtype n T x.unwrapUnionall y) == some false then return some false
         return none
       x := x.uaBody
       y := y.uaBody
@@ -10816,9 +10836,9 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
     if y == .bottom then return some false
     if x.isVararg then return if y.isVararg then none else some false
     if let .intersect a b := y then
-      let ka ← obviousSubtype n T x a yorig
+      let ka ← obviousSubtype n T x a
       if ka == some false then return some false
-      let kb ← obviousSubtype n T x b yorig
+      let kb ← obviousSubtype n T x b
       if kb == some false then return some false
       if ka == some true && kb == some true then return some true
       return none
@@ -10827,19 +10847,19 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
     if x.isTypeegal then
       let a := x.someTypeT
       if y.isTypeegal then return some (← egal n T a y.someTypeT)
-      if y.isDatatype then return ← obviousSubtype n T (typeOf a) y yorig
+      if y.isDatatype then return ← obviousSubtype n T (typeOf a) y
       return none
     if y.isTypeegal then return some false
     if let .union a b := x then
-      if (← obviousSubtype n T a y yorig) == some true then
-        if (← obviousSubtype n T b y yorig) == some true then return some true
+      if (← obviousSubtype n T a y) == some true then
+        if (← obviousSubtype n T b y) == some true then return some true
       return none
     if let .union a b := y then
-      match ← obviousSubtype n T x a yorig with
+      match ← obviousSubtype n T x a with
       | some true => return some true
-      | some false => return ← obviousSubtype n T x b yorig
+      | some false => return ← obviousSubtype n T x b
       | none =>
-        if (← obviousSubtype n T x b yorig) == some true then return some true
+        if (← obviousSubtype n T x b) == some true then return some true
         return none
     if x == anyType then return some false
     if y.isTypeeq && !x.isTypeeq && x.isDatatype && x != typeofbottomType then
@@ -10859,11 +10879,11 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
           temp ← superOf n T (subOps n T) temp
           if temp == anyType then return some false
         if !reachedName then outOfBudget
-        if (← obviousSubtype n T temp y yorig) == some true then return some true
+        if (← obviousSubtype n T temp y) == some true then return some true
         return none
       if !istuple && !x.dtHasFreeTypevars then
         let wrapper := (← T.typename (x.name?.getD "")).wrapper
-        if (← obviousSubtype n T wrapper y yorig) == some true then return some true
+        if (← obviousSubtype n T wrapper y) == some true then return some true
       let npx := x.nparams
       let npy := y.nparams
       let mut vx := VarargKind.none
@@ -10901,17 +10921,17 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
         let a := if i ≥ fixedX then vxt else x.params[i]!
         let b := y.params[i]!
         if istuple || b.isTypevar then
-          match ← obviousSubtype n T a b yorig with
+          match ← obviousSubtype n T a b with
           | some false => return some false
           | some true => if b.hasFreeTypevars then uncertain := true
           | none => uncertain := true
         else if !(← obviouslyEgal n T a b) then
-          match ← obviousSubtype n T a b yorig with
+          match ← obviousSubtype n T a b with
           | some false => return some false
           | some true => if b.hasFreeTypevars then uncertain := true
           | none => uncertain := true
           if !b.hasFreeTypevars then
-            match ← obviousSubtype n T b a yorig with
+            match ← obviousSubtype n T b a with
             | some false => return some false
             | some true => if a.hasFreeTypevars then uncertain := true
             | none => uncertain := true
@@ -10921,8 +10941,8 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
         let mut a1 := if vx != .none && fixedY ≥ npx - 1 then vxt else x.params[fixedY]!
         let b := y.params[fixedY]!.unwrapVararg
         if b.isTypevar then
-          let body := (← findVarBody n yorig b).getD yorig
-          if varOccursInvariant body b then return none
+          let some ub := findVarUnionall y0 b | return none
+          if unionallBodyOccursInv ub.uaBody ub.uaVar then return none
         if nx > (npy : Int) && b.isTypevar then
           if ← isLeafTypevar n T b then
             if (← concreteMin n T a1) > 1 then return some false
@@ -10938,11 +10958,11 @@ def obviousSubtype (n : Nat) (T : Types) (x0 y0 yorig : Val) : CM (Option Bool) 
                 -- diagonal rule: a concrete element is the type of the var, so all
                 -- others are subtypes of it
                 if ← isConcreteType T a1 then
-                  if (← obviousSubtype n T a2 a1 yorig) == some false then return some false
+                  if (← obviousSubtype n T a2 a1) == some false then return some false
                 if ← isConcreteType T a2 then
-                  if (← obviousSubtype n T a1 a2 yorig) == some false then return some false
+                  if (← obviousSubtype n T a1 a2) == some false then return some false
                 uncertain := true
-          match ← obviousSubtype n T a b yorig with
+          match ← obviousSubtype n T a b with
           | some false => return some false
           | some true => if b.hasFreeTypevars then uncertain := true
           | none => uncertain := true
@@ -10952,7 +10972,7 @@ termination_by structural n
 
 /-- `jl_subtype_env(x,y,NULL,0)`; debug and release builds return the same heuristic answer.
 
-Julia source: src/subtype.c:4123-4170 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4110-4157 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_subtype_env(jl_value_t *x, jl_value_t *y, jl_value_t **env, int envsz)
 {
@@ -11013,14 +11033,14 @@ def jlSubtypeEnv (n : Nat) (T : Types) (x y : Val) : CM Bool := do
     if typeOf x == typeOf y && (y.isUnionall || y.isUnion || y.isSomeType) then
       if ← typesStructEquiv n T x y then return true
     if x.isTypeapp || y.isTypeapp then throw "internal error: TypeApp in subtyping"
-    if let some answer ← obviousSubtype n T x y y then return answer
+    if let some answer ← obviousSubtype n T x y then return answer
     let e := { initStenv with closedInputs := none, inputs := (x, y) }
     return (← (forallExistsSubtype n T x y .none).run e).1
 termination_by structural n
 
 /-- `jl_subtype`.
 
-Julia source: src/subtype.c:4190-4193 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4177-4180 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_subtype(jl_value_t *x, jl_value_t *y)
 {
@@ -11036,7 +11056,7 @@ termination_by structural n
 
 /-- `jl_types_equal`, interleaving both heuristic checks before full subtyping.
 
-Julia source: src/subtype.c:4195-4281 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4182-4268 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_types_equal(jl_value_t *a, jl_value_t *b)
 {
@@ -11137,9 +11157,9 @@ def jlTypesEqual (n : Nat) (T : Types) (a0 b0 : Val) : CM Bool := do
     let swap ← if a0.isDatatype then pure (!(← isConcreteType T b0)) else pure false
     let a := if swap then b0 else a0
     let b := if swap then a0 else b0
-    let ab ← if b == anyType || a == .bottom then pure (some true) else obviousSubtype n T a b b
+    let ab ← if b == anyType || a == .bottom then pure (some true) else obviousSubtype n T a b
     if ab == some false then return false
-    let ba ← if a == anyType || b == .bottom then pure (some true) else obviousSubtype n T b a a
+    let ba ← if a == anyType || b == .bottom then pure (some true) else obviousSubtype n T b a
     if ba == some false then return false
     if ab != some true then
       let (ans, _) ← (forallExistsSubtype n T a b .none).run initStenv
@@ -11153,7 +11173,7 @@ end
 
 /-- `jl_obviously_unequal`.
 
-Julia source: src/subtype.c:753-756 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:752-755 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_obviously_unequal(jl_value_t *a, jl_value_t *b)
 {
@@ -11165,20 +11185,20 @@ def jlObviouslyUnequal (n : Nat) (T : Types) (a b : Val) : CM Bool := obviouslyU
 
 /-- `jl_obvious_subtype`.
 
-Julia source: src/subtype.c:4114-4117 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4101-4104 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_obvious_subtype(jl_value_t *x, jl_value_t *y, int *subtype) JL_CANSAFEPOINT
 {
-    return obvious_subtype(x, y, y, subtype);
+    return obvious_subtype(x, y, subtype);
 }
 ```
 -/
-def jlObviousSubtype (n : Nat) (T : Types) (x y : Val) : CM (Option Bool) := obviousSubtype n T x y y
+def jlObviousSubtype (n : Nat) (T : Types) (x y : Val) : CM (Option Bool) := obviousSubtype n T x y
 
 
 /-- `jl_isa`
 
-Julia source: src/subtype.c:4344-4407 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4331-4394 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_isa(jl_value_t *x, jl_value_t *t)
 {
@@ -11305,7 +11325,7 @@ def jlIsa (n : Nat) (T : Types) (x t : Val) : CM Bool :=
 
 /-- `jl_tuple1_isa`
 
-Julia source: src/subtype.c:4290-4310 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4277-4297 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int jl_tuple1_isa(jl_value_t *child1, jl_value_t **child, size_t cl, jl_datatype_t *pdt)
 {
@@ -11348,7 +11368,7 @@ def jlTuple1Isa (n : Nat) (T : Types) (child1 : Val) (child : List Val) (cl : Na
 
 /-- `jl_tuple_isa`
 
-Julia source: src/subtype.c:4312-4322 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:4299-4309 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int jl_tuple_isa(jl_value_t **child, size_t cl, jl_datatype_t *pdt)
 {
@@ -11377,7 +11397,7 @@ def jlTupleIsa (n : Nat) (T : Types) (child : List Val) (pdt : Val) : CM Bool :=
 
 /-- `jl_intersect_types`
 
-Julia source: src/subtype.c:6654-6657 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6640-6643 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_intersect_types(jl_value_t *x, jl_value_t *y) JL_CANSAFEPOINT
 {
@@ -11391,7 +11411,7 @@ def jlIntersectTypes (n : Nat) (T : Types) (x y : Val) : CM Val :=
 /-- `switch_union_tuple`: for (possibly unions or unionalls of) tuples `a` and `b`,
 return the tuple of pointwise unions, or `none` (`NULL`).
 
-Julia source: src/subtype.c:6684-6754 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6670-6740 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *switch_union_tuple(jl_value_t *a, jl_value_t *b) JL_CANSAFEPOINT
 {
@@ -11508,7 +11528,7 @@ def switchUnionTuple (n : Nat) (T : Types) (a b : Val) : CM (Option Val) :=
 
 /-- `jl_type_intersection_env_s(a, b, penv, &issubty)`: returns `(ans, env, issubty)`.
 
-Julia source: src/subtype.c:6789-6899 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6775-6885 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_type_intersection_env_s(jl_value_t *a, jl_value_t *b, jl_svec_t **penv, int *issubty)
 {
@@ -11558,7 +11578,7 @@ jl_value_t *jl_type_intersection_env_s(jl_value_t *a, jl_value_t *b, jl_svec_t *
         if (szb)
             memset(env, 0, szb*sizeof(void*));
         e.envsz = szb;
-        *ans = intersect_all(a, b, &e);
+        *ans = intersect_all(a, b, &e, 0);
         free_stenv(&e);
         if (*ans == jl_bottom_type) goto bot;
         // TODO: code dealing with method signatures is not able to handle unions, so if
@@ -11658,7 +11678,7 @@ def jlTypeIntersectionEnvS (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
         closedInputs := none
         inputs := (a, b)
       }
-      ans := (← (intersectAll n T a b []).run e).1
+      ans := (← (intersectAll n T a b false []).run e).1
       if ans == .bottom then
         return (.bottom, [], false)
       if a.unwrapUnionall.isTupleType && b.unwrapUnionall.isTupleType &&
@@ -11672,7 +11692,8 @@ def jlTypeIntersectionEnvS (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
     let mut envOut : List Val := []
     if withEnv && szb > 0 then
       let mut ub := b
-      while ub.isUnionall do
+      for _ in [0:szb + 1] do
+        if !(ub.isUnionall) then break
         let constrained ← constrainsParamStatic n T ub.uaVar ub.uaBody true
         envOut := envOut ++ [wrapTvarEnv ub.uaVar constrained]
         ub := ub.uaBody
@@ -11680,7 +11701,7 @@ def jlTypeIntersectionEnvS (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
 
 /-- `jl_type_intersection_env`
 
-Julia source: src/subtype.c:6901-6904 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6887-6890 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 jl_value_t *jl_type_intersection_env(jl_value_t *a, jl_value_t *b, jl_svec_t **penv)
 {
@@ -11695,7 +11716,7 @@ def jlTypeIntersectionEnv (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
 
 /-- `jl_type_intersection`
 
-Julia source: src/subtype.c:6906-6909 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6892-6895 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_type_intersection(jl_value_t *a, jl_value_t *b)
 {
@@ -11709,7 +11730,7 @@ def jlTypeIntersection (n : Nat) (T : Types) (a b : Val) : CM Val := do
 
 /-- `jl_type_intersection_with_env`
 
-Julia source: src/subtype.c:6911-6920 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6897-6906 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_svec_t *jl_type_intersection_with_env(jl_value_t *a, jl_value_t *b) JL_CANSAFEPOINT
 {
@@ -11728,7 +11749,7 @@ def jlTypeIntersectionWithEnv (n : Nat) (T : Types) (a b : Val) : CM (Val × Lis
 
 /-- `jl_subtype_matching`
 
-Julia source: src/subtype.c:6922-6943 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6908-6929 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int jl_subtype_matching(jl_value_t *a, jl_value_t *b, jl_svec_t **penv)
 {
@@ -11771,7 +11792,7 @@ def jlSubtypeMatching (n : Nat) (T : Types) (a b : Val) (withEnv : Bool) :
 
 /-- `check_diagonal`
 
-Julia source: src/subtype.c:6946-7033 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:6932-7019 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static void check_diagonal(jl_value_t *t, jl_varbinding_t *troot, jl_param_pos_t param)
 {
@@ -11929,7 +11950,7 @@ def checkDiagonal (n : Nat) (t : Val) (troot : Array VarBinding) (param : ParamP
 
 /-- `insert_nondiagonal`
 
-Julia source: src/subtype.c:7035-7157 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7021-7143 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, int widen2ub) JL_CANSAFEPOINT
 {
@@ -12162,7 +12183,7 @@ def insertNondiagonal (n : Nat) (T : Types) (type : Val)
 
 /-- `_widen_diagonal`
 
-Julia source: src/subtype.c:7159-7167 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7145-7153 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *_widen_diagonal(jl_value_t *t, jl_varbinding_t *troot) JL_CANSAFEPOINT {
     check_diagonal(t, troot, PARAM_NONE);
@@ -12186,7 +12207,7 @@ def widenDiagonal_ (n : Nat) (T : Types) (t : Val) (troot : Array VarBinding) :
 
 /-- `widen_diagonal`
 
-Julia source: src/subtype.c:7169-7190 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7155-7176 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *widen_diagonal(jl_value_t *t, jl_unionall_t *u, jl_varbinding_t *troot) JL_CANSAFEPOINT
 {
@@ -12237,7 +12258,7 @@ def widenDiagonal (n : Nat) (T : Types) (t u : Val) (troot : Array VarBinding) :
 
 /-- `jl_widen_diagonal`
 
-Julia source: src/subtype.c:7192-7195 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7178-7181 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT jl_value_t *jl_widen_diagonal(jl_value_t *t, jl_unionall_t *ua) JL_CANSAFEPOINT
 {
@@ -12248,9 +12269,9 @@ JL_DLLEXPORT jl_value_t *jl_widen_diagonal(jl_value_t *t, jl_unionall_t *ua) JL_
 def jlWidenDiagonal (n : Nat) (T : Types) (t ua : Val) : CM Val := do
   return (← widenDiagonal n T t ua #[]).1
 
-/-! ## Type specificity comparison (`src/subtype.c:7196-7900`) -/
+/-! ## Type specificity comparison (`src/subtype.c:7182-7892`) -/
 
-/-- Numeric rank of `jl_vararg_kind_t` (`src/julia_internal.h:1368-1373`):
+/-- Numeric rank of `jl_vararg_kind_t` (`src/julia_internal.h:1374-1379`):
 `JL_VARARG_NONE = 0`, `JL_VARARG_INT = 1`, `JL_VARARG_BOUND = 2`, `JL_VARARG_UNBOUND = 3`. -/
 def VarargKind.rank : VarargKind → Nat
   | .none => 0
@@ -12258,7 +12279,7 @@ def VarargKind.rank : VarargKind → Nat
   | .bound => 2
   | .unbound => 3
 
-/-- `jl_va_tuple_kind` (`src/julia_internal.h:1427-1435`). -/
+/-- `jl_va_tuple_kind` (`src/julia_internal.h:1433-1441`). -/
 def vaTupleKind (t : Val) : VarargKind :=
   let t := t.unwrapUnionall
   match t.params.getLast? with
@@ -12277,7 +12298,7 @@ abbrev MspEnv := List MspEnvEntry
 
 /-- `count_missing_wrap`
 
-Julia source: src/subtype.c:7198-7224 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7184-7206 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int count_missing_wrap(jl_value_t *x, jl_typeenv_t *env)
 {
@@ -12288,14 +12309,10 @@ static int count_missing_wrap(jl_value_t *x, jl_typeenv_t *env)
     for (jl_typeenv_t *env2 = env; env2 != NULL; env2 = env2->prev) {
         int need_wrap = 0;
         for (jl_typeenv_t *env3 = wrapped; env3 != NULL && need_wrap == 0; env3 = env3->prev) {
-            if (env3->var == env2->var)
-                need_wrap = -1;
-            else if (jl_has_typevar(env3->var->lb, env2->var) || jl_has_typevar(env3->var->ub, env2->var))
+            if (jl_has_typevar(env3->var->lb, env2->var) || jl_has_typevar(env3->var->ub, env2->var))
                 need_wrap = 1;
         }
-        need_wrap = need_wrap == 0 ? jl_has_typevar(x, env2->var) :
-                    need_wrap == -1 ? 0 : 1;
-        if (need_wrap) {
+        if (need_wrap || jl_has_typevar(x, env2->var)) {
             count++;
             jl_typeenv_t *newenv = (jl_typeenv_t*)alloca(sizeof(jl_typeenv_t));
             newenv->var = env2->var;
@@ -12314,27 +12331,18 @@ def countMissingWrap (x : Val) (env : MspEnv) : Nat := Id.run do
   let mut wrapped : List Val := []
   let mut count : Nat := 0
   for env2 in env do
-    let mut needWrap : Int := 0
-    for v3 in wrapped do
-      if needWrap != 0 then break
-      if v3.tvId == env2.var.tvId then
-        needWrap := -1
-      else if v3.tvLb.hasTypevar env2.var || v3.tvUb.hasTypevar env2.var then
-        needWrap := 1
-    let doWrap : Bool :=
-      if needWrap == 0 then x.hasTypevar env2.var
-      else if needWrap == -1 then false
-      else true
-    if doWrap then
+    let needWrap := wrapped.any fun v3 =>
+      v3.tvLb.hasTypevar env2.var || v3.tvUb.hasTypevar env2.var
+    if needWrap || x.hasTypevar env2.var then
       count := count + 1
       wrapped := env2.var :: wrapped
   return count
 
 /-- `obvious_subtype_msp`; `none` is the C return value `0` (undecided).
 
-Julia source: src/subtype.c:7226-7247 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7208-7229 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *subtype, int wrapx, int wrapy) JL_CANSAFEPOINT
+static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, int *subtype, int wrapx, int wrapy) JL_CANSAFEPOINT
 {
     if (wrapx != 0 || wrapy != 0) {
         int wrap_count = wrapx - wrapy;
@@ -12349,16 +12357,16 @@ static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int
             wrap_count++;
         }
         if (wrap_count > 0) {
-            if (obvious_subtype(jl_unwrap_unionall(x), y, y0, subtype) && !*subtype)
+            if (obvious_subtype(jl_unwrap_unionall(x), y, subtype) && !*subtype)
                 return 1;
             return 0;
         }
     }
-    return obvious_subtype(x, y, y0, subtype);
+    return obvious_subtype(x, y, subtype);
 }
 ```
 -/
-def obviousSubtypeMsp (n : Nat) (T : Types) (x y y0 : Val) (wrapx wrapy : Nat) : CM (Option Bool) := do
+def obviousSubtypeMsp (n : Nat) (T : Types) (x y : Val) (wrapx wrapy : Nat) : CM (Option Bool) := do
   let mut x := x
   let mut y := y
   if wrapx != 0 || wrapy != 0 then
@@ -12370,16 +12378,16 @@ def obviousSubtypeMsp (n : Nat) (T : Types) (x y y0 : Val) (wrapx wrapy : Nat) :
       x := x.uaBody
       wrapCount := wrapCount + 1
     if wrapCount > 0 then
-      if (← obviousSubtype n T x.unwrapUnionall y y0) == some false then
+      if (← obviousSubtype n T x.unwrapUnionall y) == some false then
         return some false
       return none
-  obviousSubtype n T x y y0
+  obviousSubtype n T x y
 
 /-- `eq_msp`
 
-Julia source: src/subtype.c:7249-7348 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7231-7330 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int eq_msp(jl_value_t *a, jl_value_t *b, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     if (!(jl_is_type(a) || jl_is_typevar(a)) ||
         !(jl_is_type(b) || jl_is_typevar(b)))
@@ -12407,7 +12415,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
     if (b == (jl_value_t*)jl_any_type || a == jl_bottom_type) {
         subtype_ab = 1;
     }
-    else if (obvious_subtype_msp(a, b, b0, &subtype_ab, wrapa, wrapb)) {
+    else if (obvious_subtype_msp(a, b, &subtype_ab, wrapa, wrapb)) {
 #ifdef NDEBUG
         if (subtype_ab == 0)
             return 0;
@@ -12421,7 +12429,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
     if (a == (jl_value_t*)jl_any_type || b == jl_bottom_type) {
         subtype_ba = 1;
     }
-    else if (obvious_subtype_msp(b, a, a0, &subtype_ba, wrapb, wrapa)) {
+    else if (obvious_subtype_msp(b, a, &subtype_ba, wrapb, wrapa)) {
 #ifdef NDEBUG
         if (subtype_ba == 0)
             return 0;
@@ -12481,7 +12489,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
 }
 ```
 -/
-def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
+def eqMsp (n : Nat) (T : Types) (a b : Val) (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
@@ -12506,7 +12514,7 @@ def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
       if b == anyType || a == .bottom then
         pure (some true)
       else
-        obviousSubtypeMsp n T a b b0 wrapa wrapb
+        obviousSubtypeMsp n T a b wrapa wrapb
     if subtypeAb == some false then
       return false
     -- next check if b <: a has an obvious answer
@@ -12514,7 +12522,7 @@ def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
       if a == anyType || b == .bottom then
         pure (some true)
       else
-        obviousSubtypeMsp n T b a a0 wrapb wrapa
+        obviousSubtypeMsp n T b a wrapb wrapa
     if subtypeBa == some false then
       return false
     -- finally, do full subtyping for any inconclusive test
@@ -12535,9 +12543,9 @@ def eqMsp (n : Nat) (T : Types) (a b a0 b0 : Val) (env : MspEnv) : CM Bool :=
 
 /-- `sub_msp`
 
-Julia source: src/subtype.c:7350-7392 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7332-7374 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int sub_msp(jl_value_t *x, jl_value_t *y, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     jl_stenv_t e;
     if (y == (jl_value_t*)jl_any_type || x == jl_bottom_type)
@@ -12551,7 +12559,7 @@ static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *e
     int obvious_sub = 2;
     int wrapx = count_missing_wrap(x, env);
     int wrapy = count_missing_wrap(y, env);
-    if (obvious_subtype_msp(x, y, y0, &obvious_sub, wrapx, wrapy)) {
+    if (obvious_subtype_msp(x, y, &obvious_sub, wrapx, wrapy)) {
 #ifdef NDEBUG
         return obvious_sub;
 #endif
@@ -12582,7 +12590,7 @@ static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *e
 }
 ```
 -/
-def subMsp (n : Nat) (T : Types) (x y y0 : Val) (env : MspEnv) : CM Bool :=
+def subMsp (n : Nat) (T : Types) (x y : Val) (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
   | n + 1 => do
@@ -12595,7 +12603,7 @@ def subMsp (n : Nat) (T : Types) (x y y0 : Val) (env : MspEnv) : CM Bool :=
         return true
     let wrapx := countMissingWrap x env
     let wrapy := countMissingWrap y env
-    if let some ans ← obviousSubtypeMsp n T x y y0 wrapx wrapy then
+    if let some ans ← obviousSubtypeMsp n T x y wrapx wrapy then
       return ans
     let mut x := x
     let mut y := y
@@ -12609,7 +12617,7 @@ def subMsp (n : Nat) (T : Types) (x y y0 : Val) (env : MspEnv) : CM Bool :=
 
 /-- `nth_tuple_elt`
 
-Julia source: src/subtype.c:7398-7415 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7380-7397 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static jl_value_t *nth_tuple_elt(jl_datatype_t *t JL_PROPAGATES_ROOT, size_t i) JL_NOTSAFEPOINT
 {
@@ -12652,7 +12660,7 @@ def nthTupleElt (t : Val) (i : Nat) : Option Val :=
 
 /-- `tuple_full_length`
 
-Julia source: src/subtype.c:7490-7501 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7472-7483 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static size_t tuple_full_length(jl_value_t *t)
 {
@@ -12682,7 +12690,7 @@ def tupleFullLength (t : Val) : Int :=
 
 /-- `num_occurs`
 
-Julia source: src/subtype.c:7567-7575 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7549-7557 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int num_occurs(jl_tvar_t *v, jl_typeenv_t *env)
 {
@@ -12703,7 +12711,7 @@ def numOccurs (v : Val) (env : MspEnv) : Nat :=
 /-- `jl_is_typeofbottom_param`: return `true` if `t == Type{Union{}}`, so that `morespecific`
 ranks `t` above any other parameter.
 
-Julia source: src/subtype.c:7581-7599 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7563-7581 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 int jl_is_typeofbottom_param(jl_value_t *t) JL_NOTSAFEPOINT
 {
@@ -12744,7 +12752,7 @@ def jlIsTypeofbottomParam (n : Nat) (t : Option Val) : CM Bool :=
 
 /-- `tuple_cmp_typeofbottom`
 
-Julia source: src/subtype.c:7601-7614 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7583-7596 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 static int tuple_cmp_typeofbottom(jl_datatype_t *a, jl_datatype_t *b)
 {
@@ -12775,12 +12783,46 @@ def tupleCmpTypeofbottom (n : Nat) (a b : Val) : CM Int := do
       return xa - xb
   return 0
 
+/-- `HANDLE_UNIONALL_A` and `HANDLE_UNIONALL_B`, up to the recursive call: the body of `u` and the
+new environment. A variable of `env` always counts as bound, because its value is a number.
+
+Julia source: src/subtype.c:7599-7619 @ 66a914b83c971861d1ff169732955a965a517586
+```julia
+#define HANDLE_UNIONALL_A                                               \
+    jl_unionall_t *ua = (jl_unionall_t*)a;                              \
+    JL_GC_PUSH1(&ua);                                                   \
+    if (jl_has_bound_typevars((jl_value_t*)ua->var, env))               \
+        ua = jl_rename_unionall(ua);                                    \
+    jl_typeenv_t newenv = { ua->var, 0x0, env };                        \
+    newenv.val = (jl_value_t*)(intptr_t)count_occurs(ua->body, ua->var); \
+    int ans = type_morespecific_(ua->body, b, invariant, &newenv);      \
+    JL_GC_POP();                                                        \
+    return ans
+
+#define HANDLE_UNIONALL_B                                               \
+    jl_unionall_t *ub = (jl_unionall_t*)b;                              \
+    JL_GC_PUSH1(&ub);                                                   \
+    if (jl_has_bound_typevars((jl_value_t*)ub->var, env))               \
+        ub = jl_rename_unionall(ub);                                    \
+    jl_typeenv_t newenv = { ub->var, 0x0, env };                        \
+    newenv.val = (jl_value_t*)(intptr_t)count_occurs(ub->body, ub->var); \
+    int ans = type_morespecific_(a, ub->body, invariant, &newenv);      \
+    JL_GC_POP();                                                        \
+    return ans
+```
+-/
+def handleUnionall (n : Nat) (T : Types) (ops : Ops) (u : Val) (env : MspEnv) :
+    CM (Val × MspEnv) := do
+  let u ← if env.any (·.var.tvId == u.uaVar.tvId) then renameUnionall n T ops u else pure u
+  let occ ← countOccurs n u.uaBody u.uaVar
+  return (u.uaBody, { var := u.uaVar, numOccurs := occ } :: env)
+
 mutual
 /-- `tuple_morespecific`
 
-Julia source: src/subtype.c:7417-7488 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7399-7470 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t *c0, jl_value_t *p0, int invariant, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, int invariant, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     size_t plen = jl_nparams(pdt);
     if (plen == 0) return 0;
@@ -12810,8 +12852,8 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
             break;
         }
 
-        if (type_morespecific_(pe, ce, p0, c0, invariant, env)) {
-            assert(!type_morespecific_(ce, pe, c0, p0, invariant, env));
+        if (type_morespecific_(pe, ce, invariant, env)) {
+            assert(!type_morespecific_(ce, pe, invariant, env));
             return 0;
         }
 
@@ -12824,9 +12866,9 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
         if (cva && pva && i >= clen-1 && i >= plen-1 && (some_morespecific || (cdiag && !pdiag)))
             return 1;
 
-        int cms = type_morespecific_(ce, pe, c0, p0, invariant, env);
+        int cms = type_morespecific_(ce, pe, invariant, env);
 
-        if (!cms && !sub_msp(ce, pe, p0, env)) {
+        if (!cms && !sub_msp(ce, pe, env)) {
             /*
               A bound vararg tuple can be more specific despite disjoint elements in order to
               preserve transitivity. For example in
@@ -12839,7 +12881,7 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
         }
 
         // Tuple{..., T} not more specific than Tuple{..., Vararg{S}} if S is diagonal
-        if (!cms && i == clen-1 && clen == plen && !cva && pva && eq_msp(ce, pe, c0, p0, env) &&
+        if (!cms && i == clen-1 && clen == plen && !cva && pva && eq_msp(ce, pe, env) &&
             jl_is_typevar(ce) && jl_is_typevar(pe) && !cdiag && pdiag)
             return 0;
 
@@ -12854,7 +12896,7 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
 }
 ```
 -/
-def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
+def tupleMorespecific (n : Nat) (T : Types) (cdt pdt : Val)
     (invariant : Bool) (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
@@ -12886,7 +12928,7 @@ def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
         if !cva && !someMorespecific then
           return false
         break
-      if ← typeMorespecific_ n T pe ce p0 c0 invariant env then
+      if ← typeMorespecific_ n T pe ce invariant env then
         return false
       if !cdiag && ce.isTypevar && numOccurs ce env > 1 then
         cdiag := true
@@ -12895,16 +12937,16 @@ def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
       -- in Tuple{a,b...} and Tuple{c,d...} allow b and d to be disjoint
       if cva && pva && i ≥ clen - 1 && i ≥ plen - 1 && (someMorespecific || (cdiag && !pdiag)) then
         return true
-      let cms ← typeMorespecific_ n T ce pe c0 p0 invariant env
+      let cms ← typeMorespecific_ n T ce pe invariant env
       if !cms then
-        if !(← subMsp n T ce pe p0 env) then
+        if !(← subMsp n T ce pe env) then
           let nocc := match clast.varargN? with
             | some nv => numOccurs nv env
             | none => 0
           return someMorespecific && cva && ckind == .bound && nocc > 1
       -- Tuple{..., T} not more specific than Tuple{..., Vararg{S}} if S is diagonal
       if !cms && i == clen - 1 && clen == plen && !cva && pva then
-        if ← eqMsp n T ce pe c0 p0 env then
+        if ← eqMsp n T ce pe env then
           if ce.isTypevar && pe.isTypevar && !cdiag && pdiag then
             return false
       if cms then
@@ -12919,9 +12961,9 @@ def tupleMorespecific (n : Nat) (T : Types) (cdt pdt c0 p0 : Val)
 /-- `args_morespecific_fix1`: called when `a` is a bound-vararg and `b` is not a vararg.
 Sets the vararg length in `a` to match `b`, as long as this makes some earlier argument more specific.
 
-Julia source: src/subtype.c:7505-7534 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7487-7516 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int swap, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, int swap, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     size_t n = jl_nparams(a);
     int taillen = tuple_full_length(b)-n+1;
@@ -12941,19 +12983,19 @@ static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, jl_value_t *a0, 
     }
     int ret = -1;
     if (changed) {
-        if (eq_msp(b, (jl_value_t*)new_a, b0, a0, env))
+        if (eq_msp(b, (jl_value_t*)new_a, env))
             ret = swap;
         else if (swap)
-            ret = type_morespecific_(b, (jl_value_t*)new_a, b0, a0, 0, env);
+            ret = type_morespecific_(b, (jl_value_t*)new_a, 0, env);
         else
-            ret = type_morespecific_((jl_value_t*)new_a, b, a0, b0, 0, env);
+            ret = type_morespecific_((jl_value_t*)new_a, b, 0, env);
     }
     JL_GC_POP();
     return ret;
 }
 ```
 -/
-def argsMorespecificFix1 (n : Nat) (T : Types) (a b a0 b0 : Val) (swap : Bool)
+def argsMorespecificFix1 (n : Nat) (T : Types) (a b : Val) (swap : Bool)
     (env : MspEnv) : CM (Option Bool) :=
   match n with
   | 0 => outOfBudget
@@ -12976,18 +13018,18 @@ def argsMorespecificFix1 (n : Nat) (T : Types) (a b a0 b0 : Val) (swap : Bool)
         break
     if !changed then
       return none
-    if ← eqMsp n T b newA b0 a0 env then
+    if ← eqMsp n T b newA env then
       return some swap
     else if swap then
-      return some (← typeMorespecific_ n T b newA b0 a0 false env)
+      return some (← typeMorespecific_ n T b newA false env)
     else
-      return some (← typeMorespecific_ n T newA b a0 b0 false env)
+      return some (← typeMorespecific_ n T newA b false env)
 
 /-- `type_morespecific_`
 
-Julia source: src/subtype.c:7629-7862 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7621-7854 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
-static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int invariant, jl_typeenv_t *env)
+static int type_morespecific_(jl_value_t *a, jl_value_t *b, int invariant, jl_typeenv_t *env)
 {
     if (a == b)
         return 0;
@@ -13006,14 +13048,14 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         jl_vararg_kind_t bkind = jl_va_tuple_kind((jl_datatype_t*)b);
         int ans = -1;
         if (akind == JL_VARARG_BOUND && bkind < JL_VARARG_BOUND) {
-            ans = args_morespecific_fix1(a, b, a0, b0, 0, env);
+            ans = args_morespecific_fix1(a, b, 0, env);
             if (ans == 1) return 1;
         }
         if (bkind == JL_VARARG_BOUND && akind < JL_VARARG_BOUND) {
-            ans = args_morespecific_fix1(b, a, b0, a0, 1, env);
+            ans = args_morespecific_fix1(b, a, 1, env);
             if (ans == 0) return 0;
         }
-        return tuple_morespecific((jl_datatype_t*)a, (jl_datatype_t*)b, a0, b0, invariant, env);
+        return tuple_morespecific((jl_datatype_t*)a, (jl_datatype_t*)b, invariant, env);
     }
 
     if (!invariant) {
@@ -13027,13 +13069,13 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         }
         // Union a is more specific than b if some element of a is more specific than b, but
         // not vice-versa.
-        if (sub_msp(b, a, a0, env))
+        if (sub_msp(b, a, env))
             return 0;
         jl_uniontype_t *u = (jl_uniontype_t*)a;
-        if (type_morespecific_(u->a, b, a0, b0, invariant, env) || type_morespecific_(u->b, b, a0, b0, invariant, env)) {
+        if (type_morespecific_(u->a, b, invariant, env) || type_morespecific_(u->b, b, invariant, env)) {
             if (jl_is_uniontype(b)) {
                 jl_uniontype_t *v = (jl_uniontype_t*)b;
-                if (type_morespecific_(v->a, a, b0, a0, invariant, env) || type_morespecific_(v->b, a, b0, a0, invariant, env))
+                if (type_morespecific_(v->a, a, invariant, env) || type_morespecific_(v->b, a, invariant, env))
                     return 0;
             }
             return 1;
@@ -13047,11 +13089,11 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         jl_value_t *tp0a = jl_some_Type_T(a);
         if (jl_is_typevar(tp0a)) {
             jl_value_t *ub = ((jl_tvar_t*)tp0a)->ub;
-            if (jl_is_kind(b) && !sub_msp((jl_value_t*)jl_any_type, ub, b0, env))
+            if (jl_is_kind(b) && !sub_msp((jl_value_t*)jl_any_type, ub, env))
                 return 1;
         }
         else if (tp0a == jl_bottom_type) {
-            if (sub_msp(b, (jl_value_t*)jl_type_type, (jl_value_t*)jl_type_type, env))
+            if (sub_msp(b, (jl_value_t*)jl_type_type, env))
                 return 1;
         }
         else if (jl_is_kind(b)) {
@@ -13064,8 +13106,8 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
             HANDLE_UNIONALL_A;
         }
         jl_uniontype_t *u = (jl_uniontype_t*)b;
-        if (type_morespecific_(a, u->a, a0, b0, invariant, env) || type_morespecific_(a, u->b, a0, b0, invariant, env))
-            return !type_morespecific_(b, a, b0, a0, invariant, env);
+        if (type_morespecific_(a, u->a, invariant, env) || type_morespecific_(a, u->b, invariant, env))
+            return !type_morespecific_(b, a, invariant, env);
         return 0;
     }
 
@@ -13076,11 +13118,11 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
         int bfree = jl_has_free_typevars(bpara);
         if (!afree && !bfree && !jl_types_equal(apara, bpara))
             return 0;
-        if (type_morespecific_(apara, bpara, a0, b0, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
+        if (type_morespecific_(apara, bpara, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
             return 1;
-        if (type_morespecific_(bpara, apara, b0, a0, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
+        if (type_morespecific_(bpara, apara, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
             return 0;
-        if (eq_msp(apara, bpara, a0, b0, env))
+        if (eq_msp(apara, bpara, env))
             return !afree && bfree;
         return 0;
     }
@@ -13088,7 +13130,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
     if (jl_is_kind(a) && jl_is_typeeq(b) && !invariant) {
         // a kind (e.g. `DataType`) is more specific than an unbounded `Type{T}`
         jl_value_t *tp0b = jl_typeeq_T(b);
-        if (jl_is_typevar(tp0b) && sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0b)->ub, b0, env))
+        if (jl_is_typevar(tp0b) && sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0b)->ub, env))
             return 1;
     }
 
@@ -13104,7 +13146,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                     if (!jl_is_typeeq(b)) return 1;
                     jl_value_t *tp0 = jl_typeeq_T(b);
                     if (jl_is_typevar(tp0)) {
-                        if (sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0)->ub, b0, env))
+                        if (sub_msp((jl_value_t*)jl_any_type, ((jl_tvar_t*)tp0)->ub, env))
                             return 1;
                     }
                 }
@@ -13117,11 +13159,11 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                     int bfree = jl_has_free_typevars(bpara);
                     if (!afree && !bfree && !jl_types_equal(apara, bpara))
                         return 0;
-                    if (type_morespecific_(apara, bpara, a0, b0, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
+                    if (type_morespecific_(apara, bpara, 1, env) && (jl_is_typevar(apara) || !afree || bfree))
                         ascore += 1;
-                    else if (type_morespecific_(bpara, apara, b0, a0, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
+                    else if (type_morespecific_(bpara, apara, 1, env) && (jl_is_typevar(bpara) || !bfree || afree))
                         bscore += 1;
-                    else if (eq_msp(apara, bpara, a0, b0, env)) {
+                    else if (eq_msp(apara, bpara, env)) {
                         if (!afree && bfree)
                             ascore += 1;
                         else if (afree && !bfree)
@@ -13162,13 +13204,13 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
     if (jl_is_typevar(a)) {
         if (jl_is_typevar(b)) {
             return (( type_morespecific_((jl_value_t*)((jl_tvar_t*)a)->ub,
-                                         (jl_value_t*)((jl_tvar_t*)b)->ub, a0, b0, 0, env) &&
+                                         (jl_value_t*)((jl_tvar_t*)b)->ub, 0, env) &&
                      !type_morespecific_((jl_value_t*)((jl_tvar_t*)a)->lb,
-                                         (jl_value_t*)((jl_tvar_t*)b)->lb, a0, b0, 0, env)) ||
+                                         (jl_value_t*)((jl_tvar_t*)b)->lb, 0, env)) ||
                     ( type_morespecific_((jl_value_t*)((jl_tvar_t*)b)->lb,
-                                         (jl_value_t*)((jl_tvar_t*)a)->lb, b0, a0, 0, env) &&
+                                         (jl_value_t*)((jl_tvar_t*)a)->lb, 0, env) &&
                      !type_morespecific_((jl_value_t*)((jl_tvar_t*)b)->ub,
-                                         (jl_value_t*)((jl_tvar_t*)a)->ub, b0, a0, 0, env)));
+                                         (jl_value_t*)((jl_tvar_t*)a)->ub, 0, env)));
         }
         if (!jl_is_type(b))
             return 0;
@@ -13177,7 +13219,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                 return 1;
             if (!jl_has_free_typevars(b))
                 return 0;
-            if (eq_msp(((jl_tvar_t*)a)->ub, b, a0, b0, env))
+            if (eq_msp(((jl_tvar_t*)a)->ub, b, env))
                 return num_occurs((jl_tvar_t*)a, env) >= 2;
         }
         else {
@@ -13186,7 +13228,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                 num_occurs((jl_tvar_t*)a, env) >= 2)
                 return 1;
         }
-        return type_morespecific_(((jl_tvar_t*)a)->ub, b, a0, b0, 0, env);
+        return type_morespecific_(((jl_tvar_t*)a)->ub, b, 0, env);
     }
     if (jl_is_typevar(b)) {
         if (!jl_is_type(a))
@@ -13195,21 +13237,21 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
             if (((jl_tvar_t*)b)->ub == jl_bottom_type)
                 return 0;
             if (jl_has_free_typevars(a)) {
-                if (type_morespecific_(a, ((jl_tvar_t*)b)->ub, a0, b0, 0, env))
+                if (type_morespecific_(a, ((jl_tvar_t*)b)->ub, 0, env))
                     return 1;
-                if (eq_msp(a, ((jl_tvar_t*)b)->ub, a0, b0, env))
+                if (eq_msp(a, ((jl_tvar_t*)b)->ub, env))
                     return num_occurs((jl_tvar_t*)b, env) < 2;
                 return 0;
             }
             else {
                 if (obviously_disjoint(a, ((jl_tvar_t*)b)->ub, 1))
                     return 0;
-                if (type_morespecific_(((jl_tvar_t*)b)->ub, a, b0, a0, 0, env))
+                if (type_morespecific_(((jl_tvar_t*)b)->ub, a, 0, env))
                     return 0;
                 return 1;
             }
         }
-        return type_morespecific_(a, ((jl_tvar_t*)b)->ub, a0, b0, 0, env);
+        return type_morespecific_(a, ((jl_tvar_t*)b)->ub, 0, env);
     }
 
     if (jl_is_unionall(a)) {
@@ -13223,7 +13265,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
 }
 ```
 -/
-def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
+def typeMorespecific_ (n : Nat) (T : Types) (a b : Val) (invariant : Bool)
     (env : MspEnv) : CM Bool :=
   match n with
   | 0 => outOfBudget
@@ -13237,30 +13279,29 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       let akind := vaTupleKind a
       let bkind := vaTupleKind b
       if akind == .bound && bkind.rank < VarargKind.bound.rank then
-        let ans ← argsMorespecificFix1 n T a b a0 b0 false env
+        let ans ← argsMorespecificFix1 n T a b false env
         if ans == some true then
           return true
       if bkind == .bound && akind.rank < VarargKind.bound.rank then
-        let ans ← argsMorespecificFix1 n T b a b0 a0 true env
+        let ans ← argsMorespecificFix1 n T b a true env
         if ans == some false then
           return false
-      return ← tupleMorespecific n T a b a0 b0 invariant env
+      return ← tupleMorespecific n T a b invariant env
     if !invariant then
       if a == anyType then return false
       if b == anyType && !a.isTypevar then return true
     if let .union ua ub := a then
-      if let .unionall id nm lb ubVar body := b then
-        let var := Val.typevar id nm lb ubVar
-        let occ ← countOccurs n body var
-        return ← typeMorespecific_ n T a body a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
-      if ← subMsp n T b a a0 env then
+      if b.isUnionall then
+        let (body, env) ← handleUnionall n T (subOps n T) b env
+        return ← typeMorespecific_ n T a body invariant env
+      if ← subMsp n T b a env then
         return false
-      let mspUa ← typeMorespecific_ n T ua b a0 b0 invariant env
-      let mspUb ← if mspUa then pure true else typeMorespecific_ n T ub b a0 b0 invariant env
+      let mspUa ← typeMorespecific_ n T ua b invariant env
+      let mspUb ← if mspUa then pure true else typeMorespecific_ n T ub b invariant env
       if mspUb then
         if let .union va vb := b then
-          let mspVa ← typeMorespecific_ n T va a b0 a0 invariant env
-          let mspVb ← if mspVa then pure true else typeMorespecific_ n T vb a b0 a0 invariant env
+          let mspVa ← typeMorespecific_ n T va a invariant env
+          let mspVb ← if mspVa then pure true else typeMorespecific_ n T vb a invariant env
           if mspVb then
             return false
         return true
@@ -13272,22 +13313,21 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       if tp0a.isTypevar then
         let ub := tp0a.tvUb
         if isKind b then
-          if !(← subMsp n T anyType ub b0 env) then
+          if !(← subMsp n T anyType ub env) then
             return true
       else if tp0a == .bottom then
-        if ← subMsp n T b typeType typeType env then
+        if ← subMsp n T b typeType env then
           return true
       else if isKind b then
         return true
     if let .union ua ub := b then
-      if let .unionall id nm lb ubVar body := a then
-        let var := Val.typevar id nm lb ubVar
-        let occ ← countOccurs n body var
-        return ← typeMorespecific_ n T body b a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
-      let mspUa ← typeMorespecific_ n T a ua a0 b0 invariant env
-      let mspUb ← if mspUa then pure true else typeMorespecific_ n T a ub a0 b0 invariant env
+      if a.isUnionall then
+        let (body, env) ← handleUnionall n T (subOps n T) a env
+        return ← typeMorespecific_ n T body b invariant env
+      let mspUa ← typeMorespecific_ n T a ua invariant env
+      let mspUb ← if mspUa then pure true else typeMorespecific_ n T a ub invariant env
       if mspUb then
-        return !(← typeMorespecific_ n T b a b0 a0 invariant env)
+        return !(← typeMorespecific_ n T b a invariant env)
       return false
     if a.isSomeType && b.isSomeType then
       let apara := a.someTypeT
@@ -13297,19 +13337,19 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       if !afree && !bfree then
         if !(← jlTypesEqual n T apara bpara) then
           return false
-      if ← typeMorespecific_ n T apara bpara a0 b0 true env then
+      if ← typeMorespecific_ n T apara bpara true env then
         if apara.isTypevar || !afree || bfree then
           return true
-      if ← typeMorespecific_ n T bpara apara b0 a0 true env then
+      if ← typeMorespecific_ n T bpara apara true env then
         if bpara.isTypevar || !bfree || afree then
           return false
-      if ← eqMsp n T apara bpara a0 b0 env then
+      if ← eqMsp n T apara bpara env then
         return !afree && bfree
       return false
     if isKind a && b.isTypeeq && !invariant then
       let tp0b := b.someTypeT
       if tp0b.isTypevar then
-        if ← subMsp n T anyType tp0b.tvUb b0 env then
+        if ← subMsp n T anyType tp0b.tvUb env then
           return true
     if a.isDatatype && b.isDatatype then
       if a == typeofbottomType && (isKindOrAnytype b || b.isTypeeq) then
@@ -13327,7 +13367,7 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
               return true
             let tp0 := b.someTypeT
             if tp0.isTypevar then
-              if ← subMsp n T anyType tp0.tvUb b0 env then
+              if ← subMsp n T anyType tp0.tvUb env then
                 return true
           let np := tta.nparams
           let mut ascore : Nat := 0
@@ -13344,14 +13384,14 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
             if !afree && !bfree then
               if !(← jlTypesEqual n T apara bpara) then
                 return false
-            let mspAB ← typeMorespecific_ n T apara bpara a0 b0 true env
+            let mspAB ← typeMorespecific_ n T apara bpara true env
             if mspAB && (apara.isTypevar || !afree || bfree) then
               ascore := ascore + 1
             else
-              let mspBA ← typeMorespecific_ n T bpara apara b0 a0 true env
+              let mspBA ← typeMorespecific_ n T bpara apara true env
               if mspBA && (bpara.isTypevar || !bfree || afree) then
                 bscore := bscore + 1
-              else if ← eqMsp n T apara bpara a0 b0 env then
+              else if ← eqMsp n T apara bpara env then
                 if !afree && bfree then
                   ascore := ascore + 1
                 else if afree && !bfree then
@@ -13380,17 +13420,17 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
       return false
     if a.isTypevar then
       if b.isTypevar then
-        let ubAB ← typeMorespecific_ n T a.tvUb b.tvUb a0 b0 false env
+        let ubAB ← typeMorespecific_ n T a.tvUb b.tvUb false env
         let branch1 ←
           if ubAB then
-            pure (!(← typeMorespecific_ n T a.tvLb b.tvLb a0 b0 false env))
+            pure (!(← typeMorespecific_ n T a.tvLb b.tvLb false env))
           else
             pure false
         if branch1 then
           return true
-        let lbBA ← typeMorespecific_ n T b.tvLb a.tvLb b0 a0 false env
+        let lbBA ← typeMorespecific_ n T b.tvLb a.tvLb false env
         if lbBA then
-          return !(← typeMorespecific_ n T b.tvUb a.tvUb b0 a0 false env)
+          return !(← typeMorespecific_ n T b.tvUb a.tvUb false env)
         return false
       if !b.isType then
         return false
@@ -13399,13 +13439,13 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
           return true
         if !b.hasFreeTypevars then
           return false
-        if ← eqMsp n T a.tvUb b a0 b0 env then
+        if ← eqMsp n T a.tvUb b env then
           return numOccurs a env ≥ 2
       else
         -- need `{T,T} where T` more specific than `{Any, Any}`
         if b == anyType && a.tvUb == anyType && numOccurs a env ≥ 2 then
           return true
-      return ← typeMorespecific_ n T a.tvUb b a0 b0 false env
+      return ← typeMorespecific_ n T a.tvUb b false env
     if b.isTypevar then
       if !a.isType then
         return true
@@ -13413,32 +13453,30 @@ def typeMorespecific_ (n : Nat) (T : Types) (a b a0 b0 : Val) (invariant : Bool)
         if b.tvUb == .bottom then
           return false
         if a.hasFreeTypevars then
-          if ← typeMorespecific_ n T a b.tvUb a0 b0 false env then
+          if ← typeMorespecific_ n T a b.tvUb false env then
             return true
-          if ← eqMsp n T a b.tvUb a0 b0 env then
+          if ← eqMsp n T a b.tvUb env then
             return numOccurs b env < 2
           return false
         else
           if ← obviouslyDisjoint n T a b.tvUb true then
             return false
-          if ← typeMorespecific_ n T b.tvUb a b0 a0 false env then
+          if ← typeMorespecific_ n T b.tvUb a false env then
             return false
           return true
-      return ← typeMorespecific_ n T a b.tvUb a0 b0 false env
-    if let .unionall id nm lb ubVar body := a then
-      let var := Val.typevar id nm lb ubVar
-      let occ ← countOccurs n body var
-      return ← typeMorespecific_ n T body b a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
-    if let .unionall id nm lb ubVar body := b then
-      let var := Val.typevar id nm lb ubVar
-      let occ ← countOccurs n body var
-      return ← typeMorespecific_ n T a body a0 b0 invariant ({ var := var, numOccurs := occ } :: env)
+      return ← typeMorespecific_ n T a b.tvUb false env
+    if a.isUnionall then
+      let (body, env) ← handleUnionall n T (subOps n T) a env
+      return ← typeMorespecific_ n T body b invariant env
+    if b.isUnionall then
+      let (body, env) ← handleUnionall n T (subOps n T) b env
+      return ← typeMorespecific_ n T a body invariant env
     return false
 end
 
 /-- `jl_type_morespecific`
 
-Julia source: src/subtype.c:7864-7875 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7856-7867 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_type_morespecific(jl_value_t *a, jl_value_t *b)
 {
@@ -13450,7 +13488,7 @@ JL_DLLEXPORT int jl_type_morespecific(jl_value_t *a, jl_value_t *b)
         return 0;
     if (jl_subtype(a, b))
         return 1;
-    return type_morespecific_(a, b, a, b, 0, NULL);
+    return type_morespecific_(a, b, 0, NULL);
 }
 ```
 -/
@@ -13463,26 +13501,26 @@ def jlTypeMorespecific (n : Nat) (T : Types) (a b : Val) : CM Bool := do
     return false
   if ← jlSubtype n T a b then
     return true
-  typeMorespecific_ n T a b a b false []
+  typeMorespecific_ n T a b false []
 
 /-- `jl_type_morespecific_no_subtype`
 
-Julia source: src/subtype.c:7877-7880 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7869-7872 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_type_morespecific_no_subtype(jl_value_t *a, jl_value_t *b)
 {
-    return type_morespecific_(a, b, a, b, 0, NULL);
+    return type_morespecific_(a, b, 0, NULL);
 }
 ```
 -/
 def jlTypeMorespecificNoSubtype (n : Nat) (T : Types) (a b : Val) : CM Bool :=
-  typeMorespecific_ n T a b a b false []
+  typeMorespecific_ n T a b false []
 
 /-- `jl_method_morespecific`: equivalent to `jl_type_morespecific` of the signatures, except that
 more recent methods (`maPrimaryWorld > mbPrimaryWorld`) are more specific iff the method signatures
 are type-equal.
 
-Julia source: src/subtype.c:7884-7900 @ fde6b21ac586989298989da029d63d1825c4ae6a
+Julia source: src/subtype.c:7876-7892 @ 66a914b83c971861d1ff169732955a965a517586
 ```julia
 JL_DLLEXPORT int jl_method_morespecific(jl_method_t *ma, jl_method_t *mb)
 {
@@ -13499,7 +13537,7 @@ JL_DLLEXPORT int jl_method_morespecific(jl_method_t *ma, jl_method_t *mb)
     }
     if (jl_subtype(a, b))
         return 1;
-    return type_morespecific_(a, b, a, b, 0, NULL);
+    return type_morespecific_(a, b, 0, NULL);
 }
 ```
 -/
@@ -13517,6 +13555,6 @@ def jlMethodMorespecific (n : Nat) (T : Types) (maSig : Val) (maPrimaryWorld : N
     return false
   if ← jlSubtype n T a b then
     return true
-  typeMorespecific_ n T a b a b false []
+  typeMorespecific_ n T a b false []
 
 end JuliaLean.C

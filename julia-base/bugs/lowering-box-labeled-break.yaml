@@ -1,0 +1,87 @@
+id: lowering-box-labeled-break
+title: "`break name` skips an assignment, but the variable counts as assigned"
+priority: P1
+kind: wrong-result
+area: lowering
+files:
+- JuliaLowering/src/binding_analysis.jl
+- src/julia-syntax.scm
+functions:
+- du_visit!
+- lambda-optimize-vars!
+summary: |
+  In `@label name begin ... break name ... x = 1 end` the pass takes x = 1 as done after the
+  block. If a closure captures x later, x gets no Core.Box and is marked as always defined. Then
+  @isdefined(x) is true and the closure returns 1 although x was never assigned. With x = [1] the
+  closure throws UndefRefError instead of UndefVarError. 1.14.0-beta1, 1.14.0-rc1 and master do this,
+  with JuliaLowering and with the flisp lowering.
+likelihood: |
+  Needs the labeled blocks that are new in 1.14, a skipped assignment and a closure over the variable.
+maybe_intended: ''
+reproducer: |
+  # `break name` skips an assignment, but lowering takes the variable as assigned.
+  # The syntax is new in Julia 1.14; `include_string` keeps this file readable for older versions.
+  r = try
+      f = include_string(Main, """
+      c -> begin
+          local x
+          @label blk begin
+              c && break blk
+              x = 1
+          end
+          g = () -> x
+          return (@isdefined(x), try g() catch e; e isa UndefVarError ? :undefined : e end)
+      end""")
+      Base.invokelatest(f, true)
+  catch e
+      first(split(sprint(showerror, e), '\n'))
+  end
+  println("(@isdefined(x), x) with x never assigned: ", r)
+  r == (true, 1) && println("REPRODUCED lowering-box-labeled-break")
+output:
+  release: |
+    (@isdefined(x), x) with x never assigned: LoadError: ParseError:
+  nightly: |
+    (@isdefined(x), x) with x never assigned: (true, 1)
+    REPRODUCED lowering-box-labeled-break
+reproduced:
+  release: false
+  nightly: true
+expected: |
+  (false, :undefined)
+promised_by: |
+  HISTORY.md:16 and the docstring of `@label`: a labeled block "can be exited early with `break name`".
+cause: |
+  The :symbolicblock branch of du_visit! has no kill and restore. Its comment says that the body
+  always executes and that break just exits early, but the forms after the break may not run.
+possible_fix: |
+  Treat the block like a loop body that can stop early: save `live` before the block and restore
+  it after the block when a break to its label was found.
+duplicates:
+  issues:
+  - number: 66150
+    state: open
+    relation: duplicate
+  - number: 60481
+    state: merged
+    relation: related
+  - number: 62323
+    state: merged
+    relation: related
+  queries:
+  - "labeled break closure"
+  - "@label block break undefined"
+  - "labeled block isdefined"
+  - "symbolicblock"
+  - "du_visit"
+  - "break value label"
+lean:
+  property: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.definedBlock
+  theorem: JuliaLean.Proofs.JuliaLowering.src.binding_analysis.definedBlock_refuted
+  notes: |
+    Counterexample: `local x; @label l begin c && break l; x = 0 end; x` with c true.
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: false
+  output: |
+    (@isdefined(x), x) with x never assigned: (false, :undefined)

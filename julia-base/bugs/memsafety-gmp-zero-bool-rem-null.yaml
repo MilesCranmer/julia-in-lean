@@ -41,7 +41,8 @@ cause: |
 possible_fix: |
   Use short-circuit &&, or return false before loading x.d when x is zero.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66160, state: open, relation: duplicate}
   queries: ["BigInt ZERO rem Bool segfault", "GMP ZERO unsafe_load rem"]
 lean:
   property: JuliaLean.Proofs.base.gmp.MemSafetyRetired.GmpBoolRemInBounds

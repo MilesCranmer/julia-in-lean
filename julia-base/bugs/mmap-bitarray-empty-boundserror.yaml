@@ -68,7 +68,8 @@ possible_fix: |
   Guard lines 555-561 with `if nc > 0` (or return `BitArray{N}(undef, dims)` early when `n == 0`,
   after validating `isopen(io)`).
 duplicates:
-  issues: []
+  issues:
+    - {number: 66167, state: open, relation: duplicate}
   queries:
     - 'JuliaLang/julia Mmap BitArray empty OR "chunks[end]" OR "BoundsError"'
     - 'JuliaLang/julia "Mmap.mmap" BitArray'

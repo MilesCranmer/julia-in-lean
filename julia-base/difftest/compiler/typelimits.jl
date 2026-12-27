@@ -1,5 +1,5 @@
 # Differential test of the Lean model of Compiler/src/typelimits.jl against the pinned Julia
-# (fde6b21ac586989298989da029d63d1825c4ae6a).
+# (66a914b83c971861d1ff169732955a965a517586).
 #
 # Run from julia-base, after `lake build compilerdiff`:
 #     $JULIA \
@@ -29,6 +29,10 @@
 #   1.15.0-DEV.1444 fde6b21ac5:
 #   seed 1, 30000 cases: AGREE 29997/29997, 3 unmodelled
 #   seed 2, 30000 cases: AGREE 29996/29996, 4 unmodelled
+#
+# Runs, 2026-12-26, compilerdiff at the 66a914b model, Julia 1.15.0-DEV.1496 66a914b83c:
+#   seed 1, 60000 cases: AGREE 59993/59993, 7 unmodelled
+#   seed 2, 60000 cases: AGREE 59994/59994, 6 unmodelled
 
 include(joinpath(@__DIR__, "common.jl"))
 using .LatticeSer
@@ -39,6 +43,17 @@ struct HalfInit          # an immutable struct whose second field may be left un
     b::Any
     HalfInit(a) = new(a)
     HalfInit(a, b) = new(a, b)
+end
+
+mutable struct MutInit   # a mutable struct with a const field and fields that may be undefined
+    a::Any               # always set by the constructor
+    const b
+    c
+    d::Union{}
+    e::Int
+    MutInit(a) = new(a)
+    MutInit(a, b) = new(a, b)
+    MutInit(a, b, c) = new(a, b, c)
 end
 
 struct Pt{T}
@@ -149,6 +164,12 @@ const VALUES = Any[1, 0, -5, 7, true, false, nothing, :a, :b, (), (1,), (1, :a),
     1.5, 0x01, HalfInit(1), HalfInit(1, :x), HalfInit(2, nothing), HalfInit(1, 2), (Int, 1),
     CA(), WA(1), WA(:a), WB(1), WB(2.0)]
 
+const MUTABLES = Any[MutInit(1), MutInit(2), MutInit(1, :x), MutInit(:a, :x), MutInit(1, :x, 3),
+    MutInit(2, nothing, 3), Ref(1), Ref(2), Ref{Any}(1), Ref{Any}(), Ref{Any}(:a)]
+append!(VALUES, MUTABLES)
+# Type objects are mutable too, but the model has no field values for them.
+recorded(@nospecialize v) = !ismutable(v) || v isa Union{MutInit,Base.RefValue}
+
 mutable struct Gen
     rng::Random.AbstractRNG
     causes::Vector{Any}
@@ -174,7 +195,7 @@ end
 const PS_TYPES = Any[Some{Int}, Some{Any}, Some{Union{Int,Nothing}}, Pair{Int,Symbol}, Pair{Any,Any},
     Complex{Int}, Pt{Int}, Pt{Any}, HalfInit, Tuple{Int,Symbol}, Tuple{Any,Any}, Tuple{Int,Vararg{Int}},
     Tuple{Any}, Tuple{Int,Int}, Tuple{Nothing,Any}, Tuple{Bool,Vararg{Any}}, WA{Any}, WB{Real},
-    Tuple{Any,Tuple{Any,Any}}, Tuple{Integer,Integer}]
+    Tuple{Any,Tuple{Any,Any}}, Tuple{Integer,Integer}, MutInit, Base.RefValue{Any}]
 
 function simple_elt(g::Gen, depth)
     rng = g.rng
@@ -284,7 +305,7 @@ function related(g::Gen, @nospecialize(a))
         if r < 0.45
             w = CC.widenconst(CC.ignorelimited(a))
             ts = filter(t -> t <: w && isconcretetype(t), PS_TYPES)
-            vs = filter(v -> v isa w && !ismutable(v), VALUES)
+            vs = filter(v -> v isa w && recorded(v), VALUES)
             rand(rng) < 0.5 && !isempty(vs) && return Core.Const(rand(rng, vs))
             isconcretetype(w) && isstructtype(w) && return partial_struct(g, 1, w)
             isempty(ts) || return partial_struct(g, 1, rand(rng, ts))
@@ -349,7 +370,7 @@ function gen_case(g::Gen, s::Ser, id::Int, io::IO)
         op = "tmergePartialStruct"; lname = "partials"
         T = rand(rng, PS_TYPES)
         mk1() = begin
-            vs = filter(v -> v isa T && !ismutable(v), VALUES)
+            vs = filter(v -> v isa T && recorded(v), VALUES)
             (!isempty(vs) && rand(rng) < 0.4) ? Core.Const(rand(rng, vs)) : partial_struct(g, 2, T)
         end
         a = mk1(); b = mk1()
@@ -439,6 +460,7 @@ function main(args=ARGS)
     n = parse(Int, opts["cases"]); seed = parse(Int, opts["seed"])
     rng = Random.Xoshiro(seed)
     g = Gen(rng); s = Ser()
+    foreach(x -> regmutable!(s, x), MUTABLES)
     dir = mktempdir()
     casefile = joinpath(dir, "cases.jsonl")
     ops = Dict{Int,String}()

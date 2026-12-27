@@ -60,7 +60,8 @@ possible_fix: |
   Accept Pair{<:AbstractString}... and store prior values in a dictionary that can hold
   heterogeneous AbstractString keys, or restore from a per-pair collection.
 duplicates:
-  issues: []
+  issues:
+    - {number: 66173, state: open, relation: duplicate}
   prs: []
   queries:
     - 'gh issue list --repo JuliaLang/julia --state all --search "withenv mixed AbstractString keys"'

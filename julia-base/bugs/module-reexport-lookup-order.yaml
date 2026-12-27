@@ -1,0 +1,93 @@
+id: module-reexport-lookup-order
+title: "A name reexported with @reexport is only visible in the first module that reads it"
+priority: P1
+kind: wrong-result
+area: Modules
+files: [src/module.c]
+functions: ["jl_resolve_implicit_import", "jl_implicit_import_resolved"]
+summary: |
+  Module Facade does `@reexport using Lib`, and two modules use Facade. The first module that reads a name
+  of Lib finds it. For the second module the name is undefined. Reading a name in one module so changes
+  what it means in another module.
+likelihood: |
+  Every package that uses `@reexport` with more than one user hits it. The macro is experimental and is
+  not in a release yet.
+maybe_intended: |
+  No. The docstring of `@reexport` says that the names are exported.
+reproducer: |
+  # Reading a name in one module changes what the name means in another module.
+  module Lib
+  export answer
+  const answer = 42
+  end
+
+  module Facade
+  Base.Experimental.@reexport using ..Lib
+  end
+
+  module User1; using ..Facade; end
+  module User2; using ..Facade; end
+
+  first_read = User1.answer
+  second_read = try
+      User2.answer
+  catch err
+      err
+  end
+  println("User1.answer = ", repr(first_read))
+  println("User2.answer = ", repr(second_read))
+
+  if first_read === 42 && second_read isa UndefVarError
+      println("REPRODUCED module-reexport-lookup-order")
+  end
+output:
+  release: |
+    JULIA 1.13.4 COMMIT c1ac32ab73354bbe9bb767f91e0a2b857141fe70
+    ERROR: LoadError: UndefVarError: `@reexport` not defined in `Base.Experimental`
+    Suggestion: check for spelling errors or missing imports.
+    Stacktrace:
+     [1] fl_lower(ex::Expr, mod::Module, filename::String, lineno::UInt64, world::UInt64, warn::Bool)
+       @ Base ./flfrontend.jl:24
+     [2] include(mod::Module, _path::String)
+       @ Base ./Base.jl:309
+     [3] exec_options(opts::Base.JLOptions)
+       @ Base ./client.jl:344
+  nightly: |
+    JULIA 1.15.0-DEV.1496 COMMIT 66a914b83c971861d1ff169732955a965a517586
+    User1.answer = 42
+    User2.answer = UndefVarError(:answer, 0x000000000000b388, Main.User2)
+    REPRODUCED module-reexport-lookup-order
+reproduced: {release: false, nightly: true}
+expected: |
+  User2.answer is 42, as User1.answer is.
+promised_by: |
+  Pinned source 66a914b83c971861d1ff169732955a965a517586.
+  doc/src/manual/worldage.md:238 says "Binding resolution is a stateless function of the `import` and
+  `using` definitions visible in the current world age".
+  base/experimental.jl:724 documents `@reexport` as "Automatically re-export all exported names from a
+  module when using it".
+cause: |
+  src/module.c:397 clears `should_be_reexported` of the resolution of the name in Facade, because it must
+  not carry over to the user. src/module.c:434 then stores the same resolution as the partition of
+  Facade.answer. That partition lacks PARTITION_FLAG_IMPLICITLY_EXPORTED, so the next user finds a
+  partition that is not exported and skips it.
+possible_fix: |
+  Store the resolution before the flag is cleared. JuliaLang/julia#65962 rewrites this function and fixes it.
+duplicates:
+  issues:
+    - {number: 65962, state: open, relation: duplicate}
+  queries:
+    - 'reexport'
+    - '@reexport undefined'
+    - 'using UndefVarError world age reexport'
+    - 'implicit import'
+lean:
+  property: JuliaLean.Proofs.src.module_c.LookupOrderIrrelevant
+  theorem: JuliaLean.Proofs.src.module_c.lookupOrderIrrelevant_refuted
+next:
+  commit: b5ef0b048ea5020b3053a0207c652ed6d2cc1077
+  reproduced: true
+  output: |
+    User1.answer = 42
+    User2.answer = UndefVarError(:answer, 0x000000000000b8c1, Main.User2)
+    REPRODUCED module-reexport-lookup-order
